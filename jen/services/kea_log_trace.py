@@ -618,8 +618,8 @@ def _proof_value() -> str:
 
 
 def _ask_for_a_line(server: dict, value: str, ask: str) -> bool:
-    """Ask the RUNNING kea-dhcp4 on `server` to write ONE line that carries `value`, with the logger it has now; `ask` is `kea_config_edit.logger_proof_ask`'s
-    answer for its configuration. Returns whether the daemon ANSWERED (Q253): False only for a reply `kea_command` made up for a transport fault (its `transport`
+    """Ask the RUNNING kea-dhcp4 on `server` to write ONE line that carries `value`, with the logger it has now; `ask` is one of
+    `kea_config_edit.logger_proof_asks`' answers for its configuration. Returns whether the daemon ANSWERED (Q253): False only for a reply `kea_command` made up for a transport fault (its `transport`
     key), so the caller says "kea-dhcp4 did not answer" and never "the file is not writable" of a daemon that was not there. Measured on kea-dhcp4 3.0.5 and
     3.2.1 through this very client, over the HTTP control channel (Q252):
 
@@ -630,7 +630,7 @@ def _ask_for_a_line(server: dict, value: str, ask: str) -> bool:
       element <value>: ...`. The refused `config-test` applies NOTHING: the daemon's configuration digest (`config-hash-get`), its `status-get` answer (the two clocks
       aside) and its whole `config-get` answer were the same before and after it, and the next command was answered.
 
-    With `ask` "none" (FATAL and NONE, or both of those loggers with entries of their own) the caller does not ask. Nothing but the `transport` key is read from
+    At FATAL and NONE the caller has no line to ask for and does not call this. Nothing but the `transport` key is read from
     either answer, and nothing is raised (`kea_command` never raises; neither answer is one it logs as an error)."""
     from jen.services import kea as _kea
 
@@ -748,12 +748,13 @@ def change_log_output(server: dict, choice: str, path: str = "", maxsize: int = 
     change set for that one server (`kea_changeset.apply_change`: its transport, preflight, config history and revert). For a file choice the new file is read through the
     helper BEFORE the change (may Jen read it at all, and was it there), and after it the proof (Q252) is one of:
 
-    - a line Jen can ask for (`kea_config_edit.logger_proof_ask`: severity INFO, DEBUG, WARN or ERROR, through a logger with no entry of its own): the daemon is asked
-      to write a line that carries a one-time value (`_proof_value`, `_ask_for_a_line`) and the last `LOG_OUTPUT_TAIL` lines of the file are read, up to
-      `LOG_OUTPUT_TRIES` times one second apart; the change stands when that line is there (`_kea_wrote`). Nothing else stands then;
-    - no line Jen can ask for (severity FATAL or NONE, or `kea-dhcp4.commands` and `kea-dhcp4.dhcp4` both with logger entries of their own): a file the logger
-      already named, when the change takes no output away (it stands `unchecked`, and says so), or a file that was not there before and is there now (`created`:
-      Kea made it, so Kea may write it).
+    - a line Jen can ask for (`kea_config_edit.logger_proof_asks`: severity INFO, DEBUG, WARN or ERROR): the daemon is asked to write a line that carries a one-time
+      value (`_proof_value`, `_ask_for_a_line`) and the last `LOG_OUTPUT_TAIL` lines of the file are read, up to `LOG_OUTPUT_TRIES` times one second apart; the
+      change stands when a line it asked for is there (`_kea_wrote`). At INFO and DEBUG there are two such lines: the first try asks for the command's alone,
+      every later try for both, and either one is the proof (Q255). Nothing else stands then, unless the configuration has logger entries besides `kea-dhcp4`;
+    - no line to go by (severity FATAL or NONE; or no asked line arrived and the configuration has other logger entries, which may send or filter every line
+      Jen asks for - Jen does not read what they do): a file the logger already named, when the change takes no output away (it stands `unchecked`, and says
+      so), or a file that was not there before and is there now (`created`: Kea made it, so Kea may write it).
 
     Anything else puts the previous logger back through the same change path, and the sentence says what Jen did and read, never what Kea did. From the first read to the
     last write the server is held (`hold_log_output`), so no second change and no turn-on of investigation logging can land between the write and its proof or put-back
@@ -900,14 +901,17 @@ def _change_held(server: dict, name: str, choice: str, path: str, maxsize: int, 
         return _result(True, "ok", "success", lines, old=old, new=new)
 
     severity = _edit.logger_severity_above_info(cfg)
-    ask = _edit.logger_proof_ask(cfg)
-    if ask != "none":
-        # Kea can be asked (Q252): one value for this change, sent again on every try; the proof is the line that carries it, in the file Jen reads. Which line is
-        # asked for is read from the configuration (Q253): a logger with an entry of its own may send its line elsewhere, so the line of the other logger is asked for
+    asks = _edit.logger_proof_asks(cfg)
+    unasked = ""  # why the change is judged without a line: "severity", "entries", or "" when it is not
+    if asks:
+        # Kea can be asked (Q252): one value for this change, sent again on every try; the proof is a line that carries it, in the file Jen reads. Every line that
+        # can be written at this severity is asked for and either one is the proof (Q255): a logger entry of its own may send or filter one of them, and Jen holds
+        # no model of such entries. The first try asks for the first line alone, so a server with no such entry gets no ERROR line in its log
         value = _proof_value()
         answered = False
         for attempt in range(LOG_OUTPUT_TRIES):
-            answered = _ask_for_a_line(server, value, ask) or answered
+            for ask in asks[:1] if attempt == 0 else asks:
+                answered = _ask_for_a_line(server, value, ask) or answered
             tail, _state = _log_tail(server, path)
             if tail and _kea_wrote(tail, value):
                 _record_read(server, path)
@@ -916,7 +920,12 @@ def _change_held(server: dict, name: str, choice: str, path: str, maxsize: int, 
                 )
             if attempt < LOG_OUTPUT_TRIES - 1:
                 _proof_sleep(1)
-        if answered:
+        if not answered:
+            cause = (
+                f"Jen asked kea-dhcp4 on {name} to write a line to {path} and kea-dhcp4 did not answer on any of {LOG_OUTPUT_TRIES} tries, so nothing could "
+                "be proven. See the Kea Servers page."
+            )
+        elif not _edit.logger_has_other_entries(cfg):
             # (Q253) what Jen did and read, then the two things that leave the line out of what it read: a file Kea cannot write, and more lines than Jen reads
             cause = (
                 f"Jen asked kea-dhcp4 on {name} to write a line to {path} and did not find that line in the last {LOG_OUTPUT_TAIL} lines of the file, on any of "
@@ -924,19 +933,22 @@ def _change_held(server: dict, name: str, choice: str, path: str, maxsize: int, 
                 "A server that logs more lines than that between the ask and the read gives the same result."
             )
         else:
-            cause = (
-                f"Jen asked kea-dhcp4 on {name} to write a line to {path} and kea-dhcp4 did not answer on any of {LOG_OUTPUT_TRIES} tries, so nothing could "
-                "be proven. See the Kea Servers page."
-            )
+            # (Q255) no line arrived and the configuration has logger entries besides `kea-dhcp4`: one of them may send or filter every line Jen asked for
+            # (measured: an entry for each of the two loggers, with outputs or a severity of its own). Jen does not read what those entries do; the change
+            # is judged as where no line can be asked for
+            unasked = "entries"
     else:
-        # No line Jen can ask for: at FATAL and NONE no command makes Kea write one, and (Q253) with logger entries of their own for both loggers Jen would ask
-        # through, neither line is known to reach this file. Two things stand: a file the logger already NAMED while the change takes no output away (Kea writes
-        # everywhere it wrote before; the answer says what was not checked), and a file that was not there and now is (Kea made it). A file that was already there
-        # proves nothing, whatever it holds (Q252: a line of Kea's shape in it can be anyone's) - measured: Kea accepts a file it may not write and then logs
-        # nowhere - so a change that takes an output away onto such a file is put back, also when Kea really writes it. The cause names the ways on.
-        if severity in ("FATAL", "NONE"):
+        unasked = "severity"
+    if unasked:
+        # No line to go by: at FATAL and NONE no command makes Kea write one, and (Q255) with other logger entries in the configuration no line Jen asked for
+        # arrived. Two things stand: a file the logger already NAMED while the change takes no output away (Kea writes everywhere it wrote before; the answer
+        # says what was not checked), and a file that was not there and now is (Kea made it). A file that was already there proves nothing, whatever it holds
+        # (Q252: a line of Kea's shape in it can be anyone's) - measured: Kea accepts a file it may not write and then logs nowhere - so a change that takes
+        # an output away onto such a file is put back, also when Kea really writes it. The cause names the ways on.
+        if unasked == "severity":
             why = f"Its severity is {severity}"
             noted = f"severity {severity}"
+            no_line = "so there is no line Jen can ask kea-dhcp4 to write"
             unseen = "so it wrote no line Jen could check"
             unwritten = "so it has written no line yet; " + (
                 "the file stays empty until the severity is changed."
@@ -945,16 +957,11 @@ def _change_held(server: dict, name: str, choice: str, path: str, maxsize: int, 
             )
             way_on = ", or set the severity to ERROR or lower first"
         else:
-            # (Q253) a severity Kea can be asked at, and every logger Jen could ask through has an entry of its own: at INFO and DEBUG that is both of them, at
-            # WARN and ERROR the command's line is not written at all, so the entry for kea-dhcp4.dhcp4 alone is enough. The words say which it was
-            why = (
-                f"Its severity is {severity} and the logger kea-dhcp4.dhcp4 has an entry of its own in its configuration"
-                if severity
-                else "The loggers kea-dhcp4.commands and kea-dhcp4.dhcp4 each have an entry of their own in its configuration"
-            )
-            noted = "a logger entry of its own"
-            unseen = "so there was no line Jen could ask for and check"
-            unwritten = "so there was no line Jen could ask for; the file fills as Kea logs."
+            why = f"Its configuration has logger entries besides kea-dhcp4, and no line Jen asked for was found in the last {LOG_OUTPUT_TAIL} lines of the file"
+            noted = "other logger entries"
+            no_line = "so Jen has no line to go by"
+            unseen = "so nothing Jen read shows that kea-dhcp4 writes it"
+            unwritten = "so the file Kea made is the proof; it fills as Kea logs."
             way_on = ""
         tail, state = _log_tail(server, path)
         is_there = tail is not None and state != NOT_THERE
@@ -987,12 +994,12 @@ def _change_held(server: dict, name: str, choice: str, path: str, maxsize: int, 
             )
         if was_there:
             cause = (
-                f"{why}, so there is no line Jen can ask kea-dhcp4 to write, and {path} was already there, so Jen could not tell whether "
+                f"{why}, {no_line}, and {path} was already there, so Jen could not tell whether "
                 f"kea-dhcp4 may write it. Choose a file name that does not exist yet (Kea creates it, and that is the proof){way_on}."
             )
         else:
             cause = (
-                f"{why}, so there is no line Jen can ask kea-dhcp4 to write, and {path} was not created, so Jen could not tell whether "
+                f"{why}, {no_line}, and {path} was not created, so Jen could not tell whether "
                 "kea-dhcp4 may write there."
             )
 

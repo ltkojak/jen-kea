@@ -119,9 +119,10 @@ class KeaHost:
         """(severity, outputs) the logger `kea-dhcp4.<part>` writes with (Q253). With no entry of its own it is the `kea-dhcp4` logger's. An entry of its own gives
         it its own severity, and its own outputs when it names any (measured by Opus's pass on v7.2.1, rows BM3: `kea-dhcp4.commands` at WARN under INFO, and with a
         stdout output of its own, keeps COMMAND_RECEIVED out of the main logger's file; `kea-dhcp4.dhcp4` at FATAL, and with an output of its own, keeps
-        DHCP4_PARSER_FAIL out of it). Where an entry with NO outputs writes was not measured; here it writes to the main logger's, and nothing the product decides
-        reads that."""
-        own = self._entry_of(f"kea-dhcp4.{part}")
+        DHCP4_PARSER_FAIL out of it). An entry with NO outputs writes to the main logger's outputs, and Kea honors the short name too - an entry named `commands`
+        is `kea-dhcp4.commands`, `dhcp4` is `kea-dhcp4.dhcp4` (both measured on 3.0.5 and 3.2.1 by Opus's pass on v7.2.2, row BN16). Where a configuration holds
+        the full name AND the short one was not measured; here the full name wins, and nothing the product decides reads that."""
+        own = self._entry_of(f"kea-dhcp4.{part}") or self._entry_of(part)
         if own is None:
             return self.severity(), self._options()
         severity = str(own.get("severity") or "INFO").strip().upper()

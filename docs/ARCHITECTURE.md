@@ -1955,8 +1955,7 @@ guessing that nothing changed underneath it.
 a change set like any other - the server's own transport, preflight, Config history, revert - with one addition, because Kea answers "Configuration successful." for a file it may
 not write and then logs nothing: for a file choice, after the change is in force, Jen sends the running kea-dhcp4 one request that carries a value made for that change
 (Q252: `jen-log-proof-` and 32 random characters; at INFO and DEBUG the name of a command Kea does not know, at WARN and ERROR an unknown key of a `config-test` Kea refuses
-and does not apply; which of the two is read from the configuration since Q253, `kea_config_edit.logger_proof_ask`: a logger with an entry of its own may send its line elsewhere, so the line of the
-logger that has none is asked for, and with neither no line is asked for and the change is judged as at FATAL and NONE), reads the last 1000 lines of the file through the helper's existing `tail-log`
+and does not apply; since Q255 every line that can be written at the logger's severity is asked for, `kea_config_edit.logger_proof_asks`, the first try asking for the first alone, and either one is the proof - Jen holds no name of a Kea logger; when none arrives and the configuration has logger entries besides `kea-dhcp4` the change is judged as at FATAL and NONE), reads the last 1000 lines of the file through the helper's existing `tail-log`
 (its cap), and a tail with no whole line of Kea's own pattern carrying that value puts the
 previous logger back through a second change set. At FATAL and NONE Kea writes nothing Jen can ask for, and there are two outcomes that stand: a file that was not there and
 that Kea created is the proof, and a file the logger already named stands and says it was not checked (`unchecked`) while the change takes no output away. Anything else is put back. A change set that fails part way and

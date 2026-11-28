@@ -1043,30 +1043,35 @@ def logger_severity_above_info(cfg) -> str:
     return text if text in LOGGER_SEVERITIES_ABOVE_INFO else ""
 
 
-LOGGER_PROOF_ASKS = ("command", "config-test", "none")
-#: the logger each line Jen can ask for is written by (measured on kea-dhcp4 3.0.5 and 3.2.1, Q252)
-LOGGER_PROOF_PARTS = {"command": "kea-dhcp4.commands", "config-test": "kea-dhcp4.dhcp4"}
+#: the lines Jen can ask the running kea-dhcp4 to write, in the order they are asked for. Kea writes the first with its `commands` logger and the second with its
+#: `dhcp4` logger (measured on kea-dhcp4 3.0.5 and 3.2.1, Q252); nothing in Jen holds those names or matches a logger entry against them (Q255)
+LOGGER_PROOF_ASKS = ("command", "config-test")
 
 
-def logger_proof_ask(cfg) -> str:
-    """Which line Jen can ask the running kea-dhcp4 to write through its `kea-dhcp4` logger (Q253), one of `LOGGER_PROOF_ASKS`:
+def logger_proof_asks(cfg) -> tuple:
+    """The lines Jen asks the running kea-dhcp4 to write to prove a change of its log output (Q255), each one of `LOGGER_PROOF_ASKS`, in the order they are asked for.
+    Read from the `kea-dhcp4` logger's SEVERITY and from nothing else:
 
-    - `"command"`: an unknown command, which Kea's `kea-dhcp4.commands` logger records at INFO. Only when the `kea-dhcp4` logger's severity is INFO or DEBUG (or it
-      has none) AND the configuration has no logger entry named `kea-dhcp4.commands`;
-    - `"config-test"`: a configuration test Kea refuses, which its `kea-dhcp4.dhcp4` logger records at ERROR. Only when the severity is INFO, DEBUG, WARN or ERROR
-      AND the configuration has no logger entry named `kea-dhcp4.dhcp4`;
-    - `"none"`: neither (severity FATAL or NONE, or both of those loggers have entries of their own).
+    - INFO, DEBUG or none: `("command", "config-test")` - an unknown command, which Kea records at INFO, and a configuration test Kea refuses, which it records at ERROR;
+    - WARN or ERROR: `("config-test",)` - the command's line is not written at those severities;
+    - FATAL or NONE: `()` - no command makes Kea write a line.
 
-    A logger entry of its own can give that logger another severity or other outputs, so its line may never reach the file the `kea-dhcp4` logger writes (measured:
-    a working change was put back). Jen does not model what such an entry does: an entry of that name is enough to choose the other line."""
-    _section, loggers = _dhcp4_loggers(cfg if isinstance(cfg, dict) else {}, create=False)
-    named = {x.get("name") for x in loggers or [] if isinstance(x, dict)}
+    Jen holds no model of Kea's other logger entries (Q253 matched two full names; Kea also honors `commands` and `dhcp4`, and an entry with no outputs diverts nothing:
+    BN1 to BN3 of the pass on v7.2.2). An entry of its own may send or filter one line or both; every line that can be written at this severity is asked for, and
+    either one arriving in the file is the proof."""
     severity = logger_severity_above_info(cfg)
-    if severity == "" and LOGGER_PROOF_PARTS["command"] not in named:
-        return "command"
-    if severity in ("", "WARN", "ERROR") and LOGGER_PROOF_PARTS["config-test"] not in named:
-        return "config-test"
-    return "none"
+    if severity == "":
+        return LOGGER_PROOF_ASKS
+    if severity in ("WARN", "ERROR"):
+        return ("config-test",)
+    return ()
+
+
+def logger_has_other_entries(cfg) -> bool:
+    """Does the configuration hold a logger entry besides `kea-dhcp4` (Q255)? Any entry, whatever its name and whatever it holds: Jen does not model what such an
+    entry does. An entry that is not an object, and one with no name, count too (Kea decides what they are, not Jen)."""
+    _section, loggers = _dhcp4_loggers(cfg if isinstance(cfg, dict) else {}, create=False)
+    return any(not isinstance(x, dict) or x.get("name") != INVESTIGATION_LOGGER for x in loggers or [])
 
 
 def logger_output_snapshot(cfg) -> dict:

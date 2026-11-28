@@ -295,14 +295,18 @@ class TestAskedAtInfoAndDebug:
         out = klt.change_log_output(server, "file", LOG, MB10, 4)
         assert (out["ok"], out["code"]) == (True, "ok"), out
         asks = asked(daemon)
-        assert len(asks) == 3 and len({value for _kind, value in asks}) == 1 and naps == [1, 1]
+        # (Q255) the first try asks for the command's line alone, every later try for both
+        assert [kind for kind, _value in asks] == ["command", "command", "config-test", "command", "config-test"]
+        assert len({value for _kind, value in asks}) == 1 and naps == [1, 1]
 
     def test_every_try_fails_and_it_is_put_back_after_five_asks(self, server, daemon, host):
         host.writes_log = False
         before_file = copy.deepcopy(daemon.file)
         out = klt.change_log_output(server, "file", LOG, MB10, 4)
         assert (out["ok"], out["code"]) == (False, "put-back"), out
-        assert len(asked(daemon)) == klt.LOG_OUTPUT_TRIES == 5
+        assert (
+            klt.LOG_OUTPUT_TRIES == 5 and len(asked(daemon)) == 9
+        )  # (Q255) one line on the first try, both on the four after it
         assert host.ops().count("tail-log") == 1 + klt.LOG_OUTPUT_TRIES
         assert daemon.file == before_file and running_outputs(daemon) == ["stdout"]
 
@@ -340,9 +344,12 @@ class TestAskedAtInfoAndDebug:
         out = klt.change_log_output(server, "both", LOG, MB10, 4)
         assert (out["ok"], out["code"]) == (False, "put-back"), out
         carried = [line for line in host.journal if klt.PROOF_PREFIX in line]
-        assert len(carried) == klt.LOG_OUTPUT_TRIES and all(
-            line.startswith("INFO  COMMAND_RECEIVED ") for line in carried
+        # (Q255) both lines are asked for from the second try on: five of the command's and four of the configuration test's
+        assert len([line for line in carried if line.startswith("INFO  COMMAND_RECEIVED ")]) == klt.LOG_OUTPUT_TRIES
+        assert (
+            len([line for line in carried if line.startswith("ERROR DHCP4_PARSER_FAIL ")]) == klt.LOG_OUTPUT_TRIES - 1
         )
+        assert len(carried) == 2 * klt.LOG_OUTPUT_TRIES - 1
 
     @pytest.mark.parametrize(
         "shape",

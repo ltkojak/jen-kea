@@ -1089,3 +1089,101 @@ def test_the_daemons_own_control_socket_answers_config_get(findings):
     assert record["warn_row_completion_line_in_log"] is False, (
         f"the P1 row on a real Kea: restored to WARN the completion line is NOT in the log, yet the socket shows the file's logger: {record['warn_log_ids']}"
     )
+
+
+# ── Q255: the Kea facts the proof of a log output change rests on (INV-017) ──────────────────────────────────────────
+
+
+def _restart_with_loggers(severity, *others):
+    """Recreate the daemon on the probe configuration with the `kea-dhcp4` logger at `severity` and the logger entries `others` after it."""
+    from tests.kea_compat import kea_config
+
+    conf = kea_config.build(severity=severity, debuglevel=None, probe=True)
+    conf["Dhcp4"]["loggers"] += [dict(entry) for entry in others]
+    with open(os.path.join(CONF_DIR, "kea-dhcp4.conf"), "w") as fh:
+        json.dump(conf, fh, indent=2)
+    _restart(severity, None, write_config=False)
+
+
+def _line_with(value: str) -> str:
+    """The first line of the daemon's output that carries `value`, or ""."""
+    return next((line for line in _daemon_log() if value in line), "")
+
+
+def _asked_and_written(ask: str, seconds: float = 6.0) -> dict:
+    """Ask the running daemon for one line through the PRODUCT's own sender and judge its output with the product's own reader."""
+    from jen.services import kea_log_trace as klt
+
+    value = klt._proof_value()
+    answered = klt._ask_for_a_line(None, value, ask)
+    proven = _wait_for(lambda: klt._kea_wrote(_daemon_log(), value), seconds)
+    return {
+        "ask": ask,
+        "answered": answered,
+        "proven": bool(proven),
+        "line": _line_with(value).replace(value, "<value>"),
+    }
+
+
+def _digest() -> str:
+    from jen.services import kea
+
+    return str((kea.kea_command("config-hash-get").get("arguments") or {}).get("hash") or "")
+
+
+def test_the_two_lines_jen_asks_kea_to_write(findings):
+    """Q255 (R59) - INV-017 rests on two facts about kea-dhcp4, measured on 3.0.5 and 3.2.1 (Q252) and recorded per version here: a command Kea does not know is
+    written as one INFO line by the `commands` logger, `COMMAND_RECEIVED Received command '<name>'`; a `config-test` with a setting Kea does not know is refused,
+    applies nothing (the configuration digest is the same before and after), and is written as one ERROR line by the `dhcp4` logger, `DHCP4_PARSER_FAIL ...`
+    carrying the setting's name. At WARN the first is not written and the second is."""
+    record = {}
+    findings["proof_lines"] = record
+
+    _restart("INFO", None)
+    before = _digest()
+    record["info_command"] = _asked_and_written("command")
+    record["info_config_test"] = _asked_and_written("config-test")
+    record["digest_kept"] = bool(before) and _digest() == before
+    _restart("WARN", None)
+    record["warn_command"] = _asked_and_written("command", seconds=3.0)
+    record["warn_config_test"] = _asked_and_written("config-test")
+    print(f"PROOF LINES {IMAGE}: " + json.dumps(record, sort_keys=True))
+
+    assert all(row["answered"] for row in record.values() if isinstance(row, dict)), record
+    assert record["info_command"]["proven"], record
+    assert re.search(r" INFO +\[kea-dhcp4\.commands/", record["info_command"]["line"]), record
+    assert record["info_config_test"]["proven"], record
+    assert re.search(r" ERROR +\[kea-dhcp4\.dhcp4/", record["info_config_test"]["line"]), record
+    assert record["digest_kept"], record
+    assert not record["warn_command"]["proven"] and record["warn_command"]["line"] == "", record
+    assert record["warn_config_test"]["proven"], record
+
+
+def test_a_short_logger_name_is_the_full_one(findings):
+    """Q255 (R59) - Kea reads a logger entry named `commands` as `kea-dhcp4.commands` and one named `dhcp4` as `kea-dhcp4.dhcp4` (BN16 of the pass on v7.2.2, measured
+    on 3.0.5 and 3.2.1). Jen holds no logger name since Q255, so nothing in the product depends on this; the row is here so that a Kea that stops doing it, or starts
+    honoring another spelling, is seen. An entry with a higher severity and no outputs keeps its logger's line out; the line of the logger with no entry still arrives."""
+    record = {}
+    findings["short_logger_names"] = record
+
+    _restart_with_loggers("INFO", {"name": "commands", "severity": "WARN"})
+    record["commands_at_warn"] = {
+        "command": _asked_and_written("command", seconds=3.0),
+        "config-test": _asked_and_written("config-test"),
+    }
+    _restart_with_loggers("INFO", {"name": "dhcp4", "severity": "FATAL"})
+    record["dhcp4_at_fatal"] = {
+        "config-test": _asked_and_written("config-test", seconds=3.0),
+        "command": _asked_and_written("command"),
+    }
+    _restart_with_loggers("INFO", {"name": "kea-dhcp4.commands", "severity": "INFO"})
+    record["full_name_no_outputs"] = {"command": _asked_and_written("command")}
+    _restart("INFO", None)  # the file every other test starts from
+    print(f"SHORT LOGGER NAMES {IMAGE}: " + json.dumps(record, sort_keys=True))
+
+    assert not record["commands_at_warn"]["command"]["proven"], record
+    assert record["commands_at_warn"]["config-test"]["proven"], record
+    assert not record["dhcp4_at_fatal"]["config-test"]["proven"], record
+    assert record["dhcp4_at_fatal"]["command"]["proven"], record
+    # an entry with no outputs and the main logger's severity diverts nothing (BN3): its line is in the main logger's output
+    assert record["full_name_no_outputs"]["command"]["proven"], record
