@@ -551,6 +551,9 @@ class TestStatusGetIsNeverAsked:
 class TestTheSentences:
     def test_asked_and_not_found(self, logged_in_client, server, daemon, host, db):
         host.writes_log = False
+        host.existing[
+            LOG
+        ] = []  # (Q256) a file that is there and Kea cannot write; a file that never appears has a sentence of its own
         post(logged_in_client, output="file")
         assert flashes(logged_in_client) == [
             (
@@ -597,6 +600,9 @@ class TestTheSentences:
 
     def test_the_put_back_fails_and_the_daemon_says_what_it_runs(self, logged_in_client, server, daemon, host, db):
         host.writes_log = False
+        host.existing[
+            LOG
+        ] = []  # (Q256) a file that is there and Kea cannot write; a file that never appears has a sentence of its own
         host.apply_fails_from = 2  # the change is written; the put-back is not
         post(logged_in_client, output="file")
         ((level, said),) = flashes(logged_in_client)
@@ -613,6 +619,9 @@ class TestTheSentences:
     def test_the_put_back_fails_and_the_daemon_does_not_answer(self, logged_in_client, server, daemon, host, db):
         """BL10: "now writes its log to something Jen could not read" was said of a daemon that was stopped."""
         host.writes_log = False
+        host.existing[
+            LOG
+        ] = []  # (Q256) a file that is there and Kea cannot write; a file that never appears has a sentence of its own
         host.apply_fails_from = 2
         real = host.kea_received
 

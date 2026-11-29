@@ -281,8 +281,8 @@ class TestThePutBackSaysWhatJenSaw:
         assert (out["ok"], out["code"]) == (False, "put-back"), out
         assert out["lines"] == [
             f"Kea accepted the change on kea-a but Jen could not prove that it writes to {LOG}, so the previous logging was put back. "
-            f"Jen asked kea-dhcp4 on kea-a to write a line to {LOG} and did not find that line in the last 1000 lines of the file, on any of 5 reads. Check that the file is writable by the "
-            "account kea-dhcp4 runs as, and that nothing moved or replaced it meanwhile. A server that logs more lines than that between the ask and the read gives the same result."
+            f"Jen asked kea-dhcp4 on kea-a to write a line to {LOG} and the file was not there on any of 5 reads: kea-dhcp4 did not create it. "
+            "Check that the account kea-dhcp4 runs as may write that directory."
         ]
 
     def test_where_kea_cannot_be_asked_a_file_it_could_not_create_says_so(self, server, daemon, host):
@@ -298,6 +298,9 @@ class TestThePutBackSaysWhatJenSaw:
     def test_at_warn_kea_is_asked_and_the_cause_is_the_line_that_did_not_arrive(self, server, daemon, host):
         at(daemon, "WARN")
         host.writes_log = False
+        host.existing[
+            LOG
+        ] = []  # (Q256) a file that is there and Kea cannot write; a file that never appears has a sentence of its own
         out = klt.change_log_output(server, "file", LOG, MB10, 4)
         assert (out["ok"], out["code"]) == (False, "put-back"), out
         assert f"Jen asked kea-dhcp4 on kea-a to write a line to {LOG} and did not find that line" in out["lines"][0]

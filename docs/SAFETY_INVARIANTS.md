@@ -198,7 +198,7 @@ server - a marker in the running config or in the file (readable or damaged), an
 entry removes the whole entry, and the new output with it. (A Kea host that cannot be asked is not a refusal of this check; measured on kea-dhcp4 3.0.5, with SSH away the change set itself
 refuses a Live API server's change, because it cannot read the file it must prove the write against.) Only the `kea-dhcp4` logger's `output-options` are ever written; its severity, debuglevel and user-context are not touched. One exception is stated,
 not hidden: a configuration with NO `kea-dhcp4` logger entry gets one, written as `severity: INFO, debuglevel: 0`, which is Kea's own default.
-**Established.** Q249; the hold, the proof by Kea's own line and by the file Kea created, Q250; the audit row of a change that could not undo itself, Q251; the proof by a line that carries a value Jen sent after the change (in place of Q251's process id and of the lines a named file held), Q252; the line chosen from the configuration, the helper's whole read, the record of a read only where the read found the file, and the journal case stated, Q253; every line asked for and either one the proof, no logger name held, the case of no line with logger entries besides `kea-dhcp4`, and the journal case of such an entry stated, Q255.
+**Established.** Q249; the hold, the proof by Kea's own line and by the file Kea created, Q250; the audit row of a change that could not undo itself, Q251; the proof by a line that carries a value Jen sent after the change (in place of Q251's process id and of the lines a named file held), Q252; the line chosen from the configuration, the helper's whole read, the record of a read only where the read found the file, and the journal case stated, Q253; every line asked for and either one the proof, no logger name held, the case of no line with logger entries besides `kea-dhcp4`, and the journal case of such an entry stated, Q255; an answer that does not carry the value is not the daemon's (a Control Agent that cannot reach it), and the sentence says what the reads returned, Q256.
 **Enforced at.** `jen/services/kea_log_trace.py` (`change_log_output`, the one function that applies and proves, with `_ask_for_a_line` and `_kea_wrote`; `hold_log_output`; `investigation_blocks_log_output`) and
 `investigation_logging.turn_on` (wrapped by `_holds_the_logger`), over the pure edit
 `kea_config_edit.set_logger_output` / `restore_logger_output` and the one predicate for a session on the host, `investigation_logging.host_session_refusal`.
@@ -210,6 +210,8 @@ not hidden: a configuration with NO `kea-dhcp4` logger entry gets one, written a
 - `tests/test_q255.py::TestAnEntryThatDivertsNothing`
 - `tests/test_q255.py::TestNoLineArrivedAndThereAreOtherEntries`
 - `tests/test_q255.py::TestWhatTheRegistryAssumes`
+- `tests/test_q256.py::TestAnAnswerThatIsNotTheDaemons`
+- `tests/test_q256.py::TestWhatTheReadsReturned`
 - `tests/test_q253.py::TestABusyServer`
 - `tests/test_q253.py::TestWhatTheRegistryAssumes`
 - `tests/test_q252_b.py::TestWhatIsAsked`

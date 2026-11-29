@@ -224,6 +224,9 @@ class TestTheSentences:
 
     def test_one_answer_is_enough_to_say_the_line_was_not_found(self, server, daemon, host):
         host.writes_log = False
+        host.existing[
+            LOG
+        ] = []  # (Q256) a file that is there and Kea cannot write; a file that never appears has a sentence of its own
         real = host.kea_received
 
         def answers_once(fake, command, arguments):
@@ -238,6 +241,9 @@ class TestTheSentences:
 
     def test_a_put_back_that_found_the_previous_logging_in_place_says_so(self, server, daemon, host, monkeypatch):
         host.writes_log = False
+        host.existing[
+            LOG
+        ] = []  # (Q256) a file that is there and Kea cannot write; a file that never appears has a sentence of its own
         before_file, before_running = copy.deepcopy(daemon.file), copy.deepcopy(daemon.running)
 
         def someone_restores_it(seconds):
@@ -260,6 +266,9 @@ class TestTheSentences:
 
     def test_the_put_back_that_fails_runs_no_two_sentences_together(self, server, daemon, host):
         host.writes_log = False
+        host.existing[
+            LOG
+        ] = []  # (Q256) a file that is there and Kea cannot write; a file that never appears has a sentence of its own
         host.apply_fails_from = 2  # the change is written; the put-back is not
         out = klt.change_log_output(server, "file", LOG, MB10, 4)
         assert out["code"] == "put-back-failed", out

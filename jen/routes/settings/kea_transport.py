@@ -285,7 +285,10 @@ def save_kea_logging(server_id):
         __user.audit(
             "KEA_LOG_OUTPUT",
             name,
-            f"{name}: {result['old']} -> {result['new']} was accepted by Kea, not proven, and put back",
+            f"{name}: {result['old']} -> {result['new']} was accepted by Kea and not proven; "
+            "the previous logging was already in place, so nothing was put back"
+            if result.get("already")
+            else f"{name}: {result['old']} -> {result['new']} was accepted by Kea, not proven, and put back",
         )
     elif result["code"] == "put-back-failed":
         __user.audit(

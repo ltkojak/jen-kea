@@ -619,8 +619,10 @@ def _proof_value() -> str:
 
 def _ask_for_a_line(server: dict, value: str, ask: str) -> bool:
     """Ask the RUNNING kea-dhcp4 on `server` to write ONE line that carries `value`, with the logger it has now; `ask` is one of
-    `kea_config_edit.logger_proof_asks`' answers for its configuration. Returns whether the daemon ANSWERED (Q253): False only for a reply `kea_command` made up for a transport fault (its `transport`
-    key), so the caller says "kea-dhcp4 did not answer" and never "the file is not writable" of a daemon that was not there. Measured on kea-dhcp4 3.0.5 and
+    `kea_config_edit.logger_proof_asks`' answers for its configuration. Returns whether the DAEMON answered (Q253, Q256): False for a reply `kea_command` made up for a transport fault (its
+    `transport` key), and False for a reply that does not carry `value` - both of kea-dhcp4's own answers below do, and a Control Agent that could not reach the daemon answers HTTP 200 for itself
+    ("unable to forward command to the dhcp4 service: ... The server is likely to be offline") without it. So the caller says "kea-dhcp4 did not answer" and never "the file is not writable" of a
+    daemon that was not there. Measured on kea-dhcp4 3.0.5 and
     3.2.1 through this very client, over the HTTP control channel (Q252):
 
     - `ask` "command": a command Kea does not know, named `value`, is answered `result 2` ("'<value>' command not supported.") and Kea writes
@@ -630,15 +632,15 @@ def _ask_for_a_line(server: dict, value: str, ask: str) -> bool:
       element <value>: ...`. The refused `config-test` applies NOTHING: the daemon's configuration digest (`config-hash-get`), its `status-get` answer (the two clocks
       aside) and its whole `config-get` answer were the same before and after it, and the next command was answered.
 
-    At FATAL and NONE the caller has no line to ask for and does not call this. Nothing but the `transport` key is read from
-    either answer, and nothing is raised (`kea_command` never raises; neither answer is one it logs as an error)."""
+    At FATAL and NONE the caller has no line to ask for and does not call this. The `transport` key and whether the answer's text carries `value` are all that is
+    read, and nothing is raised (`kea_command` never raises; neither answer is one it logs as an error)."""
     from jen.services import kea as _kea
 
     if ask == "config-test":
         reply = _kea.kea_command("config-test", arguments={"Dhcp4": {value: 1}}, server=server)
     else:
         reply = _kea.kea_command(value, server=server)
-    return "transport" not in reply
+    return "transport" not in reply and value in str(reply.get("text") or "")
 
 
 def _kea_wrote(tail: list, value: str) -> bool:
@@ -909,10 +911,12 @@ def _change_held(server: dict, name: str, choice: str, path: str, maxsize: int, 
         # no model of such entries. The first try asks for the first line alone, so a server with no such entry gets no ERROR line in its log
         value = _proof_value()
         answered = False
+        reads = []  # (Q256) what each read returned: "" a file that was read, NOT_THERE, or the read's own failure
         for attempt in range(LOG_OUTPUT_TRIES):
             for ask in asks[:1] if attempt == 0 else asks:
                 answered = _ask_for_a_line(server, value, ask) or answered
             tail, _state = _log_tail(server, path)
+            reads.append(_state)
             if tail and _kea_wrote(tail, value):
                 _record_read(server, path)
                 return _result(
@@ -925,13 +929,26 @@ def _change_held(server: dict, name: str, choice: str, path: str, maxsize: int, 
                 f"Jen asked kea-dhcp4 on {name} to write a line to {path} and kea-dhcp4 did not answer on any of {LOG_OUTPUT_TRIES} tries, so nothing could "
                 "be proven. See the Kea Servers page."
             )
-        elif not _edit.logger_has_other_entries(cfg):
-            # (Q253) what Jen did and read, then the two things that leave the line out of what it read: a file Kea cannot write, and more lines than Jen reads
+        elif all(state not in ("", NOT_THERE) for state in reads):
+            # (Q256) no read returned a file or its absence: Jen read no line, so it does not say that a line was not found
             cause = (
-                f"Jen asked kea-dhcp4 on {name} to write a line to {path} and did not find that line in the last {LOG_OUTPUT_TAIL} lines of the file, on any of "
-                f"{LOG_OUTPUT_TRIES} reads. Check that the file is writable by the account kea-dhcp4 runs as, and that nothing moved or replaced it meanwhile. "
-                "A server that logs more lines than that between the ask and the read gives the same result."
+                f"Jen asked kea-dhcp4 on {name} to write a line to {path} and could not read that file over SSH on any of {LOG_OUTPUT_TRIES} tries "
+                f"({reads[-1]}), so nothing could be proven. See the Kea Servers page."
             )
+        elif not _edit.logger_has_other_entries(cfg):
+            if all(state == NOT_THERE for state in reads):
+                # (Q256) every read found no file: there were no lines to look in
+                cause = (
+                    f"Jen asked kea-dhcp4 on {name} to write a line to {path} and the file was not there on any of {LOG_OUTPUT_TRIES} reads: kea-dhcp4 did "
+                    "not create it. Check that the account kea-dhcp4 runs as may write that directory."
+                )
+            else:
+                # (Q253) what Jen did and read, then the two things that leave the line out of what it read: a file Kea cannot write, and more lines than Jen reads
+                cause = (
+                    f"Jen asked kea-dhcp4 on {name} to write a line to {path} and did not find that line in the last {LOG_OUTPUT_TAIL} lines of the file, on any "
+                    f"of {LOG_OUTPUT_TRIES} reads. Check that the file is writable by the account kea-dhcp4 runs as, and that nothing moved or replaced it "
+                    "meanwhile. A server that logs more lines than that between the ask and the read gives the same result."
+                )
         else:
             # (Q255) no line arrived and the configuration has logger entries besides `kea-dhcp4`: one of them may send or filter every line Jen asked for
             # (measured: an entry for each of the two loggers, with outputs or a severity of its own). Jen does not read what those entries do; the change
@@ -976,6 +993,14 @@ def _change_held(server: dict, name: str, choice: str, path: str, maxsize: int, 
                 + [
                     f"Kea accepted the change on {name}. {why}, {unseen}; "
                     f"{path} is a file its logger already named, and this change takes no output away."
+                    # (Q256) the one fact Jen read: the file was not there, or could not be read, a moment ago
+                    + (
+                        ""
+                        if is_there
+                        else f" Jen did not find {path} when it read it just now."
+                        if state == NOT_THERE
+                        else f" Jen could not read {path} just now."
+                    )
                 ],
                 old=old,
                 new=new,
@@ -1027,6 +1052,7 @@ def _change_held(server: dict, name: str, choice: str, path: str, maxsize: int, 
             [f"{unproven}. The previous logging was already in place when Jen went to put it back. {cause}"],
             old=old,
             new=new,
+            already=True,  # (Q256) the audit row does not say "put back" of a put-back that wrote nothing
         )
     runs, now_sentence = _writes_now(server, name)
     return _result(
@@ -1034,8 +1060,8 @@ def _change_held(server: dict, name: str, choice: str, path: str, maxsize: int, 
         "put-back-failed",
         "error",
         [
-            f"{unproven}, and putting the previous logging back failed: "
-            + " ".join(_as_sentence(text) for _level, text in undone.lines)
+            f"{unproven}, and putting the previous logging back failed"
+            + (": " + " ".join(_as_sentence(text) for _level, text in undone.lines) if undone.lines else ".")
             + f"{now_sentence} {cause} Then choose again."
         ],
         old=old,
