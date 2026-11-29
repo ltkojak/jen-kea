@@ -247,8 +247,12 @@ class TestOneRuleForHasAReservation:
         _as(client, db, role, subnets, f"q250b_v6_{role}")
         _says(client, role, False)
 
-    def test_the_rule_itself(self):
+    def test_the_rule_itself(self, monkeypatch):
+        from jen import extensions
         from jen.models.user import User
+
+        # (Q257) "one of its own subnets" is one Jen's map names
+        monkeypatch.setattr(extensions, "SUBNET_MAP", {1: {"name": "one"}, 2: {"name": "two"}})
 
         one = User(5, "u", "admin", subnet_access=[1])
         every = User(6, "v", "admin", subnet_access=None)
@@ -260,8 +264,10 @@ class TestOneRuleForHasAReservation:
     def test_the_filters_condition_is_the_rule(self):
         from jen.routes import leases
 
+        # (Q257) by hardware address: identifier type 0
         assert leases.RESERVED_VISIBLE == (
-            "EXISTS (SELECT 1 FROM hosts h WHERE h.dhcp_identifier = l.hwaddr AND (h.dhcp4_subnet_id = 0 OR FIND_IN_SET(h.dhcp4_subnet_id, %s)))"
+            "EXISTS (SELECT 1 FROM hosts h WHERE h.dhcp_identifier = l.hwaddr AND h.dhcp_identifier_type = 0 "
+            "AND (h.dhcp4_subnet_id = 0 OR FIND_IN_SET(h.dhcp4_subnet_id, %s)))"
         )
         assert leases.RESERVED_VISIBLE.count("%s") == 1
 
@@ -286,10 +292,10 @@ _HOSTS_READS = {
     "jen/routes/ddns.py": (1, 0, "DDNS status lists reservation names, each row filtered by the caller's subnets"),
     "jen/routes/devices.py": (1, 1, "the Devices list's mark"),
     "jen/routes/leases.py": (
+        6,
         5,
-        4,
-        "the row's mark, the Reserved filter for every subnet and for the caller's, and (Q251) the bulk-release guard, which asks the rule of the row's "
-        "checkbox (4); the IP map reads one subnet the caller was checked for",
+        "the row's mark, the Reserved filter for every subnet and for the caller's, (Q251) the bulk-release guard, which asks the rule of the row's "
+        "checkbox, and (Q257) the single release, which asks the rule of the row's menu (5); the IP map reads one subnet the caller was checked for",
     ),
     "jen/routes/reservations.py": (
         15,
@@ -360,7 +366,7 @@ class TestEveryReadOfHostsIsPlaced:
             "a query of the hosts table was added or removed: read it, and if its answer says a client has a reservation on a list or a card, "
             "hold it to access.sees_reservation_in before placing it on _HOSTS_READS"
         )
-        assert sum(found.values()) == 53 and sum(j for _n, j, _w in _HOSTS_READS.values()) == 6
+        assert sum(found.values()) == 54 and sum(j for _n, j, _w in _HOSTS_READS.values()) == 7
 
     def test_each_file_that_judges_asks_the_one_rule(self):
         for rel, (_n, judges, why) in _HOSTS_READS.items():

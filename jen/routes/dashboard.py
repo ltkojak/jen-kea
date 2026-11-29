@@ -663,7 +663,8 @@ def api_top_devices():
                     # (Q250) and only one the caller counts (`sees_reservation_in`: its own subnets and the global ones): the pin read every subnet, so a
                     # one-subnet account's device was pinned by a reservation in a subnet it may not see.
                     kcur.execute(
-                        "SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE HEX(dhcp_identifier)=%s AND dhcp4_subnet_id IS NOT NULL",
+                        # (Q257) by hardware address: identifier type 0
+                        "SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE HEX(dhcp_identifier)=%s AND dhcp_identifier_type=0 AND dhcp4_subnet_id IS NOT NULL",
                         (mac_hex,),
                     )
                     has_reservation = any(sees_reservation_in(current_user, h["subnet_id"]) for h in kcur.fetchall())

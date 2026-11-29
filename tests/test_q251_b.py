@@ -166,12 +166,13 @@ class TestTheHostnameSearchKeepsAnIpv6RowForNobodyRestricted:
         page = _search(client)
         assert HEADING in page and _colon(MAC_A) in page.lower() and _colon(MAC_B) in page.lower()
 
-    @pytest.mark.parametrize("subnet", [None, 2, 0])
+    @pytest.mark.parametrize("subnet", [2, 0])
     @pytest.mark.parametrize("who", ["superadmin", "admin"])
     def test_an_account_with_every_subnet_is_answered_as_before(
         self, client, logged_in_client, db, shared_name, who, subnet
     ):
-        """As on v7.2.0-beta.8: nothing is judged for an account that sees every subnet."""
+        """As on v7.2.0-beta.8: nothing is judged for an account that sees every subnet. (Q257) An IPv6 row is no client of the name for any account:
+        `tests/test_q257.py::TestAHostnameIsFoundAmongIpv4Reservations`."""
         shared_name(subnet)
         if who == "admin":
             _as(client, db, "admin", None, "q251b_every")
@@ -192,7 +193,9 @@ class TestTheHostnameSearchKeepsAnIpv6RowForNobodyRestricted:
         shared_name(None)
         assert subject.macs_for_hostname(SHARED, {1}) == {_colon(MAC_A)}
         assert subject.macs_for_hostname(SHARED, set()) == set()
-        assert subject.macs_for_hostname(SHARED, None) == {_colon(MAC_A), _colon(MAC_B)}
+        assert subject.macs_for_hostname(SHARED, None) == {
+            _colon(MAC_A)
+        }  # (Q257) for an account that sees every subnet too
 
 
 # ── row 2 (BK6): "View reservation" for a global reservation ─────────────────
@@ -434,6 +437,8 @@ def _reserved_count(page):
 
 class TestTheReservedMarkAndFilterAskTheStoredList:
     def test_a_reservation_in_a_stored_subnet_jens_map_does_not_name(self, client, db):
+        """The mark, the count and the filter are one answer (Q251). (Q257) That answer is now "not counted": the set is the subnets of the account's list
+        that the map names, the one the Reservations list and Investigate show it."""
         from jen import extensions
 
         assert 7 not in extensions.SUBNET_MAP and 1 in extensions.SUBNET_MAP
@@ -441,10 +446,10 @@ class TestTheReservedMarkAndFilterAskTheStoredList:
         _host(db, MAC_A, 7, RES_NAME, ip="10.99.7.166")
         _as(client, db, "admin", [1, 7], "q251b_two")
         page = client.get("/leases").get_data(as_text=True)
-        assert "badge-reserved" in _lease_row(page), "the row's mark"
-        assert _reserved_count(page) == 1
-        assert _lease_row(client.get("/leases?reserved=1").get_data(as_text=True)) is not None, (
-            "the filter lists the row its count counted"
+        assert "badge-reserved" not in _lease_row(page), "the row's mark"
+        assert _reserved_count(page) == 0
+        assert _lease_row(client.get("/leases?reserved=1").get_data(as_text=True)) is None, (
+            "the filter lists what its count counted"
         )
 
     def test_a_reservation_in_a_subnet_the_account_does_not_store_is_still_none(self, client, db):
@@ -460,18 +465,20 @@ class TestTheReservedMarkAndFilterAskTheStoredList:
         _host(db, MAC_A, 7, RES_NAME, ip="10.99.7.166")
         assert _lease_row(logged_in_client.get("/leases?reserved=1").get_data(as_text=True)) is not None
 
-    def test_the_parameter_is_the_stored_list(self):
+    def test_the_parameter_is_the_marks_own_set(self, monkeypatch):
+        """(Q257) the subnets of the account's list that the map names: `access.sees_reservation_in` reads the same set."""
+        from jen import extensions
         from jen.models.user import User
         from jen.routes import leases
 
-        assert leases._stored_subnet_ids(User(5, "u", "admin", subnet_access=[1, 7])) == "1,7"
-        assert leases._stored_subnet_ids(User(5, "u", "admin", subnet_access=[])) == ""
-        assert leases._stored_subnet_ids(User(5, "u", "admin", subnet_access=[1, "x"])) == "", (
+        monkeypatch.setattr(extensions, "SUBNET_MAP", {1: {"name": "one"}})
+        assert leases._counted_subnet_ids(User(5, "u", "admin", subnet_access=[1, 7])) == "1"
+        assert leases._counted_subnet_ids(User(5, "u", "admin", subnet_access=[])) == ""
+        assert leases._counted_subnet_ids(User(5, "u", "admin", subnet_access=[1, "x"])) == "", (
             "a list the model reads as no subnets"
         )
         text = _src("jen/routes/leases.py")
-        assert "params.append(_stored_subnet_ids(current_user))" in text
-        assert "accessible_subnet_ids(extensions.SUBNET_MAP)" not in text
+        assert "params.append(_counted_subnet_ids(current_user))" in text and "_stored_subnet_ids" not in text
 
 
 # ── row 7 (BK13): the stale-reservation alert ────────────────────────────────
@@ -529,7 +536,8 @@ class TestTheStaleReservationAlertReadsIpv4Reservations:
         body = _src("jen/services/alerts.py").split("def check_stale_reservation_alerts(", 1)[1].split("\ndef ", 1)[0]
         assert (
             '"SELECT inet_ntoa(ipv4_address) AS ip, hostname, dhcp4_subnet_id FROM hosts WHERE dhcp_identifier=UNHEX(%s) AND dhcp_identifier_type=0 "\n'
-            '            "AND dhcp4_subnet_id IS NOT NULL",'
+            "            # (Q257) a client reserved in two places is told with its first reservation, the one the Devices list shows, every time: no order was any row\n"
+            '            "AND dhcp4_subnet_id IS NOT NULL ORDER BY host_id LIMIT 1",'
         ) in body
 
 

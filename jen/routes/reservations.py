@@ -1110,7 +1110,8 @@ def import_reservations():
                     )
                     ip_taken = bool(cur.fetchone()) or (ip, subnet_id) in seen_ips
                     cur.execute(
-                        "SELECT host_id FROM hosts WHERE dhcp_identifier=UNHEX(%s) AND dhcp4_subnet_id=%s",
+                        # (Q257) by hardware address, the type the row below is stored with: another identifier type with the same bytes is no duplicate to Kea
+                        "SELECT host_id FROM hosts WHERE dhcp_identifier=UNHEX(%s) AND dhcp_identifier_type=0 AND dhcp4_subnet_id=%s",
                         (mac_bytes, subnet_id),
                     )
                     mac_taken = bool(cur.fetchone()) or (mac_bytes, subnet_id) in seen_macs

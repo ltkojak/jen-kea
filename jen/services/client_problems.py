@@ -109,6 +109,8 @@ MAX_DB_ROWS = 500
 MAX_NEW_KEYS_PER_SWEEP = 200
 
 _lock = threading.Lock()
+#: (Q257) how long `note_read` waits for a running sweep before it writes its read anyway
+NOTE_READ_WAIT_S = 20
 
 
 def _now() -> datetime:
@@ -588,9 +590,16 @@ def note_read(server: dict, path: str) -> None:
     """Q251 - a successful read of `server`'s log at `path` that the sweep did not make: the Kea logging card's proof (`kea_log_trace.change_log_output`) has just read
     that file through the same helper op the sweep uses. Recorded exactly as a sweep's own good read (the time, no error, no misses, the path), so Health's "Problems
     inbox sweep" row and the dashboard's banner stop saying the log is missing at once and not at the next sweep. Only the read is recorded: the watermark, the events
-    and the alerts stay the sweep's. A server with no SSH has no row to correct. Never raises (`_note_server`)."""
+    and the alerts stay the sweep's. A server with no SSH has no row to correct. Never raises (`_note_server`).
+    (Q257) Written under the sweep's lock: a sweep that chose the OLD path before the change wrote its failure for that path after this read, and the row said the
+    log was missing until the next sweep. It waits for a running sweep at most `NOTE_READ_WAIT_S` and then writes anyway, so a slow host never holds the card."""
     if server.get("ssh_host") and server.get("id") is not None:
-        _note_server(server.get("id"), True, "", _now().replace(microsecond=0), path)
+        held = _lock.acquire(timeout=NOTE_READ_WAIT_S)
+        try:
+            _note_server(server.get("id"), True, "", _now().replace(microsecond=0), path)
+        finally:
+            if held:
+                _lock.release()
 
 
 def _note_swept(now: datetime) -> None:

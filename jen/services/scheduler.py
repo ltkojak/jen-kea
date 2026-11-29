@@ -18,6 +18,9 @@ _start_error = (
 
 #: (Q251) seconds after `start_scheduler` at which the Problems inbox sweep runs for the first time
 FIRST_PROBLEMS_SWEEP_S = 45
+#: (Q257) how late a Problems sweep may fire and still run. APScheduler's default is one second: a first sweep that woke later than that was skipped to the next
+#: interval, five minutes on. Under the interval, so a late run never meets the next one.
+PROBLEMS_SWEEP_GRACE_S = 240
 
 #: the jobs `start_scheduler` registers - the Health Center's liveness row requires every one of them
 CORE_JOB_IDS = (
@@ -89,6 +92,7 @@ def start_scheduler(app):
         args=[app],
         max_instances=1,
         coalesce=True,
+        misfire_grace_time=PROBLEMS_SWEEP_GRACE_S,
         next_run_time=datetime.now(timezone.utc) + timedelta(seconds=FIRST_PROBLEMS_SWEEP_S),
     )
     # Q216 (AA12): every hour, re-read the FACTS about each server whose changes go over the daemon's API (the consent is never re-asked; a fact it does not cover closes the gate)

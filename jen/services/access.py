@@ -135,14 +135,20 @@ def sees_reservation_in(account, subnet_id) -> bool:
     """Q250 - ONE rule for "this client has a reservation" on a list or a card (the Leases list, the Devices list, the dashboard's Top devices). `subnet_id` is the
     `dhcp4_subnet_id` of a `hosts` row. An IPv4 reservation is a row whose id is not NULL (NULL is an IPv6 reservation: it never counts). An account that sees
     every subnet counts every one. An account that does not counts a reservation in one of its own subnets and Kea's global ones (subnet 0, which belongs to no
-    subnet an account can be scoped out of - the rule `client_subject.authorize` has always applied on Investigate), and no reservation in a subnet it may not see."""
+    subnet an account can be scoped out of - the rule `client_subject.authorize` has always applied on Investigate), and no reservation in a subnet it may not see.
+    (Q257) "One of its own subnets" is one Jen's subnet map names: the Reservations list and Investigate show such an account the subnets of its list cut to the map
+    (`add_subnet_restriction`, `get_accessible_subnet_map`), so a reservation in a subnet its list holds and the map does not name was marked Reserved on Leases
+    and opened an empty list."""
     if subnet_id is None:
         return False
     if account.all_subnets:
         return True
     if not isinstance(subnet_id, bool) and subnet_id == 0:
         return True
-    return account.can_access_subnet(subnet_id)
+    from jen import extensions
+
+    # `can_access_subnet` is True only for a whole number, so `int` cannot raise here
+    return account.can_access_subnet(subnet_id) and int(subnet_id) in extensions.SUBNET_MAP
 
 
 def superadmin_required(f):

@@ -859,7 +859,10 @@ filters**, which drops every filter and keeps your rows-per-page and sort order.
 
 On Leases the two counts are links: "9 expire within the hour" lists only those leases (`?expiring=1`) and "14 reserved" only the leases whose client has a reservation (`?reserved=1`). Each
 is one more condition of the list's own query, so it stays inside the subnets the account may see: a subnet-restricted account's "reserved" matches a reservation only in a subnet it may see,
-which is also what its count and its rows' **Reserved** marks say. The filters are kept by a search, a sort and a page change, can be saved with **Save Filter**, and do not apply to the history.
+which is also what its count and its rows' **Reserved** marks say. A subnet it may see is one of its own that Jen's `[subnets]` names, which is what the
+Reservations list and Investigate show it too. A reservation of a client is one made by hardware address: a client-id, circuit-id, flex-id or DUID reservation
+whose bytes happen to equal a client's hardware address belongs to another client and marks nothing. The lease of a client with a reservation is not released,
+one at a time or in bulk: Kea would give it the reserved address again. The filters are kept by a search, a sort and a page change, can be saved with **Save Filter**, and do not apply to the history.
 
 The rows-per-page choice on Leases, Devices and Reservations is remembered in the browser, one value per page, in a small cookie named `jen_view` (it holds nothing but those choices, is not a
 secret, and is sent only to Jen). Show all, 50, 100 and 250 are the only values it accepts; anything else in it is ignored and rewritten. The history and stale-only views are not remembered:

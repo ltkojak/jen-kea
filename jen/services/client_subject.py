@@ -558,15 +558,15 @@ def macs_for_hostname(hostname: str, accessible_ids=None) -> set[str]:
             macs |= {_hex_to_mac(r["h"]) for r in cur.fetchall() if r["h"] and keep(r["subnet_id"])}
             cur.execute(
                 "SELECT HEX(dhcp_identifier) AS h, dhcp4_subnet_id AS subnet_id FROM hosts "
-                "WHERE hostname=%s AND dhcp_identifier_type=0",
+                "WHERE hostname=%s AND dhcp_identifier_type=0 AND dhcp4_subnet_id IS NOT NULL",
                 (hostname,),
             )
             # A GLOBAL reservation (dhcp4_subnet_id 0) belongs to no subnet a caller can be scoped out of, and
             # `authorize()` keeps it for everyone, so its client is found by name as it is by MAC. A row whose
-            # dhcp4_subnet_id is NULL is an IPv6 reservation, not a global one (Q251): it is judged like any row
-            # of a subnet - kept for an unrestricted caller only. Read as "no subnet, so global" it handed a
-            # restricted caller a second MAC for the name, and the page answered "More than one client uses that
-            # hostname" about a reservation outside the caller's subnets.
+            # dhcp4_subnet_id is NULL is an IPv6 reservation, not a global one (Q251), and it names no client this
+            # page can show: a hardware address is resolved through IPv4 leases and reservations and the device
+            # (Q257: the statement leaves it out for every caller. Kept for an unrestricted one, it made "More than
+            # one client uses that hostname" with a candidate whose own page answered that no client matched.)
             macs |= {
                 _hex_to_mac(r["h"]) for r in cur.fetchall() if r["h"] and (r["subnet_id"] == 0 or keep(r["subnet_id"]))
             }

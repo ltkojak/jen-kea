@@ -600,6 +600,11 @@ def set_user_timeout(user_id):
     return redirect(url_for("users.users"))
 
 
+#: (Q257) why a single sign-on account's role is not set by the role-only route: `oidc.find_or_create_user` writes it again at every sign-in, and Edit User
+#: has kept it since Q21. "Role Mapping" is the field's label on the Access & Security page's Single Sign-On card.
+SSO_ROLE_SENTENCE = "Set by the identity provider at every sign-in (Role Mapping under Settings → Access & Security → Single Sign-On), so it is not edited here."
+
+
 @bp.route("/users/set-role/<int:user_id>", methods=["POST"])
 @login_required
 @_superadmin_required
@@ -614,10 +619,14 @@ def set_user_role(user_id):
     try:
         with __db.jen_db() as db:
             with db.cursor() as cur:
-                cur.execute("SELECT username, role FROM users WHERE id=%s", (user_id,))
+                cur.execute("SELECT username, role, auth_provider FROM users WHERE id=%s", (user_id,))
                 row = cur.fetchone()
                 if not row:
                     flash("User not found.", "error")
+                    return redirect(url_for("users.users"))
+                if row["auth_provider"] == "oidc":
+                    # (Q257) as in `edit_user` and `set_user_subnets`: refused, nothing changed
+                    flash(SSO_ROLE_SENTENCE, "error")
                     return redirect(url_for("users.users"))
                 # Protect last superadmin
                 if row["role"] == "superadmin" and role != "superadmin":
@@ -841,6 +850,13 @@ def edit_user(user_id):
                         flash("Cannot demote the last Superadmin account.", "error")
                         return redirect(url_for("users.users"))
 
+                # (Q257) the audit row names what this save set. For a single sign-on account that is the timeout: its role and subnets went back as stored,
+                # and the row read "role=admin subnets=[1]" as if the editor had chosen them.
+                if row["auth_provider"] == "oidc":
+                    saved = f"timeout={timeout_val} (single sign-on: role and subnets are the identity provider's, not changed)"
+                else:
+                    saved = f"role={role} subnets={subnet_access or 'all'} timeout={timeout_val}"
+
                 # Apply all changes in one update
                 if new_pw:
                     cur.execute(
@@ -854,7 +870,7 @@ def edit_user(user_id):
                     __user.audit(
                         "EDIT_USER",
                         row["username"],
-                        f"role={role} subnets={subnet_access or 'all'} timeout={timeout_val} password=reset",
+                        f"{saved} password=reset",
                     )
                 else:
                     cur.execute(
@@ -868,7 +884,7 @@ def edit_user(user_id):
                     __user.audit(
                         "EDIT_USER",
                         row["username"],
-                        f"role={role} subnets={subnet_access or 'all'} timeout={timeout_val}",
+                        saved,
                     )
 
             db.commit()

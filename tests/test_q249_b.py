@@ -405,7 +405,8 @@ class TestAReservationIsOneWithAnIpv4Subnet:
     def test_the_condition_is_the_decided_one(self):
         from jen.routes import leases
 
-        assert leases.V4_RESERVATION.format(h="h.") == "h.dhcp4_subnet_id IS NOT NULL", (
+        # (Q257) and by hardware address: identifier type 0
+        assert leases.V4_RESERVATION.format(h="h.") == "h.dhcp_identifier_type = 0 AND h.dhcp4_subnet_id IS NOT NULL", (
             "0 is Kea's global IPv4 reservation"
         )
         assert leases.V4_RESERVATION.format(h="h.") in leases.RESERVED_ANY

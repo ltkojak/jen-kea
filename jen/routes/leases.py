@@ -34,22 +34,26 @@ EXPIRING_SOON = "l.expire <= NOW() + INTERVAL 1 HOUR"
 #: reservation in the same table with `dhcp4_subnet_id` NULL, and one identified by the same hardware address marked the client's IPv4 lease Reserved (and broke
 #: the page for a subnet-restricted account). Subnet 0 is Kea's GLOBAL IPv4 reservation and is one: it marks the lease for every account (Q250: it belongs to
 #: no subnet an account can be scoped out of - `access.sees_reservation_in` is the one rule of who counts which reservation).
+#: (Q257) and it is a reservation BY HARDWARE ADDRESS: identifier type 0. Kea keeps a DUID, circuit-id, client-id and flex-id reservation in the same column,
+#: and one whose bytes equal a client's hardware address is another client's (what Investigate and the stale-reservation alert have always read).
 #: `{h}` is the alias of the hosts table, with its dot, or nothing.
-V4_RESERVATION = "{h}dhcp4_subnet_id IS NOT NULL"
+V4_RESERVATION = "{h}dhcp_identifier_type = 0 AND {h}dhcp4_subnet_id IS NOT NULL"
 #: "reserved": the lease's client has a reservation - what the summary's "N reserved" has counted since Q206 ...
 #: (written out as ONE literal: `tests/test_q249_b.py` holds it to `V4_RESERVATION`, and a string built with `+` reads as assembled SQL to bandit, B608)
-RESERVED_ANY = "EXISTS (SELECT 1 FROM hosts h WHERE h.dhcp_identifier = l.hwaddr AND h.dhcp4_subnet_id IS NOT NULL)"
+RESERVED_ANY = "EXISTS (SELECT 1 FROM hosts h WHERE h.dhcp_identifier = l.hwaddr AND h.dhcp_identifier_type = 0 AND h.dhcp4_subnet_id IS NOT NULL)"
 #: ... in a subnet the caller may see (Q206, SP-1: a hidden subnet's reservation never changes a visible answer), or a global one (Q250: subnet 0; the SQL of
 #: `access.sees_reservation_in`). The parameter is the caller's own subnet ids, "1,3". A NULL id (an IPv6 reservation) matches neither half.
-RESERVED_VISIBLE = "EXISTS (SELECT 1 FROM hosts h WHERE h.dhcp_identifier = l.hwaddr AND (h.dhcp4_subnet_id = 0 OR FIND_IN_SET(h.dhcp4_subnet_id, %s)))"
+RESERVED_VISIBLE = (
+    "EXISTS (SELECT 1 FROM hosts h WHERE h.dhcp_identifier = l.hwaddr AND h.dhcp_identifier_type = 0 "
+    "AND (h.dhcp4_subnet_id = 0 OR FIND_IN_SET(h.dhcp4_subnet_id, %s)))"
+)
 
 
-def _stored_subnet_ids(account) -> str:
-    """Q251 - the subnet ids an account that does not see every subnet STORES, as the "1,3" `RESERVED_VISIBLE` is given: the same list
-    `User.can_access_subnet` answers from (`subnet_access_list`), so the Reserved filter and the row's Reserved mark ask one set."""
-    return ",".join(
-        str(i) for i in (account.subnet_access_list or []) if isinstance(i, int) and not isinstance(i, bool)
-    )
+def _counted_subnet_ids(account) -> str:
+    """The subnet ids in which an account that does not see every subnet counts a reservation, as the "1,3" `RESERVED_VISIBLE` is given: the subnets of its
+    own list that Jen's subnet map names, the set `access.sees_reservation_in` answers from, so the Reserved filter and the row's Reserved mark ask one set.
+    (Q251 gave the stored list, to match the mark; Q257 moved the mark and this together to the set the Reservations list and Investigate show.)"""
+    return ",".join(str(i) for i in account.accessible_subnet_ids(extensions.SUBNET_MAP))
 
 
 def _JEN_VERSION():
@@ -154,10 +158,8 @@ def leases():
                         where.append(RESERVED_ANY)
                     else:
                         where.append(RESERVED_VISIBLE)
-                        # (Q251) the account's STORED subnet ids, the list `can_access_subnet` (and so the row's mark, `sees_reservation_in`) reads. This was
-                        # the stored list cut to Jen's subnet map: an account scoped to a subnet the map does not name read "1 reserved" above a filter
-                        # that listed nothing.
-                        params.append(_stored_subnet_ids(current_user))
+                        # the set the row's mark reads (`sees_reservation_in`): the count above the list and the filter under it never disagree (Q251)
+                        params.append(_counted_subnet_ids(current_user))
                 where_str = " AND ".join(where) if where else "1=1"
                 cur.execute(f"SELECT COUNT(*) as cnt FROM lease4 l WHERE {where_str}", params)
                 total = cur.fetchone()["cnt"]
@@ -381,6 +383,10 @@ def delete_stale_leases():
     return redirect(url_for("leases.leases"))
 
 
+#: (Q257) what a release of a reserved client's lease is answered: nothing was released
+RELEASE_RESERVED = "The client that holds {ip} has a reservation, so its lease was not released: Kea would give it the reserved address again."
+
+
 @bp.route("/leases/release", methods=["POST"])
 @login_required
 @_admin_required
@@ -396,7 +402,7 @@ def release_lease():
                 # before touching it — previously any admin could release
                 # any lease system-wide by IP alone, no subnet check at all.
                 cur.execute(
-                    f"SELECT subnet_id FROM lease4 WHERE inet_ntoa(address)=%s AND {ACTIVE_LEASE4}",  # nosec B608 - a fixed constant
+                    f"SELECT subnet_id, HEX(hwaddr) AS mac_hex FROM lease4 WHERE inet_ntoa(address)=%s AND {ACTIVE_LEASE4}",  # nosec B608 - a fixed constant
                     (ip,),
                 )
                 row = cur.fetchone()
@@ -406,6 +412,15 @@ def release_lease():
                 if not current_user.can_access_subnet(row["subnet_id"]):
                     # v5.69.0-beta.2 (Q171): the same sentence and status as an IP with no lease - a different one told a restricted admin which hidden addresses are leased
                     flash(f"No active lease found for {ip}.", "warning")
+                    return redirect(url_for("leases.leases"))
+                # (Q257) the rule of the row's menu, which offers no "Release lease" for a reserved client, and of the bulk release below: a hand-made post
+                # released the lease of a client with a reservation.
+                cur.execute(
+                    f"SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE HEX(dhcp_identifier)=%s AND {V4_RESERVATION.format(h='')}",  # nosec B608 - a fixed constant
+                    (row["mac_hex"] or "",),
+                )
+                if any(sees_reservation_in(current_user, h["subnet_id"]) for h in cur.fetchall()):
+                    flash(RELEASE_RESERVED.format(ip=ip), "warning")
                     return redirect(url_for("leases.leases"))
                 cur.execute("UPDATE lease4 SET state=1 WHERE inet_ntoa(address)=%s", (ip,))
                 affected = cur.rowcount
@@ -435,7 +450,8 @@ def bulk_release_leases():
     single summary flash rather than one per lease.
 
     Reserved leases are excluded here the same way they're excluded
-    from the single-lease "Release lease" action — releasing a
+    from the single-lease "Release lease" action (`release_lease`
+    asks the same question since Q257) — releasing a
     reserved IP's active binding doesn't accomplish much, since Kea
     will just reissue the same reservation on the next renewal. The
     template only renders a checkbox for non-reserved rows in the
@@ -469,7 +485,7 @@ def bulk_release_leases():
                         # list): this asked only for a reservation in the lease's OWN subnet, so a hand-made post released the lease of a client with a
                         # global reservation, whose box the page disables.
                         cur.execute(
-                            "SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE HEX(dhcp_identifier)=%s AND dhcp4_subnet_id IS NOT NULL",
+                            f"SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE HEX(dhcp_identifier)=%s AND {V4_RESERVATION.format(h='')}",  # nosec B608 - a fixed constant
                             (row["mac_hex"] or "",),
                         )
                         if any(sees_reservation_in(current_user, h["subnet_id"]) for h in cur.fetchall()):
