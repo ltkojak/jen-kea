@@ -1,0 +1,5010 @@
+{
+ "a client's leases, by mac and by address (row 47)": {
+  "none": {
+   "by address": [
+    {
+     "client_id": null,
+     "expire": "<t>",
+     "hostname": "",
+     "ip": "10.71.0.16",
+     "subnet_id": 71,
+     "user_context": null,
+     "valid_lifetime": 3600
+    }
+   ],
+   "by address, past expiry": [],
+   "declined by mac": [],
+   "past expiry by mac": [],
+   "roamer by mac": [
+    {
+     "client_id": "01AA7100000017",
+     "expire": "<t>",
+     "hostname": "roamer",
+     "ip": "10.71.0.17",
+     "subnet_id": 71,
+     "user_context": "{\"ISC\": {\"relay-info\": {\"remote-id\": \"q259\"}}}",
+     "valid_lifetime": 3600
+    }
+   ]
+  }
+ },
+ "about, active leases per subnet (row 42)": {
+  "all": {
+   "rows": [
+    "id 71 Q259 East 10.71.0.0/24 5",
+    "id 72 Q259 West 10.72.0.0/24 2"
+   ],
+   "status": 200
+  },
+  "east": {
+   "rows": [
+    "id 71 Q259 East 10.71.0.0/24 5"
+   ],
+   "status": 200
+  }
+ },
+ "api stats (rows 10, 11)": {
+  "all": {
+   "error": null,
+   "pool_sizes": {
+    "71": 13,
+    "72": 4
+   },
+   "status": 200,
+   "subnets": {
+    "71": {
+     "active": 5,
+     "cidr": "10.71.0.0/24",
+     "dynamic": 4,
+     "name": "Q259 East",
+     "pool_used": 5,
+     "reservations": 3
+    },
+    "72": {
+     "active": 2,
+     "cidr": "10.72.0.0/24",
+     "dynamic": 2,
+     "name": "Q259 West",
+     "pool_used": 2,
+     "reservations": 1
+    }
+   }
+  },
+  "east": {
+   "error": null,
+   "pool_sizes": {
+    "71": 13
+   },
+   "status": 200,
+   "subnets": {
+    "71": {
+     "active": 5,
+     "cidr": "10.71.0.0/24",
+     "dynamic": 4,
+     "name": "Q259 East",
+     "pool_used": 5,
+     "reservations": 3
+    }
+   }
+  }
+ },
+ "api v1 device by mac, in the other subnet": {
+  "all": {
+   "body": {
+    "current_lease": {
+     "expires": "<t>",
+     "hostname": "hotel",
+     "ip": "10.72.0.13",
+     "obtained": "<t>"
+    },
+    "device_name": "",
+    "first_seen": "<t>",
+    "last_hostname": "hotel",
+    "last_ip": "10.72.0.13",
+    "last_seen": "<t>",
+    "mac": "aa:72:00:00:00:13",
+    "online": true,
+    "owner": "",
+    "subnet_name": "Q259 West"
+   },
+   "status": 200
+  },
+  "east": {
+   "body": {
+    "error": "Device not found."
+   },
+   "status": 404
+  }
+ },
+ "api v1 device by mac, the roamer (row 5)": {
+  "all": {
+   "body": {
+    "current_lease": {
+     "expires": "<t>",
+     "hostname": "roamer",
+     "ip": "10.71.0.17",
+     "obtained": "<t>"
+    },
+    "device_name": "Roaming laptop",
+    "first_seen": "<t>",
+    "last_hostname": "roamer",
+    "last_ip": "10.71.0.17",
+    "last_seen": "<t>",
+    "mac": "aa:71:00:00:00:17",
+    "online": true,
+    "owner": "",
+    "subnet_name": "Q259 East"
+   },
+   "status": 200
+  },
+  "east": {
+   "body": {
+    "current_lease": {
+     "expires": "<t>",
+     "hostname": "roamer",
+     "ip": "10.71.0.17",
+     "obtained": "<t>"
+    },
+    "device_name": "Roaming laptop",
+    "first_seen": "<t>",
+    "last_hostname": "roamer",
+    "last_ip": "10.71.0.17",
+    "last_seen": "<t>",
+    "mac": "aa:71:00:00:00:17",
+    "online": true,
+    "owner": "",
+    "subnet_name": "Q259 East"
+   },
+   "status": 200
+  }
+ },
+ "api v1 lease by mac, declined in the other subnet": {
+  "all": {
+   "body": {
+    "active": false,
+    "expires": "<t>",
+    "hostname": "golf",
+    "ip": "10.72.0.12",
+    "mac": "aa:72:00:00:00:12",
+    "obtained": "<t>",
+    "subnet_id": 72,
+    "subnet_name": "Q259 West",
+    "valid_lifetime": 86400
+   },
+   "status": 200
+  },
+  "east": {
+   "body": {
+    "error": "No lease found for this MAC address."
+   },
+   "status": 404
+  }
+ },
+ "api v1 lease by mac, nobody": {
+  "all": {
+   "body": {
+    "error": "No lease found for this MAC address."
+   },
+   "status": 404
+  },
+  "east": {
+   "body": {
+    "error": "No lease found for this MAC address."
+   },
+   "status": 404
+  }
+ },
+ "api v1 lease by mac, past its expiry": {
+  "all": {
+   "body": {
+    "active": false,
+    "expires": "<t>",
+    "hostname": "charlie",
+    "ip": "10.71.0.13",
+    "mac": "aa:71:00:00:00:13",
+    "obtained": "<t>",
+    "subnet_id": 71,
+    "subnet_name": "Q259 East",
+    "valid_lifetime": 3600
+   },
+   "status": 200
+  },
+  "east": {
+   "body": {
+    "active": false,
+    "expires": "<t>",
+    "hostname": "charlie",
+    "ip": "10.71.0.13",
+    "mac": "aa:71:00:00:00:13",
+    "obtained": "<t>",
+    "subnet_id": 71,
+    "subnet_name": "Q259 East",
+    "valid_lifetime": 3600
+   },
+   "status": 200
+  }
+ },
+ "api v1 lease by mac, the roamer (row 4)": {
+  "all": {
+   "body": {
+    "active": true,
+    "expires": "<t>",
+    "hostname": "roamer",
+    "ip": "10.71.0.17",
+    "mac": "aa:71:00:00:00:17",
+    "obtained": "<t>",
+    "subnet_id": 71,
+    "subnet_name": "Q259 East",
+    "valid_lifetime": 3600
+   },
+   "status": 200
+  },
+  "east": {
+   "body": {
+    "active": true,
+    "expires": "<t>",
+    "hostname": "roamer",
+    "ip": "10.71.0.17",
+    "mac": "aa:71:00:00:00:17",
+    "obtained": "<t>",
+    "subnet_id": 71,
+    "subnet_name": "Q259 East",
+    "valid_lifetime": 3600
+   },
+   "status": 200
+  }
+ },
+ "api v1 leases (row 3)": {
+  "all": {
+   "body": {
+    "count": 7,
+    "leases": [
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "bravo",
+      "ip": "10.71.0.11",
+      "mac": "aa:71:00:00:00:11",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 71,
+      "subnet_name": "Q259 East",
+      "valid_lifetime": 86400
+     },
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "foxtrot",
+      "ip": "10.72.0.11",
+      "mac": "aa:72:00:00:00:11",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 72,
+      "subnet_name": "Q259 West",
+      "valid_lifetime": 43200
+     },
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "alpha",
+      "ip": "10.71.0.10",
+      "mac": "aa:71:00:00:00:10",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 71,
+      "subnet_name": "Q259 East",
+      "valid_lifetime": 3600
+     },
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "",
+      "ip": "10.71.0.16",
+      "mac": "aa:71:00:00:00:16",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 71,
+      "subnet_name": "Q259 East",
+      "valid_lifetime": 3600
+     },
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "roamer",
+      "ip": "10.71.0.17",
+      "mac": "aa:71:00:00:00:17",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 71,
+      "subnet_name": "Q259 East",
+      "valid_lifetime": 3600
+     },
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "Printer-Hall",
+      "ip": "10.71.0.12",
+      "mac": "aa:71:00:00:00:12",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 71,
+      "subnet_name": "Q259 East",
+      "valid_lifetime": 7200
+     },
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "hotel",
+      "ip": "10.72.0.13",
+      "mac": "aa:72:00:00:00:13",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 72,
+      "subnet_name": "Q259 West",
+      "valid_lifetime": 1200
+     }
+    ]
+   },
+   "status": 200
+  },
+  "east": {
+   "body": {
+    "count": 5,
+    "leases": [
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "bravo",
+      "ip": "10.71.0.11",
+      "mac": "aa:71:00:00:00:11",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 71,
+      "subnet_name": "Q259 East",
+      "valid_lifetime": 86400
+     },
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "alpha",
+      "ip": "10.71.0.10",
+      "mac": "aa:71:00:00:00:10",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 71,
+      "subnet_name": "Q259 East",
+      "valid_lifetime": 3600
+     },
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "",
+      "ip": "10.71.0.16",
+      "mac": "aa:71:00:00:00:16",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 71,
+      "subnet_name": "Q259 East",
+      "valid_lifetime": 3600
+     },
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "roamer",
+      "ip": "10.71.0.17",
+      "mac": "aa:71:00:00:00:17",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 71,
+      "subnet_name": "Q259 East",
+      "valid_lifetime": 3600
+     },
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "Printer-Hall",
+      "ip": "10.71.0.12",
+      "mac": "aa:71:00:00:00:12",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 71,
+      "subnet_name": "Q259 East",
+      "valid_lifetime": 7200
+     }
+    ]
+   },
+   "status": 200
+  }
+ },
+ "api v1 leases, hostname contains": {
+  "all": {
+   "body": {
+    "count": 4,
+    "leases": [
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "bravo",
+      "ip": "10.71.0.11",
+      "mac": "aa:71:00:00:00:11",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 71,
+      "subnet_name": "Q259 East",
+      "valid_lifetime": 86400
+     },
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "foxtrot",
+      "ip": "10.72.0.11",
+      "mac": "aa:72:00:00:00:11",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 72,
+      "subnet_name": "Q259 West",
+      "valid_lifetime": 43200
+     },
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "roamer",
+      "ip": "10.71.0.17",
+      "mac": "aa:71:00:00:00:17",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 71,
+      "subnet_name": "Q259 East",
+      "valid_lifetime": 3600
+     },
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "hotel",
+      "ip": "10.72.0.13",
+      "mac": "aa:72:00:00:00:13",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 72,
+      "subnet_name": "Q259 West",
+      "valid_lifetime": 1200
+     }
+    ]
+   },
+   "status": 200
+  },
+  "east": {
+   "body": {
+    "count": 2,
+    "leases": [
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "bravo",
+      "ip": "10.71.0.11",
+      "mac": "aa:71:00:00:00:11",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 71,
+      "subnet_name": "Q259 East",
+      "valid_lifetime": 86400
+     },
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "roamer",
+      "ip": "10.71.0.17",
+      "mac": "aa:71:00:00:00:17",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 71,
+      "subnet_name": "Q259 East",
+      "valid_lifetime": 3600
+     }
+    ]
+   },
+   "status": 200
+  }
+ },
+ "api v1 leases, mac contains": {
+  "all": {
+   "body": {
+    "count": 2,
+    "leases": [
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "foxtrot",
+      "ip": "10.72.0.11",
+      "mac": "aa:72:00:00:00:11",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 72,
+      "subnet_name": "Q259 West",
+      "valid_lifetime": 43200
+     },
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "hotel",
+      "ip": "10.72.0.13",
+      "mac": "aa:72:00:00:00:13",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 72,
+      "subnet_name": "Q259 West",
+      "valid_lifetime": 1200
+     }
+    ]
+   },
+   "status": 200
+  },
+  "east": {
+   "body": {
+    "count": 0,
+    "leases": []
+   },
+   "status": 200
+  }
+ },
+ "api v1 leases, one subnet and a limit": {
+  "all": {
+   "body": {
+    "count": 2,
+    "leases": [
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "bravo",
+      "ip": "10.71.0.11",
+      "mac": "aa:71:00:00:00:11",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 71,
+      "subnet_name": "Q259 East",
+      "valid_lifetime": 86400
+     },
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "alpha",
+      "ip": "10.71.0.10",
+      "mac": "aa:71:00:00:00:10",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 71,
+      "subnet_name": "Q259 East",
+      "valid_lifetime": 3600
+     }
+    ]
+   },
+   "status": 200
+  },
+  "east": {
+   "body": {
+    "count": 2,
+    "leases": [
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "bravo",
+      "ip": "10.71.0.11",
+      "mac": "aa:71:00:00:00:11",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 71,
+      "subnet_name": "Q259 East",
+      "valid_lifetime": 86400
+     },
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "alpha",
+      "ip": "10.71.0.10",
+      "mac": "aa:71:00:00:00:10",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 71,
+      "subnet_name": "Q259 East",
+      "valid_lifetime": 3600
+     }
+    ]
+   },
+   "status": 200
+  }
+ },
+ "api v1 leases, the other subnet by name": {
+  "all": {
+   "body": {
+    "count": 2,
+    "leases": [
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "foxtrot",
+      "ip": "10.72.0.11",
+      "mac": "aa:72:00:00:00:11",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 72,
+      "subnet_name": "Q259 West",
+      "valid_lifetime": 43200
+     },
+     {
+      "device_type": "unknown",
+      "expires": "<t>",
+      "hostname": "hotel",
+      "ip": "10.72.0.13",
+      "mac": "aa:72:00:00:00:13",
+      "manufacturer": "",
+      "obtained": "<t>",
+      "subnet_id": 72,
+      "subnet_name": "Q259 West",
+      "valid_lifetime": 1200
+     }
+    ]
+   },
+   "status": 200
+  },
+  "east": {
+   "body": {
+    "error": "Unknown subnet: the subnet filter matches no subnet this key can see."
+   },
+   "status": 400
+  }
+ },
+ "api v1 subnets (rows 1, 2)": {
+  "all": {
+   "body": {
+    "count": 2,
+    "subnets": [
+     {
+      "active_leases": 5,
+      "cidr": "10.71.0.0/24",
+      "days_to_90pct": null,
+      "forecast": "insufficient",
+      "id": 71,
+      "name": "Q259 East",
+      "peak_30d": null,
+      "pool_size": 13,
+      "pool_used": 5,
+      "pools": [
+       "10.71.0.8 - 10.71.0.20"
+      ],
+      "reservations": 3,
+      "trend_per_day": null,
+      "utilization_pct": 38.5
+     },
+     {
+      "active_leases": 2,
+      "cidr": "10.72.0.0/24",
+      "days_to_90pct": null,
+      "forecast": "insufficient",
+      "id": 72,
+      "name": "Q259 West",
+      "peak_30d": null,
+      "pool_size": 4,
+      "pool_used": 2,
+      "pools": [
+       "10.72.0.10 - 10.72.0.12",
+       "10.72.0.13/32"
+      ],
+      "reservations": 1,
+      "trend_per_day": null,
+      "utilization_pct": 50.0
+     }
+    ]
+   },
+   "status": 200
+  },
+  "east": {
+   "body": {
+    "count": 1,
+    "subnets": [
+     {
+      "active_leases": 5,
+      "cidr": "10.71.0.0/24",
+      "days_to_90pct": null,
+      "forecast": "insufficient",
+      "id": 71,
+      "name": "Q259 East",
+      "peak_30d": null,
+      "pool_size": 13,
+      "pool_used": 5,
+      "pools": [
+       "10.71.0.8 - 10.71.0.20"
+      ],
+      "reservations": 3,
+      "trend_per_day": null,
+      "utilization_pct": 38.5
+     }
+    ]
+   },
+   "status": 200
+  }
+ },
+ "bulk release (row 23)": {
+  "all": {
+   "flashes": [
+    [
+     "warning",
+     "Released 3 leases. 2 failed or skipped."
+    ]
+   ],
+   "leases": [
+    [
+     "10.71.0.10",
+     1
+    ],
+    [
+     "10.71.0.11",
+     0
+    ],
+    [
+     "10.71.0.12",
+     0
+    ],
+    [
+     "10.71.0.13",
+     0
+    ],
+    [
+     "10.71.0.14",
+     1
+    ],
+    [
+     "10.71.0.15",
+     2
+    ],
+    [
+     "10.71.0.16",
+     1
+    ],
+    [
+     "10.71.0.17",
+     0
+    ],
+    [
+     "10.72.0.10",
+     0
+    ],
+    [
+     "10.72.0.11",
+     0
+    ],
+    [
+     "10.72.0.12",
+     1
+    ],
+    [
+     "10.72.0.13",
+     1
+    ]
+   ],
+   "status": 302
+  },
+  "east": {
+   "flashes": [
+    [
+     "warning",
+     "Released 2 leases. 3 failed or skipped."
+    ]
+   ],
+   "leases": [
+    [
+     "10.71.0.10",
+     1
+    ],
+    [
+     "10.71.0.11",
+     0
+    ],
+    [
+     "10.71.0.12",
+     0
+    ],
+    [
+     "10.71.0.13",
+     0
+    ],
+    [
+     "10.71.0.14",
+     1
+    ],
+    [
+     "10.71.0.15",
+     2
+    ],
+    [
+     "10.71.0.16",
+     1
+    ],
+    [
+     "10.71.0.17",
+     0
+    ],
+    [
+     "10.72.0.10",
+     0
+    ],
+    [
+     "10.72.0.11",
+     0
+    ],
+    [
+     "10.72.0.12",
+     1
+    ],
+    [
+     "10.72.0.13",
+     0
+    ]
+   ],
+   "status": 302
+  }
+ },
+ "dashboard, recent leases of a day": {
+  "all": {
+   "rows": [
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.72.0.13",
+      "AA:72:00:00:00:13"
+     ],
+     "names": [
+      "hotel"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.72.0.11",
+      "AA:72:00:00:00:11"
+     ],
+     "names": [
+      "foxtrot"
+     ],
+     "reserved": false,
+     "soon": false
+    }
+   ],
+   "status": 200
+  },
+  "east": {
+   "rows": [
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": false,
+     "soon": false
+    }
+   ],
+   "status": 200
+  }
+ },
+ "dashboard, recent leases of half an hour (row 9)": {
+  "all": {
+   "rows": [
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.72.0.13",
+      "AA:72:00:00:00:13"
+     ],
+     "names": [
+      "hotel"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": false
+    }
+   ],
+   "status": 200
+  },
+  "east": {
+   "rows": [
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": false
+    }
+   ],
+   "status": 200
+  }
+ },
+ "ddns reconcile, the rows it starts from (row 18)": {
+  "all": {
+   "expired_names": [
+    "charlie",
+    "delta",
+    "echo",
+    "golf",
+    "roamer"
+   ],
+   "rows": [
+    {
+     "ip": "10.71.0.11",
+     "name": "bravo-res",
+     "source": "reservation"
+    },
+    {
+     "ip": "10.71.0.50",
+     "name": "foxtrot-res",
+     "source": "reservation"
+    },
+    {
+     "ip": "10.71.0.60",
+     "name": "alpha-by-client-id",
+     "source": "reservation"
+    },
+    {
+     "ip": "10.72.0.70",
+     "name": "hotel",
+     "source": "reservation"
+    },
+    {
+     "ip": "10.71.0.10",
+     "name": "alpha",
+     "source": "lease"
+    },
+    {
+     "ip": "10.71.0.11",
+     "name": "bravo",
+     "source": "lease"
+    },
+    {
+     "ip": "10.71.0.12",
+     "name": "Printer-Hall",
+     "source": "lease"
+    },
+    {
+     "ip": "10.71.0.17",
+     "name": "roamer",
+     "source": "lease"
+    },
+    {
+     "ip": "10.72.0.11",
+     "name": "foxtrot",
+     "source": "lease"
+    },
+    {
+     "ip": "10.72.0.13",
+     "name": "hotel",
+     "source": "lease"
+    }
+   ]
+  },
+  "east": {
+   "expired_names": [
+    "charlie",
+    "delta",
+    "echo"
+   ],
+   "rows": [
+    {
+     "ip": "10.71.0.11",
+     "name": "bravo-res",
+     "source": "reservation"
+    },
+    {
+     "ip": "10.71.0.50",
+     "name": "foxtrot-res",
+     "source": "reservation"
+    },
+    {
+     "ip": "10.71.0.60",
+     "name": "alpha-by-client-id",
+     "source": "reservation"
+    },
+    {
+     "ip": "10.71.0.10",
+     "name": "alpha",
+     "source": "lease"
+    },
+    {
+     "ip": "10.71.0.11",
+     "name": "bravo",
+     "source": "lease"
+    },
+    {
+     "ip": "10.71.0.12",
+     "name": "Printer-Hall",
+     "source": "lease"
+    },
+    {
+     "ip": "10.71.0.17",
+     "name": "roamer",
+     "source": "lease"
+    }
+   ]
+  }
+ },
+ "delete a subnet that still has leases (row 41)": {
+  "all": {
+   "flashes": [
+    [
+     "error",
+     "Cannot delete 'Q259 East' \u2014 it still has 5 active leases and 3 reservations. Release the leases and remove the reservations first."
+    ]
+   ],
+   "status": 302
+  },
+  "east": {
+   "flashes": [
+    [
+     "error",
+     "Cannot delete 'Q259 East' \u2014 it still has 5 active leases and 3 reservations. Release the leases and remove the reservations first."
+    ]
+   ],
+   "status": 302
+  }
+ },
+ "delete stale leases (row 21)": {
+  "all": {
+   "flashes": [
+    [
+     "success",
+     "Deleted 3 expired/stale leases."
+    ]
+   ],
+   "leases": [
+    [
+     "10.71.0.10",
+     0
+    ],
+    [
+     "10.71.0.11",
+     0
+    ],
+    [
+     "10.71.0.12",
+     0
+    ],
+    [
+     "10.71.0.13",
+     0
+    ],
+    [
+     "10.71.0.16",
+     0
+    ],
+    [
+     "10.71.0.17",
+     0
+    ],
+    [
+     "10.72.0.10",
+     0
+    ],
+    [
+     "10.72.0.11",
+     0
+    ],
+    [
+     "10.72.0.13",
+     0
+    ]
+   ],
+   "status": 302
+  },
+  "east": {
+   "flashes": [
+    [
+     "success",
+     "Deleted 2 expired/stale leases."
+    ]
+   ],
+   "leases": [
+    [
+     "10.71.0.10",
+     0
+    ],
+    [
+     "10.71.0.11",
+     0
+    ],
+    [
+     "10.71.0.12",
+     0
+    ],
+    [
+     "10.71.0.13",
+     0
+    ],
+    [
+     "10.71.0.16",
+     0
+    ],
+    [
+     "10.71.0.17",
+     0
+    ],
+    [
+     "10.72.0.10",
+     0
+    ],
+    [
+     "10.72.0.11",
+     0
+    ],
+    [
+     "10.72.0.12",
+     1
+    ],
+    [
+     "10.72.0.13",
+     0
+    ]
+   ],
+   "status": 302
+  }
+ },
+ "delete the other subnet": {
+  "all": {
+   "flashes": [
+    [
+     "error",
+     "Cannot delete 'Q259 West' \u2014 it still has 2 active leases and 1 reservation. Release the leases and remove the reservations first."
+    ]
+   ],
+   "status": 302
+  },
+  "east": {
+   "flashes": [
+    [
+     "error",
+     "Subnet not found."
+    ]
+   ],
+   "status": 302
+  }
+ },
+ "explain, leases inside a pool (row 51)": {
+  "none": {
+   "71 asked of 72's range": 0,
+   "71 part": 2,
+   "71 whole pool": 5,
+   "72 as a prefix": 2,
+   "unreadable": null
+  }
+ },
+ "explain, who holds a reserved address (row 52)": {
+  "none": {
+   "another client": {
+    "expire": "<t>",
+    "linkable": true,
+    "mac": "aa:71:00:00:00:10"
+   },
+   "inside them": {
+    "expire": "<t>",
+    "linkable": true,
+    "mac": "aa:72:00:00:00:13"
+   },
+   "outside the caller's subnets": null,
+   "past expiry": null,
+   "the same client": null
+  }
+ },
+ "ip map of subnet 71 (row 24)": {
+  "all": {
+   "cells": [
+    [
+     "ip-dynamic",
+     "10.71.0.10: dynamic, alpha"
+    ],
+    [
+     "ip-dynamic",
+     "10.71.0.12: dynamic, Printer-Hall"
+    ],
+    [
+     "ip-dynamic",
+     "10.71.0.16: dynamic"
+    ],
+    [
+     "ip-dynamic",
+     "10.71.0.17: dynamic, roamer"
+    ],
+    [
+     "ip-free",
+     "10.71.0.13: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.14: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.15: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.18: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.19: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.20: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.8: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.9: free. Add a reservation for this address"
+    ],
+    [
+     "ip-reserved",
+     "10.71.0.11: reserved, bravo-res"
+    ]
+   ],
+   "status": 200
+  },
+  "east": {
+   "cells": [
+    [
+     "ip-dynamic",
+     "10.71.0.10: dynamic, alpha"
+    ],
+    [
+     "ip-dynamic",
+     "10.71.0.12: dynamic, Printer-Hall"
+    ],
+    [
+     "ip-dynamic",
+     "10.71.0.16: dynamic"
+    ],
+    [
+     "ip-dynamic",
+     "10.71.0.17: dynamic, roamer"
+    ],
+    [
+     "ip-free",
+     "10.71.0.13: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.14: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.15: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.18: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.19: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.20: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.8: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.9: free. Add a reservation for this address"
+    ],
+    [
+     "ip-reserved",
+     "10.71.0.11: reserved, bravo-res"
+    ]
+   ],
+   "status": 200
+  }
+ },
+ "ip map of subnet 72": {
+  "all": {
+   "cells": [
+    [
+     "ip-dynamic",
+     "10.72.0.11: dynamic, foxtrot"
+    ],
+    [
+     "ip-dynamic",
+     "10.72.0.13: dynamic, hotel"
+    ],
+    [
+     "ip-free",
+     "10.72.0.10: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.72.0.12: free. Add a reservation for this address"
+    ]
+   ],
+   "status": 200
+  },
+  "east": {
+   "cells": [
+    [
+     "ip-dynamic",
+     "10.71.0.10: dynamic, alpha"
+    ],
+    [
+     "ip-dynamic",
+     "10.71.0.12: dynamic, Printer-Hall"
+    ],
+    [
+     "ip-dynamic",
+     "10.71.0.16: dynamic"
+    ],
+    [
+     "ip-dynamic",
+     "10.71.0.17: dynamic, roamer"
+    ],
+    [
+     "ip-free",
+     "10.71.0.13: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.14: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.15: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.18: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.19: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.20: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.8: free. Add a reservation for this address"
+    ],
+    [
+     "ip-free",
+     "10.71.0.9: free. Add a reservation for this address"
+    ],
+    [
+     "ip-reserved",
+     "10.71.0.11: reserved, bravo-res"
+    ]
+   ],
+   "status": 200
+  }
+ },
+ "ipv6 lease counts (row 65)": {
+  "none": {
+   "asked": {
+    "61": {
+     "IA_NA": 1,
+     "IA_PD": 1,
+     "IA_TA": 0
+    },
+    "62": {
+     "IA_NA": 0,
+     "IA_PD": 0,
+     "IA_TA": 0
+    }
+   },
+   "the map": {
+    "61": {
+     "IA_NA": 1,
+     "IA_PD": 1,
+     "IA_TA": 0
+    }
+   }
+  }
+ },
+ "ipv6 leases (row 64)": {
+  "none": {
+   "active": [
+    {
+     "address": "2001:db8:259::10",
+     "duid_hex": "000100012A00000061AA00000010",
+     "expired": false,
+     "hostname": "six-a",
+     "iaid": 259,
+     "lease_type": 0,
+     "lease_type_name": "IA_NA",
+     "mac": "aa:61:00:00:00:10",
+     "mac_source": "hwaddr",
+     "pref_lifetime": 3600,
+     "prefix_len": 128,
+     "state": 0,
+     "subnet_id": 61,
+     "valid_lifetime": 7200
+    },
+    {
+     "address": "2001:db8:259:100::",
+     "duid_hex": "000100012A00000061AA00000012",
+     "expired": false,
+     "hostname": "",
+     "iaid": 259,
+     "lease_type": 2,
+     "lease_type_name": "IA_PD",
+     "mac": "61:aa:00:00:00:12",
+     "mac_source": "duid",
+     "pref_lifetime": 3600,
+     "prefix_len": 56,
+     "state": 0,
+     "subnet_id": 61,
+     "valid_lifetime": 7200
+    }
+   ],
+   "another subnet": [],
+   "by address": [
+    {
+     "address": "2001:db8:259::10",
+     "duid_hex": "000100012A00000061AA00000010",
+     "expired": false,
+     "hostname": "six-a",
+     "iaid": 259,
+     "lease_type": 0,
+     "lease_type_name": "IA_NA",
+     "mac": "aa:61:00:00:00:10",
+     "mac_source": "hwaddr",
+     "pref_lifetime": 3600,
+     "prefix_len": 128,
+     "state": 0,
+     "subnet_id": 61,
+     "valid_lifetime": 7200
+    }
+   ],
+   "by duid": [
+    {
+     "address": "2001:db8:259::10",
+     "duid_hex": "000100012A00000061AA00000010",
+     "expired": false,
+     "hostname": "six-a",
+     "iaid": 259,
+     "lease_type": 0,
+     "lease_type_name": "IA_NA",
+     "mac": "aa:61:00:00:00:10",
+     "mac_source": "hwaddr",
+     "pref_lifetime": 3600,
+     "prefix_len": 128,
+     "state": 0,
+     "subnet_id": 61,
+     "valid_lifetime": 7200
+    }
+   ],
+   "one subnet": [
+    {
+     "address": "2001:db8:259::10",
+     "duid_hex": "000100012A00000061AA00000010",
+     "expired": false,
+     "hostname": "six-a",
+     "iaid": 259,
+     "lease_type": 0,
+     "lease_type_name": "IA_NA",
+     "mac": "aa:61:00:00:00:10",
+     "mac_source": "hwaddr",
+     "pref_lifetime": 3600,
+     "prefix_len": 128,
+     "state": 0,
+     "subnet_id": 61,
+     "valid_lifetime": 7200
+    },
+    {
+     "address": "2001:db8:259:100::",
+     "duid_hex": "000100012A00000061AA00000012",
+     "expired": false,
+     "hostname": "",
+     "iaid": 259,
+     "lease_type": 2,
+     "lease_type_name": "IA_PD",
+     "mac": "61:aa:00:00:00:12",
+     "mac_source": "duid",
+     "pref_lifetime": 3600,
+     "prefix_len": 56,
+     "state": 0,
+     "subnet_id": 61,
+     "valid_lifetime": 7200
+    }
+   ],
+   "prefixes": [
+    {
+     "address": "2001:db8:259:100::",
+     "duid_hex": "000100012A00000061AA00000012",
+     "expired": false,
+     "hostname": "",
+     "iaid": 259,
+     "lease_type": 2,
+     "lease_type_name": "IA_PD",
+     "mac": "61:aa:00:00:00:12",
+     "mac_source": "duid",
+     "pref_lifetime": 3600,
+     "prefix_len": 56,
+     "state": 0,
+     "subnet_id": 61,
+     "valid_lifetime": 7200
+    }
+   ],
+   "search a hostname": [
+    {
+     "address": "2001:db8:259::10",
+     "duid_hex": "000100012A00000061AA00000010",
+     "expired": false,
+     "hostname": "six-a",
+     "iaid": 259,
+     "lease_type": 0,
+     "lease_type_name": "IA_NA",
+     "mac": "aa:61:00:00:00:10",
+     "mac_source": "hwaddr",
+     "pref_lifetime": 3600,
+     "prefix_len": 128,
+     "state": 0,
+     "subnet_id": 61,
+     "valid_lifetime": 7200
+    }
+   ],
+   "search an address": [
+    {
+     "address": "2001:db8:259::10",
+     "duid_hex": "000100012A00000061AA00000010",
+     "expired": false,
+     "hostname": "six-a",
+     "iaid": 259,
+     "lease_type": 0,
+     "lease_type_name": "IA_NA",
+     "mac": "aa:61:00:00:00:10",
+     "mac_source": "hwaddr",
+     "pref_lifetime": 3600,
+     "prefix_len": 128,
+     "state": 0,
+     "subnet_id": 61,
+     "valid_lifetime": 7200
+    }
+   ],
+   "with the expired": [
+    {
+     "address": "2001:db8:259::10",
+     "duid_hex": "000100012A00000061AA00000010",
+     "expired": false,
+     "hostname": "six-a",
+     "iaid": 259,
+     "lease_type": 0,
+     "lease_type_name": "IA_NA",
+     "mac": "aa:61:00:00:00:10",
+     "mac_source": "hwaddr",
+     "pref_lifetime": 3600,
+     "prefix_len": 128,
+     "state": 0,
+     "subnet_id": 61,
+     "valid_lifetime": 7200
+    },
+    {
+     "address": "2001:db8:259::11",
+     "duid_hex": "000100012A00000061AA00000011",
+     "expired": true,
+     "hostname": "six-b",
+     "iaid": 259,
+     "lease_type": 0,
+     "lease_type_name": "IA_NA",
+     "mac": "61:aa:00:00:00:11",
+     "mac_source": "duid",
+     "pref_lifetime": 3600,
+     "prefix_len": 128,
+     "state": 0,
+     "subnet_id": 61,
+     "valid_lifetime": 7200
+    },
+    {
+     "address": "2001:db8:259::13",
+     "duid_hex": "000100012A00000061AA00000013",
+     "expired": true,
+     "hostname": "six-d",
+     "iaid": 259,
+     "lease_type": 0,
+     "lease_type_name": "IA_NA",
+     "mac": "61:aa:00:00:00:13",
+     "mac_source": "duid",
+     "pref_lifetime": 3600,
+     "prefix_len": 128,
+     "state": 1,
+     "subnet_id": 61,
+     "valid_lifetime": 7200
+    },
+    {
+     "address": "2001:db8:259:100::",
+     "duid_hex": "000100012A00000061AA00000012",
+     "expired": false,
+     "hostname": "",
+     "iaid": 259,
+     "lease_type": 2,
+     "lease_type_name": "IA_PD",
+     "mac": "61:aa:00:00:00:12",
+     "mac_source": "duid",
+     "pref_lifetime": 3600,
+     "prefix_len": 56,
+     "state": 0,
+     "subnet_id": 61,
+     "valid_lifetime": 7200
+    }
+   ]
+  }
+ },
+ "leases page (row 20)": {
+  "all": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "disabled",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.72.0.11",
+      "AA:72:00:00:00:11",
+      "AA:72:00:00:00:11"
+     ],
+     "names": [
+      "foxtrot"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.72.0.13",
+      "AA:72:00:00:00:13",
+      "AA:72:00:00:00:13"
+     ],
+     "names": [
+      "hotel"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "7 active leases \u00b7 5 expire within the hour \u00b7 2 reserved"
+  },
+  "east": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "disabled",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "5 active leases \u00b7 4 expire within the hour \u00b7 1 reserved"
+  }
+ },
+ "leases page, by address ascending": {
+  "all": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.72.0.11",
+      "AA:72:00:00:00:11",
+      "AA:72:00:00:00:11"
+     ],
+     "names": [
+      "foxtrot"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.72.0.13",
+      "AA:72:00:00:00:13",
+      "AA:72:00:00:00:13"
+     ],
+     "names": [
+      "hotel"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "7 active leases \u00b7 5 expire within the hour \u00b7 2 reserved"
+  },
+  "east": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "5 active leases \u00b7 4 expire within the hour \u00b7 1 reserved"
+  }
+ },
+ "leases page, by expiry ascending": {
+  "all": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "open",
+     "copies": [
+      "10.72.0.13",
+      "AA:72:00:00:00:13",
+      "AA:72:00:00:00:13"
+     ],
+     "names": [
+      "hotel"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.72.0.11",
+      "AA:72:00:00:00:11",
+      "AA:72:00:00:00:11"
+     ],
+     "names": [
+      "foxtrot"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": true,
+     "soon": false
+    }
+   ],
+   "status": 200,
+   "summary": "7 active leases \u00b7 5 expire within the hour \u00b7 2 reserved"
+  },
+  "east": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": true,
+     "soon": false
+    }
+   ],
+   "status": 200,
+   "summary": "5 active leases \u00b7 4 expire within the hour \u00b7 1 reserved"
+  }
+ },
+ "leases page, by hostname ascending": {
+  "all": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.72.0.11",
+      "AA:72:00:00:00:11",
+      "AA:72:00:00:00:11"
+     ],
+     "names": [
+      "foxtrot"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.72.0.13",
+      "AA:72:00:00:00:13",
+      "AA:72:00:00:00:13"
+     ],
+     "names": [
+      "hotel"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "7 active leases \u00b7 5 expire within the hour \u00b7 2 reserved"
+  },
+  "east": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "5 active leases \u00b7 4 expire within the hour \u00b7 1 reserved"
+  }
+ },
+ "leases page, by mac descending": {
+  "all": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "open",
+     "copies": [
+      "10.72.0.13",
+      "AA:72:00:00:00:13",
+      "AA:72:00:00:00:13"
+     ],
+     "names": [
+      "hotel"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.72.0.11",
+      "AA:72:00:00:00:11",
+      "AA:72:00:00:00:11"
+     ],
+     "names": [
+      "foxtrot"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "7 active leases \u00b7 5 expire within the hour \u00b7 2 reserved"
+  },
+  "east": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "5 active leases \u00b7 4 expire within the hour \u00b7 1 reserved"
+  }
+ },
+ "leases page, by obtained ascending": {
+  "all": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "disabled",
+     "copies": [
+      "10.72.0.11",
+      "AA:72:00:00:00:11",
+      "AA:72:00:00:00:11"
+     ],
+     "names": [
+      "foxtrot"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.72.0.13",
+      "AA:72:00:00:00:13",
+      "AA:72:00:00:00:13"
+     ],
+     "names": [
+      "hotel"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "7 active leases \u00b7 5 expire within the hour \u00b7 2 reserved"
+  },
+  "east": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "disabled",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "5 active leases \u00b7 4 expire within the hour \u00b7 1 reserved"
+  }
+ },
+ "leases page, by subnet ascending": {
+  "all": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.72.0.11",
+      "AA:72:00:00:00:11",
+      "AA:72:00:00:00:11"
+     ],
+     "names": [
+      "foxtrot"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.72.0.13",
+      "AA:72:00:00:00:13",
+      "AA:72:00:00:00:13"
+     ],
+     "names": [
+      "hotel"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "7 active leases \u00b7 5 expire within the hour \u00b7 2 reserved"
+  },
+  "east": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "5 active leases \u00b7 4 expire within the hour \u00b7 1 reserved"
+  }
+ },
+ "leases page, expiring within the hour": {
+  "all": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.72.0.13",
+      "AA:72:00:00:00:13",
+      "AA:72:00:00:00:13"
+     ],
+     "names": [
+      "hotel"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "5 active leases \u00b7 Expiring soon only"
+  },
+  "east": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "4 active leases \u00b7 Expiring soon only"
+  }
+ },
+ "leases page, one subnet": {
+  "all": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "disabled",
+     "copies": [
+      "10.72.0.11",
+      "AA:72:00:00:00:11",
+      "AA:72:00:00:00:11"
+     ],
+     "names": [
+      "foxtrot"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.72.0.13",
+      "AA:72:00:00:00:13",
+      "AA:72:00:00:00:13"
+     ],
+     "names": [
+      "hotel"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "2 active leases in Q259 West \u00b7 1 expires within the hour \u00b7 1 reserved"
+  },
+  "east": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "5 active leases \u00b7 4 expire within the hour \u00b7 1 reserved"
+  }
+ },
+ "leases page, search a hostname": {
+  "all": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "1 active lease \u00b7 1 expires within the hour"
+  },
+  "east": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "1 active lease \u00b7 1 expires within the hour"
+  }
+ },
+ "leases page, search part of a mac": {
+  "all": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "disabled",
+     "copies": [
+      "10.72.0.11",
+      "AA:72:00:00:00:11",
+      "AA:72:00:00:00:11"
+     ],
+     "names": [
+      "foxtrot"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.72.0.13",
+      "AA:72:00:00:00:13",
+      "AA:72:00:00:00:13"
+     ],
+     "names": [
+      "hotel"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "2 active leases \u00b7 1 expires within the hour \u00b7 1 reserved"
+  },
+  "east": {
+   "flashes": [],
+   "rows": [],
+   "status": 200,
+   "summary": "0 active leases"
+  }
+ },
+ "leases page, search part of an address": {
+  "all": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "5 active leases \u00b7 4 expire within the hour \u00b7 1 reserved"
+  },
+  "east": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "5 active leases \u00b7 4 expire within the hour \u00b7 1 reserved"
+  }
+ },
+ "leases page, second page of two": {
+  "all": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "7 active leases \u00b7 5 expire within the hour"
+  },
+  "east": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": true
+    },
+    {
+     "box": "open",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": true
+    }
+   ],
+   "status": 200,
+   "summary": "5 active leases \u00b7 4 expire within the hour"
+  }
+ },
+ "leases page, the last sixty minutes": {
+  "all": {
+   "flashes": [],
+   "rows": [],
+   "status": 200,
+   "summary": "0 active leases"
+  },
+  "east": {
+   "flashes": [],
+   "rows": [],
+   "status": 200,
+   "summary": "0 active leases"
+  }
+ },
+ "leases page, the reserved": {
+  "all": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "disabled",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": true,
+     "soon": false
+    },
+    {
+     "box": "disabled",
+     "copies": [
+      "10.72.0.11",
+      "AA:72:00:00:00:11",
+      "AA:72:00:00:00:11"
+     ],
+     "names": [
+      "foxtrot"
+     ],
+     "reserved": true,
+     "soon": false
+    }
+   ],
+   "status": 200,
+   "summary": "2 active leases \u00b7 Reserved only"
+  },
+  "east": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "disabled",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": true,
+     "soon": false
+    }
+   ],
+   "status": 200,
+   "summary": "1 active lease \u00b7 Reserved only"
+  }
+ },
+ "leases page, with the expired": {
+  "all": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.13",
+      "AA:71:00:00:00:13"
+     ],
+     "names": [
+      "charlie"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.14",
+      "AA:71:00:00:00:14"
+     ],
+     "names": [
+      "delta"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.15",
+      "AA:71:00:00:00:15"
+     ],
+     "names": [
+      "echo"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.72.0.10",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.72.0.11",
+      "AA:72:00:00:00:11"
+     ],
+     "names": [
+      "foxtrot"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.72.0.12",
+      "AA:72:00:00:00:12"
+     ],
+     "names": [
+      "golf"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.72.0.13",
+      "AA:72:00:00:00:13"
+     ],
+     "names": [
+      "hotel"
+     ],
+     "reserved": false,
+     "soon": false
+    }
+   ],
+   "status": 200,
+   "summary": "12 leases \u00b7 the history, expired ones included"
+  },
+  "east": {
+   "flashes": [],
+   "rows": [
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.11",
+      "AA:71:00:00:00:11"
+     ],
+     "names": [
+      "bravo"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.12",
+      "AA:71:00:00:00:12"
+     ],
+     "names": [
+      "Printer-Hall"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.13",
+      "AA:71:00:00:00:13"
+     ],
+     "names": [
+      "charlie"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.14",
+      "AA:71:00:00:00:14"
+     ],
+     "names": [
+      "delta"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.15",
+      "AA:71:00:00:00:15"
+     ],
+     "names": [
+      "echo"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": false
+    }
+   ],
+   "status": 200,
+   "summary": "8 leases \u00b7 the history, expired ones included"
+  }
+ },
+ "metrics, the per-subnet lines (row 14)": {
+  "none": {
+   "lines": [
+    "jen_subnet_active_leases{subnet=\"Q259 East\",cidr=\"10.71.0.0/24\"} 5",
+    "jen_subnet_active_leases{subnet=\"Q259 West\",cidr=\"10.72.0.0/24\"} 2",
+    "jen_subnet_reserved_hosts{subnet=\"Q259 East\",cidr=\"10.71.0.0/24\"} 3",
+    "jen_subnet_reserved_hosts{subnet=\"Q259 West\",cidr=\"10.72.0.0/24\"} 1"
+   ],
+   "status": 200
+  }
+ },
+ "pool consumption (row 61)": {
+  "none": {
+   "71 dicts": 5,
+   "71 nothing readable": 0,
+   "71 strings": 5,
+   "72 a prefix": 2,
+   "72 two ranges": 2
+  }
+ },
+ "problems sweep, lease expiries by address (row 45)": {
+  "none": {
+   "addresses": [
+    "10.71.0.10",
+    "10.71.0.11",
+    "10.71.0.12",
+    "10.71.0.13",
+    "10.71.0.14",
+    "10.71.0.15",
+    "10.71.0.16",
+    "10.71.0.17",
+    "10.72.0.10",
+    "10.72.0.11",
+    "10.72.0.12",
+    "10.72.0.13"
+   ],
+   "kinds": [
+    "datetime"
+   ]
+  }
+ },
+ "problems sweep, the declined leases (row 43)": {
+  "none": [
+   {
+    "ip": "10.72.0.12",
+    "mac_hex": "AA7200000012",
+    "subnet_id": 72
+   },
+   {
+    "ip": "10.71.0.14",
+    "mac_hex": "AA7100000014",
+    "subnet_id": 71
+   }
+  ]
+ },
+ "recent leases fragment of an hour (row 13)": {
+  "all": {
+   "rows": [
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.72.0.13",
+      "AA:72:00:00:00:13"
+     ],
+     "names": [
+      "hotel"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": false
+    }
+   ],
+   "status": 200
+  },
+  "east": {
+   "rows": [
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.10",
+      "AA:71:00:00:00:10"
+     ],
+     "names": [
+      "alpha"
+     ],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.16",
+      "AA:71:00:00:00:16"
+     ],
+     "names": [],
+     "reserved": false,
+     "soon": false
+    },
+    {
+     "box": "none",
+     "copies": [
+      "10.71.0.17",
+      "AA:71:00:00:00:17"
+     ],
+     "names": [
+      "roamer"
+     ],
+     "reserved": false,
+     "soon": false
+    }
+   ],
+   "status": 200
+  }
+ },
+ "release a lease (row 22)": {
+  "all": {
+   "flashes": [
+    [
+     "success",
+     "Lease for 10.71.0.10 released."
+    ]
+   ],
+   "leases": [
+    [
+     "10.71.0.10",
+     1
+    ],
+    [
+     "10.71.0.11",
+     0
+    ],
+    [
+     "10.71.0.12",
+     0
+    ],
+    [
+     "10.71.0.13",
+     0
+    ],
+    [
+     "10.71.0.14",
+     1
+    ],
+    [
+     "10.71.0.15",
+     2
+    ],
+    [
+     "10.71.0.16",
+     0
+    ],
+    [
+     "10.71.0.17",
+     0
+    ],
+    [
+     "10.72.0.10",
+     0
+    ],
+    [
+     "10.72.0.11",
+     0
+    ],
+    [
+     "10.72.0.12",
+     1
+    ],
+    [
+     "10.72.0.13",
+     0
+    ]
+   ],
+   "status": 302
+  },
+  "east": {
+   "flashes": [
+    [
+     "success",
+     "Lease for 10.71.0.10 released."
+    ]
+   ],
+   "leases": [
+    [
+     "10.71.0.10",
+     1
+    ],
+    [
+     "10.71.0.11",
+     0
+    ],
+    [
+     "10.71.0.12",
+     0
+    ],
+    [
+     "10.71.0.13",
+     0
+    ],
+    [
+     "10.71.0.14",
+     1
+    ],
+    [
+     "10.71.0.15",
+     2
+    ],
+    [
+     "10.71.0.16",
+     0
+    ],
+    [
+     "10.71.0.17",
+     0
+    ],
+    [
+     "10.72.0.10",
+     0
+    ],
+    [
+     "10.72.0.11",
+     0
+    ],
+    [
+     "10.72.0.12",
+     1
+    ],
+    [
+     "10.72.0.13",
+     0
+    ]
+   ],
+   "status": 302
+  }
+ },
+ "release, a client reserved in another subnet": {
+  "all": {
+   "flashes": [
+    [
+     "warning",
+     "The client that holds 10.72.0.11 has a reservation, so its lease was not released: Kea would give it the reserved address again."
+    ]
+   ],
+   "leases": [
+    [
+     "10.71.0.10",
+     0
+    ],
+    [
+     "10.71.0.11",
+     0
+    ],
+    [
+     "10.71.0.12",
+     0
+    ],
+    [
+     "10.71.0.13",
+     0
+    ],
+    [
+     "10.71.0.14",
+     1
+    ],
+    [
+     "10.71.0.15",
+     2
+    ],
+    [
+     "10.71.0.16",
+     0
+    ],
+    [
+     "10.71.0.17",
+     0
+    ],
+    [
+     "10.72.0.10",
+     0
+    ],
+    [
+     "10.72.0.11",
+     0
+    ],
+    [
+     "10.72.0.12",
+     1
+    ],
+    [
+     "10.72.0.13",
+     0
+    ]
+   ],
+   "status": 302
+  },
+  "east": {
+   "flashes": [
+    [
+     "warning",
+     "No active lease found for 10.72.0.11."
+    ]
+   ],
+   "leases": [
+    [
+     "10.71.0.10",
+     0
+    ],
+    [
+     "10.71.0.11",
+     0
+    ],
+    [
+     "10.71.0.12",
+     0
+    ],
+    [
+     "10.71.0.13",
+     0
+    ],
+    [
+     "10.71.0.14",
+     1
+    ],
+    [
+     "10.71.0.15",
+     2
+    ],
+    [
+     "10.71.0.16",
+     0
+    ],
+    [
+     "10.71.0.17",
+     0
+    ],
+    [
+     "10.72.0.10",
+     0
+    ],
+    [
+     "10.72.0.11",
+     0
+    ],
+    [
+     "10.72.0.12",
+     1
+    ],
+    [
+     "10.72.0.13",
+     0
+    ]
+   ],
+   "status": 302
+  }
+ },
+ "release, a lease of the other subnet": {
+  "all": {
+   "flashes": [
+    [
+     "success",
+     "Lease for 10.72.0.13 released."
+    ]
+   ],
+   "leases": [
+    [
+     "10.71.0.10",
+     0
+    ],
+    [
+     "10.71.0.11",
+     0
+    ],
+    [
+     "10.71.0.12",
+     0
+    ],
+    [
+     "10.71.0.13",
+     0
+    ],
+    [
+     "10.71.0.14",
+     1
+    ],
+    [
+     "10.71.0.15",
+     2
+    ],
+    [
+     "10.71.0.16",
+     0
+    ],
+    [
+     "10.71.0.17",
+     0
+    ],
+    [
+     "10.72.0.10",
+     0
+    ],
+    [
+     "10.72.0.11",
+     0
+    ],
+    [
+     "10.72.0.12",
+     1
+    ],
+    [
+     "10.72.0.13",
+     1
+    ]
+   ],
+   "status": 302
+  },
+  "east": {
+   "flashes": [
+    [
+     "warning",
+     "No active lease found for 10.72.0.13."
+    ]
+   ],
+   "leases": [
+    [
+     "10.71.0.10",
+     0
+    ],
+    [
+     "10.71.0.11",
+     0
+    ],
+    [
+     "10.71.0.12",
+     0
+    ],
+    [
+     "10.71.0.13",
+     0
+    ],
+    [
+     "10.71.0.14",
+     1
+    ],
+    [
+     "10.71.0.15",
+     2
+    ],
+    [
+     "10.71.0.16",
+     0
+    ],
+    [
+     "10.71.0.17",
+     0
+    ],
+    [
+     "10.72.0.10",
+     0
+    ],
+    [
+     "10.72.0.11",
+     0
+    ],
+    [
+     "10.72.0.12",
+     1
+    ],
+    [
+     "10.72.0.13",
+     0
+    ]
+   ],
+   "status": 302
+  }
+ },
+ "release, no address": {
+  "all": {
+   "flashes": [
+    [
+     "error",
+     "No IP address specified."
+    ]
+   ],
+   "leases": [
+    [
+     "10.71.0.10",
+     0
+    ],
+    [
+     "10.71.0.11",
+     0
+    ],
+    [
+     "10.71.0.12",
+     0
+    ],
+    [
+     "10.71.0.13",
+     0
+    ],
+    [
+     "10.71.0.14",
+     1
+    ],
+    [
+     "10.71.0.15",
+     2
+    ],
+    [
+     "10.71.0.16",
+     0
+    ],
+    [
+     "10.71.0.17",
+     0
+    ],
+    [
+     "10.72.0.10",
+     0
+    ],
+    [
+     "10.72.0.11",
+     0
+    ],
+    [
+     "10.72.0.12",
+     1
+    ],
+    [
+     "10.72.0.13",
+     0
+    ]
+   ],
+   "status": 302
+  },
+  "east": {
+   "flashes": [
+    [
+     "error",
+     "No IP address specified."
+    ]
+   ],
+   "leases": [
+    [
+     "10.71.0.10",
+     0
+    ],
+    [
+     "10.71.0.11",
+     0
+    ],
+    [
+     "10.71.0.12",
+     0
+    ],
+    [
+     "10.71.0.13",
+     0
+    ],
+    [
+     "10.71.0.14",
+     1
+    ],
+    [
+     "10.71.0.15",
+     2
+    ],
+    [
+     "10.71.0.16",
+     0
+    ],
+    [
+     "10.71.0.17",
+     0
+    ],
+    [
+     "10.72.0.10",
+     0
+    ],
+    [
+     "10.72.0.11",
+     0
+    ],
+    [
+     "10.72.0.12",
+     1
+    ],
+    [
+     "10.72.0.13",
+     0
+    ]
+   ],
+   "status": 302
+  }
+ },
+ "release, the client has a reservation": {
+  "all": {
+   "flashes": [
+    [
+     "warning",
+     "The client that holds 10.71.0.11 has a reservation, so its lease was not released: Kea would give it the reserved address again."
+    ]
+   ],
+   "leases": [
+    [
+     "10.71.0.10",
+     0
+    ],
+    [
+     "10.71.0.11",
+     0
+    ],
+    [
+     "10.71.0.12",
+     0
+    ],
+    [
+     "10.71.0.13",
+     0
+    ],
+    [
+     "10.71.0.14",
+     1
+    ],
+    [
+     "10.71.0.15",
+     2
+    ],
+    [
+     "10.71.0.16",
+     0
+    ],
+    [
+     "10.71.0.17",
+     0
+    ],
+    [
+     "10.72.0.10",
+     0
+    ],
+    [
+     "10.72.0.11",
+     0
+    ],
+    [
+     "10.72.0.12",
+     1
+    ],
+    [
+     "10.72.0.13",
+     0
+    ]
+   ],
+   "status": 302
+  },
+  "east": {
+   "flashes": [
+    [
+     "warning",
+     "The client that holds 10.71.0.11 has a reservation, so its lease was not released: Kea would give it the reserved address again."
+    ]
+   ],
+   "leases": [
+    [
+     "10.71.0.10",
+     0
+    ],
+    [
+     "10.71.0.11",
+     0
+    ],
+    [
+     "10.71.0.12",
+     0
+    ],
+    [
+     "10.71.0.13",
+     0
+    ],
+    [
+     "10.71.0.14",
+     1
+    ],
+    [
+     "10.71.0.15",
+     2
+    ],
+    [
+     "10.71.0.16",
+     0
+    ],
+    [
+     "10.71.0.17",
+     0
+    ],
+    [
+     "10.72.0.10",
+     0
+    ],
+    [
+     "10.72.0.11",
+     0
+    ],
+    [
+     "10.72.0.12",
+     1
+    ],
+    [
+     "10.72.0.13",
+     0
+    ]
+   ],
+   "status": 302
+  }
+ },
+ "release, the lease is past its expiry": {
+  "all": {
+   "flashes": [
+    [
+     "warning",
+     "No active lease found for 10.71.0.13."
+    ]
+   ],
+   "leases": [
+    [
+     "10.71.0.10",
+     0
+    ],
+    [
+     "10.71.0.11",
+     0
+    ],
+    [
+     "10.71.0.12",
+     0
+    ],
+    [
+     "10.71.0.13",
+     0
+    ],
+    [
+     "10.71.0.14",
+     1
+    ],
+    [
+     "10.71.0.15",
+     2
+    ],
+    [
+     "10.71.0.16",
+     0
+    ],
+    [
+     "10.71.0.17",
+     0
+    ],
+    [
+     "10.72.0.10",
+     0
+    ],
+    [
+     "10.72.0.11",
+     0
+    ],
+    [
+     "10.72.0.12",
+     1
+    ],
+    [
+     "10.72.0.13",
+     0
+    ]
+   ],
+   "status": 302
+  },
+  "east": {
+   "flashes": [
+    [
+     "warning",
+     "No active lease found for 10.71.0.13."
+    ]
+   ],
+   "leases": [
+    [
+     "10.71.0.10",
+     0
+    ],
+    [
+     "10.71.0.11",
+     0
+    ],
+    [
+     "10.71.0.12",
+     0
+    ],
+    [
+     "10.71.0.13",
+     0
+    ],
+    [
+     "10.71.0.14",
+     1
+    ],
+    [
+     "10.71.0.15",
+     2
+    ],
+    [
+     "10.71.0.16",
+     0
+    ],
+    [
+     "10.71.0.17",
+     0
+    ],
+    [
+     "10.72.0.10",
+     0
+    ],
+    [
+     "10.72.0.11",
+     0
+    ],
+    [
+     "10.72.0.12",
+     1
+    ],
+    [
+     "10.72.0.13",
+     0
+    ]
+   ],
+   "status": 302
+  }
+ },
+ "reports, the current figure of each subnet (row 25)": {
+  "all": {
+   "east": true,
+   "stat_values": [
+    "5",
+    "2"
+   ],
+   "status": 200,
+   "west": true
+  },
+  "east": {
+   "east": true,
+   "stat_values": [
+    "5"
+   ],
+   "status": 200,
+   "west": false
+  }
+ },
+ "search, part of a hostname (row 39)": {
+  "all": {
+   "copies": [
+    "10.71.0.17",
+    "10.71.0.17",
+    "10.72.0.10",
+    "AA:71:00:00:00:17",
+    "AA:71:00:00:00:17",
+    "aa:71:00:00:00:17"
+   ],
+   "status": 200,
+   "titles": [
+    "Devices (1)",
+    "Leases (2)"
+   ]
+  },
+  "east": {
+   "copies": [
+    "10.71.0.17",
+    "10.71.0.17",
+    "AA:71:00:00:00:17",
+    "aa:71:00:00:00:17"
+   ],
+   "status": 200,
+   "titles": [
+    "Devices (1)",
+    "Leases (1)"
+   ]
+  }
+ },
+ "search, part of a mac": {
+  "all": {
+   "copies": [
+    "10.71.0.10",
+    "10.71.0.11",
+    "10.71.0.11",
+    "10.71.0.12",
+    "10.71.0.13",
+    "10.71.0.14",
+    "10.71.0.15",
+    "10.71.0.16",
+    "10.71.0.17",
+    "10.71.0.60",
+    "10.72.0.10",
+    "AA:71:00:00:00:10",
+    "AA:71:00:00:00:10",
+    "AA:71:00:00:00:11",
+    "AA:71:00:00:00:11",
+    "AA:71:00:00:00:12",
+    "AA:71:00:00:00:13",
+    "AA:71:00:00:00:14",
+    "AA:71:00:00:00:15",
+    "AA:71:00:00:00:16",
+    "AA:71:00:00:00:17",
+    "AA:71:00:00:00:17"
+   ],
+   "status": 200,
+   "titles": [
+    "Leases (9)",
+    "Reservations (2)"
+   ]
+  },
+  "east": {
+   "copies": [
+    "10.71.0.10",
+    "10.71.0.11",
+    "10.71.0.11",
+    "10.71.0.12",
+    "10.71.0.13",
+    "10.71.0.14",
+    "10.71.0.15",
+    "10.71.0.16",
+    "10.71.0.17",
+    "10.71.0.60",
+    "AA:71:00:00:00:10",
+    "AA:71:00:00:00:10",
+    "AA:71:00:00:00:11",
+    "AA:71:00:00:00:11",
+    "AA:71:00:00:00:12",
+    "AA:71:00:00:00:13",
+    "AA:71:00:00:00:14",
+    "AA:71:00:00:00:15",
+    "AA:71:00:00:00:16",
+    "AA:71:00:00:00:17"
+   ],
+   "status": 200,
+   "titles": [
+    "Leases (8)",
+    "Reservations (2)"
+   ]
+  }
+ },
+ "search, part of an address": {
+  "all": {
+   "copies": [
+    "10.72.0.10",
+    "10.72.0.11",
+    "10.72.0.12",
+    "10.72.0.13",
+    "10.72.0.13",
+    "10.72.0.70",
+    "AA:71:00:00:00:17",
+    "AA:72:00:00:00:11",
+    "AA:72:00:00:00:12",
+    "AA:72:00:00:00:13",
+    "AA:72:00:00:00:99",
+    "aa:72:00:00:00:13"
+   ],
+   "status": 200,
+   "titles": [
+    "Devices (1)",
+    "Leases (4)",
+    "Reservations (1)"
+   ]
+  },
+  "east": {
+   "copies": [],
+   "status": 200,
+   "titles": []
+  }
+ },
+ "setup wizard, the recent clients (row 57)": {
+  "all": [
+   {
+    "hostname": "alpha",
+    "ip": "10.71.0.10",
+    "mac": "AA:71:00:00:00:10",
+    "obtained": "<t>",
+    "subnet_name": "Q259 East"
+   },
+   {
+    "hostname": "hotel",
+    "ip": "10.72.0.13",
+    "mac": "AA:72:00:00:00:13",
+    "obtained": "<t>",
+    "subnet_name": "Q259 West"
+   },
+   {
+    "hostname": "",
+    "ip": "10.71.0.16",
+    "mac": "AA:71:00:00:00:16",
+    "obtained": "<t>",
+    "subnet_name": "Q259 East"
+   },
+   {
+    "hostname": "roamer",
+    "ip": "10.71.0.17",
+    "mac": "AA:71:00:00:00:17",
+    "obtained": "<t>",
+    "subnet_name": "Q259 East"
+   },
+   {
+    "hostname": "Printer-Hall",
+    "ip": "10.71.0.12",
+    "mac": "AA:71:00:00:00:12",
+    "obtained": "<t>",
+    "subnet_name": "Q259 East"
+   }
+  ],
+  "east": [
+   {
+    "hostname": "alpha",
+    "ip": "10.71.0.10",
+    "mac": "AA:71:00:00:00:10",
+    "obtained": "<t>",
+    "subnet_name": "Q259 East"
+   },
+   {
+    "hostname": "",
+    "ip": "10.71.0.16",
+    "mac": "AA:71:00:00:00:16",
+    "obtained": "<t>",
+    "subnet_name": "Q259 East"
+   },
+   {
+    "hostname": "roamer",
+    "ip": "10.71.0.17",
+    "mac": "AA:71:00:00:00:17",
+    "obtained": "<t>",
+    "subnet_name": "Q259 East"
+   },
+   {
+    "hostname": "Printer-Hall",
+    "ip": "10.71.0.12",
+    "mac": "AA:71:00:00:00:12",
+    "obtained": "<t>",
+    "subnet_name": "Q259 East"
+   },
+   {
+    "hostname": "bravo",
+    "ip": "10.71.0.11",
+    "mac": "AA:71:00:00:00:11",
+    "obtained": "<t>",
+    "subnet_name": "Q259 East"
+   }
+  ]
+ },
+ "subnets page, active and pool use (row 40)": {
+  "all": {
+   "71": {
+    "active": [
+     "5"
+    ],
+    "level": [
+     "ok"
+    ],
+    "pool": [
+     "5 of 13 (38%)"
+    ],
+    "shown": true
+   },
+   "72": {
+    "active": [
+     "2"
+    ],
+    "level": [
+     "ok"
+    ],
+    "pool": [
+     "2 of 4 (50%)"
+    ],
+    "shown": true
+   },
+   "status": 200
+  },
+  "east": {
+   "71": {
+    "active": [
+     "5"
+    ],
+    "level": [
+     "ok"
+    ],
+    "pool": [
+     "5 of 13 (38%)"
+    ],
+    "shown": true
+   },
+   "72": {
+    "active": [],
+    "level": [],
+    "pool": [],
+    "shown": false
+   },
+   "status": 200
+  }
+ },
+ "the clients of a hostname (row 50)": {
+  "none": {
+   "ROAMER": [
+    "aa:71:00:00:00:17"
+   ],
+   "charlie": [],
+   "hotel": [
+    "aa:72:00:00:00:13",
+    "aa:72:00:00:00:99"
+   ],
+   "hotel, subnet 71 only": [],
+   "nobody": [],
+   "roamer": [
+    "aa:71:00:00:00:17"
+   ]
+  }
+ },
+ "the hostname of a connecting client (row 53)": {
+  "none": {
+   "10.71.0.12": "Printer-Hall",
+   "10.71.0.13": "",
+   "10.71.0.16": "",
+   "10.71.0.99": "",
+   "10.72.0.13": "hotel"
+  }
+ },
+ "which subnet a client is in (row 46)": {
+  "none": {
+   "aa:71:00:00:00:10": 71,
+   "aa:71:00:00:00:13": null,
+   "aa:71:00:00:00:14": null,
+   "aa:71:00:00:00:17": 71,
+   "aa:71:00:00:00:99": null,
+   "aa:72:00:00:00:11": 72,
+   "aa:72:00:00:00:99": 72
+  }
+ },
+ "who holds an address (row 49)": {
+  "none": {
+   "10.71.0.10": "aa:71:00:00:00:10",
+   "10.71.0.13": "",
+   "10.71.0.14": "",
+   "10.71.0.99": "",
+   "10.72.0.13": "aa:72:00:00:00:13"
+  }
+ }
+}
