@@ -410,7 +410,9 @@ class TestAddReservationShowsTheSubnetsPools:
             "2": ["10.77.0.50 - 10.77.0.60"],
         }
         assert '<div class="form-hint" id="f-ip-range" hidden></div>' in html
-        assert 'id="f-ip"' in html and 'aria-describedby="f-ip-range"' in html
+        assert (
+            'id="f-ip"' in html and 'aria-describedby="f-ip-range f-ip-next-msg"' in html
+        )  # (Q258) and the sentence of Use next free
 
     def test_a_restricted_admin_gets_only_their_own(self, client, db, monkeypatch, two_subnets):
         _kea_with_pools(monkeypatch, self.POOLS)
@@ -447,7 +449,8 @@ class TestAddReservationShowsTheSubnetsPools:
             "rangeLine.textContent = 'Subnet ' + cidr + (pools.length ? ' - ' + "
             "(pools.length > 1 ? 'pools ' : 'pool ') + drawn.join(', ') : '');"
         ) in src
-        assert "Use next free" not in src
+        # (Q258) "Use next free" was held out of Q248 and is on the form now: tests/test_q258.py::TestUseNextFree
+        assert src.count(">Use next free</button>") == 1
 
 
 class TestAFreeMapCellOpensTheForm:
@@ -677,9 +680,10 @@ class TestAuditLogFilters:
         r = client.get("/settings/logs?tab=audit&action=LOGIN")
         assert r.status_code == 302 and "/settings/logs" not in r.headers["Location"]
 
-    def test_there_is_no_export(self):
+    def test_the_export_is_one_link(self):
+        """Q248 held the export out; Q258 added it: one link, which carries what the page was asked (tests/test_q258.py::TestTheAuditLogExport)."""
         src = _src("logs.html")
-        assert "csv" not in src.lower() and "export" not in src.lower()
+        assert src.count('href="/settings/logs/export?{{ query }}"') == 1 and src.lower().count("export csv") == 1
 
 
 # ── Addition 15 and V33: About ───────────────────────────────────────────────

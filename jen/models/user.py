@@ -412,6 +412,21 @@ def audit(action: str, entity: str, details: str = "") -> None:
         logger.error(f"audit({action}, {entity}): {e}")
 
 
+def note_sign_in(user_id) -> None:
+    """(Q258) Record that `user_id` completed a sign-in now: `users.last_login_at`, the one statement that writes it. Called by each function that calls
+    `login_user` (`tests/test_q258.py` walks the whole tree for one that does not). The Users list shows the moment; nothing decides anything from it, so a
+    database that refuses the write is logged and the sign-in goes on."""
+    from jen.models.db import jen_db
+
+    try:
+        with jen_db() as db:
+            with db.cursor() as cur:
+                cur.execute("UPDATE users SET last_login_at = NOW() WHERE id=%s", (user_id,))
+            db.commit()
+    except Exception as e:
+        logger.error(f"note_sign_in({user_id}): {type(e).__name__}")
+
+
 def _audit_identity() -> tuple:
     """(user id, username, ip) of whoever the current request is, the way `audit()` has always resolved them; ("system" and no ip) outside a request."""
     from flask import request

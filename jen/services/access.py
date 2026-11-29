@@ -110,6 +110,7 @@ NEEDS_EVERY_SUBNET = frozenset(
         "doctor.doctor_page",  # /tools/doctor
         "trace.trace_page",  # /tools/trace
         "users.audit_log",  # /settings/logs
+        "users.audit_log_export",  # /settings/logs/export (Q258): the same rows as a file
         "subnets.add_subnet",  # /subnets/add
         "subnets.dhcp_classes_page",  # /subnets/classes
         "subnets.dhcp_class_new_page",  # /subnets/classes/new

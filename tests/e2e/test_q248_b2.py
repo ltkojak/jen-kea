@@ -93,7 +93,9 @@ class TestTheRangeLineFollowsTheSubnet:
 
     def test_the_line_is_the_address_fields_description(self, admin, base_url):
         admin.goto(f"{base_url}/reservations/add")
-        assert admin.get_attribute("#f-ip", "aria-describedby") == "f-ip-range"
+        assert (
+            admin.get_attribute("#f-ip", "aria-describedby") == "f-ip-range f-ip-next-msg"
+        )  # (Q258) and the sentence of Use next free
 
 
 class TestAFreeMapCellOpensTheForm:

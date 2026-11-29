@@ -19,9 +19,12 @@
             </div>
             <div class="form-group">
                 <label for="f-ip">IP Address *</label>
-                <input type="text" name="ip" id="f-ip" placeholder="x.x.x.x" value="{{ prefill.ip if prefill else '' }}" required aria-describedby="f-ip-range" autocapitalize="off" spellcheck="false">
+                <input type="text" name="ip" id="f-ip" placeholder="x.x.x.x" value="{{ prefill.ip if prefill else '' }}" required aria-describedby="f-ip-range f-ip-next-msg" autocapitalize="off" spellcheck="false">
                 {# Q248 (help choosing an address): the chosen subnet's range and its pool or pools, written by the script below and kept in step with the select #}
                 <div class="form-hint" id="f-ip-range" hidden></div>
+                {# Q258 - the lowest address of the chosen subnet's pools that has no lease and no reservation, asked of Jen when the button is pressed #}
+                <div class="u-fe7b49" id="f-ip-next-row" hidden><button type="button" class="btn btn-sm btn-secondary" id="f-ip-next">Use next free</button></div>
+                <div class="form-hint" id="f-ip-next-msg" role="status" hidden></div>
             </div>
         </div>
         <div class="form-row">
@@ -124,6 +127,40 @@
     ipInput.addEventListener('input', updateForIp);
     if (ipInput.value) updateForIp();
     updateRange();
+
+    // Q258: "Use next free" - shown while a subnet is chosen; the answer goes into the address field, or its sentence under the button
+    var nextBtn = document.getElementById('f-ip-next');
+    var nextRow = document.getElementById('f-ip-next-row');  // a .btn draws whatever its own hidden attribute says, so the row is what hides
+    var nextMsg = document.getElementById('f-ip-next-msg');
+    function showNextButton() {
+        nextRow.hidden = !select.value;
+        nextMsg.hidden = true;
+        nextMsg.textContent = '';
+    }
+    function sayNext(text) {
+        nextMsg.textContent = text;
+        nextMsg.hidden = !text;
+    }
+    nextBtn.addEventListener('click', function() {
+        var sid = select.value;
+        if (!sid) return;
+        nextBtn.disabled = true;
+        sayNext('');
+        jenFetch('/reservations/next-free?subnet_id=' + encodeURIComponent(sid), { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+            .then(function(r) { return r.json(); })
+            .then(function(answer) {
+                if (answer && answer.ip) {
+                    ipInput.value = answer.ip;
+                    updateForIp();
+                } else {
+                    sayNext((answer && answer.message) || 'The next free address could not be read.');
+                }
+            })
+            .catch(function() { sayNext('The next free address could not be read.'); })
+            .then(function() { nextBtn.disabled = false; });
+    });
+    select.addEventListener('change', showNextButton);
+    showNextButton();
 })();
 </script>
 {% endblock %}

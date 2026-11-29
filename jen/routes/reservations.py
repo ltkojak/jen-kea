@@ -15,6 +15,7 @@ from flask import (
     Response,
     abort,
     flash,
+    jsonify,
     make_response,
     redirect,
     render_template,
@@ -41,6 +42,7 @@ from jen.services.csv_safe import safe_row as _safe_row
 from jen.services.forms import flash_field
 from jen.services.leases_sql import active_lease4
 from jen.services.reltime import plural as _plural
+from jen.services.text import is_whole
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("reservations", __name__)
@@ -397,6 +399,85 @@ def _pools_by_subnet(subnet_map: dict) -> dict:
         logger.warning(f"add reservation: the pools could not be read: {type(e).__name__}")
         return {}
     return out
+
+
+# (Q258) "Use next free" on Add Reservation: why no address is suggested, one sentence each
+NEXT_FREE_UNREAD = "Kea's configuration or its leases could not be read, so no address is suggested."
+NEXT_FREE_NO_POOL = "Kea's configuration names no pool for this subnet, so no address is suggested."
+NEXT_FREE_OUT_OF_POOL = (
+    "This subnet keeps reservations outside its pools (reservations-out-of-pool), so no address is suggested."
+)
+NEXT_FREE_NONE = "Every address in this subnet's pools has a lease or a reservation."
+
+
+def _reservations_out_of_pool(dhcp4_cfg, subnet, shared_network_name) -> bool:
+    """Kea's `reservations-out-of-pool` for `subnet`: its own value, else its shared network's, else the global one, else off."""
+    levels = [subnet]
+    if shared_network_name is not None:
+        levels += [sn for sn in dhcp4_cfg.get("shared-networks") or [] if sn.get("name") == shared_network_name]
+    levels.append(dhcp4_cfg)
+    for level in levels:
+        if "reservations-out-of-pool" in level:
+            return bool(level["reservations-out-of-pool"])
+    return False
+
+
+def _next_free_address(subnet_id):
+    """(Q258) `(address, "")` for the lowest free address of `subnet_id`, or `(None, why)`. FREE is: inside a pool of the subnet in Kea's running configuration;
+    not the subnet's own network or broadcast address; held by no lease that has not expired (whatever its state: a declined address is not offered either); and
+    the address of no reservation, of any identifier type, in any subnet. A subnet whose reservations Kea expects outside its pools gets no suggestion: Kea would
+    not honor one inside. The caller has checked that the account may see the subnet."""
+    result = __kea.kea_command("config-get", server=__kea.get_active_kea_server())
+    if result.get("result") != 0:
+        return None, NEXT_FREE_UNREAD
+    dhcp4_cfg = (result.get("arguments") or {}).get("Dhcp4", {})
+    found = [(s, sn) for s, sn in __view.iter_subnet4(dhcp4_cfg) if s.get("id") == subnet_id]
+    if not found:
+        return None, NEXT_FREE_NO_POOL
+    subnet, shared_network_name = found[0]
+    ranges = __pools.pool_ranges(subnet.get("pools", []))
+    if not ranges:
+        return None, NEXT_FREE_NO_POOL
+    if _reservations_out_of_pool(dhcp4_cfg, subnet, shared_network_name):
+        return None, NEXT_FREE_OUT_OF_POOL
+    never = set()
+    try:
+        network = ipaddress.IPv4Network(str(subnet.get("subnet")), strict=False)
+        if network.prefixlen < 31:
+            never = {int(network.network_address), int(network.broadcast_address)}
+    except ValueError:
+        pass
+    with __db.kea_db() as db, db.cursor() as cur:
+        for first, last in ranges:
+            cur.execute("SELECT address FROM lease4 WHERE address BETWEEN %s AND %s AND expire > NOW()", (first, last))
+            taken = {int(r["address"]) for r in cur.fetchall()}
+            cur.execute("SELECT ipv4_address FROM hosts WHERE ipv4_address BETWEEN %s AND %s", (first, last))
+            taken |= {int(r["ipv4_address"]) for r in cur.fetchall()}
+            taken |= never
+            candidate = first
+            while candidate <= last and candidate in taken:
+                candidate += 1
+            if candidate <= last:
+                return str(ipaddress.IPv4Address(candidate)), ""
+    return None, NEXT_FREE_NONE
+
+
+@bp.route("/reservations/next-free")
+@login_required
+@_admin_required
+def next_free():
+    """(Q258) What the Add Reservation form's "Use next free" asks: `{"ip": "10.0.0.5", "message": ""}`, or `{"ip": null, "message": why}`. The subnet is one of the
+    caller's OWN map, as the form's select is; any other id, and anything that is no id, is the same 404."""
+    subnet_map = current_user.filter_subnet_map(extensions.SUBNET_MAP)
+    raw = request.args.get("subnet_id", "").strip()
+    if not is_whole(raw) or int(raw) not in subnet_map:
+        return jsonify({"ip": None, "message": "Subnet not found."}), 404
+    try:
+        ip, why = _next_free_address(int(raw))
+    except Exception as e:
+        logger.warning(f"next free: could not be read: {type(e).__name__}")
+        ip, why = None, NEXT_FREE_UNREAD
+    return jsonify({"ip": ip, "message": why})
 
 
 @bp.route("/reservations/add")

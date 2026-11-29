@@ -339,7 +339,7 @@ def establish_session(row: dict, detail: str) -> None:
     from flask import session
     from flask_login import login_user
 
-    from jen.models.user import User, audit, password_fingerprint
+    from jen.models.user import User, audit, note_sign_in, password_fingerprint
 
     user = User(
         row["id"],
@@ -368,4 +368,5 @@ def establish_session(row: dict, detail: str) -> None:
         # v5.69.0-beta.2 (Q171): the password this session was opened under (`load_user` ends the session when it changes); "" for an SSO row, which never selected one
         "pw_fp": password_fingerprint(row.get("password")),
     }
+    note_sign_in(user.id)  # (Q258) the Users list's "Last sign-in"
     audit("LOGIN", "auth", detail)

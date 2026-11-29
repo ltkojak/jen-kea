@@ -1392,6 +1392,22 @@ def _m040_user_nav(db):
     logger.info("Migration 40: user_nav table")
 
 
+def _m041_users_last_login_at(db):
+    """
+    (Q258) - `users.last_login_at` (DATETIME NULL): the moment the account last completed a sign-in, on the clock every connection runs on (UTC). It is written in
+    one place, `jen.models.user.note_sign_in`, by each of the three ways a sign-in completes (the password alone, the second factor, single sign-on), and the Users
+    list shows it. NULL is an account that has not signed in since the column was added: the audit log keeps `LOGIN` rows only as long as its retention, so nothing
+    is filled in from it. ONE DDL statement, with its own guard: added only when absent, re-declared when it is there with another type, so a crash before the
+    version was recorded is finished by the next start and a rerun over the final state changes nothing. No row is touched.
+    """
+    with db.cursor() as cur:
+        if _column_missing(cur, "users", "last_login_at"):
+            cur.execute("ALTER TABLE users ADD COLUMN last_login_at DATETIME NULL")
+        elif _column_type(cur, "users", "last_login_at") != "datetime":
+            cur.execute("ALTER TABLE users MODIFY COLUMN last_login_at DATETIME NULL")
+    logger.info("Migration 41: users.last_login_at")
+
+
 _LEGACY_TELEGRAM_KEYS = ("telegram_token", "telegram_chat_id", "telegram_enabled")
 
 
@@ -1551,6 +1567,11 @@ MIGRATIONS = [
         40,
         "user_nav: a person's own navigation, top-row favorites and the phone bar (v7.2.0-beta.1, Q243)",
         _m040_user_nav,
+    ),
+    (
+        41,
+        "users.last_login_at: the moment of an account's last completed sign-in, shown on the Users list (Q258)",
+        _m041_users_last_login_at,
     ),
 ]
 

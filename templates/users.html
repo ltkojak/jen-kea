@@ -23,6 +23,7 @@
         <th>Subnet Access</th>
         <th>MFA</th>
         <th>Timeout</th>
+        <th>Last sign-in</th>
         <th></th>
     </tr></thead>
     <tbody>
@@ -70,6 +71,10 @@
         </td>
         <td data-m="hide" class="u-865c33">
             {% if u.own_minutes %}{{ u.own_minutes }}m{% else %}{{ global_timeout }}m (global){% endif %}
+        </td>
+        {# Q258 - the moment the account last completed a sign-in (users.last_login_at, written by note_sign_in). The dash is an account with none recorded #}
+        <td data-m="hide" class="u-865c33 last-sign-in">
+            {% if u.last_login_at %}{{ u.last_login_at|utcfmt('%Y-%m-%d %H:%M') }}{% else %}<span title="No sign-in recorded since Jen began recording it.">—</span>{% endif %}
         </td>
         <td data-m="trailing">
             <button type="button" class="btn btn-sm btn-secondary edit-user-btn" data-user-id="{{ u.id }}" aria-haspopup="dialog"

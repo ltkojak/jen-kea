@@ -90,6 +90,8 @@
     <button type="submit" class="btn btn-sm btn-secondary">Search</button>
     {% if filtered %}<a href="/settings/logs?tab=audit" class="btn btn-sm btn-secondary" id="audit-clear">Clear filters</a>
     {% elif search %}<a href="/settings/logs?tab=audit" class="btn btn-sm btn-secondary">Clear</a>{% endif %}
+    {# Q258 - the events the search and the filters match, as a file: the link carries what this page was asked for #}
+    <a href="/settings/logs/export?{{ query }}" class="btn btn-sm btn-secondary" id="audit-export" title="Download the events that match, newest first, as CSV (100,000 at most)">{{ icon("download") }} Export CSV</a>
 </form>
 <div class="card u-41d7d7">
 <div class="table-wrap">

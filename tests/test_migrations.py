@@ -1614,3 +1614,99 @@ class TestMigration40UserNav:
             db.commit()
             assert set(self._table(cur)) == {"user_id", "top_row", "tabbar", "updated_at"}
             assert self._cascades(cur)
+
+
+class TestMigration41UsersLastLoginAt:
+    """Q258: `users.last_login_at DATETIME NULL` - the moment of an account's last completed sign-in. One DDL statement with its own guard: added when absent,
+    re-declared when it is there with another type, a rerun over the final state changes nothing, and no account is lost whichever way it is interrupted (the
+    state before 41 is the table without the column, which is also the state a crash before the version was recorded leaves)."""
+
+    @staticmethod
+    def _column(cur):
+        cur.execute(
+            "SELECT DATA_TYPE, IS_NULLABLE, COLUMN_DEFAULT FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'last_login_at'"
+        )
+        return cur.fetchone()
+
+    @staticmethod
+    def _account(cur, name):
+        cur.execute("DELETE FROM users WHERE username=%s", (name,))
+        cur.execute("INSERT INTO users (username, password, role) VALUES (%s, 'x', 'viewer')", (name,))
+
+    def test_registered_and_applied(self):
+        from jen.models.migrations import MIGRATIONS
+
+        by_version = {v: fn.__name__ for v, _d, fn in MIGRATIONS}
+        assert by_version[41] == "_m041_users_last_login_at" and MIGRATIONS[-1][0] >= 41
+        assert 41 in applied_versions()
+
+    def test_the_column_is_a_nullable_datetime_with_no_default(self):
+        with jen_db() as db, db.cursor() as cur:
+            col = self._column(cur)
+        assert col and col["DATA_TYPE"] == "datetime" and col["IS_NULLABLE"] == "YES"
+        assert col["COLUMN_DEFAULT"] in (None, "NULL"), (
+            "MariaDB reports the absent default as the word, MySQL as nothing"
+        )
+
+    def test_an_interrupted_migration_is_finished_by_a_rerun_and_keeps_the_accounts(self):
+        from jen.models.migrations import _m041_users_last_login_at
+
+        with jen_db() as db, db.cursor() as cur:
+            self._account(cur, "_m041_kept")
+            db.commit()
+            try:
+                cur.execute("ALTER TABLE users DROP COLUMN last_login_at")  # the state before 41
+                db.commit()
+                assert self._column(cur) is None
+                _m041_users_last_login_at(db)
+                db.commit()
+                assert self._column(cur) is not None
+                _m041_users_last_login_at(db)  # a rerun over the final state
+                db.commit()
+                cur.execute("SELECT role, last_login_at FROM users WHERE username='_m041_kept'")
+                assert cur.fetchone() == {"role": "viewer", "last_login_at": None}
+            finally:
+                _m041_users_last_login_at(db)
+                cur.execute("DELETE FROM users WHERE username='_m041_kept'")
+                db.commit()
+
+    def test_a_column_of_another_type_is_redeclared_and_its_values_survive(self):
+        import datetime
+
+        from jen.models.migrations import _m041_users_last_login_at
+
+        with jen_db() as db, db.cursor() as cur:
+            self._account(cur, "_m041_typed")
+            db.commit()
+            try:
+                cur.execute("ALTER TABLE users MODIFY COLUMN last_login_at VARCHAR(40) NULL")
+                cur.execute("UPDATE users SET last_login_at='2026-11-01 08:09:10' WHERE username='_m041_typed'")
+                db.commit()
+                _m041_users_last_login_at(db)
+                db.commit()
+                assert self._column(cur)["DATA_TYPE"] == "datetime"
+                cur.execute("SELECT last_login_at FROM users WHERE username='_m041_typed'")
+                assert cur.fetchone()["last_login_at"] == datetime.datetime(2026, 11, 1, 8, 9, 10)
+            finally:
+                _m041_users_last_login_at(db)
+                cur.execute("DELETE FROM users WHERE username='_m041_typed'")
+                db.commit()
+
+    def test_the_one_writer_fills_it(self):
+        from jen.models.user import note_sign_in
+
+        with jen_db() as db, db.cursor() as cur:
+            self._account(cur, "_m041_signs_in")
+            db.commit()
+            cur.execute("SELECT id FROM users WHERE username='_m041_signs_in'")
+            uid = cur.fetchone()["id"]
+        try:
+            note_sign_in(uid)
+            with jen_db() as db, db.cursor() as cur:
+                cur.execute("SELECT TIMESTAMPDIFF(SECOND, last_login_at, NOW()) AS age FROM users WHERE id=%s", (uid,))
+                assert 0 <= cur.fetchone()["age"] <= 120
+        finally:
+            with jen_db() as db, db.cursor() as cur:
+                cur.execute("DELETE FROM users WHERE id=%s", (uid,))
+                db.commit()

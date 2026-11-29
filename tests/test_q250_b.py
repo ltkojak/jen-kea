@@ -298,9 +298,10 @@ _HOSTS_READS = {
         "checkbox, and (Q257) the single release, which asks the rule of the row's menu (5); the IP map reads one subnet the caller was checked for",
     ),
     "jen/routes/reservations.py": (
-        15,
+        16,
         0,
-        "the Reservations pages: the reservation rows themselves, each under the page's own subnet check",
+        "the Reservations pages: the reservation rows themselves, each under the page's own subnet check; and (Q258) Use next free, which reads the addresses "
+        "reservations hold inside one pool of a subnet the caller was checked for and answers with an address none of them holds",
     ),
     "jen/routes/search.py": (1, 0, "search lists reservation rows under add_subnet_restriction"),
     "jen/routes/subnets.py": (2, 0, "the number of reservations in one subnet the caller was checked for"),
@@ -366,7 +367,7 @@ class TestEveryReadOfHostsIsPlaced:
             "a query of the hosts table was added or removed: read it, and if its answer says a client has a reservation on a list or a card, "
             "hold it to access.sees_reservation_in before placing it on _HOSTS_READS"
         )
-        assert sum(found.values()) == 54 and sum(j for _n, j, _w in _HOSTS_READS.values()) == 7
+        assert sum(found.values()) == 55 and sum(j for _n, j, _w in _HOSTS_READS.values()) == 7
 
     def test_each_file_that_judges_asks_the_one_rule(self):
         for rel, (_n, judges, why) in _HOSTS_READS.items():
@@ -453,7 +454,9 @@ class TestAccountMayOpen:
     def test_every_name_on_the_list_is_a_get_page_an_admin_may_open(self, app):
         gets = {r.endpoint for r in app.url_map.iter_rules() if "GET" in r.methods}
         assert gets >= access.NEEDS_EVERY_SUBNET, sorted(access.NEEDS_EVERY_SUBNET - gets)
-        assert isinstance(access.NEEDS_EVERY_SUBNET, frozenset) and len(access.NEEDS_EVERY_SUBNET) == 11
+        assert (
+            isinstance(access.NEEDS_EVERY_SUBNET, frozenset) and len(access.NEEDS_EVERY_SUBNET) == 12
+        )  # (Q258) the audit log's export
         for endpoint in access.NEEDS_EVERY_SUBNET:
             assert app.view_functions[endpoint]._jen_min_role in ("admin", "superadmin"), endpoint
 

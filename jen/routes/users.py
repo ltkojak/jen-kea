@@ -4,12 +4,14 @@ jen/routes/users.py
 User management and profile routes.
 """
 
+import csv
+import io
 import logging
 from datetime import date, timedelta
 from urllib.parse import urlencode
 
 import pymysql
-from flask import Blueprint, flash, redirect, render_template, request, session, url_for
+from flask import Blueprint, Response, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required
 
 import jen.models.db as __db
@@ -24,6 +26,7 @@ import jen.services.text as __text
 from jen import extensions
 from jen.services.access import admin_required as _admin_required
 from jen.services.access import superadmin_required as _superadmin_required
+from jen.services.csv_safe import safe_row as _safe_row
 from jen.services.forms import flash_field
 from jen.services.leases_sql import ACTIVE_LEASE4
 from jen.services.text import is_whole
@@ -58,6 +61,112 @@ def _whole_day(text):
     except (ValueError, OverflowError):
         return None
     return day
+
+
+def _audit_filters():
+    """What the audit log's address asks for, read once for the page and for its export (Q258): the search, the action, the user and the two days (Q248). A value
+    that cannot be read is no filter."""
+    return {
+        "search": __auth.sanitize_search(request.args.get("search", "").strip()),
+        "action": request.args.get("action", "").strip()[:100],
+        "user": request.args.get("user", "").strip()[:100],
+        "day_from": _whole_day(request.args.get("from", "")),
+        "day_to": _whole_day(request.args.get("to", "")),
+    }
+
+
+def _audit_where(asked):
+    """`(where, params)` for `_audit_filters()`'s answer: one parameterized condition per filter that is set, "" when none is. The page's two queries and the
+    export's one read the log through this, so the file holds the rows the page counts."""
+    where = []
+    params = []
+    if asked["search"]:
+        where.append("(username LIKE %s OR action LIKE %s OR entity LIKE %s OR details LIKE %s)")
+        s = f"%{asked['search']}%"
+        params += [s, s, s, s]
+    if asked["action"]:
+        where.append("action = %s")
+        params.append(asked["action"])
+    if asked["user"]:
+        where.append("username = %s")
+        params.append(asked["user"])
+    if asked["day_from"]:
+        where.append("created_at >= %s")
+        params.append(f"{asked['day_from'].isoformat()} 00:00:00")
+    if asked["day_to"]:
+        where.append("created_at < %s")
+        params.append(f"{(asked['day_to'] + timedelta(days=1)).isoformat()} 00:00:00")
+    return (" WHERE " + " AND ".join(where) if where else ""), params
+
+
+def _audit_query(asked, for_link=True):
+    """What a link of the audit log carries besides its page: the tab, the search and every filter that is set. `for_link=False` is the same without the tab and
+    without an empty search: what the export's audit row says it was narrowed by."""
+    set_filters = {
+        "action": asked["action"],
+        "user": asked["user"],
+        "from": asked["day_from"].isoformat() if asked["day_from"] else "",
+        "to": asked["day_to"].isoformat() if asked["day_to"] else "",
+    }
+    if not for_link:
+        set_filters = {"search": asked["search"], **set_filters}
+        return urlencode({k: v for k, v in set_filters.items() if v})
+    return urlencode({"tab": "audit", "search": asked["search"], **{k: v for k, v in set_filters.items() if v}})
+
+
+#: (Q258) the most rows one export holds: the newest that match. The page says the number.
+AUDIT_EXPORT_MAX = 100000
+AUDIT_EXPORT_COLUMNS = ("timestamp_utc", "user", "action", "entity", "details", "ip")
+
+
+@bp.route("/settings/logs/export")
+@login_required
+@_admin_required
+def audit_log_export():
+    """(Q258) The audit log as CSV: the rows the page's search and filters match, newest first, `AUDIT_EXPORT_MAX` at most. The same two gates as the page (an
+    admin, with every subnet: Q224), the same conditions (`_audit_where`), and every cell through the formula guard (`csv_safe`): the details are text an operator
+    or a device chose. The export is itself an audit row."""
+    if not current_user.all_subnets:
+        flash("Logs need access to all subnets.", "error")
+        return redirect(url_for("servers.servers"))
+    asked = _audit_filters()
+    where_str, params = _audit_where(asked)
+    try:
+        with __db.jen_db() as db, db.cursor() as cur:
+            cur.execute(
+                "SELECT created_at, username, action, entity, details, ip_address "
+                f"FROM audit_log{where_str} ORDER BY created_at DESC, id DESC LIMIT {AUDIT_EXPORT_MAX}",  # nosec B608 - fixed conditions, every value a parameter
+                params,
+            )
+            rows = cur.fetchall()
+    except Exception as e:
+        logger.error(f"Could not export the audit log: {e}")
+        flash("Export failed. Check server logs for details.", "error")
+        return redirect(f"{url_for('users.audit_log')}?{_audit_query(asked)}")
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(AUDIT_EXPORT_COLUMNS)
+    for row in rows:
+        stamp = row["created_at"]
+        writer.writerow(
+            _safe_row(
+                [
+                    stamp.strftime("%Y-%m-%d %H:%M:%S") if stamp else "",
+                    row["username"],
+                    row["action"],
+                    row["entity"],
+                    row["details"],
+                    row["ip_address"],
+                ]
+            )
+        )
+    narrowed = _audit_query(asked, for_link=False)
+    __user.audit("EXPORT_AUDIT_LOG", "audit_log", f"rows={len(rows)}" + (f" filters: {narrowed}" if narrowed else ""))
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": "attachment;filename=jen-audit-log.csv", "Cache-Control": "no-store"},
+    )
 
 
 @bp.route("/settings/logs")
@@ -103,14 +212,15 @@ def audit_log():
     page = max(
         1, __text.whole(request.args.get("page", "1"), 1)
     )  # (Q226, AL14) the one whole-number test (DEF-003), never a bare `int()` over a query string
-    search = __auth.sanitize_search(request.args.get("search", "").strip())
+    asked = _audit_filters()  # (Q258) read once, for this page and for its export
+    search = asked["search"]
     # Q248 (audit log filters): by action, by user and by day, beside the search. Each is one more parameterized condition of the same query; a value that is in
     # no row (typed into the address, or an action that has since aged out of the log) matches nothing and raises nothing. A day is a whole day in UTC, the clock
     # the rows are stored on (`created_at`) and the page prints: `from` is that day's first second, `to` is every second of that day.
-    action = request.args.get("action", "").strip()[:100]
-    user = request.args.get("user", "").strip()[:100]
-    day_from = _whole_day(request.args.get("from", ""))
-    day_to = _whole_day(request.args.get("to", ""))
+    action = asked["action"]
+    user = asked["user"]
+    day_from = asked["day_from"]
+    day_to = asked["day_to"]
     per_page = 50
     logs = []
     total = 0
@@ -118,24 +228,7 @@ def audit_log():
     users = []
     try:
         with __db.jen_db() as db, db.cursor() as cur:
-            where = []
-            params = []
-            if search:
-                where.append("(username LIKE %s OR action LIKE %s OR entity LIKE %s OR details LIKE %s)")
-                s = f"%{search}%"
-                params += [s, s, s, s]
-            if action:
-                where.append("action = %s")
-                params.append(action)
-            if user:
-                where.append("username = %s")
-                params.append(user)
-            if day_from:
-                where.append("created_at >= %s")
-                params.append(f"{day_from.isoformat()} 00:00:00")
-            if day_to:
-                where.append("created_at < %s")
-                params.append(f"{(day_to + timedelta(days=1)).isoformat()} 00:00:00")
+            where_str, params = _audit_where(asked)
             # what the two selects offer: the actions and the users the log holds now (bounded - a log with more than 200 of either is searched by the text field)
             cur.execute(
                 "SELECT DISTINCT action FROM audit_log WHERE action IS NOT NULL AND action <> '' ORDER BY action LIMIT 200"
@@ -145,7 +238,6 @@ def audit_log():
                 "SELECT DISTINCT username FROM audit_log WHERE username IS NOT NULL AND username <> '' ORDER BY username LIMIT 200"
             )
             users = [r["username"] for r in cur.fetchall()]
-            where_str = " WHERE " + " AND ".join(where) if where else ""
             cur.execute(f"SELECT COUNT(*) as cnt FROM audit_log{where_str}", params)
             total = cur.fetchone()["cnt"]
             offset = (page - 1) * per_page
@@ -170,7 +262,7 @@ def audit_log():
         "to": day_to.isoformat() if day_to else "",
     }
     # what a paging link carries besides its page: the tab, the search and every filter that is set
-    query = urlencode({"tab": "audit", "search": search, **{k: v for k, v in filters.items() if v}})
+    query = _audit_query(asked)
     return render_template(
         "logs.html",
         tab="audit",
@@ -299,7 +391,7 @@ def users():
         with __db.jen_db() as db, db.cursor() as cur:
             cur.execute(
                 "SELECT id, username, role, session_timeout, created_at, subnet_access, "
-                "auth_provider, external_id FROM users ORDER BY username"
+                "auth_provider, external_id, last_login_at FROM users ORDER BY username"
             )
             all_users = cur.fetchall()
             for u in all_users:

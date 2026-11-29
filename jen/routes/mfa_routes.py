@@ -70,6 +70,7 @@ def _complete_pending_login(user):
     session["login_id"] = (
         __session_timeout.new_login_id()
     )  # Q210, AZ9 b: one label per sign-in (the browser's cross-tab key)
+    __user.note_sign_in(user.id)  # (Q258) the Users list's "Last sign-in"
     __user.audit("LOGIN", "auth", f"User {user.username} signed in (after MFA enrollment)")
 
 
@@ -182,6 +183,7 @@ def _establish_second_factor_session(user):
     session["login_id"] = (
         __session_timeout.new_login_id()
     )  # Q210, AZ9 b: one label per sign-in (the browser's cross-tab key)
+    __user.note_sign_in(user.id)  # (Q258) the Users list's "Last sign-in"
     return next_url
 
 

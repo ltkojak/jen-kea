@@ -31,6 +31,8 @@ import re
 _RELEASE_HEADER_RE = re.compile(r"^## \[([^\]]+)\]\s*-\s*(.+)$")
 _SUBHEADING_RE = re.compile(r"^### (.+)$")
 _BULLET_RE = re.compile(r"^-\s+(.*)$")
+# (Q258, BN12) a numbered item, "1. text": a list opens at 1 and each next number continues it. It was read as prose, so four items were one paragraph.
+_NUMBERED_RE = re.compile(r"^(\d+)\.\s+(.*)$")
 _LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 _BOLD_RE = re.compile(r"\*\*([^*]+)\*\*")
 _ITALIC_RE = re.compile(r"\*([^*]+)\*")
@@ -72,6 +74,14 @@ _NOT_A_CODE_PREFIX = frozenset(
 )
 _NOT_A_CODE = frozenset({"D2", "P-256", "P-384", "P-521", "P256", "P384", "P521"})
 _REGISTERED_RE = re.compile(r"^[\s*_]*Registered\b")
+# (Q258, BN12) two more things About leaves out. A bold lead-in that is tracking codes and nothing else ("**BM9:** at FATAL ...", "**BL1, BL16, R4:** ..."):
+# the lead-in goes and the sentence starts with a capital. And what an entry says of its own tests: a paragraph that begins "**Tests.**" and the section under
+# a subheading that begins "Tests", up to the next subheading.
+_CODE_LEAD_RE = re.compile(
+    rf"^\*\*\s*({_TRACKING_CODE}(?:\s*(?:,|to|and)\s*{_TRACKING_CODE})*)\s*[:.]?\s*\*\*\s*[:.]?\s*"
+)
+_TESTS_PARAGRAPH_RE = re.compile(r"^\*\*Tests\.\*\*")
+_TESTS_HEADING_RE = re.compile(r"^Tests\b")
 
 
 def _is_tracking_code(token: str) -> bool:
@@ -87,6 +97,16 @@ def strip_tracking_codes(text: str) -> str:
         return "" if any(_is_tracking_code(t) for t in tokens) else m.group(0)
 
     return _TRACKING_GROUP_RE.sub(_drop, text)
+
+
+def drop_code_lead(text: str) -> str:
+    """`text` without a bold lead-in that holds tracking codes and nothing else (Q258, BN12), its next letter made a capital. Anything else is returned as it was:
+    a lead-in with words of its own ("**AP8: `[oidc] redirect_uri`**"), and one whose token only looks like a code ("**D2.**")."""
+    m = _CODE_LEAD_RE.match(text)
+    if not m or not all(_is_tracking_code(t) for t in _TRACKING_TOKEN_RE.findall(m.group(1))):
+        return text
+    rest = text[m.end() :]
+    return rest[:1].upper() + rest[1:]
 
 
 def _inline_markdown_to_html(text: str) -> str:
@@ -108,30 +128,36 @@ def _inline_markdown_to_html(text: str) -> str:
 
 def _render_parts(lines: list, for_reading: bool = False) -> list:
     """One release's raw markdown body lines (subheadings, prose paragraphs,
-    bullet lists, and their continuation lines) as a list of HTML blocks, in
-    order: `<h4>`, `<p>` and `<ul>` strings.
+    bullet lists, numbered lists, and their continuation lines) as a list of
+    HTML blocks, in order: `<h4>`, `<p>`, `<ul>` and `<ol>` strings.
 
     `for_reading` (Q248, V33) is the About page's reading of the same lines:
     a group of tracking codes is left out of every block (`strip_tracking_codes`),
     a paragraph that begins "Registered" is left out whole, and so is the section
-    under a subheading that begins "Registered" (up to the next subheading)."""
+    under a subheading that begins "Registered" (up to the next subheading).
+    (Q258, BN12) It also leaves out a bold lead-in that is tracking codes alone
+    (`drop_code_lead`), a paragraph that begins "**Tests.**" and the section
+    under a subheading that begins "Tests"."""
     parts = []
     bullets = []
+    numbered = []
     paragraph = []
-    clean = strip_tracking_codes if for_reading else (lambda text: text)
+    clean = (lambda text: drop_code_lead(strip_tracking_codes(text).strip())) if for_reading else (lambda text: text)
     skipping_section = False
 
     def flush_bullets():
-        if bullets:
-            if not skipping_section:
-                items = "".join(f"<li>{_inline_markdown_to_html(clean(b))}</li>" for b in bullets)
-                parts.append(f"<ul>{items}</ul>")
-            bullets.clear()
+        # the open list, whichever kind it is: a line is never in both
+        for items_of, tag in ((bullets, "ul"), (numbered, "ol")):
+            if items_of:
+                if not skipping_section:
+                    items = "".join(f"<li>{_inline_markdown_to_html(clean(b))}</li>" for b in items_of)
+                    parts.append(f"<{tag}>{items}</{tag}>")
+                items_of.clear()
 
     def flush_paragraph():
         if paragraph:
             joined = " ".join(paragraph).strip()
-            registered = for_reading and _REGISTERED_RE.match(joined)
+            registered = for_reading and (_REGISTERED_RE.match(joined) or _TESTS_PARAGRAPH_RE.match(joined))
             if joined and not skipping_section and not registered:
                 parts.append(f"<p>{_inline_markdown_to_html(clean(joined).strip())}</p>")
             paragraph.clear()
@@ -146,14 +172,25 @@ def _render_parts(lines: list, for_reading: bool = False) -> list:
         if sub:
             flush_bullets()
             flush_paragraph()
-            skipping_section = bool(for_reading and _REGISTERED_RE.match(sub.group(1)))
+            skipping_section = bool(
+                for_reading and (_REGISTERED_RE.match(sub.group(1)) or _TESTS_HEADING_RE.match(sub.group(1)))
+            )
             if not skipping_section:
                 parts.append(f"<h4>{_inline_markdown_to_html(clean(sub.group(1)))}</h4>")
             continue
         bullet = _BULLET_RE.match(line)
         if bullet:
+            if numbered:
+                flush_bullets()
             flush_paragraph()
             bullets.append(bullet.group(1))
+            continue
+        item = _NUMBERED_RE.match(line)
+        if item and (int(item.group(1)) == len(numbered) + 1):
+            if bullets:
+                flush_bullets()
+            flush_paragraph()
+            numbered.append(item.group(2))
             continue
         # A continuation line (wrapped/indented text belonging to the
         # previous bullet or paragraph) — append to whichever buffer is
@@ -161,6 +198,8 @@ def _render_parts(lines: list, for_reading: bool = False) -> list:
         stripped = line.strip()
         if bullets:
             bullets[-1] = bullets[-1] + " " + stripped
+        elif numbered:
+            numbered[-1] = numbered[-1] + " " + stripped
         else:
             paragraph.append(stripped)
 
