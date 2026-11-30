@@ -158,6 +158,11 @@ def get_kea_db() -> pymysql.connections.Connection:
     Falls back to a direct connection if the pool is unavailable.
     """
     global _kea_pool
+    # Q260: no pool and no connection for a Kea database that has no host. `[kea_db] host =` is "none" (what install.sh writes until /setup connects one), not
+    # "the local machine", which is where PyMySQL dials for a blank host. The caller gets an ordinary connection failure with the reason in it, as
+    # `get_kea6_db` has given since Q182; asked before the pool, so a host blanked while Jen runs is not answered from the pool of the host it had.
+    if not (extensions.KEA_DB_HOST or "").strip():
+        raise pymysql.err.OperationalError(2003, "no Kea database is configured ([kea_db] host is blank)")
     if _kea_pool is None:
         direct = False
         with _pool_lock:

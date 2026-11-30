@@ -547,6 +547,30 @@ def add_subnet_restriction(where_clauses, params, table_alias="l", column="subne
     return where_clauses, params
 
 
+def scope_for_user():
+    """The signed-in account's subnets as the `Scope` a function of the door (`jen.services.kea_store`) takes. It is `add_subnet_restriction` as a value:
+    every subnet for an account that has them all, else exactly the ids that function would put in its `IN (...)` (none: the scope of no subnet,
+    where that function writes `1=0`). `tests/test_kea_store.py` holds the two equal."""
+    from jen import extensions
+    from jen.services.kea_store import Scope
+
+    if current_user.all_subnets:
+        return Scope.ALL
+    return Scope.of(current_user.accessible_subnet_ids(extensions.SUBNET_MAP))
+
+
+def scope_for_key(key_row):
+    """An API key's subnets as a `Scope`: every subnet for an unrestricted key, else `api_auth.key_subnet_ids` (a stored value that cannot be read is no
+    subnet, as there)."""
+    from jen.services.api_auth import key_subnet_ids
+    from jen.services.kea_store import Scope
+
+    if not isinstance(key_row, dict) or not key_row:
+        raise TypeError("scope_for_key takes the key row api_auth validated; a request with no key has no key scope")
+    ids = key_subnet_ids(key_row)
+    return Scope.ALL if ids is None else Scope.of(ids)
+
+
 # RBAC-004: registered when this module is imported, and `create_app` imports it explicitly (beside the investigation guard) so a write made before any route module
 # loaded is judged too.
 from jen import config as _config  # noqa: E402

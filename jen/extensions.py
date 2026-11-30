@@ -78,6 +78,10 @@ KEA_DB_PASS: str = ""
 KEA_DB_NAME: str = "kea"
 KEA_DB_PORT: int = 3306  # v5.67.0-beta.8 (Q120, item g) — [kea_db] port; the pool used to dial 3306 whatever was typed
 KEA_DB_SSL_CA: str = ""  # v4.4.5 — path to CA cert; empty = plaintext (unchanged default)
+# Q260 — which of Kea's stores the `[kea_db]` database holds: `[kea_db] leases` and `[kea_db] reservations`, each yes unless it says no.
+# Read only by `jen.services.kea_store.engine()`.
+KEA_DB_HOLDS_LEASES: bool = True
+KEA_DB_HOLDS_HOSTS: bool = True
 
 JEN_DB_HOST: str = ""
 JEN_DB_USER: str = ""

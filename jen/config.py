@@ -601,6 +601,12 @@ class AppConfig:
         extensions.KEA_DB_NAME = cfg.get("kea_db", "database", fallback="kea")
         extensions.KEA_DB_PORT = _db_port(cfg, "kea_db", 3306)
         extensions.KEA_DB_SSL_CA = cfg.get("kea_db", "ssl_ca", fallback="")
+        # Q260: which of Kea's stores this database holds. Kea sets its lease store and its reservation store separately, so each has its own switch;
+        # absent, blank or any word that is not a "no" means yes, which is what every install had before the switches existed.
+        from jen.services.kea_store.model import holds as _holds
+
+        extensions.KEA_DB_HOLDS_LEASES = _holds(cfg.get("kea_db", "leases", fallback="yes"))
+        extensions.KEA_DB_HOLDS_HOSTS = _holds(cfg.get("kea_db", "reservations", fallback="yes"))
 
         extensions.JEN_DB_HOST = cfg.get("jen_db", "host")
         extensions.JEN_DB_USER = cfg.get("jen_db", "user")

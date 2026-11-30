@@ -1,0 +1,638 @@
+"""
+tests/test_kea_store.py
+───────────────────────
+Q260 (a step toward 7.3.0-beta.1) - the frame of the door to what Kea keeps (`jen/services/kea_store/`), with nothing read through it yet.
+
+Pure classes first (they run with `--noconftest`): the scope, the reservation key, the engine as a function of `[kea_db]`, what a store supports, the
+gate of this release, and the Python spelling of "this lease is current" against the vector file. Then the classes that need the test database: the
+SAME vector rows written to `lease4` and judged by `ACTIVE_LEASE4` and by `is_active` read back from the row, the account's scope held equal to
+`add_subnet_restriction`, `[kea_db]`'s two switches read by `AppConfig.apply`, and a blank `[kea_db] host` that dials nothing.
+"""
+
+import ast
+import configparser
+import json
+import pathlib
+import time
+
+import pymysql
+import pytest
+
+from jen import extensions
+from jen.services import kea_store
+from jen.services.kea_store import (
+    IDENTIFIER_TYPES,
+    INFINITE_LIFETIME,
+    Lease,
+    NotOnThisStore,
+    Reservation,
+    Scope,
+    StoreUnavailable,
+    cltt_of_row,
+    is_active,
+    parse_reservation_key,
+    reservation_key,
+    resolve,
+)
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+VECTORS = json.loads((ROOT / "tests" / "vectors" / "kea_store_active.json").read_text(encoding="utf-8"))
+CASES = VECTORS["cases"]
+NOW = 1_800_000_000
+
+
+def _lease(case, now, ip="10.73.0.1"):
+    return Lease(
+        ip=ip,
+        mac="",
+        client_id="",
+        hostname="",
+        subnet_id=73,
+        state=case["state"],
+        cltt=cltt_of_row(now + case["expire_in"], case["valid_lifetime"]),
+        valid_lft=case["valid_lifetime"],
+    )
+
+
+class TestTheModelImportsNothingOfJen:
+    """The model is values and pure functions: it can be imported, and tested, with no Flask, no database and no Kea."""
+
+    def test_model_imports_the_standard_library_only(self):
+        tree = ast.parse((ROOT / "jen/services/kea_store/model.py").read_text(encoding="utf-8"))
+        names = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                names.add(node.module)
+        assert names == {"re", "dataclasses"}
+
+    def test_the_package_reads_the_config_globals_and_nothing_that_asks_kea(self):
+        """STORE-006: the engine is a function of `jen.config`. The package's own module imports its model and `jen.extensions`, and no client of Kea or
+        of a database."""
+        tree = ast.parse((ROOT / "jen/services/kea_store/__init__.py").read_text(encoding="utf-8"))
+        names = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                names.add(node.module)
+                if node.module == "jen":
+                    assert [alias.name for alias in node.names] == ["extensions"]
+        assert names == {"jen.services.kea_store.model", "jen"}
+
+
+class TestScope:
+    def test_every_subnet_allows_any_row(self):
+        assert Scope.ALL.every_subnet
+        for subnet_id in (0, 71, 4294967295, None, "71"):
+            assert Scope.ALL.allows(subnet_id)
+
+    def test_a_restricted_scope_allows_its_own_subnets_only(self):
+        scope = Scope.of([71, 73])
+        assert not scope.every_subnet
+        assert scope.allows(71) and scope.allows(73)
+        assert not scope.allows(72)
+
+    def test_a_subnet_id_that_is_not_a_whole_number_is_in_no_restricted_scope(self):
+        scope = Scope.of([0, 1, 71])
+        for subnet_id in (None, "71", 71.0, True, False):
+            assert not scope.allows(subnet_id)
+
+    def test_the_scope_of_no_subnet_allows_nothing(self):
+        scope = Scope.of([])
+        assert not scope.every_subnet
+        assert not scope.allows(71) and not scope.allows(0)
+        assert scope != Scope.ALL
+
+    @pytest.mark.parametrize("bad", ["71", None, 71.0, True])
+    def test_a_scope_is_not_made_from_a_guess(self, bad):
+        with pytest.raises(TypeError):
+            Scope.of([71, bad])
+
+    def test_a_scope_is_a_value(self):
+        assert Scope.of([72, 71]) == Scope.of({71, 72})
+        assert len({Scope.of([71]), Scope.of([71]), Scope.ALL}) == 2
+        with pytest.raises(AttributeError):
+            Scope.ALL.subnets = frozenset()
+
+
+class TestReservationKey:
+    def test_the_key_is_subnet_type_and_hex(self):
+        assert reservation_key(71, "hw-address", "AA:BB:CC:DD:EE:01") == "71~hw-address~aabbccddee01"
+        assert reservation_key(0, "client-id", "01-aa-bb-cc-dd-ee-02") == "0~client-id~01aabbccddee02"
+        assert reservation_key(4294967295, "flex-id", "00") == "4294967295~flex-id~00"
+
+    def test_the_types_are_keas_five_in_the_order_of_its_database_column(self):
+        assert IDENTIFIER_TYPES == ("hw-address", "duid", "circuit-id", "client-id", "flex-id")
+
+    @pytest.mark.parametrize("id_type", IDENTIFIER_TYPES)
+    def test_a_key_parses_back_to_its_parts(self, id_type):
+        key = reservation_key(72, id_type, "0A 1b 2C")
+        assert parse_reservation_key(key) == (72, id_type, "0a1b2c")
+        assert reservation_key(*parse_reservation_key(key)) == key
+
+    def test_the_longest_identifier_kea_keeps_is_a_key_and_one_byte_more_is_not(self):
+        longest = "ab" * 128
+        assert parse_reservation_key(reservation_key(1, "flex-id", longest)) == (1, "flex-id", longest)
+        with pytest.raises(ValueError):
+            reservation_key(1, "flex-id", longest + "ab")
+        with pytest.raises(ValueError):
+            parse_reservation_key("1~flex-id~" + longest + "ab")
+
+    @pytest.mark.parametrize(
+        "subnet_id, id_type, identifier",
+        [
+            (-1, "hw-address", "aabbccddee01"),
+            (4294967296, "hw-address", "aabbccddee01"),
+            ("71", "hw-address", "aabbccddee01"),
+            (True, "hw-address", "aabbccddee01"),
+            (71, "mac", "aabbccddee01"),
+            (71, "HW-ADDRESS", "aabbccddee01"),
+            (71, "hw-address", ""),
+            (71, "hw-address", "aabbccddee0"),
+            (71, "hw-address", "aabbccddeezz"),
+            (71, "hw-address", "aa~bb"),
+            (71, "hw-address", None),
+        ],
+    )
+    def test_a_part_that_is_not_one_makes_no_key(self, subnet_id, id_type, identifier):
+        with pytest.raises(ValueError):
+            reservation_key(subnet_id, id_type, identifier)
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "",
+            "71",
+            "71~hw-address",
+            "71~hw-address~",
+            "71~hw-address~AABBCCDDEE01",
+            "71~hw-address~aa:bb:cc:dd:ee:01",
+            "071~hw-address~aabbccddee01",
+            "+71~hw-address~aabbccddee01",
+            " 71~hw-address~aabbccddee01",
+            "71~hw-address~aabbccddee01\n",
+            "71~hw-address~aabbccddee01~",
+            "71~mac~aabbccddee01",
+            "4294967296~hw-address~aabbccddee01",
+            "71~hw-address~aabbccddee0",
+            "71/hw-address/aabbccddee01",
+            "../71~hw-address~aabbccddee01",
+        ],
+    )
+    def test_a_key_is_read_strictly(self, text):
+        """A key arrives in a URL: one spelling per reservation, and anything else is not a key."""
+        with pytest.raises(ValueError):
+            parse_reservation_key(text)
+
+    @pytest.mark.parametrize("not_text", [None, 71, b"71~hw-address~aabbccddee01", ["71~hw-address~aabbccddee01"]])
+    def test_what_is_not_text_is_not_a_key(self, not_text):
+        with pytest.raises(ValueError):
+            parse_reservation_key(not_text)
+
+    def test_a_reservation_carries_its_key(self):
+        key = reservation_key(71, "hw-address", "aa:bb:cc:dd:ee:01")
+        row = Reservation(key=key, subnet_id=71, id_type="hw-address", identifier="aabbccddee01", ip="10.71.0.20")
+        assert (row.key, row.source, row.host_id, row.option_data) == (
+            "71~hw-address~aabbccddee01",
+            "database",
+            None,
+            (),
+        )
+
+
+class TestTheEngineIsAFunctionOfKeaDb:
+    """STORE-006. `resolve` is given `[kea_db]`'s host and two switches and nothing else: it cannot ask Kea."""
+
+    @pytest.mark.parametrize(
+        "host, leases, reservations, expected",
+        [
+            ("db.example", "yes", "yes", ("sql", "sql")),
+            ("db.example", "", "", ("sql", "sql")),
+            ("db.example", "YES", "On", ("sql", "sql")),
+            ("db.example", "perhaps", "1", ("sql", "sql")),
+            ("db.example", "yes", "no", ("sql", "api")),
+            ("db.example", "no", "yes", ("api", "sql")),
+            ("db.example", " No ", "FALSE", ("api", "api")),
+            ("db.example", "off", "0", ("api", "api")),
+            ("db.example", True, False, ("sql", "api")),
+            ("db.example", False, True, ("api", "sql")),
+            ("", "yes", "yes", ("api", "api")),
+            ("   ", "yes", "yes", ("api", "api")),
+            (None, "yes", "yes", ("api", "api")),
+        ],
+    )
+    def test_each_half_is_resolved_on_its_own(self, host, leases, reservations, expected):
+        info = resolve(host, leases, reservations)
+        assert (info.leases, info.hosts) == expected
+        assert info.reason.endswith(".")
+
+    def test_the_defaults_are_what_every_install_had(self):
+        assert resolve("db.example") == resolve("db.example", "yes", "yes")
+        assert (resolve("db.example").leases, resolve("db.example").hosts) == ("sql", "sql")
+
+    def test_a_blank_host_says_so(self):
+        assert resolve("").reason == "No Kea database is configured ([kea_db] host is blank)."
+
+    def test_engine_reads_the_three_globals(self, monkeypatch):
+        monkeypatch.setattr(extensions, "KEA_DB_HOST", "db.example")
+        monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", True)
+        monkeypatch.setattr(extensions, "KEA_DB_HOLDS_HOSTS", False)
+        assert (kea_store.engine().leases, kea_store.engine().hosts) == ("sql", "api")
+        monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
+        assert (kea_store.engine().leases, kea_store.engine().hosts) == ("api", "api")
+
+
+class TestWhatAStoreSupports:
+    def test_the_features_are_the_seven_of_the_plan(self):
+        assert sorted(kea_store.FEATURES) == [
+            "atomic_import",
+            "host_id",
+            "identifier_repair",
+            "ipv6",
+            "lease_table_export",
+            "migrate",
+            "raw_export_restore",
+        ]
+
+    @pytest.mark.parametrize("feature", sorted(kea_store.FEATURES))
+    def test_a_database_that_holds_both_supports_everything(self, feature, monkeypatch):
+        monkeypatch.setattr(extensions, "KEA_DB_HOST", "db.example")
+        monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", True)
+        monkeypatch.setattr(extensions, "KEA_DB_HOLDS_HOSTS", True)
+        assert kea_store.supports(feature) == (True, "")
+
+    @pytest.mark.parametrize("feature", sorted(kea_store.FEATURES))
+    def test_no_database_supports_none_and_says_why(self, feature, monkeypatch):
+        monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
+        ok, sentence = kea_store.supports(feature)
+        assert ok is False
+        assert "needs Kea's MySQL database" in sentence and sentence.endswith("from Kea itself.")
+
+    def test_a_feature_follows_its_own_half(self, monkeypatch):
+        monkeypatch.setattr(extensions, "KEA_DB_HOST", "db.example")
+        monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", True)
+        monkeypatch.setattr(extensions, "KEA_DB_HOLDS_HOSTS", False)
+        assert kea_store.supports("lease_table_export")[0] is True
+        assert kea_store.supports("ipv6")[0] is True
+        for feature in ("raw_export_restore", "migrate", "identifier_repair", "atomic_import", "host_id"):
+            ok, sentence = kea_store.supports(feature)
+            assert ok is False and "reads Kea's reservations from Kea itself" in sentence
+
+    def test_an_unknown_feature_is_a_mistake_of_the_caller(self):
+        with pytest.raises(ValueError):
+            kea_store.supports("everything")
+
+
+class TestTheGateOfThisRelease:
+    """Reading from Kea itself does not exist yet: a half that is not in Kea's database is refused with a sentence, never answered empty."""
+
+    def test_a_half_in_the_database_passes(self, monkeypatch):
+        monkeypatch.setattr(extensions, "KEA_DB_HOST", "db.example")
+        monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", True)
+        monkeypatch.setattr(extensions, "KEA_DB_HOLDS_HOSTS", True)
+        assert kea_store.needs_sql("leases") is None
+        assert kea_store.needs_sql("hosts") is None
+
+    def test_no_database_is_refused_for_both_halves(self, monkeypatch):
+        monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
+        with pytest.raises(StoreUnavailable) as leases:
+            kea_store.needs_sql("leases")
+        assert leases.value.sentence == (
+            "No Kea database is configured ([kea_db] host is blank). Jen reads Kea's leases from Kea's database only: "
+            "reading them from Kea itself is not in this release."
+        )
+        with pytest.raises(StoreUnavailable) as hosts:
+            kea_store.needs_sql("hosts")
+        assert "Jen reads Kea's reservations from Kea's database only" in hosts.value.sentence
+        assert hosts.value.sentence.endswith("not in this release.")
+
+    def test_one_half_switched_off_is_refused_and_its_neighbor_passes(self, monkeypatch):
+        monkeypatch.setattr(extensions, "KEA_DB_HOST", "db.example")
+        monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", False)
+        monkeypatch.setattr(extensions, "KEA_DB_HOLDS_HOSTS", True)
+        assert kea_store.needs_sql("hosts") is None
+        with pytest.raises(StoreUnavailable) as refused:
+            kea_store.needs_sql("leases")
+        assert "[kea_db] leases = no" in refused.value.sentence
+
+    def test_the_refusal_is_not_an_empty_answer(self):
+        """STORE-005 as a type: the two refusals are exceptions with a sentence, and neither is a kind of the other or of a lookup that found nothing."""
+        for kind in (StoreUnavailable, NotOnThisStore):
+            raised = kind("a sentence.")
+            assert isinstance(raised, Exception) and raised.sentence == "a sentence." and str(raised) == "a sentence."
+            assert not isinstance(raised, (LookupError, ValueError, pymysql.err.Error))
+        assert not issubclass(StoreUnavailable, NotOnThisStore) and not issubclass(NotOnThisStore, StoreUnavailable)
+
+    def test_an_unknown_half_is_a_mistake_of_the_caller(self):
+        with pytest.raises(ValueError):
+            kea_store.needs_sql("reservations")
+
+
+class TestActiveOnJensClock:
+    """STORE-002, the Python spelling. Each case of the vector file is a row of Kea's `lease4`; `python` is what `is_active` must say of it."""
+
+    def test_the_vector_file_is_whole(self):
+        assert VECTORS["infinite_lifetime"] == INFINITE_LIFETIME == 4294967295
+        assert len(CASES) == 12 and len({case["name"] for case in CASES}) == 12
+        for case in CASES:
+            assert abs(case["expire_in"]) >= 100, (
+                "a case sits at least a hundred seconds from the boundary, so a slow run cannot cross it"
+            )
+
+    @pytest.mark.parametrize("case", CASES, ids=[case["name"] for case in CASES])
+    def test_is_active_says_what_the_vector_says(self, case):
+        assert is_active(_lease(case, NOW), NOW) is case["python"]
+
+    def test_the_boundary_is_strict_as_the_sql_is(self):
+        """`expire > NOW()`: a lease whose last second has come is not current."""
+        lease = Lease(
+            ip="10.73.0.1", mac="", client_id="", hostname="", subnet_id=73, state=0, cltt=NOW - 600, valid_lft=600
+        )
+        assert lease.expire == NOW
+        assert not is_active(lease, NOW)
+        assert is_active(lease, NOW - 1)
+        assert not is_active(lease, NOW + 1)
+
+    def test_a_lease_that_never_expires_has_no_expiry_and_is_current_while_its_state_is_zero(self):
+        lease = Lease(
+            ip="10.73.0.1",
+            mac="",
+            client_id="",
+            hostname="",
+            subnet_id=73,
+            state=0,
+            cltt=NOW - 10**9,
+            valid_lft=INFINITE_LIFETIME,
+        )
+        assert lease.expire is None
+        assert is_active(lease, NOW) and is_active(lease, NOW + 10**10)
+
+    def test_cltt_of_a_row(self):
+        assert cltt_of_row(NOW, 600) == NOW - 600
+        assert cltt_of_row(NOW, INFINITE_LIFETIME) == NOW
+
+    def test_the_two_spellings_differ_on_exactly_the_cases_the_vector_names(self):
+        differ = [case["name"] for case in CASES if case["python"] != case["sql"]]
+        named = [case["name"] for case in CASES if "differs" in case]
+        assert differ == named == ["never expires, renewed an hour ago", "never expires, renewed a hundred seconds ago"]
+
+
+# ── from here the tests need the test database ───────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def _ip(n):
+    return (10 << 24) + (73 << 16) + n
+
+
+@pytest.fixture
+def vector_rows(db):
+    """Each case of the vector file as a real row of `lease4` (10.73.0.1 onward, subnet 73), with `expire` set by the database's own clock."""
+    with db.cursor() as cur:
+        cur.execute("DELETE FROM lease4 WHERE subnet_id = 73")
+        for n, case in enumerate(CASES, start=1):
+            cur.execute(
+                "INSERT INTO lease4 (address, hwaddr, valid_lifetime, expire, subnet_id, hostname, state) "
+                "VALUES (%s, UNHEX(%s), %s, DATE_ADD(NOW(), INTERVAL %s SECOND), 73, %s, %s)",
+                (_ip(n), f"AABBCC7300{n:02X}", case["valid_lifetime"], case["expire_in"], f"q260-{n}", case["state"]),
+            )
+    db.commit()
+    yield {_ip(n): case for n, case in enumerate(CASES, start=1)}
+    with db.cursor() as cur:
+        cur.execute("DELETE FROM lease4 WHERE subnet_id = 73")
+    db.commit()
+
+
+class TestActiveIsOneDefinitionInTwoSpellings:
+    """STORE-002 with nothing stood in: the vector's rows are in the real `lease4`, the SQL spelling is asked of the database through Jen's own
+    connection, and the Python spelling is asked of the SAME rows read back."""
+
+    def test_the_sql_predicate_says_what_the_vector_says(self, vector_rows):
+        from jen.models.db import kea_db
+        from jen.services.leases_sql import ACTIVE_LEASE4
+
+        with kea_db() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT address FROM lease4 WHERE subnet_id = 73 AND {ACTIVE_LEASE4}")
+            current = {row["address"] for row in cur.fetchall()}
+        assert current == {address for address, case in vector_rows.items() if case["sql"]}
+
+    def test_is_active_on_the_rows_read_back_says_what_the_vector_says(self, vector_rows):
+        from jen.models.db import kea_db
+
+        with kea_db() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT address, state, valid_lifetime, UNIX_TIMESTAMP(expire) AS expire, UNIX_TIMESTAMP(NOW()) AS now FROM lease4 WHERE subnet_id = 73"
+            )
+            rows = cur.fetchall()
+        assert len(rows) == len(CASES)
+        assert abs(int(rows[0]["now"]) - time.time()) < 300, (
+            "Jen's clock and the database's are one clock (every connection runs in UTC)"
+        )
+        for row in rows:
+            case = vector_rows[row["address"]]
+            lease = Lease(
+                ip="",
+                mac="",
+                client_id="",
+                hostname="",
+                subnet_id=73,
+                state=int(row["state"]),
+                cltt=cltt_of_row(int(row["expire"]), int(row["valid_lifetime"])),
+                valid_lft=int(row["valid_lifetime"]),
+            )
+            assert is_active(lease, int(row["now"])) is case["python"], case["name"]
+            assert is_active(lease, time.time()) is case["python"], case["name"]
+
+    def test_the_ipv6_predicate_is_the_same_text(self):
+        from jen.services.leases_sql import ACTIVE_LEASE4, ACTIVE_LEASE6
+
+        assert ACTIVE_LEASE6 == ACTIVE_LEASE4 == "state = 0 AND expire > NOW()"
+
+
+def _account(role, subnet_access):
+    from jen.models.user import User
+
+    return User(9001, "q260-account", role, subnet_access=subnet_access)
+
+
+class TestAnAccountsScopeIsTheSubnetRestriction:
+    """STORE-004's first half: `scope_for_user()` is `add_subnet_restriction` as a value. For each kind of account the scope allows exactly the subnets
+    the SQL restriction lets through."""
+
+    MAP = {71: {"name": "East", "cidr": "10.71.0.0/24"}, 72: {"name": "West", "cidr": "10.72.0.0/24"}}
+
+    @pytest.mark.parametrize(
+        "role, subnet_access",
+        [
+            ("admin", None),
+            ("viewer", None),
+            ("superadmin", [71]),
+            ("admin", [71]),
+            ("admin", [72, 71]),
+            ("viewer", [71, 99]),
+            ("admin", [99]),
+            ("admin", []),
+        ],
+    )
+    def test_the_scope_allows_what_the_restriction_lets_through(self, role, subnet_access, monkeypatch):
+        from jen.services import access
+
+        monkeypatch.setattr(extensions, "SUBNET_MAP", dict(self.MAP))
+        monkeypatch.setattr(
+            access, "current_user", _account(role, json.dumps(subnet_access) if subnet_access is not None else None)
+        )
+        where, params = access.add_subnet_restriction([], [], "l", "subnet_id")
+        scope = access.scope_for_user()
+        if not where:
+            assert scope is Scope.ALL and params == []
+        elif where == ["1=0"]:
+            assert scope == Scope.of([]) and params == []
+        else:
+            assert where == ["l.subnet_id IN (" + ",".join(["%s"] * len(params)) + ")"]
+            assert scope == Scope.of(params)
+        for subnet_id in (71, 72, 99):
+            through = not where or (where != ["1=0"] and subnet_id in params)
+            assert scope.allows(subnet_id) is through
+
+    def test_the_kinds_of_account_above_cover_all_three_shapes(self, monkeypatch):
+        from jen.services import access
+
+        monkeypatch.setattr(extensions, "SUBNET_MAP", dict(self.MAP))
+        shapes = set()
+        for role, subnet_access in (("admin", None), ("admin", "[71]"), ("admin", "[99]")):
+            monkeypatch.setattr(access, "current_user", _account(role, subnet_access))
+            where, _ = access.add_subnet_restriction([], [])
+            shapes.add("all" if not where else "none" if where == ["1=0"] else "some")
+        assert shapes == {"all", "none", "some"}
+
+
+class TestAnApiKeysScope:
+    @pytest.mark.parametrize(
+        "stored, expected",
+        [
+            (None, Scope.ALL),
+            ("[71]", Scope.of([71])),
+            ([71, 72], Scope.of([71, 72])),
+            ("[]", Scope.of([])),
+            ("not json", Scope.of([])),
+            ('{"71": true}', Scope.of([71])),
+        ],
+    )
+    def test_a_keys_scope_is_what_key_subnet_ids_reads(self, stored, expected):
+        from jen.services import access
+        from jen.services.api_auth import key_subnet_ids
+
+        row = {"id": 1, "name": "q260", "subnet_access": stored}
+        scope = access.scope_for_key(row)
+        assert scope == expected
+        ids = key_subnet_ids(row)
+        assert scope.every_subnet is (ids is None)
+
+    @pytest.mark.parametrize("no_key", [None, {}, "key", 0])
+    def test_no_key_is_not_every_subnet(self, no_key):
+        """`key_subnet_ids(None)` is None, "unrestricted"; a caller that has no key row has no scope to pass, and is told so."""
+        from jen.services import access
+
+        with pytest.raises(TypeError):
+            access.scope_for_key(no_key)
+
+
+@pytest.fixture
+def config_globals():
+    """`AppConfig.apply` assigns the real globals, by design: put every one of them back."""
+    before = {name: getattr(extensions, name) for name in dir(extensions) if name.isupper()}
+    yield
+    for name, value in before.items():
+        setattr(extensions, name, value)
+
+
+class TestKeaDbsTwoSwitchesAreRead:
+    def _apply(self, kea_db):
+        from jen.config import AppConfig
+
+        cfg = configparser.ConfigParser(interpolation=None)
+        cfg.read_string(
+            "[kea]\napi_url=http://kea4:8000\napi_user=u\napi_pass=p\n[kea_db]\n"
+            + kea_db
+            + "[jen_db]\nhost=jendb\nuser=j\npassword=p\n"
+        )
+        AppConfig().apply(cfg)
+        return kea_store.engine()
+
+    @pytest.mark.parametrize(
+        "kea_db, expected",
+        [
+            ("host=db4\nuser=u\npassword=p\n", ("sql", "sql")),
+            ("host=db4\nuser=u\npassword=p\nleases=yes\nreservations=yes\n", ("sql", "sql")),
+            ("host=db4\nuser=u\npassword=p\nleases=\nreservations=\n", ("sql", "sql")),
+            ("host=db4\nuser=u\npassword=p\nreservations=no\n", ("sql", "api")),
+            ("host=db4\nuser=u\npassword=p\nleases = No\n", ("api", "sql")),
+            ("host=db4\nuser=u\npassword=p\nleases=off\nreservations=false\n", ("api", "api")),
+            ("host=\nuser=\npassword=\n", ("api", "api")),
+            ("user=u\npassword=p\n", ("api", "api")),
+        ],
+    )
+    def test_the_engine_follows_the_file(self, kea_db, expected, config_globals):
+        info = self._apply(kea_db)
+        assert (info.leases, info.hosts) == expected
+
+    def test_an_install_that_never_heard_of_the_switches_reads_both_from_its_database(self, config_globals):
+        self._apply("host=db4\nuser=u\npassword=p\n")
+        assert extensions.KEA_DB_HOLDS_LEASES is True and extensions.KEA_DB_HOLDS_HOSTS is True
+
+
+class TestABlankKeaDatabaseHostDialsNothing:
+    """`[kea_db] host =` is "none", what the installer writes until /setup connects a database; PyMySQL reads a blank host as the local machine."""
+
+    @pytest.fixture
+    def nothing_may_dial(self, monkeypatch):
+        from jen.models import db as jen_db_module
+
+        dialed = []
+        monkeypatch.setattr(
+            jen_db_module.pymysql, "connect", lambda *a, **kw: dialed.append(("connect", kw.get("host")))
+        )
+        monkeypatch.setattr(jen_db_module, "_make_kea_pool", lambda: dialed.append(("pool", None)))
+        return dialed
+
+    @pytest.mark.parametrize("blank", ["", "   ", None])
+    def test_get_kea_db_raises_a_connection_failure_with_the_reason(self, blank, monkeypatch, nothing_may_dial):
+        from jen.models import db as jen_db_module
+
+        monkeypatch.setattr(extensions, "KEA_DB_HOST", blank)
+        with pytest.raises(pymysql.err.OperationalError) as refused:
+            jen_db_module.get_kea_db()
+        assert refused.value.args == (2003, "no Kea database is configured ([kea_db] host is blank)")
+        assert nothing_may_dial == []
+
+    def test_a_pool_made_for_an_earlier_host_does_not_answer(self, monkeypatch, nothing_may_dial):
+        """The host is blanked while Jen runs: the pool of the host it had is still there, and is not handed out."""
+        from jen.models import db as jen_db_module
+
+        class _Pool:
+            def connection(self):
+                nothing_may_dial.append(("the old pool", None))
+
+        monkeypatch.setattr(jen_db_module, "_kea_pool", _Pool())
+        monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
+        with pytest.raises(pymysql.err.OperationalError):
+            jen_db_module.get_kea_db()
+        assert nothing_may_dial == []
+
+    def test_the_context_manager_raises_it_too(self, monkeypatch, nothing_may_dial):
+        from jen.models import db as jen_db_module
+
+        monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
+        with pytest.raises(pymysql.err.OperationalError) as refused, jen_db_module.kea_db():
+            pass
+        assert refused.value.args[0] == 2003
+        assert nothing_may_dial == []
+
+    def test_a_host_that_is_set_still_connects(self):
+        from jen.models.db import kea_db
+
+        assert extensions.KEA_DB_HOST
+        with kea_db() as conn, conn.cursor() as cur:
+            cur.execute("SELECT 1 AS one")
+            assert cur.fetchone()["one"] == 1

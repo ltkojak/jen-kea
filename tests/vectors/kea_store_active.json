@@ -1,0 +1,18 @@
+{
+ "what": "One row of Kea's lease4 table per case, and whether each spelling of 'this lease is current' calls it current: python = kea_store.is_active on Jen's clock, sql = leases_sql.ACTIVE_LEASE4 in the database. expire_in is the stored expire column, in seconds from now. The two agree on every case except those marked differs.",
+ "infinite_lifetime": 4294967295,
+ "cases": [
+  {"name": "current, an hour left", "state": 0, "expire_in": 3600, "valid_lifetime": 7200, "python": true, "sql": true},
+  {"name": "current, a hundred seconds left", "state": 0, "expire_in": 100, "valid_lifetime": 600, "python": true, "sql": true},
+  {"name": "past its expiry by a hundred seconds, not reclaimed", "state": 0, "expire_in": -100, "valid_lifetime": 600, "python": false, "sql": false},
+  {"name": "past its expiry by a day, not reclaimed", "state": 0, "expire_in": -86400, "valid_lifetime": 3600, "python": false, "sql": false},
+  {"name": "a lifetime of zero", "state": 0, "expire_in": -100, "valid_lifetime": 0, "python": false, "sql": false},
+  {"name": "declined, its expiry ahead", "state": 1, "expire_in": 3600, "valid_lifetime": 86400, "python": false, "sql": false},
+  {"name": "reclaimed, its expiry behind", "state": 2, "expire_in": -3600, "valid_lifetime": 7200, "python": false, "sql": false},
+  {"name": "reclaimed, its expiry ahead", "state": 2, "expire_in": 100, "valid_lifetime": 7200, "python": false, "sql": false},
+  {"name": "released, its expiry ahead", "state": 3, "expire_in": 3600, "valid_lifetime": 7200, "python": false, "sql": false},
+  {"name": "never expires, renewed an hour ago", "state": 0, "expire_in": -3600, "valid_lifetime": 4294967295, "python": true, "sql": false, "differs": "Kea writes expire = the moment of renewal for a lease that never expires, so the SQL predicate reads it as past its expiry"},
+  {"name": "never expires, renewed a hundred seconds ago", "state": 0, "expire_in": -100, "valid_lifetime": 4294967295, "python": true, "sql": false, "differs": "the same row shape, a hundred seconds old"},
+  {"name": "never expires, declined", "state": 1, "expire_in": -3600, "valid_lifetime": 4294967295, "python": false, "sql": false}
+ ]
+}

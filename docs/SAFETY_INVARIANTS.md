@@ -1360,6 +1360,34 @@ full page. The message is cut to 300 characters, reaches the page through `{{ me
 - `tests/test_search_mark.py::TestMarkMatch`
 - `tests/test_search_mark.py::TestTheMacro`
 
+## What Kea keeps (the door, 7.3.0)
+
+The ids of this section are `KEASTORE-nnn`; `STORE-001` above is a different rule and keeps its name.
+
+### KEASTORE-002 - "This lease is current" is one definition in two spellings, and a vector file holds them together
+**Rule.** A lease is current when its state is 0 and its expiry is ahead. The SQL spelling is `leases_sql.ACTIVE_LEASE4` (and `ACTIVE_LEASE6`); the Python spelling, for a lease that did not come from a
+query, is `kea_store.is_active(lease, now)` and nothing else. `tests/vectors/kea_store_active.json` is a table of lease rows with what each spelling says of each; the two agree on every row except the
+ones the file marks: a lease that never expires (valid lifetime 4294967295) is current in Python, and Kea's database row for it carries `expire` = the moment of renewal, so the SQL predicate reads it as
+past its expiry. A change to either spelling runs the vector against both.
+**Established.** Q153 (the SQL spelling, whole-tree), Q260 (the Python spelling and the vector).
+**Enforced at.** `jen/services/kea_store/model.py::is_active` and `jen/services/leases_sql.py`.
+**Tests.**
+- `tests/test_kea_store.py::TestActiveOnJensClock`
+- `tests/test_kea_store.py::TestActiveIsOneDefinitionInTwoSpellings` (the vector's rows in the real `lease4`, judged by the predicate in the database and by `is_active` on the rows read back)
+- `tests/test_active_lease.py::TestTheSourceHasOneSpelling`
+
+### KEASTORE-006 - Which store Jen reads is a function of `jen.config`, never of a Kea reply
+**Rule.** `kea_store.engine()` answers from `[kea_db]` alone: `host`, and the switches `leases` and `reservations` (each yes unless it says no), one resolution for leases and one for reservations.
+It asks Kea nothing and opens no connection, so the same file gives the same answer with Kea down. A blank `[kea_db] host` means no Kea database: `get_kea_db()` raises a connection failure with that
+reason and dials nothing (PyMySQL reads a blank host as the local machine).
+**Established.** Q260.
+**Enforced at.** `jen/services/kea_store/model.py::resolve` (pure), `jen/services/kea_store/__init__.py::engine`, `jen/config.py::AppConfig.apply` (the one reader of the two switches), `jen/models/db.py::get_kea_db`.
+**Tests.**
+- `tests/test_kea_store.py::TestTheModelImportsNothingOfJen`
+- `tests/test_kea_store.py::TestTheEngineIsAFunctionOfKeaDb`
+- `tests/test_kea_store.py::TestKeaDbsTwoSwitchesAreRead`
+- `tests/test_kea_store.py::TestABlankKeaDatabaseHostDialsNothing`
+
 ## Retired ids
 
 An id that is retired stays here, with the reason, so it is never given to a different rule. (None yet.)
