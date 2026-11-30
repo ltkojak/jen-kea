@@ -20,15 +20,16 @@ import jen.services.alerts as __alerts
 import jen.services.auth as __auth
 import jen.services.client_subject as __client_subject
 import jen.services.kea as __kea
+import jen.services.kea_store as __store
 import jen.services.mfa as __mfa
 import jen.services.session_timeout as __session_timeout
 import jen.services.text as __text
 from jen import extensions
 from jen.services.access import admin_required as _admin_required
+from jen.services.access import scope_for_user
 from jen.services.access import superadmin_required as _superadmin_required
 from jen.services.csv_safe import safe_row as _safe_row
 from jen.services.forms import flash_field
-from jen.services.leases_sql import ACTIVE_LEASE4
 from jen.services.text import is_whole
 
 logger = logging.getLogger(__name__)
@@ -300,13 +301,8 @@ def about():
     except Exception:
         pass
     try:
-        with __db.kea_db() as db, db.cursor() as cur:
-            for sid in visible_subnets:
-                cur.execute(
-                    f"SELECT COUNT(*) as cnt FROM lease4 WHERE {ACTIVE_LEASE4} AND subnet_id=%s",  # nosec B608 - a fixed constant
-                    (sid,),
-                )
-                lease_counts[sid] = cur.fetchone()["cnt"]
+        counted = __store.active_counts(list(visible_subnets), scope=scope_for_user())
+        lease_counts.update(counted)
     except Exception:
         pass
     from jen.config import ssl_configured

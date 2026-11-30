@@ -34,13 +34,13 @@ import jen.services.kea_changeset as __changeset
 import jen.services.kea_config_edit as __edit
 import jen.services.kea_ddns as __d2
 import jen.services.kea_host as __host
+import jen.services.kea_store as __store
 from jen import extensions
 from jen.services.access import add_subnet_restriction as _add_subnet_restriction
 from jen.services.access import admin_required as _admin_required
-from jen.services.access import diagnostic_surface
+from jen.services.access import diagnostic_surface, scope_for_user
 from jen.services.csv_safe import safe_row as _safe_row
 from jen.services.forms import flash_field
-from jen.services.leases_sql import NOT_ACTIVE_LEASE4, active_lease4
 from jen.services.text import is_whole
 
 logger = logging.getLogger(__name__)
@@ -431,25 +431,16 @@ def _reconcile_rows():
         for row in cur.fetchall():
             rows.append({"name": row["hostname"], "ip": row["ip"], "source": "reservation"})
 
-        # (same reviewed B608 pattern as the reservations query above)
-        where, params = [active_lease4("l"), "l.hostname != ''"], []
-        where, params = _add_subnet_restriction(where, params, "l", "subnet_id")
-        cur.execute(
-            f"SELECT inet_ntoa(l.address) AS ip, l.hostname FROM lease4 l WHERE {' AND '.join(where)} ORDER BY l.address",
-            params,
-        )
-        for row in cur.fetchall():
-            rows.append({"name": row["hostname"], "ip": row["ip"], "source": "lease"})
+    # the leases of the account's own subnets: its scope, applied inside the door
+    for row in __store.active_named_leases(scope=scope_for_user()):
+        rows.append({"name": row["hostname"], "ip": row["ip"], "source": "lease"})
 
-        # Expired names are scoped like the two queries above: a restricted user
-        # must not learn hostnames from subnets they cannot see. A fixed
-        # statement (bandit B608), filtered per row.
-        cur.execute(
-            f"SELECT DISTINCT subnet_id, hostname FROM lease4 WHERE {NOT_ACTIVE_LEASE4} AND hostname != ''"  # nosec B608 - a fixed constant
-        )
-        for row in cur.fetchall():
-            if current_user.all_subnets or current_user.can_access_subnet(row["subnet_id"]):
-                expired_names.add(row["hostname"].lower())
+    # Expired names are scoped like the two queries above: a restricted user
+    # must not learn hostnames from subnets they cannot see. A fixed
+    # statement, read for every subnet and filtered per row.
+    for row in __store.not_active_lease_names(scope=__store.Scope.ALL):
+        if current_user.all_subnets or current_user.can_access_subnet(row["subnet_id"]):
+            expired_names.add(row["hostname"].lower())
     return rows, expired_names
 
 

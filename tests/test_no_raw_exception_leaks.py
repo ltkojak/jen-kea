@@ -315,7 +315,8 @@ class TestRepresentativeFixesActuallyHideRawExceptionText:
             )
         db.commit()
 
-        with patch("jen.routes.api.kea_db") as mock_db:
+        # (Q262) the lease list is read through the door, which opens Kea's database through `jen.models.db`
+        with patch("jen.models.db.kea_db") as mock_db:
             mock_db.side_effect = RuntimeError("Internal marker jkl678 should never reach the API client")
             r = logged_in_client.get("/api/v1/leases", headers={"Authorization": f"Bearer {raw_key}"})
         assert r.status_code == 500

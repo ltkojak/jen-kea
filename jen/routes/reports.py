@@ -14,11 +14,11 @@ import jen.models.user as __user
 import jen.services.capacity as __capacity
 import jen.services.health as __health
 import jen.services.kea6 as __kea6
+import jen.services.kea_store as __store
 import jen.services.setting_bounds as __bounds
 from jen import extensions
-from jen.services.access import accessible_subnet6_map, diagnostic_surface
+from jen.services.access import accessible_subnet6_map, diagnostic_surface, scope_for_user
 from jen.services.access import admin_required as _admin_required
-from jen.services.leases_sql import ACTIVE_LEASE4
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("reports", __name__)
@@ -65,13 +65,11 @@ def reports():
     # Summary stats
     summary = {}
     try:
-        with __db.kea_db() as db, __db.jen_db() as jdb, db.cursor() as cur, jdb.cursor() as jcur:
-            for subnet_id, info in current_user.filter_subnet_map(extensions.SUBNET_MAP).items():
-                cur.execute(
-                    f"SELECT COUNT(*) as cnt FROM lease4 WHERE {ACTIVE_LEASE4} AND subnet_id=%s",  # nosec B608 - a fixed constant
-                    (subnet_id,),
-                )
-                active = cur.fetchone()["cnt"]
+        visible = current_user.filter_subnet_map(extensions.SUBNET_MAP)
+        active_by_subnet = __store.active_counts(list(visible), scope=scope_for_user())
+        with __db.jen_db() as jdb, jdb.cursor() as jcur:
+            for subnet_id, info in visible.items():
+                active = active_by_subnet[subnet_id]
                 jcur.execute(
                     """
                                 SELECT active_leases, pool_used, pool_size, snapshot_time

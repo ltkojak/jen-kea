@@ -28,18 +28,24 @@ import jen.services.kea_classes as __classes
 import jen.services.kea_config_edit as __edit
 import jen.services.kea_config_view as __view
 import jen.services.kea_host as __host
+import jen.services.kea_store as __store
 import jen.services.pools as __pools
 import jen.services.subnet_tones as __tones
 import jen.services.win_dhcp_import as __win
 from jen import extensions
-from jen.services.access import accessible_subnet6_map, assert_subnet6_access, can_access_subnet6, paired_v4_id
+from jen.services.access import (
+    accessible_subnet6_map,
+    assert_subnet6_access,
+    can_access_subnet6,
+    paired_v4_id,
+    scope_for_user,
+)
 from jen.services.access import admin_required as _admin_required
 from jen.services.access import assert_subnet_access as _assert_subnet_access
 from jen.services.access import recent_auth_required as _recent_auth_required
 from jen.services.access import superadmin_required as _superadmin_required
 from jen.services.config_revisions import RevisionStoreUnreadable
 from jen.services.forms import flash_field
-from jen.services.leases_sql import ACTIVE_LEASE4
 from jen.services.reltime import plural as _plural
 from jen.services.text import is_whole
 
@@ -200,17 +206,15 @@ def subnets():
     try:
         with __db.kea_db() as db:
             accessible_subnet_map = current_user.filter_subnet_map(extensions.SUBNET_MAP)
+            subnet_scope = scope_for_user()
+            active_by_subnet = __store.active_counts(list(accessible_subnet_map), scope=subnet_scope)
             with db.cursor() as cur:
                 for subnet_id, info in accessible_subnet_map.items():
-                    cur.execute(
-                        f"SELECT COUNT(*) as cnt FROM lease4 WHERE {ACTIVE_LEASE4} AND subnet_id=%s",  # nosec B608 - a fixed constant
-                        (subnet_id,),
-                    )
-                    active = cur.fetchone()["cnt"]
+                    active = active_by_subnet[subnet_id]
                     cur.execute("SELECT COUNT(*) as cnt FROM hosts WHERE dhcp4_subnet_id=%s", (subnet_id,))
                     reserved = cur.fetchone()["cnt"]
                     kea = kea_subnets.get(subnet_id, {})
-                    usage = _subnet_usage(cur, subnet_id, kea, active, threshold)
+                    usage = _subnet_usage(subnet_scope, subnet_id, kea, active, threshold)
                     subnet_data.append(
                         {
                             "id": subnet_id,
@@ -264,7 +268,7 @@ def subnets():
     )
 
 
-def _subnet_usage(cur, subnet_id, kea, active, threshold) -> dict:
+def _subnet_usage(scope, subnet_id, kea, active, threshold) -> dict:
     """Q205 (AU2) - the card's live usage, by the SAME definitions as the dashboard's per-subnet stats (`api_stats`): active leases are DEF-001's (`ACTIVE_LEASE4`, counted by the caller), the pool is
     DEF-002's (`pools.total_pool_size`, the union of the subnet's pools) and pool use is `pools.consumption` (the active leases INSIDE the pools). `pool_used` / `pool_size` are None when Kea's
     config could not be read (the dashboard's own word for it is "unavailable") or the measurement failed; a subnet with no pool has size 0 and no bar. `level` is "ok", "warn" (at or past the
@@ -276,7 +280,7 @@ def _subnet_usage(cur, subnet_id, kea, active, threshold) -> dict:
     if not size:
         return {"active": active, "pool_size": 0, "pool_used": 0, "pct": None, "level": "ok"}
     try:
-        used = __pools.consumption(cur, subnet_id, pool_defs)
+        used = __store.pool_use(subnet_id, pool_defs, scope=scope)
     except Exception as e:
         logger.warning(f"subnets: pool consumption for subnet {subnet_id} skipped: {type(e).__name__}")
         return {"active": active, "pool_size": size, "pool_used": None, "pct": None, "level": "unknown"}
@@ -590,12 +594,9 @@ def delete_subnet(subnet_id):
     # Block deletion if the subnet still has active leases or reservations —
     # deleting Kea config out from under live leases would orphan them.
     try:
+        # the one subnet this account was checked for above; a count that cannot be made stops the delete (the `except` below)
+        active_leases = __store.active_counts([subnet_id], scope=scope_for_user())[subnet_id]
         with __db.kea_db() as db, db.cursor() as cur:
-            cur.execute(
-                f"SELECT COUNT(*) as cnt FROM lease4 WHERE {ACTIVE_LEASE4} AND subnet_id=%s",  # nosec B608 - a fixed constant
-                (subnet_id,),
-            )
-            active_leases = cur.fetchone()["cnt"]
             cur.execute("SELECT COUNT(*) as cnt FROM hosts WHERE dhcp4_subnet_id=%s", (subnet_id,))
             reservations = cur.fetchone()["cnt"]
     except Exception as e:

@@ -104,7 +104,10 @@ class TestAnEmptyHostnameSaysSo:
 
         root = pathlib.Path(__file__).resolve().parent.parent / "jen" / "routes"
         for name, col in (
-            ("leases.py", "l.hostname"),
+            (
+                "../services/kea_store/sql_engine.py",
+                "l.hostname",
+            ),  # (Q262) the Leases page's sort expressions are the door's
             ("devices.py", "d.last_hostname"),
             ("reservations.py", "h.hostname"),
         ):

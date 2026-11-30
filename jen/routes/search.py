@@ -13,8 +13,9 @@ import jen.models.db as __db
 import jen.services.auth as __auth
 import jen.services.client_subject as __subject
 import jen.services.kea6 as __kea6
+import jen.services.kea_store as __store
 from jen import extensions
-from jen.services.access import accessible_subnet6_map, diagnostic_surface
+from jen.services.access import accessible_subnet6_map, diagnostic_surface, scope_for_user
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("search", __name__)
@@ -62,36 +63,17 @@ def global_search():
                 # restricted admins/viewers).
                 from jen.services.access import add_subnet_restriction
 
-                # Search leases
-                where, params = (
-                    ["(inet_ntoa(l.address) LIKE %s OR l.hostname LIKE %s OR HEX(l.hwaddr) LIKE %s)"],
-                    [s, s, s_mac],
-                )
-                where, params = add_subnet_restriction(where, params, "l", "subnet_id")
-                with kdb.cursor() as cur:
-                    cur.execute(
-                        f"""
-                            SELECT inet_ntoa(l.address) AS ip,
-                                   l.hostname,
-                                   HEX(l.hwaddr) AS mac_hex,
-                                   l.subnet_id,
-                                   l.expire, l.state
-                            FROM lease4 l
-                            WHERE {" AND ".join(where)}
-                            LIMIT 20
-                        """,
-                        params,
+                # Search leases: the account's own subnets, its scope applied inside the door
+                for row in __store.search_leases(q, scope=scope_for_user()):
+                    mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if row["mac_hex"] else ""
+                    results["leases"].append(
+                        {
+                            "ip": row["ip"],
+                            "hostname": row["hostname"] or "",
+                            "mac": mac,
+                            "subnet_id": row["subnet_id"],
+                        }
                     )
-                    for row in cur.fetchall():
-                        mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if row["mac_hex"] else ""
-                        results["leases"].append(
-                            {
-                                "ip": row["ip"],
-                                "hostname": row["hostname"] or "",
-                                "mac": mac,
-                                "subnet_id": row["subnet_id"],
-                            }
-                        )
 
                 # Search reservations
                 where, params = (

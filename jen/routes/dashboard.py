@@ -22,18 +22,19 @@ import jen.services.health as __health
 import jen.services.kea as __kea
 import jen.services.kea6 as __kea6
 import jen.services.kea_config_view as __view
+import jen.services.kea_store as __store
 import jen.services.pools as __pools
 from jen import extensions
 from jen.services.access import (
     accessible_subnet6_map,
-    add_subnet_restriction,
     diagnostic_surface,
     paired_v4_id,
+    scope_for_user,
     sees_reservation_in,
     subnet6_visible,
 )
 from jen.services.fingerprint import DEVICE_TYPE_DISPLAY
-from jen.services.leases_sql import ACTIVE_LEASE4, active_lease4
+from jen.services.leases_sql import active_lease4
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("dashboard", __name__)
@@ -198,39 +199,21 @@ def dashboard():
     recent = []
     device_info = {}
     try:
-        with __db.kea_db() as db:
-            window_seconds = int(hours * 3600)
-            with db.cursor() as cur:
-                # Filter recent leases to accessible subnets: the one helper every other list uses (a hand-rolled IN clause here was the one copy that could drift)
-                restriction, subnet_params = add_subnet_restriction([], [], "l", "subnet_id")
-                subnet_clause = ("AND " + restriction[0]) if restriction else ""
-                cur.execute(
-                    f"""
-                    SELECT inet_ntoa(l.address) AS ip, l.hostname,
-                           HEX(l.hwaddr) AS mac_hex, l.subnet_id,
-                           (l.expire - INTERVAL l.valid_lifetime SECOND) AS obtained
-                    FROM lease4 l
-                    WHERE {active_lease4("l")}
-                      AND (l.expire - INTERVAL l.valid_lifetime SECOND) > (NOW() - INTERVAL %s SECOND)
-                      {subnet_clause}
-                    ORDER BY (l.expire - INTERVAL l.valid_lifetime SECOND) DESC
-                    LIMIT 50
-                """,
-                    [window_seconds] + subnet_params,
-                )
-                for row in cur.fetchall():
-                    mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if row["mac_hex"] else ""
-                    sname = extensions.SUBNET_MAP.get(row["subnet_id"], {}).get("name", str(row["subnet_id"]))
-                    recent.append(
-                        {
-                            "ip": row["ip"],
-                            "hostname": row["hostname"] or "",
-                            "mac": mac,
-                            "subnet_id": row["subnet_id"],
-                            "subnet_name": sname,
-                            "obtained": row["obtained"],
-                        }
-                    )
+        window_seconds = int(hours * 3600)
+        # Filter recent leases to accessible subnets: the account's own scope, applied inside the door as it is for every list
+        for row in __store.recent_active_leases_since(window_seconds, scope=scope_for_user()):
+            mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if row["mac_hex"] else ""
+            sname = extensions.SUBNET_MAP.get(row["subnet_id"], {}).get("name", str(row["subnet_id"]))
+            recent.append(
+                {
+                    "ip": row["ip"],
+                    "hostname": row["hostname"] or "",
+                    "mac": mac,
+                    "subnet_id": row["subnet_id"],
+                    "subnet_name": sname,
+                    "obtained": row["obtained"],
+                }
+            )
         mac_list = [row["mac"] for row in recent if row.get("mac")]
         device_info = __fp.get_device_info_map(mac_list)
     except Exception as e:
@@ -390,13 +373,10 @@ def api_stats():
         with __db.kea_db() as db:
             stats = {}
             accessible = current_user.filter_subnet_map(extensions.SUBNET_MAP)
+            active_by_subnet = __store.active_counts(list(accessible), scope=scope_for_user())
             with db.cursor() as cur:
                 for subnet_id, info in accessible.items():
-                    cur.execute(
-                        f"SELECT COUNT(*) as cnt FROM lease4 WHERE {ACTIVE_LEASE4} AND subnet_id=%s",  # nosec B608 - a fixed constant
-                        (subnet_id,),
-                    )
-                    active = cur.fetchone()["cnt"]
+                    active = active_by_subnet[subnet_id]
                     cur.execute(
                         f"""
                         SELECT COUNT(*) as cnt FROM lease4 l
@@ -469,10 +449,10 @@ def api_stats():
             entry["pool_used"] = None
         if pool_defs:
             try:
-                with __db.kea_db() as db, db.cursor() as cur:
-                    for sid, defs in pool_defs.items():
-                        if str(sid) in stats:
-                            stats[str(sid)]["pool_used"] = __pools.consumption(cur, sid, defs)
+                pool_scope = scope_for_user()
+                for sid, defs in pool_defs.items():
+                    if str(sid) in stats:
+                        stats[str(sid)]["pool_used"] = __store.pool_use(sid, defs, scope=pool_scope)
             except Exception as e:
                 logger.warning(f"api_stats: pool consumption skipped: {e}")
                 for entry in stats.values():
@@ -750,46 +730,22 @@ def api_recent_leases():
     recent = []
     device_info = {}
     try:
-        with __db.kea_db() as db:
-            window_seconds = int(hours * 3600)
-            # v4.4.9: this widget had no subnet filtering at all — any
-            # logged-in user saw the 50 most recent leases system-wide,
-            # including subnets they're restricted away from.
-
-            where, params = (
-                [
-                    active_lease4("l"),
-                    "(l.expire - INTERVAL l.valid_lifetime SECOND) > (NOW() - INTERVAL %s SECOND)",
-                ],
-                [window_seconds],
+        window_seconds = int(hours * 3600)
+        # v4.4.9: this widget had no subnet filtering at all — any logged-in user saw the 50 most recent leases system-wide, including subnets
+        # they're restricted away from. The account's own scope, applied inside the door.
+        for row in __store.recent_active_leases_since(window_seconds, scope=scope_for_user()):
+            mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if row["mac_hex"] else ""
+            sname = extensions.SUBNET_MAP.get(row["subnet_id"], {}).get("name", str(row["subnet_id"]))
+            recent.append(
+                {
+                    "ip": row["ip"],
+                    "hostname": row["hostname"] or "",
+                    "mac": mac,
+                    "subnet_id": row["subnet_id"],
+                    "subnet_name": sname,
+                    "obtained": row["obtained"],
+                }
             )
-            where, params = add_subnet_restriction(where, params, "l", "subnet_id")
-            with db.cursor() as cur:
-                cur.execute(
-                    f"""
-                    SELECT inet_ntoa(l.address) AS ip, l.hostname,
-                           HEX(l.hwaddr) AS mac_hex, l.subnet_id,
-                           (l.expire - INTERVAL l.valid_lifetime SECOND) AS obtained
-                    FROM lease4 l
-                    WHERE {" AND ".join(where)}
-                    ORDER BY (l.expire - INTERVAL l.valid_lifetime SECOND) DESC
-                    LIMIT 50
-                """,
-                    params,
-                )
-                for row in cur.fetchall():
-                    mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if row["mac_hex"] else ""
-                    sname = extensions.SUBNET_MAP.get(row["subnet_id"], {}).get("name", str(row["subnet_id"]))
-                    recent.append(
-                        {
-                            "ip": row["ip"],
-                            "hostname": row["hostname"] or "",
-                            "mac": mac,
-                            "subnet_id": row["subnet_id"],
-                            "subnet_name": sname,
-                            "obtained": row["obtained"],
-                        }
-                    )
         mac_list = [row["mac"] for row in recent if row.get("mac")]
         device_info = get_device_info_map(mac_list)
     except Exception as e:
@@ -873,17 +829,14 @@ def prometheus_metrics():
     lines.append("# TYPE jen_subnet_active_leases gauge")
     active_by_subnet = {}
     try:
-        with __db.kea_db() as db, db.cursor() as cur:
-            for subnet_id, info in extensions.SUBNET_MAP.items():
-                cur.execute(
-                    f"SELECT COUNT(*) as cnt FROM lease4 WHERE {ACTIVE_LEASE4} AND subnet_id=%s",  # nosec B608 - a fixed constant
-                    (subnet_id,),
-                )
-                cnt = cur.fetchone()["cnt"]
-                active_by_subnet[subnet_id] = cnt
-                lines.append(
-                    f'jen_subnet_active_leases{{subnet="{_prom_label(info["name"])}",cidr="{_prom_label(info["cidr"])}"}} {cnt}'
-                )
+        # every subnet: the metrics are the install's own, read with the metrics token and no account
+        counted = __store.active_counts(list(extensions.SUBNET_MAP), scope=__store.Scope.ALL)
+        for subnet_id, info in extensions.SUBNET_MAP.items():
+            cnt = counted[subnet_id]
+            active_by_subnet[subnet_id] = cnt
+            lines.append(
+                f'jen_subnet_active_leases{{subnet="{_prom_label(info["name"])}",cidr="{_prom_label(info["cidr"])}"}} {cnt}'
+            )
     except Exception:
         pass
 

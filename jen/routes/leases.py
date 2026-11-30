@@ -16,11 +16,11 @@ import jen.services.auth as __auth
 import jen.services.fingerprint as __fp
 import jen.services.kea as __kea
 import jen.services.kea6 as __kea6
+import jen.services.kea_store as __store
 import jen.services.view_prefs as __view_prefs
 from jen import extensions
-from jen.services.access import accessible_subnet6_map, assert_subnet6_access, sees_reservation_in
+from jen.services.access import accessible_subnet6_map, assert_subnet6_access, scope_for_user, sees_reservation_in
 from jen.services.access import admin_required as _admin_required
-from jen.services.leases_sql import ACTIVE_LEASE4, active_lease4
 from jen.services.pools import parse_pool
 from jen.services.reltime import plural as _plural
 
@@ -29,7 +29,7 @@ bp = Blueprint("leases", __name__)
 
 # Q248 (addition 5) - the two conditions the summary line's counts link to, each ONE MORE condition of the list's own query (fixed text; the one value is a parameter).
 #: "expires within the hour": the condition the summary has counted with since Q206, on the one clock every connection runs in (UTC)
-EXPIRING_SOON = "l.expire <= NOW() + INTERVAL 1 HOUR"
+EXPIRING_SOON = __store.EXPIRING_SOON  # (Q262) the text is the door's: the Leases page's statements are there
 #: Q249 - "this lease has a reservation" reads only a host row that is an IPv4 reservation: one whose `dhcp4_subnet_id` is not NULL. Kea keeps an IPv6
 #: reservation in the same table with `dhcp4_subnet_id` NULL, and one identified by the same hardware address marked the client's IPv4 lease Reserved (and broke
 #: the page for a subnet-restricted account). Subnet 0 is Kea's GLOBAL IPv4 reservation and is one: it marks the lease for every account (Q250: it belongs to
@@ -81,17 +81,8 @@ def leases():
     direction = request.args.get("dir", "desc")
     if direction not in ("asc", "desc"):
         direction = "desc"
-    sort_map = {
-        "ip": "l.address",
-        "hostname": "COALESCE(l.hostname, '')",  # (Q205 AU10: NULL and an empty name sort together)
-        "mac": "l.hwaddr",
-        "subnet": "l.subnet_id",
-        "obtained": "(l.expire - INTERVAL l.valid_lifetime SECOND)",
-        "expires": "l.expire",
-    }
     # Q210 (AZ6 a): the EFFECTIVE sort reaches the template, so ?sort=bogus (or an empty or mistyped one) marks the default column the rows are really ordered by
-    sort = sort if sort in sort_map else "expires"
-    sort_col = sort_map[sort]
+    sort = sort if sort in __store.LEASE_SORTS else "expires"
     # Pagination — default is "all" (no limit). User can opt-in to per-page, and the choice is remembered per browser (Q206, AV5: view_prefs, the `jen_view` cookie).
     per_page_param, remembered = __view_prefs.resolve("leases", request.args, request.cookies)
     try:
@@ -122,83 +113,54 @@ def leases():
     reserved_listed = set()
     minutes_applied = None
     try:
-        with __db.kea_db() as db:
-            with db.cursor() as cur:
-                where = []
+        window_minutes = None
+        if minutes:
+            try:
+                window_minutes = int(minutes)
+            except ValueError:
+                window_minutes = None
+        # Q248 (addition 5): each filter is one more condition of the list's own query - inside the subnet restriction, counted by the same COUNT, paged by
+        # the same LIMIT. "Reserved" asks about the hosts table, so it carries the caller's scope itself: a restricted account's filter matches a reservation
+        # only in a subnet it may see, or a global one, which is what its "N reserved" counts. (Q262) The statements are the door's; the reserved condition
+        # is handed to it from here, where the reservation rule is written.
+        conditions = []
+        if reserved_only:
+            if current_user.all_subnets:
+                conditions.append((RESERVED_ANY, ()))
+            else:
                 params = []
-                if not show_expired:
-                    where.append(active_lease4("l"))
-                if subnet_filter != "all":
-                    where.append("l.subnet_id=%s")
-                    params.append(int(subnet_filter))
-                elif not current_user.all_subnets:
-                    # Restrict to accessible subnets
-                    from jen.services.access import add_subnet_restriction
-
-                    where, params = add_subnet_restriction(where, params, "l", "subnet_id")
-                if minutes:
-                    try:
-                        mins = int(minutes)
-                        minutes_applied = mins
-                        where.append("FROM_UNIXTIME(l.expire) >= DATE_SUB(NOW(), INTERVAL %s MINUTE)")
-                        params.append(mins)
-                    except ValueError:
-                        pass
-                if search:
-                    where.append("(inet_ntoa(l.address) LIKE %s OR l.hostname LIKE %s OR HEX(l.hwaddr) LIKE %s)")
-                    s = f"%{search}%"
-                    params += [s, s, s.replace(":", "")]
-                # Q248 (addition 5): each filter is one more condition of this same `where` - inside the subnet restriction above, counted by the same COUNT, paged by
-                # the same LIMIT. "Reserved" asks about the hosts table, so it carries the caller's scope itself: a restricted account's filter matches a reservation
-                # only in a subnet it may see, or a global one, which is what its "N reserved" counts.
-                if expiring_only:
-                    where.append(EXPIRING_SOON)
-                if reserved_only:
-                    if current_user.all_subnets:
-                        where.append(RESERVED_ANY)
-                    else:
-                        where.append(RESERVED_VISIBLE)
-                        # the set the row's mark reads (`sees_reservation_in`): the count above the list and the filter under it never disagree (Q251)
-                        params.append(_counted_subnet_ids(current_user))
-                where_str = " AND ".join(where) if where else "1=1"
-                cur.execute(f"SELECT COUNT(*) as cnt FROM lease4 l WHERE {where_str}", params)
-                total = cur.fetchone()["cnt"]
-                if not show_expired and total:
-                    # Q206 (AV4): the summary line says how many of THIS filtered set expire within the hour - the same `where`, one more condition, one clock (every connection runs in UTC)
-                    cur.execute(
-                        f"SELECT COUNT(*) as cnt FROM lease4 l WHERE {where_str} AND {EXPIRING_SOON}",
-                        params,
-                    )
-                    expiring_soon = cur.fetchone()["cnt"]
-                if per_page:
-                    offset = (page - 1) * per_page
-                    limit_clause = f"LIMIT {per_page} OFFSET {offset}"
-                else:
-                    limit_clause = ""
-                cur.execute(
-                    f"""
-                    SELECT inet_ntoa(l.address) AS ip, l.hostname,
-                           HEX(l.hwaddr) AS mac_hex, l.subnet_id, l.state,
-                           l.expire,
-                           (l.expire - INTERVAL l.valid_lifetime SECOND) AS obtained,
-                           l.expire AS expires,
-                           ({EXPIRING_SOON}) AS expires_soon
-                    FROM lease4 l WHERE {where_str}
-                    ORDER BY {sort_col} {direction}
-                    {limit_clause}
-                """,
-                    params,
+                # the set the row's mark reads (`sees_reservation_in`): the count above the list and the filter under it never disagree (Q251)
+                params.append(_counted_subnet_ids(current_user))
+                conditions.append((RESERVED_VISIBLE, tuple(params)))
+        found = __store.lease_page(
+            __store.LeaseQuery(
+                subnet_id=int(subnet_filter) if subnet_filter != "all" else None,
+                show_expired=show_expired,
+                minutes=window_minutes,
+                search=search,
+                expiring=expiring_only,
+                conditions=tuple(conditions),
+                sort=sort,
+                desc=direction == "desc",
+                per_page=per_page,
+                page=page,
+            ),
+            scope=scope_for_user(),
+        )
+        # the page says which window was applied only once Kea's database has answered for it, as before
+        minutes_applied = window_minutes
+        total, expiring_soon = found.total, found.expiring_soon
+        with __db.kea_db() as db:
+            for row in found.rows:
+                mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if row["mac_hex"] else ""
+                leases_list.append(
+                    {
+                        **row,
+                        "mac": mac,
+                        "subnet_id": row["subnet_id"],
+                        "subnet_name": extensions.SUBNET_MAP.get(row["subnet_id"], {}).get("name", ""),
+                    }
                 )
-                for row in cur.fetchall():
-                    mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if row["mac_hex"] else ""
-                    leases_list.append(
-                        {
-                            **row,
-                            "mac": mac,
-                            "subnet_id": row["subnet_id"],
-                            "subnet_name": extensions.SUBNET_MAP.get(row["subnet_id"], {}).get("name", ""),
-                        }
-                    )
             # Build set of MACs that have reservations — single query, O(1) lookup per lease
             if leases_list:
                 mac_hexes = [row["mac"].replace(":", "") for row in leases_list if row.get("mac")]
@@ -361,20 +323,8 @@ def delete_stale_leases():
     # view was actually wiping stale leases everywhere, not just their
     # own subnets. Scoped to accessible subnets, same pattern as every
     # read-side subnet restriction elsewhere in the app.
-    from jen.services.access import add_subnet_restriction
-
-    where, params = ["state != 0"], []
-    where, params = add_subnet_restriction(where, params, "", "subnet_id")
-    # add_subnet_restriction prefixes the column with "{table_alias}.",
-    # which is wrong for this unaliased single-table DELETE — strip the
-    # leading "." it leaves behind when table_alias is empty.
-    where = [w.lstrip(".") for w in where]
     try:
-        with __db.kea_db() as db:
-            with db.cursor() as cur:
-                cur.execute(f"DELETE FROM lease4 WHERE {' AND '.join(where)}", params)
-                deleted = cur.rowcount
-            db.commit()
+        deleted = __store.delete_stale_leases(scope=scope_for_user())
         flash(f"Deleted {_plural(deleted, 'expired/stale lease')}.", "success")
         __user.audit("DELETE_STALE_LEASES", "leases", f"Deleted {deleted}")
     except Exception as e:
@@ -396,35 +346,30 @@ def release_lease():
         flash("No IP address specified.", "error")
         return redirect(url_for("leases.leases"))
     try:
-        with __db.kea_db() as db:
-            with db.cursor() as cur:
-                # v4.4.9: check which subnet this IP actually belongs to
-                # before touching it — previously any admin could release
-                # any lease system-wide by IP alone, no subnet check at all.
-                cur.execute(
-                    f"SELECT subnet_id, HEX(hwaddr) AS mac_hex FROM lease4 WHERE inet_ntoa(address)=%s AND {ACTIVE_LEASE4}",  # nosec B608 - a fixed constant
-                    (ip,),
-                )
-                row = cur.fetchone()
-                if not row:
-                    flash(f"No active lease found for {ip}.", "warning")
-                    return redirect(url_for("leases.leases"))
-                if not current_user.can_access_subnet(row["subnet_id"]):
-                    # v5.69.0-beta.2 (Q171): the same sentence and status as an IP with no lease - a different one told a restricted admin which hidden addresses are leased
-                    flash(f"No active lease found for {ip}.", "warning")
-                    return redirect(url_for("leases.leases"))
-                # (Q257) the rule of the row's menu, which offers no "Release lease" for a reserved client, and of the bulk release below: a hand-made post
-                # released the lease of a client with a reservation.
-                cur.execute(
-                    f"SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE HEX(dhcp_identifier)=%s AND {V4_RESERVATION.format(h='')}",  # nosec B608 - a fixed constant
-                    (row["mac_hex"] or "",),
-                )
-                if any(sees_reservation_in(current_user, h["subnet_id"]) for h in cur.fetchall()):
-                    flash(RELEASE_RESERVED.format(ip=ip), "warning")
-                    return redirect(url_for("leases.leases"))
-                cur.execute("UPDATE lease4 SET state=1 WHERE inet_ntoa(address)=%s", (ip,))
-                affected = cur.rowcount
-            db.commit()
+        # v4.4.9: check which subnet this IP actually belongs to
+        # before touching it — previously any admin could release
+        # any lease system-wide by IP alone, no subnet check at all.
+        # (every subnet: the row's subnet is judged on the lines below)
+        row = __store.active_lease_to_release(ip, scope=__store.Scope.ALL)
+        if not row:
+            flash(f"No active lease found for {ip}.", "warning")
+            return redirect(url_for("leases.leases"))
+        if not current_user.can_access_subnet(row["subnet_id"]):
+            # v5.69.0-beta.2 (Q171): the same sentence and status as an IP with no lease - a different one told a restricted admin which hidden addresses are leased
+            flash(f"No active lease found for {ip}.", "warning")
+            return redirect(url_for("leases.leases"))
+        with __db.kea_db() as db, db.cursor() as cur:
+            # (Q257) the rule of the row's menu, which offers no "Release lease" for a reserved client, and of the bulk release below: a hand-made post
+            # released the lease of a client with a reservation.
+            cur.execute(
+                f"SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE HEX(dhcp_identifier)=%s AND {V4_RESERVATION.format(h='')}",  # nosec B608 - a fixed constant
+                (row["mac_hex"] or "",),
+            )
+            if any(sees_reservation_in(current_user, h["subnet_id"]) for h in cur.fetchall()):
+                flash(RELEASE_RESERVED.format(ip=ip), "warning")
+                return redirect(url_for("leases.leases"))
+        # (the lease was read and its subnet judged above)
+        affected = __store.release_lease(ip, scope=__store.Scope.ALL)
         if affected:
             flash(f"Lease for {ip} released.", "success")
             __user.audit("RELEASE_LEASE", "leases", f"Released {ip} by {current_user.username}")
@@ -466,39 +411,33 @@ def bulk_release_leases():
     released = 0
     errors = 0
     try:
-        with __db.kea_db() as db:
-            with db.cursor() as cur:
-                for ip in ips:
-                    try:
-                        cur.execute(
-                            f"SELECT l.subnet_id, HEX(l.hwaddr) AS mac_hex FROM lease4 l WHERE inet_ntoa(l.address)=%s AND {active_lease4('l')}",  # nosec B608 - a fixed constant
-                            (ip,),
-                        )
-                        row = cur.fetchone()
-                        if not row:
-                            errors += 1
-                            continue
-                        if not current_user.can_access_subnet(row["subnet_id"]):
-                            errors += 1
-                            continue
-                        # (Q251) "reserved" is the rule of the row's checkbox (`sees_reservation_in` over the client's IPv4 `hosts` rows, the query of the
-                        # list): this asked only for a reservation in the lease's OWN subnet, so a hand-made post released the lease of a client with a
-                        # global reservation, whose box the page disables.
-                        cur.execute(
-                            f"SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE HEX(dhcp_identifier)=%s AND {V4_RESERVATION.format(h='')}",  # nosec B608 - a fixed constant
-                            (row["mac_hex"] or "",),
-                        )
-                        if any(sees_reservation_in(current_user, h["subnet_id"]) for h in cur.fetchall()):
-                            errors += 1
-                            continue
-                        cur.execute("UPDATE lease4 SET state=1 WHERE inet_ntoa(address)=%s", (ip,))
-                        if cur.rowcount:
-                            released += 1
-                        else:
-                            errors += 1
-                    except Exception:
+        with __db.kea_db() as db, db.cursor() as cur:
+            for ip in ips:
+                try:
+                    # every subnet: the row's subnet is judged on the lines below
+                    row = __store.active_lease_to_release(ip, scope=__store.Scope.ALL)
+                    if not row:
                         errors += 1
-            db.commit()
+                        continue
+                    if not current_user.can_access_subnet(row["subnet_id"]):
+                        errors += 1
+                        continue
+                    # (Q251) "reserved" is the rule of the row's checkbox (`sees_reservation_in` over the client's IPv4 `hosts` rows, the query of the
+                    # list): this asked only for a reservation in the lease's OWN subnet, so a hand-made post released the lease of a client with a
+                    # global reservation, whose box the page disables.
+                    cur.execute(
+                        f"SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE HEX(dhcp_identifier)=%s AND {V4_RESERVATION.format(h='')}",  # nosec B608 - a fixed constant
+                        (row["mac_hex"] or "",),
+                    )
+                    if any(sees_reservation_in(current_user, h["subnet_id"]) for h in cur.fetchall()):
+                        errors += 1
+                        continue
+                    if __store.release_lease(ip, scope=__store.Scope.ALL):
+                        released += 1
+                    else:
+                        errors += 1
+                except Exception:
+                    errors += 1
     except Exception as e:
         logger.error(f"Bulk release leases error: {e}")
         flash("Bulk release failed. Check server logs for details.", "error")
@@ -611,14 +550,11 @@ def ipmap():
     reservations_by_ip = {}
     cidr = extensions.SUBNET_MAP.get(subnet_filter, {}).get("cidr", "")
     try:
+        # the one subnet this account was checked for above (`accessible_map`)
+        for row in __store.active_leases_of_subnet(subnet_filter, scope=scope_for_user()):
+            mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if row["mac_hex"] else ""
+            leases_by_ip[row["ip"]] = {"hostname": row["hostname"] or "", "mac": mac, "type": "dynamic"}
         with __db.kea_db() as db, db.cursor() as cur:
-            cur.execute(
-                f"SELECT inet_ntoa(address) AS ip, hostname, HEX(hwaddr) AS mac_hex FROM lease4 WHERE {ACTIVE_LEASE4} AND subnet_id=%s",  # nosec B608 - a fixed constant
-                (subnet_filter,),
-            )
-            for row in cur.fetchall():
-                mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if row["mac_hex"] else ""
-                leases_by_ip[row["ip"]] = {"hostname": row["hostname"] or "", "mac": mac, "type": "dynamic"}
             cur.execute(
                 "SELECT inet_ntoa(ipv4_address) AS ip, hostname, HEX(dhcp_identifier) AS mac_hex FROM hosts WHERE dhcp4_subnet_id=%s",
                 (subnet_filter,),

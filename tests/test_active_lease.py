@@ -55,8 +55,9 @@ class TestTheSourceHasOneSpelling:
 
     def test_every_current_lease_query_names_the_constant(self):
         text = (ROOT / "jen/services/kea_store/sql_engine.py").read_text(encoding="utf-8")
-        assert text.count("{ACTIVE_LEASE4}") == 8, (
-            "Q261 moved them here: client_subnet_for_mac, load_leases4 x2, mac_from_ip, macs_for_hostname, pool_used, holder_of, client_hostname"
+        assert text.count("{ACTIVE_LEASE4}") == 11, (
+            "Q261 moved here: client_subnet_for_mac, load_leases4 x2, mac_from_ip, macs_for_hostname, pool_used, holder_of, client_hostname; "
+            "Q262: the per-subnet count, the lease a release reads, the IP map"
         )
         for moved_from in (
             "jen/services/client_subject.py",
@@ -77,7 +78,10 @@ SPELLING = re.compile(r"\bstate\s*(?:=|!=|<>)\s*0\b|\bstate\s+IN\s*\(\s*0\b", re
 #: The explicitly HISTORICAL queries: (file, the exact text matched) -> why a bare state is right there. Everything else must use
 #: ACTIVE_LEASE4/6 (or active_lease4('l') for an aliased table).
 HISTORICAL = {
-    ("jen/routes/leases.py", "state != 0"): (
+    (
+        "jen/services/kea_store/sql_engine.py",
+        "state != 0",
+    ): (  # (Q262) moved here from jen/routes/leases.py with its statement
         "'Delete expired/stale leases' housekeeping: removes rows Kea has already moved out of state 0 (declined, expired-reclaimed, "
         "released). A state-0 row is Kea's own to reclaim and is deliberately not deleted from under it."
     ),

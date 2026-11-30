@@ -325,9 +325,11 @@ class TestTheFiltersStayInsideTheCallersSubnets:
             "h.dhcp_identifier = l.hwaddr" in mod.RESERVED_ANY
             and "h.dhcp_identifier = l.hwaddr" in mod.RESERVED_VISIBLE
         )
-        src = (ROOT / "jen" / "routes" / "leases.py").read_text(encoding="utf-8")
-        # one definition of "expires within the hour": the count, the mark and the filter read the constant
+        # one definition of "expires within the hour": the count, the mark and the filter read the constant. (Q262) The page's statements are the door's, so
+        # the one text is in its SQL engine, and the route has none of its own.
+        src = (ROOT / "jen" / "services" / "kea_store" / "sql_engine.py").read_text(encoding="utf-8")
         assert src.count("INTERVAL 1 HOUR") == 1
+        assert (ROOT / "jen" / "routes" / "leases.py").read_text(encoding="utf-8").count("INTERVAL 1 HOUR") == 0
 
 
 # ───────────────────────────── V12: a long value ─────────────────────────────

@@ -206,3 +206,28 @@ def resolve(host: str, leases="yes", reservations="yes") -> StoreInfo:
             "Kea's reservations are read from its database; [kea_db] leases = no says its leases are not there.",
         )
     return StoreInfo(API, API, "[kea_db] says the database holds neither Kea's leases nor its reservations.")
+
+
+@dataclass(frozen=True)
+class LeaseQuery:
+    """What the Leases page asks for (Q262). `subnet_id` is one subnet the caller was checked for, or None for the scope's subnets. `conditions` are
+    more conditions of the same WHERE, each `(sql, values)`: the page's "reserved" filter, which asks the reservation table and is written where the
+    reservation rule lives until the reservation half moves behind the door."""
+
+    subnet_id: int | None = None
+    show_expired: bool = False
+    minutes: int | None = None
+    search: str = ""
+    expiring: bool = False
+    conditions: tuple = ()
+    sort: str = "expires"
+    desc: bool = True
+    per_page: int | None = None
+    page: int = 1
+
+
+@dataclass(frozen=True)
+class LeasePage:
+    rows: list
+    total: int
+    expiring_soon: int

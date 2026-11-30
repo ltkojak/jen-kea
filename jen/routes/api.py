@@ -19,8 +19,9 @@ from jen import extensions
 from jen.models.db import jen_db, kea_db
 from jen.models.user import audit
 from jen.services import client_subject as __subject
+from jen.services import kea_store as __store
 from jen.services import pools as __pools
-from jen.services.access import diagnostic_surface, refusal_sentence
+from jen.services.access import diagnostic_surface, refusal_sentence, scope_for_key
 from jen.services.api_auth import RATE_LIMIT_MESSAGE, json_object_body, write_rate_limited
 from jen.services.api_auth import api_auth as _api_auth
 from jen.services.api_auth import key_subnet_ids as _api_key_subnet_ids
@@ -33,7 +34,6 @@ from jen.services.kea import (
     kea_command,
     probe_kea_health,
 )
-from jen.services.leases_sql import ACTIVE_LEASE4, active_lease4
 from jen.services.text import is_whole
 
 bp = Blueprint("api", __name__)
@@ -146,15 +146,14 @@ def api_v1_subnets():
     scope = _api_key_subnet_ids(key)
     result = []
     try:
+        active_by_subnet = __store.active_counts(
+            [sid for sid in extensions.SUBNET_MAP if scope is None or sid in scope], scope=scope_for_key(key)
+        )
         with kea_db() as db, db.cursor() as cur:
             for sid, info in extensions.SUBNET_MAP.items():
                 if scope is not None and sid not in scope:
                     continue
-                cur.execute(
-                    f"SELECT COUNT(*) as cnt FROM lease4 WHERE {ACTIVE_LEASE4} AND subnet_id=%s",  # nosec B608 - a fixed constant
-                    (sid,),
-                )
-                active = cur.fetchone()["cnt"]
+                active = active_by_subnet[sid]
                 cur.execute("SELECT COUNT(*) as cnt FROM hosts WHERE dhcp4_subnet_id=%s", (sid,))
                 reserved = cur.fetchone()["cnt"]
                 result.append(
@@ -213,8 +212,7 @@ def api_v1_subnets():
                             ]
                             used = 0
                             if pool_size:
-                                with kea_db() as pdb, pdb.cursor() as pcur:
-                                    used = __pools.consumption(pcur, s["id"], s.get("pools", []))
+                                used = __store.pool_use(s["id"], s.get("pools", []), scope=scope_for_key(key))
                             r["pool_used"] = used
                             r["utilization_pct"] = round(used / pool_size * 100, 1) if pool_size else 0
         except Exception:
@@ -307,44 +305,21 @@ def api_v1_leases():
         return bad
     result = []
     try:
-        with kea_db() as db, db.cursor() as cur:
-            where = [active_lease4("l")]
-            params = []
-            if scope is not None:
-                placeholders = ",".join(["%s"] * len(scope))
-                where.append(f"l.subnet_id IN ({placeholders})")
-                params.extend(scope)
-            if sid is not None:
-                where.append("l.subnet_id=%s")
-                params.append(sid)
-            if mac:
-                where.append("HEX(l.hwaddr) LIKE %s")
-                params.append("%" + mac + "%")
-            if hostname:
-                where.append("l.hostname LIKE %s")
-                params.append("%" + hostname + "%")
-            cur.execute(
-                "SELECT inet_ntoa(l.address) AS ip, l.hostname, HEX(l.hwaddr) AS mac_hex, "
-                "l.subnet_id, (l.expire - INTERVAL l.valid_lifetime SECOND) AS obtained, "
-                "l.expire AS expires, l.valid_lifetime "
-                "FROM lease4 l WHERE " + " AND ".join(where) + " ORDER BY l.expire DESC LIMIT %s",
-                params + [limit],
+        for row in __store.leases_for_api(sid, mac, hostname, limit, scope=scope_for_key(key)):
+            mf = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)).lower() if row["mac_hex"] else ""
+            si = extensions.SUBNET_MAP.get(row["subnet_id"], {})
+            result.append(
+                {
+                    "ip": row["ip"],
+                    "mac": mf,
+                    "hostname": row["hostname"] or "",
+                    "subnet_id": row["subnet_id"],
+                    "subnet_name": si.get("name", ""),
+                    "obtained": row["obtained"].isoformat() if row["obtained"] else None,
+                    "expires": row["expires"].isoformat() if row["expires"] else None,
+                    "valid_lifetime": row["valid_lifetime"],
+                }
             )
-            for row in cur.fetchall():
-                mf = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)).lower() if row["mac_hex"] else ""
-                si = extensions.SUBNET_MAP.get(row["subnet_id"], {})
-                result.append(
-                    {
-                        "ip": row["ip"],
-                        "mac": mf,
-                        "hostname": row["hostname"] or "",
-                        "subnet_id": row["subnet_id"],
-                        "subnet_name": si.get("name", ""),
-                        "obtained": row["obtained"].isoformat() if row["obtained"] else None,
-                        "expires": row["expires"].isoformat() if row["expires"] else None,
-                        "valid_lifetime": row["valid_lifetime"],
-                    }
-                )
         di = get_device_info_map([r["mac"] for r in result if r["mac"]])
         for r in result:
             info = di.get(r["mac"], {})
@@ -367,15 +342,8 @@ def api_v1_lease_by_mac(mac):
     if len(mac_clean) != 12:
         return api_error("Invalid MAC address format.", 400)
     try:
-        with kea_db() as db, db.cursor() as cur:
-            cur.execute(
-                "SELECT inet_ntoa(l.address) AS ip, l.hostname, HEX(l.hwaddr) AS mac_hex, "
-                "l.subnet_id, (l.expire - INTERVAL l.valid_lifetime SECOND) AS obtained, "
-                "l.expire AS expires, l.valid_lifetime, l.state "
-                "FROM lease4 l WHERE HEX(l.hwaddr)=%s ORDER BY l.expire DESC LIMIT 1",
-                (mac_clean.upper(),),
-            )
-            row = cur.fetchone()
+        # every subnet: the row's subnet is judged against the key's own subnets on the next line
+        row = __store.newest_lease_of_mac(mac_clean.upper(), scope=__store.Scope.ALL)
         if not row or (scope is not None and row["subnet_id"] not in scope):
             # Same 404 whether the lease doesn't exist or this key just
             # can't see its subnet — don't reveal which via a different
@@ -483,18 +451,11 @@ def api_v1_device_by_mac(mac):
         # precomputed `obtained` column client_subject.load_leases4 doesn't
         # return, so it isn't a fit for the shared loader.
         row = __subject.load_device(mac_fmt)
-        with kea_db() as kdb:
-            if not row or (scope is not None and row["last_subnet_id"] not in scope):
-                return api_error("Device not found.", 404)
-            mac_clean = mac_fmt.replace(":", "").upper()
-            with kdb.cursor() as kcur:
-                kcur.execute(
-                    "SELECT inet_ntoa(address) AS ip, hostname, state, subnet_id, "
-                    "(expire - INTERVAL valid_lifetime SECOND) AS obtained, expire AS expires "
-                    "FROM lease4 WHERE HEX(hwaddr)=%s ORDER BY expire DESC LIMIT 1",
-                    (mac_clean,),
-                )
-                lease = kcur.fetchone()
+        # The lease is read BEFORE the device is judged, as Kea's database was opened before it: with that database down this route answers 500
+        # for a device it would not have shown, as it always has. Every subnet: the lease's subnet is judged against the key's below.
+        lease = __store.newest_lease_of_device(mac_fmt.replace(":", "").upper(), scope=__store.Scope.ALL)
+        if not row or (scope is not None and row["last_subnet_id"] not in scope):
+            return api_error("Device not found.", 404)
         if scope is not None and lease and lease.get("subnet_id") not in scope:
             # the device is in a subnet this key covers, but its newest lease
             # is in one it does not (a client that moved) — never show that

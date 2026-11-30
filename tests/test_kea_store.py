@@ -660,7 +660,25 @@ LEASE_READS = (
     "declined_leases",
     "lease_expiries",
     "recent_active_leases",
+    # Q262: the routes' statements and the two lease writes
+    "active_counts",
+    "active_lease_to_release",
+    "active_leases_of_subnet",
+    "active_named_leases",
+    "delete_stale_leases",
+    "lease_page",
+    "leased_addresses_between",
+    "leases_for_api",
+    "newest_lease_of_device",
+    "newest_lease_of_mac",
+    "not_active_lease_names",
+    "pool_use",
+    "recent_active_leases_since",
+    "release_lease",
+    "search_leases",
 )
+#: Q262: the two reads of IPv6 leases. They are read from `[kea6_db]`, so the gate of the IPv4 store is not theirs.
+LEASE6_READS = ("active_lease6_counts", "lease6_rows")
 #: What each is called with in these tests (the arguments before `scope`).
 _ARGS = {
     "active_count_in_range": (73, _ip(1), _ip(200)),
@@ -674,21 +692,52 @@ _ARGS = {
     "declined_leases": (50,),
     "lease_expiries": ((_ip(1), _ip(3)),),
     "recent_active_leases": (5,),
+    "active_counts": ([73],),
+    "active_lease_to_release": ("10.73.0.1",),
+    "active_leases_of_subnet": (73,),
+    "active_named_leases": (),
+    "delete_stale_leases": (),
+    "lease_page": (kea_store.LeaseQuery(),),
+    "leased_addresses_between": (_ip(1), _ip(200)),
+    "leases_for_api": (None, "", "", 200),
+    "newest_lease_of_device": ("AABBCC730001",),
+    "newest_lease_of_mac": ("AABBCC730001",),
+    "not_active_lease_names": (),
+    "pool_use": (73, ["10.73.0.1 - 10.73.0.200"]),
+    "recent_active_leases_since": (86400,),
+    "release_lease": ("10.73.0.250",),
+    "search_leases": ("q260",),
+    "active_lease6_counts": (),
+    "lease6_rows": ("1=1", []),
 }
-#: The one read whose statement carries the scope; every other answers for every subnet and takes Scope.ALL only.
-RESTRICTED_IN_SQL = ("recent_active_leases",)
+#: The reads whose statement carries the scope: the engine writes the restriction.
+RESTRICTED_IN_SQL = (
+    "recent_active_leases",
+    "active_named_leases",
+    "delete_stale_leases",
+    "lease_page",
+    "leases_for_api",
+    "recent_active_leases_since",
+    "search_leases",
+)
+#: The reads of subnets the caller names: a subnet outside the scope is refused (or, for the counts of a list, left out of the answer).
+OF_NAMED_SUBNETS = ("active_counts", "active_leases_of_subnet", "pool_use")
+#: Every other read has no subnet in its statement: it answers for every subnet and takes Scope.ALL only.
+EVERY_SUBNET_ONLY = tuple(name for name in LEASE_READS if name not in RESTRICTED_IN_SQL + OF_NAMED_SUBNETS)
 
 
 class TestEveryLeaseReadOfTheDoor:
-    def test_the_door_and_its_engine_have_the_same_eleven(self):
+    def test_the_door_and_its_engine_have_the_same_functions(self):
         engine_functions = sorted(
             name
             for name, obj in vars(sql_engine).items()
             if inspect.isfunction(obj) and obj.__module__ == sql_engine.__name__
         )
-        assert engine_functions == sorted(LEASE_READS + ("restrict",))
-        assert sorted(LEASE_READS) == list(LEASE_READS) and set(LEASE_READS) <= set(kea_store.__all__)
-        assert set(_ARGS) == set(LEASE_READS)
+        assert engine_functions == sorted(LEASE_READS + LEASE6_READS + ("restrict",))
+        assert len(LEASE_READS) == 26 and len(set(LEASE_READS)) == 26
+        assert set(LEASE_READS + LEASE6_READS) <= set(kea_store.__all__)
+        assert set(_ARGS) == set(LEASE_READS + LEASE6_READS)
+        assert len(EVERY_SUBNET_ONLY) == 16
 
     @pytest.mark.parametrize("name", LEASE_READS)
     def test_scope_is_keyword_only_and_has_no_default(self, name):
@@ -704,7 +753,7 @@ class TestEveryLeaseReadOfTheDoor:
         with pytest.raises(TypeError):
             getattr(kea_store, name)(*_ARGS[name], scope=not_a_scope)
 
-    @pytest.mark.parametrize("name", [n for n in LEASE_READS if n not in RESTRICTED_IN_SQL])
+    @pytest.mark.parametrize("name", EVERY_SUBNET_ONLY)
     def test_a_read_with_no_subnet_in_its_statement_takes_every_subnet_only(self, name, monkeypatch):
         monkeypatch.setattr(extensions, "KEA_DB_HOST", "db.example")
         monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", True)
@@ -826,20 +875,13 @@ _LEASE_SQL = re.compile(r"\b(?:FROM|JOIN|UPDATE|INTO)\s+lease[46]\b", re.I)
 #: Statements that read or write Kea's lease tables OUTSIDE the door, per file: what is still to move. A number here only goes DOWN, and a file leaves
 #: the list when its last statement has moved; the guard becomes "none outside the door and its reviewed list" when the reservation half has moved too.
 STILL_OUTSIDE_THE_DOOR = {
-    "jen/routes/api.py": 4,
-    "jen/routes/dashboard.py": 5,
-    "jen/routes/ddns.py": 2,
-    "jen/routes/leases.py": 9,
-    "jen/routes/reports.py": 1,
-    "jen/routes/reservations.py": 3,
-    "jen/routes/search.py": 1,
-    "jen/routes/subnets.py": 2,
-    "jen/routes/users.py": 1,
-    "jen/services/alerts.py": 5,
+    # (Q262) every statement left names the reservation table too, is the alert loop's, is SQL-only by decision, or is a plugin's:
+    "jen/routes/dashboard.py": 1,  # the dynamic count: leases with no reservation in their own subnet, a join that moves with the reservation half
+    "jen/routes/reservations.py": 2,  # the Reservations list's join to the current lease (its count and its page): the reservation half
+    "jen/services/alerts.py": 5,  # the alert loop, the history snapshot and the daily summary: they move with the reservation half (R13)
     "jen/services/client_problems.py": 1,  # `_held_rows`: a reservation joined to its lease, which moves with the reservation half
-    "jen/services/kea6.py": 2,
     "jen/services/kea_identifiers.py": 1,  # the identifier repair: SQL-only by decision (`supports("identifier_repair")`)
-    "jen/services/pools.py": 1,
+    "jen/services/pools.py": 1,  # `consumption`: reached through the door (`pool_use`), and by the alert loop with a cursor of its own until it moves
     "plugins/dns-sync/plugin.py": 1,
     "plugins/ipam/plugin.py": 1,
     "plugins/network-discovery/plugin.py": 1,
@@ -874,8 +916,8 @@ class TestWhereLeaseSqlStillLives:
                     found[path.relative_to(ROOT).as_posix()] = count
         return found
 
-    def test_the_door_holds_the_eleven_that_moved(self):
-        assert self._found().pop("jen/services/kea_store/sql_engine.py") == 11
+    def test_the_door_holds_what_moved(self):
+        assert self._found().pop("jen/services/kea_store/sql_engine.py") == 29, "11 of Q261 and 18 of Q262"
 
     def test_no_file_gained_a_lease_statement_and_the_list_is_current(self):
         found = self._found()
@@ -883,10 +925,152 @@ class TestWhereLeaseSqlStillLives:
         assert dict(found) == STILL_OUTSIDE_THE_DOOR, (
             "a statement over lease4 or lease6 belongs in jen/services/kea_store/sql_engine.py, reached through the door; if one MOVED, lower its file's number"
         )
-        assert sum(STILL_OUTSIDE_THE_DOOR.values()) == 45
+        assert sum(STILL_OUTSIDE_THE_DOOR.values()) == 18
 
     def test_the_counter_sees_a_statement_and_not_prose(self):
         assert lease_statements('def f(cur):\n    cur.execute("SELECT 1 FROM lease4 WHERE x=%s", (1,))\n') == 1
         assert lease_statements('def f(cur):\n    cur.execute(f"SELECT 1 FROM lease4 l JOIN lease6 m ON {x}")\n') == 2
         assert lease_statements('def f(cur):\n    cur.execute("update Lease4 set state=1")\n') == 1
         assert lease_statements('def f():\n    """reads from lease4, in prose"""\n    return "lease4"\n') == 0
+
+
+# ── Q262: the routes' statements behind the door ─────────────────────────────────────────────────────────────────────────────────────────────
+
+
+class TestTheIpv6ReadsOfTheDoor:
+    @pytest.mark.parametrize("name", LEASE6_READS)
+    def test_scope_is_keyword_only_and_every_subnet_only(self, name, monkeypatch):
+        scope = inspect.signature(getattr(kea_store, name)).parameters["scope"]
+        assert scope.kind is inspect.Parameter.KEYWORD_ONLY and scope.default is inspect.Parameter.empty
+        monkeypatch.setattr(sql_engine, name, lambda *a, **kw: pytest.fail("the engine was reached"))
+        with pytest.raises(TypeError):
+            getattr(kea_store, name)(*_ARGS[name], scope=None)
+        with pytest.raises(ValueError):
+            getattr(kea_store, name)(*_ARGS[name], scope=Scope.of([1]))
+
+    @pytest.mark.parametrize("name", LEASE6_READS)
+    def test_the_gate_of_the_ipv4_store_is_not_theirs(self, name, monkeypatch):
+        """IPv6 leases are read from `[kea6_db]`, which may be a database of its own: a blank `[kea_db] host` does not refuse them here."""
+        monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
+        monkeypatch.setattr(sql_engine, name, lambda *a, **kw: ["reached"])
+        assert getattr(kea_store, name)(*_ARGS[name], scope=Scope.ALL) == ["reached"]
+
+
+class TestAReadOfNamedSubnetsFollowsTheScope:
+    @pytest.fixture(autouse=True)
+    def _a_kea_database(self, vector_rows):
+        assert extensions.KEA_DB_HOST
+
+    def test_counts_leave_out_a_subnet_outside_the_scope(self):
+        assert kea_store.active_counts([73, 4000000], scope=Scope.ALL) == {73: 2, 4000000: 0}
+        assert kea_store.active_counts([73, 4000000], scope=Scope.of([73])) == {73: 2}
+        assert kea_store.active_counts([73], scope=Scope.of([4000000])) == {}
+        assert kea_store.active_counts([73], scope=Scope.of([])) == {}
+
+    def test_one_named_subnet_outside_the_scope_is_refused(self, monkeypatch):
+        pools = ["10.73.0.1 - 10.73.0.200"]
+        assert (
+            kea_store.pool_use(73, pools, scope=Scope.ALL) == kea_store.pool_use(73, pools, scope=Scope.of([73])) == 2
+        )
+        assert [r["ip"] for r in kea_store.active_leases_of_subnet(73, scope=Scope.of([73]))] == [
+            "10.73.0.1",
+            "10.73.0.2",
+        ]
+        monkeypatch.setattr(sql_engine, "pool_use", lambda *a, **kw: pytest.fail("the engine was reached"))
+        monkeypatch.setattr(
+            sql_engine, "active_leases_of_subnet", lambda *a, **kw: pytest.fail("the engine was reached")
+        )
+        monkeypatch.setattr(sql_engine, "lease_page", lambda *a, **kw: pytest.fail("the engine was reached"))
+        for outside in (Scope.of([72]), Scope.of([])):
+            with pytest.raises(ValueError):
+                kea_store.pool_use(73, pools, scope=outside)
+            with pytest.raises(ValueError):
+                kea_store.active_leases_of_subnet(73, scope=outside)
+            with pytest.raises(ValueError):
+                kea_store.lease_page(kea_store.LeaseQuery(subnet_id=73), scope=outside)
+
+
+class TestTheLeasePageThroughTheDoor:
+    @pytest.fixture(autouse=True)
+    def _a_kea_database(self, vector_rows):
+        assert extensions.KEA_DB_HOST
+
+    def _ips(self, query, scope):
+        return [r["ip"] for r in kea_store.lease_page(query, scope=scope).rows if r["subnet_id"] == 73]
+
+    def test_the_live_list_of_one_subnet(self):
+        page = kea_store.lease_page(kea_store.LeaseQuery(subnet_id=73, sort="ip", desc=False), scope=Scope.of([73]))
+        assert [r["ip"] for r in page.rows] == ["10.73.0.1", "10.73.0.2"]
+        assert (page.total, page.expiring_soon) == (2, 2), (
+            "an hour left and a hundred seconds left: both expire within the hour"
+        )
+        assert [r["expires_soon"] for r in page.rows] == [1, 1]
+
+    def test_the_scope_is_the_restriction_when_no_subnet_is_named(self):
+        every = kea_store.LeaseQuery(sort="ip", desc=False)
+        assert self._ips(every, Scope.of([73])) == ["10.73.0.1", "10.73.0.2"]
+        assert kea_store.lease_page(every, scope=Scope.of([73])).total == 2
+        assert kea_store.lease_page(every, scope=Scope.of([4000000])).rows == []
+        assert kea_store.lease_page(every, scope=Scope.of([])).total == 0
+
+    def test_history_sort_search_paging_and_a_condition(self):
+        history = kea_store.LeaseQuery(subnet_id=73, show_expired=True, sort="ip", desc=True)
+        page = kea_store.lease_page(history, scope=Scope.ALL)
+        assert page.total == len(CASES) and page.expiring_soon == 0
+        assert [r["ip"] for r in page.rows][:2] == ["10.73.0.12", "10.73.0.11"]
+        second = kea_store.LeaseQuery(subnet_id=73, show_expired=True, sort="ip", desc=False, per_page=5, page=2)
+        assert [r["ip"] for r in kea_store.lease_page(second, scope=Scope.ALL).rows] == [
+            f"10.73.0.{n}" for n in range(6, 11)
+        ]
+        found = kea_store.LeaseQuery(subnet_id=73, show_expired=True, search="q260-1", sort="ip", desc=False)
+        assert [r["ip"] for r in kea_store.lease_page(found, scope=Scope.ALL).rows] == [
+            "10.73.0.1",
+            "10.73.0.10",
+            "10.73.0.11",
+            "10.73.0.12",
+        ]
+        soon = kea_store.LeaseQuery(subnet_id=73, expiring=True)
+        assert [r["ip"] for r in kea_store.lease_page(soon, scope=Scope.ALL).rows] == ["10.73.0.1", "10.73.0.2"], (
+            "newest expiry first"
+        )
+        one = kea_store.LeaseQuery(subnet_id=73, conditions=(("l.hostname = %s", ("q260-1",)),))
+        assert [r["ip"] for r in kea_store.lease_page(one, scope=Scope.ALL).rows] == ["10.73.0.1"]
+
+    def test_what_is_not_a_query_or_not_a_sort_is_refused(self):
+        with pytest.raises(TypeError):
+            kea_store.lease_page({"subnet_id": 73}, scope=Scope.ALL)
+        with pytest.raises(ValueError):
+            kea_store.lease_page(kea_store.LeaseQuery(sort="l.address; DROP TABLE lease4"), scope=Scope.ALL)
+        assert kea_store.LEASE_SORTS == ("ip", "hostname", "mac", "subnet", "obtained", "expires")
+        assert kea_store.EXPIRING_SOON == "l.expire <= NOW() + INTERVAL 1 HOUR"
+
+
+class TestTheTwoLeaseWritesThroughTheDoor:
+    def _state(self, db, n):
+        with db.cursor() as cur:
+            cur.execute("SELECT state FROM lease4 WHERE address = %s", (_ip(n),))
+            row = cur.fetchone()
+        db.commit()
+        return None if row is None else row["state"]
+
+    def test_release_marks_the_one_lease_and_says_how_many(self, vector_rows, db):
+        assert kea_store.active_lease_to_release("10.73.0.1", scope=Scope.ALL) == {
+            "subnet_id": 73,
+            "mac_hex": "AABBCC730001",
+        }
+        assert kea_store.active_lease_to_release("10.73.0.3", scope=Scope.ALL) is None
+        assert kea_store.release_lease("10.73.0.1", scope=Scope.ALL) == 1
+        assert self._state(db, 1) == 1 and self._state(db, 2) == 0
+        assert kea_store.release_lease("10.73.0.250", scope=Scope.ALL) == 0
+        assert kea_store.active_lease_to_release("10.73.0.1", scope=Scope.ALL) is None
+
+    def test_delete_stale_removes_only_the_rows_out_of_state_zero_of_the_scope(self, vector_rows, db):
+        out_of_zero = sum(1 for case in CASES if case["state"] != 0)
+        assert out_of_zero == 5
+        assert kea_store.delete_stale_leases(scope=Scope.of([4000000])) == 0
+        assert kea_store.delete_stale_leases(scope=Scope.of([])) == 0
+        assert self._state(db, 6) == 1, "nothing of subnet 73 went with a scope that does not hold it"
+        assert kea_store.delete_stale_leases(scope=Scope.of([73])) == out_of_zero
+        assert self._state(db, 6) is None and self._state(db, 3) == 0, (
+            "a state-0 row past its expiry is Kea's own to reclaim"
+        )

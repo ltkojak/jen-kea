@@ -33,6 +33,7 @@ import jen.services.fingerprint as __fp
 import jen.services.kea as __kea
 import jen.services.kea6 as __kea6
 import jen.services.kea_config_view as __view
+import jen.services.kea_store as __store
 import jen.services.pools as __pools
 import jen.services.view_prefs as __view_prefs
 from jen import extensions
@@ -449,8 +450,9 @@ def _next_free_address(subnet_id):
         pass
     with __db.kea_db() as db, db.cursor() as cur:
         for first, last in ranges:
-            cur.execute("SELECT address FROM lease4 WHERE address BETWEEN %s AND %s AND expire > NOW()", (first, last))
-            taken = {int(r["address"]) for r in cur.fetchall()}
+            # every subnet: the range is a pool of the one subnet this account was checked for
+            leased = __store.leased_addresses_between(first, last, scope=__store.Scope.ALL)
+            taken = {int(r["address"]) for r in leased}
             cur.execute("SELECT ipv4_address FROM hosts WHERE ipv4_address BETWEEN %s AND %s", (first, last))
             taken |= {int(r["ipv4_address"]) for r in cur.fetchall()}
             taken |= never

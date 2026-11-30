@@ -338,7 +338,6 @@ def list_lease6(
 
     Without `show_expired` only ACTIVE rows are read: a state-0 row past its expiry is no longer "the lease".
     """
-    from jen.models.db import kea6_db
 
     where = []
     params = []
@@ -371,51 +370,41 @@ def list_lease6(
     where_str = " AND ".join(where) if where else "1=1"
 
     results = []
-    with kea6_db() as db, db.cursor() as cur:
-        cur.execute(
-            f"""
-                SELECT address, HEX(duid) AS duid_hex, HEX(hwaddr) AS hwaddr_hex,
-                       valid_lifetime, expire,
-                       (expire - INTERVAL valid_lifetime SECOND) AS obtained,
-                       subnet_id, pref_lifetime, lease_type, iaid, prefix_len,
-                       hostname, state, (expire <= NOW()) AS past_expiry
-                FROM lease6 WHERE {where_str}
-                ORDER BY address
-            """,
-            params,
+    from jen.services import kea_store
+
+    # every subnet: the callers of this function scope its rows themselves (a subnet id they pass, `accessible_subnet6_map`)
+    for row in kea_store.lease6_rows(where_str, params, scope=kea_store.Scope.ALL):
+        if python_filter is not None and not python_filter(row):
+            continue
+        mac = get_lease6_mac(row["hwaddr_hex"], row["duid_hex"]) or ""
+        # v5.45.0 (Q46) — which of the two sources actually produced
+        # `mac` matters to callers deciding whether it's safe to join
+        # onto a v4 device by MAC: "hwaddr" means Kea itself captured
+        # it (raw socket, EUI-64, a relay-agent option), "duid" means
+        # Jen guessed it from the DUID (extract_mac_from_duid — only
+        # works for DUID-LL/DUID-LLT, and is Jen's own inference, not
+        # something Kea observed). See lease6_by_hwaddr_mac().
+        mac_source = "hwaddr" if row["hwaddr_hex"] else ("duid" if mac else "")
+        results.append(
+            {
+                "address": _addr_text(row["address"]),
+                "duid_hex": row["duid_hex"] or "",
+                "mac": mac,
+                "mac_source": mac_source,
+                "valid_lifetime": row["valid_lifetime"],
+                "expire": row["expire"],
+                "obtained": row["obtained"],
+                "subnet_id": row["subnet_id"],
+                "pref_lifetime": row["pref_lifetime"],
+                "lease_type": row["lease_type"],
+                "lease_type_name": LEASE6_TYPE_NAMES.get(row["lease_type"], "?"),
+                "iaid": row["iaid"],
+                "prefix_len": row["prefix_len"],
+                "hostname": row["hostname"] or "",
+                "state": row["state"],
+                "expired": (row["state"] or 0) != 0 or bool(row["past_expiry"]),
+            }
         )
-        for row in cur.fetchall():
-            if python_filter is not None and not python_filter(row):
-                continue
-            mac = get_lease6_mac(row["hwaddr_hex"], row["duid_hex"]) or ""
-            # v5.45.0 (Q46) — which of the two sources actually produced
-            # `mac` matters to callers deciding whether it's safe to join
-            # onto a v4 device by MAC: "hwaddr" means Kea itself captured
-            # it (raw socket, EUI-64, a relay-agent option), "duid" means
-            # Jen guessed it from the DUID (extract_mac_from_duid — only
-            # works for DUID-LL/DUID-LLT, and is Jen's own inference, not
-            # something Kea observed). See lease6_by_hwaddr_mac().
-            mac_source = "hwaddr" if row["hwaddr_hex"] else ("duid" if mac else "")
-            results.append(
-                {
-                    "address": _addr_text(row["address"]),
-                    "duid_hex": row["duid_hex"] or "",
-                    "mac": mac,
-                    "mac_source": mac_source,
-                    "valid_lifetime": row["valid_lifetime"],
-                    "expire": row["expire"],
-                    "obtained": row["obtained"],
-                    "subnet_id": row["subnet_id"],
-                    "pref_lifetime": row["pref_lifetime"],
-                    "lease_type": row["lease_type"],
-                    "lease_type_name": LEASE6_TYPE_NAMES.get(row["lease_type"], "?"),
-                    "iaid": row["iaid"],
-                    "prefix_len": row["prefix_len"],
-                    "hostname": row["hostname"] or "",
-                    "state": row["state"],
-                    "expired": (row["state"] or 0) != 0 or bool(row["past_expiry"]),
-                }
-            )
     return results
 
 
@@ -475,18 +464,16 @@ def count_lease6_by_subnet(subnet_ids=None) -> dict:
     same predicate `list_lease6` uses): {subnet_id: {"IA_NA": n, "IA_TA": n, "IA_PD": n}}. The snapshot job used to materialize every
     lease of every subnet through `list_lease6` (a MAC lookup per row) to count them in Python. `subnet_ids` (default
     `extensions.SUBNET6_MAP`) scopes the result: a subnet outside it is never returned."""
-    from jen.models.db import kea6_db
 
     wanted = set(extensions.SUBNET6_MAP if subnet_ids is None else subnet_ids)
     out = {sid: {"IA_NA": 0, "IA_TA": 0, "IA_PD": 0} for sid in wanted}
-    with kea6_db() as db, db.cursor() as cur:
-        cur.execute(
-            f"SELECT subnet_id, lease_type, COUNT(*) AS cnt FROM lease6 WHERE {ACTIVE_LEASE6} GROUP BY subnet_id, lease_type"  # nosec B608 - a fixed constant
-        )
-        for row in cur.fetchall():
-            name = LEASE6_TYPE_NAMES.get(row["lease_type"])
-            if row["subnet_id"] in out and name in out[row["subnet_id"]]:
-                out[row["subnet_id"]][name] = int(row["cnt"])
+    from jen.services import kea_store
+
+    # every subnet: `wanted` above is the scope of this count, and a subnet outside it is never returned
+    for row in kea_store.active_lease6_counts(scope=kea_store.Scope.ALL):
+        name = LEASE6_TYPE_NAMES.get(row["lease_type"])
+        if row["subnet_id"] in out and name in out[row["subnet_id"]]:
+            out[row["subnet_id"]][name] = int(row["cnt"])
     return out
 
 
