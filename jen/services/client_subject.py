@@ -32,6 +32,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
 import jen.models.db as __db
+from jen.services import kea_store as _store
 from jen.services import leases_sql as _leases_sql
 
 logger = logging.getLogger(__name__)
@@ -235,15 +236,11 @@ def client_subnet_for_mac(mac: str) -> int | None:
         return None
     hexed = mac_hex(mac)
     try:
+        # every subnet: this function ANSWERS which subnet the client is in, and its callers judge that subnet (`can_access_subnet`)
+        row = _store.active_subnet_of_mac(hexed, scope=_store.Scope.ALL)
+        if row and row["subnet_id"]:
+            return int(row["subnet_id"])
         with __db.kea_db() as db, db.cursor() as cur:
-            cur.execute(
-                f"SELECT subnet_id FROM lease4 WHERE HEX(hwaddr)=%s AND {ACTIVE_LEASE4} "  # nosec B608 - a fixed constant
-                "ORDER BY expire DESC LIMIT 1",
-                (hexed,),
-            )
-            row = cur.fetchone()
-            if row and row["subnet_id"]:
-                return int(row["subnet_id"])
             cur.execute(
                 "SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE dhcp_identifier_type=0 "
                 "AND HEX(dhcp_identifier)=%s AND dhcp4_subnet_id > 0 LIMIT 1",
@@ -290,22 +287,10 @@ def load_leases4(mac: str, ip: str = "") -> list[dict]:
     first. Each row also carries `client_id` (hex, '' when the client sent none) and `user_context` (the JSON text Kea
     stores - with store-extended-info, the relay agent's options) for Explain's inputs (v5.68.0-beta.2, Q135)."""
     try:
-        with __db.kea_db() as db, db.cursor() as cur:
-            if mac:
-                cur.execute(
-                    "SELECT inet_ntoa(address) AS ip, subnet_id, IFNULL(hostname,'') AS hostname, expire, "
-                    "valid_lifetime, HEX(client_id) AS client_id, user_context "
-                    f"FROM lease4 WHERE HEX(hwaddr)=%s AND {ACTIVE_LEASE4} ORDER BY expire DESC",  # nosec B608 - a fixed constant
-                    (mac_hex(mac),),
-                )
-            else:
-                cur.execute(
-                    "SELECT inet_ntoa(address) AS ip, subnet_id, IFNULL(hostname,'') AS hostname, expire, "
-                    "valid_lifetime, HEX(client_id) AS client_id, user_context "
-                    f"FROM lease4 WHERE address=inet_aton(%s) AND {ACTIVE_LEASE4}",  # nosec B608 - a fixed constant
-                    (ip,),
-                )
-            return list(cur.fetchall())
+        # every subnet: the subject built from these rows is judged whole by `authorize()`, by the subnets the rows name
+        if mac:
+            return _store.active_leases_of_mac(mac_hex(mac), scope=_store.Scope.ALL)
+        return _store.active_leases_at(ip, scope=_store.Scope.ALL)
     except Exception as e:
         logger.error(f"client_subject: lease4 lookup failed for mac={mac!r} ip={ip!r}: {e}")
         return []
@@ -498,12 +483,8 @@ def mac_from_ip(ip: str) -> str:
     """The active lease's MAC for this IP, or '' — who currently holds
     this address (an IP subject's `holder_mac`). An expired lease holds nothing (`ACTIVE_LEASE4`)."""
     try:
-        with __db.kea_db() as db, db.cursor() as cur:
-            cur.execute(
-                f"SELECT HEX(hwaddr) AS mac_hex FROM lease4 WHERE address=inet_aton(%s) AND {ACTIVE_LEASE4}",  # nosec B608 - a fixed constant
-                (ip,),
-            )
-            row = cur.fetchone()
+        # every subnet: the holder found here becomes the subject, and `authorize()` judges the subject
+        row = _store.active_holder_hex(ip, scope=_store.Scope.ALL)
     except Exception:
         return ""
     return _hex_to_mac(row["mac_hex"]) if row and row.get("mac_hex") else ""
@@ -550,12 +531,10 @@ def macs_for_hostname(hostname: str, accessible_ids=None) -> set[str]:
 
     macs: set[str] = set()
     try:
+        # every subnet: `keep` below judges each row's subnet in Python, as it did (Q91)
+        leased = _store.active_leases_named(hostname, scope=_store.Scope.ALL)
+        macs |= {_hex_to_mac(r["h"]) for r in leased if r["h"] and keep(r["subnet_id"])}
         with __db.kea_db() as db, db.cursor() as cur:
-            cur.execute(
-                f"SELECT HEX(hwaddr) AS h, subnet_id FROM lease4 WHERE hostname=%s AND {ACTIVE_LEASE4}",  # nosec B608 - a fixed constant
-                (hostname,),
-            )
-            macs |= {_hex_to_mac(r["h"]) for r in cur.fetchall() if r["h"] and keep(r["subnet_id"])}
             cur.execute(
                 "SELECT HEX(dhcp_identifier) AS h, dhcp4_subnet_id AS subnet_id FROM hosts "
                 "WHERE hostname=%s AND dhcp_identifier_type=0 AND dhcp4_subnet_id IS NOT NULL",

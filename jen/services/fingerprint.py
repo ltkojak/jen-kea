@@ -10,7 +10,6 @@ import logging
 import os
 
 from jen import extensions
-from jen.services.leases_sql import ACTIVE_LEASE4
 
 logger = logging.getLogger(__name__)
 
@@ -315,14 +314,10 @@ def client_hostname(ip: str) -> str:
     if not ip:
         return ""
     try:
-        from jen.models.db import kea_db
+        from jen.services import kea_store
 
-        with kea_db() as db, db.cursor() as cur:
-            cur.execute(
-                f"SELECT hostname FROM lease4 WHERE inet_ntoa(address)=%s AND {ACTIVE_LEASE4} ORDER BY expire DESC LIMIT 1",  # nosec B608 - a fixed constant
-                (ip,),
-            )
-            row = cur.fetchone()
+        # every subnet: the address is the signing-in client's own, and the hostname goes into that account's own sign-in record
+        row = kea_store.active_hostname_at(ip, scope=kea_store.Scope.ALL)
         if row and row.get("hostname"):
             return str(row["hostname"]).rstrip(".").strip()
     except Exception:

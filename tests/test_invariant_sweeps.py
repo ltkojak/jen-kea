@@ -1659,6 +1659,7 @@ class TestS15TheCaIsReadThroughCaState:
 #   (d) the definition (`extensions`, `config.apply`, the `access` helpers) and a lookup by an id the caller already holds.
 S16_SCOPERS = (
     "filter_subnet_map",
+    "scope_for_user",  # Q261: `add_subnet_restriction` as a value, for a read through the door (`jen.services.kea_store`)
     "get_accessible_subnet_map",
     "can_access_subnet",
     "assert_subnet_access",

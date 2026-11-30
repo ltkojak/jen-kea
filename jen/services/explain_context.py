@@ -36,12 +36,11 @@ import logging
 import threading
 import time
 
-import jen.models.db as __db
 from jen import extensions
-from jen.services import client_subject as _cs
 from jen.services import dhcp_explain as _explain
 from jen.services import explain_inputs as _inputs
 from jen.services import kea_log_inputs as _li
+from jen.services import kea_store as _store
 from jen.services import log_tail as _log_tail
 from jen.services import pools as _pools
 from jen.services.reltime import plural as _plural
@@ -114,13 +113,8 @@ def pool_used(subnet_id, pool_text) -> int | None:
     if bounds is None:
         return None
     try:
-        with __db.kea_db() as db, db.cursor() as cur:
-            cur.execute(
-                f"SELECT COUNT(*) AS n FROM lease4 WHERE subnet_id=%s AND {_cs.ACTIVE_LEASE4} "  # nosec B608 - a fixed constant
-                "AND address BETWEEN %s AND %s",
-                (int(subnet_id), bounds[0], bounds[1]),
-            )
-            return int(cur.fetchone()["n"])
+        # every subnet: a count of one subnet's pool, asked for a subject `authorize()` has already let through
+        return _store.active_count_in_range(int(subnet_id), bounds[0], bounds[1], scope=_store.Scope.ALL)
     except Exception as e:
         logger.warning(f"explain_context: pool occupancy for subnet {subnet_id} {pool_text!r} failed: {e}")
         return None
@@ -131,13 +125,8 @@ def holder_of(ip, mac, accessible_ids=None) -> dict | None:
     `accessible_ids` is None for a caller who may see every subnet, else the set of subnet ids they may see; a lease in any
     other subnet is reported as nothing."""
     try:
-        with __db.kea_db() as db, db.cursor() as cur:
-            cur.execute(
-                "SELECT HEX(hwaddr) AS mac_hex, expire, subnet_id FROM lease4 "
-                f"WHERE address=INET_ATON(%s) AND {_cs.ACTIVE_LEASE4} LIMIT 1",  # nosec B608 - a fixed constant
-                (str(ip),),
-            )
-            row = cur.fetchone()
+        # every subnet: `accessible_ids` below judges the row's subnet in Python, as it did
+        row = _store.active_lease_at(str(ip), scope=_store.Scope.ALL)
     except Exception as e:
         logger.warning(f"explain_context: holder lookup for {ip!r} failed: {e}")
         return None

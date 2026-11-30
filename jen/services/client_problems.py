@@ -659,15 +659,10 @@ def read_status(servers: list[dict] | None = None) -> dict:
 
 
 def _declined_rows() -> list[dict]:
-    from jen.models import db as __db
+    from jen.services import kea_store
 
-    with __db.kea_db() as db, db.cursor() as cur:
-        cur.execute(
-            "SELECT INET_NTOA(address) AS ip, HEX(hwaddr) AS mac_hex, subnet_id FROM lease4 "
-            "WHERE state=1 AND expire > NOW() ORDER BY expire DESC LIMIT %s",
-            (MAX_DB_ROWS,),
-        )
-        return list(cur.fetchall())
+    # every subnet: the sweep is background work for the whole install; a reader of `client_problems` is restricted where it reads
+    return kea_store.declined_leases(MAX_DB_ROWS, scope=kea_store.Scope.ALL)
 
 
 def _held_rows() -> list[dict]:
@@ -701,7 +696,7 @@ def _lease_expiries(ips: list[str]) -> dict:
     """{ip: lease row's `expire` as naive UTC} for up to MAX_CLOCK_LEASES addresses (the clock-offset measurement)."""
     import ipaddress
 
-    from jen.models import db as __db
+    from jen.services import kea_store
 
     wanted = []
     for ip in ips[:MAX_CLOCK_LEASES]:
@@ -711,17 +706,12 @@ def _lease_expiries(ips: list[str]) -> dict:
             continue
     if not wanted:
         return {}
-    marks = ",".join(["%s"] * len(wanted))
-    with __db.kea_db() as db, db.cursor() as cur:
-        cur.execute(
-            f"SELECT INET_NTOA(address) AS ip, UNIX_TIMESTAMP(expire) AS ts FROM lease4 WHERE address IN ({marks})",  # nosec B608 - %s placeholders only
-            tuple(wanted),
-        )
-        return {
-            r["ip"]: datetime.fromtimestamp(float(r["ts"]), timezone.utc).replace(tzinfo=None)
-            for r in cur.fetchall()
-            if r.get("ts") is not None
-        }
+    # every subnet: a clock measurement of the sweep, from addresses Kea's own log named; no row of it is shown
+    return {
+        r["ip"]: datetime.fromtimestamp(float(r["ts"]), timezone.utc).replace(tzinfo=None)
+        for r in kea_store.lease_expiries(tuple(wanted), scope=kea_store.Scope.ALL)
+        if r.get("ts") is not None
+    }
 
 
 def _clock_key(server_id) -> str:

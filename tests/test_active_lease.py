@@ -30,7 +30,13 @@ LIVE_IP = "10.71.0.11"
 class TestTheSourceHasOneSpelling:
     """The three modules that read "the current lease" never write `state = 0` themselves: it lives in the two constants."""
 
-    FILES = ("jen/services/client_subject.py", "jen/services/kea6.py", "jen/services/explain_context.py")
+    # Q261: the statements of client_subject and explain_context moved, unchanged, to the door's SQL engine; it is scanned with them.
+    FILES = (
+        "jen/services/client_subject.py",
+        "jen/services/kea6.py",
+        "jen/services/explain_context.py",
+        "jen/services/kea_store/sql_engine.py",
+    )
 
     def test_the_constants_are_the_documented_predicate(self):
         assert cs.ACTIVE_LEASE4 == "state = 0 AND expire > NOW()"
@@ -48,11 +54,16 @@ class TestTheSourceHasOneSpelling:
         assert not spelled, f"{path} spells the current-lease predicate by hand instead of ACTIVE_LEASE4/6: {spelled}"
 
     def test_every_current_lease_query_names_the_constant(self):
-        text = (ROOT / "jen/services/client_subject.py").read_text(encoding="utf-8")
-        assert text.count("{ACTIVE_LEASE4}") >= 5, (
-            "client_subnet_for_mac, load_leases4 x2, mac_from_ip, macs_for_hostname"
+        text = (ROOT / "jen/services/kea_store/sql_engine.py").read_text(encoding="utf-8")
+        assert text.count("{ACTIVE_LEASE4}") == 8, (
+            "Q261 moved them here: client_subnet_for_mac, load_leases4 x2, mac_from_ip, macs_for_hostname, pool_used, holder_of, client_hostname"
         )
-        assert "{_cs.ACTIVE_LEASE4}" in (ROOT / "jen/services/explain_context.py").read_text(encoding="utf-8")
+        for moved_from in (
+            "jen/services/client_subject.py",
+            "jen/services/explain_context.py",
+            "jen/services/fingerprint.py",
+        ):
+            assert "FROM lease4" not in (ROOT / moved_from).read_text(encoding="utf-8"), moved_from
         assert "where.append(ACTIVE_LEASE6)" in (ROOT / "jen/services/kea6.py").read_text(encoding="utf-8")
 
 

@@ -22,8 +22,6 @@ import json
 import logging
 from urllib.parse import urlsplit, urlunsplit
 
-from jen.services.leases_sql import active_lease4
-
 logger = logging.getLogger(__name__)
 
 STEPS = ("connect", "found", "helper", "baseline", "recovery", "investigate")
@@ -938,38 +936,23 @@ def recent_leases(limit: int = 5) -> list[dict]:
     link from (to /client's Investigation page — v5.67.0-beta.5, Q117,
     item k, not /tools/explain), not that widget's own markup."""
     from jen import extensions
-    from jen.models import db as __db
-    from jen.services.access import add_subnet_restriction
+    from jen.services import kea_store
+    from jen.services.access import scope_for_user
 
     out = []
     try:
-        with __db.kea_db() as conn:
-            where, params = add_subnet_restriction([active_lease4("l")], [], "l", "subnet_id")
-            with conn.cursor() as cur:
-                cur.execute(
-                    f"""
-                    SELECT inet_ntoa(l.address) AS ip, l.hostname,
-                           HEX(l.hwaddr) AS mac_hex, l.subnet_id,
-                           (l.expire - INTERVAL l.valid_lifetime SECOND) AS obtained
-                    FROM lease4 l
-                    WHERE {" AND ".join(where)}
-                    ORDER BY (l.expire - INTERVAL l.valid_lifetime SECOND) DESC
-                    LIMIT %s
-                    """,
-                    (*params, limit),
-                )
-                for row in cur.fetchall():
-                    mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if row["mac_hex"] else ""
-                    sname = extensions.SUBNET_MAP.get(row["subnet_id"], {}).get("name", str(row["subnet_id"]))
-                    out.append(
-                        {
-                            "ip": row["ip"],
-                            "hostname": row["hostname"] or "",
-                            "mac": mac,
-                            "subnet_name": sname,
-                            "obtained": row["obtained"],
-                        }
-                    )
+        for row in kea_store.recent_active_leases(limit, scope=scope_for_user()):
+            mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if row["mac_hex"] else ""
+            sname = extensions.SUBNET_MAP.get(row["subnet_id"], {}).get("name", str(row["subnet_id"]))
+            out.append(
+                {
+                    "ip": row["ip"],
+                    "hostname": row["hostname"] or "",
+                    "mac": mac,
+                    "subnet_name": sname,
+                    "obtained": row["obtained"],
+                }
+            )
     except Exception as e:
         logger.warning(f"setup_wizard.recent_leases failed: {e}")
     return out

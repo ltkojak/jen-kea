@@ -1376,6 +1376,19 @@ past its expiry. A change to either spelling runs the vector against both.
 - `tests/test_kea_store.py::TestActiveIsOneDefinitionInTwoSpellings` (the vector's rows in the real `lease4`, judged by the predicate in the database and by `is_active` on the rows read back)
 - `tests/test_active_lease.py::TestTheSourceHasOneSpelling`
 
+### KEASTORE-004 - A read through the door names its scope, and the scope is applied inside the door
+**Rule.** Every function of `jen.services.kea_store` that reads takes `scope`, keyword-only and with no default: `Scope.ALL`, or the subnets of the account (`access.scope_for_user()`) or of the API key
+(`access.scope_for_key(row)`). A read whose statement carries the restriction applies it in the engine (`sql_engine.restrict`, which writes the clause `add_subnet_restriction` writes). A read whose
+statement has no subnet in it answers for every subnet and takes `Scope.ALL` only, so a caller cannot believe it was restricted: that caller judges the row's subnet itself and says where in a comment.
+**Established.** Q260 (the scope and the two functions of the access layer), Q261 (the first reads through the door).
+**Enforced at.** `jen/services/kea_store/__init__.py` (`_leases`, `_leases_of_every_subnet`), `jen/services/kea_store/sql_engine.py::restrict`, `jen/services/access.py` (`scope_for_user`, `scope_for_key`).
+**Tests.**
+- `tests/test_kea_store.py::TestEveryLeaseReadOfTheDoor`
+- `tests/test_kea_store.py::TestTheEnginesRestrictionIsTheAccessRestriction`
+- `tests/test_kea_store.py::TestAnAccountsScopeIsTheSubnetRestriction`
+- `tests/test_kea_store.py::TestAnApiKeysScope`
+- `tests/test_q259.py::TestEveryLeaseReaderAnswersWhatItAnswered` (every moved read, asked as an account with every subnet and as one with a single subnet, answers what it answered before the move)
+
 ### KEASTORE-006 - Which store Jen reads is a function of `jen.config`, never of a Kea reply
 **Rule.** `kea_store.engine()` answers from `[kea_db]` alone: `host`, and the switches `leases` and `reservations` (each yes unless it says no), one resolution for leases and one for reservations.
 It asks Kea nothing and opens no connection, so the same file gives the same answer with Kea down. A blank `[kea_db] host` means no Kea database: `get_kea_db()` raises a connection failure with that
