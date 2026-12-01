@@ -18,6 +18,7 @@ import jen.services.kea6 as __kea6
 import jen.services.setting_bounds as __bounds
 import jen.services.view_prefs as __view_prefs
 from jen import extensions
+from jen.services import kea_store as __store
 from jen.services.access import (
     accessible_subnet6_map,
     assert_subnet6_access,
@@ -85,7 +86,7 @@ def devices():
     total = 0
     accessible_subnet_map = current_user.filter_subnet_map(extensions.SUBNET_MAP)
     try:
-        with __db.jen_db() as db, __db.kea_db() as kdb, db.cursor() as cur:
+        with __db.jen_db() as db, __store.statements() as kdb, db.cursor() as cur:
             where = []
             params = []
             if search:
@@ -157,13 +158,7 @@ def devices():
             if mac_hexes:
                 marks = ",".join(["%s"] * len(mac_hexes))
                 with kdb.cursor() as kcur:
-                    kcur.execute(
-                        f"SELECT host_id, HEX(dhcp_identifier) AS mac_hex, inet_ntoa(ipv4_address) AS ip, dhcp4_subnet_id AS subnet_id "  # nosec B608 - %s placeholders only
-                        # (Q249) an IPv4 reservation, the rule of the Leases list (`leases.V4_RESERVATION`): an IPv6 reservation's row has no IPv4 subnet id, a global one has 0
-                        # (Q257) by hardware address: identifier type 0
-                        f"FROM hosts WHERE HEX(dhcp_identifier) IN ({marks}) AND dhcp_identifier_type=0 AND dhcp4_subnet_id IS NOT NULL ORDER BY host_id",
-                        mac_hexes,
-                    )
+                    kcur.devices_devices_1(marks=marks, mac_hexes=mac_hexes)
                     for h in kcur.fetchall():
                         reservations_by_mac.setdefault(h["mac_hex"].upper(), []).append(h)
             for row in rows:

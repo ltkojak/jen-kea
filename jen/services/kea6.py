@@ -28,6 +28,7 @@ import logging
 import shlex
 
 from jen import extensions
+from jen.services import kea_store as __store
 from jen.services import leases_sql as _leases_sql
 from jen.services.kea import kea_command
 
@@ -481,16 +482,11 @@ def count_reservations6_by_subnet(subnet_ids=None) -> dict:
     """v5.68.0-beta.18 (Q153) - IPv6 reservations per subnet and type from ONE aggregate query over `hosts` x `ipv6_reservations`:
     {subnet_id: {"IA_NA": n, "IA_PD": n}} (an address entry and a prefix entry of one host are each counted, as
     `get_ipv6_reservations` lists them). Scoped by `subnet_ids` (default `extensions.SUBNET6_MAP`) as `count_lease6_by_subnet` is."""
-    from jen.models.db import kea6_db
 
     wanted = set(extensions.SUBNET6_MAP if subnet_ids is None else subnet_ids)
     out = {sid: {"IA_NA": 0, "IA_PD": 0} for sid in wanted}
-    with kea6_db() as db, db.cursor() as cur:
-        cur.execute(
-            "SELECT h.dhcp6_subnet_id AS subnet_id, r.type AS rtype, COUNT(*) AS cnt FROM hosts h "
-            "JOIN ipv6_reservations r ON r.host_id = h.host_id WHERE h.dhcp6_subnet_id IS NOT NULL "
-            "GROUP BY h.dhcp6_subnet_id, r.type"
-        )
+    with __store.statements6() as db, db.cursor() as cur:
+        cur.kea6_count_reservations6_by_subnet_1()
         for row in cur.fetchall():
             name = IPV6_RESERVATION_TYPE_NAMES.get(row["rtype"])
             if row["subnet_id"] in out and name in out[row["subnet_id"]]:
@@ -511,7 +507,6 @@ def get_ipv6_reservations(subnet_id: int = None) -> list:
     that's on the same row — a host can carry both a v4 and a v6
     reservation at once, and this function only cares about the v6 one.
     """
-    from jen.models.db import kea6_db
 
     where = ["dhcp6_subnet_id IS NOT NULL"]
     params = []
@@ -522,17 +517,8 @@ def get_ipv6_reservations(subnet_id: int = None) -> list:
 
     hosts_by_id = {}
     order = []
-    with kea6_db() as db, db.cursor() as cur:
-        cur.execute(
-            f"""
-                SELECT host_id, HEX(dhcp_identifier) AS duid_hex,
-                       dhcp_identifier_type, dhcp6_subnet_id, hostname,
-                       dhcp6_client_classes
-                FROM hosts WHERE {where_str}
-                ORDER BY host_id
-            """,
-            params,
-        )
+    with __store.statements6() as db, db.cursor() as cur:
+        cur.kea6_get_ipv6_reservations_2(where_str=where_str, params=params)
         for row in cur.fetchall():
             hosts_by_id[row["host_id"]] = {
                 "host_id": row["host_id"],
@@ -547,14 +533,7 @@ def get_ipv6_reservations(subnet_id: int = None) -> list:
 
         if hosts_by_id:
             placeholders = ",".join(["%s"] * len(hosts_by_id))
-            cur.execute(
-                f"""
-                    SELECT reservation_id, address, prefix_len, type,
-                           dhcp6_iaid, host_id, excluded_prefix, excluded_prefix_len
-                    FROM ipv6_reservations WHERE host_id IN ({placeholders})
-                """,
-                list(hosts_by_id.keys()),
-            )
+            cur.kea6_get_ipv6_reservations_1(placeholders=placeholders, hosts_by_id=hosts_by_id)
             for row in cur.fetchall():
                 host = hosts_by_id.get(row["host_id"])
                 if host is None:

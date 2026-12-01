@@ -34,7 +34,10 @@ FLEX_ID = 4  # Kea's host identifier types: 0 hw-address, 1 duid, 2 circuit-id, 
 
 
 def _src(rel):
-    return (ROOT / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    # (Q263) a module is read together with its statements in the door's engine, where they moved with their text unchanged
+    from tests import _door_origin
+
+    return _door_origin.read(rel)
 
 
 def _colon(hexed):
@@ -191,7 +194,7 @@ class TestAReservationIsByHardwareAddress:
         found, bare = 0, []
         for base in ("jen", "plugins"):
             for path in sorted((ROOT / base).rglob("*.py")):
-                lines = path.read_text(encoding="utf-8").splitlines()
+                lines = _src(path.relative_to(ROOT).as_posix()).splitlines()
                 for i, line in enumerate(lines):
                     if not compares.search(line) or line.lstrip().startswith("#"):
                         continue
@@ -425,7 +428,9 @@ class TestTheStaleAlertNamesTheFirstReservation:
         assert (told[0]["subnet_id"], told[0]["ip"]) == first
 
     def test_the_query(self):
-        body = _src("jen/services/alerts.py").split("def check_stale_reservation_alerts(", 1)[1].split("\ndef ", 1)[0]
+        from tests import _door_origin
+
+        body = _door_origin.statements_of("jen/services/alerts.py", "check_stale_reservation_alerts")
         assert '"AND dhcp4_subnet_id IS NOT NULL ORDER BY host_id LIMIT 1",' in body
         assert "dhcp_identifier=UNHEX(%s) AND dhcp_identifier_type=0 " in body
 

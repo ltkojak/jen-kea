@@ -25,7 +25,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 def _src(rel):
-    return (ROOT / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    # (Q263) a module is read together with its statements in the door's engine, where they moved with their text unchanged
+    from tests import _door_origin
+
+    return _door_origin.read(rel)
 
 
 def _as(client, db, role, subnets, username):
@@ -153,13 +156,17 @@ class TestInvestigateReadsOnlyIpv4Reservations:
         assert "__subject.load_reservations4(" in _src("jen/routes/explain.py")
 
     def test_the_query_is_the_decided_one(self):
+        from tests import _door_origin
+
         text = _src("jen/services/client_subject.py")
         body = text.split("def load_reservations4(", 1)[1].split("\ndef ", 1)[0]
+        # (Q263) the statement itself is in the door's engine, unchanged; the function around it is where it was
+        statement = _door_origin.statements_of("jen/services/client_subject.py", "load_reservations4")
         assert (
             '"FROM hosts WHERE dhcp4_subnet_id IS NOT NULL AND ((HEX(dhcp_identifier)=%s AND dhcp_identifier_type=0) "'
-            in body
+            in statement
         )
-        assert '"OR (HEX(dhcp_identifier)=%s AND dhcp_identifier_type=3))"' in body
+        assert '"OR (HEX(dhcp_identifier)=%s AND dhcp_identifier_type=3))"' in statement
         assert '"subnet_id": r["subnet_id"] or 0' in body, "nothing else in the function changed"
 
 
@@ -354,7 +361,11 @@ def _hosts_reads():
             rel = path.relative_to(ROOT).as_posix()
             if "/tests/" in rel:
                 continue
-            n = len(re.findall(r"\b(?:FROM|JOIN) hosts\b", path.read_text(encoding="utf-8")))
+            n = len(
+                re.findall(
+                    r"\b(?:FROM|JOIN) hosts\b", _src(rel) if path.suffix == ".py" else path.read_text(encoding="utf-8")
+                )
+            )
             if n:
                 found[rel] = n
     return found

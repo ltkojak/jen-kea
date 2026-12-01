@@ -10,7 +10,6 @@ import logging
 from flask import Blueprint, flash, make_response, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
-import jen.models.db as __db
 import jen.models.user as __user
 import jen.services.auth as __auth
 import jen.services.fingerprint as __fp
@@ -150,7 +149,7 @@ def leases():
         # the page says which window was applied only once Kea's database has answered for it, as before
         minutes_applied = window_minutes
         total, expiring_soon = found.total, found.expiring_soon
-        with __db.kea_db() as db:
+        with __store.statements() as db:
             for row in found.rows:
                 mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if row["mac_hex"] else ""
                 leases_list.append(
@@ -167,11 +166,8 @@ def leases():
                 if mac_hexes:
                     placeholders = ",".join(["%s"] * len(mac_hexes))
                     with db.cursor() as res_cur:
-                        res_cur.execute(
-                            # (Q249) only a reservation with an IPv4 subnet: V4_RESERVATION
-                            f"SELECT HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id FROM hosts WHERE HEX(dhcp_identifier) IN ({placeholders}) "
-                            f"AND {V4_RESERVATION.format(h='')}",
-                            mac_hexes,
+                        res_cur.leases_leases_1(
+                            placeholders=placeholders, V4_RESERVATION=V4_RESERVATION, mac_hexes=mac_hexes
                         )
                         host_rows = res_cur.fetchall()
                         # Q206 (SP-1): the summary's "N reserved" is a number a viewer reads, so it counts only a reservation the caller may see; a hidden subnet's
@@ -358,13 +354,10 @@ def release_lease():
             # v5.69.0-beta.2 (Q171): the same sentence and status as an IP with no lease - a different one told a restricted admin which hidden addresses are leased
             flash(f"No active lease found for {ip}.", "warning")
             return redirect(url_for("leases.leases"))
-        with __db.kea_db() as db, db.cursor() as cur:
+        with __store.statements() as db, db.cursor() as cur:
             # (Q257) the rule of the row's menu, which offers no "Release lease" for a reserved client, and of the bulk release below: a hand-made post
             # released the lease of a client with a reservation.
-            cur.execute(
-                f"SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE HEX(dhcp_identifier)=%s AND {V4_RESERVATION.format(h='')}",  # nosec B608 - a fixed constant
-                (row["mac_hex"] or "",),
-            )
+            cur.leases_release_lease_1(V4_RESERVATION=V4_RESERVATION, row=row)
             if any(sees_reservation_in(current_user, h["subnet_id"]) for h in cur.fetchall()):
                 flash(RELEASE_RESERVED.format(ip=ip), "warning")
                 return redirect(url_for("leases.leases"))
@@ -411,7 +404,7 @@ def bulk_release_leases():
     released = 0
     errors = 0
     try:
-        with __db.kea_db() as db, db.cursor() as cur:
+        with __store.statements() as db, db.cursor() as cur:
             for ip in ips:
                 try:
                     # every subnet: the row's subnet is judged on the lines below
@@ -425,10 +418,7 @@ def bulk_release_leases():
                     # (Q251) "reserved" is the rule of the row's checkbox (`sees_reservation_in` over the client's IPv4 `hosts` rows, the query of the
                     # list): this asked only for a reservation in the lease's OWN subnet, so a hand-made post released the lease of a client with a
                     # global reservation, whose box the page disables.
-                    cur.execute(
-                        f"SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE HEX(dhcp_identifier)=%s AND {V4_RESERVATION.format(h='')}",  # nosec B608 - a fixed constant
-                        (row["mac_hex"] or "",),
-                    )
+                    cur.leases_bulk_release_leases_1(V4_RESERVATION=V4_RESERVATION, row=row)
                     if any(sees_reservation_in(current_user, h["subnet_id"]) for h in cur.fetchall()):
                         errors += 1
                         continue
@@ -554,11 +544,8 @@ def ipmap():
         for row in __store.active_leases_of_subnet(subnet_filter, scope=scope_for_user()):
             mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if row["mac_hex"] else ""
             leases_by_ip[row["ip"]] = {"hostname": row["hostname"] or "", "mac": mac, "type": "dynamic"}
-        with __db.kea_db() as db, db.cursor() as cur:
-            cur.execute(
-                "SELECT inet_ntoa(ipv4_address) AS ip, hostname, HEX(dhcp_identifier) AS mac_hex FROM hosts WHERE dhcp4_subnet_id=%s",
-                (subnet_filter,),
-            )
+        with __store.statements() as db, db.cursor() as cur:
+            cur.leases_ipmap_1(subnet_filter=subnet_filter)
             for row in cur.fetchall():
                 mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if row["mac_hex"] else ""
                 reservations_by_ip[row["ip"]] = {"hostname": row["hostname"] or "", "mac": mac, "type": "reserved"}

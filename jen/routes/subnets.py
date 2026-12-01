@@ -204,14 +204,14 @@ def subnets():
 
     threshold = bounded_setting("alert_threshold_pct")  # (Q226, AL9)
     try:
-        with __db.kea_db() as db:
+        with __store.statements() as db:
             accessible_subnet_map = current_user.filter_subnet_map(extensions.SUBNET_MAP)
             subnet_scope = scope_for_user()
             active_by_subnet = __store.active_counts(list(accessible_subnet_map), scope=subnet_scope)
             with db.cursor() as cur:
                 for subnet_id, info in accessible_subnet_map.items():
                     active = active_by_subnet[subnet_id]
-                    cur.execute("SELECT COUNT(*) as cnt FROM hosts WHERE dhcp4_subnet_id=%s", (subnet_id,))
+                    cur.subnets_subnets_1(subnet_id=subnet_id)
                     reserved = cur.fetchone()["cnt"]
                     kea = kea_subnets.get(subnet_id, {})
                     usage = _subnet_usage(subnet_scope, subnet_id, kea, active, threshold)
@@ -596,8 +596,8 @@ def delete_subnet(subnet_id):
     try:
         # the one subnet this account was checked for above; a count that cannot be made stops the delete (the `except` below)
         active_leases = __store.active_counts([subnet_id], scope=scope_for_user())[subnet_id]
-        with __db.kea_db() as db, db.cursor() as cur:
-            cur.execute("SELECT COUNT(*) as cnt FROM hosts WHERE dhcp4_subnet_id=%s", (subnet_id,))
+        with __store.statements() as db, db.cursor() as cur:
+            cur.subnets_delete_subnet_1(subnet_id=subnet_id)
             reservations = cur.fetchone()["cnt"]
     except Exception as e:
         logger.error(f"Could not verify subnet {subnet_id} is safe to delete: {e}")

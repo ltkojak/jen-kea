@@ -283,7 +283,8 @@ class TestRepresentativeFixesActuallyHideRawExceptionText:
         assert b"Could not load reservations" in r.data
 
     def test_leases_list_error_is_generic(self, logged_in_client):
-        with patch("jen.routes.leases.__db.kea_db") as mock_db:
+        # (Q263) the Leases page reads Kea's database through the door, which opens it through `jen.models.db`
+        with patch("jen.models.db.kea_db") as mock_db:
             mock_db.side_effect = RuntimeError("Unknown column 'marker_def012' in field list")
             r = logged_in_client.get("/leases")
         assert r.status_code == 200

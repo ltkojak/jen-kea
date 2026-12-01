@@ -240,12 +240,8 @@ def client_subnet_for_mac(mac: str) -> int | None:
         row = _store.active_subnet_of_mac(hexed, scope=_store.Scope.ALL)
         if row and row["subnet_id"]:
             return int(row["subnet_id"])
-        with __db.kea_db() as db, db.cursor() as cur:
-            cur.execute(
-                "SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE dhcp_identifier_type=0 "
-                "AND HEX(dhcp_identifier)=%s AND dhcp4_subnet_id > 0 LIMIT 1",
-                (hexed,),
-            )
+        with _store.statements() as db, db.cursor() as cur:
+            cur.client_subject_client_subnet_for_mac_1(hexed=hexed)
             row = cur.fetchone()
             if row and row["subnet_id"]:
                 return int(row["subnet_id"])
@@ -303,23 +299,12 @@ def load_reservations4(hw_hex: str = "", cid_hex: str = "") -> list[dict]:
     if not hw_hex and not cid_hex:
         return []
     try:
-        with __db.kea_db() as db, db.cursor() as cur:
-            cur.execute(
-                "SELECT host_id, dhcp4_subnet_id AS subnet_id, dhcp_identifier_type AS identifier_type, "
-                "HEX(dhcp_identifier) AS identifier, inet_ntoa(ipv4_address) AS ip, hostname, dhcp4_client_classes "
-                # (Q250) only an IPv4 reservation: a row with an IPv4 subnet id (0 is Kea's global one). Kea keeps an IPv6 reservation in this table with the id
-                # NULL; read here it became subnet 0 below, a "global IPv4 reservation" that `authorize` keeps for everyone, and Explain matched it as one.
-                "FROM hosts WHERE dhcp4_subnet_id IS NOT NULL AND ((HEX(dhcp_identifier)=%s AND dhcp_identifier_type=0) "
-                "OR (HEX(dhcp_identifier)=%s AND dhcp_identifier_type=3))",
-                (hw_hex or "", cid_hex or ""),
-            )
+        with _store.statements() as db, db.cursor() as cur:
+            cur.client_subject_load_reservations4_2(hw_hex=hw_hex, cid_hex=cid_hex)
             rows = []
             for r in cur.fetchall():
                 classes = [c.strip() for c in str(r.get("dhcp4_client_classes") or "").split(",") if c.strip()]
-                cur.execute(
-                    "SELECT code, formatted_value, HEX(value) AS value_hex FROM dhcp4_options WHERE host_id=%s",
-                    (r["host_id"],),
-                )
+                cur.client_subject_load_reservations4_1(r=r)
                 options = [
                     {
                         "code": o["code"],
@@ -534,12 +519,8 @@ def macs_for_hostname(hostname: str, accessible_ids=None) -> set[str]:
         # every subnet: `keep` below judges each row's subnet in Python, as it did (Q91)
         leased = _store.active_leases_named(hostname, scope=_store.Scope.ALL)
         macs |= {_hex_to_mac(r["h"]) for r in leased if r["h"] and keep(r["subnet_id"])}
-        with __db.kea_db() as db, db.cursor() as cur:
-            cur.execute(
-                "SELECT HEX(dhcp_identifier) AS h, dhcp4_subnet_id AS subnet_id FROM hosts "
-                "WHERE hostname=%s AND dhcp_identifier_type=0 AND dhcp4_subnet_id IS NOT NULL",
-                (hostname,),
-            )
+        with _store.statements() as db, db.cursor() as cur:
+            cur.client_subject_macs_for_hostname_2(hostname=hostname)
             # A GLOBAL reservation (dhcp4_subnet_id 0) belongs to no subnet a caller can be scoped out of, and
             # `authorize()` keeps it for everyone, so its client is found by name as it is by MAC. A row whose
             # dhcp4_subnet_id is NULL is an IPv6 reservation, not a global one (Q251), and it names no client this

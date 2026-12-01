@@ -16,7 +16,7 @@ import jen.services.auth as __auth
 import jen.services.events as __events
 import jen.services.kea as __kea
 from jen import extensions
-from jen.models.db import jen_db, kea_db
+from jen.models.db import jen_db
 from jen.models.user import audit
 from jen.services import client_subject as __subject
 from jen.services import kea_store as __store
@@ -149,12 +149,12 @@ def api_v1_subnets():
         active_by_subnet = __store.active_counts(
             [sid for sid in extensions.SUBNET_MAP if scope is None or sid in scope], scope=scope_for_key(key)
         )
-        with kea_db() as db, db.cursor() as cur:
+        with __store.statements() as db, db.cursor() as cur:
             for sid, info in extensions.SUBNET_MAP.items():
                 if scope is not None and sid not in scope:
                     continue
                 active = active_by_subnet[sid]
-                cur.execute("SELECT COUNT(*) as cnt FROM hosts WHERE dhcp4_subnet_id=%s", (sid,))
+                cur.api_api_v1_subnets_1(sid=sid)
                 reserved = cur.fetchone()["cnt"]
                 result.append(
                     {
@@ -505,7 +505,7 @@ def api_v1_reservations():
         return bad
     result = []
     try:
-        with kea_db() as db, db.cursor() as cur:
+        with __store.statements() as db, db.cursor() as cur:
             where = ["dhcp4_subnet_id > 0"]
             params = []
             if scope is not None:
@@ -515,12 +515,7 @@ def api_v1_reservations():
             if sid is not None:
                 where.append("dhcp4_subnet_id=%s")
                 params.append(sid)
-            cur.execute(
-                "SELECT inet_ntoa(ipv4_address) AS ip, hostname, "
-                "HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id "
-                "FROM hosts WHERE " + " AND ".join(where) + " ORDER BY ipv4_address LIMIT %s",
-                params + [limit],
-            )
+            cur.api_api_v1_reservations_1(where=where, params=params, limit=limit)
             for row in cur.fetchall():
                 mf = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)).lower() if row["mac_hex"] else ""
                 si = extensions.SUBNET_MAP.get(row["subnet_id"], {})
@@ -617,8 +612,8 @@ def api_v1_reservation_create():
         return api_error(f"Kea refused the reservation: {result.get('text', 'unknown error')}", 502)
     host_id = None
     try:
-        with kea_db() as db, db.cursor() as cur:
-            cur.execute("SELECT host_id FROM hosts WHERE inet_ntoa(ipv4_address)=%s", (ip,))
+        with __store.statements() as db, db.cursor() as cur:
+            cur.api_api_v1_reservation_create_1(ip=ip)
             row = cur.fetchone()
             host_id = row["host_id"] if row else None
         if notes and host_id is not None:
@@ -643,12 +638,8 @@ def api_v1_reservation_delete(host_id):
     if err:
         return err
     try:
-        with kea_db() as db, db.cursor() as cur:
-            cur.execute(
-                "SELECT inet_ntoa(ipv4_address) AS ip, HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id "
-                "FROM hosts WHERE host_id=%s",
-                (host_id,),
-            )
+        with __store.statements() as db, db.cursor() as cur:
+            cur.api_api_v1_reservation_delete_1(host_id=host_id)
             host = cur.fetchone()
     except Exception as e:
         logger.error(f"api reservation delete lookup: {e}")

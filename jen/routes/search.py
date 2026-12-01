@@ -51,7 +51,7 @@ def global_search():
     results = {"leases": [], "reservations": [], "devices": [], "leases6": [], "reservations6": []}
     if len(q) >= 2:
         try:
-            with __db.kea_db() as kdb, __db.jen_db() as jdb:
+            with __store.statements() as kdb, __db.jen_db() as jdb:
                 s = f"%{q}%"
                 s_mac = s.replace(":", "")
 
@@ -85,18 +85,7 @@ def global_search():
                 )
                 where, params = add_subnet_restriction(where, params, "h", "dhcp4_subnet_id")
                 with kdb.cursor() as cur:
-                    cur.execute(
-                        f"""
-                            SELECT inet_ntoa(h.ipv4_address) AS ip,
-                                   h.hostname,
-                                   HEX(h.dhcp_identifier) AS mac_hex,
-                                   h.dhcp4_subnet_id AS subnet_id
-                            FROM hosts h
-                            WHERE {" AND ".join(where)}
-                            LIMIT 20
-                        """,
-                        params,
-                    )
+                    cur.search_global_search_2(where=where, params=params)
                     for row in cur.fetchall():
                         mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if row["mac_hex"] else ""
                         results["reservations"].append(

@@ -34,7 +34,6 @@ from jen.services.access import (
     subnet6_visible,
 )
 from jen.services.fingerprint import DEVICE_TYPE_DISPLAY
-from jen.services.leases_sql import active_lease4
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("dashboard", __name__)
@@ -370,24 +369,16 @@ def dashboard_catalog_data():
 @login_required
 def api_stats():
     try:
-        with __db.kea_db() as db:
+        with __store.statements() as db:
             stats = {}
             accessible = current_user.filter_subnet_map(extensions.SUBNET_MAP)
             active_by_subnet = __store.active_counts(list(accessible), scope=scope_for_user())
             with db.cursor() as cur:
                 for subnet_id, info in accessible.items():
                     active = active_by_subnet[subnet_id]
-                    cur.execute(
-                        f"""
-                        SELECT COUNT(*) as cnt FROM lease4 l
-                        LEFT JOIN hosts h ON h.dhcp4_subnet_id=l.subnet_id
-                            AND h.dhcp_identifier=l.hwaddr AND h.dhcp_identifier_type=0
-                        WHERE {active_lease4("l")} AND l.subnet_id=%s AND h.host_id IS NULL
-                    """,
-                        (subnet_id,),
-                    )
+                    cur.dashboard_api_stats_2(subnet_id=subnet_id)
                     dynamic = cur.fetchone()["cnt"]
-                    cur.execute("SELECT COUNT(*) as cnt FROM hosts WHERE dhcp4_subnet_id=%s", (subnet_id,))
+                    cur.dashboard_api_stats_1(subnet_id=subnet_id)
                     reservations = cur.fetchone()["cnt"]
                     stats[str(subnet_id)] = {
                         "active": active,
@@ -612,7 +603,7 @@ def api_top_devices():
         accessible_ids = list(accessible.keys())
 
         devices = []
-        with __db.jen_db() as db, __db.kea_db() as kdb:
+        with __db.jen_db() as db, __store.statements() as kdb:
             with db.cursor() as cur:
                 if not accessible_ids:
                     return jsonify({"devices": []})
@@ -642,11 +633,7 @@ def api_top_devices():
                     # (Q249) an IPv4 reservation, the rule of the Leases list (`leases.V4_RESERVATION`): a global one (subnet 0) counts, an IPv6 one (NULL) does not.
                     # (Q250) and only one the caller counts (`sees_reservation_in`: its own subnets and the global ones): the pin read every subnet, so a
                     # one-subnet account's device was pinned by a reservation in a subnet it may not see.
-                    kcur.execute(
-                        # (Q257) by hardware address: identifier type 0
-                        "SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE HEX(dhcp_identifier)=%s AND dhcp_identifier_type=0 AND dhcp4_subnet_id IS NOT NULL",
-                        (mac_hex,),
-                    )
+                    kcur.dashboard_api_top_devices_1(mac_hex=mac_hex)
                     has_reservation = any(sees_reservation_in(current_user, h["subnet_id"]) for h in kcur.fetchall())
                     subnet_name = accessible.get(row["last_subnet_id"], {}).get("name", "")
                     devices.append(
@@ -844,9 +831,9 @@ def prometheus_metrics():
     lines.append("# HELP jen_subnet_reserved_hosts Number of static reservations per subnet")
     lines.append("# TYPE jen_subnet_reserved_hosts gauge")
     try:
-        with __db.kea_db() as db, db.cursor() as cur:
+        with __store.statements() as db, db.cursor() as cur:
             for subnet_id, info in extensions.SUBNET_MAP.items():
-                cur.execute("SELECT COUNT(*) as cnt FROM hosts WHERE dhcp4_subnet_id=%s", (subnet_id,))
+                cur.dashboard_prometheus_metrics_3(subnet_id=subnet_id)
                 cnt = cur.fetchone()["cnt"]
                 lines.append(
                     f'jen_subnet_reserved_hosts{{subnet="{_prom_label(info["name"])}",cidr="{_prom_label(info["cidr"])}"}} {cnt}'
@@ -932,12 +919,14 @@ def prometheus_metrics():
         server_names = {s["id"]: s["name"] for s in extensions.KEA_SERVERS}
         by_metric: dict[str, list[tuple[str, int]]] = {}
         with __db.jen_db() as db, db.cursor() as cur:
-            cur.execute("""
+            cur.execute(
+                """
                 SELECT ss.server_id, ss.stats FROM server_stats ss
                 INNER JOIN (
                     SELECT server_id, MAX(snapshot_time) AS mx FROM server_stats GROUP BY server_id
                 ) m ON m.server_id = ss.server_id AND m.mx = ss.snapshot_time
-            """)
+            """
+            )
             for row in cur.fetchall():
                 name = str(server_names.get(row["server_id"], row["server_id"]))
                 stats = row["stats"]

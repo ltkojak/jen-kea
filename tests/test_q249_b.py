@@ -25,6 +25,7 @@ import pytest
 from jen.models.user import User, read_subnet_scope
 from jen.routes.settings import nav as navmod
 from jen.services import access, dashboard_catalog, health
+from tests import _door_origin
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TEMPLATES = ROOT / "templates"
@@ -437,7 +438,8 @@ def _hosts_queries_by_identifier():
             rel = path.relative_to(ROOT).as_posix()
             if "/tests/" in rel:
                 continue
-            lines = path.read_text(encoding="utf-8").splitlines()
+            # (Q263) a module is read together with its statements in the door's engine (`tests/_door_origin.py`)
+            lines = _door_origin.read(rel).splitlines()
             for i, line in enumerate(lines):
                 if not re.search(r"\b(?:FROM|JOIN) hosts\b", line):
                     continue

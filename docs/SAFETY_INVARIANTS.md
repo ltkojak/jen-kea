@@ -1364,6 +1364,20 @@ full page. The message is cut to 300 characters, reaches the page through `{{ me
 
 The ids of this section are `KEASTORE-nnn`; `STORE-001` above is a different rule and keeps its name.
 
+### KEASTORE-001 - Kea's database is read and written through one door
+**Rule.** Every statement over Kea's tables (`lease4`, `lease6`, `hosts`, `ipv6_reservations`, `dhcp4_options`, `dhcp6_options`) is in `jen/services/kea_store/sql_engine.py`, and Kea's database is
+opened there only. A caller reads through a function of `jen.services.kea_store`, or holds `kea_store.statements()`: one connection that can run only the engine's named statements, each moved from
+the module named in its docstring with its text unchanged, and that has no `execute`. What is outside the door is on two reviewed lists with the reason beside each entry: the conditions two pages
+still hand to the door, the pool-use statement, the identifier repair and the "Kea database" check (SQL-only by decision), the names `jen.plugin_api` exports, and the bundled plugins. A number on
+those lists only goes down.
+**Established.** Q261, Q262 (the lease half), Q263 (the reservation half, the alert loop's reads, and the whole-tree guard).
+**Enforced at.** `jen/services/kea_store/sql_engine.py` (`Statements`, `statements`, `statements6`) and `jen/services/kea_store/__init__.py`.
+**Tests.**
+- `tests/test_kea_store.py::TestTheDoorIsTheOnlyWayToKeasDatabase` (the whole tree: statements over Kea's tables per file, and every import of or reach for a function that opens Kea's database)
+- `tests/test_kea_store.py::TestTheStatementsConnection`
+- `tests/test_q259.py::TestEveryLeaseReaderAnswersWhatItAnswered` (every lease reader answers what it answered before it moved)
+- `tests/test_q263.py::TestEveryReservationReaderAnswersWhatItAnswered` (every reservation reader and writer answers what it answered before it moved)
+
 ### KEASTORE-002 - "This lease is current" is one definition in two spellings, and a vector file holds them together
 **Rule.** A lease is current when its state is 0 and its expiry is ahead. The SQL spelling is `leases_sql.ACTIVE_LEASE4` (and `ACTIVE_LEASE6`); the Python spelling, for a lease that did not come from a
 query, is `kea_store.is_active(lease, now)` and nothing else. `tests/vectors/kea_store_active.json` is a table of lease rows with what each spelling says of each; the two agree on every row except the
@@ -1380,6 +1394,7 @@ past its expiry. A change to either spelling runs the vector against both.
 **Rule.** Every function of `jen.services.kea_store` that reads takes `scope`, keyword-only and with no default: `Scope.ALL`, or the subnets of the account (`access.scope_for_user()`) or of the API key
 (`access.scope_for_key(row)`). A read whose statement carries the restriction applies it in the engine (`sql_engine.restrict`, which writes the clause `add_subnet_restriction` writes). A read whose
 statement has no subnet in it answers for every subnet and takes `Scope.ALL` only, so a caller cannot believe it was restricted: that caller judges the row's subnet itself and says where in a comment.
+The statements a caller runs on `kea_store.statements()` (Q263: the reservation half and the alert loop's reads) are NOT under this rule yet: each is the caller's own statement, restriction included, as it was before it moved, held by `tests/test_q263.py` for an account with every subnet and for one with a single subnet, and by sweep S16. They come under it when they are folded into scoped functions.
 **Established.** Q260 (the scope and the two functions of the access layer), Q261 (the first reads through the door).
 **Enforced at.** `jen/services/kea_store/__init__.py` (`_leases`, `_leases_of_every_subnet`), `jen/services/kea_store/sql_engine.py::restrict`, `jen/services/access.py` (`scope_for_user`, `scope_for_key`).
 **Tests.**

@@ -13,10 +13,10 @@ import time
 import requests
 
 from jen import extensions
+from jen.services import kea_store as __store
 from jen.services import pools as __pools
 from jen.services import reltime as __reltime
 from jen.services import setting_bounds as __bounds
-from jen.services.leases_sql import ACTIVE_LEASE4, active_lease4
 
 logger = logging.getLogger(__name__)
 
@@ -29,9 +29,8 @@ def __jen_db_ctx():
 
 
 def __kea_db_ctx():
-    from jen.models.db import kea_db
-
-    return kea_db()
+    # (Q263) Kea's database is read through the door: the connection that runs the engine's named statements
+    return __store.statements()
 
 
 def __kea_command(*a, **kw):
@@ -919,29 +918,16 @@ def take_lease_snapshot():
 
             with kdb.cursor() as kcur, jdb.cursor() as jcur:
                 for subnet_id, _info in extensions.SUBNET_MAP.items():
-                    kcur.execute(
-                        f"SELECT COUNT(*) as cnt FROM lease4 WHERE {ACTIVE_LEASE4} AND subnet_id=%s",  # nosec B608 - a fixed constant
-                        (subnet_id,),
-                    )
+                    kcur.alerts_take_lease_snapshot_3(subnet_id=subnet_id)
                     active = kcur.fetchone()["cnt"]
-                    kcur.execute(
-                        f"""
-                        SELECT COUNT(*) as cnt FROM lease4 l
-                        LEFT JOIN hosts h ON h.dhcp4_subnet_id=l.subnet_id
-                            AND h.dhcp_identifier=l.hwaddr AND h.dhcp_identifier_type=0
-                        WHERE {active_lease4("l")} AND l.subnet_id=%s AND h.host_id IS NULL
-                    """,
-                        (subnet_id,),
-                    )
+                    kcur.alerts_take_lease_snapshot_2(subnet_id=subnet_id)
                     dynamic = kcur.fetchone()["cnt"]
-                    kcur.execute("SELECT COUNT(*) as cnt FROM hosts WHERE dhcp4_subnet_id=%s", (subnet_id,))
+                    kcur.alerts_take_lease_snapshot_1(subnet_id=subnet_id)
                     reserved = kcur.fetchone()["cnt"]
                     pool_size = pool_sizes.get(subnet_id, 0)
                     # v5.68.0-beta.19 (Q154): the persisted number every derived capacity figure reads - the active leases INSIDE the pools.
                     # NULL (unknown, never 0) when Kea's config could not be read: a zero would be a reading.
-                    pool_used = (
-                        __pools.consumption(kcur, subnet_id, pool_defs.get(subnet_id, [])) if config_read else None
-                    )
+                    pool_used = kcur.pool_use(subnet_id, pool_defs.get(subnet_id, [])) if config_read else None
                     jcur.execute(
                         """
                         INSERT INTO lease_history (subnet_id, active_leases, dynamic_leases, reserved_leases, pool_size, pool_used)
@@ -1474,6 +1460,7 @@ def check_utilization_alerts(cur, dhcp4_cfg) -> None:
     State is persisted (`alert_state`): a repeated pass sends nothing, a restart re-sends nothing, and a condition that cleared while Jen was
     down sends its `_ok` once. `pool_exhaustion` has hysteresis - it fires at `free <= N` (`pool_exhaustion_free`, default 5) and recovers,
     with `pool_exhaustion_ok`, only at `free >= N + max(2, N // 5)` - so a subnet hovering at the line does not flap."""
+    cur = __store.statements_over(cur)  # (Q263) the door's connection in the loop; a plain cursor where one is handed
     threshold = _int_setting("alert_threshold_pct", 80)
     exhaustion = _int_setting("pool_exhaustion_free", 5)
     recover_at = exhaustion + max(2, exhaustion // 5)
@@ -1487,7 +1474,7 @@ def check_utilization_alerts(cur, dhcp4_cfg) -> None:
         if pool_size <= 0:
             continue
         present.add(sid)
-        used = __pools.consumption(cur, sid, s.get("pools", []))
+        used = cur.pool_use(sid, s.get("pools", []))
         pct = round(used / pool_size * 100)
         free = pool_size - used
         details = {
@@ -1602,12 +1589,9 @@ def _build_daily_summary() -> str:
     with __kea_db_ctx() as db, __jen_db_ctx() as jdb:
         with db.cursor() as cur:
             for subnet_id, info in extensions.SUBNET_MAP.items():
-                cur.execute(
-                    f"SELECT COUNT(*) as cnt FROM lease4 WHERE {ACTIVE_LEASE4} AND subnet_id=%s",  # nosec B608 - a fixed constant
-                    (subnet_id,),
-                )
+                cur.alerts_build_daily_summary_2(subnet_id=subnet_id)
                 active = cur.fetchone()["cnt"]
-                cur.execute("SELECT COUNT(*) as cnt FROM hosts WHERE dhcp4_subnet_id=%s", (subnet_id,))
+                cur.alerts_build_daily_summary_1(subnet_id=subnet_id)
                 reserved = cur.fetchone()["cnt"]
                 # Q248 (V19): the second number counts reservations, not leases, and says so ("reserved" is said of leases only)
                 lines.append(
@@ -2161,6 +2145,7 @@ def check_stale_reservation_alerts(cur) -> None:
     """`stale_reservation` for every device not seen for `stale_device_days` that has a reservation, once - recorded as told only when a channel TOOK it. The set of
     macs already told was `alerted_stale_macs`, local to `check_alerts`: a restart told every one of them again, and an alert nobody received was recorded as sent.
     `cur` is an open Kea-database cursor (the reservation lookup)."""
+    cur = __store.statements_over(cur)  # (Q263) the door's connection in the loop; a plain cursor where one is handed
     stale_days = __get_stale_device_days()
     with __jen_db_ctx() as jdb, jdb.cursor() as jcur:
         jcur.execute(
@@ -2172,12 +2157,7 @@ def check_stale_reservation_alerts(cur) -> None:
     for row in stale_rows:
         # the reservation is by hardware address (identifier type 0): the same bytes as another identifier type would be another client.
         # (Q251) and it is an IPv4 one: a row with no IPv4 subnet id is an IPv6 reservation, which this alert (an address, a subnet) is not about
-        cur.execute(
-            "SELECT inet_ntoa(ipv4_address) AS ip, hostname, dhcp4_subnet_id FROM hosts WHERE dhcp_identifier=UNHEX(%s) AND dhcp_identifier_type=0 "
-            # (Q257) a client reserved in two places is told with its first reservation, the one the Devices list shows, every time: no order was any row
-            "AND dhcp4_subnet_id IS NOT NULL ORDER BY host_id LIMIT 1",
-            (row["mac"].replace(":", ""),),
-        )
+        cur.alerts_check_stale_reservation_alerts_1(row=row)
         res = cur.fetchone()
         if not res:
             continue
@@ -2337,15 +2317,7 @@ def check_alerts():
                     # reserved leases need different freshness logic,
                     # only a different alert type once something IS
                     # fresh.
-                    cur.execute(f"""
-                            SELECT inet_ntoa(l.address) AS ip, l.hwaddr,
-                                   IFNULL(l.hostname,'') AS hostname, l.subnet_id,
-                                   (h.host_id IS NOT NULL) AS is_reserved
-                            FROM lease4 l
-                            LEFT JOIN hosts h ON h.dhcp4_subnet_id=l.subnet_id
-                                AND h.dhcp_identifier=l.hwaddr AND h.dhcp_identifier_type=0
-                            WHERE {active_lease4("l")}
-                        """)
+                    cur.alerts_check_alerts_2()
                     # v5.42.0 (Q43) — IP-keyed dict, not just a set of IPs,
                     # so diff_leases() (pure, factored out) can also spot
                     # an IP change or a hostname change on the same MAC,
@@ -2362,11 +2334,7 @@ def check_alerts():
                     lease_events = [] if first_run else diff_leases(last_seen_leases, current_leases)
 
                     # ── Device inventory update ──
-                    cur.execute(f"""
-                            SELECT inet_ntoa(l.address) AS ip, l.hwaddr,
-                                   IFNULL(l.hostname,'') AS hostname, l.subnet_id
-                            FROM lease4 l WHERE {active_lease4("l")}
-                        """)
+                    cur.alerts_check_alerts_1()
                     all_leases = cur.fetchall()
                     update_device_inventory(all_leases)
 

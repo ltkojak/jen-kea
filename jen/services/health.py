@@ -35,6 +35,7 @@ import jen.models.db as __db
 import jen.services.capabilities as __caps
 import jen.services.capacity as __capacity
 import jen.services.kea as __kea
+import jen.services.kea_store as __store
 from jen import extensions
 from jen.services.reltime import plural as _plural
 from jen.services.text import is_whole
@@ -647,11 +648,8 @@ def _doctor_hosts() -> list[dict]:
     address only, one SELECT, no per-subnet filtering (the pure checks
     just ignore a subnet_id that isn't in the config)."""
     try:
-        with __db.kea_db() as db, db.cursor() as cur:
-            cur.execute(
-                "SELECT dhcp4_subnet_id AS subnet_id, dhcp_identifier_type AS identifier_type, "
-                "HEX(dhcp_identifier) AS identifier, inet_ntoa(ipv4_address) AS ip, hostname FROM hosts"
-            )
+        with __store.statements() as db, db.cursor() as cur:
+            cur.health_doctor_hosts_1()
             return cur.fetchall()
     except Exception as e:
         _log_err("config_doctor", e)

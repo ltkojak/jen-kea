@@ -59,8 +59,8 @@ import pymysql
 from jen import extensions
 from jen.services import kea_host as _host
 from jen.services import kea_log_trace as _klt
+from jen.services import kea_store as __store
 from jen.services import log_tail as _log_tail
-from jen.services.leases_sql import active_lease4
 from jen.services.text import is_whole
 
 logger = logging.getLogger(__name__)
@@ -666,16 +666,9 @@ def _declined_rows() -> list[dict]:
 
 
 def _held_rows() -> list[dict]:
-    from jen.models import db as __db
 
-    with __db.kea_db() as db, db.cursor() as cur:
-        cur.execute(
-            "SELECT HEX(h.dhcp_identifier) AS res_mac_hex, INET_NTOA(h.ipv4_address) AS ip, h.dhcp4_subnet_id AS subnet_id, "
-            "HEX(l.hwaddr) AS holder_hex FROM hosts h JOIN lease4 l ON l.address = h.ipv4_address "
-            "WHERE h.dhcp_identifier_type=0 AND h.ipv4_address IS NOT NULL AND h.ipv4_address <> 0 "
-            f"AND {active_lease4('l')} AND l.hwaddr <> h.dhcp_identifier LIMIT %s",  # nosec B608 - a fixed constant
-            (MAX_DB_ROWS,),
-        )
+    with __store.statements() as db, db.cursor() as cur:
+        cur.client_problems_held_rows_1(MAX_DB_ROWS=MAX_DB_ROWS)
         return list(cur.fetchall())
 
 

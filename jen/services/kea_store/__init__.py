@@ -89,6 +89,9 @@ __all__ = [
     "reservation_key",
     "resolve",
     "search_leases",
+    "statements",
+    "statements6",
+    "statements_over",
     "supports",
 ]
 
@@ -361,3 +364,30 @@ def active_lease6_counts(*, scope):
     """The rows (`subnet_id`, `lease_type`, `cnt`) of current IPv6 leases per subnet and type."""
     _every_subnet6(scope)
     return _sql.active_lease6_counts()
+
+
+# ── the reservation half, and the statements that read both tables (Q263) ────────────────────────────────────────────────────────────────────
+# These callers keep their own statements, each moved to the engine with its text unchanged, and run them on ONE connection in the order and the
+# transaction they always did (the CSV import checks and inserts inside one). `statements()` is that connection: it can run only the engine's
+# named statements. The subnet restriction of these statements is still written by the caller, as it was (`add_subnet_restriction`,
+# `can_access_subnet`, `sees_reservation_in`): `tests/test_q263.py` records every one of them for an account with every subnet and for one with
+# a single subnet, and sweep S16 holds the callers. Folding them into scoped functions is the work of the release that adds the second engine.
+
+
+def statements():
+    """A context manager: one connection to Kea's database that runs the engine's named statements (`sql_engine.Statements`). Refused when Kea's
+    leases or its reservations are not read from that database."""
+    needs_sql("leases")
+    needs_sql("hosts")
+    return _sql.statements()
+
+
+def statements6():
+    """The same on the IPv6 database. Not gated by the IPv4 store, as the IPv6 lease reads are not."""
+    return _sql.statements6()
+
+
+def statements_over(cursor):
+    """The engine's named statements on a cursor of Kea's database that the caller was handed (`alerts.check_utilization_alerts(cur, ...)`,
+    `alerts.check_stale_reservation_alerts(cur)`): the door's own connection is returned as it is. It opens nothing."""
+    return _sql.Statements.over(cursor)

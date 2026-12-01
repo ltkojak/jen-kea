@@ -10,6 +10,8 @@ them into fewer, wider ones changes SQL text, and that is the work of the releas
 Only `jen.services.kea_store` calls this module. A driver's error leaves here as it is: the callers that judge a failure by its type keep doing so.
 """
 
+import contextlib
+
 from jen.models import db as _db
 from jen.services.leases_sql import ACTIVE_LEASE4, ACTIVE_LEASE6, NOT_ACTIVE_LEASE4, active_lease4
 
@@ -460,3 +462,497 @@ def active_lease6_counts() -> list:
             f"SELECT subnet_id, lease_type, COUNT(*) AS cnt FROM lease6 WHERE {ACTIVE_LEASE6} GROUP BY subnet_id, lease_type"  # nosec B608 - a fixed constant
         )
         return cur.fetchall()
+
+
+# ── Q263: the reservation half, the alert loop's reads, and what was left of the lease tables ────────────────────────────────────────────────
+# `Statements` is one connection to Kea's database that can run only the statements below, each moved here from the module named in its
+# docstring with its text unchanged. The caller holds it as it held its connection and its cursor (`with kea_store.statements() as db`,
+# `db.cursor()`, `fetchone()`, `fetchall()`, `rowcount`, `commit()`), so each statement runs where it ran, in the order it ran, in the
+# transaction it ran in. It has no `execute`: a statement that is not here cannot be run through it.
+
+
+class Statements:
+    def __init__(self, conn, cursor=None):
+        self._conn = conn
+        self._cur = cursor if cursor is not None else conn.cursor()
+
+    @classmethod
+    def over(cls, cursor):
+        """The named statements on a cursor the caller already holds (a function that is handed a cursor): `cursor` itself when it is one of these
+        already. It opens nothing and owns nothing: no `commit`, and closing it is the holder's."""
+        return cursor if isinstance(cursor, cls) else cls(None, cursor)
+
+    # the caller's `with db.cursor() as cur:` is this same object
+    def cursor(self):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def fetchone(self):
+        return self._cur.fetchone()
+
+    def fetchall(self):
+        return self._cur.fetchall()
+
+    @property
+    def rowcount(self):
+        return self._cur.rowcount
+
+    @property
+    def lastrowid(self):
+        return self._cur.lastrowid
+
+    def commit(self):
+        self._conn.commit()
+
+    def rollback(self):
+        self._conn.rollback()
+
+    def close(self):
+        self._cur.close()
+
+    def pool_use(self, subnet_id, pools) -> int:
+        """`pools.consumption` on this connection (the history snapshot's use of it)."""
+        from jen.services import pools as _pools
+
+        return _pools.consumption(self._cur, subnet_id, pools)
+
+    def api_api_v1_subnets_1(self, sid):
+        """From `api.api_v1_subnets`."""
+        self._cur.execute("SELECT COUNT(*) as cnt FROM hosts WHERE dhcp4_subnet_id=%s", (sid,))
+
+    def api_api_v1_reservations_1(self, where, params, limit):
+        """From `api.api_v1_reservations`."""
+        self._cur.execute(
+            "SELECT inet_ntoa(ipv4_address) AS ip, hostname, "  # nosec B608 - the statement as it was at its call site: the caller's fixed fragments and %s placeholders
+            "HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id "
+            "FROM hosts WHERE " + " AND ".join(where) + " ORDER BY ipv4_address LIMIT %s",
+            params + [limit],
+        )
+
+    def api_api_v1_reservation_create_1(self, ip):
+        """From `api.api_v1_reservation_create`."""
+        self._cur.execute("SELECT host_id FROM hosts WHERE inet_ntoa(ipv4_address)=%s", (ip,))
+
+    def api_api_v1_reservation_delete_1(self, host_id):
+        """From `api.api_v1_reservation_delete`."""
+        self._cur.execute(
+            "SELECT inet_ntoa(ipv4_address) AS ip, HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id "
+            "FROM hosts WHERE host_id=%s",
+            (host_id,),
+        )
+
+    def dashboard_api_stats_1(self, subnet_id):
+        """From `dashboard.api_stats`."""
+        self._cur.execute("SELECT COUNT(*) as cnt FROM hosts WHERE dhcp4_subnet_id=%s", (subnet_id,))
+
+    def dashboard_api_stats_2(self, subnet_id):
+        """From `dashboard.api_stats`."""
+        self._cur.execute(
+            f"""
+                        SELECT COUNT(*) as cnt FROM lease4 l
+                        LEFT JOIN hosts h ON h.dhcp4_subnet_id=l.subnet_id
+                            AND h.dhcp_identifier=l.hwaddr AND h.dhcp_identifier_type=0
+                        WHERE {active_lease4("l")} AND l.subnet_id=%s AND h.host_id IS NULL
+                    """,  # nosec B608 - the statement as it was at its call site: the caller's fixed fragments and %s placeholders
+            (subnet_id,),
+        )
+
+    def dashboard_api_top_devices_1(self, mac_hex):
+        """From `dashboard.api_top_devices`."""
+        self._cur.execute(
+            "SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE HEX(dhcp_identifier)=%s AND dhcp_identifier_type=0 AND dhcp4_subnet_id IS NOT NULL",
+            (mac_hex,),
+        )
+
+    def dashboard_prometheus_metrics_3(self, subnet_id):
+        """From `dashboard.prometheus_metrics`."""
+        self._cur.execute("SELECT COUNT(*) as cnt FROM hosts WHERE dhcp4_subnet_id=%s", (subnet_id,))
+
+    def ddns_reconcile_rows_1(self, where, params):
+        """From `ddns._reconcile_rows`."""
+        self._cur.execute(
+            f"SELECT inet_ntoa(ipv4_address) AS ip, hostname FROM hosts WHERE {' AND '.join(where)} ORDER BY ipv4_address",  # nosec B608 - the statement as it was at its call site: the caller's fixed fragments and %s placeholders
+            params,
+        )
+
+    def devices_devices_1(self, marks, mac_hexes):
+        """From `devices.devices`."""
+        self._cur.execute(
+            f"SELECT host_id, HEX(dhcp_identifier) AS mac_hex, inet_ntoa(ipv4_address) AS ip, dhcp4_subnet_id AS subnet_id "  # nosec B608 - %s placeholders only
+            # (Q249) an IPv4 reservation, the rule of the Leases list (`leases.V4_RESERVATION`): an IPv6 reservation's row has no IPv4 subnet id, a global one has 0
+            # (Q257) by hardware address: identifier type 0
+            f"FROM hosts WHERE HEX(dhcp_identifier) IN ({marks}) AND dhcp_identifier_type=0 AND dhcp4_subnet_id IS NOT NULL ORDER BY host_id",
+            mac_hexes,
+        )
+
+    def leases_leases_1(self, placeholders, V4_RESERVATION, mac_hexes):
+        """From `leases.leases`."""
+        self._cur.execute(
+            f"SELECT HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id FROM hosts WHERE HEX(dhcp_identifier) IN ({placeholders}) "  # nosec B608 - the statement as it was at its call site: the caller's fixed fragments and %s placeholders
+            f"AND {V4_RESERVATION.format(h='')}",
+            mac_hexes,
+        )
+
+    def leases_release_lease_1(self, V4_RESERVATION, row):
+        """From `leases.release_lease`."""
+        self._cur.execute(
+            f"SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE HEX(dhcp_identifier)=%s AND {V4_RESERVATION.format(h='')}",  # nosec B608 - a fixed constant
+            (row["mac_hex"] or "",),
+        )
+
+    def leases_bulk_release_leases_1(self, V4_RESERVATION, row):
+        """From `leases.bulk_release_leases`."""
+        self._cur.execute(
+            f"SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE HEX(dhcp_identifier)=%s AND {V4_RESERVATION.format(h='')}",  # nosec B608 - a fixed constant
+            (row["mac_hex"] or "",),
+        )
+
+    def leases_ipmap_1(self, subnet_filter):
+        """From `leases.ipmap`."""
+        self._cur.execute(
+            "SELECT inet_ntoa(ipv4_address) AS ip, hostname, HEX(dhcp_identifier) AS mac_hex FROM hosts WHERE dhcp4_subnet_id=%s",
+            (subnet_filter,),
+        )
+
+    def reservations_dns_and_notes_by_host_1(self, marks, host_ids):
+        """From `reservations._dns_and_notes_by_host`."""
+        self._cur.execute(
+            f"SELECT host_id, formatted_value FROM dhcp4_options WHERE host_id IN ({marks}) AND code=6 ORDER BY option_id",  # nosec B608 - %s placeholders only
+            list(host_ids),
+        )
+
+    def reservations_reservations_1(self, sort_col, direction, limit_clause, where, params):
+        """From `reservations.reservations`."""
+        self._cur.execute(
+            f"""
+                        SELECT h.host_id, inet_ntoa(h.ipv4_address) AS ip,
+                               h.hostname, HEX(h.dhcp_identifier) AS mac_hex,
+                               h.dhcp4_subnet_id AS subnet_id,
+                               l.expire AS lease_expire, HEX(l.hwaddr) AS lease_mac_hex
+                        FROM hosts h
+                        LEFT JOIN lease4 l ON l.address = h.ipv4_address
+                            AND {active_lease4("l")}
+                        WHERE {" AND ".join(where)}
+                        ORDER BY {sort_col} {direction}
+                        {limit_clause}
+                    """,  # nosec B608 - the statement as it was at its call site: the caller's fixed fragments and %s placeholders
+            params,
+        )
+
+    def reservations_reservations_2(self, where, params):
+        """From `reservations.reservations`."""
+        self._cur.execute(f"SELECT COUNT(*) as cnt FROM hosts h WHERE {' AND '.join(where)}", params)  # nosec B608 - the statement as it was at its call site: the caller's fixed fragments and %s placeholders
+
+    def reservations_next_free_address_1(self, first, last):
+        """From `reservations._next_free_address`."""
+        self._cur.execute("SELECT ipv4_address FROM hosts WHERE ipv4_address BETWEEN %s AND %s", (first, last))
+
+    def reservations_add_reservation_post_1(self, ip):
+        """From `reservations.add_reservation_post`."""
+        self._cur.execute("SELECT host_id FROM hosts WHERE inet_ntoa(ipv4_address)=%s", (ip,))
+
+    def reservations_edit_reservation_1(self, host_id):
+        """From `reservations.edit_reservation`."""
+        self._cur.execute("SELECT formatted_value FROM dhcp4_options WHERE host_id=%s AND code=6", (host_id,))
+
+    def reservations_edit_reservation_2(self, host_id):
+        """From `reservations.edit_reservation`."""
+        self._cur.execute(
+            "SELECT host_id, inet_ntoa(ipv4_address) AS ip, hostname, HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id FROM hosts WHERE host_id=%s",
+            (host_id,),
+        )
+
+    def reservations_host_present_1(self, host_id):
+        """From `reservations._host_present`."""
+        self._cur.execute("SELECT 1 AS present FROM hosts WHERE host_id=%s", (host_id,))
+
+    def reservations_reservation_present_1(self, subnet_id, ip):
+        """From `reservations._reservation_present`."""
+        self._cur.execute(
+            "SELECT 1 AS present FROM hosts WHERE dhcp4_subnet_id=%s AND inet_ntoa(ipv4_address)=%s LIMIT 1",
+            (subnet_id, ip),
+        )
+
+    def reservations_move_note_to_the_new_host_id_1(self, subnet_id, ip):
+        """From `reservations._move_note_to_the_new_host_id`."""
+        self._cur.execute(
+            "SELECT host_id FROM hosts WHERE dhcp4_subnet_id=%s AND inet_ntoa(ipv4_address)=%s", (subnet_id, ip)
+        )
+
+    def reservations_edit_reservation_post_1(self, host):
+        """From `reservations.edit_reservation_post`."""
+        self._cur.execute(
+            "SELECT host_id FROM hosts WHERE dhcp4_subnet_id=%s AND inet_ntoa(ipv4_address)=%s",
+            (host["subnet_id"], host["ip"]),
+        )
+
+    def reservations_edit_reservation_post_2(self, host_id):
+        """From `reservations.edit_reservation_post`."""
+        self._cur.execute(
+            "SELECT formatted_value FROM dhcp4_options WHERE host_id=%s AND code=6 ORDER BY option_id LIMIT 1",
+            (host_id,),
+        )
+
+    def reservations_edit_reservation_post_3(self, host_id):
+        """From `reservations.edit_reservation_post`."""
+        self._cur.execute(
+            "SELECT inet_ntoa(ipv4_address) AS ip, HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id, hostname FROM hosts WHERE host_id=%s",
+            (host_id,),
+        )
+
+    def reservations_delete_reservation_1(self, host_id):
+        """From `reservations.delete_reservation`."""
+        self._cur.execute(
+            "SELECT inet_ntoa(ipv4_address) AS ip, HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id FROM hosts WHERE host_id=%s",
+            (host_id,),
+        )
+
+    def reservations_export_reservations_1(self):
+        """From `reservations.export_reservations`."""
+        self._cur.execute(
+            "SELECT host_id, inet_ntoa(ipv4_address) AS ip, hostname, HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id FROM hosts WHERE dhcp4_subnet_id > 0 ORDER BY ipv4_address"
+        )
+
+    def reservations_import_reservations_1(self, mac_bytes, subnet_id, ip, hostname):
+        """From `reservations.import_reservations`."""
+        self._cur.execute(
+            """INSERT INTO hosts (dhcp_identifier, dhcp_identifier_type, dhcp4_subnet_id,
+                                       ipv4_address, hostname, dhcp4_client_classes, dhcp6_client_classes)
+                                       VALUES (UNHEX(%s), 0, %s, INET_ATON(%s), %s, '', '')""",  # type 0 = hw-address (1 is a DUID: a MAC stored as one never matches a client)
+            (mac_bytes, subnet_id, ip, hostname),
+        )
+
+    def reservations_import_reservations_2(self, mac_bytes, subnet_id):
+        """From `reservations.import_reservations`."""
+        self._cur.execute(
+            "SELECT host_id FROM hosts WHERE dhcp_identifier=UNHEX(%s) AND dhcp_identifier_type=0 AND dhcp4_subnet_id=%s",
+            (mac_bytes, subnet_id),
+        )
+
+    def reservations_import_reservations_3(self, ip, subnet_id):
+        """From `reservations.import_reservations`."""
+        self._cur.execute(
+            "SELECT host_id FROM hosts WHERE inet_ntoa(ipv4_address)=%s AND dhcp4_subnet_id=%s", (ip, subnet_id)
+        )
+
+    def reservations_bulk_delete_reservations_1(self, host_id):
+        """From `reservations.bulk_delete_reservations`."""
+        self._cur.execute(
+            "SELECT inet_ntoa(ipv4_address) AS ip, dhcp_identifier, dhcp4_subnet_id FROM hosts WHERE host_id=%s",
+            (host_id,),
+        )
+
+    def reservations_bulk_export_reservations_1(self, host_id):
+        """From `reservations.bulk_export_reservations`."""
+        self._cur.execute("SELECT formatted_value FROM dhcp4_options WHERE host_id=%s AND code=6", (host_id,))
+
+    def reservations_bulk_export_reservations_2(self, host_id):
+        """From `reservations.bulk_export_reservations`."""
+        self._cur.execute(
+            """
+                                SELECT h.host_id, inet_ntoa(h.ipv4_address) AS ip,
+                                       h.dhcp_identifier, h.hostname, h.dhcp4_subnet_id
+                                FROM hosts h WHERE h.host_id=%s
+                            """,
+            (host_id,),
+        )
+
+    def search_global_search_2(self, where, params):
+        """From `search.global_search`."""
+        self._cur.execute(
+            f"""
+                            SELECT inet_ntoa(h.ipv4_address) AS ip,
+                                   h.hostname,
+                                   HEX(h.dhcp_identifier) AS mac_hex,
+                                   h.dhcp4_subnet_id AS subnet_id
+                            FROM hosts h
+                            WHERE {" AND ".join(where)}
+                            LIMIT 20
+                        """,  # nosec B608 - the statement as it was at its call site: the caller's fixed fragments and %s placeholders
+            params,
+        )
+
+    def subnets_subnets_1(self, subnet_id):
+        """From `subnets.subnets`."""
+        self._cur.execute("SELECT COUNT(*) as cnt FROM hosts WHERE dhcp4_subnet_id=%s", (subnet_id,))
+
+    def subnets_delete_subnet_1(self, subnet_id):
+        """From `subnets.delete_subnet`."""
+        self._cur.execute("SELECT COUNT(*) as cnt FROM hosts WHERE dhcp4_subnet_id=%s", (subnet_id,))
+
+    def alerts_take_lease_snapshot_1(self, subnet_id):
+        """From `alerts.take_lease_snapshot`."""
+        self._cur.execute("SELECT COUNT(*) as cnt FROM hosts WHERE dhcp4_subnet_id=%s", (subnet_id,))
+
+    def alerts_take_lease_snapshot_2(self, subnet_id):
+        """From `alerts.take_lease_snapshot`."""
+        self._cur.execute(
+            f"""
+                        SELECT COUNT(*) as cnt FROM lease4 l
+                        LEFT JOIN hosts h ON h.dhcp4_subnet_id=l.subnet_id
+                            AND h.dhcp_identifier=l.hwaddr AND h.dhcp_identifier_type=0
+                        WHERE {active_lease4("l")} AND l.subnet_id=%s AND h.host_id IS NULL
+                    """,  # nosec B608 - the statement as it was at its call site: the caller's fixed fragments and %s placeholders
+            (subnet_id,),
+        )
+
+    def alerts_take_lease_snapshot_3(self, subnet_id):
+        """From `alerts.take_lease_snapshot`."""
+        self._cur.execute(
+            f"SELECT COUNT(*) as cnt FROM lease4 WHERE {ACTIVE_LEASE4} AND subnet_id=%s",  # nosec B608 - a fixed constant
+            (subnet_id,),
+        )
+
+    def alerts_build_daily_summary_1(self, subnet_id):
+        """From `alerts._build_daily_summary`."""
+        self._cur.execute("SELECT COUNT(*) as cnt FROM hosts WHERE dhcp4_subnet_id=%s", (subnet_id,))
+
+    def alerts_build_daily_summary_2(self, subnet_id):
+        """From `alerts._build_daily_summary`."""
+        self._cur.execute(
+            f"SELECT COUNT(*) as cnt FROM lease4 WHERE {ACTIVE_LEASE4} AND subnet_id=%s",  # nosec B608 - a fixed constant
+            (subnet_id,),
+        )
+
+    def alerts_check_stale_reservation_alerts_1(self, row):
+        """From `alerts.check_stale_reservation_alerts`."""
+        self._cur.execute(
+            "SELECT inet_ntoa(ipv4_address) AS ip, hostname, dhcp4_subnet_id FROM hosts WHERE dhcp_identifier=UNHEX(%s) AND dhcp_identifier_type=0 "
+            # (Q257) a client reserved in two places is told with its first reservation, the one the Devices list shows, every time: no order was any row
+            "AND dhcp4_subnet_id IS NOT NULL ORDER BY host_id LIMIT 1",
+            (row["mac"].replace(":", ""),),
+        )
+
+    def alerts_check_alerts_1(self):
+        """From `alerts.check_alerts`."""
+        self._cur.execute(
+            f"""
+                            SELECT inet_ntoa(l.address) AS ip, l.hwaddr,
+                                   IFNULL(l.hostname,'') AS hostname, l.subnet_id
+                            FROM lease4 l WHERE {active_lease4("l")}
+                        """  # nosec B608 - the statement as it was at its call site: the caller's fixed fragments and %s placeholders
+        )
+
+    def alerts_check_alerts_2(self):
+        """From `alerts.check_alerts`."""
+        self._cur.execute(
+            f"""
+                            SELECT inet_ntoa(l.address) AS ip, l.hwaddr,
+                                   IFNULL(l.hostname,'') AS hostname, l.subnet_id,
+                                   (h.host_id IS NOT NULL) AS is_reserved
+                            FROM lease4 l
+                            LEFT JOIN hosts h ON h.dhcp4_subnet_id=l.subnet_id
+                                AND h.dhcp_identifier=l.hwaddr AND h.dhcp_identifier_type=0
+                            WHERE {active_lease4("l")}
+                        """  # nosec B608 - the statement as it was at its call site: the caller's fixed fragments and %s placeholders
+        )
+
+    def client_problems_held_rows_1(self, MAX_DB_ROWS):
+        """From `client_problems._held_rows`."""
+        self._cur.execute(
+            "SELECT HEX(h.dhcp_identifier) AS res_mac_hex, INET_NTOA(h.ipv4_address) AS ip, h.dhcp4_subnet_id AS subnet_id, "
+            "HEX(l.hwaddr) AS holder_hex FROM hosts h JOIN lease4 l ON l.address = h.ipv4_address "
+            "WHERE h.dhcp_identifier_type=0 AND h.ipv4_address IS NOT NULL AND h.ipv4_address <> 0 "
+            f"AND {active_lease4('l')} AND l.hwaddr <> h.dhcp_identifier LIMIT %s",  # nosec B608 - a fixed constant
+            (MAX_DB_ROWS,),
+        )
+
+    def client_subject_client_subnet_for_mac_1(self, hexed):
+        """From `client_subject.client_subnet_for_mac`."""
+        self._cur.execute(
+            "SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE dhcp_identifier_type=0 "
+            "AND HEX(dhcp_identifier)=%s AND dhcp4_subnet_id > 0 LIMIT 1",
+            (hexed,),
+        )
+
+    def client_subject_load_reservations4_1(self, r):
+        """From `client_subject.load_reservations4`."""
+        self._cur.execute(
+            "SELECT code, formatted_value, HEX(value) AS value_hex FROM dhcp4_options WHERE host_id=%s", (r["host_id"],)
+        )
+
+    def client_subject_load_reservations4_2(self, hw_hex, cid_hex):
+        """From `client_subject.load_reservations4`."""
+        self._cur.execute(
+            "SELECT host_id, dhcp4_subnet_id AS subnet_id, dhcp_identifier_type AS identifier_type, "
+            "HEX(dhcp_identifier) AS identifier, inet_ntoa(ipv4_address) AS ip, hostname, dhcp4_client_classes "
+            # (Q250) only an IPv4 reservation: a row with an IPv4 subnet id (0 is Kea's global one). Kea keeps an IPv6 reservation in this table with the id
+            # NULL; read here it became subnet 0 below, a "global IPv4 reservation" that `authorize` keeps for everyone, and Explain matched it as one.
+            "FROM hosts WHERE dhcp4_subnet_id IS NOT NULL AND ((HEX(dhcp_identifier)=%s AND dhcp_identifier_type=0) "
+            "OR (HEX(dhcp_identifier)=%s AND dhcp_identifier_type=3))",
+            (hw_hex or "", cid_hex or ""),
+        )
+
+    def client_subject_macs_for_hostname_2(self, hostname):
+        """From `client_subject.macs_for_hostname`."""
+        self._cur.execute(
+            "SELECT HEX(dhcp_identifier) AS h, dhcp4_subnet_id AS subnet_id FROM hosts "
+            "WHERE hostname=%s AND dhcp_identifier_type=0 AND dhcp4_subnet_id IS NOT NULL",
+            (hostname,),
+        )
+
+    def health_doctor_hosts_1(self):
+        """From `health._doctor_hosts`."""
+        self._cur.execute(
+            "SELECT dhcp4_subnet_id AS subnet_id, dhcp_identifier_type AS identifier_type, "
+            "HEX(dhcp_identifier) AS identifier, inet_ntoa(ipv4_address) AS ip, hostname FROM hosts"
+        )
+
+    def kea6_count_reservations6_by_subnet_1(self):
+        """From `kea6.count_reservations6_by_subnet`."""
+        self._cur.execute(
+            "SELECT h.dhcp6_subnet_id AS subnet_id, r.type AS rtype, COUNT(*) AS cnt FROM hosts h "
+            "JOIN ipv6_reservations r ON r.host_id = h.host_id WHERE h.dhcp6_subnet_id IS NOT NULL "
+            "GROUP BY h.dhcp6_subnet_id, r.type"
+        )
+
+    def kea6_get_ipv6_reservations_1(self, placeholders, hosts_by_id):
+        """From `kea6.get_ipv6_reservations`."""
+        self._cur.execute(
+            f"""
+                    SELECT reservation_id, address, prefix_len, type,
+                           dhcp6_iaid, host_id, excluded_prefix, excluded_prefix_len
+                    FROM ipv6_reservations WHERE host_id IN ({placeholders})
+                """,  # nosec B608 - the statement as it was at its call site: the caller's fixed fragments and %s placeholders
+            list(hosts_by_id.keys()),
+        )
+
+    def kea6_get_ipv6_reservations_2(self, where_str, params):
+        """From `kea6.get_ipv6_reservations`."""
+        self._cur.execute(
+            f"""
+                SELECT host_id, HEX(dhcp_identifier) AS duid_hex,
+                       dhcp_identifier_type, dhcp6_subnet_id, hostname,
+                       dhcp6_client_classes
+                FROM hosts WHERE {where_str}
+                ORDER BY host_id
+            """,  # nosec B608 - the statement as it was at its call site: the caller's fixed fragments and %s placeholders
+            params,
+        )
+
+
+@contextlib.contextmanager
+def statements():
+    """One `Statements` on a connection to Kea's database, closed and returned to the pool as `kea_db()` returns its own."""
+    with _db.kea_db() as conn:
+        session = Statements(conn)
+        try:
+            yield session
+        finally:
+            session.close()
+
+
+@contextlib.contextmanager
+def statements6():
+    """The same on the IPv6 database (`kea6_db()`)."""
+    with _db.kea6_db() as conn:
+        session = Statements(conn)
+        try:
+            yield session
+        finally:
+            session.close()

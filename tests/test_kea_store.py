@@ -733,7 +733,7 @@ class TestEveryLeaseReadOfTheDoor:
             for name, obj in vars(sql_engine).items()
             if inspect.isfunction(obj) and obj.__module__ == sql_engine.__name__
         )
-        assert engine_functions == sorted(LEASE_READS + LEASE6_READS + ("restrict",))
+        assert engine_functions == sorted(LEASE_READS + LEASE6_READS + ("restrict", "statements", "statements6"))
         assert len(LEASE_READS) == 26 and len(set(LEASE_READS)) == 26
         assert set(LEASE_READS + LEASE6_READS) <= set(kea_store.__all__)
         assert set(_ARGS) == set(LEASE_READS + LEASE6_READS)
@@ -868,29 +868,59 @@ class TestTheReadsAnswerFromTheRealTable:
         assert list(kea_store.recent_active_leases(500, scope=Scope.of([]))) == []
 
 
-# ── where lease SQL still lives (the guard, as a ratchet) ────────────────────────────────────────────────────────────────────────────────────
+# ── the door is the only way to Kea's database (R3, KEASTORE-001) ────────────────────────────────────────────────────────────────────────────
 
-_LEASE_SQL = re.compile(r"\b(?:FROM|JOIN|UPDATE|INTO)\s+lease[46]\b", re.I)
+_KEA_TABLES = "lease4|lease6|hosts|ipv6_reservations|dhcp4_options|dhcp6_options"
+_KEA_SQL = re.compile(rf"\b(?:FROM|JOIN|UPDATE|INTO)\s+(?:{_KEA_TABLES})\b", re.I)
+_OPENERS = {"kea_db", "kea6_db", "get_kea_db", "get_kea6_db"}
+ENGINE = "jen/services/kea_store/sql_engine.py"
 
-#: Statements that read or write Kea's lease tables OUTSIDE the door, per file: what is still to move. A number here only goes DOWN, and a file leaves
-#: the list when its last statement has moved; the guard becomes "none outside the door and its reviewed list" when the reservation half has moved too.
-STILL_OUTSIDE_THE_DOOR = {
-    # (Q262) every statement left names the reservation table too, is the alert loop's, is SQL-only by decision, or is a plugin's:
-    "jen/routes/dashboard.py": 1,  # the dynamic count: leases with no reservation in their own subnet, a join that moves with the reservation half
-    "jen/routes/reservations.py": 2,  # the Reservations list's join to the current lease (its count and its page): the reservation half
-    "jen/services/alerts.py": 5,  # the alert loop, the history snapshot and the daily summary: they move with the reservation half (R13)
-    "jen/services/client_problems.py": 1,  # `_held_rows`: a reservation joined to its lease, which moves with the reservation half
-    "jen/services/kea_identifiers.py": 1,  # the identifier repair: SQL-only by decision (`supports("identifier_repair")`)
-    "jen/services/pools.py": 1,  # `consumption`: reached through the door (`pool_use`), and by the alert loop with a cursor of its own until it moves
-    "plugins/dns-sync/plugin.py": 1,
-    "plugins/ipam/plugin.py": 1,
-    "plugins/network-discovery/plugin.py": 1,
-    "plugins/presence/plugin.py": 4,
+#: Text that names one of Kea's tables after FROM, JOIN, UPDATE or INTO, OUTSIDE the door's engine: file -> (how many, why it is there).
+#: A number only goes DOWN. A new statement over Kea's tables belongs in the engine, reached through the door.
+SQL_OUTSIDE_THE_DOOR = {
+    "jen/routes/leases.py": (
+        2,
+        "RESERVED_ANY and RESERVED_VISIBLE: the Reserved filter's condition, a fragment the page hands to the door (`LeaseQuery.conditions`). "
+        "The reservation rule is written here, where the tests of Q249 to Q257 hold it",
+    ),
+    "jen/routes/reservations.py": (
+        1,
+        "the Active / Inactive filter's condition (`EXISTS (... lease4 ...)`), a fragment of the list's own WHERE, which the caller still builds",
+    ),
+    "jen/services/kea_identifiers.py": (
+        7,
+        'the identifier repair: SQL-only by decision (`supports("identifier_repair")`)',
+    ),
+    "jen/services/pools.py": (
+        1,
+        "`consumption`: the statement of pool use, run on a cursor it is handed - the door's (`pool_use`, `Statements.pool_use`) in the product",
+    ),
+    "plugins/dns-sync/plugin.py": (2, "a plugin: it reads through `jen.plugin_api` until the plugins move to the door"),
+    "plugins/ipam/plugin.py": (2, "a plugin"),
+    "plugins/network-discovery/plugin.py": (2, "a plugin"),
+    "plugins/presence/plugin.py": (4, "a plugin"),
+    "plugins/watchdog/plugin.py": (1, "a plugin"),
+    "plugins/wol/plugin.py": (1, "a plugin"),
+}
+
+#: Files that import or reach for a function that opens Kea's database (`kea_db`, `kea6_db`, `get_kea_db`, `get_kea6_db`), outside the engine:
+#: file -> (how many references, why). Everything else reads through `jen.services.kea_store`.
+OPENERS_OUTSIDE_THE_DOOR = {
+    "jen/models/db.py": (4, "the definitions"),
+    "jen/plugin_api.py": (3, "the names a plugin imports; they stay exported (a MINOR cannot remove them)"),
+    "jen/routes/database.py": (2, "the identifier repair's two routes: SQL-only by decision"),
+    "jen/services/health.py": (2, 'the "Kea database" round trip and the identifier check: SQL-only by decision'),
+    "plugins/dns-sync/plugin.py": (1, "a plugin"),
+    "plugins/ipam/plugin.py": (1, "a plugin"),
+    "plugins/network-discovery/plugin.py": (1, "a plugin"),
+    "plugins/presence/plugin.py": (1, "a plugin"),
+    "plugins/watchdog/plugin.py": (1, "a plugin"),
+    "plugins/wol/plugin.py": (1, "a plugin"),
 }
 
 
-def lease_statements(source: str) -> int:
-    """How many times a string of `source` that is not a docstring names a lease table after FROM, JOIN, UPDATE or INTO."""
+def kea_sql_statements(source: str) -> int:
+    """How many times a string of `source` that is not a docstring names one of Kea's tables after FROM, JOIN, UPDATE or INTO."""
     tree = ast.parse(source)
     docstrings = {
         id(node.value)
@@ -898,40 +928,82 @@ def lease_statements(source: str) -> int:
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
     }
     return sum(
-        len(_LEASE_SQL.findall(node.value))
+        len(_KEA_SQL.findall(node.value))
         for node in ast.walk(tree)
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings
     )
 
 
-class TestWhereLeaseSqlStillLives:
+def opener_references(source: str) -> int:
+    """How many times `source` imports one of the functions that open Kea's database, or reaches for one as an attribute (`__db.kea_db`)."""
+    count = 0
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom):
+            count += sum(1 for alias in node.names if alias.name in _OPENERS)
+        elif (
+            isinstance(node, ast.Attribute)
+            and node.attr in _OPENERS
+            or isinstance(node, ast.FunctionDef)
+            and node.name in _OPENERS
+        ):
+            count += 1
+    return count
+
+
+def _tree_counts(counter):
+    found = collections.OrderedDict()
+    for tree in ("jen", "plugins"):
+        for path in sorted((ROOT / tree).rglob("*.py")):
+            count = counter(path.read_text(encoding="utf-8"))
+            if count:
+                found[path.relative_to(ROOT).as_posix()] = count
+    return found
+
+
+class TestTheDoorIsTheOnlyWayToKeasDatabase:
     """The whole tree, never a file list: every Python file under `jen/` and `plugins/` is read."""
 
-    def _found(self):
-        found = collections.OrderedDict()
-        for tree in ("jen", "plugins"):
-            for path in sorted((ROOT / tree).rglob("*.py")):
-                count = lease_statements(path.read_text(encoding="utf-8"))
-                if count:
-                    found[path.relative_to(ROOT).as_posix()] = count
-        return found
+    def test_the_engine_holds_the_statements(self):
+        assert _tree_counts(kea_sql_statements).pop(ENGINE) == 90
 
-    def test_the_door_holds_what_moved(self):
-        assert self._found().pop("jen/services/kea_store/sql_engine.py") == 29, "11 of Q261 and 18 of Q262"
-
-    def test_no_file_gained_a_lease_statement_and_the_list_is_current(self):
-        found = self._found()
-        found.pop("jen/services/kea_store/sql_engine.py")
-        assert dict(found) == STILL_OUTSIDE_THE_DOOR, (
-            "a statement over lease4 or lease6 belongs in jen/services/kea_store/sql_engine.py, reached through the door; if one MOVED, lower its file's number"
+    def test_no_file_gained_a_statement_over_keas_tables(self):
+        found = _tree_counts(kea_sql_statements)
+        found.pop(ENGINE)
+        assert dict(found) == {path: count for path, (count, _why) in SQL_OUTSIDE_THE_DOOR.items()}, (
+            "a statement over one of Kea's tables belongs in jen/services/kea_store/sql_engine.py, reached through the door; if one MOVED, lower its file's number"
         )
-        assert sum(STILL_OUTSIDE_THE_DOOR.values()) == 18
+        assert all(why for _count, why in SQL_OUTSIDE_THE_DOOR.values())
 
-    def test_the_counter_sees_a_statement_and_not_prose(self):
-        assert lease_statements('def f(cur):\n    cur.execute("SELECT 1 FROM lease4 WHERE x=%s", (1,))\n') == 1
-        assert lease_statements('def f(cur):\n    cur.execute(f"SELECT 1 FROM lease4 l JOIN lease6 m ON {x}")\n') == 2
-        assert lease_statements('def f(cur):\n    cur.execute("update Lease4 set state=1")\n') == 1
-        assert lease_statements('def f():\n    """reads from lease4, in prose"""\n    return "lease4"\n') == 0
+    def test_nothing_else_opens_keas_database(self):
+        found = _tree_counts(opener_references)
+        found.pop(ENGINE)
+        assert dict(found) == {path: count for path, (count, _why) in OPENERS_OUTSIDE_THE_DOOR.items()}, (
+            "Kea's database is opened by the door's engine only: read through jen.services.kea_store (a function of it, or `statements()`)"
+        )
+
+    def test_the_statements_object_cannot_run_a_statement_that_is_not_the_engines(self):
+        assert not hasattr(sql_engine.Statements, "execute") and not hasattr(sql_engine.Statements, "executemany")
+        named = [
+            name
+            for name, obj in vars(sql_engine.Statements).items()
+            if inspect.isfunction(obj) and re.search(r"_\d+$", name)
+        ]
+        assert len(named) == 55 and len(set(named)) == 55
+        for name in named:
+            doc = getattr(sql_engine.Statements, name).__doc__ or ""
+            assert doc.startswith("From `") and doc.endswith("`."), name
+
+    def test_the_counters_see_a_statement_and_not_prose(self):
+        assert kea_sql_statements('def f(cur):\n    cur.execute("SELECT 1 FROM lease4 WHERE x=%s", (1,))\n') == 1
+        assert (
+            kea_sql_statements('def f(cur):\n    cur.execute(f"SELECT 1 FROM hosts h JOIN dhcp4_options o ON {x}")\n')
+            == 2
+        )
+        assert kea_sql_statements('def f(cur):\n    cur.execute("update Lease4 set state=1")\n') == 1
+        assert kea_sql_statements('def f():\n    """reads from hosts, in prose"""\n    return "hosts"\n') == 0
+        assert opener_references("from jen.models.db import kea_db, jen_db\n") == 1
+        assert opener_references("import jen.models.db as d\nx = d.kea6_db\n") == 1
+        assert opener_references("kea_db = 1\nprint(kea_db)\n") == 0
 
 
 # ── Q262: the routes' statements behind the door ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -1073,4 +1145,82 @@ class TestTheTwoLeaseWritesThroughTheDoor:
         assert kea_store.delete_stale_leases(scope=Scope.of([73])) == out_of_zero
         assert self._state(db, 6) is None and self._state(db, 3) == 0, (
             "a state-0 row past its expiry is Kea's own to reclaim"
+        )
+
+
+# ── Q263: the connection that runs the engine's named statements ─────────────────────────────────────────────────────────────────────────────
+
+
+class TestTheStatementsConnection:
+    def test_it_is_refused_when_either_half_is_not_in_keas_database(self, monkeypatch):
+        monkeypatch.setattr(sql_engine, "statements", lambda: pytest.fail("the engine was reached"))
+        monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
+        with pytest.raises(StoreUnavailable):
+            kea_store.statements()
+        monkeypatch.setattr(extensions, "KEA_DB_HOST", "db.example")
+        for leases, hosts in ((True, False), (False, True)):
+            monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", leases)
+            monkeypatch.setattr(extensions, "KEA_DB_HOLDS_HOSTS", hosts)
+            with pytest.raises(StoreUnavailable):
+                kea_store.statements()
+
+    def test_the_ipv6_connection_is_not_gated_by_the_ipv4_store(self, monkeypatch):
+        monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
+        monkeypatch.setattr(sql_engine, "statements6", lambda: "reached")
+        assert kea_store.statements6() == "reached"
+
+    def test_over_a_cursor_it_opens_nothing_and_keeps_its_own_kind(self):
+        class _Cursor:
+            rowcount = 3
+
+            def fetchone(self):
+                return {"n": 1}
+
+        cursor = _Cursor()
+        over = kea_store.statements_over(cursor)
+        assert isinstance(over, sql_engine.Statements) and over.fetchone() == {"n": 1} and over.rowcount == 3
+        assert kea_store.statements_over(over) is over
+        assert over.cursor() is over
+        with over as same:
+            assert same is over
+
+    def test_a_named_statement_runs_on_the_real_table_and_the_caller_fetches(self, vector_rows):
+        with kea_store.statements() as db, db.cursor() as cur:
+            assert cur is db
+            cur.alerts_build_daily_summary_2(subnet_id=73)
+            assert cur.fetchone()["cnt"] == 2
+            cur.alerts_check_alerts_1()
+            mine = sorted(row["ip"] for row in cur.fetchall() if row["subnet_id"] == 73)
+        assert mine == ["10.73.0.1", "10.73.0.2"]
+
+    def test_the_alert_loops_two_reads_answer_from_the_real_tables(self, vector_rows, db):
+        """Row 60 of the inventory: the two statements inside the alert loop's thread, which no test can call there. Here they run where they landed."""
+        with db.cursor() as cur:
+            cur.execute("DELETE FROM hosts WHERE dhcp4_subnet_id = 73")
+            cur.execute(
+                "INSERT INTO hosts (dhcp_identifier, dhcp_identifier_type, dhcp4_subnet_id, ipv4_address, hostname) VALUES "
+                "(UNHEX('AABBCC730001'), 0, 73, INET_ATON('10.73.0.1'), 'q263-res'), (UNHEX('AABBCC730002'), 3, 73, INET_ATON('10.73.0.2'), 'q263-by-client-id')"
+            )
+        db.commit()
+        try:
+            with kea_store.statements() as conn, conn.cursor() as cur:
+                cur.alerts_check_alerts_1()
+                first = {row["ip"]: row for row in cur.fetchall() if row["subnet_id"] == 73}
+                cur.alerts_check_alerts_2()
+                second = {row["ip"]: row for row in cur.fetchall() if row["subnet_id"] == 73}
+        finally:
+            with db.cursor() as cur:
+                cur.execute("DELETE FROM hosts WHERE dhcp4_subnet_id = 73")
+            db.commit()
+        with_mark, without = (first, second) if "is_reserved" in next(iter(first.values())) else (second, first)
+        assert sorted(with_mark) == sorted(without) == ["10.73.0.1", "10.73.0.2"], (
+            "the current leases, and no lease past its expiry"
+        )
+        assert {ip: bool(row["is_reserved"]) for ip, row in with_mark.items()} == {
+            "10.73.0.1": True,
+            "10.73.0.2": False,
+        }, "reserved is a reservation by hardware address in the lease's own subnet: one by client id is not"
+        assert (
+            bytes(without["10.73.0.1"]["hwaddr"]).hex().upper() == "AABBCC730001"
+            and without["10.73.0.1"]["hostname"] == "q260-1"
         )

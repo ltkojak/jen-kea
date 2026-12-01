@@ -41,7 +41,10 @@ HEADING = "More than one client uses that hostname"
 
 
 def _src(rel):
-    return (ROOT / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    # (Q263) a module is read together with its statements in the door's engine, where they moved with their text unchanged
+    from tests import _door_origin
+
+    return _door_origin.read(rel)
 
 
 def _colon(hexed):
@@ -533,7 +536,10 @@ class TestTheStaleReservationAlertReadsIpv4Reservations:
         assert self._run(db) == ["stale_reservation"]
 
     def test_the_query(self):
-        body = _src("jen/services/alerts.py").split("def check_stale_reservation_alerts(", 1)[1].split("\ndef ", 1)[0]
+        from tests import _door_origin
+
+        # (Q263) the statement is in the door's engine, with its text and its comment unchanged
+        body = _door_origin.statements_of("jen/services/alerts.py", "check_stale_reservation_alerts")
         assert (
             '"SELECT inet_ntoa(ipv4_address) AS ip, hostname, dhcp4_subnet_id FROM hosts WHERE dhcp_identifier=UNHEX(%s) AND dhcp_identifier_type=0 "\n'
             "            # (Q257) a client reserved in two places is told with its first reservation, the one the Devices list shows, every time: no order was any row\n"

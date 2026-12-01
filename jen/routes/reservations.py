@@ -63,10 +63,7 @@ def _dns_and_notes_by_host(kea_cur, jen_db, host_ids):
     if not host_ids:
         return dns_by_host, notes_by_host
     marks = ",".join(["%s"] * len(host_ids))
-    kea_cur.execute(
-        f"SELECT host_id, formatted_value FROM dhcp4_options WHERE host_id IN ({marks}) AND code=6 ORDER BY option_id",  # nosec B608 - %s placeholders only
-        list(host_ids),
-    )
+    kea_cur.reservations_dns_and_notes_by_host_1(marks=marks, host_ids=host_ids)
     for d in kea_cur.fetchall():
         dns_by_host.setdefault(d["host_id"], d)
     with jen_db.cursor() as jcur:
@@ -120,7 +117,7 @@ def reservations():
     total = 0
     accessible_subnet_map = current_user.filter_subnet_map(extensions.SUBNET_MAP)
     try:
-        with __db.kea_db() as kdb, __db.jen_db() as jdb, kdb.cursor() as cur:
+        with __store.statements() as kdb, __db.jen_db() as jdb, kdb.cursor() as cur:
             where = ["h.dhcp4_subnet_id > 0"]
             params = []
             if subnet_filter != "all":
@@ -171,27 +168,15 @@ def reservations():
                 where.append(active_lease_exists)
             elif status_filter == "inactive":
                 where.append(f"NOT {active_lease_exists}")
-            cur.execute(f"SELECT COUNT(*) as cnt FROM hosts h WHERE {' AND '.join(where)}", params)
+            cur.reservations_reservations_2(where=where, params=params)
             total = cur.fetchone()["cnt"]
             if per_page:
                 offset = (page - 1) * per_page
                 limit_clause = f"LIMIT {per_page} OFFSET {offset}"
             else:
                 limit_clause = ""
-            cur.execute(
-                f"""
-                        SELECT h.host_id, inet_ntoa(h.ipv4_address) AS ip,
-                               h.hostname, HEX(h.dhcp_identifier) AS mac_hex,
-                               h.dhcp4_subnet_id AS subnet_id,
-                               l.expire AS lease_expire, HEX(l.hwaddr) AS lease_mac_hex
-                        FROM hosts h
-                        LEFT JOIN lease4 l ON l.address = h.ipv4_address
-                            AND {active_lease4("l")}
-                        WHERE {" AND ".join(where)}
-                        ORDER BY {sort_col} {direction}
-                        {limit_clause}
-                    """,
-                params,
+            cur.reservations_reservations_1(
+                sort_col=sort_col, direction=direction, limit_clause=limit_clause, where=where, params=params
             )
             rows = cur.fetchall()
             # v5.69.0-beta.3 (Q172): the note and the DNS override of every row of the page in ONE query each (they were two queries PER row)
@@ -448,12 +433,12 @@ def _next_free_address(subnet_id):
             never = {int(network.network_address), int(network.broadcast_address)}
     except ValueError:
         pass
-    with __db.kea_db() as db, db.cursor() as cur:
+    with __store.statements() as db, db.cursor() as cur:
         for first, last in ranges:
             # every subnet: the range is a pool of the one subnet this account was checked for
             leased = __store.leased_addresses_between(first, last, scope=__store.Scope.ALL)
             taken = {int(r["address"]) for r in leased}
-            cur.execute("SELECT ipv4_address FROM hosts WHERE ipv4_address BETWEEN %s AND %s", (first, last))
+            cur.reservations_next_free_address_1(first=first, last=last)
             taken |= {int(r["ipv4_address"]) for r in cur.fetchall()}
             taken |= never
             candidate = first
@@ -589,8 +574,8 @@ def add_reservation_post():
     if result.get("result") == 0:
         if notes:
             try:
-                with __db.kea_db() as db, db.cursor() as cur:
-                    cur.execute("SELECT host_id FROM hosts WHERE inet_ntoa(ipv4_address)=%s", (ip,))
+                with __store.statements() as db, db.cursor() as cur:
+                    cur.reservations_add_reservation_post_1(ip=ip)
                     row = cur.fetchone()
                     if row:
                         with __db.jen_db() as jdb, jdb.cursor() as jcur:
@@ -614,18 +599,15 @@ def add_reservation_post():
 @_admin_required
 def edit_reservation(host_id):
     try:
-        with __db.kea_db() as db, __db.jen_db() as jdb, db.cursor() as cur:
-            cur.execute(
-                "SELECT host_id, inet_ntoa(ipv4_address) AS ip, hostname, HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id FROM hosts WHERE host_id=%s",
-                (host_id,),
-            )
+        with __store.statements() as db, __db.jen_db() as jdb, db.cursor() as cur:
+            cur.reservations_edit_reservation_2(host_id=host_id)
             host = cur.fetchone()
             # v5.69.0-beta.2 (Q171): a reservation in a subnet the caller may not see is answered exactly as one that does not exist
             if not host or not current_user.can_access_subnet(host["subnet_id"]):
                 flash("Reservation not found.", "error")
                 return redirect(url_for("reservations.reservations"))
             mac = ":".join(host["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if host["mac_hex"] else ""
-            cur.execute("SELECT formatted_value FROM dhcp4_options WHERE host_id=%s AND code=6", (host_id,))
+            cur.reservations_edit_reservation_1(host_id=host_id)
             dns_row = cur.fetchone()
             host["mac"] = mac
             host["dns_override"] = dns_row["formatted_value"] if dns_row else ""
@@ -676,8 +658,8 @@ def _capture_reservation(host, mac):
 def _host_present(host_id):
     """True / False / None (could not tell): is the `hosts` row still there? Read on a FRESH connection - Kea writes over its own."""
     try:
-        with __db.kea_db() as kdb, kdb.cursor() as kcur:
-            kcur.execute("SELECT 1 AS present FROM hosts WHERE host_id=%s", (host_id,))
+        with __store.statements() as kdb, kdb.cursor() as kcur:
+            kcur.reservations_host_present_1(host_id=host_id)
             return kcur.fetchone() is not None
     except Exception as e:
         logger.error(f"Could not look for reservation {host_id}: {e}")
@@ -687,11 +669,8 @@ def _host_present(host_id):
 def _reservation_present(subnet_id, ip):
     """True / False / None: is there a reservation of this address in this subnet NOW (any host_id)? Fresh connection, as `_host_present`."""
     try:
-        with __db.kea_db() as kdb, kdb.cursor() as kcur:
-            kcur.execute(
-                "SELECT 1 AS present FROM hosts WHERE dhcp4_subnet_id=%s AND inet_ntoa(ipv4_address)=%s LIMIT 1",
-                (subnet_id, ip),
-            )
+        with __store.statements() as kdb, kdb.cursor() as kcur:
+            kcur.reservations_reservation_present_1(subnet_id=subnet_id, ip=ip)
             return kcur.fetchone() is not None
     except Exception as e:
         logger.error(f"Could not look for the reservation of {ip}: {e}")
@@ -715,10 +694,8 @@ def _move_note_to_the_new_host_id(old_host_id, subnet_id, ip):
     """Kea's reservation-del + reservation-add gives the reservation a new host_id; the note Jen keeps for it is keyed by that id. After an edit that failed and was
     put back, the note follows the reservation to its new id (a fresh Kea connection, for the reason the success path of the edit explains). Never raises."""
     try:
-        with __db.kea_db() as kdb, kdb.cursor() as kcur:
-            kcur.execute(
-                "SELECT host_id FROM hosts WHERE dhcp4_subnet_id=%s AND inet_ntoa(ipv4_address)=%s", (subnet_id, ip)
-            )
+        with __store.statements() as kdb, kdb.cursor() as kcur:
+            kcur.reservations_move_note_to_the_new_host_id_1(subnet_id=subnet_id, ip=ip)
             row = kcur.fetchone()
         if row and row["host_id"] != old_host_id:
             with __db.jen_db() as jdb:
@@ -739,11 +716,8 @@ def edit_reservation_post(host_id):
     notes = request.form.get("notes", "").strip()[:1000]
     dns_override = request.form.get("dns_override", "").strip()
     try:
-        with __db.kea_db() as db, db.cursor() as cur:
-            cur.execute(
-                "SELECT inet_ntoa(ipv4_address) AS ip, HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id, hostname FROM hosts WHERE host_id=%s",
-                (host_id,),
-            )
+        with __store.statements() as db, db.cursor() as cur:
+            cur.reservations_edit_reservation_post_3(host_id=host_id)
             host = cur.fetchone()
             # v5.69.0-beta.2 (Q171): a reservation in a subnet the caller may not see is answered exactly as one that does not exist
             if not host or not current_user.can_access_subnet(host["subnet_id"]):
@@ -752,10 +726,7 @@ def edit_reservation_post(host_id):
             mac = ":".join(host["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if host["mac_hex"] else ""
             # v5.69.0-beta.3 (Q172): the edit is Kea's delete and add, so a value Kea will refuse must be refused HERE, before the delete - with the validators the add
             # route uses. A refusal after the delete left the reservation gone: the client lost its address on the strength of a typo.
-            cur.execute(
-                "SELECT formatted_value FROM dhcp4_options WHERE host_id=%s AND code=6 ORDER BY option_id LIMIT 1",
-                (host_id,),
-            )
+            cur.reservations_edit_reservation_post_2(host_id=host_id)
             original_dns = cur.fetchone()
             original_dns_value = (original_dns["formatted_value"] if original_dns else "") or ""
             # only a value the person CHANGED is held to the add route's rules: a reservation that came from Kea's own file (a hostname with an underscore) must stay editable
@@ -844,11 +815,8 @@ def edit_reservation_post(host_id):
         # a FRESH connection/transaction here too — reusing the one above would
         # still see the pre-Kea-write snapshot under REPEATABLE READ and could
         # report the stale host_id even though Kea already committed the new row.
-        with __db.kea_db() as db2, db2.cursor() as cur2:
-            cur2.execute(
-                "SELECT host_id FROM hosts WHERE dhcp4_subnet_id=%s AND inet_ntoa(ipv4_address)=%s",
-                (host["subnet_id"], host["ip"]),
-            )
+        with __store.statements() as db2, db2.cursor() as cur2:
+            cur2.reservations_edit_reservation_post_1(host=host)
             new_host_row = cur2.fetchone()
             new_host_id = new_host_row["host_id"] if new_host_row else host_id
         with __db.jen_db() as jdb:
@@ -877,11 +845,8 @@ def edit_reservation_post(host_id):
 def delete_reservation(host_id):
     is_htmx = request.headers.get("HX-Request") == "true"
     try:
-        with __db.kea_db() as db, db.cursor() as cur:
-            cur.execute(
-                "SELECT inet_ntoa(ipv4_address) AS ip, HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id FROM hosts WHERE host_id=%s",
-                (host_id,),
-            )
+        with __store.statements() as db, db.cursor() as cur:
+            cur.reservations_delete_reservation_1(host_id=host_id)
             host = cur.fetchone()
             # v5.69.0-beta.2 (Q171): hidden and nonexistent are ONE answer (the same sentence, the same status, the same redirect)
             if not host or not current_user.can_access_subnet(host["subnet_id"]):
@@ -1086,14 +1051,12 @@ def delete_reservation6():
 @login_required
 def export_reservations():
     try:
-        with __db.kea_db() as db, __db.jen_db() as jdb:
+        with __store.statements() as db, __db.jen_db() as jdb:
             output = io.StringIO()
             writer = csv.writer(output)
             writer.writerow(["ip", "mac", "hostname", "subnet_id", "subnet_name", "dns_override", "notes"])
             with db.cursor() as cur:
-                cur.execute(
-                    "SELECT host_id, inet_ntoa(ipv4_address) AS ip, hostname, HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id FROM hosts WHERE dhcp4_subnet_id > 0 ORDER BY ipv4_address"
-                )
+                cur.reservations_export_reservations_1()
                 visible = [r for r in cur.fetchall() if current_user.can_access_subnet(r["subnet_id"])]
                 # v5.69.0-beta.3 (Q172): the DNS override and the note of every exported row in ONE query each (they were two queries PER row)
                 dns_by_host, notes_by_host = _dns_and_notes_by_host(cur, jdb, [r["host_id"] for r in visible])
@@ -1146,7 +1109,7 @@ def import_reservations():
         # v5.69.0-beta.3 (Q172): the rows of the file that are already taken, so the dry run (which inserts nothing) and the real run answer the same way
         seen_ips: set = set()
         seen_macs: set = set()
-        with __db.kea_db() as db:
+        with __store.statements() as db:
             for row in reader:
                 line = reader.line_num  # the file's own line, header included: the line a person finds the row on
                 ip = (row.get("ip") or row.get("IP") or "").strip()
@@ -1187,16 +1150,9 @@ def import_reservations():
                     continue
                 with db.cursor() as cur:
                     # the duplicate check runs in the dry run too: a preview that says "would be added" for a row the real run skips is not a preview
-                    cur.execute(
-                        "SELECT host_id FROM hosts WHERE inet_ntoa(ipv4_address)=%s AND dhcp4_subnet_id=%s",
-                        (ip, subnet_id),
-                    )
+                    cur.reservations_import_reservations_3(ip=ip, subnet_id=subnet_id)
                     ip_taken = bool(cur.fetchone()) or (ip, subnet_id) in seen_ips
-                    cur.execute(
-                        # (Q257) by hardware address, the type the row below is stored with: another identifier type with the same bytes is no duplicate to Kea
-                        "SELECT host_id FROM hosts WHERE dhcp_identifier=UNHEX(%s) AND dhcp_identifier_type=0 AND dhcp4_subnet_id=%s",
-                        (mac_bytes, subnet_id),
-                    )
+                    cur.reservations_import_reservations_2(mac_bytes=mac_bytes, subnet_id=subnet_id)
                     mac_taken = bool(cur.fetchone()) or (mac_bytes, subnet_id) in seen_macs
                     if ip_taken or mac_taken:
                         results["skipped"] += 1
@@ -1204,11 +1160,8 @@ def import_reservations():
                         results["skips"].append(f"line {line}: {what} already reserved in subnet {subnet_id} - skipped")
                         continue
                     if not dry_run:
-                        cur.execute(
-                            """INSERT INTO hosts (dhcp_identifier, dhcp_identifier_type, dhcp4_subnet_id,
-                                       ipv4_address, hostname, dhcp4_client_classes, dhcp6_client_classes)
-                                       VALUES (UNHEX(%s), 0, %s, INET_ATON(%s), %s, '', '')""",  # type 0 = hw-address (1 is a DUID: a MAC stored as one never matches a client)
-                            (mac_bytes, subnet_id, ip, hostname),
+                        cur.reservations_import_reservations_1(
+                            mac_bytes=mac_bytes, subnet_id=subnet_id, ip=ip, hostname=hostname
                         )
                 seen_ips.add((ip, subnet_id))
                 seen_macs.add((mac_bytes, subnet_id))
@@ -1255,15 +1208,12 @@ def bulk_delete_reservations():
     deleted = 0
     errors = 0
     try:
-        with __db.kea_db() as db, __db.jen_db() as jdb:
+        with __store.statements() as db, __db.jen_db() as jdb:
             with db.cursor() as cur:
                 for host_id in host_ids:
                     try:
                         host_id = int(host_id)
-                        cur.execute(
-                            "SELECT inet_ntoa(ipv4_address) AS ip, dhcp_identifier, dhcp4_subnet_id FROM hosts WHERE host_id=%s",
-                            (host_id,),
-                        )
+                        cur.reservations_bulk_delete_reservations_1(host_id=host_id)
                         host = cur.fetchone()
                         if host and not current_user.can_access_subnet(host["dhcp4_subnet_id"]):
                             errors += 1
@@ -1308,7 +1258,7 @@ def bulk_export_reservations():
         flash("No reservations selected.", "error")
         return redirect(url_for("reservations.reservations"))
     try:
-        with __db.kea_db() as db, __db.jen_db() as jdb:
+        with __store.statements() as db, __db.jen_db() as jdb:
             output = io.StringIO()
             writer = csv.writer(output)
             writer.writerow(["ip", "mac", "hostname", "subnet_id", "subnet_name", "dns_override", "notes"])
@@ -1316,22 +1266,13 @@ def bulk_export_reservations():
                 for host_id in host_ids:
                     try:
                         host_id = int(host_id)
-                        cur.execute(
-                            """
-                                SELECT h.host_id, inet_ntoa(h.ipv4_address) AS ip,
-                                       h.dhcp_identifier, h.hostname, h.dhcp4_subnet_id
-                                FROM hosts h WHERE h.host_id=%s
-                            """,
-                            (host_id,),
-                        )
+                        cur.reservations_bulk_export_reservations_2(host_id=host_id)
                         row = cur.fetchone()
                         if row and not current_user.can_access_subnet(row["dhcp4_subnet_id"]):
                             continue
                         if row:
                             mac = __kea.format_mac(row["dhcp_identifier"])
-                            cur.execute(
-                                "SELECT formatted_value FROM dhcp4_options WHERE host_id=%s AND code=6", (host_id,)
-                            )
+                            cur.reservations_bulk_export_reservations_1(host_id=host_id)
                             dns_row = cur.fetchone()
                             dns = dns_row["formatted_value"] if dns_row and dns_row["formatted_value"] else ""
                             with jdb.cursor() as jcur:
