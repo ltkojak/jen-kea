@@ -540,7 +540,11 @@ def _(ctx):
         {
             "by mac": client_subject.load_reservations4(hw_hex="AA7100000011"),
             "by client id": client_subject.load_reservations4(cid_hex="AA7100000010"),
-            "both": client_subject.load_reservations4(hw_hex="AA7100000012", cid_hex="AA7100000010"),
+            # the statement has no ORDER BY, and MySQL 8 and MariaDB answer its two rows in different orders: the record holds the rows, by address
+            "both": sorted(
+                client_subject.load_reservations4(hw_hex="AA7100000012", cid_hex="AA7100000010"),
+                key=lambda row: row["ip"],
+            ),
             "nobody": client_subject.load_reservations4(hw_hex="AA7100000099"),
             "nothing asked": client_subject.load_reservations4(),
         }
