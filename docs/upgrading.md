@@ -10,6 +10,32 @@ item below. The previous page, covering everything since 7.1.0 through
 the 7.2.0 baseline, is archived at
 [`docs/release-history/upgrading-7.1.0-to-7.2.0.md`](release-history/upgrading-7.1.0-to-7.2.0.md).
 
+## 7.3.0-beta.1: one door to what Kea keeps, the Kea logging card with any logger entries, and three small additions
+
+Ten steps (7.3.0-beta.1). It adds one migration (41, one nullable column `users.last_login_at`; it runs by itself and touches no existing row), no helper build and no sudoers line. Three dependency floors rise (gunicorn 27.0.1, paramiko 5.1.0, PyMySQL 1.2.4); `install.sh` and the in-app updater install them. There is nothing for you to do, with one exception named under "A blank Kea database host". What you may notice:
+
+**Nothing, from the largest change.** Every read and write of Kea's leases and reservations now goes through one place in Jen's code. Each statement moved with its text unchanged, and two records written before the move hold every answer to what it was. Reading leases or reservations from a Kea with no database is not in this beta.
+
+**A blank Kea database host.** A blank `[kea_db] host` now means "no Kea database". Earlier releases dialed Jen's own machine for it. If you edited `jen.config` by hand to a blank host and Kea's database is on Jen's own machine, write `host = localhost`. An install made by `install.sh` and `/setup` is not affected.
+
+**The Kea logging card with logger entries of any name.** This replaces what the 7.2.2 section below says about logger entries of their own. Jen no longer matches logger names: it asks Kea for every line the severity allows and takes either one, so an entry named `commands` or `dhcp4`, or an entry that diverts nothing, no longer gets a working change put back. When no asked line arrives and the configuration has logger entries besides `kea-dhcp4`, choose a file name that does not exist yet: Kea creates it, and that is the proof. At INFO or DEBUG you may meet one ERROR line, `DHCP4_PARSER_FAIL ... jen-log-proof-...`, in Kea's log when the first read did not find Jen's line.
+
+**The card says what Jen read.** A kea-dhcp4 that is stopped behind a Control Agent is told as not answering. A file that was never created, and a file that could not be read over SSH, each have a sentence of their own.
+
+**Reserved means reserved by hardware address.** On Leases, Devices and the dashboard, a reservation by client id, circuit id, flex id or DUID whose bytes equal a client's hardware address no longer marks that client Reserved. An account restricted to some subnets counts a reservation only in a subnet of its own that Jen's `[subnets]` names; in that one setup a Reserved mark can go away, and with it the refusal to release that lease.
+
+**Releasing one lease of a client with a reservation is refused**, as the bulk release already was. `POST /users/set-role/<id>` refuses a single sign-on account, whose role the identity provider sets at every sign-in.
+
+**Last sign-in on the Users list.** A new column. It shows a dash until each account next signs in.
+
+**Export CSV on the audit log.** Settings → Logs downloads the events the filters match as `jen-audit-log.csv`, 100,000 at most. Each export is itself an audit event.
+
+**Use next free on Add Reservation.** It fills in the lowest free address inside the chosen subnet's pools. IPAM Lite's own suggestion is the first address outside every pool; the two differ by design.
+
+**A bulk release commits each lease as it is released.** If the database fails half-way, the releases already made stay made.
+
+**If a script reads Jen's output:** the audit notes of `KEA_LOG_OUTPUT` that ended "a logger entry of its own" now end "other logger entries", and a put-back that wrote nothing has a row of its own ("... was accepted by Kea and not proven; the previous logging was already in place, so nothing was put back"). The two card sentences that named `kea-dhcp4.commands` and `kea-dhcp4.dhcp4` are gone. `EDIT_USER` for a single sign-on account reads "timeout=N (single sign-on: role and subnets are the identity provider's, not changed)". `EXPORT_AUDIT_LOG` is a new audit action. Two new GET routes exist: `/settings/logs/export` and `/reservations/next-free`.
+
 ## 7.2.2: the Kea logging card on a busy server, and with logger entries of their own
 
 One step (7.2.2). It adds no migration, no helper build and no sudoers line, and there is nothing for you to do. What you may notice:

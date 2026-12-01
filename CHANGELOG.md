@@ -2,6 +2,97 @@
 
 *Detailed per-series notes for the 3.x line live in [docs/release-history/](docs/release-history/).*
 
+## [7.3.0-beta.1] - 2026-12-01
+
+**The first beta of 7.3.0: every read and write of Kea's leases and reservations now goes through one door in Jen's code, with every answer what it was; the Kea logging card proves a change by either of the lines it can ask for and says what it read; a client's reservation is one by hardware address; and the Users list, the audit log and Add Reservation each gain one thing.** Ten steps (Q254 to Q263). One migration (41, one nullable column, no row touched), no helper build, no sudoers line, nothing for an operator to do.
+
+**What an operator does or notices.**
+
+1. **The Users list shows each account's last sign-in.** A new column, **Last sign-in**, after Timeout. It shows a dash until the account next signs in: nothing is filled in from the audit log.
+2. **The audit log exports as CSV.** Settings → Logs has **Export CSV** beside the filters. It downloads the events the search and the filters match, newest first, 100,000 at most.
+3. **Add Reservation offers the next free address.** With a subnet chosen, **Use next free** fills in the lowest free address of that subnet's pools. Nothing is reserved until the form is saved.
+4. **A change of where Kea writes its log is no longer put back because of a logger entry.** Jen asks Kea for every line the severity allows and takes either one. A server whose configuration has an entry named `commands` or `dhcp4`, or an entry that diverts nothing, keeps a working change.
+5. **The Kea logging card says what Jen read.** A daemon that is stopped behind a Control Agent is told as not answering. A file that was never created and a file that could not be read each have a sentence of their own.
+6. **"Reserved" means reserved by hardware address.** On Leases, Devices and the dashboard a client is marked Reserved only for a reservation made by its hardware address. A restricted account counts a reservation only in a subnet of its own that Jen's `[subnets]` names.
+7. **A release of one lease refuses a client with a reservation**, as the bulk release already did: Kea would give it the reserved address again.
+8. **A blank `[kea_db] host` means "no Kea database".** Jen no longer dials its own machine for it. See "The door" below for the one setup this can touch.
+9. **Words a script may match changed.** They are listed under "Words a script may match" below.
+10. **About reads a numbered list as a list**, and leaves out a lead-in that is only tracking codes and a paragraph about tests.
+
+### The door to what Kea keeps (Q259 to Q263)
+
+7.3.0 is the release that lets Jen run against a Kea with no MySQL database. This beta does the first half of that work and changes no answer: it puts one door, `jen/services/kea_store/`, in front of Kea's database, with today's SQL as its first engine.
+
+- **Every statement moved, none rewritten.** The statements over Kea's tables were spread over the routes and services that ran them. They are now in one module, `jen/services/kea_store/sql_engine.py`, each with its text unchanged: the guard counts 90 there and 23 left outside in 10 files. The reservation half was cut out of its modules by position, by a script, and never retyped.
+- **Two records hold the answers.** Before any statement moved, a record was written from the unmoved code: 65 captures of the lease readers and 50 of the reservation readers and writers, each asked as an account with every subnet and as one with a single subnet, each write recorded as the answer, the commands Kea was sent and the rows afterward. Both records pass unchanged on the moved code, on MariaDB 10.11 and on MySQL 8.
+- **A lease read names its scope.** A function of the door that reads leases takes the caller's subnets as a value and applies them itself; a statement with no subnet in it answers for every subnet and takes only that. The reservation statements and the alert loop's reads keep the restriction their callers always wrote, and the registry says so (KEASTORE-004).
+- **The guard is whole-tree.** A test reads every Python file under `jen/` and `plugins/`. Kea's database is opened in one module. What is still outside the door is on a reviewed list with a reason beside each entry: the conditions two pages hand to the door, the pool-use statement, the identifier repair, and the bundled plugins. A number on that list only goes down. Registry: KEASTORE-001, KEASTORE-002, KEASTORE-004, KEASTORE-006.
+- **A blank `[kea_db] host`.** PyMySQL reads a blank host as `localhost`, so every release so far dialed Jen's own machine when the host was blank. `install.sh` writes a blank host until `/setup` connects a database, so blank has always meant "none", and it now is: the pages that need Kea's database say it is not configured, with the same kind of error a failed connection gives. One setup can notice: a `jen.config` edited by hand to a blank host, with Kea's database on Jen's own machine. Write `host = localhost` there.
+- **A bulk release commits each lease as it is released.** Before, it committed once after the last one. The answers are the same. Only a database failure half-way differs: the releases already made stay made, where they were all lost.
+- **Reading leases or reservations from Kea itself is not in this beta.** The door refuses it with "not in this release".
+
+Two flaws were found by the records and are recorded, not fixed here: the Leases page's "last N minutes" filter shows no lease, and a lease that never expires is not counted as current.
+
+### The Kea logging card (BN2, BN3, BN4, BN6 to BN10, BN13, BN14)
+
+7.2.2 chose which line to ask Kea for by matching two logger names in the configuration. The executing pass on 7.2.2 measured two ordinary setups in which that match was wrong and a working change was put back.
+
+- **Short names (BN2).** Kea also honors `commands` and `dhcp4` as logger names. Jen's match missed them.
+- **An entry that diverts nothing (BN3).** An entry with no outputs at the main logger's severity changes nothing, and Jen took it as diverting.
+
+Jen now holds no Kea logger name. At INFO and DEBUG it asks for the unknown command's line, and from the second try on also for the configuration test's line; at WARN and ERROR it asks for the configuration test's line; either one in the file is the proof. A server whose first read finds the line is proven as before. A server at INFO or DEBUG whose first read does not find it may now show the one ERROR line `DHCP4_PARSER_FAIL ... jen-log-proof-...` in Kea's log.
+
+When no asked line arrives and the configuration has logger entries besides `kea-dhcp4`, the change is judged as it is at FATAL and NONE: a file Kea created proves it, a change that takes no output away from a file the logger already named stands and says it was not checked, and a file that was already there is put back.
+
+What the card says now follows what Jen read:
+
+- **A Control Agent's own answer is not the daemon's (BN6).** A Control Agent that cannot reach a stopped kea-dhcp4 answers for itself. That counted as an answer, and the card pointed at file permissions. An answer now counts only when it carries the value Jen sent.
+- **What the reads returned (BN10).** Every read failed: "could not read that file over SSH on any of 5 tries", with the last failure. Every read found no file: "the file was not there on any of 5 reads: kea-dhcp4 did not create it". The 7.2.2 sentence, "did not find that line in the last 1000 lines", is said only when a read returned a file.
+- **The "not checked" line (BN8)** says so when the read just made did not find the file or failed.
+- **A put-back that wrote nothing (BN9)** has an audit row of its own, and a failed put-back with no lines ends as a sentence (BN13).
+
+**Left open by decision (BN1).** A logger entry that sends an asked line to the journal, and a program on the Kea host that copies that line into the file in Kea's own pattern, prove the file alone while Kea's main logger writes nowhere. INV-017 states the case. Jen does not defend against a program on the Kea host that reads the journal.
+
+### Whose reservation a client's is (BL5, BL7, BL8, BL17 to BL20)
+
+Three definitions, each with a whole-tree guard, settled before their SQL moved behind the door.
+
+- **A reservation of a client is one by hardware address (BL8).** The Reserved mark, the reserved count, the filter and the release control on Leases, Devices and the dashboard's Top devices matched any reservation whose identifier bytes equaled the client's hardware address. A client-id, circuit-id, flex-id or DUID reservation with those bytes marked another client Reserved and blocked its release. Only identifier type 0 counts now, which is what Investigate and the stale-reservation alert already read. The reservation import's duplicate check asks the same.
+- **Which subnets a restricted account counts a reservation in (BL5).** A subnet of its own list that Jen's `[subnets]` names, and Kea's global reservations. Before, the stored list alone decided, so a reservation in a subnet the list holds and the map does not name was marked Reserved and opened an empty Reservations list. In that one configuration a Reserved mark goes away, and with it the refusal to release that lease.
+- **A hostname's clients are found among IPv4 reservations (BL7).** An IPv6 reservation with the same hostname is no second client on Investigate, for any account.
+
+With them:
+
+- **A single release refuses a reserved client (BL20).** A hand-made request to `POST /leases/release` released such a lease; the row's menu never offered it. It is refused with a warning and no audit row.
+- **The role-only route refuses a single sign-on account (BL19).** `POST /users/set-role/<id>` changed a role the identity provider writes again at the next sign-in. Edit User's audit text for such an account says that role and subnets were not changed.
+- **The stale-reservation alert names the client's first reservation**, the one the Devices list shows, every time.
+- **The Problems sweep (BL17, BL18).** The card's read of the log after a change waits for a running sweep, so Health's row is not left saying the log is missing. The first sweep after a start may fire up to 240 seconds late and still run; it was skipped for five minutes when it woke a second late.
+
+### Last sign-in, the audit log's export, Use next free, About (R60, R34, BN12)
+
+- **Last sign-in.** Migration 41 adds `users.last_login_at`. It is written when an account completes a sign-in: the password alone (a trusted device too), the second factor, or single sign-on. A password given without its second factor records nothing, and an API key's request is no sign-in. A database that refuses the write is logged and the sign-in goes on.
+- **Export CSV.** `GET /settings/logs/export`, for the accounts that may open the page (a superadmin, or an admin with every subnet), with the page's own filters. The file is `jen-audit-log.csv` with the columns `timestamp_utc`, `user`, `action`, `entity`, `details`, `ip`. A cell that would open as a formula starts with a single quote. Each export is an audit event, `EXPORT_AUDIT_LOG`, with the row count and the filters.
+- **Use next free.** `GET /reservations/next-free?subnet_id=N`, for an admin, for a subnet of the caller's own. Free is: inside a pool of the subnet in Kea's running configuration, not the network or broadcast address, no lease that has not expired whatever its state, and the address of no reservation of any kind in any subnet. A subnet that keeps reservations outside its pools gets no suggestion, and a sentence says why.
+- **IPAM Lite's own next free differs, by design.** The plugin suggests the first address outside every pool, from its own records; Jen's button suggests one inside a pool. Neither was changed to match.
+- **About.** A numbered list in a change log entry is drawn as a list. A bold lead-in that is tracking codes and nothing else is left out, as is a paragraph that begins with the word Tests in bold.
+
+### Words a script may match
+
+- **Audit notes of `KEA_LOG_OUTPUT`:** "(not checked: other logger entries)" and "(proven by the file Kea created: other logger entries)" replace the two notes that ended "a logger entry of its own". New row: "... was accepted by Kea and not proven; the previous logging was already in place, so nothing was put back".
+- **Sentences of the Kea logging card that are gone:** "The loggers kea-dhcp4.commands and kea-dhcp4.dhcp4 each have an entry of their own in its configuration" and "... the logger kea-dhcp4.dhcp4 has an entry of its own in its configuration". New: "Its configuration has logger entries besides kea-dhcp4, and no line Jen asked for was found in the last 1000 lines of the file", and the two sentences of BN10 above.
+- **`EDIT_USER` for a single sign-on account:** "timeout=N (single sign-on: role and subnets are the identity provider's, not changed)".
+- **New audit action:** `EXPORT_AUDIT_LOG`.
+- **A refused single release:** "The client that holds {ip} has a reservation, so its lease was not released: Kea would give it the reserved address again."
+- **A blank Kea database host:** "no Kea database is configured ([kea_db] host is blank)".
+
+### Dependencies
+
+`requirements.txt` raises three floors Dependabot asked for: gunicorn 27.0.1, paramiko 5.1.0, PyMySQL 1.2.4. `install.sh` and the in-app updater install them as part of the upgrade.
+
+**Tests.** New: `tests/test_q255.py` (79), `tests/test_q256.py` (16), `tests/test_q257.py` (52), `tests/test_q258.py` (80, with three browser journeys and five migration tests), `tests/test_q259.py` (123, the lease record), `tests/test_q263.py` (91, the reservation record), `tests/test_kea_store.py` (377, the door and its whole-tree guard), and two compatibility rows for the Kea facts the log proof rests on, green on Kea 3.0.5, 3.2.1 and 3.3.3. The twelve test files that called a slow runner a Kea timeout now set the wait in one place.
+
+**Registered, not in this release.** The Leases page's "last N minutes" filter shows no lease. A lease that never expires is not counted as current. BN1, above. A single-object route still answers from an account's stored subnet list where every list is cut to the map (behind BL5). A backfill, a sort or a filter for Last sign-in, and an export above 100,000 rows. Not run by anyone: "Use next free" against a real Kea, a Control Agent with a stopped daemon, single sign-on through a real identity provider.
+
 ## [7.2.2] - 2026-11-27
 
 *A PATCH to 7.2.1 on the **stable** channel (both channels are offered it). It fixes two things 7.2.1 itself broke in the Kea logging card, found by the executing pass on 7.2.1, and three smaller rows of the same pass. It adds no migration, changes no helper build and no sudoers line, and nothing needs a manual step.*

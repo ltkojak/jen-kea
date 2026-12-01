@@ -659,7 +659,8 @@ class TestTheRealChangeLog:
         text = _src("CHANGELOG.md")
         starts = len(re.findall(r"(?m)^1\. ", text))
         drawn = sum(e["html"].count("<ol>") for e in changelog.parse_changelog())
-        assert starts == drawn == 4
+        # every list that opens at 1 is drawn as a list; the file had four when this was written and each release may add one
+        assert starts == drawn >= 4
 
     def test_no_item_of_any_entry_opens_with_a_code_alone(self):
         from jen.services import changelog
