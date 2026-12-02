@@ -5,42 +5,42 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Verify Identity — Jen</title>
     <link rel="icon" href="/favicon.ico">
+    {# Q265: the look (the colors, the card, the logo, the fields, the button, the waterfall) is the one partial templates/login.html draws with; the style block
+       below holds only what this page alone has, and takes its colors from the same custom properties #}
+    {% import "_login_look.html" as look with context %}
+    {{ look.head() }}
     <style>
-        * { box-sizing:border-box; margin:0; padding:0; }
-        html { color-scheme: dark; }
-        body { background:#080c10; color:#e0e0e0; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; min-height:100vh; display:flex; align-items:center; justify-content:center; }
-        .bg-grid { position:fixed; top:0; left:0; width:100%; height:100%; background-image:linear-gradient(rgba(0,180,216,0.03) 1px,transparent 1px),linear-gradient(90deg,rgba(0,180,216,0.03) 1px,transparent 1px); background-size:40px 40px; z-index:0; }
-        .card { position:relative; z-index:10; background:rgba(14,22,30,0.92); border:1px solid rgba(0,180,216,0.2); border-radius:12px; padding:40px; width:100%; max-width:420px; margin:20px; backdrop-filter:blur(20px); box-shadow:0 20px 60px rgba(0,0,0,0.6); }
-        .logo-img { display:block; height:44px; width:auto; margin:0 auto 4px; filter: drop-shadow(0 0 16px rgba(0,180,216,0.25)); }
-        .subtitle { text-align:center; color:#4a6070; font-size:12px; margin-bottom:24px; }
+        /* this card is wider than the sign-in card: it holds up to three tabs */
+        .login-look .login-wrap { max-width: 460px; }
         h2 { font-size:16px; font-weight:600; margin-bottom:4px; }
-        .hint { color:#666; font-size:13px; margin-bottom:20px; }
-        label { display:block; font-size:11px; font-weight:600; color:#4a8fa0; text-transform:uppercase; letter-spacing:0.8px; margin-bottom:6px; }
-        input[type=text] { width:100%; background:rgba(0,180,216,0.04); border:1px solid rgba(0,180,216,0.15); border-radius:7px; color:#e0e0e0; padding:12px 14px; font-size:18px; letter-spacing:4px; text-align:center; outline:none; }
-        input[type=text]:focus { border-color:rgba(0,180,216,0.5); }
-        .btn { width:100%; padding:12px; background:linear-gradient(135deg, #005f92, #0077b6); border:none; border-radius:7px; color:#fff; font-size:14px; font-weight:600; cursor:pointer; margin-top:12px; }
-        .btn:hover { opacity:0.9; }
-        .btn-secondary { background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); color:#aaa; font-size:13px; }
+        .hint { color:var(--login-muted); font-size:13px; margin-bottom:20px; }
+        .login-look .login-card input[type=text] { padding:12px 14px; font-size:18px; letter-spacing:4px; text-align:center; }
+        .login-look .login-btn { margin-top:12px; }
+        .btn-secondary { background:var(--login-text-05); border:1px solid var(--login-text-10); color:var(--login-muted); font-size:13px; }
+        /* an error keeps its own color whatever the accent is */
         .alert { padding:10px 14px; border-radius:7px; margin-bottom:16px; font-size:13px; background:rgba(231,76,60,0.1); border:1px solid rgba(231,76,60,0.3); color:#e74c3c; }
-        .divider { height:1px; background:linear-gradient(90deg,transparent,rgba(0,180,216,0.2),transparent); margin:20px 0; }
+        .login-look .divider { margin:20px 0; }
         .remember-group { margin-top:12px; }
-        .remember-group label { text-transform:none; letter-spacing:0; font-size:13px; color:#aaa; display:flex; align-items:center; gap:8px; font-weight:400; }
-        select { background:rgba(0,180,216,0.04); border:1px solid rgba(0,180,216,0.15); border-radius:6px; color:#e0e0e0; padding:6px 10px; font-size:13px; margin-left:4px; }
+        .login-look .login-card .remember-group label { text-transform:none; letter-spacing:0; font-size:13px; color:var(--login-text); display:flex; align-items:center; gap:8px; font-weight:400; }
+        select { background:var(--login-accent-04); border:1px solid var(--login-accent-15); border-radius:6px; color:var(--login-text); padding:6px 10px; font-size:13px; margin-left:4px; }
         .tab-bar { display:flex; gap:4px; margin-bottom:20px; }
-        .tab { flex:1; padding:8px; text-align:center; border-radius:6px; font-size:12px; cursor:pointer; border:1px solid rgba(0,180,216,0.15); color:#666; background:transparent; }
-        .tab.active { background:rgba(0,180,216,0.1); color:#00b4d8; border-color:rgba(0,180,216,0.4); }
-        .user-badge { background:rgba(0,180,216,0.08); border:1px solid rgba(0,180,216,0.12); border-radius:20px; padding:4px 14px; font-size:12px; color:#4a8fa0; text-align:center; margin-bottom:20px; }
+        .tab { flex:1; padding:8px; text-align:center; border-radius:6px; font-size:12px; cursor:pointer; border:1px solid var(--login-accent-15); color:var(--login-muted); background:transparent; }
+        .tab.active { background:var(--login-accent-10); color:var(--login-accent-ink); border-color:var(--login-accent-40); }
+        .user-badge { background:var(--login-accent-08); border:1px solid var(--login-accent-12); border-radius:20px; padding:4px 14px; font-size:12px; color:var(--login-label); text-align:center; margin-bottom:20px; }
+        .status-line { font-size:13px; color:var(--login-muted); margin-top:10px; min-height:18px; }
+        .back-link { display:block; text-align:center; color:var(--login-muted); font-size:12px; text-decoration:none; }
+        .back-link:hover { color:var(--login-text); text-decoration:underline; }
             .ico { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.125em; flex: none; }
     </style>
     <script nonce="{{ csp_nonce }}">(function(){var s='dark';try{s=localStorage.getItem('jen-theme-pick')==='light'?'light':'dark';}catch(e){}document.documentElement.setAttribute('data-theme',s);})();</script>
     <link rel="stylesheet" href="/static/css/print.css?v={{ jen_version }}" media="print">
 </head>
-<body>
+<body class="login-look">
 {% include "_icon_sprite.html" %}
-<div class="bg-grid"></div>
-<div class="card">
-    <img src="/static/icons/jen-logo-wide.png" alt="Jen" class="logo-img">
-    <div class="subtitle">The Kea DHCP Management Console</div>
+{{ look.layers() }}
+<div class="login-wrap">
+<div class="card login-card">
+    {{ look.logo() }}
     <div class="user-badge">{{ icon("lock") }} Verifying: {{ username }}</div>
 
     {# Q210 (AZ5 a): a pending field error is consumed by the next FULL page whatever it is; this page has no field to put it under, so it prints as a plain flash #}
@@ -84,8 +84,8 @@
                 </label>
             </div>
         </div>
-        <button type="button" class="btn" id="passkey-login-btn"{% if locked %} disabled{% endif %}>{{ icon("fingerprint-pattern") }} Use passkey →</button>
-        <div id="passkey-status" style="font-size:13px;color:#888;margin-top:10px;min-height:18px;"></div>
+        <button type="button" class="btn login-btn" id="passkey-login-btn"{% if locked %} disabled{% endif %}>{{ icon("fingerprint-pattern") }} Use passkey →</button>
+        <div id="passkey-status" class="status-line"></div>
     </div>
     {% endif %}
 
@@ -117,7 +117,7 @@
                     </label>
                 </div>
             </div>
-            <button type="submit" class="btn">Verify →</button>
+            <button type="submit" class="btn login-btn">Verify →</button>
         </form>
     </div>
 
@@ -149,12 +149,13 @@
                     </label>
                 </div>
             </div>
-            <button type="submit" class="btn">Verify →</button>
+            <button type="submit" class="btn login-btn">Verify →</button>
         </form>
     </div>
 
     <div class="divider"></div>
-    <a href="/login" style="display:block;text-align:center;color:#444;font-size:12px;text-decoration:none;">← Back to sign in</a>
+    <a href="/login" class="back-link">← Back to sign in</a>
+</div>
 </div>
 {% from '_passkey_b64.html' import passkey_b64 %}
 <script nonce="{{ csp_nonce }}">
@@ -241,5 +242,6 @@ document.querySelectorAll('input[inputmode=numeric]').forEach(inp => {
 })();
 {% endif %}
 </script>
+{{ look.script() }}
 </body>
 </html>

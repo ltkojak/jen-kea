@@ -41,7 +41,6 @@ from jen.services.access import accessible_subnet6_map, assert_subnet6_access
 from jen.services.access import admin_required as _admin_required
 from jen.services.csv_safe import safe_row as _safe_row
 from jen.services.forms import flash_field
-from jen.services.leases_sql import active_lease4
 from jen.services.reltime import plural as _plural
 from jen.services.text import is_whole
 
@@ -157,28 +156,14 @@ def reservations():
             # v5.1.3 — reservation active/inactive status, same
             # concept Windows DHCP shows: does the reserved IP
             # currently have a live, non-expired lease bound to
-            # it? EXISTS/NOT EXISTS rather than a JOIN in the
-            # WHERE-building list, since this list is shared
-            # between the COUNT query and the main SELECT and a
-            # LEFT JOIN would double-count/complicate COUNT(*).
-            active_lease_exists = (
-                f"EXISTS (SELECT 1 FROM lease4 l WHERE l.address=h.ipv4_address AND {active_lease4('l')})"  # nosec B608 - a fixed constant
+            # it? (Q265) The filter, the count, the page and the lease
+            # of each row are the door's (`reservation_page_on`): it
+            # runs this list's two statements where the leases are in
+            # Kea's database, and reads the leases from Kea where they
+            # are not.
+            rows, total = __store.reservation_page_on(
+                cur, where, params, status_filter, sort_col, direction, per_page, page
             )
-            if status_filter == "active":
-                where.append(active_lease_exists)
-            elif status_filter == "inactive":
-                where.append(f"NOT {active_lease_exists}")
-            cur.reservations_reservations_2(where=where, params=params)
-            total = cur.fetchone()["cnt"]
-            if per_page:
-                offset = (page - 1) * per_page
-                limit_clause = f"LIMIT {per_page} OFFSET {offset}"
-            else:
-                limit_clause = ""
-            cur.reservations_reservations_1(
-                sort_col=sort_col, direction=direction, limit_clause=limit_clause, where=where, params=params
-            )
-            rows = cur.fetchall()
             # v5.69.0-beta.3 (Q172): the note and the DNS override of every row of the page in ONE query each (they were two queries PER row)
             dns_by_host, notes_by_host = _dns_and_notes_by_host(cur, jdb, [r["host_id"] for r in rows])
             for row in rows:
@@ -408,11 +393,29 @@ def _reservations_out_of_pool(dhcp4_cfg, subnet, shared_network_name) -> bool:
     return False
 
 
+def _config_reserved_addresses(dhcp4_cfg) -> set:
+    """(Q265, BO9) The addresses (numbers) that Kea's own configuration reserves: its global `reservations`, and every subnet's, in a shared network or
+    not. Kea reads these beside its reservation database on every install, and Use next free offered one of them: it read the database only."""
+    lists = [dhcp4_cfg.get("reservations")]
+    lists += [subnet.get("reservations") for subnet, _shared in __view.iter_subnet4(dhcp4_cfg)]
+    out = set()
+    for found in lists:
+        for reservation in found if isinstance(found, list) else ():
+            if not isinstance(reservation, dict) or not reservation.get("ip-address"):
+                continue  # a reservation of a hostname or of options alone names no address
+            try:
+                out.add(int(ipaddress.IPv4Address(str(reservation["ip-address"]))))
+            except ValueError:
+                continue  # not an IPv4 address: Kea would not have loaded it, and it takes no address of a pool
+    return out
+
+
 def _next_free_address(subnet_id):
     """(Q258) `(address, "")` for the lowest free address of `subnet_id`, or `(None, why)`. FREE is: inside a pool of the subnet in Kea's running configuration;
-    not the subnet's own network or broadcast address; held by no lease that has not expired (whatever its state: a declined address is not offered either); and
-    the address of no reservation, of any identifier type, in any subnet. A subnet whose reservations Kea expects outside its pools gets no suggestion: Kea would
-    not honor one inside. The caller has checked that the account may see the subnet."""
+    not the subnet's own network or broadcast address; held by no lease that has not expired (whatever its state: a declined address is not offered either;
+    (Q265) a lease that never expires holds its address); and the address of no reservation, of any identifier type, in any subnet, in Kea's database
+    or (Q265) in Kea's own configuration. A subnet whose reservations Kea expects outside its pools gets no suggestion: Kea would not honor one inside.
+    The caller has checked that the account may see the subnet."""
     result = __kea.kea_command("config-get", server=__kea.get_active_kea_server())
     if result.get("result") != 0:
         return None, NEXT_FREE_UNREAD
@@ -433,6 +436,7 @@ def _next_free_address(subnet_id):
             never = {int(network.network_address), int(network.broadcast_address)}
     except ValueError:
         pass
+    in_kea_config = _config_reserved_addresses(dhcp4_cfg)
     with __store.statements() as db, db.cursor() as cur:
         for first, last in ranges:
             # every subnet: the range is a pool of the one subnet this account was checked for
@@ -441,6 +445,7 @@ def _next_free_address(subnet_id):
             cur.reservations_next_free_address_1(first=first, last=last)
             taken |= {int(r["ipv4_address"]) for r in cur.fetchall()}
             taken |= never
+            taken |= in_kea_config
             candidate = first
             while candidate <= last and candidate in taken:
                 candidate += 1
@@ -656,9 +661,10 @@ def _capture_reservation(host, mac):
 
 
 def _host_present(host_id):
-    """True / False / None (could not tell): is the `hosts` row still there? Read on a FRESH connection - Kea writes over its own."""
+    """True / False / None (could not tell): is the `hosts` row still there? A FRESH read - Kea writes over its own connection, and this is asked
+    from inside the edit's own block. (Q265) `fresh=True` says so: a thread holds one connection, so the second one this used to open is gone."""
     try:
-        with __store.statements() as kdb, kdb.cursor() as kcur:
+        with __store.statements(fresh=True) as kdb, kdb.cursor() as kcur:
             kcur.reservations_host_present_1(host_id=host_id)
             return kcur.fetchone() is not None
     except Exception as e:
@@ -667,9 +673,9 @@ def _host_present(host_id):
 
 
 def _reservation_present(subnet_id, ip):
-    """True / False / None: is there a reservation of this address in this subnet NOW (any host_id)? Fresh connection, as `_host_present`."""
+    """True / False / None: is there a reservation of this address in this subnet NOW (any host_id)? A fresh read, as `_host_present`."""
     try:
-        with __store.statements() as kdb, kdb.cursor() as kcur:
+        with __store.statements(fresh=True) as kdb, kdb.cursor() as kcur:
             kcur.reservations_reservation_present_1(subnet_id=subnet_id, ip=ip)
             return kcur.fetchone() is not None
     except Exception as e:
@@ -692,9 +698,10 @@ def _with_options(base, dns):
 
 def _move_note_to_the_new_host_id(old_host_id, subnet_id, ip):
     """Kea's reservation-del + reservation-add gives the reservation a new host_id; the note Jen keeps for it is keyed by that id. After an edit that failed and was
-    put back, the note follows the reservation to its new id (a fresh Kea connection, for the reason the success path of the edit explains). Never raises."""
+    put back, the note follows the reservation to its new id (a fresh read of Kea's database, for the reason the success path of the edit explains).
+    Never raises."""
     try:
-        with __store.statements() as kdb, kdb.cursor() as kcur:
+        with __store.statements(fresh=True) as kdb, kdb.cursor() as kcur:
             kcur.reservations_move_note_to_the_new_host_id_1(subnet_id=subnet_id, ip=ip)
             row = kcur.fetchone()
         if row and row["host_id"] != old_host_id:
@@ -815,7 +822,7 @@ def edit_reservation_post(host_id):
         # a FRESH connection/transaction here too — reusing the one above would
         # still see the pre-Kea-write snapshot under REPEATABLE READ and could
         # report the stale host_id even though Kea already committed the new row.
-        with __store.statements() as db2, db2.cursor() as cur2:
+        with __store.statements(fresh=True) as db2, db2.cursor() as cur2:
             cur2.reservations_edit_reservation_post_1(host=host)
             new_host_row = cur2.fetchone()
             new_host_id = new_host_row["host_id"] if new_host_row else host_id

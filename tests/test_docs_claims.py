@@ -44,14 +44,18 @@ class TestTheAlertTypeCount:
 
 
 class TestHooksTheCodeActuallyNeeds:
-    def test_no_lease_command_is_sent_anywhere_so_no_page_claims_lease_cmds_is_needed(self):
-        sent = []
+    def test_a_lease_command_is_sent_by_the_api_engine_only_so_no_page_claims_lease_cmds_is_needed(self):
+        """(Q265) Through 7.3.0-beta.1 no lease command was sent anywhere. One module sends them now, and only on an install told by hand that its
+        leases are not in Kea's database (`[kea_db] leases = no`): an install the installer or the wizard made never reaches it, so the wizard,
+        Health and the README still claim no dependency on `lease_cmds`. They are revisited together in the step that lets an install be set up
+        to read its leases from Kea."""
+        sent = set()
         for path in sorted((ROOT / "jen").rglob("*.py")) + sorted((ROOT / "plugins").rglob("*.py")):
             text = path.read_text(encoding="utf-8")
-            for m in re.finditer(r"""["']lease[46]-[a-z-]+["']""", text):
-                sent.append(f"{path.relative_to(ROOT)}: {m.group()}")
-        assert not sent, (
-            f"a lease4-*/lease6-* command is sent now ({sent}) — setup_wizard.HOOK_LOSS, "
+            if re.search(r"""["']lease[46]-[a-z-]+["']""", text):
+                sent.add(path.relative_to(ROOT).as_posix())
+        assert sent == {"jen/services/kea_store/api_engine.py"}, (
+            f"a lease4-*/lease6-* command is sent from somewhere new ({sorted(sent)}): setup_wizard.HOOK_LOSS, "
             "health._REQUIRED_HOOKS and the README row must be revisited together"
         )
 

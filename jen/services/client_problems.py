@@ -668,8 +668,7 @@ def _declined_rows() -> list[dict]:
 def _held_rows() -> list[dict]:
 
     with __store.statements() as db, db.cursor() as cur:
-        cur.client_problems_held_rows_1(MAX_DB_ROWS=MAX_DB_ROWS)
-        return list(cur.fetchall())
+        return __store.held_rows_on(cur, MAX_DB_ROWS)
 
 
 def event_subnet(ip: str, selected: int | None) -> int | None:

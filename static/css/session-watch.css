@@ -8,5 +8,7 @@
 .jen-dialog .field-note { color: #f0808a; font-size: 13px; }
 .jen-dialog-actions { display: flex; gap: 10px; justify-content: flex-end; }
 .jen-dialog .btn { border: 1px solid #223040; border-radius: 6px; padding: 8px 14px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; background: #0d151d; color: #e0e0e0; }
-.jen-dialog .btn-primary { background: linear-gradient(135deg, #005f92, #0077b6); border-color: #0077b6; color: #fff; }
+/* Q265: the sign-in pages' button - the Login Page accent with the dark text or white, whichever reads better on it (the page this dialog opens on writes
+   the three properties: templates/_login_look.html) */
+.jen-dialog .btn-primary { background: linear-gradient(135deg, var(--login-btn-from), var(--login-btn-to)); border-color: var(--login-btn-from); color: var(--login-btn-text); }
 .jen-dialog .btn:disabled { opacity: .6; cursor: default; }

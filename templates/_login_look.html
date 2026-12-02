@@ -1,0 +1,40 @@
+{#- Q265: the ONE partial for the look of the sign-in page, the MFA challenge and the forced password change page (and the Login Page card's preview of it).
+    Never returned by a route; a page imports it with its context and calls four macros: head() in its <head>, layers() first in its <body class="login-look">,
+    logo() in its card, script() at the end of its body. Everything drawn comes from ONE function (jen/routes/settings/branding.py login_look, handed to every
+    template as `login_look`): the nine validated settings and each color derived from them, written here as CSS custom properties. This file computes no color
+    and names none; static/css/login-look.css draws with the properties and static/js/login-waterfall.js reads its shades from them. -#}
+{%- set L = login_look() -%}
+
+{#- the custom properties, the color scheme of the card's own controls, and the shared stylesheet -#}
+{%- macro head() %}
+    <style>
+        html { color-scheme: {{ L.scheme }}; }
+        .login-look { {% for name, value in L.vars.items() %}{{ name }}: {{ value }}; {% endfor %}}
+    </style>
+    <link rel="stylesheet" href="/static/css/login-look.css?v={{ jen_version }}">
+{%- endmacro %}
+
+{#- the waterfall, the grid and the two orbs: each is on the page only while its switch is on. The preview carries all three and its script hides what is off. -#}
+{%- macro layers(preview=false) %}
+    {% if preview or L.anim_enabled %}<canvas class="bg-canvas"{% if not preview %} id="bgCanvas"{% endif %} aria-hidden="true"></canvas>{% endif %}
+    {% if preview or L.grid_enabled %}<div class="bg-grid"></div>{% endif %}
+    {% if preview or L.glow_enabled %}<div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>{% endif %}
+{%- endmacro %}
+
+{#- an uploaded logo when there is one, with the text tagline under it; else Jen's full logo (light or dark by the card), whose tagline is part of the drawing -#}
+{%- macro logo(preview=false) %}
+            <div class="logo-wrap">
+                {% if L.logo_is_uploaded %}
+                <img src="{{ L.logo }}" alt="Jen" class="logo-img logo-img--uploaded">
+                <div class="logo-sub">The Kea DHCP Management Console</div>
+                {% else %}
+                <img src="{{ L.logo }}" alt="Jen - Kea DHCP Management" class="logo-img"{% if preview %} data-logo-dark="{{ L.logo_files.dark }}" data-logo-light="{{ L.logo_files.light }}"{% endif %}>
+                {% endif %}
+            </div>
+{%- endmacro %}
+
+{#- the one waterfall script, when there is a canvas for it -#}
+{%- macro script() %}
+{% if L.anim_enabled %}<script src="/static/js/login-waterfall.js?v={{ jen_version }}" nonce="{{ csp_nonce }}"></script>{% endif %}
+{%- endmacro %}

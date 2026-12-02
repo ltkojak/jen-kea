@@ -117,9 +117,9 @@ def commits_inside_the_try_that_undoes_them(source):
 REVIEWED = {
     # the pool's three context managers: `yield db; db.commit()` in one `try`, the handler sends `db.rollback()` under `suppress` and re-raises the error
     # as it is. The caller gets the driver's own exception; no sentence is made here. Every `with jen_db()` block in the tree ends through this commit
+    # (Q265) `kea_db` and `kea6_db` are now one body, `_one_per_thread` (a thread holds one connection of a Kea pool): the same shape, in one place
     ("jen/models/db.py", "jen_db"),
-    ("jen/models/db.py", "kea_db"),
-    ("jen/models/db.py", "kea6_db"),
+    ("jen/models/db.py", "_one_per_thread"),
     # the conflict check's tracking rows: a commit that raises leaves `committed` False, the handler logs and rolls back, and no alert is sent for this
     # run. If the server had applied the commit, the rows are stored and the conflicts they name are not announced by this run
     ("plugins/ipam/plugin.py", "_check_conflicts"),

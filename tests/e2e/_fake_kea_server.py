@@ -99,7 +99,12 @@ class _Handler(BaseHTTPRequestHandler):
         except ValueError:
             body = {}
         command = body.get("command", "")
-        reply = dict(self.server.responses.get(command, {"result": 0, "text": "mocked", "arguments": {}}))
+        leases = getattr(self.server, "leases", None)
+        if leases is not None and command.startswith("lease4-"):
+            # (Q265) a Kea with the lease commands loaded: `FakeKeaServer.serve_leases`
+            reply = leases(command, "dhcp4", body.get("arguments") or {})
+        else:
+            reply = dict(self.server.responses.get(command, {"result": 0, "text": "mocked", "arguments": {}}))
         payload = json.dumps([reply]).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -125,11 +130,17 @@ class FakeKeaServer:
             self.responses["config-get"] = {"result": 0, "arguments": {"Dhcp4": dhcp4_config}}
         self._httpd = HTTPServer(("127.0.0.1", 0), _Handler)
         self._httpd.responses = self.responses
+        self._httpd.leases = None
         self.port = self._httpd.server_port
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
 
     def start(self):
         self._thread.start()
+
+    def serve_leases(self, answer):
+        """(Q265) Lease commands (`lease4-...`) are answered by `answer(command, service, arguments)`, as a Kea with the `lease_cmds` hook loaded
+        answers them (`tests/_kea_leases_standin.py`); None puts the server back to a Kea that was never asked one."""
+        self._httpd.leases = answer
 
     def stop(self):
         self._httpd.shutdown()

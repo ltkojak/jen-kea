@@ -375,9 +375,10 @@ def api_stats():
             active_by_subnet = __store.active_counts(list(accessible), scope=scope_for_user())
             with db.cursor() as cur:
                 for subnet_id, info in accessible.items():
+                    if subnet_id not in active_by_subnet:
+                        continue  # (Q265, BO25) the subnet left the map, or this caller's scope, after the list above was made: it is not in the answer
                     active = active_by_subnet[subnet_id]
-                    cur.dashboard_api_stats_2(subnet_id=subnet_id)
-                    dynamic = cur.fetchone()["cnt"]
+                    dynamic = __store.lease_count_on(cur, "dashboard_api_stats_2", subnet_id)
                     cur.dashboard_api_stats_1(subnet_id=subnet_id)
                     reservations = cur.fetchone()["cnt"]
                     stats[str(subnet_id)] = {
@@ -819,6 +820,8 @@ def prometheus_metrics():
         # every subnet: the metrics are the install's own, read with the metrics token and no account
         counted = __store.active_counts(list(extensions.SUBNET_MAP), scope=__store.Scope.ALL)
         for subnet_id, info in extensions.SUBNET_MAP.items():
+            if subnet_id not in counted:
+                continue  # (Q265, BO25) the subnet left the map, or this caller's scope, after the list above was made: it is not in the answer
             cnt = counted[subnet_id]
             active_by_subnet[subnet_id] = cnt
             lines.append(

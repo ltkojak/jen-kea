@@ -533,7 +533,10 @@ class TestAppearanceShowsWhatIsInUse:
     def test_no_upload_says_default_beside_each_control(self, logged_in_client):
         html = logged_in_client.get("/settings/appearance").get_data(as_text=True)
         logo = html.split('id="app-logo-preview"', 1)[1].split("</div>", 1)[0]
-        assert 'src="/static/icons/jen-logo-navbar.png" alt="Current navigation logo"' in logo and ">Default<" in logo
+        # Q265: Jen's new logo, as two files; the theme shows the one that reads on it (base.html, .jen-own-logo--on-dark / --on-light)
+        assert 'src="/static/icons/jen-logo-navbar.svg" alt="Current navigation logo"' in logo and ">Default<" in logo
+        assert 'src="/static/icons/jen-logo-navbar-light.svg" alt="Current navigation logo"' in logo
+        assert "jen-logo-navbar.png" not in html
         icon = html.split('id="app-favicon-preview"', 1)[1].split("</div>", 1)[0]
         assert 'src="/favicon.ico" alt="Current favicon"' in icon and ">Default<" in icon
 

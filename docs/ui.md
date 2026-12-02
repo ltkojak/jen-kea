@@ -105,6 +105,33 @@ and the section strip are not that column: they span the window on every page, t
 reached from a row or a card of another page) is listed on its parent's tab in `jen/routes/settings/nav.py`, so it keeps the parent's strip, and starts its
 content with `<a class="back-link" href="...">&larr; Parent's title</a>`, its only way back; every page of a plugin's blueprint is shown under the plugin's tab.
 
+### The sign-in pages and Jen's logo
+
+`login.html`, `mfa_challenge.html` and `force_password_change.html` do not extend `base.html` and are not themed: they are drawn for someone who is
+not signed in, from the install's Login Page settings (Settings → Appearance → Login Page; nine rows of the `settings` table). The rules:
+
+- **One reader.** `login_look()` in `jen/routes/settings/branding.py` validates the nine stored values (a missing or bad one is its default) and derives
+  every color the pages draw: the button's text, the card's text, label and placeholder colors, the waterfall's shades, the second orb, each translucent
+  accent, the canvas fade. Every template gets the function as `login_look`.
+- **One partial.** `templates/_login_look.html` calls it once and is imported by each page (`{% import "_login_look.html" as look with context %}`):
+  `look.head()` writes the values as custom properties on `.login-look` and links `static/css/login-look.css`, `look.layers()` is the canvas, the grid and
+  the orbs, `look.logo()` the logo, `look.script()` the waterfall (`static/js/login-waterfall.js`, the only copy).
+- **No template computes or names a color of the look.** A page's own `<style>` holds only what that page alone has, written with `var(--login-...)`; the
+  only literal colors left are the error, warning and success ones. A new shade is a new property in `login_look_derive`, never a hex value or an
+  `rgba()` in a template. `tests/test_q265_b.py` holds this, and holds that no file under `templates/` or `static/` names one of the old sign-in blues
+  outside its reviewed list.
+- **The button** (`.login-btn`) is the accent with the dark text or white, whichever has the higher contrast: 4.5:1 or better for every accent.
+- **Reduced motion** is honored in both places: the stylesheet stops the orbs and the script draws one still frame.
+- **The preview** on the Appearance page is the same markup and the same stylesheet inside a shadow root (so the app's theme cannot reach it), and its
+  script derives the properties with the server's own table of constants (`LOGIN_LOOK_RULES`, passed with `|tojson`). A change to the derivation is made
+  in both; `tests/e2e/test_q265_b.py` compares them over seventy palettes.
+
+Jen's logo is six SVG files in `static/icons/`: `jen-logo-full-transparent` (with the tagline drawn in it, for the sign-in card at about 124 px),
+`jen-logo-transparent` (no tagline: About and the error page, where the page has its own text or no room) and `jen-logo-navbar` (the bar and the Appearance
+preview), each with a `-light` twin whose letters are dark, for a light background. On a themed page put BOTH files in the page with the classes
+`jen-own-logo--on-dark` and `jen-own-logo--on-light`: `base.html` shows one by the theme's color scheme. Where the server knows the background (the sign-in
+card, a saved nav bar color) it writes the one file.
+
 ### Utility classes
 
 `.muted` `.small` `.xs` `.mono` `.flex` `.wrap` `.stack` `.grow` `.right`

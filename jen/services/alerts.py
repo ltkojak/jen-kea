@@ -918,16 +918,16 @@ def take_lease_snapshot():
 
             with kdb.cursor() as kcur, jdb.cursor() as jcur:
                 for subnet_id, _info in extensions.SUBNET_MAP.items():
-                    kcur.alerts_take_lease_snapshot_3(subnet_id=subnet_id)
-                    active = kcur.fetchone()["cnt"]
-                    kcur.alerts_take_lease_snapshot_2(subnet_id=subnet_id)
-                    dynamic = kcur.fetchone()["cnt"]
+                    active = __store.lease_count_on(kcur, "alerts_take_lease_snapshot_3", subnet_id)
+                    dynamic = __store.lease_count_on(kcur, "alerts_take_lease_snapshot_2", subnet_id)
                     kcur.alerts_take_lease_snapshot_1(subnet_id=subnet_id)
                     reserved = kcur.fetchone()["cnt"]
                     pool_size = pool_sizes.get(subnet_id, 0)
                     # v5.68.0-beta.19 (Q154): the persisted number every derived capacity figure reads - the active leases INSIDE the pools.
                     # NULL (unknown, never 0) when Kea's config could not be read: a zero would be a reading.
-                    pool_used = kcur.pool_use(subnet_id, pool_defs.get(subnet_id, [])) if config_read else None
+                    pool_used = (
+                        __store.pool_use_on(kcur, subnet_id, pool_defs.get(subnet_id, [])) if config_read else None
+                    )
                     jcur.execute(
                         """
                         INSERT INTO lease_history (subnet_id, active_leases, dynamic_leases, reserved_leases, pool_size, pool_used)
@@ -1474,7 +1474,7 @@ def check_utilization_alerts(cur, dhcp4_cfg) -> None:
         if pool_size <= 0:
             continue
         present.add(sid)
-        used = cur.pool_use(sid, s.get("pools", []))
+        used = __store.pool_use_on(cur, sid, s.get("pools", []))
         pct = round(used / pool_size * 100)
         free = pool_size - used
         details = {
@@ -1589,8 +1589,7 @@ def _build_daily_summary() -> str:
     with __kea_db_ctx() as db, __jen_db_ctx() as jdb:
         with db.cursor() as cur:
             for subnet_id, info in extensions.SUBNET_MAP.items():
-                cur.alerts_build_daily_summary_2(subnet_id=subnet_id)
-                active = cur.fetchone()["cnt"]
+                active = __store.lease_count_on(cur, "alerts_build_daily_summary_2", subnet_id)
                 cur.alerts_build_daily_summary_1(subnet_id=subnet_id)
                 reserved = cur.fetchone()["cnt"]
                 # Q248 (V19): the second number counts reservations, not leases, and says so ("reserved" is said of leases only)
@@ -2317,7 +2316,8 @@ def check_alerts():
                     # reserved leases need different freshness logic,
                     # only a different alert type once something IS
                     # fresh.
-                    cur.alerts_check_alerts_2()
+                    # (Q265) the loop's first read of a cycle: where leases are read from Kea itself, this is the read that asks Kea
+                    lease_rows = __store.lease_rows_on(cur, "alerts_check_alerts_2", fresh=True)
                     # v5.42.0 (Q43) — IP-keyed dict, not just a set of IPs,
                     # so diff_leases() (pure, factored out) can also spot
                     # an IP change or a hostname change on the same MAC,
@@ -2329,13 +2329,12 @@ def check_alerts():
                             "subnet_id": row["subnet_id"],
                             "is_reserved": bool(row["is_reserved"]),
                         }
-                        for row in cur.fetchall()
+                        for row in lease_rows
                     }
                     lease_events = [] if first_run else diff_leases(last_seen_leases, current_leases)
 
                     # ── Device inventory update ──
-                    cur.alerts_check_alerts_1()
-                    all_leases = cur.fetchall()
+                    all_leases = __store.lease_rows_on(cur, "alerts_check_alerts_1")
                     update_device_inventory(all_leases)
 
                     # ── Event stream + new-lease alerts (Q43) ──

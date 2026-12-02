@@ -69,6 +69,8 @@ def reports():
         active_by_subnet = __store.active_counts(list(visible), scope=scope_for_user())
         with __db.jen_db() as jdb, jdb.cursor() as jcur:
             for subnet_id, info in visible.items():
+                if subnet_id not in active_by_subnet:
+                    continue  # (Q265, BO25) the subnet left the map, or this caller's scope, after the list above was made: it is not in the answer
                 active = active_by_subnet[subnet_id]
                 jcur.execute(
                     """

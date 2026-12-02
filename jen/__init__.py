@@ -746,11 +746,20 @@ def create_app() -> Flask:
             except Exception:
                 return False
 
+        # Q265: the sign-in pages' look has ONE reader (jen/routes/settings/branding.py login_look). It is handed over as the function, so only a page that draws
+        # the look (the three sign-in pages, and the Login Page card's preview) reads the nine settings. Jen's own logo in the navigation bar is the light or the
+        # dark file by what is behind it: the saved bar color when there is one, else the theme (base.html's stylesheet decides that one).
+        from jen.routes.settings import branding as _branding
+
+        nav_color = get_global_setting("branding_nav_color", "")
+        nav_ground = _branding.ground_is_light(nav_color)
         return {
             "investigation_banner": investigation_banner,
             "branding_name": "Jen",
-            "branding_nav_color": get_global_setting("branding_nav_color", ""),
+            "branding_nav_color": nav_color,
+            "branding_nav_ground": None if nav_ground is None else ("light" if nav_ground else "dark"),
             "branding_nav_logo": nav_logo_url,
+            "login_look": _branding.login_look,
             "current_user_avatar": avatar_url,
             "jen_version": JEN_VERSION,
             "restart_pending": restart_pending,

@@ -299,9 +299,14 @@ def not_active_lease_names() -> list:
 
 
 def leased_addresses_between(first: int, last: int) -> list:
-    """From `reservations._next_free_in`: the addresses (numbers) from `first` to `last` that a lease row not past its expiry holds, in any state."""
+    """From `reservations._next_free_address`: the addresses (numbers) from `first` to `last` that a lease row not past its expiry holds, in any
+    state. (Q265, BO10) A lease that never expires is one of them: Kea writes its `expire` as the moment it was renewed, which is always past, and
+    Use next free offered its address."""
     with _db.kea_db() as db, db.cursor() as cur:
-        cur.execute("SELECT address FROM lease4 WHERE address BETWEEN %s AND %s AND expire > NOW()", (first, last))
+        cur.execute(
+            "SELECT address FROM lease4 WHERE address BETWEEN %s AND %s AND (expire > NOW() OR valid_lifetime = 4294967295)",
+            (first, last),
+        )
         return cur.fetchall()
 
 
@@ -903,6 +908,52 @@ class Statements:
             "HEX(dhcp_identifier) AS identifier, inet_ntoa(ipv4_address) AS ip, hostname FROM hosts"
         )
 
+    # ── (Q265) the reservation half alone of a statement above that joins the lease table: what the door reads here when the leases themselves
+    # are read from Kea. Each is the joined statement's own reservation conditions, and nothing of the lease table.
+
+    def reserved_hw_of_subnet(self, subnet_id):
+        """The reservation half of `dashboard_api_stats_2` and `alerts_take_lease_snapshot_2`: the hardware addresses reserved in one subnet."""
+        self._cur.execute(
+            "SELECT HEX(dhcp_identifier) AS mac_hex FROM hosts WHERE dhcp4_subnet_id=%s AND dhcp_identifier_type=0",
+            (subnet_id,),
+        )
+
+    def reserved_hw_by_subnet(self):
+        """The reservation half of `alerts_check_alerts_2`: every hardware address reserved in a subnet, with the subnet."""
+        self._cur.execute(
+            "SELECT dhcp4_subnet_id AS subnet_id, HEX(dhcp_identifier) AS mac_hex FROM hosts "
+            "WHERE dhcp_identifier_type=0 AND dhcp4_subnet_id IS NOT NULL"
+        )
+
+    def reserved_addresses_by_hw(self):
+        """The reservation half of `client_problems_held_rows_1`: every reservation by hardware address that names an address."""
+        self._cur.execute(
+            "SELECT HEX(h.dhcp_identifier) AS res_mac_hex, INET_NTOA(h.ipv4_address) AS ip, h.dhcp4_subnet_id AS subnet_id FROM hosts h "
+            "WHERE h.dhcp_identifier_type=0 AND h.ipv4_address IS NOT NULL AND h.ipv4_address <> 0"
+        )
+
+    def reservations_without_leases(self, sort_col, direction, where, params):
+        """The reservation half of `reservations_reservations_1`: the list's rows in its order, every one of them (the lease columns, the Active
+        filter and the page are worked out by the door from Kea's leases)."""
+        self._cur.execute(
+            f"""
+                        SELECT h.host_id, inet_ntoa(h.ipv4_address) AS ip,
+                               h.hostname, HEX(h.dhcp_identifier) AS mac_hex,
+                               h.dhcp4_subnet_id AS subnet_id
+                        FROM hosts h
+                        WHERE {" AND ".join(where)}
+                        ORDER BY {sort_col} {direction}
+                    """,  # nosec B608 - the caller's fixed fragments and %s placeholders, as `reservations_reservations_1`
+            params,
+        )
+
+    def v4_reservations_by_hw(self, V4_RESERVATION):
+        """The reservation half of the Leases page's Reserved filter (`leases.RESERVED_ANY`, `RESERVED_VISIBLE`): every IPv4 reservation by hardware
+        address, with its subnet. The caller keeps the ones its account counts (`access.sees_reservation_in`)."""
+        self._cur.execute(
+            f"SELECT HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id FROM hosts WHERE {V4_RESERVATION.format(h='')}"  # nosec B608 - a fixed constant
+        )
+
     def kea6_count_reservations6_by_subnet_1(self):
         """From `kea6.count_reservations6_by_subnet`."""
         self._cur.execute(
@@ -936,10 +987,37 @@ class Statements:
         )
 
 
+#: (Q265) The statements of `Statements` that read the lease table, and what each answers: the door runs them for a holder
+#: (`kea_store.lease_count_on`, `lease_rows_on`, `pool_use_on`, `held_rows_on`, `reservation_page_on`), so that the same call is answered from
+#: Kea itself on an install whose leases are not in this database. `tests/test_q265_engine.py` holds this list to the class, both ways.
+LEASE_STATEMENTS = {
+    "alerts_take_lease_snapshot_3": "active_count",
+    "alerts_build_daily_summary_2": "active_count",
+    "dashboard_api_stats_2": "dynamic_count",
+    "alerts_take_lease_snapshot_2": "dynamic_count",
+    "alerts_check_alerts_1": "active_rows",
+    "alerts_check_alerts_2": "active_rows_with_reserved",
+    "pool_use": "pool_use",
+    "client_problems_held_rows_1": "held_rows",
+    "reservations_reservations_1": "reservation_page",
+}
+
+
+def reservation_status_condition(status: str):
+    """From `reservations.reservations`: the condition the list's Active and Inactive filters add, or None for every reservation. "Active" is a
+    reservation whose address has a current lease."""
+    active_lease_exists = f"EXISTS (SELECT 1 FROM lease4 l WHERE l.address=h.ipv4_address AND {active_lease4('l')})"  # nosec B608 - a fixed constant
+    if status == "active":
+        return active_lease_exists
+    if status == "inactive":
+        return f"NOT {active_lease_exists}"
+    return None
+
+
 @contextlib.contextmanager
-def statements():
-    """One `Statements` on a connection to Kea's database, closed and returned to the pool as `kea_db()` returns its own."""
-    with _db.kea_db() as conn:
+def statements(fresh: bool = False):
+    """One `Statements` on a connection to Kea's database, closed and returned to the pool as `kea_db()` returns its own. `fresh` is `kea_db`'s."""
+    with _db.kea_db(fresh=True) if fresh else _db.kea_db() as conn:
         session = Statements(conn)
         try:
             yield session

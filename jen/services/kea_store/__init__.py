@@ -69,11 +69,15 @@ __all__ = [
     "cltt_of_row",
     "declined_leases",
     "delete_stale_leases",
+    "drop_lease_snapshot",
     "engine",
+    "held_rows_on",
     "is_active",
     "lease6_rows",
+    "lease_count_on",
     "lease_expiries",
     "lease_page",
+    "lease_rows_on",
     "leased_addresses_between",
     "leases_for_api",
     "needs_sql",
@@ -83,10 +87,12 @@ __all__ = [
     "not_active_lease_names",
     "parse_reservation_key",
     "pool_use",
+    "pool_use_on",
     "recent_active_leases",
     "recent_active_leases_since",
     "release_lease",
     "reservation_key",
+    "reservation_page_on",
     "resolve",
     "search_leases",
     "statements",
@@ -149,84 +155,84 @@ def needs_sql(half: str) -> None:
 # statement has no subnet in it answers for every subnet and says so: it takes `Scope.ALL` only, and its caller is the one that judges the row.
 
 
-def _leases(scope) -> None:
+def _lease_engine():
+    """The engine that reads Kea's leases on this install: `sql_engine` (Kea's database) or `api_engine` (Kea itself, Q265). Both answer every
+    lease function of the door with rows of one shape."""
+    if engine().leases == SQL:
+        return _sql
+    from jen.services.kea_store import api_engine
+
+    return api_engine
+
+
+def _leases(scope):
     if not isinstance(scope, Scope):
         raise TypeError("a function of the door takes scope=Scope.ALL or a Scope of subnet ids")
-    needs_sql("leases")
+    return _lease_engine()
 
 
-def _leases_of_every_subnet(scope) -> None:
-    _leases(scope)
+def _leases_of_every_subnet(scope):
+    found = _leases(scope)
     if not scope.every_subnet:
         raise ValueError(
             "this read answers for every subnet: pass Scope.ALL and judge the row's subnet where it is used"
         )
+    return found
 
 
 def active_subnet_of_mac(mac_hex: str, *, scope):
     """The row (`subnet_id`) of the newest current lease of a hardware address (hex, no separators), or None."""
-    _leases_of_every_subnet(scope)
-    return _sql.active_subnet_of_mac(mac_hex)
+    return _leases_of_every_subnet(scope).active_subnet_of_mac(mac_hex)
 
 
 def active_leases_of_mac(mac_hex: str, *, scope) -> list:
     """Every current lease of a hardware address (hex), newest first: ip, subnet_id, hostname, expire, valid_lifetime, client_id, user_context."""
-    _leases_of_every_subnet(scope)
-    return _sql.active_leases_of_mac(mac_hex)
+    return _leases_of_every_subnet(scope).active_leases_of_mac(mac_hex)
 
 
 def active_leases_at(ip: str, *, scope) -> list:
     """The current lease at an address, as a list of the same rows `active_leases_of_mac` gives."""
-    _leases_of_every_subnet(scope)
-    return _sql.active_leases_at(ip)
+    return _leases_of_every_subnet(scope).active_leases_at(ip)
 
 
 def active_holder_hex(ip: str, *, scope):
     """The row (`mac_hex`) of the current lease at an address, or None."""
-    _leases_of_every_subnet(scope)
-    return _sql.active_holder_hex(ip)
+    return _leases_of_every_subnet(scope).active_holder_hex(ip)
 
 
 def active_leases_named(hostname: str, *, scope):
     """The rows (`h`: the hardware address as hex, `subnet_id`) of every current lease with this hostname."""
-    _leases_of_every_subnet(scope)
-    return _sql.active_leases_named(hostname)
+    return _leases_of_every_subnet(scope).active_leases_named(hostname)
 
 
 def active_count_in_range(subnet_id: int, first: int, last: int, *, scope) -> int:
     """How many current leases of a subnet lie from `first` to `last` (addresses as numbers)."""
-    _leases_of_every_subnet(scope)
-    return _sql.active_count_in_range(subnet_id, first, last)
+    return _leases_of_every_subnet(scope).active_count_in_range(subnet_id, first, last)
 
 
 def active_lease_at(ip: str, *, scope):
     """The row (`mac_hex`, `expire`, `subnet_id`) of the current lease at an address, or None."""
-    _leases_of_every_subnet(scope)
-    return _sql.active_lease_at(ip)
+    return _leases_of_every_subnet(scope).active_lease_at(ip)
 
 
 def active_hostname_at(ip: str, *, scope):
     """The row (`hostname`) of the current lease at an address, or None."""
-    _leases_of_every_subnet(scope)
-    return _sql.active_hostname_at(ip)
+    return _leases_of_every_subnet(scope).active_hostname_at(ip)
 
 
 def declined_leases(limit: int, *, scope) -> list:
     """Up to `limit` leases in state 1 whose expiry is ahead, newest first: ip, mac_hex, subnet_id."""
-    _leases_of_every_subnet(scope)
-    return _sql.declined_leases(limit)
+    return _leases_of_every_subnet(scope).declined_leases(limit)
 
 
 def lease_expiries(addresses, *, scope):
     """The rows (`ip`, `ts`: the expiry in epoch seconds) of the leases at these addresses (numbers), in any state."""
-    _leases_of_every_subnet(scope)
-    return _sql.lease_expiries(addresses)
+    return _leases_of_every_subnet(scope).lease_expiries(addresses)
 
 
 def recent_active_leases(limit: int, *, scope):
     """The `limit` most recently obtained current leases of the scope's subnets: ip, hostname, mac_hex, subnet_id, obtained."""
-    _leases(scope)
-    return _sql.recent_active_leases(limit, scope)
+    return _leases(scope).recent_active_leases(limit, scope)
 
 
 # ── leases (Q262): the routes' statements, the two lease writes, and IPv6 ─────────────────────────────────────────────────────────────────────
@@ -244,101 +250,89 @@ def _named_subnet(subnet_id, scope) -> None:
 
 def active_counts(subnet_ids, *, scope) -> dict:
     """`{subnet_id: count}` of current leases, for each of `subnet_ids` the scope allows; a subnet outside the scope is not in the answer."""
-    _leases(scope)
-    return _sql.active_counts([subnet_id for subnet_id in subnet_ids if scope.allows(subnet_id)])
+    return _leases(scope).active_counts([subnet_id for subnet_id in subnet_ids if scope.allows(subnet_id)])
 
 
 def pool_use(subnet_id, pools, *, scope) -> int:
     """The current leases of one subnet inside the union of its pools (`pools.consumption`)."""
-    _leases(scope)
+    found = _leases(scope)
     _named_subnet(subnet_id, scope)
-    return _sql.pool_use(subnet_id, pools)
+    return found.pool_use(subnet_id, pools)
 
 
 def leases_for_api(subnet_id, mac_like: str, hostname_like: str, limit: int, *, scope):
     """Current leases of the scope's subnets for the REST list: ip, hostname, mac_hex, subnet_id, obtained, expires, valid_lifetime."""
-    _leases(scope)
-    return _sql.leases_for_api(subnet_id, mac_like, hostname_like, limit, scope)
+    return _leases(scope).leases_for_api(subnet_id, mac_like, hostname_like, limit, scope)
 
 
 def newest_lease_of_mac(mac_hex: str, *, scope):
     """The newest lease row of a hardware address, in any state, or None (the REST lookup's row, with `state`)."""
-    _leases_of_every_subnet(scope)
-    return _sql.newest_lease_of_mac(mac_hex)
+    return _leases_of_every_subnet(scope).newest_lease_of_mac(mac_hex)
 
 
 def newest_lease_of_device(mac_hex: str, *, scope):
     """The newest lease row of a device's hardware address, in any state, or None: ip, hostname, state, subnet_id, obtained, expires."""
-    _leases_of_every_subnet(scope)
-    return _sql.newest_lease_of_device(mac_hex)
+    return _leases_of_every_subnet(scope).newest_lease_of_device(mac_hex)
 
 
 def recent_active_leases_since(window_seconds: int, *, scope):
     """The 50 most recently obtained current leases of the scope's subnets, obtained inside the window."""
-    _leases(scope)
-    return _sql.recent_active_leases_since(window_seconds, scope)
+    return _leases(scope).recent_active_leases_since(window_seconds, scope)
 
 
 def active_named_leases(*, scope):
     """The address and hostname of every current lease of the scope's subnets that has a hostname, by address."""
-    _leases(scope)
-    return _sql.active_named_leases(scope)
+    return _leases(scope).active_named_leases(scope)
 
 
 def not_active_lease_names(*, scope):
     """The rows (`subnet_id`, `hostname`) of every lease that is not current and has a hostname."""
-    _leases_of_every_subnet(scope)
-    return _sql.not_active_lease_names()
+    return _leases_of_every_subnet(scope).not_active_lease_names()
 
 
 def leased_addresses_between(first: int, last: int, *, scope):
     """The rows (`address`, a number) from `first` to `last` held by a lease row not past its expiry."""
-    _leases_of_every_subnet(scope)
-    return _sql.leased_addresses_between(first, last)
+    return _leases_of_every_subnet(scope).leased_addresses_between(first, last)
 
 
 def lease_page(query, *, scope):
     """The Leases page: `LeasePage(rows, total, expiring_soon)` for a `LeaseQuery`. With `query.subnet_id` it is that one subnet (refused outside the
     scope); without, the scope's subnets."""
-    _leases(scope)
+    found = _leases(scope)
     if not isinstance(query, LeaseQuery):
         raise TypeError("lease_page takes a LeaseQuery")
     if query.sort not in _sql.LEASE_SORTS:
         raise ValueError(f"unknown sort key: {query.sort!r}")
     if query.subnet_id is not None:
         _named_subnet(query.subnet_id, scope)
-    return _sql.lease_page(query, scope)
+    return found.lease_page(query, scope)
 
 
 def delete_stale_leases(*, scope) -> int:
     """Deletes the lease rows of the scope's subnets that are out of state 0. How many."""
-    _leases(scope)
-    return _sql.delete_stale_leases(scope)
+    return _leases(scope).delete_stale_leases(scope)
 
 
 def active_lease_to_release(ip: str, *, scope):
     """The row (`subnet_id`, `mac_hex`) of the current lease at an address, or None: what a release reads before it decides."""
-    _leases_of_every_subnet(scope)
-    return _sql.active_lease_to_release(ip)
+    return _leases_of_every_subnet(scope).active_lease_to_release(ip)
 
 
 def release_lease(ip: str, *, scope) -> int:
     """Marks the lease at an address released. How many rows changed. The caller has read `active_lease_to_release` and judged its subnet."""
-    _leases_of_every_subnet(scope)
-    return _sql.release_lease(ip)
+    return _leases_of_every_subnet(scope).release_lease(ip)
 
 
 def active_leases_of_subnet(subnet_id, *, scope):
     """The address, hostname and hardware address (hex) of every current lease of one subnet."""
-    _leases(scope)
+    found = _leases(scope)
     _named_subnet(subnet_id, scope)
-    return _sql.active_leases_of_subnet(subnet_id)
+    return found.active_leases_of_subnet(subnet_id)
 
 
 def search_leases(text: str, *, scope):
     """Up to 20 lease rows of the scope's subnets, in any state, whose address, hostname or hardware address holds `text`."""
-    _leases(scope)
-    return _sql.search_leases(text, scope)
+    return _leases(scope).search_leases(text, scope)
 
 
 # IPv6. Its leases are read from `[kea6_db]`, which may be a database of its own, so the gate of the IPv4 store (`needs_sql`) is not theirs: a missing
@@ -374,12 +368,14 @@ def active_lease6_counts(*, scope):
 # a single subnet, and sweep S16 holds the callers. Folding them into scoped functions is the work of the release that adds the second engine.
 
 
-def statements():
+def statements(fresh: bool = False):
     """A context manager: one connection to Kea's database that runs the engine's named statements (`sql_engine.Statements`). Refused when Kea's
-    leases or its reservations are not read from that database."""
-    needs_sql("leases")
+    reservations are not read from that database. (Q265) Its statements that read the lease table are run through the functions below, which answer
+    from Kea itself where the leases are not in this database; 7.3.0-beta.1 refused the whole connection for either half (BO6)."""
     needs_sql("hosts")
-    return _sql.statements()
+    # `fresh`: for a read that must see what Kea has just written (a reservation it added or deleted over its own connection). A thread holds one
+    # connection (KEASTORE-009), so such a read no longer gets a second one: the holder's transaction is ended first, and the read is new.
+    return _sql.statements(fresh=True) if fresh else _sql.statements()
 
 
 def statements6():
@@ -391,3 +387,111 @@ def statements_over(cursor):
     """The engine's named statements on a cursor of Kea's database that the caller was handed (`alerts.check_utilization_alerts(cur, ...)`,
     `alerts.check_stale_reservation_alerts(cur)`): the door's own connection is returned as it is. It opens nothing."""
     return _sql.Statements.over(cursor)
+
+
+# ── the lease half of a holder's statements (Q265) ───────────────────────────────────────────────────────────────────────────────────────────
+# Nine statements of `Statements` read the lease table, four of them joined to the reservation table (`sql_engine.LEASE_STATEMENTS`). A holder of
+# `statements()` runs one through the function of its kind below, never by its own name: where the leases are in Kea's database the function runs
+# that statement on the holder's connection and fetches, exactly as the holder did; where they are read from Kea itself it reads the reservation
+# half on the holder's connection and the lease half from Kea. `db` is the holder's `statements()` (or its cursor: they are one object). The
+# subnet restriction of these reads is the holder's own, as it was.
+
+
+def lease_count_on(db, statement: str, subnet_id) -> int:
+    """A count of one subnet's current leases, by one of the four counting statements: every current lease, or the ones whose hardware address has
+    no reservation in that subnet (the "dynamic" count)."""
+    kind = _sql.LEASE_STATEMENTS.get(statement)
+    if kind not in ("active_count", "dynamic_count"):
+        raise ValueError(f"{statement!r} is not a statement that counts leases")
+    found = _lease_engine()
+    if found is _sql:
+        getattr(db, statement)(subnet_id=subnet_id)
+        return db.fetchone()["cnt"]
+    if kind == "active_count":
+        return found.active_count(subnet_id)
+    db.reserved_hw_of_subnet(subnet_id)
+    return found.dynamic_count(subnet_id, frozenset(row["mac_hex"] for row in db.fetchall()))
+
+
+def lease_rows_on(db, statement: str, fresh: bool = False) -> list:
+    """Every current lease, by one of the alert loop's two statements: the address, the hardware address as bytes, the hostname and the subnet, and
+    with `alerts_check_alerts_2` whether the client has a reservation by hardware address in the lease's subnet. `fresh` asks Kea now where the
+    leases are read from Kea (the loop's first read of a cycle); Kea's database is always read now."""
+    kind = _sql.LEASE_STATEMENTS.get(statement)
+    if kind not in ("active_rows", "active_rows_with_reserved"):
+        raise ValueError(f"{statement!r} is not a statement that lists leases")
+    found = _lease_engine()
+    if found is _sql:
+        getattr(db, statement)()
+        return db.fetchall()
+    if kind == "active_rows":
+        return found.active_lease_rows(fresh=fresh)
+    db.reserved_hw_by_subnet()
+    reserved = frozenset((row["subnet_id"], row["mac_hex"]) for row in db.fetchall())
+    return found.active_lease_rows_with_reserved(reserved, fresh=fresh)
+
+
+def pool_use_on(db, subnet_id, pools) -> int:
+    """The current leases of one subnet inside the union of its pools, for a holder (the history snapshot, the utilization alert)."""
+    found = _lease_engine()
+    if found is _sql:
+        return db.pool_use(subnet_id, pools)
+    return found.pool_use(subnet_id, pools)
+
+
+def held_rows_on(db, limit: int) -> list:
+    """Up to `limit` reservations by hardware address whose address is held by a current lease of a different hardware address: the reservation's
+    hardware address (hex), the address, the subnet and the holder's hardware address (hex)."""
+    found = _lease_engine()
+    if found is _sql:
+        db.client_problems_held_rows_1(MAX_DB_ROWS=limit)
+        return list(db.fetchall())
+    db.reserved_addresses_by_hw()
+    holders = found.active_holders()
+    out = []
+    for row in db.fetchall():
+        holder = holders.get(row["ip"])
+        if holder is None or not holder[1] or holder[1] == row["res_mac_hex"]:
+            continue
+        out.append({**row, "holder_hex": holder[1]})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def reservation_page_on(db, where, params, status, sort_col, direction, per_page, page):
+    """The Reservations list: `(rows, total)` for the list's own conditions (`where`, `params`: the caller's fixed fragments and their values), its
+    Active filter (`status`: "active", "inactive" or anything else for every reservation), its order and its page. Each row carries `lease_expire`
+    and `lease_mac_hex` of the current lease at its address, or None for both."""
+    found = _lease_engine()
+    if found is _sql:
+        where = list(where)
+        condition = _sql.reservation_status_condition(status)
+        if condition is not None:
+            where.append(condition)
+        db.reservations_reservations_2(where=where, params=params)
+        total = db.fetchone()["cnt"]
+        limit_clause = f"LIMIT {int(per_page)} OFFSET {(int(page) - 1) * int(per_page)}" if per_page else ""
+        db.reservations_reservations_1(
+            sort_col=sort_col, direction=direction, limit_clause=limit_clause, where=where, params=params
+        )
+        return db.fetchall(), total
+    db.reservations_without_leases(sort_col=sort_col, direction=direction, where=where, params=params)
+    holders = found.active_holders()
+    rows = []
+    for row in db.fetchall():
+        expire, holder_hex = holders.get(row["ip"], (None, None))
+        if (status == "active" and expire is None) or (status == "inactive" and expire is not None):
+            continue
+        rows.append({**row, "lease_expire": expire, "lease_mac_hex": holder_hex})
+    total = len(rows)
+    if per_page:
+        offset = (int(page) - 1) * int(per_page)
+        rows = rows[offset : offset + int(per_page)]
+    return rows, total
+
+
+def drop_lease_snapshot() -> None:
+    """Forget Jen's reading of Kea's leases, so the next read asks Kea. Nothing to do where the leases are read from Kea's database."""
+    if _lease_engine() is not _sql:
+        _lease_engine().SNAPSHOT.drop()

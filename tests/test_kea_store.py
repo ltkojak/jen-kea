@@ -24,7 +24,7 @@ import pytest
 from jen import extensions
 from jen.services import kea_store
 
-from jen.services.kea_store import sql_engine  # isort: skip
+from jen.services.kea_store import api_engine, sql_engine  # isort: skip
 from jen.services.kea_store import (
     IDENTIFIER_TYPES,
     INFINITE_LIFETIME,
@@ -733,7 +733,9 @@ class TestEveryLeaseReadOfTheDoor:
             for name, obj in vars(sql_engine).items()
             if inspect.isfunction(obj) and obj.__module__ == sql_engine.__name__
         )
-        assert engine_functions == sorted(LEASE_READS + LEASE6_READS + ("restrict", "statements", "statements6"))
+        assert engine_functions == sorted(
+            LEASE_READS + LEASE6_READS + ("restrict", "statements", "statements6", "reservation_status_condition")
+        )
         assert len(LEASE_READS) == 26 and len(set(LEASE_READS)) == 26
         assert set(LEASE_READS + LEASE6_READS) <= set(kea_store.__all__)
         assert set(_ARGS) == set(LEASE_READS + LEASE6_READS)
@@ -763,20 +765,33 @@ class TestEveryLeaseReadOfTheDoor:
                 getattr(kea_store, name)(*_ARGS[name], scope=restricted)
 
     @pytest.mark.parametrize("name", LEASE_READS)
-    def test_with_no_kea_database_the_read_is_refused_and_nothing_is_dialed(self, name, monkeypatch):
+    def test_with_no_kea_database_the_read_is_asked_of_kea_itself_and_the_database_is_not_dialed(
+        self, name, monkeypatch
+    ):
+        """(Q265) 7.3.0-beta.1 refused here ("reading them from Kea itself is not in this release"). The second engine is that reading."""
         monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
-        monkeypatch.setattr(sql_engine, name, lambda *a, **kw: pytest.fail("the engine was reached"))
-        with pytest.raises(StoreUnavailable) as refused:
-            getattr(kea_store, name)(*_ARGS[name], scope=Scope.ALL)
-        assert refused.value.sentence.endswith("reading them from Kea itself is not in this release.")
+        monkeypatch.setattr(sql_engine, name, lambda *a, **kw: pytest.fail("the SQL engine was reached"))
+        monkeypatch.setattr(api_engine, name, lambda *a, **kw: "asked of Kea")
+        assert getattr(kea_store, name)(*_ARGS[name], scope=Scope.ALL) == "asked of Kea"
 
     @pytest.mark.parametrize("name", LEASE_READS)
-    def test_leases_switched_off_is_refused_too(self, name, monkeypatch):
+    def test_leases_switched_off_is_asked_of_kea_too(self, name, monkeypatch):
         monkeypatch.setattr(extensions, "KEA_DB_HOST", "db.example")
         monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", False)
-        monkeypatch.setattr(sql_engine, name, lambda *a, **kw: pytest.fail("the engine was reached"))
-        with pytest.raises(StoreUnavailable):
-            getattr(kea_store, name)(*_ARGS[name], scope=Scope.ALL)
+        monkeypatch.setattr(sql_engine, name, lambda *a, **kw: pytest.fail("the SQL engine was reached"))
+        monkeypatch.setattr(api_engine, name, lambda *a, **kw: "asked of Kea")
+        assert getattr(kea_store, name)(*_ARGS[name], scope=Scope.ALL) == "asked of Kea"
+
+    @pytest.mark.parametrize("name", LEASE_READS)
+    def test_with_the_leases_in_the_database_kea_is_not_asked(self, name, monkeypatch):
+        monkeypatch.setattr(extensions, "KEA_DB_HOST", "db.example")
+        monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", True)
+        monkeypatch.setattr(
+            extensions, "KEA_DB_HOLDS_HOSTS", False
+        )  # where the reservations are does not move the leases
+        monkeypatch.setattr(api_engine, name, lambda *a, **kw: pytest.fail("Kea was asked"))
+        monkeypatch.setattr(sql_engine, name, lambda *a, **kw: "read from the database")
+        assert getattr(kea_store, name)(*_ARGS[name], scope=Scope.ALL) == "read from the database"
 
 
 class TestTheEnginesRestrictionIsTheAccessRestriction:
@@ -883,10 +898,6 @@ SQL_OUTSIDE_THE_DOOR = {
         "RESERVED_ANY and RESERVED_VISIBLE: the Reserved filter's condition, a fragment the page hands to the door (`LeaseQuery.conditions`). "
         "The reservation rule is written here, where the tests of Q249 to Q257 hold it",
     ),
-    "jen/routes/reservations.py": (
-        1,
-        "the Active / Inactive filter's condition (`EXISTS (... lease4 ...)`), a fragment of the list's own WHERE, which the caller still builds",
-    ),
     "jen/services/kea_identifiers.py": (
         7,
         'the identifier repair: SQL-only by decision (`supports("identifier_repair")`)',
@@ -960,11 +971,119 @@ def _tree_counts(counter):
     return found
 
 
+# ── (Q265, BO3 and BO4) the same rule, asked so that it cannot be walked around ───────────────────────────────────────────────────────────────
+# The two counters above see a statement written as one piece after FROM, JOIN, UPDATE or INTO, and a call of an opener by its name. The pass on
+# 7.3.0-beta.1 wrote sixteen statements a module could add and they saw six; `jen/services/dbexport.py`, which opens Kea's database with
+# `pymysql.connect` and names its tables through a variable, was on neither list while the notes said the database "is opened in one module".
+# These two ask the rule itself: outside the door, NO text of the program names one of Kea's tables, and NOTHING calls the driver's `connect`,
+# except in the files listed, each with its count and its reason. They read `tools/` and the programs at the top of the tree as well.
+
+_DOOR = "jen/services/kea_store/"
+_TABLE_WORD = re.compile(r"(?<![\w-])(?:lease4|lease6|ipv6_reservations|dhcp4_options|dhcp6_options)(?![\w-])", re.I)
+_HOSTS_WORD = re.compile(r"(?<![\w-])hosts(?![\w-])")
+_SQL_WORD = re.compile(r"\b(?:SELECT|INSERT|UPDATE|DELETE|FROM|JOIN|INTO|TRUNCATE|REPLACE)\b", re.I)
+
+#: Strings that name one of Kea's tables, outside the door: file -> (how many strings, why). A number only goes DOWN.
+TABLE_TEXT_OUTSIDE_THE_DOOR = {
+    "jen/routes/ddns.py": (1, 'the word "hosts" as a key of the reconcile page\'s own answer, not a table'),
+    "jen/routes/leases.py": (2, "RESERVED_ANY and RESERVED_VISIBLE (see SQL_OUTSIDE_THE_DOOR)"),
+    "jen/routes/reservations.py": (
+        1,
+        'the word "hosts" as the name the list\'s template is given its rows under, not a table',
+    ),
+    "jen/services/client_subject.py": (1, "a log line that says which lookup failed"),
+    "jen/services/dbexport.py": (
+        42,
+        "the export, the import and the migration of Kea's database: SQL-only by decision, on a connection of their own (`_direct_kea_conn`), "
+        "which refuses a blank host as the door does",
+    ),
+    "jen/services/kea_identifiers.py": (8, "the identifier repair: SQL-only by decision"),
+    "jen/services/pools.py": (1, "`consumption` (see SQL_OUTSIDE_THE_DOOR)"),
+    "plugins/dns-sync/plugin.py": (3, "a plugin: it reads through `jen.plugin_api` until the plugins move to the door"),
+    "plugins/ipam/plugin.py": (2, "a plugin"),
+    "plugins/network-discovery/plugin.py": (
+        5,
+        "a plugin: two statements, the word as a key of its own scan result twice, and a log line about its list of known hosts",
+    ),
+    "plugins/presence/plugin.py": (4, "a plugin"),
+    "plugins/watchdog/plugin.py": (1, "a plugin"),
+    "plugins/wol/plugin.py": (1, "a plugin"),
+}
+
+#: Calls of the driver's own `connect`, in the whole program: file -> (how many, why). Every other connection comes from a pool of `jen/models/db.py`.
+DRIVER_CONNECTS = {
+    "jen/models/db.py": (3, "the direct connection each pool falls back to when the pool cannot be made"),
+    "jen/services/dbexport.py": (
+        3,
+        "the export and import of Jen's database and of Kea's, and the migration's target: each on a connection of its own, outside the pools",
+    ),
+}
+
+
+def kea_table_strings(source: str) -> int:
+    """How many strings of `source` that are not docstrings name one of Kea's tables: one of the five names no other thing has, anywhere in the
+    string (in backquotes, after a schema, inside a format); or the word `hosts`, when the string is that word alone or also holds a word of SQL."""
+    tree = ast.parse(source)
+    docstrings = {
+        id(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+    }
+    count = 0
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Constant) and isinstance(node.value, str)) or id(node) in docstrings:
+            continue
+        text = node.value
+        if _TABLE_WORD.search(text) or text == "hosts" or (_HOSTS_WORD.search(text) and _SQL_WORD.search(text)):
+            count += 1
+    return count
+
+
+def driver_connects(source: str) -> int:
+    """How many times `source` reaches for the driver's `connect`: `pymysql.connect` under any name the module was imported by, or `connect`
+    imported from it."""
+    count = 0
+    names = {"pymysql"}
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names |= {alias.asname or alias.name for alias in node.names if alias.name == "pymysql"}
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Attribute)
+            and node.attr == "connect"
+            and isinstance(node.value, ast.Name)
+            and node.value.id in names
+        ):
+            count += 1
+        elif isinstance(node, ast.ImportFrom) and node.module == "pymysql":
+            count += sum(1 for alias in node.names if alias.name == "connect")
+    return count
+
+
+def _program_counts(counter):
+    """The same over every Python file of the program: `jen/`, `plugins/`, `tools/` and the programs at the top of the tree. The door itself is
+    left out of the table words (its engine is where they belong)."""
+    found = collections.OrderedDict()
+    paths = [path for tree in ("jen", "plugins", "tools") for path in sorted((ROOT / tree).rglob("*.py"))]
+    paths += sorted(ROOT.glob("*.py"))
+    for path in paths:
+        rel = path.relative_to(ROOT).as_posix()
+        if counter is kea_table_strings and rel.startswith(_DOOR):
+            continue
+        count = counter(path.read_text(encoding="utf-8"))
+        if count:
+            found[rel] = count
+    return found
+
+
 class TestTheDoorIsTheOnlyWayToKeasDatabase:
     """The whole tree, never a file list: every Python file under `jen/` and `plugins/` is read."""
 
     def test_the_engine_holds_the_statements(self):
-        assert _tree_counts(kea_sql_statements).pop(ENGINE) == 90
+        # (Q265) 96: the 90 of 7.3.0-beta.1, the Reservations list's Active condition (moved here from its route), and the five statements that
+        # read the reservation half alone for an install whose leases are read from Kea itself
+        assert _tree_counts(kea_sql_statements).pop(ENGINE) == 96
 
     def test_no_file_gained_a_statement_over_keas_tables(self):
         found = _tree_counts(kea_sql_statements)
@@ -992,6 +1111,92 @@ class TestTheDoorIsTheOnlyWayToKeasDatabase:
         for name in named:
             doc = getattr(sql_engine.Statements, name).__doc__ or ""
             assert doc.startswith("From `") and doc.endswith("`."), name
+
+    def test_no_text_outside_the_door_names_a_table_of_keas(self):
+        assert dict(_program_counts(kea_table_strings)) == {
+            path: count for path, (count, _why) in TABLE_TEXT_OUTSIDE_THE_DOOR.items()
+        }, (
+            "a string that names one of Kea's tables belongs in jen/services/kea_store/; if one MOVED, lower its file's number"
+        )
+        assert all(why for _count, why in TABLE_TEXT_OUTSIDE_THE_DOOR.values())
+
+    def test_nothing_else_calls_the_drivers_connect(self):
+        assert dict(_program_counts(driver_connects)) == {
+            path: count for path, (count, _why) in DRIVER_CONNECTS.items()
+        }, "a connection to a database comes from a pool of jen/models/db.py (`jen_db()`, or the door for Kea's)"
+
+    def test_every_file_that_names_a_table_or_opens_a_connection_is_one_the_notes_can_name(self):
+        """What "Kea's database is opened by..." may say (BO3): the door's engine, and exactly these, each for its reason."""
+        outside = set(OPENERS_OUTSIDE_THE_DOOR) | {"jen/services/dbexport.py"}
+        assert {path for path in outside if path.startswith("jen/")} == {
+            "jen/models/db.py",
+            "jen/plugin_api.py",
+            "jen/routes/database.py",
+            "jen/services/dbexport.py",
+            "jen/services/health.py",
+        }
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            'q = "SELECT address FROM " + "lease4"\n',  # written in two pieces
+            'TABLE = "lease4"\nq = f"SELECT 1 FROM {TABLE}"\n',  # the table's name in a variable
+            'q = "SELECT 1 FROM `lease4`"\n',  # in backquotes
+            'q = "SELECT 1 FROM kea.lease4"\n',  # after a schema
+            'q = "SELECT 1 FROM %s WHERE x" % "lease6"\n',  # formatted in
+            'q = "TRUNCATE lease4"\n',  # a word of SQL the first counter does not know
+            'q = "TRUNCATE TABLE hosts"\n',
+            'TABLES = ["hosts", "dhcp4_options"]\n',  # the list a loop builds its statements from
+            'q = "delete\\nfrom hosts where host_id=%s"\n',
+        ],
+    )
+    def test_the_wider_counter_sees_what_the_pass_wrote_around_the_first(self, source):
+        assert kea_table_strings(source) >= 1
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            'x = "the Kea hosts this page lists"\n',  # prose
+            'x = "/etc/hosts"\n',
+            'x = "known_hosts"\n',
+            'x = "lease4-get-page"\n',  # a command of Kea's, not a table
+            'x = "stat-lease4-get"\n',
+            'x = "kea-dhcp4.lease4-logger"\n',
+            'def f():\n    """reads lease4 and hosts, in prose"""\n',
+        ],
+    )
+    def test_and_not_what_is_not_a_table(self, source):
+        assert kea_table_strings(source) == 0
+
+    def test_the_connect_counter_sees_the_driver_under_any_name(self):
+        assert driver_connects("import pymysql\nc = pymysql.connect(host=h)\n") == 1
+        assert driver_connects("import pymysql as db\nc = db.connect(host=h)\n") == 1
+        assert driver_connects("from pymysql import connect\nc = connect(host=h)\n") == 1
+        assert driver_connects("import socket\ns = socket.connect(a)\n") == 0
+
+    def test_what_these_counters_do_not_see_is_said(self):
+        """A name put together at run time (`getattr(db, "kea" + "_db")`) is seen by no counter here. It is seen when it runs: `tests/conftest.py`
+        fails a test in which a thread takes a second connection of a Kea pool, and a blank host is refused inside the openers themselves."""
+        assert opener_references('import jen.models.db as d\nopen_it = getattr(d, "kea" + "_db")\n') == 0
+
+    def test_the_export_refuses_a_blank_host_and_dials_nothing(self, monkeypatch):
+        """BO2: `dbexport` handed the driver `host=""`, which the driver reads as the local machine."""
+        import pymysql
+
+        from jen import extensions
+        from jen.services import dbexport
+
+        dialed = []
+        monkeypatch.setattr(pymysql, "connect", lambda **kwargs: dialed.append(kwargs))
+        for blank in ("", "   ", None):
+            monkeypatch.setattr(extensions, "KEA_DB_HOST", blank)
+            with pytest.raises(pymysql.err.OperationalError) as caught:
+                dbexport._direct_kea_conn()
+            assert caught.value.args == (2003, "no Kea database is configured ([kea_db] host is blank)")
+        assert dialed == []
+        monkeypatch.setattr(extensions, "KEA_DB_HOST", "db.example")
+        dbexport._direct_kea_conn()
+        assert len(dialed) == 1 and dialed[0]["host"] == "db.example"
 
     def test_the_counters_see_a_statement_and_not_prose(self):
         assert kea_sql_statements('def f(cur):\n    cur.execute("SELECT 1 FROM lease4 WHERE x=%s", (1,))\n') == 1
@@ -1152,17 +1357,23 @@ class TestTheTwoLeaseWritesThroughTheDoor:
 
 
 class TestTheStatementsConnection:
-    def test_it_is_refused_when_either_half_is_not_in_keas_database(self, monkeypatch):
+    def test_it_is_refused_when_the_reservations_are_not_in_keas_database(self, monkeypatch):
+        """(Q265, BO6) Its statements are the reservation half's. 7.3.0-beta.1 refused it for either half, so `leases = no` took the reservation
+        pages away too; the lease statements a holder runs on it now go through the door, which asks Kea where the leases are not here."""
         monkeypatch.setattr(sql_engine, "statements", lambda: pytest.fail("the engine was reached"))
         monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
         with pytest.raises(StoreUnavailable):
             kea_store.statements()
         monkeypatch.setattr(extensions, "KEA_DB_HOST", "db.example")
-        for leases, hosts in ((True, False), (False, True)):
+        for leases in (True, False):
             monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", leases)
-            monkeypatch.setattr(extensions, "KEA_DB_HOLDS_HOSTS", hosts)
+            monkeypatch.setattr(extensions, "KEA_DB_HOLDS_HOSTS", False)
             with pytest.raises(StoreUnavailable):
                 kea_store.statements()
+        monkeypatch.setattr(sql_engine, "statements", lambda: "the connection")
+        monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", False)
+        monkeypatch.setattr(extensions, "KEA_DB_HOLDS_HOSTS", True)
+        assert kea_store.statements() == "the connection"
 
     def test_the_ipv6_connection_is_not_gated_by_the_ipv4_store(self, monkeypatch):
         monkeypatch.setattr(extensions, "KEA_DB_HOST", "")

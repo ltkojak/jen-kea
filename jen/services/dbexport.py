@@ -236,6 +236,11 @@ def _direct_jen_conn():
 def _direct_kea_conn():
     from jen.models.db import SESSION_TIME_ZONE_INIT, _ssl_kwargs
 
+    # (Q265, BO2) a blank `[kea_db] host` is "no Kea database", here as everywhere since 7.3.0-beta.1 (`jen.models.db.get_kea_db`): PyMySQL reads a
+    # blank host as the local machine, and the export, the backup, the import and the migration dialed it. The same connection failure, the same
+    # sentence, and nothing dialed.
+    if not (extensions.KEA_DB_HOST or "").strip():
+        raise pymysql.err.OperationalError(2003, "no Kea database is configured ([kea_db] host is blank)")
     return pymysql.connect(
         host=extensions.KEA_DB_HOST,
         port=extensions.KEA_DB_PORT,

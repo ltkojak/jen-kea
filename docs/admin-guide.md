@@ -888,6 +888,42 @@ Every color is validated as a plain hex value (`#1a1a2a` or `#fff`) on save — 
 
 Removing the custom palette falls the install default back to Dark if it had been set to Custom; anyone who had personally picked Custom falls back to Dark too, the next time they load a page.
 
+### Login page
+
+Go to **Settings → Appearance → Login Page** (superadmin only) to set how the sign-in page, the MFA challenge and the forced password change page look. These pages are drawn for someone who is not signed in yet, so they follow nobody's theme: the look is one setting for the whole install, and a person's own theme pick does not change it.
+
+| Setting | Default | Accepts |
+|---|---|---|
+| Background color | `#0D0D0D` | `#` and six hex digits |
+| Login card background | `#141414` | `#` and six hex digits |
+| Primary accent color | `#00B4D8` (Jen Blue) | `#` and six hex digits |
+| Animated waterfall color | `#00B4D8` | `#` and six hex digits |
+| Background illumination color | `#00B4D8` | `#` and six hex digits |
+| Animation opacity | 0.18 | 0 to 0.6, two decimals |
+| Enable animated background | on | on or off |
+| Enable background illumination | on | on or off |
+| Enable background grid | on | on or off |
+
+The preview beside the controls is the sign-in card itself. It follows every control at once, the waterfall included, and nothing changes for anyone until you press **Save Login Page**. **Reset to Defaults** asks first and then puts all nine values back. Each save and each reset is one line in the audit log (`SAVE_LOGIN_LOOK`, `RESET_LOGIN_LOOK`).
+
+Jen works the rest out from those values, so there is no text color to set:
+
+- **The button** (Sign In, Verify, Set New Password and the idle-session dialog's Stay signed in on the forced password change page) is the accent color, with near-black or white text, whichever has the higher contrast on it. That is 4.5:1 or better for any accent you can pick.
+- **The card's text** follows the card: light text on a dark card, dark text on a light one, each at 4.5:1 or better on the card. Field borders, the focus ring, the divider, the grid and the version badge are the accent at fixed strengths.
+- **The waterfall** draws in three shades of its one color and fades toward the background color. Its behavior, speed and density do not change. The second illumination orb is a darker shade of the illumination color.
+- **Errors, warnings and success messages** keep their own red, amber and green whatever the accent is.
+- **The logo.** With no uploaded logo the pages show Jen's own, with "Kea DHCP Management" drawn in it: the file with light letters on a dark card, the file with dark letters on a light card. A logo uploaded under **Branding** on the same page is shown on these pages too (one upload brands the navigation bar and the sign-in pages), 72 px high and never stretched, with the line "The Kea DHCP Management Console" under it.
+
+Every value is checked again on the server by the same rules as in the page. One bad value refuses the whole save and says which field it was; nothing is stored. A stored value that fails its rule (a row edited by hand, or restored from a file) is read as its default, so the page always renders. An install that has saved nothing shows the defaults: after an upgrade there is nothing to do.
+
+The nine values are rows of Jen's `settings` table (`login_bg_color`, `login_card_color`, `login_accent_color`, `login_waterfall_color`, `login_glow_color`, `login_anim_opacity`, `login_anim_enabled`, `login_glow_enabled`, `login_grid_enabled`). They survive a restart and an upgrade, and they are in every Jen backup and export that includes Settings; a restore brings them back. Someone who is not signed in receives the look and nothing else: the page carries the colors it draws with, no setting name and no settings address.
+
+A browser that asks for reduced motion (`prefers-reduced-motion`) gets one still frame of the waterfall and orbs that do not drift, whatever the switches say.
+
+### Jen's own logo
+
+Where no logo has been uploaded, the navigation bar, the About page, the error page and the Appearance page show Jen's logo as an SVG in one of two versions: light letters for a dark background, dark letters for a light one. The theme decides which (Light and Retro take the dark letters, as does a custom palette whose colors are light). A navigation bar with a saved **Nav Bar Color** takes the version that reads on that color. The favicon, the phone's home-screen icons and the README image are unchanged.
+
 ---
 
 ## Bundled plugins

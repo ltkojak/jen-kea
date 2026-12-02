@@ -744,8 +744,9 @@ def ha_peer_view(ha: dict | None, servers: list) -> dict | None:
 
 
 # v5.67.0-beta.10 (Q122) — what each hook's absence actually costs, and only that. `lease_cmds` is deliberately
-# NOT here: no `lease4-*`/`lease6-*` command is sent anywhere in jen/ (leases are read straight from Kea's
-# database), so there is nothing to lose without it, and saying "lease search and lease deletion are
+# NOT here: no `lease4-*`/`lease6-*` command is sent on an install the wizard sets up (leases are read straight from Kea's
+# database; (Q265) one told by hand that they are not there reads them from Kea, see `health._REQUIRED_HOOKS`), so there is nothing to lose
+# without it, and saying "lease search and lease deletion are
 # unavailable" claimed a dependency the code does not have. host_cmds is what reservation add/edit/delete use.
 HOOK_LOSS = {
     "host_cmds": "reservations can be listed but not added, edited or deleted",

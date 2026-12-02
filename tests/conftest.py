@@ -7,6 +7,8 @@ Pytest fixtures shared across all test modules.
 import configparser
 import os
 import sys
+import threading
+import traceback
 from datetime import datetime, timezone
 
 import pymysql
@@ -446,6 +448,95 @@ def db():
     conn = pymysql.connect(**TEST_DB, cursorclass=pymysql.cursors.DictCursor)
     yield conn
     conn.close()
+
+
+# ── (Q265, BO1) a thread never holds two connections of a Kea pool ───────────
+# 7.3.0-beta.1 let a route hold one connection of the Kea pool and ask the same pool for a second; ten such requests at once took all ten and waited
+# for ever. `jen.models.db` now hands a thread the connection it already holds. This is the check of that for the WHOLE suite, at the one place every
+# pooled connection is taken (`PooledDB.connection`): any test in which a thread takes a second connection of a Kea pool while it holds a first one
+# fails, with the place of the second take. Jen's own pool is counted and not judged (a nested `jen_db()` is common and commits by itself); with
+# `JEN_POOL_NESTING_OUT=<file>` the distinct places that nest it are written there at the end of the run.
+_POOL_DEPTHS = threading.local()
+_KEA_POOL_NESTINGS = []
+_JEN_POOL_NESTINGS = {}
+
+
+def _pool_take_site() -> str:
+    """The nearest frames of Jen's own code above the pool: where a connection was asked for."""
+    own = [
+        f
+        for f in traceback.extract_stack()
+        if ("jen" + os.sep in f.filename or "plugins" + os.sep in f.filename)
+        and "site-packages" not in f.filename
+        and not f.filename.endswith(os.path.join("models", "db.py"))
+    ]
+    return " <- ".join(f"{os.path.basename(f.filename)}:{f.lineno} {f.name}" for f in reversed(own[-4:]))
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _pool_depth_is_watched():
+    from dbutils import pooled_db
+
+    import jen.models.db as dbmod
+
+    real_connection = pooled_db.PooledDB.connection
+    real_close = pooled_db.PooledDedicatedDBConnection.close
+
+    def connection(self, *args, **kwargs):
+        con = real_connection(self, *args, **kwargs)
+        depths = _POOL_DEPTHS.__dict__.setdefault("depths", {})
+        depths[id(self)] = depths.get(id(self), 0) + 1
+        con.__dict__["_depth_owner"] = (depths, id(self))
+        if depths[id(self)] > 1:
+            if self is dbmod._kea_pool or self is dbmod._kea6_pool:
+                _KEA_POOL_NESTINGS.append(_pool_take_site())
+            elif self is dbmod._jen_pool:
+                site = _pool_take_site()
+                _JEN_POOL_NESTINGS[site] = _JEN_POOL_NESTINGS.get(site, 0) + 1
+        return con
+
+    def close(self):
+        owner = self.__dict__.pop("_depth_owner", None)
+        if owner is not None and self.__dict__.get("_con"):
+            depths, key = owner
+            depths[key] = max(0, depths.get(key, 0) - 1)
+        return real_close(self)
+
+    pooled_db.PooledDB.connection = connection
+    pooled_db.PooledDedicatedDBConnection.close = close
+    yield
+    pooled_db.PooledDB.connection = real_connection
+    pooled_db.PooledDedicatedDBConnection.close = real_close
+    out = os.environ.get("JEN_POOL_NESTING_OUT")
+    if out:
+        with open(out, "w", encoding="utf-8") as fh:
+            for site, count in sorted(_JEN_POOL_NESTINGS.items()):
+                fh.write(f"{count}\t{site}\n")
+
+
+@pytest.fixture(autouse=True)
+def _reset_lease_snapshot():
+    """(Q265) Jen's one reading of Kea's leases (`api_engine.SNAPSHOT`, where leases are read from Kea itself) is forgotten before and after every
+    test: one test's stand-in Kea never answers for the next."""
+    from jen.services.kea_store import api_engine
+
+    api_engine.SNAPSHOT.drop()
+    yield
+    api_engine.SNAPSHOT.drop()
+
+
+@pytest.fixture(autouse=True)
+def _no_thread_takes_two_kea_connections(_pool_depth_is_watched):
+    del _KEA_POOL_NESTINGS[:]
+    yield
+    if _KEA_POOL_NESTINGS:
+        found = sorted(set(_KEA_POOL_NESTINGS))
+        del _KEA_POOL_NESTINGS[:]
+        pytest.fail(
+            "a thread took a second connection of a Kea pool while it held one (jen.models.db hands a thread the one it holds: "
+            "use `kea_db()` / `kea6_db()`, never a raw `get_kea_db()` inside one):\n  " + "\n  ".join(found),
+            pytrace=False,
+        )
 
 
 @pytest.fixture(autouse=True)

@@ -280,6 +280,15 @@ window.jenDialog = (function() {
         /* Branding logo: side-by-side with version label, strict height containment */
         .nav-brand-logo-wrap { display: inline-flex; align-items: center; gap: 6px; height: 32px; line-height: 1; vertical-align: middle; }
         .nav-brand-logo { height: 32px; width: auto; max-width: 120px; display: block; object-fit: contain; }
+        /* Q265 - Jen's own logo is two files: light letters for a dark ground and dark letters for a light one. Where the ground is the theme's (the bar with
+           no saved color, the About card, the Appearance preview) both are in the page and the theme shows one: a theme whose color scheme is light hides the
+           file for a dark ground. The list is every such theme this install has, the custom palette included. */
+        .jen-own-logo--on-light { display: none; }
+        {% for _theme_id, _theme_css in theme_css if 'color-scheme:light;' in _theme_css %}
+        :root[data-theme="{{ _theme_id }}"] .jen-own-logo--on-dark { display: none; }
+        :root[data-theme="{{ _theme_id }}"] .jen-own-logo--on-light { display: inline-block; }
+        {% endfor %}
+        .jen-own-logo--about { height: 56px; width: auto; max-width: 100%; filter: drop-shadow(0 0 16px color-mix(in srgb, var(--primary) 25%, transparent)); }
         .nav-brand-version { color: var(--text-muted); font-size: 11px; font-weight: 400; display: inline-block; white-space: nowrap; }
         .nav a.nav-link { color: var(--text-muted); padding: 6px 10px; border-radius: var(--radius); font-size: 13px; display: flex; align-items: center; gap: 5px; text-decoration: none; white-space: nowrap; }
         .nav a.nav-link:hover, .nav a.nav-link.active { background: var(--surface2); color: var(--text); text-decoration: none; }
@@ -1238,7 +1247,15 @@ window.jenDialog = (function() {
 <div class="nav-inner">
     <a href="/" class="nav-brand">
         <span class="nav-brand-logo-wrap">
-            <img src="{{ branding_nav_logo or '/static/icons/jen-logo-navbar.png' }}" alt="Jen" class="nav-brand-logo">
+            {# Q265 - an uploaded logo; else Jen's own, light or dark by what is behind it: the saved bar color when there is one, else the theme #}
+            {% if branding_nav_logo %}
+            <img src="{{ branding_nav_logo }}" alt="Jen" class="nav-brand-logo">
+            {% elif branding_nav_ground %}
+            <img src="/static/icons/jen-logo-navbar{{ '-light' if branding_nav_ground == 'light' else '' }}.svg" alt="Jen" class="nav-brand-logo">
+            {% else %}
+            <img src="/static/icons/jen-logo-navbar.svg" alt="Jen" class="nav-brand-logo jen-own-logo--on-dark">
+            <img src="/static/icons/jen-logo-navbar-light.svg" alt="Jen" class="nav-brand-logo jen-own-logo--on-light">
+            {% endif %}
             <span class="nav-brand-version">v{{ jen_version }}</span>
         </span>
     </a>

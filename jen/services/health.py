@@ -247,7 +247,10 @@ def _kea_ha_state(ctx) -> Check:
 # v5.67.0-beta.10 (Q122) — only what Jen actually sends. host_cmds carries reservation-add/-del (reservation
 # add, edit, delete and the CSV import); no lease4-*/lease6-* command is sent anywhere in jen/ — the leases
 # page reads Kea's database — so a missing libdhcp_lease_cmds.so used to FAIL this check for a dependency
-# that does not exist.
+# that does not exist. (Q265) That holds for an install that reads Kea's leases from Kea's database, which is every install made by the
+# installer. One that is told its leases are not there (`[kea_db] leases = no`, by hand) reads them with `lease4-get*`
+# (`jen/services/kea_store/api_engine.py`) and is told by the page itself when the hook is missing; this check learns it with the release
+# step that lets an install be set up that way.
 _REQUIRED_HOOKS = {
     "libdhcp_host_cmds.so": "reservation-add / reservation-del (reservation add, edit and delete, CSV import)",
 }

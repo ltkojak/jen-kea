@@ -153,6 +153,8 @@ def api_v1_subnets():
             for sid, info in extensions.SUBNET_MAP.items():
                 if scope is not None and sid not in scope:
                     continue
+                if sid not in active_by_subnet:
+                    continue  # (Q265, BO25) the subnet left the map, or this caller's scope, after the list above was made: it is not in the answer
                 active = active_by_subnet[sid]
                 cur.api_api_v1_subnets_1(sid=sid)
                 reserved = cur.fetchone()["cnt"]

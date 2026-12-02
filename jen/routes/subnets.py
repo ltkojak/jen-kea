@@ -210,6 +210,8 @@ def subnets():
             active_by_subnet = __store.active_counts(list(accessible_subnet_map), scope=subnet_scope)
             with db.cursor() as cur:
                 for subnet_id, info in accessible_subnet_map.items():
+                    if subnet_id not in active_by_subnet:
+                        continue  # (Q265, BO25) the subnet left the map, or this caller's scope, after the list above was made: it is not in the answer
                     active = active_by_subnet[subnet_id]
                     cur.subnets_subnets_1(subnet_id=subnet_id)
                     reserved = cur.fetchone()["cnt"]

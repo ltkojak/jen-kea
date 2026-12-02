@@ -7,6 +7,22 @@
     .app-preview { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
     .app-preview-logo { max-height: 36px; max-width: 180px; border-radius: 4px; border: 1px solid var(--border); padding: 4px; background: var(--surface2); }
     .app-preview-favicon { width: 32px; height: 32px; border-radius: 4px; background: var(--surface2); padding: 2px; }
+    {% if current_user.role == 'superadmin' %}
+    /* Q265 - the Login Page card: the nine controls beside a live preview of the sign-in page. A superadmin's, like the card and its script: an admin's page has none of it. */
+    .login-look-layout { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 24px; align-items: start; }
+    @media screen and (max-width: 900px) { .login-look-layout { grid-template-columns: minmax(0, 1fr); } }
+    .login-look-row { display: grid; grid-template-columns: minmax(0, 1fr) 40px 104px; gap: 8px; align-items: center; margin-bottom: 10px; }
+    .login-look-row label { margin: 0; }
+    .login-look-row .field-error { grid-column: 1 / -1; margin-top: 0; }
+    .login-look-picker { width: 40px; height: 32px; padding: 2px; cursor: pointer; }
+    .login-look-hex { font-family: var(--font-mono); }
+    .login-look-hex:invalid { border-color: var(--danger); }
+    .login-look-range { display: grid; grid-template-columns: minmax(0, 1fr) 144px; gap: 8px; align-items: center; margin: 14px 0; }
+    .login-look-range label { margin: 0; }
+    .login-look-range input { width: 100%; }
+    .login-look-switch { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; cursor: pointer; }
+    #login-look-preview { display: block; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    {% endif %}
 </style>
 <div class="page-header">
     <h1>{{ icon("palette", "ico-lg") }} Appearance</h1>
@@ -14,7 +30,7 @@
 </div>
 
 {% set toc = [('app-branding', 'Branding'), ('app-favicon', 'Favicon'), ('app-icons', 'Brand Icons')] %}
-{% if current_user.role == 'superadmin' %}{% set toc = toc[:1] + [('app-theme', 'Theme')] + toc[1:] %}{% endif %}
+{% if current_user.role == 'superadmin' %}{% set toc = toc[:1] + [('app-theme', 'Theme'), ('app-login', 'Login Page')] + toc[1:] %}{% endif %}
 {% include '_card_toc.html' %}
 
 <div class="settings-cols">
@@ -31,7 +47,13 @@
             <label>Nav Logo</label>
             {# Q248 (addition 17) - the logo in use is always shown beside its upload control: the uploaded one with its Remove button, or Jen's own with the word "Default" #}
             <div class="app-preview" id="app-logo-preview">
-                <img src="{{ branding.nav_logo or '/static/icons/jen-logo-navbar.png' }}" alt="Current navigation logo" class="app-preview-logo">
+                {% if branding.nav_logo %}
+                <img src="{{ branding.nav_logo }}" alt="Current navigation logo" class="app-preview-logo">
+                {% else %}
+                {# Q265 - Jen's own logo, light or dark by the theme: base.html's stylesheet shows one of the two #}
+                <img src="/static/icons/jen-logo-navbar.svg" alt="Current navigation logo" class="app-preview-logo jen-own-logo--on-dark">
+                <img src="/static/icons/jen-logo-navbar-light.svg" alt="Current navigation logo" class="app-preview-logo jen-own-logo--on-light">
+                {% endif %}
                 {% if branding.nav_logo %}
                 <form method="POST" action="/settings/remove-nav-logo" class="u-cccfa4"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn-act btn-act-del" data-confirm="Remove logo? This cannot be undone." data-confirm-label="Remove" aria-label="Remove logo">{{ icon_trash() }}</button>
@@ -183,6 +205,78 @@
                     <p>Body text. <span class="u-5872de">Muted text.</span></p>
                 </div>
             </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if current_user.role == 'superadmin' %}
+<!-- Login Page (Q265) - superadmin only, as the Theme card is: it decides what everyone sees before signing in -->
+{% import "_login_look.html" as login_parts with context %}
+{% set login_now = login_parts.L %}
+<div class="card card--wide" id="app-login">
+    <div class="card-header">
+        <span class="card-title">{{ icon("lock") }} Login Page</span>
+    </div>
+    <p class="u-abf201">
+        How the sign-in page, the MFA challenge and the forced password change page look for everyone, whatever theme a person has picked for themselves.
+        The Sign In button takes the accent color, with dark or white text, whichever reads better on it. An uploaded logo (Branding, above) is shown on these pages too.
+    </p>
+    <div class="login-look-layout">
+        <form data-guard-unsaved method="POST" action="/settings/login-look/save" id="login-look-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% for key in login_look_form.color_keys %}
+            <div class="login-look-row">
+                <label for="f-{{ key }}">{{ login_look_form.labels[key] }}</label>
+                <input type="color" class="login-look-picker" data-pairs="{{ key }}" aria-label="{{ login_look_form.labels[key] }} picker" value="{{ login_now.settings[key] | lower }}">
+                <input type="text" name="{{ key }}" id="f-{{ key }}" class="login-look-hex" value="{{ login_now.settings[key] }}"
+                       maxlength="7" pattern="#[0-9A-Fa-f]{6}" placeholder="{{ login_look_form.defaults[key] }}" autocomplete="off" spellcheck="false" required>
+            </div>
+            {% endfor %}
+            <div class="login-look-range">
+                <label for="f-login_anim_opacity">{{ login_look_form.labels['login_anim_opacity'] }} <span id="login-look-opacity-value">{{ login_now.settings['login_anim_opacity'] }}</span></label>
+                <input type="range" name="login_anim_opacity" id="f-login_anim_opacity" min="0" max="{{ login_look_form.opacity_max }}" step="0.01" value="{{ login_now.settings['login_anim_opacity'] }}">
+            </div>
+            {% for key in login_look_form.switch_keys %}
+            <label class="login-look-switch" for="f-{{ key }}">
+                <input type="checkbox" name="{{ key }}" id="f-{{ key }}" value="1" {% if login_now.settings[key] == '1' %}checked{% endif %}>
+                {{ login_look_form.labels[key] }}
+            </label>
+            {% endfor %}
+            <div class="flex gap-2 mt-3">
+                <button type="submit" class="btn btn-primary">{{ icon("save") }} Save Login Page</button>
+                <button type="submit" formaction="/settings/login-look/reset" formnovalidate class="btn btn-secondary" data-confirm="Reset the login page to Jen's default look? The colors saved here are replaced." data-confirm-label="Reset">{{ icon("rotate-ccw") }} Reset to Defaults</button>
+            </div>
+            <div class="form-hint mt-3">The preview follows every control at once. Nothing changes for anyone until you save.</div>
+        </form>
+
+        <div>
+            <div class="form-hint u-4e420a">Live preview</div>
+            {# the preview is the sign-in card itself, drawn in a shadow root with the stylesheet the real pages link (static/css/login-look.css), so this page's theme cannot reach it #}
+            <div id="login-look-preview" role="img" aria-label="Preview of the sign-in page" inert></div>
+            <template id="login-look-preview-template">
+                <link rel="stylesheet" href="/static/css/login-look.css?v={{ jen_version }}">
+                <div class="login-look login-look--stage">
+                    {{ login_parts.layers(preview=true) }}
+                    <div class="login-wrap">
+                        <div class="login-card">
+                            {{ login_parts.logo(preview=true) }}
+                            <div class="divider"></div>
+                            <div class="form-group">
+                                <label for="login-preview-username">Username</label>
+                                <input id="login-preview-username" type="text" placeholder="Enter username" tabindex="-1" readonly>
+                            </div>
+                            <div class="form-group">
+                                <label for="login-preview-password">Password</label>
+                                <input id="login-preview-password" type="text" placeholder="Enter password" tabindex="-1" readonly>
+                            </div>
+                            <button type="button" class="login-btn" tabindex="-1">Sign In →</button>
+                            <div class="login-footer"><span class="version-badge">v{{ jen_version }}</span></div>
+                        </div>
+                    </div>
+                </div>
+            </template>
+            <script src="/static/js/login-waterfall.js?v={{ jen_version }}" nonce="{{ csp_nonce }}"></script>
         </div>
     </div>
 </div>
@@ -416,4 +510,133 @@ function themePaletteWarnings(tokens) {
 
     updatePreview();
 })();
+
+{% if current_user.role == 'superadmin' %}
+// Q265 - the Login Page card: the preview follows every control without a reload. It is the sign-in card in a shadow root, and what it draws is derived HERE
+// by the same rules, from the same table of constants, as the server derives the real pages' (jen/routes/settings/branding.py login_look_derive and
+// LOGIN_LOOK_RULES); tests/e2e/test_q265_b.py compares the two. The card is a superadmin's, and so is this script: an admin's page has neither.
+const LOGIN_LOOK_RULES = {{ login_look_form.rules | tojson }};
+
+function loginLookRgb(hex) { return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]; }
+function loginLookMix(a, b, t) {
+    const x = loginLookRgb(a), y = loginLookRgb(b);
+    return '#' + [0, 1, 2].map((i) => Math.floor(x[i] + (y[i] - x[i]) * t + 0.5).toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+function loginLookLuminance(hex) {
+    const c = loginLookRgb(hex).map((v) => { const n = v / 255; return n <= 0.03928 ? n / 12.92 : Math.pow((n + 0.055) / 1.055, 2.4); });
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+function loginLookContrast(a, b) {
+    const x = loginLookLuminance(a), y = loginLookLuminance(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+function loginLookRgba(hex, alpha) { return 'rgba(' + loginLookRgb(hex).join(', ') + ', ' + alpha + ')'; }
+// v: {bg, card, accent, rain, glow} as #RRGGBB and opacity as a number. Returns {side, vars}: the names and values templates/_login_look.html writes for a saved look.
+function loginLookVars(v) {
+    const k = LOGIN_LOOK_RULES;
+    const better = (ground) => (loginLookContrast(k.dark, ground) >= loginLookContrast(k.white, ground) ? k.dark : k.white);
+    const reads = (color, ground, pole) => {
+        let out = color, step = 0;
+        while (loginLookContrast(out, ground) < k.floor && step * k.reads_step < 1) {
+            step += 1;
+            out = loginLookMix(color, pole, Math.min(1, step * k.reads_step));
+        }
+        return out;
+    };
+    const buttonText = better(v.accent);
+    let deep = loginLookMix(v.accent, k.black, k.button_deep);
+    if (loginLookContrast(buttonText, deep) < k.floor) deep = v.accent;
+    const ground = loginLookMix(v.bg, v.card, k.card_alpha);
+    const pole = better(ground);
+    const side = pole === k.dark ? 'light' : 'dark';
+    const text = reads(k.text[side], ground, pole);
+    const vars = {
+        '--login-bg': v.bg,
+        '--login-card': loginLookRgba(v.card, k.card_alpha),
+        '--login-text': text,
+        '--login-muted': reads(k.muted[side], ground, pole),
+        '--login-label': reads(loginLookMix(v.accent, k.label_toward[side], k.label_mix), ground, pole),
+        '--login-placeholder': k.placeholder[side],
+        '--login-accent-ink': reads(v.accent, ground, pole),
+        '--login-btn-from': v.accent,
+        '--login-btn-to': deep,
+        '--login-btn-text': buttonText,
+        '--login-glow': v.glow,
+        '--login-glow-2': loginLookMix(v.glow, k.black, k.glow_second),
+        '--login-anim-opacity': Number(v.opacity).toFixed(2),
+        '--login-rain-bright': loginLookMix(v.rain, k.white, k.rain_bright),
+        '--login-rain-mid': v.rain,
+        '--login-rain-dim': loginLookMix(v.rain, v.bg, k.rain_dim),
+        '--login-rain-fade': loginLookRgba(v.bg, k.rain_fade),
+    };
+    k.accent_alphas.forEach((pct) => { vars['--login-accent-' + String(pct).padStart(2, '0')] = loginLookRgba(v.accent, pct / 100); });
+    k.text_alphas.forEach((pct) => { vars['--login-text-' + String(pct).padStart(2, '0')] = loginLookRgba(text, pct / 100); });
+    return { side: side, vars: vars };
+}
+
+(function() {
+    const form = document.getElementById('login-look-form');
+    const host = document.getElementById('login-look-preview');
+    if (!form || !host || !host.attachShadow) return;
+    const HEX = /^#[0-9A-Fa-f]{6}$/;
+    const root = host.attachShadow({ mode: 'open' });
+    root.appendChild(document.getElementById('login-look-preview-template').content.cloneNode(true));
+    const stage = root.querySelector('.login-look');
+    const canvas = root.querySelector('.bg-canvas');
+    const logo = root.querySelector('.logo-img');
+    const opacity = document.getElementById('f-login_anim_opacity');
+    const hexField = (key) => document.getElementById('f-' + key);
+    // the last VALID value of each color: a field that is being typed, and does not hold a color yet, changes nothing
+    const colors = {};
+    form.querySelectorAll('.login-look-hex').forEach((field) => { colors[field.name] = field.value.toUpperCase(); });
+
+    function apply() {
+        const derived = loginLookVars({
+            bg: colors.login_bg_color, card: colors.login_card_color, accent: colors.login_accent_color,
+            rain: colors.login_waterfall_color, glow: colors.login_glow_color, opacity: opacity.value,
+        });
+        Object.keys(derived.vars).forEach((name) => { stage.style.setProperty(name, derived.vars[name]); });
+        stage.dataset.side = derived.side;
+        // Jen's own logo is the light or the dark file by the card; an uploaded logo carries neither name and stays
+        if (logo && logo.dataset.logoDark) logo.src = derived.side === 'light' ? logo.dataset.logoLight : logo.dataset.logoDark;
+        canvas.hidden = !hexField('login_anim_enabled').checked;
+        root.querySelector('.bg-grid').hidden = !hexField('login_grid_enabled').checked;
+        root.querySelectorAll('.orb').forEach((orb) => { orb.hidden = !hexField('login_glow_enabled').checked; });
+        document.getElementById('login-look-opacity-value').textContent = Number(opacity.value).toFixed(2);
+        if (canvas.jenWaterfall) canvas.jenWaterfall.recolor();
+    }
+
+    form.querySelectorAll('.login-look-hex').forEach((field) => {
+        field.addEventListener('input', () => {
+            const value = field.value.trim();
+            if (!HEX.test(value)) return;
+            colors[field.name] = value.toUpperCase();
+            const picker = form.querySelector('.login-look-picker[data-pairs="' + field.name + '"]');
+            if (picker) picker.value = value.toLowerCase();
+            apply();
+        });
+    });
+    form.querySelectorAll('.login-look-picker').forEach((picker) => {
+        picker.addEventListener('input', () => {
+            const field = hexField(picker.dataset.pairs);
+            field.value = picker.value.toUpperCase();
+            colors[field.name] = field.value;
+            apply();
+        });
+    });
+    opacity.addEventListener('input', apply);
+    form.querySelectorAll('input[type=checkbox]').forEach((box) => { box.addEventListener('change', apply); });
+
+    apply();
+    // the waterfall measures its canvas, so it starts once the preview's stylesheet has given the canvas its size
+    const sheet = root.querySelector('link[rel=stylesheet]');
+    const startWaterfall = () => { if (window.jenLoginWaterfall) window.jenLoginWaterfall(canvas); };
+    if (sheet && !sheet.sheet) {
+        sheet.addEventListener('load', startWaterfall);
+        sheet.addEventListener('error', startWaterfall);
+    } else {
+        startWaterfall();
+    }
+})();
+{% endif %}
 {% endblock %}

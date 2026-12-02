@@ -1360,17 +1360,38 @@ full page. The message is cut to 300 characters, reaches the page through `{{ me
 - `tests/test_search_mark.py::TestMarkMatch`
 - `tests/test_search_mark.py::TestTheMacro`
 
+## The sign-in pages' look (7.3.0)
+
+### LOOK-001 - A stored value of the sign-in pages' look reaches a page only through one validator
+**Rule.** The sign-in page, the MFA challenge and the forced password change page are drawn for a client that has not signed in, from nine rows of the `settings` table (five colors, an opacity, three
+switches). `login_look()` is the one reader of them: each stored value passes `login_look_clean`, the rule the Save route applies (a color is `#` and exactly six hex digits, the opacity a number from 0 to
+0.6 with at most two decimals, a switch `1` or `0`), and a missing or a failing value reads as its default, so text that was put in the table by any other road never reaches a page. Every color a page draws
+is derived from those nine by `login_look_derive`; no template computes or names one. The two routes that write the rows are a superadmin's, and there is no route a client that has not signed in can ask
+for the settings: the pages carry the look and nothing else of Jen's configuration. The Sign In button's text is the dark text or white, whichever reads better on the accent, and reaches 4.5:1 on every
+accent.
+**Established.** Q265.
+**Enforced at.** `jen/routes/settings/branding.py` (`login_look`, `login_look_clean`, `login_look_derive`, `save_login_look`, `reset_login_look`) and `templates/_login_look.html`.
+**Tests.**
+- `tests/test_q265_b.py::TestOneReader`
+- `tests/test_q265_b.py::TestHostileValues`
+- `tests/test_q265_b.py::TestAnUpgrade`
+- `tests/test_q265_b.py::TestAuthorization`
+- `tests/test_q265_b.py::TestTheUnauthenticatedPage`
+- `tests/test_q265_b.py::TestTheButton`
+
 ## What Kea keeps (the door, 7.3.0)
 
 The ids of this section are `KEASTORE-nnn`; `STORE-001` above is a different rule and keeps its name.
 
 ### KEASTORE-001 - Kea's database is read and written through one door
-**Rule.** Every statement over Kea's tables (`lease4`, `lease6`, `hosts`, `ipv6_reservations`, `dhcp4_options`, `dhcp6_options`) is in `jen/services/kea_store/sql_engine.py`, and Kea's database is
-opened there only. A caller reads through a function of `jen.services.kea_store`, or holds `kea_store.statements()`: one connection that can run only the engine's named statements, each moved from
-the module named in its docstring with its text unchanged, and that has no `execute`. What is outside the door is on two reviewed lists with the reason beside each entry: the conditions two pages
-still hand to the door, the pool-use statement, the identifier repair and the "Kea database" check (SQL-only by decision), the names `jen.plugin_api` exports, and the bundled plugins. A number on
-those lists only goes down.
-**Established.** Q261, Q262 (the lease half), Q263 (the reservation half, the alert loop's reads, and the whole-tree guard).
+**Rule.** Every statement over Kea's tables (`lease4`, `lease6`, `hosts`, `ipv6_reservations`, `dhcp4_options`, `dhcp6_options`) that a page, the REST API or the alert loop runs is in
+`jen/services/kea_store/sql_engine.py`. A caller reads through a function of `jen.services.kea_store`, or holds `kea_store.statements()`: one connection that can run only the engine's named statements,
+each moved from the module named in its docstring with its text unchanged, and that has no `execute`. Kea's database is opened by that engine and by exactly these, each SQL-only by decision and each
+on a reviewed list with its reason: `jen/services/dbexport.py` (the export, the import and the migration of Kea's database, on a connection of its own), `jen/services/health.py` and
+`jen/routes/database.py` (the "Kea database" check and the identifier repair), the names `jen.plugin_api` exports, and the bundled plugins. Outside the door no string of the program names one of
+Kea's tables and nothing calls the driver's `connect`, except in the files those lists name. A number on a list only goes down. (7.3.0-beta.1 said the database "is opened in one module"; `dbexport`
+was on no list then, and the first two counters did not see a statement written in pieces, a table named through a variable or the driver called directly: BO3 and BO4 of the pass on that beta.)
+**Established.** Q261, Q262 (the lease half), Q263 (the reservation half, the alert loop's reads, and the whole-tree guard), Q265 (the two wider counters, `dbexport` on the lists).
 **Enforced at.** `jen/services/kea_store/sql_engine.py` (`Statements`, `statements`, `statements6`) and `jen/services/kea_store/__init__.py`.
 **Tests.**
 - `tests/test_kea_store.py::TestTheDoorIsTheOnlyWayToKeasDatabase` (the whole tree: statements over Kea's tables per file, and every import of or reach for a function that opens Kea's database)
@@ -1394,7 +1415,10 @@ past its expiry. A change to either spelling runs the vector against both.
 **Rule.** Every function of `jen.services.kea_store` that reads takes `scope`, keyword-only and with no default: `Scope.ALL`, or the subnets of the account (`access.scope_for_user()`) or of the API key
 (`access.scope_for_key(row)`). A read whose statement carries the restriction applies it in the engine (`sql_engine.restrict`, which writes the clause `add_subnet_restriction` writes). A read whose
 statement has no subnet in it answers for every subnet and takes `Scope.ALL` only, so a caller cannot believe it was restricted: that caller judges the row's subnet itself and says where in a comment.
-The statements a caller runs on `kea_store.statements()` (Q263: the reservation half and the alert loop's reads) are NOT under this rule yet: each is the caller's own statement, restriction included, as it was before it moved, held by `tests/test_q263.py` for an account with every subnet and for one with a single subnet, and by sweep S16. They come under it when they are folded into scoped functions.
+The statements a caller runs on `kea_store.statements()` (Q263: the reservation half and the alert loop's reads) are NOT under this rule yet: each is the caller's own statement, restriction included, as it was before it moved, held by `tests/test_q263.py` for an account with every subnet and for one with a single subnet. (Sweep S16 holds something narrower: that a
+function which reads the subnet map names a scoping word. A statement in a function that does not touch the map is held by the record alone.) The same is true of the functions a holder runs its lease
+statements through (`lease_count_on`, `lease_rows_on`, `pool_use_on`, `held_rows_on`, `reservation_page_on`): they take no scope and the holder restricts. They come under this rule when they are
+folded into scoped functions.
 **Established.** Q260 (the scope and the two functions of the access layer), Q261 (the first reads through the door).
 **Enforced at.** `jen/services/kea_store/__init__.py` (`_leases`, `_leases_of_every_subnet`), `jen/services/kea_store/sql_engine.py::restrict`, `jen/services/access.py` (`scope_for_user`, `scope_for_key`).
 **Tests.**
@@ -1407,14 +1431,66 @@ The statements a caller runs on `kea_store.statements()` (Q263: the reservation 
 ### KEASTORE-006 - Which store Jen reads is a function of `jen.config`, never of a Kea reply
 **Rule.** `kea_store.engine()` answers from `[kea_db]` alone: `host`, and the switches `leases` and `reservations` (each yes unless it says no), one resolution for leases and one for reservations.
 It asks Kea nothing and opens no connection, so the same file gives the same answer with Kea down. A blank `[kea_db] host` means no Kea database: `get_kea_db()` raises a connection failure with that
-reason and dials nothing (PyMySQL reads a blank host as the local machine).
-**Established.** Q260.
+reason and dials nothing (PyMySQL reads a blank host as the local machine), and so does the export's own connection (`dbexport._direct_kea_conn`, Q265: it dialed the local machine through 7.3.0-beta.1).
+**Established.** Q260; Q265 (the export's connection).
 **Enforced at.** `jen/services/kea_store/model.py::resolve` (pure), `jen/services/kea_store/__init__.py::engine`, `jen/config.py::AppConfig.apply` (the one reader of the two switches), `jen/models/db.py::get_kea_db`.
 **Tests.**
 - `tests/test_kea_store.py::TestTheModelImportsNothingOfJen`
 - `tests/test_kea_store.py::TestTheEngineIsAFunctionOfKeaDb`
 - `tests/test_kea_store.py::TestKeaDbsTwoSwitchesAreRead`
 - `tests/test_kea_store.py::TestABlankKeaDatabaseHostDialsNothing`
+- `tests/test_kea_store.py::TestTheDoorIsTheOnlyWayToKeasDatabase` (the export's connection refuses a blank host and hands the driver nothing)
+
+### KEASTORE-003 - Kea is asked for its leases in pages of one limit, from one function
+**Rule.** `lease4-get-page` is sent from one function (`api_engine._walk_every_lease`) with one limit (`LEASE_PAGE_LIMIT`, 1,000). No module outside `jen/services/kea_store/api_engine.py` sends a lease
+command, and `lease4-get-all` is sent from nowhere. Kea's memfile backend answers a large `limit` in time that grows with its square: at 50,000 leases a limit of 100,000 took 25 seconds, and a limit of
+a million stopped the daemon answering until it was killed. Kea also answers no DHCP packet while a lease command runs: `lease4-get-all` asked once every five seconds dropped packets at 50,000 leases,
+and a walk in pages of 1,000 dropped none at 200,000 (measured on kea-dhcp4 3.0.5 and 3.2.1; `docs/ARCHITECTURE.md` section 3.18).
+**Established.** Q265.
+**Enforced at.** `jen/services/kea_store/api_engine.py` (`_walk_every_lease`, `LEASE_PAGE_LIMIT`, `MAX_PAGES`).
+**Tests.**
+- `tests/test_q265_engine.py::TestThePageLimit` (the walk's pages and their limit; the command's name and the key `limit` are each written once in the whole tree; no lease command outside the engine)
+
+### KEASTORE-005 - A read of Kea's leases that could not be made is an error, never an empty answer
+**Rule.** Where leases are read from Kea itself, a read that could not be made raises `StoreUnavailable` with a sentence: no server, no answer, the lease commands not loaded, a refusal, an answer that
+is not a list of leases, one lease that cannot be read, pages that do not ascend. `None` is "asked, not there" and an empty list is "asked, none" (Kea's result 3). The reading of every lease
+(`snapshot.LeaseSnapshot`) is whole or it is not a reading: a walk that fails is not kept, is not served, and does not make an older reading new again. A caller that decides something on a count (the
+alert loop, the check before a subnet is deleted) therefore stops on a Kea that did not answer; it never reads "no leases".
+**Established.** Q265.
+**Enforced at.** `jen/services/kea_store/api_engine.py` (`_ask`, `_lease`, `_leases_of`, `_walk_every_lease`) and `jen/services/kea_store/snapshot.py::LeaseSnapshot.leases`.
+**Tests.**
+- `tests/test_q265_engine.py::TestAsking`
+- `tests/test_q265_snapshot_model.py::TestTheWalk` (a seeded walk over every operation and fault; five rules after every step)
+- `tests/test_q265_snapshot_model.py::TestOneWalkAtATime`
+
+### KEASTORE-009 - A thread holds one connection of a Kea pool, and a wait for a pool ends
+**Rule.** `kea_db()` and `kea6_db()` entered on a thread that is already inside one hand back the connection that thread holds (one connection for both when IPv6 is in the same database); only the
+outermost block commits, rolls back and returns it. A door function called by a holder of `statements()` therefore runs on the holder's connection, wherever it is written. A wait for a pool whose every
+connection is out ends after `POOL_WAIT_S` (20 s) with a connection failure, on all three pools. 7.3.0-beta.1 had neither: five routes took two of the Kea pool's ten connections each, and ten such
+requests at one slow moment waited for an eleventh for ever (BO1 of the pass on that beta: every page that reads Kea, the REST API and the alert loop stopped until Jen was restarted). Jen's own pool is
+NOT shared this way: a nested `jen_db()` is a connection of its own that commits by itself, and the wait limit is what ends a wait there.
+**Established.** Q265.
+**Enforced at.** `jen/models/db.py` (`_one_per_thread`, `kea_db`, `kea6_db`, `_pool_class`, `POOL_WAIT_S`).
+**Tests.**
+- `tests/test_q265_pool.py::TestOneConnectionPerThread`
+- `tests/test_q265_pool.py::TestTheWaitEnds`
+- `tests/test_q265_pool.py::TestEveryPoolIsBounded`
+- `tests/test_q265_pool.py::TestTenAtOnce` (the measured failure: ten bulk releases at once under a held lock, the real pool)
+- `tests/conftest.py` (`_no_thread_takes_two_kea_connections`: every test of the suite fails if a thread takes a second connection of a Kea pool while it holds one)
+
+### KEASTORE-010 - Both engines answer every lease read with rows of one shape, and each difference has a name
+**Rule.** Every lease function of `sql_engine.py` has a function of the same name and arguments in `api_engine.py`, and the door hands a caller whichever engine `jen.config` names; no caller knows which
+answered. The nine statements of `Statements` that read the lease table (`sql_engine.LEASE_STATEMENTS`) are run only through the door's functions for holders, never by name from a module outside it.
+The two records of what every reader answers from Kea's database (`tests/test_q259.py`, `tests/test_q263.py`) are run a second time with leases read from Kea, and an answer equals the record unless the
+capture is named with its reason. The named differences of the engines themselves: a lease that never expires is current where leases are read from Kea and not current in Kea's database row; a lease
+with no hostname is `""`, not NULL; rows equal in what a statement orders by come in address order; names are compared and sorted without regard to case, by their characters.
+**Established.** Q265.
+**Enforced at.** `jen/services/kea_store/__init__.py` (`_lease_engine`, `lease_count_on`, `lease_rows_on`, `pool_use_on`, `held_rows_on`, `reservation_page_on`).
+**Tests.**
+- `tests/test_q265_engine.py::TestBothEnginesHaveEveryFunction`
+- `tests/test_q265_engine.py::TestLeaseStatements`
+- `tests/test_q265_record_leases.py::TestEveryLeaseReaderAnswersTheSameFromKea`
+- `tests/test_q265_record_reservations.py::TestEveryReservationReaderAnswersTheSameWithLeasesFromKea`
 
 ## Retired ids
 

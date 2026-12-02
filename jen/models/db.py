@@ -41,6 +41,34 @@ _POOL_RETRY_S = 10.0
 _pool_failed_at: dict = {}  # "jen" / "kea" -> time.monotonic() of the last failed pool creation
 
 
+#: (Q265, BO1) the longest a caller waits for a free connection of a pool whose every connection is out. DBUtils waits with no limit, so a pool whose ten
+#: connections were each held by a thread waiting for an eleventh never answered again until Jen was restarted. The wait now ends, with an ordinary
+#: connection failure the caller already handles; `POOL_BUSY` is its sentence and carries no host and no credential.
+POOL_WAIT_S = 20.0
+POOL_BUSY = "every connection to this database is in use and none came free in time"
+
+_bounded_pool_class = None
+
+
+def _pool_class():
+    """`dbutils.pooled_db.PooledDB` whose wait for a free connection ends after `POOL_WAIT_S`. A wait that is woken and still finds no free connection
+    waits again: the limit is on waiting with nothing coming free, never on a pool that is serving its queue."""
+    global _bounded_pool_class
+    if _bounded_pool_class is None:
+        from dbutils.pooled_db import PooledDB as _PooledDB
+
+        class BoundedPool(_PooledDB):
+            def _wait_lock(self):
+                if not self._blocking:
+                    return super()._wait_lock()
+                if not self._lock.wait(POOL_WAIT_S):
+                    raise pymysql.err.OperationalError(1040, POOL_BUSY)
+                return None
+
+        _bounded_pool_class = BoundedPool
+    return _bounded_pool_class
+
+
 def _pool_recently_failed(name: str) -> bool:
     failed = _pool_failed_at.get(name)
     return failed is not None and time.monotonic() - failed < _POOL_RETRY_S
@@ -68,7 +96,7 @@ def _ssl_kwargs(ca_path: str) -> dict:
 
 def _make_jen_pool():
     """Create the Jen DB connection pool."""
-    from dbutils.pooled_db import PooledDB
+    PooledDB = _pool_class()
 
     return PooledDB(
         creator=pymysql,
@@ -91,7 +119,7 @@ def _make_jen_pool():
 
 def _make_kea_pool():
     """Create the Kea DB connection pool."""
-    from dbutils.pooled_db import PooledDB
+    PooledDB = _pool_class()
 
     return PooledDB(
         creator=pymysql,
@@ -224,7 +252,7 @@ def _kea6_targets_same_db() -> bool:
 def _make_kea6_pool():
     """Create a distinct Kea6 DB connection pool — only called when the v6
     connection info genuinely differs from v4's (see _kea6_targets_same_db)."""
-    from dbutils.pooled_db import PooledDB
+    PooledDB = _pool_class()
 
     return PooledDB(
         creator=pymysql,
@@ -329,10 +357,29 @@ def jen_db():
         db.close()
 
 
+# (Q265, BO1) ONE connection of a Kea pool per thread. A `with kea_db()` (or `kea6_db()`) entered on a thread that is already inside one is handed the SAME
+# connection, and only the outermost block commits, rolls back and returns it. 7.3.0-beta.1 moved every statement behind `jen.services.kea_store`, where
+# each function opens its own `kea_db()`; five routes called such a function while they held one, so each request took two of the pool's ten connections,
+# and ten requests at that point held all ten and waited for an eleventh for ever. With this a route and everything it calls run on one connection, as
+# they did through 7.2.2, wherever the inner `with` is written. A nested block that raises leaves the transaction to the block that owns it. The Jen pool
+# is NOT handled this way: a nested `jen_db()` there commits by itself on purpose (an audit row is kept when its caller rolls back), and `POOL_WAIT_S`
+# is what ends a wait on it. `tests/conftest.py` fails any test in which a thread takes a second connection of a Kea pool.
+_held = threading.local()
+
+
 @contextmanager
-def kea_db():
-    """Yield a pooled Kea DB connection; commit/rollback/return automatically."""
-    db = get_kea_db()
+def _one_per_thread(key: str, opener, fresh: bool = False):
+    held = _held.__dict__.setdefault("connections", {})
+    db = held.get(key)
+    if db is not None:
+        if fresh:
+            # the caller must see what another connection has written since the holder's first read (Kea writes its reservations over its own).
+            # It used to open a second connection for that; here the transaction the holder's reads were made in is ended, so the next read is new.
+            db.commit()
+        yield db
+        return
+    db = opener()
+    held[key] = db
     try:
         yield db
         db.commit()
@@ -341,7 +388,17 @@ def kea_db():
             db.rollback()
         raise
     finally:
+        held.pop(key, None)
         db.close()
+
+
+@contextmanager
+def kea_db(fresh: bool = False):
+    """Yield a pooled Kea DB connection; commit/rollback/return automatically. Re-entrant on a thread: see `_one_per_thread`. `fresh=True` is for
+    a read that must see what Kea has written since this thread's block began: on a thread that already holds the connection it ends the
+    transaction its earlier reads were made in (under REPEATABLE READ a later read would still see the moment of the first one)."""
+    with _one_per_thread("kea", get_kea_db, fresh) as db:
+        yield db
 
 
 @contextmanager
@@ -351,18 +408,10 @@ def kea6_db():
     v5.0 Phase 1. Same commit/rollback/return guarantees as jen_db()/kea_db().
     Jen never writes through this connection (it doesn't own those tables,
     same as lease4 today), but the same transactional discipline applies
-    regardless.
+    regardless. Re-entrant on a thread, and one connection with `kea_db()` when both are served by one pool: see `_one_per_thread`.
     """
-    db = get_kea6_db()
-    try:
+    with _one_per_thread("kea" if _kea6_targets_same_db() else "kea6", get_kea6_db) as db:
         yield db
-        db.commit()
-    except Exception:
-        with suppress(Exception):
-            db.rollback()
-        raise
-    finally:
-        db.close()
 
 
 def _drop_pool(pool) -> None:

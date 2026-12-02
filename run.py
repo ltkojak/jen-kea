@@ -275,6 +275,10 @@ def gunicorn_argv(
         "-",
         "--name",
         "jen",
+        # (Q265, BO28) gunicorn 27 opens a control socket under the service account's home at every start. Jen's unit gives that account no
+        # writable home, so every start logged `[ERROR] Control server error: [Errno 30] Read-only file system`, and Jen uses no such socket: a
+        # restart is a SIGTERM to the master (`jen/services/privileged.py`). The floor of `requirements.txt` (27.0.1) has this switch.
+        "--no-control-socket",
         # v5.65.1 - gunicorn finds `jen` through its own CWD (`python -m gunicorn` has no
         # PYTHONPATH here). The Docker image sets no working directory, so from `/` it died with
         # "No module named 'jen'"; pin it to the directory this file, and the `jen/` package, live in.

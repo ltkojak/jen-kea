@@ -212,7 +212,9 @@ def resolve(host: str, leases="yes", reservations="yes") -> StoreInfo:
 class LeaseQuery:
     """What the Leases page asks for (Q262). `subnet_id` is one subnet the caller was checked for, or None for the scope's subnets. `conditions` are
     more conditions of the same WHERE, each `(sql, values)`: the page's "reserved" filter, which asks the reservation table and is written where the
-    reservation rule lives until the reservation half moves behind the door."""
+    reservation rule lives until the reservation half moves behind the door. (Q265) `reserved_of` is the same filter for the engine that reads leases
+    from Kea itself and cannot run a condition of SQL: a function of no arguments that gives the hardware addresses (hex, capitals) of the clients the
+    caller counts as reserved. It is called only by that engine, and only when `conditions` is not empty."""
 
     subnet_id: int | None = None
     show_expired: bool = False
@@ -220,6 +222,7 @@ class LeaseQuery:
     search: str = ""
     expiring: bool = False
     conditions: tuple = ()
+    reserved_of: object = None
     sort: str = "expires"
     desc: bool = True
     per_page: int | None = None

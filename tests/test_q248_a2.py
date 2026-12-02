@@ -383,7 +383,9 @@ class TestThe404Page:
         assert '<a href="/login" class="btn">Sign in</a>' in body
         src = _src("error.html")
         assert ".wrap { width:100%; max-width:400px; padding:20px; }" in src and "padding:44px 40px 36px" in src
-        assert 'src="/static/icons/jen-logo-wide.png"' in src
+        # Q265: Jen's new logo, the file without the drawn tagline, as two files (light letters for a dark surface, dark letters for a light one)
+        assert 'src="/static/icons/jen-logo-transparent.svg"' in src
+        assert 'src="/static/icons/jen-logo-transparent-light.svg"' in src and "jen-logo-wide.png" not in src
 
     @pytest.mark.parametrize("headers", [{"HX-Request": "true"}, {"Sec-Fetch-Mode": "cors"}])
     def test_a_request_nobody_reads_gets_the_small_page(self, logged_in_client, headers):
@@ -620,35 +622,58 @@ class TestTheSmallerOnes:
         assert ".card[data-collapsible].collapsed > .card-header { margin-bottom: 0; }" in toc
 
     def test_the_forced_password_change_card_is_the_sign_in_card(self):
+        # Q265: it is the sign-in card by construction. Both pages draw the ONE partial's look (templates/_login_look.html and static/css/login-look.css) and
+        # neither keeps a card rule or a logo of its own. This test pinned the same four declarations and the same logo line in both files.
         forced, login = _src("force_password_change.html"), _src("login.html")
-        assert 'src="/static/icons/jen-logo-wide.png" alt="Jen" class="logo-img"' in forced
+        for page in (forced, login):
+            assert '{% import "_login_look.html" as look with context %}' in page
+            assert "{{ look.head() }}" in page and "{{ look.layers() }}" in page and "{{ look.logo() }}" in page
+            assert "max-width: 400px" not in page and "border-radius: 12px" not in page and "logo-img" not in page
+        assert '<div class="brand">' not in forced
+        assert '<div class="card login-card">' in forced and '<div class="login-card">' in login
+        css = (ROOT / "static" / "css" / "login-look.css").read_text(encoding="utf-8")
+        for shared in (
+            "max-width: 400px",
+            "padding: 40px 40px 36px",
+            "border-radius: 12px",
+            "background: var(--login-card);",
+        ):
+            assert shared in css, shared
+        partial = _src("_login_look.html")
         assert (
-            '<div class="logo-sub">The Kea DHCP Management Console</div>' in forced
-            and '<div class="brand">' not in forced
+            'class="logo-img"' in partial and '<div class="logo-sub">The Kea DHCP Management Console</div>' in partial
         )
-        for shared in ("max-width: 400px", "padding: 44px 40px 36px", "border-radius: 12px", "rgba(14, 22, 30, 0.92)"):
-            assert shared in forced and shared in login, shared
 
-    def test_the_four_sign_in_buttons_share_one_fill_that_holds_white(self):
-        fill = "linear-gradient(135deg, #005f92, #0077b6)"
-        for name in ("login.html", "force_password_change.html", "mfa_challenge.html"):
-            assert fill in _src(name), name
+    def test_the_four_sign_in_buttons_share_one_fill_that_holds_its_text(self):
+        """Q248 (V4) held white at 4.5:1 on a fixed dark blue. Q265 (the maintainer's decision): the fill is the Login Page accent, with the dark text or white,
+        whichever reads better on it. The floor is the same 4.5:1 and it holds for EVERY accent (tests/test_q265_b.py walks a grid and the worst case); this
+        test keeps what it always held: the four buttons share ONE fill, and its text reads on both ends of it."""
+        from jen.routes.settings import branding
+
+        fill = "linear-gradient(135deg, var(--login-btn-from), var(--login-btn-to))"
+        shared = (ROOT / "static" / "css" / "login-look.css").read_text(encoding="utf-8")
+        rule = shared[shared.index(".login-look .login-btn {") :]
+        rule = rule[: rule.index("}")]
+        assert "background: " + fill in rule and "color: var(--login-btn-text);" in rule
+        for name, button in (
+            ("login.html", '<button type="submit" class="btn-login login-btn">'),
+            ("force_password_change.html", '<button type="submit" class="btn-submit login-btn">'),
+            ("mfa_challenge.html", '<button type="submit" class="btn login-btn">'),
+        ):
+            assert button in _src(name), name
+            assert "linear-gradient(135deg" not in _src(name), f"{name} has a fill of its own"
         css = (ROOT / "static" / "css" / "session-watch.css").read_text(encoding="utf-8")
-        assert ".jen-dialog .btn-primary { background: " + fill in css
-        for text in (_src("login.html"), _src("force_password_change.html"), _src("mfa_challenge.html"), css):
+        assert ".jen-dialog .btn-primary { background: " + fill in css and "color: var(--login-btn-text); }" in css
+        for text in (_src("login.html"), _src("force_password_change.html"), _src("mfa_challenge.html"), css, shared):
             assert not re.search(
                 r"background:\s*(linear-gradient\(135deg,\s*#0077b6,\s*#00b4d8\)|#00b4d8);[^}]*color:\s*#fff", text
             )
-
-        def contrast_with_white(hex_color):
-            def channel(v):
-                v /= 255
-                return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
-
-            r, g, b = (int(hex_color[i : i + 2], 16) for i in (1, 3, 5))
-            return 1.05 / (0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b) + 0.05)
-
-        assert contrast_with_white("#005f92") >= 4.5 and contrast_with_white("#0077b6") >= 4.5
+        look = branding.login_look_derive(dict(branding.LOGIN_LOOK_DEFAULTS))
+        assert look["vars"]["--login-btn-from"] == "#00B4D8" and look["button_text"] == "#050505"
+        for end in look["button_fill"]:
+            assert branding.login_contrast(look["button_text"], end) >= 4.5, end
+        # the control: white, which the old fill held, is 2.46:1 on Jen Blue
+        assert branding.login_contrast("#FFFFFF", "#00B4D8") < 3
 
     def test_the_more_sheet_has_a_close_button_ahead_of_its_search_field(self, logged_in_client):
         body = _body(logged_in_client, "/about")

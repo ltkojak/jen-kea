@@ -55,6 +55,17 @@ def _counted_subnet_ids(account) -> str:
     return ",".join(str(i) for i in account.accessible_subnet_ids(extensions.SUBNET_MAP))
 
 
+def _reserved_hexes(account) -> frozenset:
+    """(Q265) The Reserved filter for an install whose leases are read from Kea itself: the hardware addresses (hex, capitals) of the clients this
+    account counts as reserved. It is `RESERVED_ANY` and `RESERVED_VISIBLE` asked of the reservation table alone: every IPv4 reservation by hardware
+    address (`V4_RESERVATION`), kept when `sees_reservation_in` says the account counts it."""
+    with __store.statements() as db, db.cursor() as cur:
+        cur.v4_reservations_by_hw(V4_RESERVATION=V4_RESERVATION)
+        return frozenset(
+            row["mac_hex"].upper() for row in cur.fetchall() if sees_reservation_in(account, row["subnet_id"])
+        )
+
+
 def _JEN_VERSION():
     from jen import JEN_VERSION
 
@@ -139,6 +150,7 @@ def leases():
                 search=search,
                 expiring=expiring_only,
                 conditions=tuple(conditions),
+                reserved_of=(lambda: _reserved_hexes(current_user)) if conditions else None,
                 sort=sort,
                 desc=direction == "desc",
                 per_page=per_page,
@@ -430,7 +442,20 @@ def bulk_release_leases():
                     errors += 1
     except Exception as e:
         logger.error(f"Bulk release leases error: {e}")
-        flash("Bulk release failed. Check server logs for details.", "error")
+        if released:
+            # (Q265, BO14) each lease is released and saved as it is reached, so the ones before the failure stand: the page says so and the audit
+            # log has them. It used to say only "failed", with no audit row, while they stood.
+            flash(
+                f"Released {_plural(released, 'lease')}, then the bulk release failed. Check server logs for details.",
+                "warning",
+            )
+            __user.audit(
+                "BULK_RELEASE_LEASES",
+                "leases",
+                f"Released={released} Errors={errors} Stopped=1 by {current_user.username}",
+            )
+        else:
+            flash("Bulk release failed. Check server logs for details.", "error")
         return redirect(url_for("leases.leases"))
 
     flash(

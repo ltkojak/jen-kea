@@ -579,6 +579,8 @@ The themes are listed once. The first row is the install's default look, marked 
 
 The same menu has two more choices, both kept in the browser like the theme: **Display Times** (*Local Browser Time* or *UTC Time*) and **Table Rows** (*Comfortable*, or *Compact* for shorter rows on the list pages of a desktop). The menu works from the keyboard: Tab to the palette button, Space or Enter to open it, the arrow keys to move, Enter to pick, Escape to close. The account menu beside it and each row's action menu work the same way.
 
+**The sign-in page is not part of your theme.** The page you sign in on, the code prompt after it when you use two-factor authentication, and the page that asks for a new password all look the same for everyone: Jen's logo on a dark card over a slow waterfall of ones and zeros, unless your install's superadmin has chosen different colors or uploaded the install's own logo (Settings → Appearance → Login Page). If your browser or operating system is set to reduce motion, the waterfall is a still picture and the glow behind the card does not drift.
+
 ---
 
 ## Staying signed in, unsaved edits, passwords and printing

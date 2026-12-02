@@ -16,6 +16,12 @@
         .wrap { width:100%; max-width:400px; padding:20px; }
         .box { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:44px 40px 36px; text-align:center; box-shadow:0 20px 60px rgba(0,0,0,0.35); }
         .logo-img { height:72px; width:auto; max-width:100%; margin-bottom:24px; }
+        /* Q265 - Jen's logo is two files: light letters for a dark surface, dark letters for a light one. A theme whose color scheme is light shows the second. */
+        .logo-img--on-light { display:none; }
+        {% for _theme_id, _theme_css in (theme_css if theme_css is defined else []) if 'color-scheme:light;' in _theme_css %}
+        :root[data-theme="{{ _theme_id }}"] .logo-img--on-dark { display:none; }
+        :root[data-theme="{{ _theme_id }}"] .logo-img--on-light { display:inline-block; }
+        {% endfor %}
         .rule { height:1px; background:var(--border); margin:0 -40px 28px; }
         h1 { font-size:20px; font-weight:600; margin-bottom:8px; }
         .code { font-size:12px; font-weight:600; letter-spacing:1px; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px; }
@@ -38,7 +44,8 @@
 <body>
 <div class="wrap">
 <div class="box">
-    <img src="/static/icons/jen-logo-wide.png" alt="Jen" class="logo-img">
+    <img src="/static/icons/jen-logo-transparent.svg" alt="Jen" class="logo-img logo-img--on-dark">
+    <img src="/static/icons/jen-logo-transparent-light.svg" alt="Jen" class="logo-img logo-img--on-light">
     <div class="rule"></div>
     {% if code == 404 %}
     <h1>Page not found</h1>

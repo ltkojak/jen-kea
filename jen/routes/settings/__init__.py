@@ -319,6 +319,7 @@ def settings_security():
 @login_required
 @_admin_required
 def settings_appearance():
+    from jen.routes.settings import branding as _branding
     from jen.routes.settings.branding import icon_lists
     from jen.services import theme as _theme
 
@@ -344,6 +345,16 @@ def settings_appearance():
         # Q248 (V4) - the live preview draws what a SAVED custom palette would: the names a theme derives from its tokens, with the values
         # a custom palette is given (its --on-accent is recomputed in the page from the accent being typed)
         theme_custom_derived=_theme.derived_vars(_theme.PRESETS["dark"]["tokens"], preset=False),
+        # Q265 - the Login Page card (superadmin only, as the Theme card is): the nine fields in their order, what each is called, the defaults, and the
+        # constants its live preview derives the page's colors with (the same table the server's own derivation reads). The stored values come from the one reader.
+        login_look_form={
+            "labels": _branding.LOGIN_LOOK_LABELS,
+            "defaults": _branding.LOGIN_LOOK_DEFAULTS,
+            "color_keys": _branding.LOGIN_LOOK_COLOR_KEYS,
+            "switch_keys": _branding.LOGIN_LOOK_SWITCH_KEYS,
+            "opacity_max": _branding.LOGIN_ANIM_OPACITY_MAX,
+            "rules": _branding.LOGIN_LOOK_RULES,
+        },
     )
 
 

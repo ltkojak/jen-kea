@@ -1,0 +1,114 @@
+/* Q265: the look the sign-in page, the MFA challenge and the forced password change page share, and the Login Page card's preview of it. Every color here is a
+   custom property the server writes on `.login-look` from ONE function (jen/routes/settings/branding.py login_look, through templates/_login_look.html); this file
+   names no color of its own but black for a shadow. On a page the root is <body class="login-look">; in the preview it is a box, `.login-look--stage`, inside a
+   shadow root, where this same file is linked. */
+:where(.login-look), :where(.login-look) * { box-sizing: border-box; margin: 0; padding: 0; }
+
+.login-look {
+    background: var(--login-bg);
+    color: var(--login-text);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: 16px;
+    line-height: normal;
+}
+/* the card is centered by its own margins, so a card taller than the window can be scrolled to its top */
+body.login-look { min-height: 100vh; display: flex; overflow-x: hidden; position: relative; }
+.login-look--stage { display: flex; position: relative; overflow: hidden; min-height: 640px; border-radius: 10px; }
+
+/* the waterfall, the grid and the two orbs */
+.login-look .bg-canvas { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; opacity: var(--login-anim-opacity); }
+.login-look .bg-grid {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 1;
+    background-image:
+        linear-gradient(var(--login-accent-03) 1px, transparent 1px),
+        linear-gradient(90deg, var(--login-accent-03) 1px, transparent 1px);
+    background-size: 40px 40px;
+}
+.login-look .orb { position: fixed; border-radius: 50%; filter: blur(80px); opacity: 0.12; z-index: 0; }
+.login-look .orb-1 { width: 500px; height: 500px; background: var(--login-glow); top: -100px; left: -100px; animation: login-orb-drift 20s ease-in-out infinite alternate; }
+.login-look .orb-2 { width: 400px; height: 400px; background: var(--login-glow-2); bottom: -100px; right: -100px; animation: login-orb-drift 25s ease-in-out infinite alternate-reverse; }
+@keyframes login-orb-drift {
+    from { transform: translate(0, 0); }
+    to { transform: translate(40px, 30px); }
+}
+.login-look--stage .bg-canvas, .login-look--stage .bg-grid, .login-look--stage .orb { position: absolute; }
+.login-look [hidden] { display: none; }
+
+/* the card */
+.login-look .login-wrap { position: relative; z-index: 10; width: 100%; max-width: 400px; padding: 20px; margin: auto; }
+.login-look .login-card {
+    background: var(--login-card);
+    border: 1px solid var(--login-accent-20);
+    border-radius: 12px;
+    padding: 40px 40px 36px;
+    backdrop-filter: blur(20px);
+    box-shadow: 0 0 0 1px var(--login-accent-05), 0 20px 60px rgba(0, 0, 0, 0.6), 0 0 40px var(--login-accent-05);
+}
+
+/* the logo: Jen's own carries its tagline in the drawing; an uploaded one is smaller and has the text tagline under it. Neither is ever stretched. */
+.login-look .logo-wrap { text-align: center; margin-bottom: 28px; }
+.login-look .logo-img { height: 124px; width: auto; max-width: 100%; object-fit: contain; filter: drop-shadow(0 0 20px var(--login-accent-22)); }
+.login-look .logo-img--uploaded { height: 72px; }
+.login-look .logo-sub { font-size: 11px; color: var(--login-muted); text-transform: uppercase; letter-spacing: 2px; margin-top: 8px; font-weight: 500; }
+.login-look .divider { height: 1px; background: linear-gradient(90deg, transparent, var(--login-accent-20), transparent); margin: 0 -40px 28px; }
+
+/* the form */
+.login-look .form-group { margin-bottom: 18px; }
+.login-look .login-card label {
+    display: block; font-size: 11px; font-weight: 600; color: var(--login-label);
+    text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 7px;
+}
+.login-look .login-card input[type=text], .login-look .login-card input[type=password] {
+    width: 100%;
+    background: var(--login-accent-04);
+    border: 1px solid var(--login-accent-15);
+    border-radius: 7px;
+    color: var(--login-text);
+    padding: 11px 14px;
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+}
+.login-look .login-card input[type=text]:focus, .login-look .login-card input[type=password]:focus {
+    border-color: var(--login-accent-50);
+    background: var(--login-accent-07);
+    box-shadow: 0 0 0 3px var(--login-accent-08);
+}
+.login-look .login-card input::placeholder { color: var(--login-placeholder); }
+
+/* the button: the accent, with the dark text or white, whichever reads better on it (4.5:1 or more for any accent) */
+.login-look .login-btn {
+    width: 100%;
+    padding: 12px;
+    background: linear-gradient(135deg, var(--login-btn-from), var(--login-btn-to));
+    border: none;
+    border-radius: 7px;
+    color: var(--login-btn-text);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-top: 8px;
+    letter-spacing: 0.3px;
+    transition: opacity 0.2s, transform 0.1s;
+}
+.login-look .login-btn:hover { opacity: 0.9; }
+.login-look .login-btn:active { transform: scale(0.99); }
+
+.login-look .login-footer { text-align: center; margin-top: 24px; }
+.login-look .version-badge {
+    display: inline-block;
+    background: var(--login-accent-08);
+    border: 1px solid var(--login-accent-12);
+    border-radius: 20px;
+    padding: 3px 12px;
+    font-size: 11px;
+    color: var(--login-label);
+    font-family: 'SF Mono', 'Fira Code', Consolas, monospace;
+    letter-spacing: 0.3px;
+}
+
+/* a browser that asks for less motion: the orbs do not drift (static/js/login-waterfall.js draws its one still frame) */
+@media (prefers-reduced-motion: reduce) {
+    .login-look .orb { animation: none; }
+    .login-look .login-btn, .login-look .login-card input { transition: none; }
+}

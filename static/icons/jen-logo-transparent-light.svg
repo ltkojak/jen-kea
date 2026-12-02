@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="3000" height="1463" viewBox="0 0 900 438.9" role="img" aria-labelledby="title">
+<title id="title">Jen</title>
+<defs>
+<linearGradient id="blue" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0086a3"/><stop offset="1" stop-color="#007e99"/></linearGradient>
+<linearGradient id="orbit" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0098b4"/><stop offset="1" stop-color="#0086a3"/></linearGradient>
+</defs>
+<g>
+<path id="orbit-top" fill="url(#orbit)" fill-rule="evenodd" d="M 195 133 C 310 61 484 11 600 11.4 C 684 11.4 735.5 37 735.5 80 C 735.5 112 705 150 660 187 C 686 153 698.5 126 698.5 105 C 698.5 55 645 31.5 568 31.5 C 450 31.5 310 71 195 133 Z"/>
+<path id="orbit-bottom" fill="url(#orbit)" fill-rule="evenodd" d="M 174 217 C 92 274 49 325 57 356 C 65 398 124 421 282 387 C 208 415 135 431 83 428 C 34 425 11.5 406 11.5 377 C 11.5 326 88 263 174 217 Z"/>
+<path id="j" fill="url(#blue)" fill-rule="evenodd" d="M 312 105.9 H 461 L 399 298 C 383 348 339 379.5 282 379.5 H 178 C 142 379.5 125 359 141 331 L 156.9 302.7 H 276 C 299 302.7 315 290 323 269 L 356.1 167.2 H 275.4 L 298.8 114.7 Q 303 105.9 312 105.9 Z"/>
+<path id="e" fill="#141414" fill-rule="evenodd" d="M 549 175.7 C 615 175.7 662.7 212 662.7 280 Q 662.7 289 661.3 297.8 H 501.7 C 509.7 322.1 530.9 333.8 560.1 333.8 C 584.4 333.8 604.2 324.6 620.5 310 L 655.1 343.6 C 630.8 371.4 594.4 386.1 553.3 386.1 C 482.2 386.1 435.4 344.5 435.4 280.2 C 435.4 217 482.6 175.7 549 175.7 Z M 500.1 259.6 H 599.2 C 593.9 235.1 576 221.1 550.3 221.1 C 525.3 221.1 505.7 235.4 500.1 259.6 Z"/>
+<path id="n" fill="#141414" fill-rule="evenodd" d="M 679.8 182.1 H 740.2 V 208 C 758.8 186.1 782.4 175.7 809.7 175.7 C 857.3 175.7 888.3 205.4 888.3 254 V 379 H 823.6 V 265.7 C 823.6 240.9 810 229.3 785.8 229.3 C 760.2 229.3 743.7 244.3 743.7 269.1 V 379 H 679.8 Z"/>
+</g>
+</svg>

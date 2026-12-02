@@ -86,6 +86,9 @@ EXPECTED_ENDPOINTS = {
     "settings.save_theme_default",
     "settings.save_theme_custom",
     "settings.remove_theme_custom",
+    # Q265 - Appearance -> Login Page: the sign-in pages' look, saved and reset.
+    "settings.save_login_look",
+    "settings.reset_login_look",
     "settings.check_update",
     "settings.update_status",
     "settings.self_update",

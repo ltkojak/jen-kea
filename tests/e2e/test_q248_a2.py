@@ -520,7 +520,8 @@ class TestThe404Page:
         box = page.locator(".box").bounding_box()
         assert abs(box["width"] - card["width"]) <= 1 and abs(box["x"] - card["x"]) <= 1, (box, card)
         expect(page.locator(".box h1")).to_have_text("Page not found")
-        expect(page.locator(".box .logo-img")).to_be_visible()
+        # Q265: the page carries Jen's logo as two files (one for a dark surface, one for a light one) and the theme shows exactly one
+        expect(page.locator(".box .logo-img:visible")).to_have_count(1)
         expect(page.locator(".nav")).to_have_count(0)
         assert _no_sideways_scroll(page)
         page.get_by_role("link", name="Sign in").click()
