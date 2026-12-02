@@ -58,15 +58,17 @@
                 </div>
             </div>
         </details>
-        <h3 class="mb-3">Kea's database</h3>
+        <h3 class="mb-3">Kea's database (optional)</h3>
+        {# Q266 - a Kea that keeps its leases in a file (memfile) or in PostgreSQL has no database Jen can read: leave these empty #}
+        <p class="form-hint mb-3" id="kea-db-optional">Fill this in when Kea keeps its leases or its reservations in a MySQL or MariaDB database. Leave the host empty when it does not: Jen then reads Kea's leases from Kea itself, which needs Kea's lease commands hook (<code>libdhcp_lease_cmds.so</code>), and reads no reservations in this release.</p>
         <div class="form-row">
             <div class="form-group">
                 <label for="f-kea_db_host">Database host</label>
-                <input id="f-kea_db_host" type="text" name="kea_db_host" value="{{ kea_db_host }}" required autocapitalize="off" spellcheck="false">
+                <input id="f-kea_db_host" type="text" name="kea_db_host" value="{{ kea_db_host }}" autocapitalize="off" spellcheck="false" aria-describedby="kea-db-optional">
             </div>
             <div class="form-group">
                 <label for="f-kea_db_user">Database username</label>
-                <input id="f-kea_db_user" type="text" name="kea_db_user" value="{{ kea_db_user }}" required>
+                <input id="f-kea_db_user" type="text" name="kea_db_user" value="{{ kea_db_user }}">
             </div>
         </div>
         <div class="form-row">
@@ -92,6 +94,10 @@
             </div>
         </div>
         <button type="submit" class="btn btn-primary">Test &amp; Connect</button>
+        {% if offer_without_kea_db is defined and offer_without_kea_db %}
+        {# Q266 - shown once, after Kea said it keeps a store in MySQL and no database was named #}
+        <button type="submit" class="btn btn-secondary" name="without_kea_db" value="1">Continue without Kea's database</button>
+        {% endif %}
     </form>
     {% include "_setup_nav.html" %}
 </div>

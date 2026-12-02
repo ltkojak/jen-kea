@@ -313,8 +313,10 @@ class TestTheGateOfThisRelease:
         )
         with pytest.raises(StoreUnavailable) as hosts:
             kea_store.needs_sql("hosts")
-        assert "Jen reads Kea's reservations from Kea's database only" in hosts.value.sentence
-        assert hosts.value.sentence.endswith("not in this release.")
+        # (Q266) the reservation half's sentence, as a page now shows it
+        assert hosts.value.sentence == (
+            "No Kea database is configured ([kea_db] host is blank). Jen reads Kea's reservations from Kea's database only in this release."
+        )
 
     def test_one_half_switched_off_is_refused_and_its_neighbor_passes(self, monkeypatch):
         monkeypatch.setattr(extensions, "KEA_DB_HOST", "db.example")
@@ -734,7 +736,9 @@ class TestEveryLeaseReadOfTheDoor:
             if inspect.isfunction(obj) and obj.__module__ == sql_engine.__name__
         )
         assert engine_functions == sorted(
-            LEASE_READS + LEASE6_READS + ("restrict", "statements", "statements6", "reservation_status_condition")
+            LEASE_READS
+            + LEASE6_READS
+            + ("restrict", "statements", "statements6", "reservation_status_condition", "lease_table_rows")
         )
         assert len(LEASE_READS) == 26 and len(set(LEASE_READS)) == 26
         assert set(LEASE_READS + LEASE6_READS) <= set(kea_store.__all__)
@@ -1083,7 +1087,9 @@ class TestTheDoorIsTheOnlyWayToKeasDatabase:
     def test_the_engine_holds_the_statements(self):
         # (Q265) 96: the 90 of 7.3.0-beta.1, the Reservations list's Active condition (moved here from its route), and the five statements that
         # read the reservation half alone for an install whose leases are read from Kea itself
-        assert _tree_counts(kea_sql_statements).pop(ENGINE) == 96
+        # (Q266) 98: the lease table's row count (asked before "the database" is saved as where leases are read) and the reservations of a
+        # client identifier (BO26). A release is still one statement: a DELETE where it was an UPDATE
+        assert _tree_counts(kea_sql_statements).pop(ENGINE) == 98
 
     def test_no_file_gained_a_statement_over_keas_tables(self):
         found = _tree_counts(kea_sql_statements)
@@ -1330,14 +1336,16 @@ class TestTheTwoLeaseWritesThroughTheDoor:
         db.commit()
         return None if row is None else row["state"]
 
-    def test_release_marks_the_one_lease_and_says_how_many(self, vector_rows, db):
+    def test_release_deletes_the_one_lease_and_says_how_many(self, vector_rows, db):
         assert kea_store.active_lease_to_release("10.73.0.1", scope=Scope.ALL) == {
             "subnet_id": 73,
             "mac_hex": "AABBCC730001",
+            "client_id_hex": "",
         }
         assert kea_store.active_lease_to_release("10.73.0.3", scope=Scope.ALL) is None
         assert kea_store.release_lease("10.73.0.1", scope=Scope.ALL) == 1
-        assert self._state(db, 1) == 1 and self._state(db, 2) == 0
+        # (Q266) a released lease is deleted: state 1 is Kea's DECLINED, and the row said so for a day
+        assert self._state(db, 1) is None and self._state(db, 2) == 0
         assert kea_store.release_lease("10.73.0.250", scope=Scope.ALL) == 0
         assert kea_store.active_lease_to_release("10.73.0.1", scope=Scope.ALL) is None
 

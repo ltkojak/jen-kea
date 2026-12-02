@@ -404,6 +404,49 @@ def save_connection(
     __db.reset_kea_pools()
 
 
+# (Q266) Kea's own stores, at the Connect step.
+
+NO_KEA_DATABASE = (
+    "No Kea database is connected: Jen reads Kea's leases from Kea itself (its lease commands hook), and reservations are not read in "
+    "this release. Settings, Kea shows where Kea keeps its data."
+)
+
+
+def kea_stores():
+    """`kea_store.facts.Found` for the Kea just connected (its lease store's type, its hosts databases' types, its hooks), or None when it
+    would not give its configuration."""
+    from jen.services.kea_store import facts
+
+    return facts.ask()
+
+
+def mysql_without_database_sentence(stores) -> str:
+    """What the Connect step says once when no database was named and Kea keeps a store in MySQL."""
+    held = []
+    if stores.leases == "mysql":
+        held.append("leases")
+    if "mysql" in stores.hosts:
+        held.append("reservations")
+    what = " and ".join(held)
+    return (
+        f"Kea says it keeps its {what} in a MySQL database. Enter that database below so Jen reads them from it, or continue without it: "
+        "Jen then reads the leases from Kea itself, and reads no reservations in this release."
+    )
+
+
+def save_store_switches(stores) -> None:
+    """Writes `[kea_db] leases` and `reservations` for a database the operator just named: each yes when Kea says it keeps that store in
+    MySQL. Nothing is written when Kea did not say (`stores` is None): the switches then stand as they were, which for a new file is yes."""
+    if stores is None:
+        return
+    from jen.config import app_config
+    from jen.services import kea_store
+    from jen.services.kea_store import facts
+
+    app_config.write_values(facts.switches(stores))
+    kea_store.drop_lease_snapshot()
+
+
 # ── step 2: what Jen found ──────────────────────────────────────────────────
 
 
@@ -752,6 +795,25 @@ HOOK_LOSS = {
     "host_cmds": "reservations can be listed but not added, edited or deleted",
     "ha_commands": "HA status and maintenance mode are unavailable",
 }
+#: (Q266) what a missing lease_cmds costs, on an install that reads Kea's leases from Kea itself (and only there)
+LEASE_HOOK_LOSS = "no page can show, count or release a lease"
+
+
+def hook_loss() -> dict:
+    """`HOOK_LOSS` for THIS install (Q266): with the lease commands where leases are read from Kea itself, and without the reservation
+    commands where no reservation is read from a database (`kea_store.required_hooks()` is the one list of what an install needs)."""
+    from jen.services import kea_store
+    from jen.services.kea_store import facts
+
+    needed = kea_store.required_hooks()
+    out = dict(HOOK_LOSS)
+    if facts.HOST_HOOK not in needed:
+        out.pop("host_cmds", None)
+    if facts.LEASE_HOOK in needed:
+        out["lease_cmds"] = LEASE_HOOK_LOSS
+    return out
+
+
 HOOK_LABELS = {
     "host_cmds": "host_cmds",
     "lease_cmds": "lease_cmds",

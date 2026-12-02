@@ -667,7 +667,7 @@ def _declined_rows() -> list[dict]:
 
 def _held_rows() -> list[dict]:
 
-    with __store.statements() as db, db.cursor() as cur:
+    with __store.statements(beside_leases=True) as db, db.cursor() as cur:
         return __store.held_rows_on(cur, MAX_DB_ROWS)
 
 

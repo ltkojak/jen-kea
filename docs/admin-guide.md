@@ -132,6 +132,51 @@ Jen creates all required tables automatically on first start and runs schema mig
 
 ---
 
+## Where Kea keeps its data (7.3.0-beta.2)
+
+Kea keeps two things Jen shows: its **leases** and its **reservations**. Kea can keep its leases in a file (`memfile`, Kea's default), in MySQL or MariaDB, or in PostgreSQL. It can keep reservations in its configuration file, in a hosts database, or in both.
+
+Jen reads each of the two in one of two ways:
+
+- **From Kea's database.** Jen connects to Kea's MySQL or MariaDB database (`[kea_db]` in `jen.config`) and reads the tables. This is how every install made before 7.3.0 works, and nothing changes for it on upgrade.
+- **From Kea itself.** Jen asks Kea over its API. For leases this needs Kea's lease commands hook, `libdhcp_lease_cmds.so`. A Kea whose leases are in a file or in PostgreSQL is read this way, and so is a MySQL one that Jen has no account on.
+
+What works in this release:
+
+| | Read from Kea's database | Read from Kea itself |
+|---|---|---|
+| Leases | yes | yes |
+| Reservations | yes | not in this release |
+
+**An install with no Kea database.** Leave Kea's database empty in the setup wizard (or leave `[kea_db] host` blank). The Leases page, the dashboard, Subnets, the IP map, Devices, search, alerts and the REST lease routes all work from Kea itself. The Reservations pages and the REST reservation routes say that reservations are not read on this install, and every lease counts as not reserved. Reservations in Kea's configuration file are not shown on any install yet.
+
+**The card.** Settings, Kea, "Where Kea keeps its data" (superadmin) shows what Jen reads, what Kea itself says about its lease store and its hosts databases, the hook libraries this install needs and whether Kea loads each, and Jen's last reading of the leases. Health has the same comparison as the check "Where Kea keeps its data". The support bundle carries it as `kea-store.json`.
+
+**Changing where leases are read.** On that card, choose "Kea's database" or "Kea itself" and press Check and save. Jen checks the place you chose before it saves anything:
+
+- for Kea itself, it reads the leases from Kea once;
+- for the database, it reads the lease table, and it asks Kea where its leases are. If Kea says they are not in MySQL, nothing is saved.
+
+A check that fails changes nothing and says why. Jen never moves Kea's own data: change Kea first (its `lease-database`), then tell Jen. Where reservations are read from cannot be changed in this release. The change needs a superadmin and a password confirmed in the last ten minutes, and it is one audit row (`SAVE_KEA_STORE`).
+
+To read leases from a database that was never connected, enter it under Databases, Connections first. When a database is named where there was none, Jen reads from it what Kea says it keeps there: its leases, its reservations, or both.
+
+**The lease commands hook.** Where leases are read from Kea itself and Kea does not load `libdhcp_lease_cmds.so`, no page can show a lease, and the Leases page, Health and the card each say so. Add this entry to `hooks-libraries` in `kea-dhcp4.conf` and reload Kea:
+
+```json
+{"library": "libdhcp_lease_cmds.so"}
+```
+
+A bare file name is enough: Kea looks in its own hooks directory. The file comes with Kea's hooks package (`isc-kea-hooks` from ISC's packages). On a server Jen reaches over SSH the card's "Add the lease commands hook" button adds the entry as one change over the file path; Kea's own test of the file refuses it when the library is not installed, and nothing is changed then.
+
+**Releasing a lease deletes it.** Release and bulk release delete the lease, on every install. Before 7.3.0-beta.2 Jen marked the lease's row with state 1, which is Kea's "declined": Kea kept the address out of its pool until the old lease ran out, and Jen's Problems page listed it as an address a client had refused. Where leases are read from Kea itself the lease is deleted with `lease4-del`, on the active server.
+
+"Delete stale" on an install that reads leases from Kea is one command for each lease. If Kea stops answering part-way, the leases already deleted stay deleted; the page says how many, and the audit row carries `Stopped=1`.
+
+A release is refused for a client that has a reservation by its hardware address or by its client identifier: Kea would give it the reserved address again.
+
+**The two switches.** `[kea_db] leases` and `[kea_db] reservations` (each `yes` unless it says `no`) say which of the two the database holds. The card and the wizard write them; you do not need to edit them by hand.
+
 ## Kea Reconnect Settings
 
 By default, Kea shuts itself down if it loses the MySQL connection. Add reconnect settings to prevent this. In `/etc/kea/kea-dhcp4.conf`, add to both `lease-database` and `hosts-databases`:

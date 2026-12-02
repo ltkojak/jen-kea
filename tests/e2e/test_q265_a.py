@@ -9,7 +9,7 @@ suite's real one; the one thing changed for these tests is the switch that says 
 
 * the Leases page lists what Kea answered, sorts it and searches it;
 * the dashboard's numbers count the same leases;
-* a Kea without the hook: the page says it could not load its leases and shows nothing else, and no page of the journey shows a traceback.
+* a Kea without the hook: the page says which hook is not loaded and shows nothing else, and no page of the journey shows a traceback.
 """
 
 import pymysql
@@ -107,15 +107,17 @@ class TestTheLeasesPageFromKea:
 
 
 class TestAKeaWithoutTheLeaseCommands:
-    def test_the_page_says_it_could_not_load_and_shows_no_traceback(self, admin, base_url, leases_from_kea):
+    def test_the_page_says_which_hook_and_shows_no_traceback(self, admin, base_url, leases_from_kea):
         from jen.services.kea_store import api_engine
 
         leases_from_kea.fail["lease4-get-page"] = {"result": 2, "text": "'lease4-get-page' command not supported."}
         api_engine.SNAPSHOT.drop()
         response = admin.goto(f"{base_url}/leases?search=q265-kea")
         assert response.status == 200
-        text = admin.content()
-        assert "Could not load leases" in text
+        text = admin.content().replace("&#39;", "'")
+        # (Q266, BO5) the page says which hook, where it said "Could not load leases. Check server logs for details."
+        assert "Kea's lease commands are not loaded on " in text and "libdhcp_lease_cmds.so" in text
+        assert "Check server logs" not in text
         assert not any(name in text for name in NAMES)
         assert "Traceback" not in text and "StoreUnavailable" not in text
         home = admin.goto(f"{base_url}/")

@@ -60,7 +60,7 @@
 
 set -euo pipefail
 
-JEN_VERSION="7.3.0-beta.1"
+JEN_VERSION="7.3.0-beta.2"
 
 JEN_USER="www-data"
 # v5.67.0-beta.18 (Q132) — every apt-get / pip / venv / systemctl / mysql call's stdout AND stderr goes here
@@ -1428,14 +1428,14 @@ _configure_kea_api() {
 
 _configure_kea_db() {
     blank
-    echo -e "  ${B}Kea MySQL Database${NC}  ${DIM}(connect it later from Jen's own /setup)${NC}"
+    echo -e "  ${B}Kea MySQL Database${NC}  ${DIM}(optional: only for a Kea that keeps leases or reservations in MySQL — connect it from Jen's own /setup)${NC}"
     blank
     KEA_DB_HOST=$(_cfgval "JEN_KEA_DB_HOST")
     KEA_DB_USER=$(_cfgval "JEN_KEA_DB_USER")
     KEA_DB_PASS=$(_cfgval "JEN_KEA_DB_PASS")
     KEA_DB_NAME=$(_cfgval "JEN_KEA_DB_NAME"); KEA_DB_NAME="${KEA_DB_NAME:-kea}"
     if [[ -z "$KEA_DB_HOST" ]]; then
-        ok "Skipped — connect Kea's database from Jen's own /setup after you log in"
+        ok "Skipped — Jen's own /setup connects Kea's database, or goes on without one, after you log in"
         return
     fi
     spinner_start "Testing Kea database connection..."

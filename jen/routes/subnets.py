@@ -204,7 +204,7 @@ def subnets():
 
     threshold = bounded_setting("alert_threshold_pct")  # (Q226, AL9)
     try:
-        with __store.statements() as db:
+        with __store.statements(beside_leases=True) as db:
             accessible_subnet_map = current_user.filter_subnet_map(extensions.SUBNET_MAP)
             subnet_scope = scope_for_user()
             active_by_subnet = __store.active_counts(list(accessible_subnet_map), scope=subnet_scope)
@@ -238,6 +238,10 @@ def subnets():
                             "classes": kea.get("classes", []),
                         }
                     )
+    except __store.SAID_WHY as e:
+        # (Q266, BO5) the store said why: its own sentence, which carries no credential and no driver's text
+        logger.error(f"Could not load subnet data: {e}")
+        flash(e.sentence, "error")
     except Exception as e:
         logger.error(f"Could not load subnet data: {e}")
         flash("Could not load subnet data. Check server logs for details.", "error")
@@ -598,9 +602,14 @@ def delete_subnet(subnet_id):
     try:
         # the one subnet this account was checked for above; a count that cannot be made stops the delete (the `except` below)
         active_leases = __store.active_counts([subnet_id], scope=scope_for_user())[subnet_id]
-        with __store.statements() as db, db.cursor() as cur:
+        with __store.statements(beside_leases=True) as db, db.cursor() as cur:
             cur.subnets_delete_subnet_1(subnet_id=subnet_id)
             reservations = cur.fetchone()["cnt"]
+    except __store.SAID_WHY as e:
+        # (Q266, BO5) the store said why: its own sentence, which carries no credential and no driver's text
+        logger.error(f"Could not verify subnet {subnet_id} is safe to delete: {e}")
+        flash(e.sentence, "error")
+        return redirect(url_for("subnets.subnets"))
     except Exception as e:
         logger.error(f"Could not verify subnet {subnet_id} is safe to delete: {e}")
         flash("Could not verify subnet is safe to delete. Check server logs for details.", "error")

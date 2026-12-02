@@ -48,6 +48,25 @@ logger = logging.getLogger(__name__)
 bp = Blueprint("reservations", __name__)
 
 
+@bp.before_request
+def _reservations_need_their_store():
+    """(Q266, BO5) Every route of this blueprint IS Kea's database reservations. On an install that does not read them (no Kea database, or
+    `[kea_db] reservations = no`) each one answers the store's sentence before it does anything: a page for a GET, the sentence as JSON with
+    503 for a request that asked for JSON, a flash and the same page for a POST. 7.3.0-beta.1 let each route fail in its own way, with "check
+    the logs". A person who is not signed in is not answered here: `login_required` sends them to the sign-in page first."""
+    if not current_user.is_authenticated:
+        return None
+    ok, sentence = __store.available(__store.HOSTS)
+    if ok:
+        return None
+    if request.endpoint == "reservations.next_free":
+        return jsonify({"ip": None, "message": sentence}), 503
+    if request.method != "GET":
+        flash(sentence, "error")
+        return redirect(url_for("reservations.reservations"))
+    return render_template("store_unavailable.html", what="Reservations", sentence=sentence)
+
+
 def _JEN_VERSION():
     from jen import JEN_VERSION
 

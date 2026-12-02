@@ -296,6 +296,10 @@ class TestSettingsCardsCollapsibleOnPhone:
     # the test machine (tree q249ag, one server) against a ceiling of 2583.7, so the baseline gains 282 px (3691 -> 3973, ceiling 2781.1): the ceiling clears the measured height by
     # 21.1 px, per the rule above. Remeasure from the artifact of the release commit.
     KEA_LOGGING_CARD_Q249 = 282
+    # Q266: the card "Where Kea keeps its data" (a superadmin's card after the Kea logging card: what Kea says of its lease store, its hosts databases and its hooks, what Jen
+    # reads, and the one checked change). The page measured 3001 px on the test machine (tree q266e, one server) against a ceiling of 2781.1, so the baseline gains 343 px
+    # (3973 -> 4316, ceiling 3021.2): the ceiling clears the measured height by 20.2 px, per the rule above. Remeasure from the artifact of the release commit.
+    STORE_CARD_Q266 = 343
 
     def test_settings_kea_is_at_least_30_percent_shorter_than_5_56_3(self, desktop, base_url):
         _visit(desktop, base_url, "/settings/kea")
@@ -309,6 +313,7 @@ class TestSettingsCardsCollapsibleOnPhone:
             + self.WRITE_MODE_CARD_Q218
             + self.PROBE_HINT_Q248
             + self.KEA_LOGGING_CARD_Q249
+            + self.STORE_CARD_Q266
         )
         ceiling = baseline * 0.7
         assert height <= ceiling, f"settings-kea is {height}px tall now, needed <= {ceiling:.0f}px (was {baseline}px)"

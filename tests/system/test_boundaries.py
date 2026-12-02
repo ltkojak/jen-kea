@@ -1631,22 +1631,27 @@ emit({"users": users, "plugins": plugins})
 
 def _s15_a_failing_plugin_restore_is_rolled_back():
     """v5.67.0-beta.11 (Q123, item d) — the case this scenario never had: a recovery whose plugin data
-    does NOT come back. One bundled plugin's migration replay is made to fail (the plugin's own code is
+    does NOT come back. One bundled plugin's migration replay is made to fail ONCE (the plugin's own code is
     present, so this is an error, not a warning), through the real restore.run() against the real bundle.
-    INVARIANT: it exits non-zero, names the plugin, says it rolled back, and Jen's database is as it was
+    INVARIANT: it exits 1, names the plugin, says it rolled back, and Jen's database is as it was
     before — the restore is not allowed to print "restored", start Jen and exit 0 over missing data.
-    Stood in: only the failure itself (plugins.run_plugin_migrations answering "failed" for wol)."""
+    Since v7.2.1 (Q252, R3) the put-back checks its own import's lines too, so the stand-in fails the FIRST
+    replay of wol only (the apply) and lets the put-back's replay through to the real function; one that
+    failed every replay is the next case, `_s15_a_failing_put_back_says_so`.
+    Stood in: only the failure itself (plugins.run_plugin_migrations answering "failed" for wol, once)."""
     before = _s15_fingerprint()
     out, p = st.jen_py(
         f"""
 from jen.services import plugins
 from jen.tools import restore
 _real = plugins.run_plugin_migrations
-def _fail_wol(manifest):
-    if manifest.get("id") == "wol":
+_failed = []
+def _fail_wol_once(manifest):
+    if manifest.get("id") == "wol" and not _failed:
+        _failed.append(1)
         return False, "simulated migration failure", 0
     return _real(manifest)
-plugins.run_plugin_migrations = _fail_wol
+plugins.run_plugin_migrations = _fail_wol_once
 rc = restore.run({S15_BUNDLE_IN_CONTAINER!r}, {S15_PASSPHRASE!r}, no_stop=True)
 emit({{"rc": rc}})
 """,
@@ -1662,8 +1667,51 @@ emit({{"rc": rc}})
         f"the error must name the plugin and the table:\n{p.stderr[-2000:]}"
     )
     assert "rolled back" in p.stderr, f"the restore must say it rolled back:\n{p.stderr[-2000:]}"
+    assert "ROLLBACK FAILED" not in p.stderr, f"the put-back worked and must not say it failed:\n{p.stderr[-2000:]}"
     after = _s15_fingerprint()
     assert after == before, f"the failed restore left the database changed:\nbefore {before}\nafter  {after}"
+
+
+def _s15_a_failing_put_back_says_so():
+    """v7.2.1 (Q252, R3) — the case after the one above: the restore fails AND the put-back of the snapshot
+    cannot replay a plugin either. INVARIANT: exit 2, "ROLLBACK FAILED", the plugin named, the snapshot
+    kept (the path is printed and its database member is on disk), and no sentence that says Jen is as it was.
+    `tests/test_q252_a.py::TestTheRestoreToolsPutBack` pins the same on a unit database; this is the real
+    restore.run() on the real bundle. The database is NOT as it was afterward, by design: the real restore
+    that follows (`_s15_restore`) imports the WHOLE bundle (every table replaced, the plugin migration rows
+    deleted and replayed per plugin), so it does not need the earlier state.
+    Stood in: only the failure itself (plugins.run_plugin_migrations answering "failed" for wol, every time)."""
+    out, p = st.jen_py(
+        f"""
+from jen.services import plugins
+from jen.tools import restore
+_real = plugins.run_plugin_migrations
+def _fail_wol_always(manifest):
+    if manifest.get("id") == "wol":
+        return False, "simulated migration failure", 0
+    return _real(manifest)
+plugins.run_plugin_migrations = _fail_wol_always
+rc = restore.run({S15_BUNDLE_IN_CONTAINER!r}, {S15_PASSPHRASE!r}, no_stop=True)
+emit({{"rc": rc}})
+""",
+        timeout=240,
+    )
+    r = emitted(out)
+    assert r is not None, f"the failing put-back never answered:\n{p.stdout[-2000:]}\n{p.stderr[-2000:]}"
+    assert r["rc"] == 2, (
+        f"a restore whose put-back also lost a plugin's data must exit 2, got {r}\n{p.stdout[-2000:]}\n{p.stderr[-2000:]}"
+    )
+    assert "ROLLBACK FAILED" in p.stderr, f"the tool must say the rollback failed:\n{p.stderr[-2000:]}"
+    assert "wol" in p.stderr, f"the failure must name the plugin:\n{p.stderr[-2000:]}"
+    assert "rolled back —" not in p.stderr and "as it was before the restore" not in p.stderr, (
+        f"it must not claim the database is as it was:\n{p.stderr[-2000:]}"
+    )
+    kept = re.search(r"The snapshot is kept at (\S+)", p.stderr)
+    assert kept, f"the tool must say where the snapshot is kept:\n{p.stderr[-2000:]}"
+    assert f"The snapshot is intact at {kept.group(1)}." in p.stderr, p.stderr[-2000:]
+    assert st.file_exists(st.JEN, f"{kept.group(1)}/jen_db.json.gz"), (
+        f"no database member in the kept snapshot {kept.group(1)}"
+    )
 
 
 def _s15_row_counts():
@@ -1740,6 +1788,7 @@ def test_15_bundled_plugin_data_survives_a_full_recovery_restore(stack):
 
     _s15_copy_bundle_into_container(bundle_path)
     _s15_a_failing_plugin_restore_is_rolled_back()
+    _s15_a_failing_put_back_says_so()
     restore_stdout = _s15_restore()
 
     # the restored `plugins` rows say every plugin is enabled again, but the one long-lived

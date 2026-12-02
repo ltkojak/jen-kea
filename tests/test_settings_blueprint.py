@@ -40,6 +40,8 @@ EXPECTED_ENDPOINTS = {
     "settings.config_write_fixed",
     "settings.settle_pending_change",
     "settings.save_kea_logging",  # Q249: the Kea logging card's one route
+    "settings.save_kea_store",  # Q266: where Kea's leases are read, by a checked change
+    "settings.add_lease_hook",  # Q266: Kea's lease hook, added over the file path
     "settings.setup_direct_socket",  # v5.29.0 (Q29)
     "settings.remove_direct_socket",  # v5.29.0 (Q29)
     "settings.rotate_kea_ca",  # v5.29.0 (Q29)

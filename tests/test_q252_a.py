@@ -1190,6 +1190,7 @@ def _collected(**overrides):
             }
         ],
         "plugins": [{"id": "ipam", "version": "1.8.4", **_three()}],
+        "kea_store": {"leases": "api", "hosts": "none", **_three()},  # (Q266) the member `kea-store.json`
         "db": {"schema_latest": 40, **_three()},
         "audit": [{"id": 1, "action": "EDIT_DEVICE", "details": SENTENCE, **_three()}],
         "alerts": [{"id": 1, "channel_type": "webhook", "status": "failed", "error": SENTENCE, **_three()}],
@@ -1225,6 +1226,7 @@ JSON_MEMBERS = (
     "health.json",
     "drift.json",
     "kea/1-dhcp4.json",
+    "kea-store.json",
     "plugins.json",
     "db.json",
     "audit-tail.json",

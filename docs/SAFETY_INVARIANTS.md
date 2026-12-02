@@ -1492,6 +1492,49 @@ with no hostname is `""`, not NULL; rows equal in what a statement orders by com
 - `tests/test_q265_record_leases.py::TestEveryLeaseReaderAnswersTheSameFromKea`
 - `tests/test_q265_record_reservations.py::TestEveryReservationReaderAnswersTheSameWithLeasesFromKea`
 
+### KEASTORE-011 - A lease is changed in Kea by one command, a lease at a time, and a release is a lease that is gone
+**Rule.** Releasing a lease deletes it, on both engines: Kea's database row is deleted (it was set to state 1, which is Kea's DECLINED), and where leases are read from Kea itself the lease is deleted with
+`lease4-del`, which is written in one function (`api_engine._delete`) and is the only command of Jen's that changes Kea's leases. Kea's answer 3 (no lease at that address) is not a fault. Kea has no "all of
+these or none": "delete stale" is one command a lease, the leases deleted before a fault stand, and the fault carries how many (`StoreUnavailable.done`), which the page says and the audit log records.
+Jen's reading of the leases is forgotten after every write, whether it worked or not. The command goes to the active server; a pair of servers that share no lease store is the work of a later step.
+**Established.** Q266.
+**Enforced at.** `jen/services/kea_store/api_engine.py` (`_delete`, `release_lease`, `delete_stale_leases`); `jen/services/kea_store/sql_engine.py` (`release_lease`); `jen/routes/leases.py` (`delete_stale_leases`).
+**Tests.**
+- `tests/test_q266_store.py::TestLeaseWritesThroughKea`
+- `tests/test_q266_store.py::TestAReleaseIsADeleteOnMySQL`
+- `tests/test_q266_routes.py::TestAReleaseDeletesTheLease`
+- `tests/test_q265_engine.py::TestThePageLimit`
+
+### KEASTORE-012 - An install that reads no reservations says so on the pages that are the reservations, and counts none beside its leases
+**Rule.** Where `jen.config` names no database for Kea's reservations, a route that IS the reservations (the Reservations blueprint, the three REST reservation routes) is answered with the store's own
+sentence before it does anything: a page, a flash, or JSON with 503. A caller that reads reservations BESIDE the leases it shows asks for `statements(beside_leases=True)` and is never refused: with a database
+it is that connection, and with none it is `no_database.NoReservations`, on which every statement that only reads the reservation tables answers what an empty table answers and every other statement
+raises. That object opens nothing. A route shows a failure's own text only for the store's two exceptions (`kea_store.SAID_WHY`), in a clause of its own above its broad one; the broad one says what it
+always said (sweep S11).
+**Established.** Q266 (BO5 of the pass on v7.3.0-beta.1).
+**Enforced at.** `jen/services/kea_store/__init__.py` (`available`, `statements`, `SAID_WHY`); `jen/services/kea_store/no_database.py`; `jen/routes/reservations.py` (`_reservations_need_their_store`).
+**Tests.**
+- `tests/test_q266_store.py::TestNoDatabaseStatements`
+- `tests/test_q266_store.py::TestWhichStatementsACallerGets`
+- `tests/test_q266_store.py::TestARouteShowsOnlyTheStoresOwnSentence`
+- `tests/test_q266_routes.py::TestAnInstallWithNoKeaDatabase`
+- `tests/test_q266_routes.py::TestTheStoresOwnSentenceOnAPage`
+
+### KEASTORE-013 - Where Jen reads Kea's leases is changed by a checked change, and Kea's answer is its test, never its choice
+**Rule.** After setup `[kea_db] leases` has one writer, `facts.change_leases`, run on a superadmin's own request with a recent password confirmation. The place asked for must answer at that moment: Kea's
+leases are read once from Kea itself, or the lease table is read from the database AND Kea's running configuration says its lease store is MySQL. A check that fails writes nothing and says why. The two
+switches are written from Kea's answer only inside an operator's own save of a database (the setup wizard's Connect step, and Databases, Connections when a database is first named); an upgrade writes
+neither. Of Kea's `lease-database` and `hosts-database` sections only the `type` is kept: they carry the database's password, which is never returned, stored or logged. The hook libraries an install needs
+are one function (`kea_store.required_hooks`), read by Health, the wizard and the card.
+**Established.** Q266.
+**Enforced at.** `jen/services/kea_store/facts.py` (`detect`, `switches`, `change_leases`); `jen/routes/settings/infrastructure.py` (`save_kea_store`).
+**Tests.**
+- `tests/test_q266_store.py::TestTheCheckedChange`
+- `tests/test_q266_store.py::TestWhatKeaSays`
+- `tests/test_q266_store.py::TestRequiredHooks`
+- `tests/test_q266_routes.py::TestTheCard`
+- `tests/test_q266_routes.py::TestConnectionsWritesTheSwitches`
+
 ## Retired ids
 
 An id that is retired stays here, with the reason, so it is never given to a different rule. (None yet.)

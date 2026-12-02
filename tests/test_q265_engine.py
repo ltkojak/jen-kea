@@ -175,7 +175,8 @@ class TestAsking:
             api_engine.NO_HOOK,
             api_engine.REFUSED,
             api_engine.NOT_READABLE,
-            api_engine.NO_WRITES,
+            api_engine.WRITE_REFUSED,
+            api_engine.STOPPED_PART_WAY,
         ):
             assert "http" not in sentence and "password" not in sentence.lower()
 
@@ -233,7 +234,14 @@ class TestThePageLimit:
         for rel, value in self._strings():
             if value.startswith(("lease4-", "lease6-")) and " " not in value:
                 commands.setdefault(value, set()).add(rel)
-        assert set(commands) == {"lease4-get-page", "lease4-get", "lease4-get-by-hw-address", "lease4-get-by-hostname"}
+        # (Q266) and the one command that changes Kea's leases
+        assert set(commands) == {
+            "lease4-get-page",
+            "lease4-get",
+            "lease4-get-by-hw-address",
+            "lease4-get-by-hostname",
+            "lease4-del",
+        }
         assert all(where == {"jen/services/kea_store/api_engine.py"} for where in commands.values())
 
 
@@ -463,15 +471,12 @@ class TestTheLeasesPage:
 
 
 class TestWrites:
-    def test_release_and_delete_are_refused_with_a_sentence(self, kea):
-        for write in (
-            lambda: kea_store.release_lease("10.1.0.10", scope=EVERY),
-            lambda: kea_store.delete_stale_leases(scope=EVERY),
-        ):
-            with pytest.raises(StoreUnavailable) as caught:
-                write()
-            assert caught.value.sentence == api_engine.NO_WRITES
-        assert [command for command, _ in kea.calls] == []
+    """(Q266) The writes were refused in the step that added this engine; they are `tests/test_q266_store.py`'s now. Held here: a write is one
+    command, `lease4-del`, and nothing else of Kea's is changed by this engine."""
+
+    def test_a_release_is_one_lease4_del(self, kea):
+        assert kea_store.release_lease("10.1.0.10", scope=EVERY) == 1
+        assert kea.calls == [("lease4-del", {"ip-address": "10.1.0.10"})]
 
 
 class TestTheDoor:
@@ -514,6 +519,7 @@ _NOT_LEASE_READS = {
     "lease6_rows",
     "active_lease6_counts",
     "reservation_status_condition",
+    "lease_table_rows",  # (Q266) the database's own row count, asked only when the database is what is being changed to
 }
 
 

@@ -124,7 +124,8 @@ def _state(db, ip):
     db.commit()
     with db.cursor() as cur:
         cur.execute("SELECT state FROM lease4 WHERE address=INET_ATON(%s)", (ip,))
-        return cur.fetchone()["state"]
+        row = cur.fetchone()
+        return None if row is None else row["state"]
 
 
 def _who(who, client, logged_in_client, db):
@@ -173,7 +174,7 @@ class TestAReservationIsByHardwareAddress:
         _host(db, MAC_A, 1, RES_NAME, ip="10.99.0.182", kind=kind)
         r = logged_in_client.post("/leases/bulk-release", data={"ips[]": [IP]}, follow_redirects=True)
         assert "Released 1 lease." in r.get_data(as_text=True)
-        assert _state(db, IP) == 1
+        assert _state(db, IP) is None  # (Q266) released is deleted
 
     def test_the_definition_is_one_string(self):
         from jen.routes import leases
@@ -229,7 +230,7 @@ class TestAReservationIsByHardwareAddress:
 
 
 #: every comparison of `hosts.dhcp_identifier` with a hardware address under jen/ and plugins/ (`test_every_match_of_a_hardware_address_names_the_type`)
-COMPARISONS = 15
+COMPARISONS = 16
 
 
 # ── BL5: the subnets in which a restricted account counts a reservation ──────
@@ -251,7 +252,7 @@ class TestTheMarkCountsASubnetTheMapNames:
         # the two pages the mark's menu opened show this account no such reservation: the three now agree
         assert "10.99.7.182" not in client.get(f"/reservations?search={_colon(MAC_A)}").get_data(as_text=True)
         client.post("/leases/bulk-release", data={"ips[]": [IP]})
-        assert _state(db, IP) == 1
+        assert _state(db, IP) is None  # (Q266) released is deleted
 
     def test_the_control_a_reservation_in_a_subnet_the_map_names(self, client, db):
         _lease(db, MAC_A, IP, LEASE)
@@ -349,7 +350,7 @@ class TestASingleReleaseRefusesAReservedClient:
         c = _who(who, client, logged_in_client, db)
         r = c.post("/leases/release", data={"ip": IP}, follow_redirects=True)
         assert f"Lease for {IP} released." in r.get_data(as_text=True)
-        assert _state(db, IP) == 1
+        assert _state(db, IP) is None  # (Q266) released is deleted
 
     def test_a_reservation_the_account_does_not_count_does_not_block_it(self, client, db):
         _lease(db, MAC_A, IP, LEASE)
@@ -357,14 +358,14 @@ class TestASingleReleaseRefusesAReservedClient:
         _as(client, db, "admin", [1], "q257_one")
         assert "Release lease" in _lease_row(client.get("/leases").get_data(as_text=True))
         client.post("/leases/release", data={"ip": IP})
-        assert _state(db, IP) == 1
+        assert _state(db, IP) is None  # (Q266) released is deleted
 
     @pytest.mark.parametrize("subnet, kind", [(None, 0), (1, FLEX_ID)])
     def test_a_row_that_is_no_reservation_of_this_client_does_not_block_it(self, logged_in_client, db, subnet, kind):
         _lease(db, MAC_A, IP, LEASE)
         _host(db, MAC_A, subnet, RES_NAME, ip="10.99.0.182", kind=kind)
         logged_in_client.post("/leases/release", data={"ip": IP})
-        assert _state(db, IP) == 1
+        assert _state(db, IP) is None  # (Q266) released is deleted
 
     def test_a_lease_in_a_subnet_the_admin_may_not_see_is_answered_as_before(self, client, db):
         _lease(db, MAC_A, "10.99.1.185", LEASE, subnet=2)

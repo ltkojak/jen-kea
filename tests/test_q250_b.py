@@ -349,12 +349,13 @@ _HOSTS_READS = {
         "a bundled plugin (not edited here): hosts to offer, a global one to unrestricted callers only",
     ),
     "jen/services/kea_store/sql_engine.py": (
-        5,
+        6,
         0,
         "(Q265) the reservation half alone of five statements that join the lease table, read by the door when the leases are read from Kea "
         "itself: each has the joined statement's own reservation conditions and is restricted by the same caller. The one that marks a client "
         "reserved for an account's list (`v4_reservations_by_hw`, the Leases page's Reserved filter) hands every row to its caller, which keeps "
-        "the ones `access.sees_reservation_in` counts (`leases._reserved_hexes`)",
+        "the ones `access.sees_reservation_in` counts (`leases._reserved_hexes`). (Q266) `reserved_subnets_of_client_id` is the sixth: the subnets "
+        "a lease's client identifier is reserved in, handed to `leases._holder_is_reserved`, which asks the same rule of each",
     ),
 }
 _ASKS_THE_RULE = re.compile(r"sees_reservation_in\(")
@@ -386,7 +387,7 @@ class TestEveryReadOfHostsIsPlaced:
             "a query of the hosts table was added or removed: read it, and if its answer says a client has a reservation on a list or a card, "
             "hold it to access.sees_reservation_in before placing it on _HOSTS_READS"
         )
-        assert sum(found.values()) == 60 and sum(j for _n, j, _w in _HOSTS_READS.values()) == 7
+        assert sum(found.values()) == 61 and sum(j for _n, j, _w in _HOSTS_READS.values()) == 7
 
     def test_each_file_that_judges_asks_the_one_rule(self):
         for rel, (_n, judges, why) in _HOSTS_READS.items():

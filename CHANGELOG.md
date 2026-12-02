@@ -2,6 +2,103 @@
 
 *Detailed per-series notes for the 3.x line live in [docs/release-history/](docs/release-history/).*
 
+## [7.3.0-beta.2] - 2026-12-02
+
+**The second beta of 7.3.0: Jen runs against a Kea with no MySQL database for everything about leases. It reads Kea's leases from Kea itself, releases them there, is set up without a database, shows under Settings what Kea says about where it keeps its data and lets a superadmin change where leases are read; a released lease is deleted on every install; one fault that could stop 7.3.0-beta.1 answering is fixed; and the sign-in pages take Jen's new look.** Two steps (Q265, Q266). No migration, no helper build, no sudoers line. An install on Kea's MySQL database upgrades with nothing to do, and reads what it read.
+
+**What an operator does or notices.**
+
+1. **Releasing a lease deletes it.** Release and bulk release now delete the lease. Until this release they set the lease's row to state 1, which is Kea's "declined": Kea kept the address out of its pool until the old lease ran out, and Jen's Problems page listed it as an address a client had refused. This is a fix on every install.
+2. **A release is refused for a client reserved by its client identifier**, as it already was for one reserved by its hardware address. Kea would give it the reserved address again.
+3. **Settings, Kea has a new card, "Where Kea keeps its data"** (superadmin). It shows where Jen reads Kea's leases and reservations, what Kea itself says about its lease store and its hosts databases, the hook libraries this install needs, and Jen's last reading of the leases. On it a superadmin changes where leases are read, by a change Jen checks before it saves.
+4. **Health has a new check, "Where Kea keeps its data".** On an install made on Kea's MySQL database it is green. It is a warning on an install whose Kea names no MySQL hosts database: reservations Kea keeps in its configuration file are not shown by Jen, in this release or any before it.
+5. **The setup wizard connects without a Kea database.** The database fields of the Connect step are optional. A Kea that keeps its leases in a file or in PostgreSQL is connected with them empty.
+6. **7.3.0-beta.1 could stop answering.** Fixed here; see "The fault in 7.3.0-beta.1" below. No stable release has it.
+7. **The sign-in page, the MFA challenge and the forced password change page have Jen's new look**, and Settings, Appearance has a Login Page section. An install that has saved nothing shows the defaults.
+8. **Use next free no longer offers an address Kea's own configuration reserves**, nor the address of a lease that never expires.
+9. **A page that could not read Kea's leases says why.** "Kea's lease commands are not loaded on ..." and "Kea ... did not answer ..." are shown on the page where 7.3.0-beta.1 showed "Check server logs". The REST API answers 503 with the same sentence where it answered 500.
+10. **Words a script may match changed.** They are listed under "Words a script may match" below.
+
+### Leases from a Kea with no database (Q265, Q266)
+
+Kea keeps its leases in a file (`memfile`, its default), in MySQL or in PostgreSQL. Through 7.2 Jen read them from MySQL only. 7.3.0-beta.1 put one door in front of Kea's database. This beta puts a second engine behind that door: Kea itself, asked through its lease commands hook (`libdhcp_lease_cmds.so`).
+
+- **Every lease page answers from either engine.** The Leases page with its sorts, search, filters and paging, the dashboard, Subnets, the IP map, Devices, search, Investigate, Explain, the alert loop, the history snapshot, the daily summary, Prometheus and the REST lease routes. The two records written before the door was built (117 lease captures, 89 reservation captures) were run again with leases read from Kea: every answer equals the record, with four differences that have names: a lease that never expires is current when read from Kea and is not in Kea's database row; a lease with no hostname is an empty text, not NULL; rows equal in what a list is ordered by come in address order; names are compared without regard to case.
+- **How Kea is asked.** One client's or one address's leases are asked for by key. Every list and count comes from one reading of all leases, kept for ten seconds, read in pages of 1,000. `lease4-get-all` is never sent: on real kea-dhcp4 3.0.5 and 3.2.1 a large page limit grew with its square and a limit of a million stopped a daemon answering, and Kea answers no DHCP packet while a lease command runs.
+- **Lease writes.** One command changes Kea's leases, `lease4-del`, sent to the active server. "Delete stale" is one command for each lease, because Kea has no "all or none": if Kea stops answering part-way the leases already deleted stay deleted, the page says how many, and the audit row carries `Stopped=1`.
+- **An install with no Kea database.** `[kea_db] host` blank. Everything in the list above works. Reservations are not read on such an install in this release: the Reservations pages and the REST reservation routes say so, with the reason, before they do anything, and every lease counts as not reserved. Reservations Kea keeps in its configuration file are the next beta's work, for every install.
+- **The hook.** Where leases are read from Kea and the hook is not loaded, the Leases page, Health and the card each say which hook. The card shows the entry to add (`{"library": "libdhcp_lease_cmds.so"}`: a bare file name is enough, measured on kea-dhcp4 3.0.5) and names the package. On a server Jen reaches over SSH a button adds it as one change over the file path; Kea's own test of the file refuses a library that is not installed.
+- **Changing where leases are read.** The card's "Check and save". For "Kea itself" Jen reads the leases from Kea once. For "Kea's database" it reads the lease table and asks Kea where its leases are, and saves nothing when Kea says they are not in MySQL. A check that fails changes nothing and says why. Jen never moves Kea's own data. Superadmin, with a password confirmed in the last ten minutes; one audit row.
+- **A database named where there was none** (the wizard's Connect step, or Databases, Connections) is read for what Kea says it keeps there: its leases, its reservations, or both. An upgrade writes neither switch.
+- **Kea's answer is a test, never the choice.** Which engine reads is a function of `jen.config` alone, as in beta.1: the same file gives the same pages with Kea down. Of Kea's `lease-database` and `hosts-database` sections Jen keeps the type and nothing else; they carry the database's password.
+
+Not in this beta: reservations from Kea's configuration file or through Kea's API (7.3.0-beta.3); PostgreSQL named as supported, pairs of Kea servers that share no lease store, and exports without a database (7.3.0-beta.4); the plugins (7.3.0-beta.5). IPv6 needs Kea's MySQL database in 7.3.0.
+
+### The fault in 7.3.0-beta.1 (BO1)
+
+Five kinds of request (the dashboard's numbers, Subnets, a bulk release, Use next free, global search) held a connection of Kea's database and asked the same pool for a second one. The pool has ten. With `[server] threads` at 10 or more, ten such requests at one slow moment of Kea's database took every connection and each waited for one more, for ever: every page that reads Kea's database, the REST API and the alert loop stopped until Jen was restarted. The default of 8 threads does not reach it. It was measured by the executing pass on real Jen and MariaDB: ten bulk releases at once while a table was locked for four seconds, none answered, where 7.2.2 answered all.
+
+- **A thread holds one connection of a Kea pool.** A second request for it on the same thread is handed the one it holds.
+- **No wait for a connection lasts past 20 seconds**, on all three pools. It ends as an ordinary "could not load".
+- **The whole test suite is held to it.** A test in which any thread takes a second connection of a Kea pool fails.
+
+### What the notes of 7.3.0-beta.1 said that was not so
+
+- "Kea's database is opened in one module." The export, the backup, the import and the migration of Kea's database open it on a connection of their own, and that connection still dialed the local machine for a blank host. It refuses a blank host now, with the same sentence, and the guard has a list for it.
+- "The pages that need Kea's database say it is not configured." The sentence was in Jen's log; the pages said "Check server logs". They say it now (item 9 above).
+- "The one ERROR line." A change of Kea's log output at INFO or DEBUG that is never proven leaves one `DHCP4_PARSER_FAIL` line in Kea's log for each try after the first: four, not one.
+- `docs/upgrading.md` called v7.2.0 "the last stable release before this one". 7.2.1 and 7.2.2 came after it.
+- The registry's KEASTORE-004 named the wrong sweep for the statements a caller runs on its own connection.
+
+### The rest of the pass on 7.3.0-beta.1
+
+- **Either `[kea_db]` switch at `no` refused both halves (BO6).** A page now needs only the half it reads.
+- **A bulk release that failed part-way said "failed" with no audit row (BO14).** It says how many leases it released, and records them with `Stopped=1`.
+- **A subnet missing from the counts is left out of five pages (BO25)**, where it was an error.
+- **The guard over Kea's tables read more (BO4):** a direct driver connection, a table name in any text, the files under `tools/`.
+- **gunicorn 27 logged `Control server error: [Errno 30] Read-only file system` at every start (BO28).** Jen starts it without that socket.
+
+### The sign-in pages (Q265)
+
+- **The new look.** Jen's new logo on a dark card over a waterfall of ones and zeros, a glow and a grid, on the sign-in page, the MFA challenge and the forced password change page. The waterfall stands still for a browser that asks for reduced motion.
+- **Settings, Appearance, Login Page** (superadmin): three colors of the page, the waterfall's and the glow's color, the animation's opacity and three switches, with a live preview, Save Login Page and Reset to Defaults. Each save and each reset is one audit row. The nine values are rows of the `settings` table and are in every backup and export that includes Settings.
+- **The button's text** is near-black or white, whichever reads better on the accent: 4.5 to 1 or better on any accent.
+- **A logo uploaded under Branding is now shown on the sign-in pages too.**
+- **Where no logo is uploaded**, the navigation bar, About, the error page and Appearance show Jen's new logo. The favicon, the phone icons and the README image are unchanged.
+- **Changed on purpose:** the three pulsing dots above the logo on the sign-in page are gone; the MFA challenge and the forced password change page now have the waterfall and the glow; the text line "The Kea DHCP Management Console" is not drawn under Jen's own logo, which carries it.
+
+### Words a script may match
+
+- **Release, new audit detail and flash:** `Released=N Errors=N Stopped=1 by <user>`; "Released N leases, then the bulk release failed. Check server logs for details."; `DELETE_STALE_LEASES` with `Deleted N Stopped=1`.
+- **New audit actions:** `SAVE_KEA_STORE` (`leases=database` or `leases=kea`), `ADD_KEA_HOOK`, `SAVE_LOGIN_LOOK`, `RESET_LOGIN_LOOK`. The wizard's `SETUP_WIZARD` connect row ends ` kea_db=yes` or ` kea_db=none`.
+- **Reservations on an install that reads none:** "... Jen reads Kea's reservations from Kea's database only in this release." `GET /reservations/next-free` answers 503 with it as `message`.
+- **Leases read from Kea:** "Kea's lease commands are not loaded on {server}: ...", "Kea ({server}) did not answer when Jen asked it for its leases: ...", "Kea ({server}) refused to delete a lease (lease4-del). ...", "Kea ({server}) stopped answering after N of its stale leases were deleted: ...".
+- **The REST API:** 503 with the store's sentence where a read of Kea's leases or reservations could not be made and the store said why; 500 "Internal error. Check server logs for details." for anything else, as before.
+- **The wizard:** "Kea's database host and username are required." is gone. New: "Enter the username for Kea's database, or leave its host empty to connect without a database."
+- **Left out of the list in 7.3.0-beta.1:** the set-role refusal for a single sign-on account; the two endings of the Kea logging card's audit notes named there; the door's log sentence "No Kea database is configured ([kea_db] host is blank)", which begins with a capital where the driver's own begins without one.
+- **The sign-in pages:** "The Kea DHCP Management Console" as a line of text is gone where Jen's own logo is shown.
+
+### Dependencies
+
+`cryptography` 51.0.0 was published on 2026-12-02 and is what a new install and an upgrade now get (`requirements.txt` holds floors). It refuses to read a certificate whose name is written as a NumericString that holds letters, or as an IA5String that holds a non-ASCII letter. Jen reads every certificate with that library, so a CA made by hand with such a name is now "not a certificate" to Jen where OpenSSL 3 still accepts the first kind. Jen's own CA is never written so. Forty-one such certificates are now fixed test vectors, so the comparison of Jen with OpenSSL no longer depends on the library being willing to build them.
+
+### Registered, not fixed
+
+- **A missing lease commands hook and the alert loop.** On an install that reads leases from Kea whose hook is not loaded, the loop logs one error a cycle and runs none of the conditions after its lease block. Health and the Leases page say which hook.
+- **A pair of Kea servers that share no lease store:** a release reaches the active server only (7.3.0-beta.4).
+- **On MySQL a release deletes the row by SQL**, as Delete stale always has, and does not send `lease4-del`: Kea's own per-subnet lease counter is not lowered until Kea recounts.
+- **Five reservation readers without the hardware-address rule (BO13):** with the reservation half.
+- **`/leases?minutes=N` still shows no lease**, on both engines. **A lease that never expires** is still not counted as current when read from Kea's database.
+- **Jen's own pool:** a nested use is still a second connection; the wait limit ends a wait there.
+- **Nits (BO15, BO24, BO27):** the formula guard's leaders; `_` in the audit search; the audit export is a GET that writes an audit row.
+- **System scenario 15** was stale since 7.2.1 (it expected a put-back that the stable release had already decided differently); it is corrected here, test only.
+
+### Verified
+
+Before filing, on the test machine (Ubuntu 24.04, Python 3.12, MariaDB), on the tree of this release: the whole unit suite, `8 failed, 21221 passed, 170 skipped` - the 8 are that machine's own and fail on every tree there (it is no CI runner: `test_install_database` 2, `test_jen_update_root` 4, `test_kea_helper_investigation` 1, `test_no_shipped_symlinks` 1); the browser journeys as CI runs them, `644 passed, 9 skipped` (the first run had one red, the page-height ceiling of Settings, Kea, which this card moves: measured, 3001 px, and the ceiling set from it), the screenshots `16 passed, 1 skipped` and the tour of every page for every account `1 passed`; the investigation model walk at 500 seeds, `1098 passed`, and the snapshot model walk at 500 seeds, `513 passed`; bandit against the baseline, no new finding. Under Python 3.10 (Ubuntu 22.04), the thirty files this release adds or changes: `3207 passed, 2 skipped` and one red, `test_health_center.py::TestPacketHealthCheck::test_fail_when_drops_high`, which fails the same way on 7.3.0-beta.1's product when a lease test runs before it (it depends on the order of the files; in the suite's own order it passes) and is registered, not changed here. As a control, this release's tests against 7.3.0-beta.1's product: `71 failed, 820 passed, 7 errors`, and the file of the store's tests cannot be imported there.
+
+Against a real kea-dhcp4 3.0.5 with nothing faked: with Kea's leases in MySQL, `38 passed` (a release answers `0` and "IPv4 lease deleted." once and `3` the second time; a lease whose row was deleted is not found by `lease4-get`; a hook named by its bare file name passes `config-test`, a library that is not there does not); with Kea's leases in its own file and no database at all, `14 passed` with the lease hook loaded and, without it, the 2 tests that say what Jen shows then. The three Kea versions of the compatibility workflow run after the tag, as they always do.
+
 ## [7.3.0-beta.1] - 2026-12-01
 
 **The first beta of 7.3.0: every read and write of Kea's leases and reservations now goes through one door in Jen's code, with every answer what it was; the Kea logging card proves a change by either of the lines it can ask for and says what it read; a client's reservation is one by hardware address; and the Users list, the audit log and Add Reservation each gain one thing.** Ten steps (Q254 to Q263). One migration (41, one nullable column, no row touched), no helper build, no sudoers line, nothing for an operator to do.

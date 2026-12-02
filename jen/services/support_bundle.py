@@ -239,6 +239,8 @@ def build_bundle(collected: dict, *, now: datetime | None = None, cap: int = SIZ
     put("servers.json", _json(collected.get("servers") or []))
     put("health.json", _json(collected.get("health") or {}))
     put("drift.json", _json(collected.get("drift") or []))
+    # (Q266) where Jen reads Kea's leases and reservations, what Kea says, the hooks, the last reading: the card under Settings -> Kea, as data
+    put("kea-store.json", _json(collected.get("kea_store") or {}))
     for entry in collected.get("kea_configs") or []:
         name = f"kea/{int(entry.get('server_id'))}-{entry.get('service')}.json"  # (Q223, AH14) the id is a number, as the producer's own database lookup already holds
         body = dict(entry)
@@ -475,6 +477,14 @@ def _collect_kea_configs(notes: list[str]) -> list[dict]:
     return out
 
 
+def _collect_kea_store() -> dict:
+    """(Q266) `kea_store.facts.card()`: engines, Kea's own store types, the hooks this install needs, the disagreements, the last reading.
+    It holds no credential: of Kea's `lease-database` and `hosts-database` sections only the `type` is ever kept."""
+    from jen.services.kea_store import facts
+
+    return facts.card()
+
+
 def _collect_plugins() -> list[dict]:
     from jen.services.plugins import discover_plugins, missing_os_packages
 
@@ -587,6 +597,7 @@ def collect_all() -> dict:
         "servers": _guard(notes, "servers", _collect_servers, []),
         "health": _guard(notes, "health", _collect_health, {}),
         "drift": _guard(notes, "drift", _collect_drift, []),
+        "kea_store": _guard(notes, "kea store", _collect_kea_store, {}),
         "kea_configs": _guard(notes, "kea configs", lambda: _collect_kea_configs(notes), []),
         "plugins": _guard(notes, "plugins", _collect_plugins, []),
         "db": _guard(notes, "db", _collect_db, {}),

@@ -160,6 +160,29 @@ def add_subnet4(cfg, block, shared_network=None):
     return cfg, "ok"
 
 
+def add_hook_library(cfg, library: str):
+    """(Q266) Append `{"library": library}` to `Dhcp4.hooks-libraries`. `library` is a bare file name (`libdhcp_lease_cmds.so`): Kea looks for
+    it in its own hooks directory, and its configuration test refuses a name it does not find there (measured on kea-dhcp4 3.0.5), so Jen holds
+    no path per distribution. Returns (new_cfg, "ok"|"present"|"badname"); "present" when an entry already loads a file of that name, from any
+    directory. A change to the hook libraries is sent over the FILE path only (`kea_api_config._api_only_guard`)."""
+    import os
+    import re
+
+    cfg = copy.deepcopy(cfg)
+    if not isinstance(library, str) or not re.fullmatch(r"libdhcp_[a-z0-9_]{1,40}\.so", library):
+        return cfg, "badname"
+    d4 = cfg.setdefault("Dhcp4", {})
+    libraries = d4.get("hooks-libraries")
+    if not isinstance(libraries, list):
+        libraries = []
+        d4["hooks-libraries"] = libraries
+    for entry in libraries:
+        if isinstance(entry, dict) and os.path.basename(str(entry.get("library") or "")) == library:
+            return cfg, "present"
+    libraries.append({"library": library})
+    return cfg, "ok"
+
+
 def delete_subnet4(cfg, subnet_id):
     """Remove a subnet4 block by id, wherever it lives (top-level or
     inside a shared network). Returns (new_cfg, "ok"|"notfound")."""

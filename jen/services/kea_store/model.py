@@ -37,11 +37,14 @@ _HEX = re.compile(r"(?:[0-9a-f]{2})+")
 
 
 class StoreUnavailable(Exception):
-    """The store could not be asked. `sentence` is what a page may show; it never carries a credential or a driver's own text."""
+    """The store could not be asked. `sentence` is what a page may show; it never carries a credential or a driver's own text. (Q266) `done` is how
+    many leases a write that works one lease at a time had removed when it stopped (Kea has no "all of these or none"): they stand, and the caller
+    says so and records them."""
 
-    def __init__(self, sentence: str):
+    def __init__(self, sentence: str, done: int = 0):
         super().__init__(sentence)
         self.sentence = sentence
+        self.done = done
 
 
 class NotOnThisStore(Exception):

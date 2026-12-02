@@ -86,7 +86,7 @@ def devices():
     total = 0
     accessible_subnet_map = current_user.filter_subnet_map(extensions.SUBNET_MAP)
     try:
-        with __db.jen_db() as db, __store.statements() as kdb, db.cursor() as cur:
+        with __db.jen_db() as db, __store.statements(beside_leases=True) as kdb, db.cursor() as cur:
             where = []
             params = []
             if search:
@@ -183,6 +183,10 @@ def devices():
                 )
                 row["is_stale"] = row["days_since_seen"] >= stale_days
                 devices_list.append(row)
+    except __store.SAID_WHY as e:
+        # (Q266, BO5) the store said why: its own sentence, which carries no credential and no driver's text
+        logger.error(f"Devices error: {e}")
+        flash(e.sentence, "error")
     except Exception as e:
         logger.error(f"Devices error: {e}")
         flash("Could not load device inventory. Check server logs for details.", "error")

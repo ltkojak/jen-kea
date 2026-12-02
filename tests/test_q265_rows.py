@@ -150,8 +150,8 @@ class TestABulkReleaseThatStops:
         real = kea_store.statements
 
         @contextlib.contextmanager
-        def lost_at_the_end():
-            with real() as held:
+        def lost_at_the_end(**how):
+            with real(**how) as held:
                 yield held
             raise pymysql.err.OperationalError(2013, "Lost connection to MySQL server during query")
 
@@ -161,7 +161,7 @@ class TestABulkReleaseThatStops:
         assert _flashes(logged_in_client) == [
             ["warning", "Released 2 leases, then the bulk release failed. Check server logs for details."]
         ]
-        assert self._states(db) == [1, 1]
+        assert self._states(db) == []  # (Q266) released is deleted
         assert self._audits(db) == ["Released=2 Errors=0 Stopped=1 by admin"]
 
     def test_a_failure_before_any_release_says_failed_and_audits_nothing(

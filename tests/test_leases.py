@@ -366,7 +366,7 @@ class TestBulkReleaseLeases:
             )
         db.commit()
 
-    def test_bulk_release_marks_selected_leases_expired(self, logged_in_client, db):
+    def test_bulk_release_deletes_the_selected_leases(self, logged_in_client, db):
         with db.cursor() as cur:
             cur.execute("DELETE FROM lease4")
             cur.execute("DELETE FROM hosts")
@@ -377,7 +377,7 @@ class TestBulkReleaseLeases:
         assert b"Released 1 lease" in r.data
         with db.cursor() as cur:
             cur.execute("SELECT state FROM lease4 WHERE inet_ntoa(address)='10.10.10.95'")
-            assert cur.fetchone()["state"] == 1
+            assert cur.fetchone() is None  # (Q266) released is deleted
 
     def test_bulk_release_skips_reserved_lease_even_if_submitted_directly(self, logged_in_client, db):
         """The template only offers a checkbox for non-reserved leases,

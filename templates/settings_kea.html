@@ -80,7 +80,7 @@
 {% endif %}
 
 {% set toc = [('kea-api', 'Kea Control Plane'), ('kea-config-transport', 'Write mode'), ('kea-ssh', 'SSH to the Kea server')] + ([('kea-logging', 'Kea logging')] if current_user.role == 'superadmin' else []) + [('kea-servers', 'Kea servers & high availability'), ('kea-ddns', "DDNS - Kea's D2 daemon and the DNS provider")] %}
-{% if current_user.role == 'superadmin' %}{% set toc = toc + [('kea6', 'Kea6 Control Plane'), ('kea-investigation-logging', 'Investigation logging'), ('kea-packages', 'Kea Package Status'), ('kea-drift', 'Config Drift Check')] %}{% endif %}
+{% if current_user.role == 'superadmin' %}{% set toc = toc + [('kea6', 'Kea6 Control Plane'), ('kea-store', 'Where Kea keeps its data'), ('kea-investigation-logging', 'Investigation logging'), ('kea-packages', 'Kea Package Status'), ('kea-drift', 'Config Drift Check')] %}{% endif %}
 {% include '_card_toc.html' %}
 
 {% if ca_removed %}
@@ -1008,6 +1008,59 @@
         <span class="form-hint u-6f28f3">If you already have kea-dhcp4.conf running, this pulls interfaces and database info from it automatically.</span>
     </div>
 </div>
+
+<!-- Where Kea keeps its data (Q266): what jen.config tells Jen to read, what Kea itself says, the hooks this install needs -->
+{% if kea_store %}
+<div class="card" id="kea-store">
+    <div class="card-header"><span class="card-title">{{ icon("database") }} Where Kea keeps its data</span></div>
+    <div class="form-hint mb-3">Kea keeps its leases in a file, in MySQL or in PostgreSQL, and its reservations in its configuration file or in a database. Jen reads Kea's MySQL database directly, or asks Kea itself. This card shows which it does on this install and what Kea says.</div>
+    <table class="mb-3" data-kea-store>
+        <tr>
+            <th scope="row">Leases</th>
+            <td data-store-leases="{{ 'database' if kea_store.leases == 'sql' else 'kea' }}">{% if kea_store.leases == 'sql' %}Jen reads them from Kea's database (<code>{{ kea_store.database }}</code>).{% else %}Jen asks Kea itself (its lease commands).{% endif %}</td>
+            <td>{% if kea_store.kea_answered %}Kea says it keeps them in {{ kea_store.kea_leases }}.{% else %}Kea did not give its configuration.{% endif %}</td>
+        </tr>
+        <tr>
+            <th scope="row">Reservations</th>
+            <td data-store-hosts="{{ 'database' if kea_store.hosts == 'sql' else 'none' }}">{% if kea_store.hosts == 'sql' %}Jen reads them from Kea's database (<code>{{ kea_store.database }}</code>).{% else %}Not read on this install in this release.{% endif %}</td>
+            <td>{% if not kea_store.kea_answered %}Kea did not give its configuration.{% elif kea_store.kea_hosts %}Kea names a hosts database: {{ kea_store.kea_hosts | join(", ") }}.{% else %}Kea names no hosts database: its reservations are in its configuration file.{% endif %}</td>
+        </tr>
+        {% for h in kea_store.hooks %}
+        <tr>
+            <th scope="row">Hook</th>
+            <td><code>{{ h.library }}</code><div class="form-hint">{{ h.why }}</div></td>
+            <td data-store-hook="{{ 'loaded' if h.loaded else 'missing' }}">{% if not kea_store.kea_answered %}Kea did not give its configuration.{% elif h.loaded %}Loaded.{% else %}Not loaded.{% endif %}</td>
+        </tr>
+        {% endfor %}
+        {% if kea_store.leases != 'sql' %}
+        <tr>
+            <th scope="row">Last reading</th>
+            <td colspan="2" data-store-reading>{% if kea_store.reading %}{{ kea_store.reading.leases|plural('lease') }}, read in {{ "%.2f" | format(kea_store.reading.seconds) }} s, at {{ kea_store.reading_at }}.{% else %}Jen holds no reading of Kea's leases now: the next page that needs one reads it.{% endif %}</td>
+        </tr>
+        {% endif %}
+    </table>
+    {% for severity, sentence in kea_store.mismatches %}
+    <div class="alert {{ 'alert-error' if severity == 'fail' else 'alert-warning' }}" data-store-mismatch>{{ sentence }}</div>
+    {% endfor %}
+    {% if kea_store.lease_hook_missing %}
+    <div class="form-hint mb-3">To load the hook, add <code>{"library": "libdhcp_lease_cmds.so"}</code> to <code>hooks-libraries</code> in <code>kea-dhcp4.conf</code> and reload Kea. The file comes with Kea's hooks package (<code>isc-kea-hooks</code> from ISC's packages). Jen can add the entry on a server it reaches over SSH:</div>
+    <form method="POST" action="/settings/infrastructure/kea-store/add-lease-hook" class="mb-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-sm btn-secondary" data-confirm="Add libdhcp_lease_cmds.so to Kea's hook libraries? Kea's configuration file is changed and Kea reloads it.">Add the lease commands hook</button>
+    </form>
+    {% endif %}
+    <form method="POST" action="/settings/infrastructure/kea-store" id="kea-store-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <fieldset class="form-group">
+            <legend>Read Kea's leases from</legend>
+            <label class="wm-mode-label"><input type="radio" name="leases" value="database" {% if kea_store.leases == 'sql' %}checked{% endif %}> <strong>Kea's database</strong><span class="form-hint">For a Kea whose lease store is MySQL or MariaDB. {% if kea_store.has_database %}Jen reads the lease table in <code>{{ kea_store.database }}</code>.{% else %}No Kea database is connected: enter it under Databases, Connections first.{% endif %}</span></label>
+            <label class="wm-mode-label"><input type="radio" name="leases" value="kea" {% if kea_store.leases != 'sql' %}checked{% endif %}> <strong>Kea itself</strong><span class="form-hint">For a Kea whose lease store is a file (memfile) or PostgreSQL, and for a MySQL one Jen has no account on. It needs Kea's lease commands hook.</span></label>
+        </fieldset>
+        <div class="form-hint mb-3">Jen checks the place you choose before it saves: it reads the leases from there once, and for the database it asks Kea where its leases are. Nothing is saved when the check fails. Jen never moves Kea's own data: change Kea first, then tell Jen here. Where reservations are read from cannot be changed in this release.</div>
+        <button type="submit" class="btn btn-sm btn-primary">Check and save</button>
+    </form>
+</div>
+{% endif %}
 
 <!-- Investigation logging on demand: early access, off by default (v5.68.0-beta.30, Q167) -->
 <div class="card" id="kea-investigation-logging">

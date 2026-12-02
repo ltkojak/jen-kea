@@ -59,6 +59,14 @@ def api_ok(data):
     return jsonify(data)
 
 
+def _store_said_why(error):
+    """(Q266, BO5) What a route answers when Kea's leases or reservations could not be read and the store said why (`kea_store.SAID_WHY`: Kea
+    not answering, its lease commands not loaded, a store this release does not read): 503 with that sentence, which carries no credential
+    and no driver's text. Any other failure is the 500 it always was, with its reason in Jen's log."""
+    logger.warning(f"the store could not be asked: {error}")
+    return api_error(error.sentence, 503)
+
+
 def _resolve_subnet_filter(raw, scope):
     """`(subnet_id, None)` for a `?subnet=` the key may filter by, `(None, None)` when there is no filter, `(None, 400 response)` when it names no subnet the key can see.
     It used to be dropped silently - a typo returned EVERYTHING in scope - and a subnet outside a scoped key's list now answers exactly like one that does not exist
@@ -149,7 +157,7 @@ def api_v1_subnets():
         active_by_subnet = __store.active_counts(
             [sid for sid in extensions.SUBNET_MAP if scope is None or sid in scope], scope=scope_for_key(key)
         )
-        with __store.statements() as db, db.cursor() as cur:
+        with __store.statements(beside_leases=True) as db, db.cursor() as cur:
             for sid, info in extensions.SUBNET_MAP.items():
                 if scope is not None and sid not in scope:
                     continue
@@ -219,6 +227,8 @@ def api_v1_subnets():
                             r["utilization_pct"] = round(used / pool_size * 100, 1) if pool_size else 0
         except Exception:
             pass
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
     except Exception as e:
         logger.error(f"api_v1_subnets error: {e}")
         return api_error("Internal error. Check server logs for details.", 500)
@@ -281,6 +291,8 @@ def api_v1_servers():
                     "packet_health": _packet_health_summary(s["server"]["id"]) if s["up"] else None,
                 }
             )
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
     except Exception as e:
         logger.error(f"api_v1_servers error: {e}")
         return api_error("Internal error. Check server logs for details.", 500)
@@ -327,6 +339,8 @@ def api_v1_leases():
             info = di.get(r["mac"], {})
             r["manufacturer"] = info.get("manufacturer", "")
             r["device_type"] = info.get("device_type", "unknown")
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
     except Exception as e:
         logger.error(f"api_v1_leases error: {e}")
         return api_error("Internal error. Check server logs for details.", 500)
@@ -367,6 +381,8 @@ def api_v1_lease_by_mac(mac):
                 "active": active,
             }
         )
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
     except Exception as e:
         logger.error(f"api_v1_lease_by_mac error: {e}")
         return api_error("Internal error. Check server logs for details.", 500)
@@ -431,6 +447,8 @@ def api_v1_devices_endpoint():
                         "days_inactive": row["days_inactive"],
                     }
                 )
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
     except Exception as e:
         logger.error(f"api_v1_devices_endpoint error: {e}")
         return api_error("Internal error. Check server logs for details.", 500)
@@ -484,6 +502,8 @@ def api_v1_device_by_mac(mac):
                 "expires": lease["expires"].isoformat() if lease["expires"] else None,
             }
         return api_ok(result)
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
     except Exception as e:
         logger.error(f"api_v1_device_by_mac error: {e}")
         return api_error("Internal error. Check server logs for details.", 500)
@@ -530,6 +550,8 @@ def api_v1_reservations():
                         "subnet_name": si.get("name", ""),
                     }
                 )
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
     except Exception as e:
         logger.error(f"api_v1_reservations error: {e}")
         return api_error("Internal error. Check server logs for details.", 500)
@@ -609,6 +631,10 @@ def api_v1_reservation_create():
     res = {"subnet-id": subnet_id, "hw-address": mac, "ip-address": ip, "hostname": hostname}
     if dns:
         res["option-data"] = [{"name": "domain-name-servers", "data": dns}]
+    # (Q266) refused before Kea is sent anything where this install reads no reservations: the reads below would be refused after the write
+    available, sentence = __store.available(__store.HOSTS)
+    if not available:
+        return api_error(sentence, 503)
     result = __kea.kea_command("reservation-add", arguments={"reservation": res})
     if result.get("result") != 0:
         return api_error(f"Kea refused the reservation: {result.get('text', 'unknown error')}", 502)
@@ -643,6 +669,8 @@ def api_v1_reservation_delete(host_id):
         with __store.statements() as db, db.cursor() as cur:
             cur.api_api_v1_reservation_delete_1(host_id=host_id)
             host = cur.fetchone()
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
     except Exception as e:
         logger.error(f"api reservation delete lookup: {e}")
         return api_error("Internal error. Check server logs for details.", 500)
@@ -727,6 +755,8 @@ def api_v1_device_patch(mac):
                 "SELECT mac, device_name, owner, notes, last_ip, last_subnet_id FROM devices WHERE id=%s", (row["id"],)
             )
             out = cur.fetchone()
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
     except Exception as e:
         logger.error(f"api device patch: {e}")
         return api_error("Internal error. Check server logs for details.", 500)
@@ -766,6 +796,8 @@ def api_v1_subnet_notes(subnet_id):
                 (subnet_id, text, text),
             )
             db.commit()
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
     except Exception as e:
         logger.error(f"api subnet notes: {e}")
         return api_error("Internal error. Check server logs for details.", 500)
@@ -834,6 +866,8 @@ def api_v1_events():
                         "detail": r["detail"],
                     }
                 )
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
     except Exception as e:
         logger.error(f"api_v1_events error: {e}")
         return api_error("Internal error. Check server logs for details.", 500)
@@ -904,6 +938,8 @@ def api_v1_health_checks():
     subnet_filter = (lambda _sid: True) if scope is None else (lambda sid: sid in scope)
     try:
         checks = _health.run_checks({"subnet_filter": subnet_filter, "unrestricted": scope is None})
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
     except Exception as e:
         logger.error(f"api_v1_health_checks error: {e}")
         return api_error("Internal error. Check server logs for details.", 500)
@@ -929,6 +965,8 @@ def api_v1_health_readiness():
 
     try:
         checks = _health.readiness_checks(unrestricted=_api_key_subnet_ids(key) is None)  # (Q204 second pass H1)
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
     except Exception as e:
         logger.error(f"api_v1_health_readiness error: {e}")
         return api_error("Internal error. Check server logs for details.", 500)

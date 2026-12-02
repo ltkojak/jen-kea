@@ -4,8 +4,8 @@ tests/test_q265_record_leases.py
 Q265 (a step toward 7.3.0-beta.2): every reader of Kea's LEASES answers from Kea itself what it answers from Kea's database.
 
 The captures, the data set and the recorded answers are `tests/test_q259.py`'s, unchanged. Here they are asked with `[kea_db] leases = no`: Jen reads
-every lease through its API engine from a stand-in Kea that serves the same `lease4` rows (`tests/_q265_on_kea.py`). Each answer equals the record,
-except the captures `DIFFERENT` names, whose answers from Kea are in `tests/vectors/q265_leases_on_kea.json`.
+every lease through its API engine from a stand-in Kea that serves the same `lease4` rows (`tests/_q265_on_kea.py`). Each answer equals the record:
+`DIFFERENT` names no capture since Q266, and `tests/vectors/q265_leases_on_kea.json` is empty.
 """
 
 import json
@@ -22,15 +22,9 @@ from tests.test_q259 import (
 OURS = Path(__file__).parent / "vectors" / "q265_leases_on_kea.json"
 
 #: capture -> why its answer from Kea is not the database's. Every key of the file of differences is one of these captures, and the reverse.
-WRITE_REFUSED = (
-    "a lease write: refused where leases are read from Kea itself, until the step that releases and deletes through Kea"
-)
-DIFFERENT = {
-    "release a lease (row 22)": WRITE_REFUSED,
-    "release, a lease of the other subnet": WRITE_REFUSED,
-    "bulk release (row 23)": WRITE_REFUSED,
-    "delete stale leases (row 21)": WRITE_REFUSED,
-}
+#: (Q266) Empty: the three lease writes were refused where leases are read from Kea, and now release and delete through Kea, so each of the
+#: 65 captures answers from Kea what it answers from the database, the table it leaves behind included.
+DIFFERENT = {}
 
 _WRITTEN = {}
 

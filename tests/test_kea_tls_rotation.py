@@ -3710,6 +3710,71 @@ def _openssl_accepts(cert, key, client):
     return done.returncode == 0
 
 
+def _openssl_accepts_pem(ca_pem: bytes, ca_key_pem: bytes, client):
+    """The twin of `_openssl_accepts` for a CA that the library cannot even LOAD (cryptography 51 refuses some name types on parse): the throwaway leaf is issued by the openssl CLI itself, so no
+    certificate object is needed. True / False, None when there is no CLI."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    exe = shutil.which("openssl")
+    if not exe:
+        return None
+    purpose = "clientAuth" if client else "serverAuth"
+    with tempfile.TemporaryDirectory() as d:
+        paths = {n: os.path.join(d, n) for n in ("ca.pem", "ca.key", "leaf.key", "leaf.csr", "leaf.pem", "ext.cnf")}
+        pathlib.Path(paths["ca.pem"]).write_bytes(ca_pem)
+        pathlib.Path(paths["ca.key"]).write_bytes(ca_key_pem)
+        pathlib.Path(paths["ext.cnf"]).write_text(
+            f"basicConstraints=CA:FALSE\nkeyUsage=digitalSignature\nextendedKeyUsage={purpose}\n"
+            "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\n",
+            encoding="ascii",
+        )
+        steps = [
+            [exe, "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", paths["leaf.key"]],
+            [exe, "req", "-new", "-key", paths["leaf.key"], "-subj", "/CN=jen-probe", "-out", paths["leaf.csr"]],
+            [
+                exe,
+                "x509",
+                "-req",
+                "-in",
+                paths["leaf.csr"],
+                "-CA",
+                paths["ca.pem"],
+                "-CAkey",
+                paths["ca.key"],
+                "-set_serial",
+                "5",
+                "-days",
+                "30",
+                "-extfile",
+                paths["ext.cnf"],
+                "-out",
+                paths["leaf.pem"],
+            ],
+        ]
+        for step in steps:
+            done = subprocess.run(step, capture_output=True, text=True, check=False)  # nosec B603
+            if done.returncode != 0:
+                # openssl itself cannot issue from this CA: it does not accept it
+                return False
+        done = subprocess.run(  # nosec B603
+            [
+                exe,
+                "verify",
+                "-purpose",
+                "sslclient" if client else "sslserver",
+                "-CAfile",
+                paths["ca.pem"],
+                paths["leaf.pem"],
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    return done.returncode == 0
+
+
 def _write_live_ca(kind):
     from tests import _tls_worlds as worlds
 
@@ -5311,14 +5376,31 @@ class TestTheStringTypeFamily:
 
         monkeypatch.setattr(kea_tls, "_openssl_exe", lambda: None)
         subject_type, issuer_type, text, variant = pair
+        cert = key = None
         try:
             cert, key = self._world(subject_type, issuer_type, text, variant)
+            cert_pem, key_pem = kea_tls._cert_pem(cert), kea_tls._key_pem(key)
         except (ValueError, TypeError):
-            pytest.skip("cryptography cannot build this name")
-        (tmp_path / "c.crt").write_bytes(kea_tls._cert_pem(cert))
-        (tmp_path / "c.key").write_bytes(kea_tls._key_pem(key))
+            # cryptography cannot BUILD this name (51 and later): the fixed copy made by an older one stands in
+            vector = worlds.string_type_vector(pair)
+            if vector is None:
+                pytest.skip("no builder for this name")
+            cert_pem, key_pem = vector
+            try:
+                from cryptography import x509
+                from cryptography.hazmat.primitives import serialization
+
+                cert = x509.load_pem_x509_certificate(cert_pem)
+                key = serialization.load_pem_private_key(key_pem, None)
+            except Exception:  # the library cannot LOAD it either: the product reads it with the same library, so it is judged all the same
+                cert = key = None
+        (tmp_path / "c.crt").write_bytes(cert_pem)
+        (tmp_path / "c.key").write_bytes(key_pem)
         state, why = kea_tls.ca_identity(str(tmp_path / "c.crt"), str(tmp_path / "c.key"))
-        theirs = [_openssl_accepts(cert, key, client) for client in (False, True)]
+        if cert is None:
+            theirs = [_openssl_accepts_pem(cert_pem, key_pem, client) for client in (False, True)]
+        else:
+            theirs = [_openssl_accepts(cert, key, client) for client in (False, True)]
         if theirs[0] is None:
             pytest.skip("no openssl CLI on this machine")
         accepted = all(theirs)
@@ -5391,6 +5473,51 @@ class TestTheStringTypeFamily:
         assert source.count("OpenSSL will not chain to it") == 2, (
             "the keyid mismatch and the first-directory-name/serial mismatch: both executed to be rejected"
         )
+
+    def test_the_vector_file_holds_pairs_of_the_family_valid_for_fifty_years_and_what_the_builder_makes(self):
+        """Q266 lane T: the fixed copies are the family's own pairs, long-lived, and (where the installed cryptography can still build and read one) the same NAMES the builder writes today."""
+        import datetime
+        import json
+
+        from cryptography import x509
+        from cryptography.hazmat.primitives import serialization
+
+        from tests import _tls_worlds as worlds
+
+        vectors = json.loads(worlds.STRING_TYPE_VECTORS.read_text(encoding="utf-8"))
+        assert vectors
+        keys = {worlds.string_type_key(pair): pair for pair in worlds.STRING_TYPE_PAIRS}
+        assert set(vectors) <= set(keys), sorted(set(vectors) - set(keys))
+        floor = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(days=365 * 50)
+        for name, entry in vectors.items():
+            assert set(entry) == {"cert", "key"}, name
+            try:
+                vector_cert = x509.load_pem_x509_certificate(entry["cert"].encode("ascii"))
+            except ValueError:
+                # this cryptography cannot read the name at all (51 and later, NumericString and friends): the dates are read from the DER by openssl instead
+                import shutil
+                import subprocess
+
+                exe = shutil.which("openssl")
+                if not exe:
+                    continue
+                done = subprocess.run(  # nosec B603
+                    [exe, "x509", "-noout", "-checkend", str(60 * 60 * 24 * 365 * 50)],
+                    input=entry["cert"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                assert done.returncode == 0, f"{name}: expires within 50 years"
+                continue
+            assert vector_cert.not_valid_after_utc.replace(tzinfo=None) > floor, f"{name}: expires within 50 years"
+            serialization.load_pem_private_key(entry["key"].encode("ascii"), None)
+            try:
+                built, _key = self._world(*keys[name])
+            except (ValueError, TypeError):
+                continue
+            assert built.subject.public_bytes() == vector_cert.subject.public_bytes(), f"{name}: subject differs"
+            assert built.issuer.public_bytes() == vector_cert.issuer.public_bytes(), f"{name}: issuer differs"
 
 
 # ── AO5: a cleanup reports what happened ────────────────────────────────────────────────────────────────────────────────────────────────────────

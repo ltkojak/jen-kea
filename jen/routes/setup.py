@@ -152,8 +152,10 @@ def setup_connect():
         # Q199 (AO4): the certificate-name rule at the Connect step too - an https address in direct mode must carry a name a certificate can
         flash(__auth.dns_name_sentence(api_url, require_port=True), "error")
         return render_template("setup_connect.html", progress=_progress(), **retry_ctx)
-    if not kea_db_host or not kea_db_user:
-        flash("Kea's database host and username are required.", "error")
+    # (Q266) Kea's database is optional: a Kea that keeps its leases in a file or in PostgreSQL has none Jen can read, and Jen then reads the
+    # leases from Kea itself. A host with no username is still a form half filled in.
+    if kea_db_host and not kea_db_user:
+        flash("Enter the username for Kea's database, or leave its host empty to connect without a database.", "error")
         return render_template("setup_connect.html", progress=_progress(), **retry_ctx)
     if api_ca and not __auth.usable_file(api_ca):
         flash(__auth.unusable_file_message("CA bundle", api_ca), "error")
@@ -199,9 +201,12 @@ def setup_connect():
     kea_result = __setup.test_kea_connection(
         api_url, api_user, test_api_pass, verify=probe_verify, cert=probe_cert, default_mode=default_mode
     )
-    db_ok, db_info = __setup.test_kea_db(
-        kea_db_host, kea_db_user, test_db_pass, kea_db_name, port=kea_db_port, ssl_ca=kea_db_ssl_ca
-    )
+    if kea_db_host:
+        db_ok, db_info = __setup.test_kea_db(
+            kea_db_host, kea_db_user, test_db_pass, kea_db_name, port=kea_db_port, ssl_ca=kea_db_ssl_ca
+        )
+    else:
+        db_ok, db_info = True, ""
 
     if not kea_result["ok"] or not db_ok:
         if not kea_result["ok"]:
@@ -246,8 +251,30 @@ def setup_connect():
         api_client_cert=api_client_cert,
         api_client_key=api_client_key,
     )
-    __user.audit("SETUP_WIZARD", "connect", f"url={__auth.shown_url(kea_result['url'])} mode={kea_result['mode']}")
+    # (Q266) what Kea itself says about its stores, asked over the connection just saved. With a database named, the two `[kea_db]` switches
+    # are written from it, so a database that holds only Kea's reservations is not read for its leases. With none named while Kea says it
+    # keeps a store in MySQL, the form comes back once and says so: the operator names the database, or goes on without it.
+    stores = __setup.kea_stores()
+    if kea_db_host:
+        __setup.save_store_switches(stores)
+    elif (
+        stores is not None
+        and (stores.leases == "mysql" or "mysql" in stores.hosts)
+        and request.form.get("without_kea_db") != "1"
+    ):
+        __user.audit("SETUP_WIZARD", "connect", f"url={__auth.shown_url(kea_result['url'])} mode={kea_result['mode']}")
+        flash(__setup.mysql_without_database_sentence(stores), "warning")
+        return render_template(
+            "setup_connect.html", progress=_progress(), **{**retry_ctx, "offer_without_kea_db": True}
+        )
+    __user.audit(
+        "SETUP_WIZARD",
+        "connect",
+        f"url={__auth.shown_url(kea_result['url'])} mode={kea_result['mode']} kea_db={'yes' if kea_db_host else 'none'}",
+    )
     flash(f"Connected — Kea {kea_result['version'] or 'unknown version'}, {kea_result['mode']} mode.", "success")
+    if not kea_db_host:
+        flash(__setup.NO_KEA_DATABASE, "info")
     if kea_result["identified"] is None:
         flash(
             f"Jen could not tell whether {__auth.shown_url(kea_result['url'])} is the Control Agent or a daemon's own control "
@@ -275,7 +302,7 @@ def setup_found():
             "setup_found.html",
             progress=_progress(),
             found=found,
-            hook_loss=__setup.HOOK_LOSS,
+            hook_loss=__setup.hook_loss(),
             hook_labels=__setup.HOOK_LABELS,
         )
 
@@ -321,7 +348,7 @@ def setup_found():
                     "setup_found.html",
                     progress=_progress(),
                     found=found,
-                    hook_loss=__setup.HOOK_LOSS,
+                    hook_loss=__setup.hook_loss(),
                     hook_labels=__setup.HOOK_LABELS,
                 )
             # the credential the probe sends is the one `credentials.resolve` would give this endpoint: the primary's only when the candidate is on the primary's host, else
@@ -341,7 +368,7 @@ def setup_found():
                     "setup_found.html",
                     progress=_progress(),
                     found=found,
-                    hook_loss=__setup.HOOK_LOSS,
+                    hook_loss=__setup.hook_loss(),
                     hook_labels=__setup.HOOK_LABELS,
                     v6_url=v6_url,
                     v6_needs_password=True,
@@ -361,7 +388,7 @@ def setup_found():
                     "setup_found.html",
                     progress=_progress(),
                     found=found,
-                    hook_loss=__setup.HOOK_LOSS,
+                    hook_loss=__setup.hook_loss(),
                     hook_labels=__setup.HOOK_LABELS,
                     v6_url=v6_url,
                     v6_needs_password=True,
@@ -379,7 +406,7 @@ def setup_found():
                 "setup_found.html",
                 progress=_progress(),
                 found=found,
-                hook_loss=__setup.HOOK_LOSS,
+                hook_loss=__setup.hook_loss(),
                 hook_labels=__setup.HOOK_LABELS,
                 v6_url=v6_url,
             )
@@ -392,7 +419,7 @@ def setup_found():
                 "setup_found.html",
                 progress=_progress(),
                 found=found,
-                hook_loss=__setup.HOOK_LOSS,
+                hook_loss=__setup.hook_loss(),
                 hook_labels=__setup.HOOK_LABELS,
                 v6_probe=v6_probe,
                 v6_url=v6_url,
@@ -417,7 +444,7 @@ def setup_found():
                 "setup_found.html",
                 progress=_progress(),
                 found=found,
-                hook_loss=__setup.HOOK_LOSS,
+                hook_loss=__setup.hook_loss(),
                 hook_labels=__setup.HOOK_LABELS,
                 v6_probe=v6_probe,
                 v6_url=v6_url,
@@ -443,7 +470,7 @@ def setup_found():
             "setup_found.html",
             progress=_progress(),
             found=found,
-            hook_loss=__setup.HOOK_LOSS,
+            hook_loss=__setup.hook_loss(),
             hook_labels=__setup.HOOK_LABELS,
         )
 
@@ -460,7 +487,7 @@ def setup_found():
                 "setup_found.html",
                 progress=_progress(),
                 found=found,
-                hook_loss=__setup.HOOK_LOSS,
+                hook_loss=__setup.hook_loss(),
                 hook_labels=__setup.HOOK_LABELS,
             )
     __user.audit("SETUP_WIZARD", "found", f"subnets={len(subnets)} removed={len(remove_ids)}")

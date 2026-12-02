@@ -1,14 +1,39 @@
 # Upgrading from 7.2.0
 
-Everything below changed since v7.2.0 — the last stable release before
-this one — that you'd actually notice or need to know about when you
-upgrade. Run `sudo ./install.sh` on the new tarball (or use the in-app
+Everything below changed since v7.2.0 — the baseline this page is
+written from; v7.2.1 and v7.2.2 are the stable releases after it, and
+their sections are below — that you'd actually notice or need to know
+about when you upgrade. Run `sudo ./install.sh` on the new tarball (or use the in-app
 updater) the normal way; nothing here needs a manual step beyond what's
 called out explicitly. See `docs/runbooks.md` for step-by-step
 procedures, and `CHANGELOG.md` if you want the full detail behind any
 item below. The previous page, covering everything since 7.1.0 through
 the 7.2.0 baseline, is archived at
 [`docs/release-history/upgrading-7.1.0-to-7.2.0.md`](release-history/upgrading-7.1.0-to-7.2.0.md).
+
+## 7.3.0-beta.2: leases from a Kea with no database, a released lease is deleted, and the sign-in pages' new look
+
+Two steps (7.3.0-beta.2). No migration, no helper build, no sudoers line. An install on Kea's MySQL database has nothing to do and reads what it read.
+
+**Releasing a lease now deletes it.** Release and bulk release delete the lease. Earlier releases set its row to state 1, which Kea reads as "declined": the address stayed out of the pool until the old lease ran out, and the Problems page listed it. If a script of yours looks for released leases as rows in state 1, it finds none now.
+
+**A release is also refused for a client reserved by its client identifier.**
+
+**If you run 7.3.0-beta.1 with `[server] threads` at 10 or more, upgrade.** Ten requests of five kinds at one slow moment of Kea's database could stop every page that reads it until a restart. The default of 8 threads does not reach it. No stable release has the fault.
+
+**A new Health check, "Where Kea keeps its data".** It compares where Jen reads Kea's leases and reservations with what Kea itself says. It is green on the usual MySQL install. If your Kea names no MySQL hosts database, it is a warning: reservations in Kea's configuration file are not shown by Jen (they never were; reading them is the next beta). If it fails, the card under Settings, Kea says what to change.
+
+**A Kea with no MySQL database can be connected.** In the setup wizard leave Kea's database empty. Leases, the dashboard, Subnets, Devices, search and alerts then work from Kea itself, which needs Kea's lease commands hook (`libdhcp_lease_cmds.so`). Reservations are not read on such an install in this beta, and its Reservations pages say so. `docs/admin-guide.md`, "Where Kea keeps its data", has the whole of it.
+
+**Settings, Kea, "Where Kea keeps its data"** is where a superadmin sees all of this and changes where leases are read. Jen checks the change before it saves. Do not edit `[kea_db] leases` or `[kea_db] reservations` by hand.
+
+**A page that cannot read Kea's leases says why**, where it said "Check server logs". The REST API answers 503 with the same sentence in that case; every other failure is still 500. A client of the API that treats any 5xx as a failure needs no change.
+
+**The sign-in pages look different.** Jen's new logo, a dark card and a waterfall of ones and zeros. Nothing to do. Settings, Appearance, Login Page changes the colors and switches the animation off. A logo you uploaded under Branding is now shown on the sign-in pages too.
+
+**cryptography 51.** A new install and an upgrade now get cryptography 51.0.0. It no longer reads a certificate whose name is a NumericString that holds letters, or an IA5String that holds a non-ASCII letter. If you gave Jen a CA you made by hand with such a name, Jen now calls it "not a certificate". Jen's own CA is not affected.
+
+**Use next free** no longer offers an address Kea's own configuration reserves, nor the address of a lease that never expires.
 
 ## 7.3.0-beta.1: one door to what Kea keeps, the Kea logging card with any logger entries, and three small additions
 

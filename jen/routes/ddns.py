@@ -416,7 +416,7 @@ def _reconcile_rows():
     never touches Kea."""
     rows = []
     expired_names = set()
-    with __store.statements() as db, db.cursor() as cur:
+    with __store.statements(beside_leases=True) as db, db.cursor() as cur:
         # bandit B608 (reviewed, baselined): the f-string interpolates only a
         # WHERE clause joined from fixed literals and add_subnet_restriction's
         # fixed fragments — the same pattern every subnet-scoped query uses.

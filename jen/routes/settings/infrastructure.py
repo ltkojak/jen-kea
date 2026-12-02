@@ -27,6 +27,7 @@ import jen.services.investigation_logging as __inv
 import jen.services.kea as __kea
 import jen.services.kea6 as __kea6
 import jen.services.kea_log_trace as __klt
+import jen.services.kea_store as __store
 import jen.services.runtime as __runtime
 from jen import extensions
 from jen.routes.settings import bp
@@ -661,6 +662,8 @@ def settings_kea():
         kea_ca=_kea_ca_summary(),
         config_cards=_config_cards(),
         kea_logging=kea_logging,
+        # Q266: the "Where Kea keeps its data" card (one config-get); a superadmin's card, as the logging card is
+        kea_store=__kea_store_card() if current_user.role == "superadmin" else None,
         # Q251: the SSH card's "Kea log path" is the fallback for a server whose logger names no file; it is a field only while some server needs it
         log_path_field=__klt.log_path_field_needed(kea_logging),
         config_write_min_build=CONFIG_WRITE_MIN_HELPER_BUILD,
@@ -684,6 +687,17 @@ def settings_kea():
         # every flash that offers it (tests/test_kea_host.py::TestDocsCarryTheSameByHandLine).
         helper_by_hand_command=_helper_by_hand_command(),
     )
+
+
+def __kea_store_card():
+    """The card's facts, or None when they could not be put together: the Settings page is never lost to this card."""
+    from jen.services.kea_store import facts as __facts
+
+    try:
+        return __facts.card()
+    except Exception as e:
+        logger.warning(f"kea store card: {type(e).__name__}")
+        return None
 
 
 def _helper_by_hand_command() -> str:
@@ -842,6 +856,14 @@ def save_infra_kea_db():
     items = [("kea_db", "host", host), ("kea_db", "user", user), ("kea_db", "database", database)]
     if password:
         items.append(("kea_db", "password", password))
+    if not extensions.cfg.get("kea_db", "host", fallback="").strip():
+        # (Q266) a database named where there was none: it is read for the half Kea itself says it keeps in MySQL, so an install that read
+        # its leases from Kea does not begin to show an empty lease table. A database that was already named keeps its switches.
+        from jen.services.kea_store import facts as __facts
+
+        found = __facts.ask()
+        if found is not None:
+            items += __facts.switches(found)
     __config.app_config.write_values(items, typed={"kea_db"} if password else None)
     __user.set_global_setting("restart_pending", "true")
     flash("Kea database settings saved. Restart Jen to apply.", "success")
@@ -4611,6 +4633,61 @@ def toggle_investigation_logging():
             "success",
         )
     return redirect(url_for("settings.settings_kea"))
+
+
+@bp.route("/settings/infrastructure/kea-store", methods=["POST"])
+@login_required
+@_superadmin_required
+@_recent_auth_required(minutes=10)
+def save_kea_store():
+    """(Q266) Where Jen reads Kea's leases: Kea's database or Kea itself. A checked change (`kea_store.facts.change_leases`): refused with
+    the reason when the place asked for does not answer. Superadmin and step-up, as the database's own address is (Q171): it decides what
+    every lease page shows."""
+    from jen.services.kea_store import facts as __facts
+
+    target = {"database": __store.SQL, "kea": __store.API}.get(request.form.get("leases", "").strip())
+    if target is None:
+        flash("Choose where Jen reads Kea's leases.", "error")
+        return redirect(url_for("settings.settings_kea") + "#kea-store")
+    changed, sentence = __facts.change_leases(target)
+    if changed:
+        __user.audit("SAVE_KEA_STORE", "kea_db", f"leases={'database' if target == __store.SQL else 'kea'}")
+    flash(sentence, "success" if changed else "error")
+    return redirect(url_for("settings.settings_kea") + "#kea-store")
+
+
+#: (Q266) the summary of the change set that adds Kea's lease commands hook
+LEASE_HOOK_SUMMARY = "lease commands hook (libdhcp_lease_cmds.so) added"
+
+
+@bp.route("/settings/infrastructure/kea-store/add-lease-hook", methods=["POST"])
+@login_required
+@_superadmin_required
+@_recent_auth_required(minutes=10)
+def add_lease_hook():
+    """(Q266) Adds `libdhcp_lease_cmds.so` to Kea's `hooks-libraries`, as one change set over the FILE path (a change to the hook libraries is
+    never sent over the API: Kea's own test of the file is what refuses a library that is not installed). A server with no SSH is not
+    changed: the card shows the entry to add by hand."""
+    from jen.services import kea_changeset as __changeset
+    from jen.services import kea_config_edit as __edit
+    from jen.services.kea_store import facts as __facts
+
+    result = __changeset.apply_change(
+        "dhcp4",
+        lambda cfg: __edit.add_hook_library(cfg, __facts.LEASE_HOOK),
+        LEASE_HOOK_SUMMARY,
+        transport="file",
+        code_messages={
+            "present": "the lease commands hook is already in this server's configuration",
+            "badname": "not a hook library's file name",
+        },
+    )
+    for style, text in result.lines:
+        flash(text, style)
+    if result.status not in __changeset.NOT_APPLIED:
+        __user.audit("ADD_KEA_HOOK", "kea", __facts.LEASE_HOOK)
+        __store.drop_lease_snapshot()
+    return redirect(url_for("settings.settings_kea") + "#kea-store")
 
 
 #: (Q227, AM21) the IPv6 switch's row was not written: what Jen still shows, and where the reason is

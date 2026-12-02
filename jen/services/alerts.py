@@ -30,7 +30,7 @@ def __jen_db_ctx():
 
 def __kea_db_ctx():
     # (Q263) Kea's database is read through the door: the connection that runs the engine's named statements
-    return __store.statements()
+    return __store.statements(beside_leases=True)
 
 
 def __kea_command(*a, **kw):

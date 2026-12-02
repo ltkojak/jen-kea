@@ -369,7 +369,7 @@ def dashboard_catalog_data():
 @login_required
 def api_stats():
     try:
-        with __store.statements() as db:
+        with __store.statements(beside_leases=True) as db:
             stats = {}
             accessible = current_user.filter_subnet_map(extensions.SUBNET_MAP)
             active_by_subnet = __store.active_counts(list(accessible), scope=scope_for_user())
@@ -478,6 +478,12 @@ def api_stats():
                 "kea_config_error": kea_config_error,
                 "subnets6": subnets6,
             }
+        )
+    except __store.SAID_WHY as e:
+        # (Q266, BO5) the store said why (Kea not answering, its lease commands not loaded): its own sentence, with the answer's usual shape
+        logger.error(f"api_stats error: {e}")
+        return jsonify(
+            {"subnets": {}, "pool_sizes": {}, "kea_up": False, "servers": [], "subnets6": {}, "error": e.sentence}
         )
     except Exception as e:
         logger.error(f"api_stats error: {e}")
@@ -604,7 +610,7 @@ def api_top_devices():
         accessible_ids = list(accessible.keys())
 
         devices = []
-        with __db.jen_db() as db, __store.statements() as kdb:
+        with __db.jen_db() as db, __store.statements(beside_leases=True) as kdb:
             with db.cursor() as cur:
                 if not accessible_ids:
                     return jsonify({"devices": []})
@@ -834,7 +840,7 @@ def prometheus_metrics():
     lines.append("# HELP jen_subnet_reserved_hosts Number of static reservations per subnet")
     lines.append("# TYPE jen_subnet_reserved_hosts gauge")
     try:
-        with __store.statements() as db, db.cursor() as cur:
+        with __store.statements(beside_leases=True) as db, db.cursor() as cur:
             for subnet_id, info in extensions.SUBNET_MAP.items():
                 cur.dashboard_prometheus_metrics_3(subnet_id=subnet_id)
                 cnt = cur.fetchone()["cnt"]

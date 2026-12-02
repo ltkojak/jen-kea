@@ -41,14 +41,17 @@ __all__ = [
     "API",
     "EXPIRING_SOON",
     "FEATURES",
+    "HOSTS",
     "IDENTIFIER_TYPES",
     "INFINITE_LIFETIME",
+    "LEASES",
     "LEASE_SORTS",
     "Lease",
     "LeasePage",
     "LeaseQuery",
     "NotOnThisStore",
     "Reservation",
+    "SAID_WHY",
     "SQL",
     "Scope",
     "StoreInfo",
@@ -66,6 +69,7 @@ __all__ = [
     "active_leases_of_subnet",
     "active_named_leases",
     "active_subnet_of_mac",
+    "available",
     "cltt_of_row",
     "declined_leases",
     "delete_stale_leases",
@@ -91,15 +95,21 @@ __all__ = [
     "recent_active_leases",
     "recent_active_leases_since",
     "release_lease",
+    "required_hooks",
     "reservation_key",
     "reservation_page_on",
     "resolve",
     "search_leases",
+    "snapshot_facts",
     "statements",
     "statements6",
     "statements_over",
     "supports",
 ]
+
+#: (Q266) The two halves of the store, as `available()` and `needs_sql()` take them.
+LEASES = "leases"
+HOSTS = "hosts"
 
 #: What only Kea's own database can do, and which half of it each needs: (half, what it is called in a sentence).
 FEATURES = {
@@ -114,7 +124,7 @@ FEATURES = {
 
 _NOT_YET = {
     "leases": "{reason} Jen reads Kea's leases from Kea's database only: reading them from Kea itself is not in this release.",
-    "hosts": "{reason} Jen reads Kea's reservations from Kea's database only: reading them from Kea itself is not in this release.",
+    "hosts": "{reason} Jen reads Kea's reservations from Kea's database only in this release.",
 }
 
 
@@ -140,14 +150,56 @@ def supports(feature: str) -> tuple:
     )
 
 
-def needs_sql(half: str) -> None:
-    """The gate of this release: every function of the door calls it first with `"leases"` or `"hosts"`, and it raises `StoreUnavailable` when that half
-    is not read from Kea's database. It dials nothing."""
+def available(half: str) -> tuple:
+    """`(True, "")` when that half (`"leases"` or `"hosts"`) is read from Kea's database on this install, else `(False, sentence)`. (Q266) What a
+    page that IS the reservations asks before it does anything (`access.reservations_required`): the sentence is shown, not logged."""
     if half not in _NOT_YET:
         raise ValueError(f"unknown half of the store: {half!r}")
     info = engine()
-    if getattr(info, half) != SQL:
-        raise StoreUnavailable(_NOT_YET[half].format(reason=info.reason))
+    if getattr(info, half) == SQL:
+        return True, ""
+    return False, _NOT_YET[half].format(reason=info.reason)
+
+
+def needs_sql(half: str) -> None:
+    """The gate of a statement that runs on Kea's database: it raises `StoreUnavailable` when that half (`"leases"` or `"hosts"`) is not read
+    from there. It dials nothing."""
+    ok, sentence = available(half)
+    if not ok:
+        raise StoreUnavailable(sentence)
+
+
+#: (Q266, BO5) What a route may catch above its broad `except` and SHOW: the store's own two exceptions, whose `sentence` is written here
+#: and carries no credential and no driver's text. 7.3.0-beta.1 logged the sentence and showed "check the logs". A route never shows what a
+#: broad `except` caught (sweep S11), so this is a clause of its own at each place.
+SAID_WHY = (StoreUnavailable, NotOnThisStore)
+
+
+_LEASE_HOOK_WHY = "lease4-get / lease4-get-page / lease4-del (every page that shows, counts or releases a lease)"
+_HOST_HOOK_WHY = "reservation-add / reservation-del (reservation add, edit and delete, CSV import)"
+
+
+def required_hooks() -> dict:
+    """(Q266) `{hook library file: what Jen uses it for}` for the hook libraries THIS install needs Kea to load: the lease commands where leases
+    are read from Kea itself, the reservation commands where reservations are in Kea's database. Health, the setup wizard and the card under
+    Settings -> Kea read this one function; a hook that is not here is never called missing."""
+    from jen.services.kea_store import facts
+
+    info = engine()
+    out = {}
+    if info.leases != SQL:
+        out[facts.LEASE_HOOK] = _LEASE_HOOK_WHY
+    if info.hosts == SQL:
+        out[facts.HOST_HOOK] = _HOST_HOOK_WHY
+    return out
+
+
+def snapshot_facts():
+    """(Q266) `{"at": epoch seconds, "leases": n, "seconds": how long the read took}` of Jen's reading of Kea's leases, or None when it holds
+    none now (or leases are read from Kea's database, where there is no reading to hold)."""
+    if _lease_engine() is _sql:
+        return None
+    return _lease_engine().SNAPSHOT.facts()
 
 
 # ── leases (Q261) ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -309,17 +361,19 @@ def lease_page(query, *, scope):
 
 
 def delete_stale_leases(*, scope) -> int:
-    """Deletes the lease rows of the scope's subnets that are out of state 0. How many."""
+    """Deletes the leases of the scope's subnets that are out of state 0. How many. Where leases are read from Kea itself it is one command a
+    lease, and a fault part-way raises `StoreUnavailable` with `done`: how many were deleted before it."""
     return _leases(scope).delete_stale_leases(scope)
 
 
 def active_lease_to_release(ip: str, *, scope):
-    """The row (`subnet_id`, `mac_hex`) of the current lease at an address, or None: what a release reads before it decides."""
+    """The row (`subnet_id`, `mac_hex`, `client_id_hex`) of the current lease at an address, or None: what a release reads before it decides."""
     return _leases_of_every_subnet(scope).active_lease_to_release(ip)
 
 
 def release_lease(ip: str, *, scope) -> int:
-    """Marks the lease at an address released. How many rows changed. The caller has read `active_lease_to_release` and judged its subnet."""
+    """Deletes the lease at an address (Q266: it used to mark the row declined). 1 when a lease was deleted, 0 when there was none. The caller
+    has read `active_lease_to_release` and judged its subnet."""
     return _leases_of_every_subnet(scope).release_lease(ip)
 
 
@@ -368,10 +422,22 @@ def active_lease6_counts(*, scope):
 # a single subnet, and sweep S16 holds the callers. Folding them into scoped functions is the work of the release that adds the second engine.
 
 
-def statements(fresh: bool = False):
+def statements(fresh: bool = False, beside_leases: bool = False):
     """A context manager: one connection to Kea's database that runs the engine's named statements (`sql_engine.Statements`). Refused when Kea's
     reservations are not read from that database. (Q265) Its statements that read the lease table are run through the functions below, which answer
-    from Kea itself where the leases are not in this database; 7.3.0-beta.1 refused the whole connection for either half (BO6)."""
+    from Kea itself where the leases are not in this database; 7.3.0-beta.1 refused the whole connection for either half (BO6).
+
+    (Q266) `beside_leases=True` is for a caller that reads reservations BESIDE the leases it shows or counts (the dashboard, Subnets, the Leases
+    page, the alert loop): it is never refused. Where `[kea_db]` names a database it is that connection, whatever the two switches say; where
+    it names none, or holds neither half, it is `no_database.NoReservations`, whose reservation reads answer "none" and which opens nothing.
+    A caller that IS the reservations leaves it False and is refused with a sentence."""
+    if beside_leases:
+        info = engine()
+        if info.leases != SQL and info.hosts != SQL:
+            from jen.services.kea_store import no_database
+
+            return no_database.statements()
+        return _sql.statements(fresh=True) if fresh else _sql.statements()
     needs_sql("hosts")
     # `fresh`: for a read that must see what Kea has just written (a reservation it added or deleted over its own connection). A thread holds one
     # connection (KEASTORE-009), so such a read no longer gets a second one: the holder's transaction is ended first, and the read is new.

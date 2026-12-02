@@ -255,6 +255,8 @@ class TestNoBareCountInATemplate:
         ("settings_kea.html", "c.refused"): "a sentence (a remembered refusal, in Kea's own words)",
         ("settings_kea.html", "get('test_detail') or 'refused'"): "a sentence: Kea's own words",
         ("settings_kea.html", "get('write').account"): "an account name (`account` contains `count`)",
+        ("settings_kea.html", "kea_store.leases == 'sql'"): "(Q266) a word: which engine reads the leases",
+        ("settings_kea.html", "kea_store.kea_leases"): "(Q266) a word: the type of Kea's own lease store",
         (
             "_leases6_results.html",
             "badge-reserved",

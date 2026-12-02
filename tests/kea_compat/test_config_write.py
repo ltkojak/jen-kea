@@ -1447,3 +1447,30 @@ def test_91_an_unprivileged_daemon_needs_its_file_writable_and_nothing_more(fact
     finally:
         __levels._sh("docker", "rm", "-f", PROBE_NAME, check=False)
         shutil.rmtree(scratch, ignore_errors=True)
+
+
+def test_06_a_hook_named_by_its_bare_file_name_is_loaded(facts):
+    """(Q266) Jen adds Kea's lease commands hook as `{"library": "libdhcp_lease_cmds.so"}`: a bare file name, no directory. Kea's configuration
+    test accepts that (measured on 3.0.5, and a row of `test_lease_writes.py`); THIS row is that the running daemon LOADS it: every hook entry is
+    rewritten to its bare name, sent with `config-set`, and a lease command still answers. The original configuration is set back after."""
+    cfg = _get()
+    bare = copy.deepcopy(cfg)
+    libraries = bare["Dhcp4"].get("hooks-libraries") or []
+    names = [os.path.basename(str(entry.get("library"))) for entry in libraries if isinstance(entry, dict)]
+    facts["hook_names_sent_bare"] = names
+    assert "libdhcp_lease_cmds.so" in names, names
+    for entry in libraries:
+        if isinstance(entry, dict):
+            entry["library"] = os.path.basename(str(entry["library"]))
+    applied = __kea.kea_command("config-set", arguments=_body(bare))
+    facts["config_set_bare_hook_names"] = _brief(applied)
+    try:
+        assert applied.get("result") == 0, applied
+        loaded = _get()["Dhcp4"].get("hooks-libraries") or []
+        facts["hook_libraries_after_bare_set"] = [str(entry.get("library")) for entry in loaded]
+        answer = __kea.kea_command("lease4-get", arguments={"ip-address": "10.99.0.250"})
+        facts["lease_command_after_bare_set"] = _brief(answer)
+        assert answer.get("result") in (0, 3), answer  # 2 would be "command not supported": the hook did not load
+    finally:
+        back = __kea.kea_command("config-set", arguments=_body(cfg))
+        facts["config_set_back_after_bare"] = _brief(back)

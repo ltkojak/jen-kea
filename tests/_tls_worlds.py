@@ -590,7 +590,7 @@ STRING_TYPES = (
 _STRING_TEXTS = {"ascii": "Jen Kea CA", "latin1": "Jen K\u00e9a CA"}
 
 
-def string_type_ca(subject_type: str, issuer_type: str, text: str = "ascii", variant: str = ""):
+def string_type_ca(subject_type: str, issuer_type: str, text: str = "ascii", variant: str = "", days: int = 3650):
     """(certificate, key) of a self-issued CA whose SUBJECT is written in `subject_type` and whose ISSUER (the same text, optionally with its letter case or white space changed - `variant` "case" /
     "space") in `issuer_type`. cryptography writes a non-ASCII letter into a T61String or IA5String as its UTF-8 bytes, which is the case the product's name comparison is about."""
     import datetime
@@ -613,7 +613,7 @@ def string_type_ca(subject_type: str, issuer_type: str, text: str = "ascii", var
         .public_key(key.public_key())
         .serial_number(9)
         .not_valid_before(now - datetime.timedelta(minutes=5))
-        .not_valid_after(now + datetime.timedelta(days=3650))
+        .not_valid_after(now + datetime.timedelta(days=days))
         .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
         .add_extension(x509.KeyUsage(True, False, False, False, False, True, True, False, False), critical=True)
         .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
@@ -648,4 +648,49 @@ def _string_type_pairs():
 #: every (subject type, issuer type, text, variant) the family is judged on - `tests/test_kea_tls_rotation.py::TestTheStringTypeFamily`
 STRING_TYPE_PAIRS = _string_type_pairs()
 #: the pairs where Jen says damaged and `openssl verify` accepts (set from the executed run: each is the chain verifier's own name matching, which has no switch)
-STRING_TYPE_JEN_STRICTER = frozenset()
+#: (Q266) One pair, and only under cryptography 51.0.0 and later: a name written as a NumericString that holds letters. That is not a valid
+#: NumericString (digits and spaces only), cryptography 51 refuses to LOAD a certificate that carries one, and Jen reads every certificate with
+#: that library, so Jen says "not a certificate" where OpenSSL 3 still accepts it. Jen never writes such a name (its own CA's name is a
+#: UTF8String); only a CA made by hand with a wrong string type meets this. Under cryptography 50 Jen accepts the pair, as OpenSSL does.
+STRING_TYPE_JEN_STRICTER = frozenset({("NumericString", "NumericString", "ascii", "")})
+
+
+#: the fixed copies of the string-type CAs (Q266 lane T): cryptography 51 cannot BUILD every one of these names, and a pair nobody can build is a pair nobody compares with OpenSSL
+STRING_TYPE_VECTORS = pathlib.Path(__file__).parent / "vectors" / "string_type_cas.json"
+
+
+def string_type_key(pair) -> str:
+    return "-".join(str(part) for part in pair)
+
+
+def write_string_type_vectors(path=STRING_TYPE_VECTORS):
+    """Write every pair of `STRING_TYPE_PAIRS` the installed cryptography can build as {"<subject>-<issuer>-<text>-<variant>": {"cert": PEM, "key": PEM}}, valid for 36500 days.
+    It needs cryptography OLDER than 51 (51 cannot build every pair, and a pair it cannot build is left out, so run it on 50.x). The keys are throwaway test material; returns the sorted keys written."""
+    import json
+
+    from cryptography.hazmat.primitives import serialization
+
+    out = {}
+    for pair in STRING_TYPE_PAIRS:
+        try:
+            cert, key = string_type_ca(*pair, days=36500)
+        except (ValueError, TypeError):
+            continue
+        out[string_type_key(pair)] = {
+            "cert": cert.public_bytes(serialization.Encoding.PEM).decode("ascii"),
+            "key": key.private_bytes(
+                serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+            ).decode("ascii"),
+        }
+    pathlib.Path(path).write_text(json.dumps(out, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    return sorted(out)
+
+
+def string_type_vector(pair):
+    """(certificate PEM bytes, key PEM bytes) of the fixed copy of `pair`, or None when the vector file has none (it never held a pair the older cryptography could not build)."""
+    import json
+
+    entry = json.loads(STRING_TYPE_VECTORS.read_text(encoding="utf-8")).get(string_type_key(pair))
+    if entry is None:
+        return None
+    return entry["cert"].encode("ascii"), entry["key"].encode("ascii")

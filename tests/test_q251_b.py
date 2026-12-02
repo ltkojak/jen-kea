@@ -554,7 +554,8 @@ def _state(db, ip):
     db.commit()
     with db.cursor() as cur:
         cur.execute("SELECT state FROM lease4 WHERE address=INET_ATON(%s)", (ip,))
-        return cur.fetchone()["state"]
+        row = cur.fetchone()
+        return None if row is None else row["state"]
 
 
 class TestBulkReleaseRefusesWhatItsCheckboxDisables:
@@ -589,7 +590,7 @@ class TestBulkReleaseRefusesWhatItsCheckboxDisables:
             _as(client, db, "admin", [1], "q251b_one")
         r = c.post("/leases/bulk-release", data={"ips[]": [self.IP]}, follow_redirects=True)
         assert "Released 1 lease." in r.get_data(as_text=True)
-        assert _state(db, self.IP) == 1
+        assert _state(db, self.IP) is None  # (Q266) released is deleted
 
     def test_a_reservation_the_account_does_not_count_does_not_block_it(self, client, db):
         """The checkbox's rule on both sides: a one-subnet admin's box for a client reserved only in a hidden subnet is enabled, and its post releases."""
@@ -599,13 +600,13 @@ class TestBulkReleaseRefusesWhatItsCheckboxDisables:
         tr = _lease_row(client.get("/leases").get_data(as_text=True))
         assert not re.search(r'<input[^>]*class="[^"]*row-checkbox[^"]*"[^>]*disabled', tr)
         client.post("/leases/bulk-release", data={"ips[]": [self.IP]})
-        assert _state(db, self.IP) == 1
+        assert _state(db, self.IP) is None  # (Q266) released is deleted
 
     def test_an_ipv6_reservation_does_not_block_it(self, logged_in_client, db):
         _lease(db, MAC_A, self.IP, LEASE)
         _host(db, MAC_A, None, RES_NAME)
         logged_in_client.post("/leases/bulk-release", data={"ips[]": [self.IP]})
-        assert _state(db, self.IP) == 1
+        assert _state(db, self.IP) is None  # (Q266) released is deleted
 
     def test_a_lease_in_a_subnet_the_admin_may_not_see_is_still_refused(self, client, db):
         _lease(db, MAC_A, "10.99.1.169", LEASE, subnet=2)

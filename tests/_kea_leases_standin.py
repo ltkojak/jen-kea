@@ -17,6 +17,8 @@ A lease has `ip-address`, `hw-address`, `hostname`, `subnet-id`, `valid-lft`, `c
 `user-context` only when set. There is no `expire`: it is `cltt + valid-lft`, and for a lease that never expires (`valid-lft` 4294967295) Kea's
 database row keeps the renewal moment in `expire`.
 
+  lease4-del                 (Q266) deletes the lease at `ip-address`: result 0 "IPv4 lease deleted.", or result 3 when there is none
+
 Every command sent is kept in `.calls`. Any other command goes to `fallback` when one is given, else it is answered "not supported" (result 2), which
 is Kea's answer for a command of a hook that is not loaded. `.fail[command] = reply` makes one command answer that reply.
 """
@@ -75,6 +77,13 @@ class KeaWithLeases:
         self.db.commit()
         return rows
 
+    def _delete(self, ip) -> bool:
+        with self.db.cursor() as cur:
+            cur.execute("DELETE FROM lease4 WHERE address = INET_ATON(%s)", (ip,))
+            gone = cur.rowcount
+        self.db.commit()
+        return bool(gone)
+
     def __call__(self, command, *args, **kwargs):
         # called as `kea_command(command, service, arguments, server=, timeout=)` is, and handed on to the fallback exactly as it was called
         arguments = kwargs["arguments"] if "arguments" in kwargs else (args[1] if len(args) > 1 else None)
@@ -97,6 +106,10 @@ class KeaWithLeases:
                 "text": f"{len(leases)} IPv4 lease(s) found.",
                 "arguments": {"leases": leases, "count": len(leases)},
             }
+        if command == "lease4-del":
+            if self._delete(arguments["ip-address"]):
+                return {"result": 0, "text": "IPv4 lease deleted."}
+            return {"result": 3, "text": "IPv4 lease not found."}
         if command == "lease4-get":
             rows = self._rows("WHERE address = INET_ATON(%s)", (arguments["ip-address"],))
             if not rows:
@@ -129,6 +142,11 @@ class KeaInMemory(KeaWithLeases):
     def __init__(self, leases=(), fallback=None):
         super().__init__(None, fallback)
         self.leases = list(leases)
+
+    def _delete(self, ip) -> bool:
+        before = len(self.leases)
+        self.leases = [found for found in self.leases if found["ip-address"] != ip]
+        return len(self.leases) != before
 
     def _rows(self, where="", params=()):
         import ipaddress

@@ -55,9 +55,9 @@ REFUSED = "Kea ({server}) refused the command Jen reads its leases with ({comman
 NOT_READABLE = (
     "Kea ({server}) answered {command} with something Jen cannot read as leases. The details are in Jen's log."
 )
-NO_WRITES = (
-    "Releasing and deleting leases on an install that reads Kea's leases from Kea itself is not in this release."
-)
+#: (Q266) a lease write Kea refused. `lease4-del` is the one lease command of Jen's that changes Kea.
+WRITE_REFUSED = "Kea ({server}) refused to delete a lease ({command}). The details are in Jen's log."
+STOPPED_PART_WAY = "Kea ({server}) stopped answering after {done} of its stale leases were deleted: {text}"
 
 
 # ── asking Kea ────────────────────────────────────────────────────────────────
@@ -79,20 +79,27 @@ def _name(server: dict) -> str:
     return str(server.get("name") or "the Kea server")
 
 
-def _ask(command: str, arguments: dict, server: dict):
-    """Kea's `arguments` for a lease command, or None when Kea answered that nothing matched (result 3). Anything else raises `StoreUnavailable`:
-    no answer, the hook not loaded (result 2), a refusal, or an answer that is not a reply's shape."""
+def _reply(command: str, arguments: dict, server: dict, refused: str = REFUSED):
+    """Kea's reply to a lease command when it is one Jen can act on: result 0 (done, or found) or result 3 (nothing matched). Anything else raises
+    `StoreUnavailable`: no answer, the hook not loaded (result 2), or a refusal (`refused` is its sentence)."""
     reply = _kea.kea_command(command, "dhcp4", arguments, server=server)
     result = reply.get("result")
     if reply.get("transport"):
         raise StoreUnavailable(NO_ANSWER.format(server=_name(server), text=str(reply.get("text") or "no answer")))
-    if result == 3:
-        return None
     if result == 2:
         raise StoreUnavailable(NO_HOOK.format(server=_name(server)))
-    if result != 0:
+    if result not in (0, 3) or isinstance(result, bool):
         logger.error(f"Kea refused {command}: result {result!r}: {str(reply.get('text'))[:300]}")
-        raise StoreUnavailable(REFUSED.format(server=_name(server), command=command))
+        raise StoreUnavailable(refused.format(server=_name(server), command=command))
+    return reply
+
+
+def _ask(command: str, arguments: dict, server: dict):
+    """Kea's `arguments` for a lease command, or None when Kea answered that nothing matched (result 3). Anything else raises `StoreUnavailable`:
+    no answer, the hook not loaded (result 2), a refusal, or an answer that is not a reply's shape."""
+    reply = _reply(command, arguments, server)
+    if reply.get("result") == 3:
+        return None
     found = reply.get("arguments")
     if not isinstance(found, dict):
         logger.error(f"Kea's answer to {command} has no arguments")
@@ -520,19 +527,59 @@ def lease_page(query, scope):
     return LeasePage(rows, total, expiring_soon)
 
 
+# ── the lease writes (Q266) ──────────────────────────────────────────────────
+# One command changes Kea's leases: `lease4-del`, sent from `_delete` alone, to the active server. Kea answers 0 (deleted) or 3 (no lease at that
+# address: someone, or Kea's own reclaim, was first), and neither is a fault. Kea has no "all of these or none", so a write of many leases is
+# many commands: what was deleted before a fault stands, and the fault says how many (`StoreUnavailable.done`). Jen's reading of the leases is
+# forgotten after every write, whether it worked or not, so no page shows a lease that is gone.
+
+
+def _delete(address: str, server: dict) -> bool:
+    """`lease4-del` for one address: True when Kea deleted a lease, False when it held none there."""
+    return _reply("lease4-del", {"ip-address": address}, server, refused=WRITE_REFUSED).get("result") == 0
+
+
 def delete_stale_leases(scope) -> int:
-    raise StoreUnavailable(NO_WRITES)
+    """Deletes every lease of the scope's subnets that is out of state 0, as the statement does, one `lease4-del` each. How many Kea deleted."""
+    server = _server()
+    deleted = 0
+    try:
+        for lease in _all(fresh=True).rows:
+            if lease.state == 0 or not scope.allows(lease.subnet_id):
+                continue
+            try:
+                if _delete(lease.ip, server):
+                    deleted += 1
+            except StoreUnavailable as error:
+                if not deleted:
+                    raise
+                raise StoreUnavailable(
+                    STOPPED_PART_WAY.format(server=_name(server), done=deleted, text=error.sentence), done=deleted
+                ) from None
+    finally:
+        SNAPSHOT.drop()
+    return deleted
 
 
 def active_lease_to_release(ip: str):
     lease = _at(ip)
     if lease is None or not is_active(lease, _now()):
         return None
-    return {"subnet_id": lease.subnet_id, "mac_hex": _hex(lease)}
+    return {"subnet_id": lease.subnet_id, "mac_hex": _hex(lease), "client_id_hex": lease.client_id.upper()}
 
 
 def release_lease(ip: str) -> int:
-    raise StoreUnavailable(NO_WRITES)
+    """Deletes the lease at an address. 1 when Kea deleted it, 0 when it held none there (or `ip` is not an address)."""
+    try:
+        address = str(ipaddress.IPv4Address(ip))
+    except (ipaddress.AddressValueError, TypeError, ValueError):
+        return 0
+    if address != ip:
+        return 0
+    try:
+        return 1 if _delete(address, _server()) else 0
+    finally:
+        SNAPSHOT.drop()
 
 
 def active_leases_of_subnet(subnet_id) -> list:

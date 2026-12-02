@@ -59,7 +59,7 @@ def _reserved_hexes(account) -> frozenset:
     """(Q265) The Reserved filter for an install whose leases are read from Kea itself: the hardware addresses (hex, capitals) of the clients this
     account counts as reserved. It is `RESERVED_ANY` and `RESERVED_VISIBLE` asked of the reservation table alone: every IPv4 reservation by hardware
     address (`V4_RESERVATION`), kept when `sees_reservation_in` says the account counts it."""
-    with __store.statements() as db, db.cursor() as cur:
+    with __store.statements(beside_leases=True) as db, db.cursor() as cur:
         cur.v4_reservations_by_hw(V4_RESERVATION=V4_RESERVATION)
         return frozenset(
             row["mac_hex"].upper() for row in cur.fetchall() if sees_reservation_in(account, row["subnet_id"])
@@ -161,7 +161,7 @@ def leases():
         # the page says which window was applied only once Kea's database has answered for it, as before
         minutes_applied = window_minutes
         total, expiring_soon = found.total, found.expiring_soon
-        with __store.statements() as db:
+        with __store.statements(beside_leases=True) as db:
             for row in found.rows:
                 mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if row["mac_hex"] else ""
                 leases_list.append(
@@ -206,6 +206,10 @@ def leases():
                 lease["reserved"] = lease["mac"].replace(":", "").upper() in reserved_visible
                 lease["has_reservation"] = lease["reserved"]
                 lease["reservation_listed"] = lease["mac"].replace(":", "").upper() in reserved_listed
+    except __store.SAID_WHY as e:
+        # (Q266, BO5) the store said why: its own sentence, which carries no credential and no driver's text
+        logger.error(f"Could not load leases: {e}")
+        flash(e.sentence, "error")
     except Exception as e:
         logger.error(f"Could not load leases: {e}")
         flash("Could not load leases. Check server logs for details.", "error")
@@ -335,6 +339,13 @@ def delete_stale_leases():
         deleted = __store.delete_stale_leases(scope=scope_for_user())
         flash(f"Deleted {_plural(deleted, 'expired/stale lease')}.", "success")
         __user.audit("DELETE_STALE_LEASES", "leases", f"Deleted {deleted}")
+    except __store.StoreUnavailable as e:
+        # (Q266, BO5) the store said why: its own sentence. Where leases are read from Kea itself each one is deleted by a command of its own,
+        # so the ones before a fault stand (`e.done`): the audit log has them, and the sentence says how many
+        logger.error(f"Error deleting stale leases: {e}")
+        if e.done:
+            __user.audit("DELETE_STALE_LEASES", "leases", f"Deleted {e.done} Stopped=1")
+        flash(e.sentence, "warning" if e.done else "error")
     except Exception as e:
         logger.error(f"Error deleting stale leases: {e}")
         flash("Error deleting stale leases. Check server logs for details.", "error")
@@ -343,6 +354,19 @@ def delete_stale_leases():
 
 #: (Q257) what a release of a reserved client's lease is answered: nothing was released
 RELEASE_RESERVED = "The client that holds {ip} has a reservation, so its lease was not released: Kea would give it the reserved address again."
+
+
+def _holder_is_reserved(cur, row, statement: str = "leases_release_lease_1") -> bool:
+    """Whether the client that holds a lease (`row`: `kea_store.active_lease_to_release`) has a reservation this account counts: by its hardware
+    address (the rule of the row's menu and checkbox, `V4_RESERVATION`) or (Q266, BO26) by its client identifier, which the page's mark does
+    not read and Kea honors the same way. `cur` is the holder's `statements(beside_leases=True)`."""
+    getattr(cur, statement)(V4_RESERVATION=V4_RESERVATION, row=row)
+    if any(sees_reservation_in(current_user, h["subnet_id"]) for h in cur.fetchall()):
+        return True
+    if not row.get("client_id_hex"):
+        return False
+    cur.reserved_subnets_of_client_id(row["client_id_hex"])
+    return any(sees_reservation_in(current_user, h["subnet_id"]) for h in cur.fetchall())
 
 
 @bp.route("/leases/release", methods=["POST"])
@@ -366,20 +390,23 @@ def release_lease():
             # v5.69.0-beta.2 (Q171): the same sentence and status as an IP with no lease - a different one told a restricted admin which hidden addresses are leased
             flash(f"No active lease found for {ip}.", "warning")
             return redirect(url_for("leases.leases"))
-        with __store.statements() as db, db.cursor() as cur:
+        with __store.statements(beside_leases=True) as db, db.cursor() as cur:
             # (Q257) the rule of the row's menu, which offers no "Release lease" for a reserved client, and of the bulk release below: a hand-made post
             # released the lease of a client with a reservation.
-            cur.leases_release_lease_1(V4_RESERVATION=V4_RESERVATION, row=row)
-            if any(sees_reservation_in(current_user, h["subnet_id"]) for h in cur.fetchall()):
+            if _holder_is_reserved(cur, row):
                 flash(RELEASE_RESERVED.format(ip=ip), "warning")
                 return redirect(url_for("leases.leases"))
-        # (the lease was read and its subnet judged above)
+        # (the lease was read and its subnet judged above) (Q266) the lease is deleted: see `kea_store.release_lease`
         affected = __store.release_lease(ip, scope=__store.Scope.ALL)
         if affected:
             flash(f"Lease for {ip} released.", "success")
             __user.audit("RELEASE_LEASE", "leases", f"Released {ip} by {current_user.username}")
         else:
             flash(f"No active lease found for {ip}.", "warning")
+    except __store.SAID_WHY as e:
+        # (Q266, BO5) the store said why: its own sentence, which carries no credential and no driver's text
+        logger.error(f"Error releasing lease {ip}: {e}")
+        flash(e.sentence, "error")
     except Exception as e:
         logger.error(f"Error releasing lease {ip}: {e}")
         flash("Error releasing lease. Check server logs for details.", "error")
@@ -416,7 +443,7 @@ def bulk_release_leases():
     released = 0
     errors = 0
     try:
-        with __store.statements() as db, db.cursor() as cur:
+        with __store.statements(beside_leases=True) as db, db.cursor() as cur:
             for ip in ips:
                 try:
                     # every subnet: the row's subnet is judged on the lines below
@@ -430,8 +457,7 @@ def bulk_release_leases():
                     # (Q251) "reserved" is the rule of the row's checkbox (`sees_reservation_in` over the client's IPv4 `hosts` rows, the query of the
                     # list): this asked only for a reservation in the lease's OWN subnet, so a hand-made post released the lease of a client with a
                     # global reservation, whose box the page disables.
-                    cur.leases_bulk_release_leases_1(V4_RESERVATION=V4_RESERVATION, row=row)
-                    if any(sees_reservation_in(current_user, h["subnet_id"]) for h in cur.fetchall()):
+                    if _holder_is_reserved(cur, row, "leases_bulk_release_leases_1"):
                         errors += 1
                         continue
                     if __store.release_lease(ip, scope=__store.Scope.ALL):
@@ -569,11 +595,15 @@ def ipmap():
         for row in __store.active_leases_of_subnet(subnet_filter, scope=scope_for_user()):
             mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if row["mac_hex"] else ""
             leases_by_ip[row["ip"]] = {"hostname": row["hostname"] or "", "mac": mac, "type": "dynamic"}
-        with __store.statements() as db, db.cursor() as cur:
+        with __store.statements(beside_leases=True) as db, db.cursor() as cur:
             cur.leases_ipmap_1(subnet_filter=subnet_filter)
             for row in cur.fetchall():
                 mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)) if row["mac_hex"] else ""
                 reservations_by_ip[row["ip"]] = {"hostname": row["hostname"] or "", "mac": mac, "type": "reserved"}
+    except __store.SAID_WHY as e:
+        # (Q266, BO5) the store said why: its own sentence, which carries no credential and no driver's text
+        logger.error(f"Could not load IP map: {e}")
+        flash(e.sentence, "error")
     except Exception as e:
         logger.error(f"Could not load IP map: {e}")
         flash("Could not load IP map. Check server logs for details.", "error")

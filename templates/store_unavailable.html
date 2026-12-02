@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ what }}{% endblock %}
+{% block content %}
+{# Q266 (BO5) - what a page that IS one of Kea's stores shows on an install that does not read that store: the store's own sentence
+   (`kea_store.available`), and where the install's stores are shown. No control of the page is drawn. #}
+<div class="page-header">
+    <h1>{{ icon("bookmark", "ico-lg") }} {{ what }}</h1>
+    <p>Not available on this install</p>
+</div>
+<div class="card" id="store-unavailable">
+    <div class="card-header"><span class="card-title">{{ icon("info") }} {{ what }} are not read on this install</span></div>
+    <p class="mb-3" data-store-sentence>{{ sentence }}</p>
+    <p class="muted mb-3">Leases, subnets and the dashboard work as they do on any install. What Kea says about where it keeps its data, and what Jen reads, is under Settings, Kea.</p>
+    {% if current_user.is_superadmin %}
+    <a class="btn btn-secondary" href="/settings/kea#kea-store">Where Kea keeps its data</a>
+    {% endif %}
+</div>
+{% endblock %}

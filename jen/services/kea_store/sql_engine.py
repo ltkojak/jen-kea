@@ -389,20 +389,30 @@ def active_lease_to_release(ip: str):
     """From `leases.release_lease` and `bulk_release_leases`: the subnet and hardware address (hex) of the current lease at an address."""
     with _db.kea_db() as db, db.cursor() as cur:
         cur.execute(
-            f"SELECT subnet_id, HEX(hwaddr) AS mac_hex FROM lease4 WHERE inet_ntoa(address)=%s AND {ACTIVE_LEASE4}",  # nosec B608 - a fixed constant
+            f"SELECT subnet_id, HEX(hwaddr) AS mac_hex, IFNULL(HEX(client_id), '') AS client_id_hex FROM lease4 WHERE inet_ntoa(address)=%s AND {ACTIVE_LEASE4}",  # nosec B608 - a fixed constant
             (ip,),
         )
         return cur.fetchone()
 
 
 def release_lease(ip: str) -> int:
-    """From `leases.release_lease` and `bulk_release_leases`: marks the lease row at an address released (state 1), and commits. How many rows."""
+    """From `leases.release_lease` and `bulk_release_leases`: deletes the lease row at an address, and commits. How many rows. (Q266) It used to
+    set the row's state to 1, which is Kea's DECLINED: Kea kept the address out of its pool until the old lease ran out, and Jen's own Problems
+    page listed it as an address a client had refused. A released lease is a lease that is gone, here as where leases are read from Kea."""
     with _db.kea_db() as db:
         with db.cursor() as cur:
-            cur.execute("UPDATE lease4 SET state=1 WHERE inet_ntoa(address)=%s", (ip,))
+            cur.execute("DELETE FROM lease4 WHERE inet_ntoa(address)=%s", (ip,))
             affected = cur.rowcount
         db.commit()
     return affected
+
+
+def lease_table_rows() -> int:
+    """(Q266) How many rows Kea's lease table holds in `[kea_db]`: what the change of where Jen reads leases asks before it saves "the database".
+    A database that cannot be reached, or one with no such table, raises the driver's own error."""
+    with _db.kea_db() as db, db.cursor() as cur:
+        cur.execute("SELECT COUNT(*) AS cnt FROM lease4")
+        return int(cur.fetchone()["cnt"])
 
 
 def active_leases_of_subnet(subnet_id) -> list:
@@ -608,6 +618,15 @@ class Statements:
         self._cur.execute(
             f"SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE HEX(dhcp_identifier)=%s AND {V4_RESERVATION.format(h='')}",  # nosec B608 - a fixed constant
             (row["mac_hex"] or "",),
+        )
+
+    def reserved_subnets_of_client_id(self, client_id_hex):
+        """(Q266, BO26) The subnets in which a client identifier has an IPv4 reservation: what a release asks beside `leases_release_lease_1`,
+        which asks for the hardware address. Kea gives a client reserved by its identifier the reserved address again, as it does one reserved
+        by its hardware address."""
+        self._cur.execute(
+            "SELECT dhcp4_subnet_id AS subnet_id FROM hosts WHERE HEX(dhcp_identifier)=%s AND dhcp_identifier_type=3 AND dhcp4_subnet_id IS NOT NULL",
+            (client_id_hex,),
         )
 
     def leases_bulk_release_leases_1(self, V4_RESERVATION, row):

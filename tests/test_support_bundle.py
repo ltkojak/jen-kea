@@ -211,6 +211,7 @@ class TestBuildBundle:
             "drift.json",
             "health.json",
             "jen.json",
+            "kea-store.json",
             "kea/1-dhcp4.json",
             "lease-history-7d.json",
             "logs/jen.log.tail",

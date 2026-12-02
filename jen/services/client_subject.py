@@ -240,7 +240,7 @@ def client_subnet_for_mac(mac: str) -> int | None:
         row = _store.active_subnet_of_mac(hexed, scope=_store.Scope.ALL)
         if row and row["subnet_id"]:
             return int(row["subnet_id"])
-        with _store.statements() as db, db.cursor() as cur:
+        with _store.statements(beside_leases=True) as db, db.cursor() as cur:
             cur.client_subject_client_subnet_for_mac_1(hexed=hexed)
             row = cur.fetchone()
             if row and row["subnet_id"]:
@@ -299,7 +299,7 @@ def load_reservations4(hw_hex: str = "", cid_hex: str = "") -> list[dict]:
     if not hw_hex and not cid_hex:
         return []
     try:
-        with _store.statements() as db, db.cursor() as cur:
+        with _store.statements(beside_leases=True) as db, db.cursor() as cur:
             cur.client_subject_load_reservations4_2(hw_hex=hw_hex, cid_hex=cid_hex)
             rows = []
             for r in cur.fetchall():
@@ -519,7 +519,7 @@ def macs_for_hostname(hostname: str, accessible_ids=None) -> set[str]:
         # every subnet: `keep` below judges each row's subnet in Python, as it did (Q91)
         leased = _store.active_leases_named(hostname, scope=_store.Scope.ALL)
         macs |= {_hex_to_mac(r["h"]) for r in leased if r["h"] and keep(r["subnet_id"])}
-        with _store.statements() as db, db.cursor() as cur:
+        with _store.statements(beside_leases=True) as db, db.cursor() as cur:
             cur.client_subject_macs_for_hostname_2(hostname=hostname)
             # A GLOBAL reservation (dhcp4_subnet_id 0) belongs to no subnet a caller can be scoped out of, and
             # `authorize()` keeps it for everyone, so its client is found by name as it is by MAC. A row whose

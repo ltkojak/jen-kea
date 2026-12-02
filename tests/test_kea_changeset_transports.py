@@ -536,10 +536,11 @@ class TestTheCallersDoNotChange:
                         sites.append((path.relative_to(ROOT).as_posix(), node))
         return sites
 
-    def test_fifteen_call_sites_exactly_five_pass_transport_file_and_none_passes_api(self):
+    def test_sixteen_call_sites_exactly_six_pass_transport_file_and_none_passes_api(self):
         sites = self._calls()
         # (Q249) thirteen, and the two of the Kea logging card: the change and its put-back (`kea_log_trace.change_log_output`), each on the server's own transport
-        assert len(sites) == 15, [(p, n.lineno) for p, n in sites]
+        # (Q266) and the one that adds Kea's lease hook: hooks are never changed over the API, so it names the file path
+        assert len(sites) == 16, [(p, n.lineno) for p, n in sites]
         assert [p for p, _n in sites].count("jen/services/kea_log_trace.py") == 2
         file_path, other = [], []
         for path, node in sites:
@@ -550,7 +551,7 @@ class TestTheCallersDoNotChange:
             else:
                 other.append(path)
         assert sorted(file_path) == sorted(
-            ["jen/routes/settings/infrastructure.py"] * 3 + ["jen/services/investigation_logging.py"] * 2
+            ["jen/routes/settings/infrastructure.py"] * 4 + ["jen/services/investigation_logging.py"] * 2
         )
 
     def test_no_callee_of_run_change_starts_a_change_set(self):

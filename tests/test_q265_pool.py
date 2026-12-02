@@ -363,6 +363,6 @@ class TestTenAtOnce:
         assert sorted(answers) == [302] * self.N
         with db.cursor() as cur:
             cur.execute("SELECT state FROM lease4 ORDER BY address")
-            assert [row["state"] for row in cur.fetchall()] == [1, 1]
+            assert [row["state"] for row in cur.fetchall()] == []  # (Q266) released is deleted
         after = logged_in_client.get("/api/stats")
         assert after.status_code == 200

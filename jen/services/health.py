@@ -249,8 +249,10 @@ def _kea_ha_state(ctx) -> Check:
 # page reads Kea's database — so a missing libdhcp_lease_cmds.so used to FAIL this check for a dependency
 # that does not exist. (Q265) That holds for an install that reads Kea's leases from Kea's database, which is every install made by the
 # installer. One that is told its leases are not there (`[kea_db] leases = no`, by hand) reads them with `lease4-get*`
-# (`jen/services/kea_store/api_engine.py`) and is told by the page itself when the hook is missing; this check learns it with the release
-# step that lets an install be set up that way.
+# (`jen/services/kea_store/api_engine.py`). (Q266) Which hooks an install needs is `kea_store.required_hooks()`: this check reads it, so
+# an install that reads its leases from Kea is told when the lease commands are missing, and one that reads no reservations from a database
+# is not told the reservation commands are. `_REQUIRED_HOOKS` is what that function answers on an install made on Kea's MySQL database
+# (`tests/test_q266_store.py` holds the two equal there).
 _REQUIRED_HOOKS = {
     "libdhcp_host_cmds.so": "reservation-add / reservation-del (reservation add, edit and delete, CSV import)",
 }
@@ -265,7 +267,7 @@ def _kea_hooks(ctx) -> Check:
     libs = cfg.get("hooks-libraries", []) or []
     loaded = {_basename(h.get("library", "")) for h in libs if isinstance(h, dict)}
     missing = []
-    for lib, why in _REQUIRED_HOOKS.items():
+    for lib, why in __store.required_hooks().items():
         if lib not in loaded:
             missing.append(f"{lib} ({why})")
     if _ha_configured() and "libdhcp_ha.so" not in loaded:
@@ -275,6 +277,30 @@ def _kea_hooks(ctx) -> Check:
         c.detail = "missing: " + "; ".join(missing) + f" — see {_ADMIN_GUIDE_HOOKS}"
         return c
     c.status, c.detail = "ok", f"{len(loaded)} hook librar{'y' if len(loaded) == 1 else 'ies'} loaded"
+    return c
+
+
+def _kea_store(ctx) -> Check:
+    """(Q266) Where `jen.config` tells Jen to read Kea's leases and reservations, against what Kea itself says (`kea_store.facts`). It reads
+    Kea's running configuration, which the context already holds, and changes nothing."""
+    from jen.services.kea_store import facts as __facts
+
+    c = Check("kea_store", "Where Kea keeps its data", "kea", fix_url="/settings/kea#kea-store")
+    found = __facts.detect(ctx["dhcp4_config"])
+    if found is None:
+        c.status, c.detail = "skip", "config-get unavailable"
+        return c
+    info = __store.engine()
+    wrong = __facts.mismatches(info, found)
+    if wrong:
+        c.status = "fail" if any(severity == "fail" for severity, _sentence in wrong) else "warn"
+        c.detail = " ".join(sentence for _severity, sentence in wrong)
+        return c
+    leases = "Kea's database" if info.leases == __store.SQL else "Kea itself"
+    c.status = "ok"
+    c.detail = f"Leases are read from {leases}; Kea keeps them in {__facts.store_name(found.leases)}."
+    if info.hosts != __store.SQL:
+        c.detail += " " + __facts.RESERVATIONS_NOT_READ
     return c
 
 
@@ -651,7 +677,7 @@ def _doctor_hosts() -> list[dict]:
     address only, one SELECT, no per-subnet filtering (the pure checks
     just ignore a subnet_id that isn't in the config)."""
     try:
-        with __store.statements() as db, db.cursor() as cur:
+        with __store.statements(beside_leases=True) as db, db.cursor() as cur:
             cur.health_doctor_hosts_1()
             return cur.fetchall()
     except Exception as e:
@@ -2076,6 +2102,7 @@ _CHECKS = [
     _kea_version_supported,
     _kea_ha_state,
     _kea_hooks,
+    _kea_store,
     _kea_time_sync,
     _debug_logging_left_on,
     _problems_sweep,
@@ -2117,6 +2144,7 @@ _CHECK_META = {
     "kea_version_supported": ("Kea version supported", "kea"),
     "kea_ha_state": ("HA state healthy", "kea"),
     "kea_hooks": ("Kea hooks loaded", "kea"),
+    "kea_store": ("Where Kea keeps its data", "kea"),
     "kea_time_sync": ("Kea clock in sync", "kea"),
     "debug_logging_left_on": ("No DEBUG logging left on", "kea"),
     "problems_sweep": ("Problems inbox sweep", "kea"),

@@ -30,9 +30,13 @@ Docker / .env auto-config
   vars so Docker users don't need to mount a jen.config manually.
 
   Required env vars for auto-config:
-    JEN_KEA_API_URL, JEN_KEA_API_USER, JEN_KEA_API_PASS
-    JEN_KEA_DB_HOST, JEN_KEA_DB_USER, JEN_KEA_DB_PASS
     JEN_DB_HOST, JEN_DB_USER, JEN_DB_PASS
+
+  Kea, each optional (Jen's own /setup connects it):
+    JEN_KEA_API_URL, JEN_KEA_API_USER, JEN_KEA_API_PASS
+    JEN_KEA_DB_HOST, JEN_KEA_DB_USER, JEN_KEA_DB_PASS   only for a Kea that keeps its leases or
+                                                        reservations in MySQL (7.3.0-beta.2, Q266):
+                                                        left blank, Jen reads leases from Kea itself
 
   Optional env vars:
     JEN_KEA_DB_NAME        (default: kea)

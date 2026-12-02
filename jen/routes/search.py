@@ -51,7 +51,7 @@ def global_search():
     results = {"leases": [], "reservations": [], "devices": [], "leases6": [], "reservations6": []}
     if len(q) >= 2:
         try:
-            with __store.statements() as kdb, __db.jen_db() as jdb:
+            with __store.statements(beside_leases=True) as kdb, __db.jen_db() as jdb:
                 s = f"%{q}%"
                 s_mac = s.replace(":", "")
 
@@ -168,6 +168,10 @@ def global_search():
                         except Exception:
                             pass
 
+        except __store.SAID_WHY as e:
+            # (Q266, BO5) the store said why: its own sentence, which carries no credential and no driver's text
+            logger.error(f"Search error: {e}")
+            flash(e.sentence, "error")
         except Exception as e:
             logger.error(f"Search error: {e}")
             flash("Search failed. Check server logs for details.", "error")
