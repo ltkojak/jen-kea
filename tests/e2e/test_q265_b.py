@@ -396,9 +396,9 @@ class TestTheCard:
         before = canvas.evaluate(PAINTED)
         assert before["any"] > 0 and before["red"] == 0, before
         _type_color(page, "login_waterfall_color", "#FF0000")
-        page.wait_for_timeout(1500)
-        after = canvas.evaluate(PAINTED)
-        assert after["red"] > 20, after
+        # (fixup 1) the waterfall draws a few glyphs a frame, and a slow machine has drawn few of them after any fixed wait (13 on CI's runner after
+        # 1.5 s): wait for the red ones themselves. A waterfall that never recolors ends this wait with a timeout
+        page.wait_for_function(f"c => ({PAINTED})(c).red > 20", arg=canvas.element_handle(), timeout=20000)
         assert page.evaluate("window.__q265") == "the same page"
 
     def test_the_preview_derives_exactly_what_the_server_derives(self, logged_in_page, base_url):
