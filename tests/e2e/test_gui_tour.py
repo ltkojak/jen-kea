@@ -31,6 +31,7 @@ import time
 import pytest
 
 from tests.e2e import conftest as e2e
+from tests.e2e import demo_data
 from tests.e2e.conftest import ADMIN_PASSWORD, ADMIN_USERNAME, login
 
 if os.environ.get("JEN_E2E_TOUR") != "1":
@@ -70,6 +71,8 @@ SAMPLE_ARGS = {
     "user_id": 1,
     "target_id": 1,
     "host_id": 1,
+    # (Q267) a reservation is named by its key: the featured client's own, which the demo data reserves in subnet 10
+    "res_key": "10~hw-address~" + demo_data.featured_client()["mac"].replace(":", "").lower(),
     "rev_id": 1,
     "device_id": 1,
     "switch_id": 1,

@@ -650,6 +650,39 @@ These are refusals, not failures: nothing was written, and each message says wha
 
 ---
 
+## A reservation's note is missing after an upgrade or a restore (7.3.0-beta.3)
+
+Since 7.3.0-beta.3 a note is held by its reservation's key (the subnet, the identifier's type and the identifier), not by the row id of Kea's database. A note written before that, or restored from a backup made before it, has a row id only; Jen matches it to its reservation from Kea's database the next time the Reservations list, an edit, an export or Health is opened. Nothing needs to be run.
+
+Health Center → **Reservation notes** says where things stand:
+
+- **A warning, "N notes could not be matched ... yet"**: Kea's database did not answer, or this install does not read reservations from a database. The notes are kept and wait. Fix the Kea database connection and open Health again.
+- **Green, "N notes belong to reservations that are no longer in Kea's database"**: the reservations were deleted outside Jen. The notes are kept and shown on no page, as before this release. If `[kea_db]` pointed at the wrong database when the match ran, correct it and open Health: the match is tried again for these notes each time Health runs.
+
+A bookmark or a script that uses `/reservations/edit/<number>` still works: it is redirected to the reservation's key.
+
+---
+
+## "N leases in Kea's database have no hardware address ... Jen did not ask Kea" (7.3.0-beta.3)
+
+Shown where Jen reads Kea's leases from Kea itself (or when you ask it to, under Settings → Kea → Where Kea keeps its data) while `[kea_db]` names Kea's MySQL database. kea-dhcp4 3.0 and 3.2 stop (an assertion, then `status=6/ABRT` in the journal) when they are asked over the API for a lease whose `hwaddr` is NULL in the table `lease4`, so Jen looks first and does not ask. Kea itself does not write such a row; a hand edit, another tool or a restored table can.
+
+Find the rows on the Kea database:
+```sql
+SELECT INET_NTOA(address) FROM lease4 WHERE hwaddr IS NULL;
+```
+Then delete them, or give each the hardware address of its client. Jen reads leases again on the next page load. An install that reads leases from Kea's database (the default on MySQL) is not affected: its pages show such a row and never ask Kea for it.
+
+---
+
+## "Kea's lease commands are not loaded on ..." (7.3.0-beta.2)
+
+This install reads Kea's leases from Kea itself, and Kea's configuration does not load `libdhcp_lease_cmds.so`. Settings → Kea → **Where Kea keeps its data** shows which hook libraries the install needs and whether Kea loads each, and its **Add the lease hook** button adds it and restarts Kea. By hand: add `{"library": "libdhcp_lease_cmds.so"}` to `hooks-libraries` in `kea-dhcp4.conf` and restart Kea. Until then no page can show a lease, and the alert loop logs one error a cycle.
+
+On an install with no Kea database the Reservations pages say that reservations are not read: that is this beta's state, not a fault. `docs/admin-guide.md`, "Where Kea keeps its data", has the whole of it.
+
+---
+
 ## Reservations Page 500 Error
 
 Usually a database schema mismatch. Check:

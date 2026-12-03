@@ -21,6 +21,7 @@ from jen.models.user import audit
 from jen.services import client_subject as __subject
 from jen.services import kea_store as __store
 from jen.services import pools as __pools
+from jen.services import reservation_notes as __notes
 from jen.services.access import diagnostic_surface, refusal_sentence, scope_for_key
 from jen.services.api_auth import RATE_LIMIT_MESSAGE, json_object_body, write_rate_limited
 from jen.services.api_auth import api_auth as _api_auth
@@ -548,6 +549,8 @@ def api_v1_reservations():
                         "hostname": row["hostname"] or "",
                         "subnet_id": row["subnet_id"],
                         "subnet_name": si.get("name", ""),
+                        # (Q267) the reservation's name on every store: what DELETE /api/v1/reservations/<key> takes
+                        "key": __notes.key_of_row(row),
                     }
                 )
     except __store.SAID_WHY as e:
@@ -639,17 +642,17 @@ def api_v1_reservation_create():
     if result.get("result") != 0:
         return api_error(f"Kea refused the reservation: {result.get('text', 'unknown error')}", 502)
     host_id = None
+    res_key = __store.reservation_key(subnet_id, "hw-address", mac)
     try:
         with __store.statements() as db, db.cursor() as cur:
             cur.api_api_v1_reservation_create_1(ip=ip)
             row = cur.fetchone()
             host_id = row["host_id"] if row else None
-        if notes and host_id is not None:
-            with jen_db() as jdb, jdb.cursor() as jcur:
-                jcur.execute(
-                    "INSERT INTO reservation_notes (host_id, notes) VALUES (%s,%s) ON DUPLICATE KEY UPDATE notes=%s",
-                    (host_id, notes, notes),
-                )
+        if notes:
+            # (Q267) the note is held by the key; the row id is kept beside it while Kea's database gives one
+            __notes.ensure()
+            with jen_db() as jdb:
+                __notes.save(jdb, res_key, notes, host_id=host_id)
                 jdb.commit()
     except Exception as e:
         logger.warning(f"api reservation create: notes/host_id lookup failed: {e}")
@@ -657,44 +660,87 @@ def api_v1_reservation_create():
     __events.emit(
         "reservation.added", mac=mac, ip=ip, subnet_id=subnet_id, hostname=hostname or None, actor=key["name"]
     )
-    return api_ok({"host_id": host_id, "ip": ip, "mac": mac, "hostname": hostname, "subnet_id": subnet_id}), 201
+    return api_ok(
+        {"host_id": host_id, "key": res_key, "ip": ip, "mac": mac, "hostname": hostname, "subnet_id": subnet_id}
+    ), 201
+
+
+def _api_delete_reservation(key, host, res_key, said, audit_as, deleted):
+    """(Q267) The one deletion behind both DELETE routes. `host` is the row of Kea's `hosts` table (None: no such reservation), `res_key` its
+    key, `said` how the request named it in the not-found sentence, `audit_as` in the audit row, and `deleted` what the reply's `deleted` carries."""
+    if not host or not res_key or not _api_scope_allows(key, host["subnet_id"] or 0):
+        # v5.69.0-beta.2 (Q171 fixup, G6): a reservation the key may not see is answered as one that does not exist (RBAC-002) - the same status and body
+        return api_error(f"No reservation with {said}.", 404)
+    subnet_id, id_type, identifier = __store.parse_reservation_key(res_key)
+    by_mac = id_type == "hw-address"
+    # by the key's own type and identifier: a reservation by client id or DUID was sent as one by hardware address, and Kea found none
+    sent = ":".join(identifier[i : i + 2] for i in range(0, len(identifier), 2)) if by_mac else identifier
+    mac = sent if by_mac else ""
+    result = __kea.kea_command(
+        "reservation-del", arguments={"subnet-id": subnet_id, "identifier-type": id_type, "identifier": sent}
+    )
+    if result.get("result") != 0:
+        return api_error(f"Kea refused the deletion: {result.get('text', 'unknown error')}", 502)
+    try:
+        with jen_db() as jdb:
+            __notes.forget(jdb, res_key)
+            jdb.commit()
+    except Exception as e:
+        logger.warning(f"api reservation delete: notes cleanup failed: {e}")
+    _api_audit(key, "DELETE_RESERVATION", host["ip"], f"MAC={mac} {audit_as}")
+    __events.emit("reservation.deleted", mac=mac, ip=host["ip"], subnet_id=host["subnet_id"], actor=key["name"])
+    return api_ok({"deleted": deleted, "key": res_key, "ip": host["ip"], "mac": mac, "subnet_id": host["subnet_id"]})
 
 
 @bp.route("/api/v1/reservations/<int:host_id>", methods=["DELETE"])
 def api_v1_reservation_delete(host_id):
+    """By the row id of Kea's database, as before 7.3.0-beta.3: it works wherever Jen reads reservations from that database."""
     key, err = _api_write_gate()
     if err:
         return err
     try:
+        __notes.ensure()
         with __store.statements() as db, db.cursor() as cur:
             cur.api_api_v1_reservation_delete_1(host_id=host_id)
             host = cur.fetchone()
+            res_key = None
+            if host:
+                cur.reservation_keys_of_hosts(marks="%s", host_ids=[host_id])
+                parts = cur.fetchone()
+                res_key = __notes.key_of_row(parts) if parts else None
     except __store.SAID_WHY as e:
         return _store_said_why(e)
     except Exception as e:
         logger.error(f"api reservation delete lookup: {e}")
         return api_error("Internal error. Check server logs for details.", 500)
-    if not host:
-        return api_error(f"No reservation with host_id {host_id}.", 404)
-    if not _api_scope_allows(key, host["subnet_id"] or 0):
-        # v5.69.0-beta.2 (Q171 fixup, G6): a reservation the key may not see is answered as one that does not exist (RBAC-002) - the same status and body
-        return api_error(f"No reservation with host_id {host_id}.", 404)
-    mac = ":".join(host["mac_hex"][i : i + 2] for i in range(0, 12, 2)).lower() if host["mac_hex"] else ""
-    result = __kea.kea_command(
-        "reservation-del",
-        arguments={"subnet-id": host["subnet_id"], "identifier-type": "hw-address", "identifier": mac},
-    )
-    if result.get("result") != 0:
-        return api_error(f"Kea refused the deletion: {result.get('text', 'unknown error')}", 502)
+    return _api_delete_reservation(key, host, res_key, f"host_id {host_id}", f"host_id={host_id}", host_id)
+
+
+@bp.route("/api/v1/reservations/<res_key>", methods=["DELETE"])
+def api_v1_reservation_delete_by_key(res_key):
+    """(Q267) By the reservation's key (`key` in every reservation this API returns): the same on every store Jen reads."""
+    key, err = _api_write_gate()
+    if err:
+        return err
+    host = None
     try:
-        with jen_db() as jdb, jdb.cursor() as jcur:
-            jcur.execute("DELETE FROM reservation_notes WHERE host_id=%s", (host_id,))
-            jdb.commit()
+        __notes.ensure()
+        try:
+            subnet_id, id_type, identifier = __store.parse_reservation_key(res_key)
+        except ValueError:
+            subnet_id = None
+        if subnet_id is not None:
+            with __store.statements() as db, db.cursor() as cur:
+                cur.reservation_by_key(
+                    subnet_id=subnet_id, id_type=__store.IDENTIFIER_TYPES.index(id_type), identifier_hex=identifier
+                )
+                host = cur.fetchone()
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
     except Exception as e:
-        logger.warning(f"api reservation delete: notes cleanup failed: {e}")
-    _api_audit(key, "DELETE_RESERVATION", host["ip"], f"MAC={mac} host_id={host_id}")
-    __events.emit("reservation.deleted", mac=mac, ip=host["ip"], subnet_id=host["subnet_id"], actor=key["name"])
-    return api_ok({"deleted": host_id, "ip": host["ip"], "mac": mac, "subnet_id": host["subnet_id"]})
+        logger.error(f"api reservation delete lookup: {e}")
+        return api_error("Internal error. Check server logs for details.", 500)
+    return _api_delete_reservation(key, host, res_key, f"key {res_key}", f"key={res_key}", res_key)
 
 
 @bp.route("/api/v1/devices/<mac>", methods=["PATCH"])

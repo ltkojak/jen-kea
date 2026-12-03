@@ -2,6 +2,87 @@
 
 *Detailed per-series notes for the 3.x line live in [docs/release-history/](docs/release-history/).*
 
+## [7.3.0-beta.3] - 2026-12-03
+
+**The third beta of 7.3.0: a reservation is named by its key, the same name on every store Jen will read, and the note Jen keeps for it is held by that key. Two faults the pass on 7.3.0-beta.2 found are fixed: Jen no longer asks Kea for a lease that stops Kea, and Health no longer says "Kea database: FAIL" on an install that has none.** One step (Q267). Migration 42. No helper build, no sudoers line. An install on Kea's MySQL database upgrades with nothing to do.
+
+**What an operator does or notices.**
+
+1. **Nothing, on the usual install.** Reservations, their notes, the list, edit, delete, import and export work as they did. A reservation's page is now at `/reservations/edit/<key>`, where the key is the subnet id, the identifier's type and the identifier (`30~hw-address~aabbccddeeff`). A bookmark to `/reservations/edit/<number>` is redirected.
+2. **A note is matched to its reservation once.** Notes written before this release are held by a row id of Kea's database. The first time the Reservations list, an edit, an export or Health is opened after the upgrade, Jen reads each note's reservation from Kea's database and gives the note its key. It needs Kea's database to answer; until it does, the notes wait and Health says how many.
+3. **Health has a new check, "Reservation notes".** Green when every note is on its reservation. It also says how many notes belong to reservations that are no longer in Kea's database (deleted outside Jen): they are kept and shown on no page, as before.
+4. **A reservation by client identifier, DUID, circuit id or flex id is edited and deleted as what it is.** See "A reservation that is not by hardware address" below: until this release an edit or a delete of one failed with Kea's "not found".
+5. **Jen does not ask Kea for a lease that stops Kea (BP1).** See below. If you changed, or were about to change, where leases are read to "Kea itself" on a Kea whose leases are in MySQL, upgrade first.
+6. **Health no longer says "Kea database: FAIL" on an install with no Kea database (BP2).** The check is skipped there, with the reason.
+7. **The REST API gives every reservation a `key`, and deletes by it.** `DELETE /api/v1/reservations/<key>` is new. `DELETE /api/v1/reservations/<host id>` works as before.
+8. **Words a script may match changed.** They are listed under "Words a script may match" below.
+
+### A reservation's key, and its note (Q267)
+
+Kea names a reservation by its subnet, the type of its identifier and the identifier; that is its unique index in a database and the only name it has in a configuration file. Jen named it by `hosts.host_id`, the row id of Kea's MySQL database: in URLs, in the bulk forms, in the REST delete and in the table of its notes. A row id exists on one store only, and Kea gives a reservation a new one each time Jen edits it (an edit is Kea's delete and add), so every edit had to move the note to the new id, and a failure between the two left a note on a row that no longer existed (the fault 4.4.0 fixed once).
+
+From this release the name is the key, `<subnet id>~<identifier type>~<identifier in hex>`, made in one place (`kea_store.reservation_key`). Edit, delete, bulk delete and bulk export are addressed by it. An edit changes no part of the key, so a note is never moved by one. The row id is still kept beside the note on an install that reads reservations from Kea's database, until 8.0.
+
+**Migration 42** adds `reservation_notes.res_key` (278 characters, the longest key there is: ten digits of subnet id, the longest type name, 128 bytes of identifier in hex; ascii and binary, so its unique index is 278 bytes), its unique index, and lets `host_id` be empty. Three statements, each with its own guard; it touches no row and does not need Kea's database.
+
+**The match is not part of the migration**, because a migration cannot depend on Kea's database being up. It runs when a note is next read or written and a note is found waiting: one indexed question when none waits. So there is no startup step and no flag, and a restore of a backup made before this release is followed by the next read the same way. Each note is moved on its own guard, so two passes at once, or one that stops half way, leave every note either as it was or done. A database that does not answer marks nothing: the notes wait. A note whose reservation is not in Kea's database is kept and marked, never deleted; Health looks for those again each time it runs, so a `[kea_db]` that named the wrong database at the time is repaired by correcting it.
+
+**The identifier repair** (Databases, Import, Check reservation identifiers) changes a reservation's identifier, which is a new key: the note of each repaired reservation follows it.
+
+**The table is named in one module** (`jen/services/reservation_notes.py`), and a test reads the whole tree for any other statement over it.
+
+### A reservation that is not by hardware address
+
+The Reservations list has always shown every reservation of a subnet, of any identifier type, and has always sent each one to Kea as a reservation by hardware address with the first six bytes of its identifier. For a reservation by client identifier, DUID, circuit id or flex id that was wrong in two ways. A delete asked Kea for a reservation that did not exist, and failed with Kea's own "not found". An edit begins with the same delete, so it stopped there with "the reservation was not changed". And where the first six bytes did name a reservation by hardware address in the same subnet, the delete and the edit acted on that one.
+
+Kea is now told which reservation by the key's own type and whole identifier, for edit, delete, bulk delete and the REST delete. The list still shows the first six bytes in its MAC column for such a reservation; showing each type as what it is belongs to the next step, with the reservations of Kea's configuration file. An event and an audit row carry the hardware address of a reservation by hardware address, and an empty one for any other type, where they carried the first six bytes.
+
+### Jen does not ask Kea for a lease that stops Kea (BP1)
+
+The pass on 7.3.0-beta.2 found that kea-dhcp4 3.0.5 and 3.2.1 abort (an assertion on a null hardware address, then `status=6/ABRT`) when `lease4-get` or `lease4-get-page` returns a lease whose `hwaddr` is NULL in Kea's MySQL lease table. Jen's lease reading from Kea itself uses those two commands, and the checked change "read leases from Kea itself" sends one first: on a Kea with one such row, the button stopped the DHCP server.
+
+Kea's own source says it writes NULL only for a lease that has no hardware address object at all, and writes an empty value for a client that sent none; `lease4-add` refuses a lease without one. So such a row comes from a hand edit, from a tool that writes the table, or from a restored table. It is rare, and the consequence is the worst a click in Jen can have.
+
+Where `[kea_db]` names a database, Jen now counts such rows before every lease command that reads, and with one present it does not ask Kea: the page, or the checked change, says "N leases in Kea's database (the table lease4 in [kea_db]) have no hardware address, and Kea 3.0 and 3.2 stop when they are asked for such a lease. Jen did not ask Kea. Find them with: SELECT INET_NTOA(address) FROM lease4 WHERE hwaddr IS NULL". The change writes nothing. An install that reads leases from Kea's database is not touched: it never asked Kea for a lease. An install with no Kea database has no such table. Registry: KEASTORE-014.
+
+### Health on an install with no Kea database (BP2)
+
+7.3.0-beta.2 made an install with no Kea database a supported one, and its Health page still ran `SELECT 1` against a database that was not configured and showed "Kea database: FAIL, unreachable". The check is now skipped there with "no Kea database is configured ([kea_db] host is blank): Jen reads Kea itself". A database that is named and down still fails.
+
+### What the notes of 7.3.0-beta.2 said that was not so
+
+- **"A page that could not read Kea's leases says why."** True of the Leases page, Subnets, Devices, search, the dashboard and the REST API. DDNS Reconcile, the Reservations list when its leases come from Kea, Reports and About still answer with their own general sentence or with nothing, and a bulk release counts such a lease as "failed or skipped" with no reason (BP8, BP10).
+- **"Every answer equals the record."** Both engines list the same leases. Where two leases have the same value in the column a list is sorted by, the two engines put them in a different order, so the second page of a list, or a REST `limit`, can hold different leases on the two (BP7). It is not fixed here.
+- **An install with no IPv4 Kea database and a working `[kea6_db]`** loses its IPv6 reservation pages too: the whole Reservations section is refused together (BP9). Said as a decision in the entry of the Q, and left out of the notes.
+- **Leases released before the upgrade to 7.3.0-beta.2** stay in state 1 until they expire, and the Problems page lists them until then (BP31).
+- **"Words a script may match"** left out: on an install that reads no reservations, `GET /reservations/export` answers the Reservations page (200, HTML) and not a CSV file; the wizard writes a `SETUP_WIZARD` connect row with no `kea_db=` when it comes back to ask about the database, and a second row when "continue without" is chosen; saving a database under Databases, Connections writes the two switches and its audit row names the host only (BP40).
+- **`docs/upgrading.md`** said of 7.3.0-beta.1 that Jen may leave one ERROR line in Kea's log; it is up to four (the CHANGELOG of beta.2 said so, this page did not). **`docs/ARCHITECTURE.md`** section 3.18 still described the first step of beta.2. **`docs/admin-guide.md`**'s Health table listed the lease hook as always checked and had no row for "Where Kea keeps its data". **`docs/troubleshooting.md`** had nothing on the lease hook or the install with no database. All corrected (BP18).
+- **The hand-written value** that makes Jen read leases from Kea itself is `[kea_db] leases = no`. Any word that is not `no`, `false`, `off` or `0` means yes, so `leases = kea` written by hand means the database (BP21). The card is the way to change it.
+
+### Words a script may match
+
+- **Reservation URLs:** `/reservations/edit/<key>` and `/reservations/delete/<key>`. `/reservations/edit/<number>` answers 302 to the key's URL; a POST to `/reservations/edit/<number>` or `/reservations/delete/<number>` answers 307 to it (it answered the action itself: 302 to the list, or for htmx 200 with an empty body). A script that posts to the numbered URL and does not follow a 307 no longer deletes.
+- **The bulk forms** post `res_keys[]` (was `host_ids[]`). A post with `host_ids[]` and no `res_keys[]` answers "This page is from before the upgrade. Reload it and select again." and does nothing.
+- **The list's markup:** a row is `<tr id="reservation-<subnet>-<type>-<hex>">` (was `reservation-<number>`).
+- **REST:** every reservation of `GET /api/v1/reservations` has `key`; the reply of `POST /api/v1/reservations` has `key` beside `host_id`; the reply of `DELETE /api/v1/reservations/<host id>` has `key`. New: `DELETE /api/v1/reservations/<key>`, whose reply's `deleted` is the key (a string), whose 404 is "No reservation with key <key>." and whose audit detail ends `key=<key>`.
+- **A reservation that is not by hardware address:** the audit rows `EDIT_RESERVATION` and `DELETE_RESERVATION` and the events `reservation.changed` and `reservation.deleted` carry an empty `MAC=` / `mac` for it (was its first six bytes).
+- **Health:** new check id `reservation_notes`, "Reservation notes"; `db_kea` is `skip` with "no Kea database is configured ([kea_db] host is blank): Jen reads Kea itself" on an install with none (was `fail`, "unreachable — see server logs").
+- **Leases read from Kea:** "N leases in Kea's database (the table lease4 in [kea_db]) have no hardware address, and Kea 3.0 and 3.2 stop when they are asked for such a lease. Jen did not ask Kea. Find them with: SELECT INET_NTOA(address) FROM lease4 WHERE hwaddr IS NULL" (with "1 lease ... has ... Find it").
+
+### Registered, not fixed
+
+The rows of the pass on 7.3.0-beta.2 that this release does not close are the queue of one later step: the card compares only the type of Kea's lease store, so a `[kea_db]` that names a MySQL database Kea does not use reads as agreement (BP3); what a request is told when no connection came free in 20 seconds, and that ten connections serve up to 64 threads (BP4); "Add the lease hook" with no SSH server says nothing and writes an audit row (BP5); delete stale on the Kea engine and an address leased again in the window (BP6); the order of equal keys (BP7); the places that do not show the store's sentence (BP8); the IPv6 reservation pages on an install with only `[kea6_db]` (BP9); a bulk release against a silent Kea (BP10); BP11 to BP17, BP19, BP20, BP22 to BP26, BP38, BP39. From 7.3.0-beta.2's own list: the alert loop with a missing lease hook; a pair of servers that share no lease store; BO13; `/leases?minutes=N`; the never-expiring lease on the database predicate; Jen's own pool's nesting; BO15, BO24, BO27.
+
+New here: the Reservations list still shows the first six bytes of an identifier of any type as a MAC; a memfile Kea was not tested for a lease with no hardware address (Kea's lease file has no NULL, and Jen has no table to ask there); a note whose reservation's identifier is changed in Kea's database by something that is not Jen is not followed (the identifier repair is).
+
+### Verified
+
+Before filing, on the test machine (Ubuntu 24.04, Python 3.12, MariaDB), on the tree of this release: the whole unit suite, `9 failed, 21325 passed, 170 skipped`. Eight of the 9 are that machine's own and fail on every tree there (it is no CI runner: `test_install_database` 2, `test_jen_update_root` 4, `test_kea_helper_investigation` 1, `test_no_shipped_symlinks` 1). The ninth, `test_database.py::TestBundleDownloadsAreNoStore::test_no_plugin_backup_notice_with_no_plugins_installed`, failed once, while four runs shared the machine, and was not seen again: its file alone, `100 passed`, and the 76 files up to it in the suite's order, `3820 passed, 7 skipped`. The browser journeys as CI runs them, `647 passed, 9 skipped`, the screenshots `16 passed, 1 skipped`, and the tour of every page for every account `1 passed` (its first run was red: the tour had no sample key for the new URL, and was given one); the investigation model walk at 500 seeds, `1098 passed`, and the snapshot model walk at 500 seeds, `513 passed`; bandit against the baseline, no new finding. Under Python 3.10 (Ubuntu 22.04), the twenty-one files this release adds or changes: `1712 passed`. As a control, this release's tests against 7.3.0-beta.2's product: the new file cannot be imported there, and of six files that can, `74 failed, 880 passed`; and on that product a delete and an edit of a reservation by client identifier ask Kea for a reservation by hardware address made of its first six bytes, the edit stopping at the delete.
+
+The first whole run found a fault of this release before it was filed: the list's statement for an install that reads leases from Kea itself did not name the identifier's type, so that list lost every note and every link. The record of Q265 caught it (15 of its answers differed). The statement names the type, a row that lacks one of the key's columns is now an error and not a row without a key, and three tests hold it.
+
+Against a real kea-dhcp4 with nothing faked, 3.0.5 and 3.2.1, each with its leases in MySQL and one lease row with a NULL hardware address: the checked change is refused with the sentence above and writes nothing, the Leases page, the dashboard's numbers, Subnets, a release and the door's reads all say it, Kea's own log shows no lease command from Jen, and Kea is alive after all of them. On 3.0.5 also: with the row's hardware address empty and not NULL, and with no such row, the change is accepted and the leases are listed; with the row deleted by SQL the next read lists the leases with no restart of Jen. The control, 7.3.0-beta.2 on the same two Keas: the same click stops Kea (`status=6/ABRT`). That lane ran on the tree as it was before the fault above was fixed; the guard's own code did not change after it. The three Kea versions of the compatibility workflow run after the tag, as they always do.
+
 ## [7.3.0-beta.2] - 2026-12-02
 
 **The second beta of 7.3.0: Jen runs against a Kea with no MySQL database for everything about leases. It reads Kea's leases from Kea itself, releases them there, is set up without a database, shows under Settings what Kea says about where it keeps its data and lets a superadmin change where leases are read; a released lease is deleted on every install; one fault that could stop 7.3.0-beta.1 answering is fixed; and the sign-in pages take Jen's new look.** Two steps (Q265, Q266). No migration, no helper build, no sudoers line. An install on Kea's MySQL database upgrades with nothing to do, and reads what it read.

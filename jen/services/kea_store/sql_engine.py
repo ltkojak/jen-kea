@@ -415,6 +415,15 @@ def lease_table_rows() -> int:
         return int(cur.fetchone()["cnt"])
 
 
+def lease_rows_without_hwaddr() -> int:
+    """(Q267, BP1) How many rows of the lease table in `[kea_db]` have a NULL hardware address. kea-dhcp4 3.0.5 and 3.2.1 abort when a lease
+    command returns such a lease (`lease4-get`, `lease4-get-page`), so the Kea engine asks this before it asks Kea (`api_engine._ask`).
+    Kea's own commands write no such row. A database that cannot be reached, or one with no such table, raises the driver's own error."""
+    with _db.kea_db() as db, db.cursor() as cur:
+        cur.execute("SELECT COUNT(*) AS cnt FROM lease4 WHERE hwaddr IS NULL")
+        return int(cur.fetchone()["cnt"])
+
+
 def active_leases_of_subnet(subnet_id) -> list:
     """From the IP map: the address, hostname and hardware address (hex) of every current lease of one subnet."""
     with _db.kea_db() as db, db.cursor() as cur:
@@ -544,7 +553,7 @@ class Statements:
         """From `api.api_v1_reservations`."""
         self._cur.execute(
             "SELECT inet_ntoa(ipv4_address) AS ip, hostname, "  # nosec B608 - the statement as it was at its call site: the caller's fixed fragments and %s placeholders
-            "HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id "
+            "HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id, dhcp_identifier_type AS id_type "
             "FROM hosts WHERE " + " AND ".join(where) + " ORDER BY ipv4_address LIMIT %s",
             params + [limit],
         )
@@ -656,7 +665,7 @@ class Statements:
             f"""
                         SELECT h.host_id, inet_ntoa(h.ipv4_address) AS ip,
                                h.hostname, HEX(h.dhcp_identifier) AS mac_hex,
-                               h.dhcp4_subnet_id AS subnet_id,
+                               h.dhcp4_subnet_id AS subnet_id, h.dhcp_identifier_type AS id_type,
                                l.expire AS lease_expire, HEX(l.hwaddr) AS lease_mac_hex
                         FROM hosts h
                         LEFT JOIN lease4 l ON l.address = h.ipv4_address
@@ -684,13 +693,6 @@ class Statements:
         """From `reservations.edit_reservation`."""
         self._cur.execute("SELECT formatted_value FROM dhcp4_options WHERE host_id=%s AND code=6", (host_id,))
 
-    def reservations_edit_reservation_2(self, host_id):
-        """From `reservations.edit_reservation`."""
-        self._cur.execute(
-            "SELECT host_id, inet_ntoa(ipv4_address) AS ip, hostname, HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id FROM hosts WHERE host_id=%s",
-            (host_id,),
-        )
-
     def reservations_host_present_1(self, host_id):
         """From `reservations._host_present`."""
         self._cur.execute("SELECT 1 AS present FROM hosts WHERE host_id=%s", (host_id,))
@@ -700,12 +702,6 @@ class Statements:
         self._cur.execute(
             "SELECT 1 AS present FROM hosts WHERE dhcp4_subnet_id=%s AND inet_ntoa(ipv4_address)=%s LIMIT 1",
             (subnet_id, ip),
-        )
-
-    def reservations_move_note_to_the_new_host_id_1(self, subnet_id, ip):
-        """From `reservations._move_note_to_the_new_host_id`."""
-        self._cur.execute(
-            "SELECT host_id FROM hosts WHERE dhcp4_subnet_id=%s AND inet_ntoa(ipv4_address)=%s", (subnet_id, ip)
         )
 
     def reservations_edit_reservation_post_1(self, host):
@@ -722,13 +718,6 @@ class Statements:
             (host_id,),
         )
 
-    def reservations_edit_reservation_post_3(self, host_id):
-        """From `reservations.edit_reservation_post`."""
-        self._cur.execute(
-            "SELECT inet_ntoa(ipv4_address) AS ip, HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id, hostname FROM hosts WHERE host_id=%s",
-            (host_id,),
-        )
-
     def reservations_delete_reservation_1(self, host_id):
         """From `reservations.delete_reservation`."""
         self._cur.execute(
@@ -736,10 +725,27 @@ class Statements:
             (host_id,),
         )
 
+    def reservation_by_key(self, subnet_id, id_type, identifier_hex):
+        """(Q267) The one reservation a key names (`model.reservation_key`): Kea's own unique index is the IPv4 subnet, the identifier's type
+        and the identifier. `id_type` is the number of `hosts.dhcp_identifier_type`."""
+        self._cur.execute(
+            "SELECT host_id, inet_ntoa(ipv4_address) AS ip, hostname, HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id, "
+            "dhcp_identifier_type AS id_type FROM hosts WHERE dhcp4_subnet_id=%s AND dhcp_identifier_type=%s AND dhcp_identifier=UNHEX(%s)",
+            (subnet_id, id_type, identifier_hex),
+        )
+
+    def reservation_keys_of_hosts(self, marks, host_ids):
+        """(Q267) The three parts of the key of each of `host_ids`: what a note kept by row id is moved to its key with, and what an old
+        URL that carries a row id is redirected with."""
+        self._cur.execute(
+            f"SELECT host_id, dhcp4_subnet_id AS subnet_id, dhcp_identifier_type AS id_type, HEX(dhcp_identifier) AS mac_hex FROM hosts WHERE host_id IN ({marks})",  # nosec B608 - %s placeholders only
+            list(host_ids),
+        )
+
     def reservations_export_reservations_1(self):
         """From `reservations.export_reservations`."""
         self._cur.execute(
-            "SELECT host_id, inet_ntoa(ipv4_address) AS ip, hostname, HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id FROM hosts WHERE dhcp4_subnet_id > 0 ORDER BY ipv4_address"
+            "SELECT host_id, inet_ntoa(ipv4_address) AS ip, hostname, HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id, dhcp_identifier_type AS id_type FROM hosts WHERE dhcp4_subnet_id > 0 ORDER BY ipv4_address"
         )
 
     def reservations_import_reservations_1(self, mac_bytes, subnet_id, ip, hostname):
@@ -764,27 +770,9 @@ class Statements:
             "SELECT host_id FROM hosts WHERE inet_ntoa(ipv4_address)=%s AND dhcp4_subnet_id=%s", (ip, subnet_id)
         )
 
-    def reservations_bulk_delete_reservations_1(self, host_id):
-        """From `reservations.bulk_delete_reservations`."""
-        self._cur.execute(
-            "SELECT inet_ntoa(ipv4_address) AS ip, dhcp_identifier, dhcp4_subnet_id FROM hosts WHERE host_id=%s",
-            (host_id,),
-        )
-
     def reservations_bulk_export_reservations_1(self, host_id):
         """From `reservations.bulk_export_reservations`."""
         self._cur.execute("SELECT formatted_value FROM dhcp4_options WHERE host_id=%s AND code=6", (host_id,))
-
-    def reservations_bulk_export_reservations_2(self, host_id):
-        """From `reservations.bulk_export_reservations`."""
-        self._cur.execute(
-            """
-                                SELECT h.host_id, inet_ntoa(h.ipv4_address) AS ip,
-                                       h.dhcp_identifier, h.hostname, h.dhcp4_subnet_id
-                                FROM hosts h WHERE h.host_id=%s
-                            """,
-            (host_id,),
-        )
 
     def search_global_search_2(self, where, params):
         """From `search.global_search`."""
@@ -958,7 +946,7 @@ class Statements:
             f"""
                         SELECT h.host_id, inet_ntoa(h.ipv4_address) AS ip,
                                h.hostname, HEX(h.dhcp_identifier) AS mac_hex,
-                               h.dhcp4_subnet_id AS subnet_id
+                               h.dhcp4_subnet_id AS subnet_id, h.dhcp_identifier_type AS id_type
                         FROM hosts h
                         WHERE {" AND ".join(where)}
                         ORDER BY {sort_col} {direction}

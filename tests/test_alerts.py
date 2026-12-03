@@ -145,7 +145,8 @@ class TestHTMXRoutes:
                 self._sql = sql
 
             def fetchone(self):
-                return {"ip": "10.99.0.10", "mac_hex": "AABBCCDDEEE01", "subnet_id": 1}
+                # (Q267) the row the route reads by the reservation's key: its row id and its identifier's type beside what it always read
+                return {"host_id": 101, "ip": "10.99.0.10", "mac_hex": "AABBCCDDEE01", "subnet_id": 1, "id_type": 0}
 
             def fetchall(self):
                 return []
@@ -165,7 +166,9 @@ class TestHTMXRoutes:
 
         monkeypatch.setattr(db_mod, "get_kea_db", lambda: MockConn())
 
-        r = logged_in_client.post("/reservations/delete/101", headers={"HX-Request": "true"}, data={"subnet_id": "1"})
+        r = logged_in_client.post(
+            "/reservations/delete/1~hw-address~aabbccddee01", headers={"HX-Request": "true"}, data={"subnet_id": "1"}
+        )
         assert r.status_code == 200
         assert r.data == b""
 

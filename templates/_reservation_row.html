@@ -6,9 +6,9 @@
 {% from '_copy.html' import copy_cell %}
 {% from '_investigate.html' import investigate_link %}
 {% from '_icons.html' import icon_edit, icon_trash, icon_dots %}
-<tr id="reservation-{{ h.host_id }}">
+<tr id="{{ h.dom_id }}">
     <td>
-        <input type="checkbox" class="row-checkbox" name="host_ids[]" value="{{ h.host_id }}" form="bulk-form" aria-label="Select {{ (h.hostname | hostname) or h.ip }}">
+        <input type="checkbox" class="row-checkbox" name="res_keys[]" value="{{ h.key }}" form="bulk-form" aria-label="Select {{ (h.hostname | hostname) or h.ip }}">
     </td>
     <td class="mono" data-m="secondary">{{ copy_cell(h.ip) }}</td>
     {# Q248 (V12): the name is a .clip - one line, cut at the column's width, whole in its title; what follows it keeps its size #}
@@ -44,22 +44,22 @@
     {% if current_user.role in ('superadmin','admin') %}
     <td data-m="trailing">
         <div class="action-menu">
-            <input type="checkbox" id="am-res-{{ h.host_id }}" class="action-menu-toggle" role="button" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for {{ (h.hostname | hostname) or h.ip }}">
-            <label for="am-res-{{ h.host_id }}" class="action-menu-btn" aria-label="Actions">{{ icon_dots() }}</label>
+            <input type="checkbox" id="am-{{ h.dom_id }}" class="action-menu-toggle" role="button" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for {{ (h.hostname | hostname) or h.ip }}">
+            <label for="am-{{ h.dom_id }}" class="action-menu-btn" aria-label="Actions">{{ icon_dots() }}</label>
             <div class="action-menu-dropdown" role="menu">
                 <div class="action-menu-item disabled mono">{{ copy_cell(h.mac) }}</div>
                 {{ investigate_link(h.mac) }}
-                <a href="/reservations/edit/{{ h.host_id }}" class="action-menu-item" role="menuitem">{{ icon_edit() }}Edit reservation</a>
+                <a href="/reservations/edit/{{ h.key }}" class="action-menu-item" role="menuitem">{{ icon_edit() }}Edit reservation</a>
                 <a href="/tools/explain?mac={{ h.mac }}&subnet={{ h.subnet_id }}&hostname={{ h.hostname|urlencode }}" class="action-menu-item" role="menuitem">{{ icon("compass") }} Why this address?</a>
                 <a href="/timeline?mac={{ h.mac }}" class="action-menu-item" role="menuitem">{{ icon("clock") }} Timeline</a>
                 {% if current_user.role in ('superadmin','admin') and current_user.all_subnets %}<a href="/tools/trace?mac={{ h.mac }}" class="action-menu-item" role="menuitem">{{ icon("search-code") }} Trace in Kea log</a>{% endif %}
                 <div class="action-menu-divider"></div>
                 <button type="button" class="action-menu-item danger" role="menuitem"
-                        hx-post="/reservations/delete/{{ h.host_id }}"
-                        hx-target="#reservation-{{ h.host_id }}"
+                        hx-post="/reservations/delete/{{ h.key }}"
+                        hx-target="#{{ h.dom_id }}"
                         hx-swap="outerHTML swap:300ms"
                         hx-confirm="Delete the reservation for {{ h.ip }}? This cannot be undone." data-confirm-label="Delete"
-                        hx-indicator="#reservation-{{ h.host_id }}">{{ icon_trash() }}Delete reservation</button>
+                        hx-indicator="#{{ h.dom_id }}">{{ icon_trash() }}Delete reservation</button>
                 {% set p_actions = plugin_row_actions('reservation', h, current_user.role) %}
                 {% if p_actions %}
                 <div class="action-menu-divider"></div>

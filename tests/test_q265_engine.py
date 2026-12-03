@@ -520,6 +520,7 @@ _NOT_LEASE_READS = {
     "active_lease6_counts",
     "reservation_status_condition",
     "lease_table_rows",  # (Q266) the database's own row count, asked only when the database is what is being changed to
+    "lease_rows_without_hwaddr",  # (Q267) the database's own answer, asked before Kea is asked for a lease
 }
 
 

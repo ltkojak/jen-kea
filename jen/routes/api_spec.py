@@ -249,6 +249,10 @@ def build_spec(version: str, base_url: str = "") -> dict:
                     "type": "object",
                     "properties": {
                         "host_id": {"type": "integer", "nullable": True},
+                        "key": {
+                            "type": "string",
+                            "description": "The reservation's name on every store: <IPv4 subnet id>~<identifier type>~<identifier in hex>",
+                        },
                         "ip": {"type": "string"},
                         "mac": {"type": "string"},
                         "hostname": {"type": "string"},
@@ -278,7 +282,11 @@ def build_spec(version: str, base_url: str = "") -> dict:
                 "ReservationDeleted": {
                     "type": "object",
                     "properties": {
-                        "deleted": {"type": "integer"},
+                        "deleted": {
+                            "description": "What the request named: the host id (an integer) or the key (a string)",
+                            "oneOf": [{"type": "integer"}, {"type": "string"}],
+                        },
+                        "key": {"type": "string"},
                         "ip": {"type": "string"},
                         "mac": {"type": "string"},
                         "subnet_id": {"type": "integer"},
@@ -556,6 +564,21 @@ def build_spec(version: str, base_url: str = "") -> dict:
                     "summary": "Delete a reservation by Kea host id (write key)",
                     "security": [_KEY],
                     "parameters": [{"name": "host_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                    "responses": {
+                        "200": _resp("Deleted", "ReservationDeleted"),
+                        "401": _ERR,
+                        "403": _ERR,
+                        "404": _ERR,
+                        "429": _ERR,
+                        "502": _ERR,
+                    },
+                }
+            },
+            "/api/v1/reservations/{res_key}": {
+                "delete": {
+                    "summary": "Delete a reservation by its key (write key)",
+                    "security": [_KEY],
+                    "parameters": [{"name": "res_key", "in": "path", "required": True, "schema": {"type": "string"}}],
                     "responses": {
                         "200": _resp("Deleted", "ReservationDeleted"),
                         "401": _ERR,

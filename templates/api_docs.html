@@ -147,7 +147,7 @@
             {"name": "limit", "desc": "Max results (default: 200, max: 1000)"}
         ],
         "example_path": "/api/v1/reservations?subnet=IoT",
-        "example_response": '{\n  "count": 17,\n  "reservations": [\n    {\n      "ip": "10.10.30.1",\n      "mac": "70:2c:1f:31:37:7d",\n      "hostname": "samsung-familyhub",\n      "subnet_id": 30,\n      "subnet_name": "IoT"\n    }\n  ]\n}'
+        "example_response": '{\n  "count": 17,\n  "reservations": [\n    {\n      "ip": "10.10.30.1",\n      "mac": "70:2c:1f:31:37:7d",\n      "hostname": "samsung-familyhub",\n      "subnet_id": 30,\n      "subnet_name": "IoT",\n      "key": "30~hw-address~702c1f31377d"\n    }\n  ]\n}'
     },
     {
         "method": "POST",
@@ -157,17 +157,27 @@
         "desc": "Creates a static reservation through Kea's host_cmds hook — the same path the Reservations page uses. JSON body: subnet_id, ip, mac (required); hostname, dns, notes (optional). 403 for a read-only key; 502 with Kea's own message if Kea refuses (duplicate address, unknown subnet).",
         "params": [],
         "example_path": "/api/v1/reservations",
-        "example_response": '{\n  "host_id": 42,\n  "ip": "10.10.30.50",\n  "mac": "aa:bb:cc:dd:ee:ff",\n  "hostname": "printer",\n  "subnet_id": 30\n}'
+        "example_response": '{\n  "host_id": 42,\n  "key": "30~hw-address~aabbccddeeff",\n  "ip": "10.10.30.50",\n  "mac": "aa:bb:cc:dd:ee:ff",\n  "hostname": "printer",\n  "subnet_id": 30\n}'
     },
     {
         "method": "DELETE",
         "path": "/api/v1/reservations/{host_id}",
         "title": "Delete Reservation (write key)",
         "auth": true,
-        "desc": "Deletes the reservation with that Kea host id (host_id comes from the create response or Kea's hosts table).",
+        "desc": "Deletes the reservation with that Kea host id (host_id comes from the create response or Kea's hosts table). It works where Jen reads reservations from Kea's database; the key below works on every store.",
         "params": [],
         "example_path": "/api/v1/reservations/42",
-        "example_response": '{\n  "deleted": 42,\n  "ip": "10.10.30.50",\n  "mac": "aa:bb:cc:dd:ee:ff",\n  "subnet_id": 30\n}'
+        "example_response": '{\n  "deleted": 42,\n  "key": "30~hw-address~aabbccddeeff",\n  "ip": "10.10.30.50",\n  "mac": "aa:bb:cc:dd:ee:ff",\n  "subnet_id": 30\n}'
+    },
+    {
+        "method": "DELETE",
+        "path": "/api/v1/reservations/{key}",
+        "title": "Delete Reservation by Key (write key)",
+        "auth": true,
+        "desc": "Deletes the reservation with that key: the IPv4 subnet id, the identifier's type and the identifier in hex, joined by ~. Every reservation this API returns carries its key.",
+        "params": [],
+        "example_path": "/api/v1/reservations/30~hw-address~aabbccddeeff",
+        "example_response": '{\n  "deleted": "30~hw-address~aabbccddeeff",\n  "key": "30~hw-address~aabbccddeeff",\n  "ip": "10.10.30.50",\n  "mac": "aa:bb:cc:dd:ee:ff",\n  "subnet_id": 30\n}'
     },
     {
         "method": "PATCH",

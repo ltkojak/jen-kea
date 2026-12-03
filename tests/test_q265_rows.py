@@ -281,7 +281,6 @@ class TestAReadAfterKeaWroteIsFresh:
         assert fresh == {
             "_host_present": 1,
             "_reservation_present": 1,
-            "_move_note_to_the_new_host_id": 1,
             "edit_reservation_post": 1,
         }
 

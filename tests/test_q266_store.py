@@ -286,7 +286,7 @@ class TestNoDatabaseStatements:
             assert cur.rowcount == 0
 
     def test_the_list_above_is_every_statement_of_the_engine(self):
-        assert len(_statement_methods()) >= 60
+        assert len(_statement_methods()) >= 58  # (Q267) five statements by row id went, three by key came
         assert "reserved_subnets_of_client_id" in _statement_methods()
 
     def test_a_count_over_an_empty_table_is_one_row_of_zero(self):
@@ -385,7 +385,9 @@ class TestWhichStatementsACallerGets:
             "jen/services/health.py": 1,
         }
         # the three REST reservation routes and the Reservations blueprint: refused with the sentence where reservations are not read
-        assert set(plain) == {"jen/routes/api.py", "jen/routes/reservations.py"} and plain["jen/routes/api.py"] == 3
+        # (Q267) and the notes' own module, which reads the keys of row ids only after it asked that reservations are read from the database
+        assert set(plain) == {"jen/routes/api.py", "jen/routes/reservations.py", "jen/services/reservation_notes.py"}
+        assert plain["jen/routes/api.py"] == 4 and plain["jen/services/reservation_notes.py"] == 1
 
 
 class TestRequiredHooks:
@@ -649,7 +651,7 @@ class TestARouteShowsOnlyTheStoresOwnSentence:
                 before = [ast.unparse(h) for h in node.handlers[:index]]
                 if any("__store.SAID_WHY" in h and "_store_said_why(e)" in h for h in before):
                     covered += 1
-        assert broad == 13 and covered == 13
+        assert broad == 14 and covered == 14  # (Q267) the delete by key
 
     def test_the_rest_create_is_refused_before_kea_is_sent_a_reservation(self):
         source = (ROOT / "jen/routes/api.py").read_text(encoding="utf-8")

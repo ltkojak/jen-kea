@@ -949,6 +949,10 @@ def kea_identifiers_repair():
         flash("Repair failed. Check server logs for details.", "error")
         return redirect(url_for("database.kea_identifiers"))
     fixed = sum(1 for r in results if r["status"] == "repaired")
+    # (Q267) a repaired identifier is a new key: the note of each repaired reservation follows it
+    from jen.services import reservation_notes as __notes
+
+    __notes.rekey_hosts([r["host_id"] for r in results if r["status"] == "repaired" and isinstance(r["host_id"], int)])
     __user.audit(
         "KEA_IDENTIFIER_REPAIR",
         "kea",

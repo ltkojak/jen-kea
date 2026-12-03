@@ -82,6 +82,24 @@ def _host_id(db, hostname):
     return row["host_id"] if row else 0
 
 
+def _res_key(db, hostname):
+    """(Q267) The key of the reservation with this hostname: what its URLs and its bulk forms carry since 7.3.0-beta.3 (a row id before)."""
+    from jen.services import kea_store
+
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT dhcp4_subnet_id, dhcp_identifier_type, HEX(dhcp_identifier) AS hex FROM hosts WHERE hostname=%s ORDER BY host_id LIMIT 1",
+            (hostname,),
+        )
+        row = cur.fetchone()
+    db.commit()
+    if not row:
+        return "0~hw-address~00"
+    return kea_store.reservation_key(
+        row["dhcp4_subnet_id"], kea_store.IDENTIFIER_TYPES[row["dhcp_identifier_type"]], row["hex"]
+    )
+
+
 @pytest.fixture(autouse=True)
 def _the_reservations(db, _the_data_set, monkeypatch):  # noqa: F811 - the fixture above, asked for by name so it runs first
     import jen.routes.api as api_routes
@@ -279,7 +297,7 @@ for _name, _query in [
 
 
 def _edit_form(ctx, hostname):
-    resp = _session(ctx).get(f"/reservations/edit/{_host_id(ctx.db, hostname)}")
+    resp = _session(ctx).get(f"/reservations/edit/{_res_key(ctx.db, hostname)}")
     page = resp.get_data(as_text=True)
     fields = {}
     for name in ("hostname", "dns_override", "ip", "mac"):
@@ -315,7 +333,7 @@ def _(ctx):
 def _(ctx):
     return _post(
         ctx,
-        f"/reservations/edit/{_host_id(ctx.db, 'bravo-res')}",
+        f"/reservations/edit/{_res_key(ctx.db, 'bravo-res')}",
         {"hostname": "bravo-renamed", "notes": "a new note", "dns_override": "10.71.0.9"},
     )
 
@@ -324,25 +342,25 @@ def _(ctx):
 def _(ctx):
     return _post(
         ctx,
-        f"/reservations/edit/{_host_id(ctx.db, 'hotel')}",
+        f"/reservations/edit/{_res_key(ctx.db, 'hotel')}",
         {"hostname": "hotel-renamed", "notes": "", "dns_override": ""},
     )
 
 
 @capture("delete a reservation (row 34)")
 def _(ctx):
-    return _post(ctx, f"/reservations/delete/{_host_id(ctx.db, 'foxtrot-res')}", {})
+    return _post(ctx, f"/reservations/delete/{_res_key(ctx.db, 'foxtrot-res')}", {})
 
 
 @capture("delete a reservation of the other subnet")
 def _(ctx):
-    return _post(ctx, f"/reservations/delete/{_host_id(ctx.db, 'hotel')}", {})
+    return _post(ctx, f"/reservations/delete/{_res_key(ctx.db, 'hotel')}", {})
 
 
 @capture("bulk delete, one of each subnet (row 37)")
 def _(ctx):
-    ids = [str(_host_id(ctx.db, name)) for name in ("bravo-res", "hotel")]
-    return _post(ctx, "/reservations/bulk-delete", {"host_ids[]": ids})
+    keys = [_res_key(ctx.db, name) for name in ("bravo-res", "hotel")]
+    return _post(ctx, "/reservations/bulk-delete", {"res_keys[]": keys})
 
 
 @capture("add a reservation (rows 27, 30)")
@@ -405,8 +423,8 @@ def _(ctx):
 
 @capture("bulk export, one of each subnet (row 38)")
 def _(ctx):
-    ids = [str(_host_id(ctx.db, name)) for name in ("bravo-res", "hotel", "printer-global")]
-    resp = _session(ctx).post("/reservations/bulk-export", data={"host_ids[]": ids})
+    keys = [_res_key(ctx.db, name) for name in ("bravo-res", "hotel", "printer-global")]
+    resp = _session(ctx).post("/reservations/bulk-export", data={"res_keys[]": keys})
     return {"status": resp.status_code, "lines": _csv(resp), "flashes": _flashes(ctx.client)}
 
 

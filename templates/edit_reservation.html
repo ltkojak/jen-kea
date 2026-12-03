@@ -41,7 +41,7 @@
     {# Q248 (addition 16): the note above says to delete and recreate, and the page had no way to delete. A form of its own (never inside the edit form: a nested
        form is dropped by the browser), posting to the route the list's Delete uses, which checks the role and the subnet again and answers with its own message
        on the reservations list. The dialog's button says what it does (data-confirm-label). #}
-    <form method="POST" action="/reservations/delete/{{ host.host_id }}" class="er-delete" id="delete-reservation-form"
+    <form method="POST" action="/reservations/delete/{{ host.key }}" class="er-delete" id="delete-reservation-form"
           data-confirm="Delete the reservation for {{ host.ip }}? This cannot be undone." data-confirm-label="Delete">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="btn btn-danger" data-confirm-label="Delete">{{ icon("trash") }} Delete Reservation</button>

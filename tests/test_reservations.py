@@ -327,7 +327,10 @@ class TestEditReservation:
     key — even though ip/mac/subnet don't change. The route must write
     reservation_notes against the new host_id, not the stale one from the
     URL, or the note becomes invisible on the list page despite a
-    "Reservation updated" success message."""
+    "Reservation updated" success message.
+
+    (Q267) The note is held by the reservation's key now, which an edit does not change; the new row id is still kept beside it. The URL
+    here is the one from before 7.3.0-beta.3, by row id: it is redirected to the key's (307, the same form again)."""
 
     def test_notes_survive_host_id_reassignment(self, logged_in_client, db, monkeypatch):
         from jen.services import kea as kea_svc
@@ -368,7 +371,12 @@ class TestEditReservation:
             f"/reservations/edit/{old_host_id}",
             data={"hostname": "churn-test-renamed", "notes": "should survive"},
         )
-        assert r.status_code in (200, 302)
+        assert r.status_code == 307 and r.headers["Location"].endswith("/reservations/edit/1~hw-address~aabbccddee99")
+        r = logged_in_client.post(
+            "/reservations/edit/1~hw-address~aabbccddee99",
+            data={"hostname": "churn-test-renamed", "notes": "should survive"},
+        )
+        assert r.status_code == 302
 
         with db.cursor() as cur:
             cur.execute("SELECT host_id FROM hosts WHERE inet_ntoa(ipv4_address)=%s", ("10.99.0.50",))
@@ -378,10 +386,10 @@ class TestEditReservation:
         assert current_host_id != old_host_id, "test setup didn't actually churn the id — mock is wrong"
 
         with db.cursor() as cur:
-            cur.execute("SELECT notes FROM reservation_notes WHERE host_id=%s", (current_host_id,))
+            cur.execute("SELECT notes, res_key FROM reservation_notes WHERE host_id=%s", (current_host_id,))
             note_row = cur.fetchone()
         assert note_row is not None, "note was not written under the new host_id — it got orphaned"
-        assert note_row["notes"] == "should survive"
+        assert note_row["notes"] == "should survive" and note_row["res_key"] == "1~hw-address~aabbccddee99"
 
         with db.cursor() as cur:
             cur.execute("SELECT notes FROM reservation_notes WHERE host_id=%s", (old_host_id,))
@@ -527,9 +535,11 @@ class TestARefusedEditLeavesTheReservationAlone:
         }, "the original, including the DNS override it had"
         rows = self._hosts(db)
         assert [x["hostname"] for x in rows] == ["original-host"]
-        # the note followed the reservation to its new id
+        # (Q267) the note is where it was: it is held by the reservation's key, and the reservation put back has the key it had
         with db.cursor() as cur:
-            cur.execute("SELECT notes FROM reservation_notes WHERE host_id=%s", (rows[0]["host_id"],))
+            cur.execute(
+                "SELECT notes FROM reservation_notes WHERE res_key=%s", ("1~hw-address~" + self.MAC_HEX.lower(),)
+            )
             note = cur.fetchone()
         db.commit()
         assert note and note["notes"] == "original note"
@@ -693,7 +703,8 @@ class TestTheListAndTheExportAskForNotesAndDnsOnce:
             assert f"note-number-{n}" in body
         assert body.count("● Override") == 2
         assert len([q for q in seen if "FROM dhcp4_options" in q]) == 1
-        assert len([q for q in seen if "FROM reservation_notes" in q]) == 1
+        # (Q267) the notes are read by key; the statements that ask whether a note still waits for its key are not the read
+        assert len([q for q in seen if "SELECT res_key, notes FROM reservation_notes" in q]) == 1
 
     def test_the_export_carries_every_note_and_override_from_one_query_each(
         self, logged_in_client, three, mock_kea_reservations, monkeypatch
@@ -709,7 +720,8 @@ class TestTheListAndTheExportAskForNotesAndDnsOnce:
         assert by_ip["10.99.0.82"]["dns_override"] == "10.99.0.2" and by_ip["10.99.0.82"]["notes"] == "note-number-1"
         assert by_ip["10.99.0.83"]["dns_override"] == "" and by_ip["10.99.0.83"]["notes"] == "note-number-2"
         assert len([q for q in seen if "FROM dhcp4_options" in q]) == 1
-        assert len([q for q in seen if "FROM reservation_notes" in q]) == 1
+        # (Q267) the notes are read by key; the statements that ask whether a note still waits for its key are not the read
+        assert len([q for q in seen if "SELECT res_key, notes FROM reservation_notes" in q]) == 1
 
 
 class TestImportReservations:
@@ -1053,8 +1065,9 @@ class TestBulkReservationActions:
 
         monkeypatch.setattr("jen.services.kea.kea_command", fake_kea_command)
 
+        assert host_id
         r = logged_in_client.post(
-            "/reservations/bulk-delete", data={"host_ids[]": [str(host_id)]}, follow_redirects=True
+            "/reservations/bulk-delete", data={"res_keys[]": ["1~hw-address~aabbccddee10"]}, follow_redirects=True
         )
         assert r.status_code == 200
         assert b"Deleted 1 reservation" in r.data
@@ -1079,15 +1092,18 @@ class TestBulkReservationActions:
 
         host_id = self._insert_host(db, mac_hex="aabbccddee11", ip="10.99.0.41", subnet_id=1)
         restricted_client(client, db, allowed_subnets=[999])
-        r = client.post("/reservations/bulk-delete", data={"host_ids[]": [str(host_id)]}, follow_redirects=True)
-        assert r.status_code == 200
+        r = client.post(
+            "/reservations/bulk-delete", data={"res_keys[]": ["1~hw-address~aabbccddee11"]}, follow_redirects=True
+        )
+        assert r.status_code == 200 and b"1 failed" in r.data
         with db.cursor() as cur:
             cur.execute("SELECT * FROM hosts WHERE host_id=%s", (host_id,))
             assert cur.fetchone() is not None, "reservation outside the restricted admin's scope must survive"
 
     def test_bulk_export_returns_csv_of_selected_reservations(self, logged_in_client, db, mock_kea):
         host_id = self._insert_host(db, mac_hex="aabbccddee12", ip="10.99.0.42", hostname="export-target")
-        r = logged_in_client.post("/reservations/bulk-export", data={"host_ids[]": [str(host_id)]})
+        assert host_id
+        r = logged_in_client.post("/reservations/bulk-export", data={"res_keys[]": ["1~hw-address~aabbccddee12"]})
         assert r.status_code == 200
         assert b"export-target" in r.data
         assert b"10.99.0.42" in r.data
@@ -1107,7 +1123,7 @@ class TestBulkReservationActions:
         body = r.data.decode()
         assert 'id="bulk-form"' in body
         assert 'id="selectAll"' in body
-        assert f'name="host_ids[]" value="{host_id}"' in body
+        assert host_id and 'name="res_keys[]" value="1~hw-address~aabbccddee13"' in body
 
 
 def _res_summary(body):

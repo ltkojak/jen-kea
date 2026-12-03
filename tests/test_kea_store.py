@@ -735,10 +735,20 @@ class TestEveryLeaseReadOfTheDoor:
             for name, obj in vars(sql_engine).items()
             if inspect.isfunction(obj) and obj.__module__ == sql_engine.__name__
         )
-        assert engine_functions == sorted(
-            LEASE_READS
-            + LEASE6_READS
-            + ("restrict", "statements", "statements6", "reservation_status_condition", "lease_table_rows")
+        assert (
+            engine_functions
+            == sorted(
+                LEASE_READS
+                + LEASE6_READS
+                + (
+                    "restrict",
+                    "statements",
+                    "statements6",
+                    "reservation_status_condition",
+                    "lease_table_rows",
+                    "lease_rows_without_hwaddr",  # (Q267) asked before Kea is asked for a lease: `api_engine.refuse_a_lease_kea_stops_on`
+                )
+            )
         )
         assert len(LEASE_READS) == 26 and len(set(LEASE_READS)) == 26
         assert set(LEASE_READS + LEASE6_READS) <= set(kea_store.__all__)
@@ -897,6 +907,11 @@ ENGINE = "jen/services/kea_store/sql_engine.py"
 #: Text that names one of Kea's tables after FROM, JOIN, UPDATE or INTO, OUTSIDE the door's engine: file -> (how many, why it is there).
 #: A number only goes DOWN. A new statement over Kea's tables belongs in the engine, reached through the door.
 SQL_OUTSIDE_THE_DOOR = {
+    "jen/services/kea_store/api_engine.py": (
+        1,
+        "(Q267) NO_HWADDR: a sentence shown to the operator that ends with the SELECT they can run to find the leases Kea stops on. "
+        "Jen never runs it: its own count is `sql_engine.lease_rows_without_hwaddr`",
+    ),
     "jen/routes/leases.py": (
         2,
         "RESERVED_ANY and RESERVED_VISIBLE: the Reserved filter's condition, a fragment the page hands to the door (`LeaseQuery.conditions`). "
@@ -1089,7 +1104,10 @@ class TestTheDoorIsTheOnlyWayToKeasDatabase:
         # read the reservation half alone for an install whose leases are read from Kea itself
         # (Q266) 98: the lease table's row count (asked before "the database" is saved as where leases are read) and the reservations of a
         # client identifier (BO26). A release is still one statement: a DELETE where it was an UPDATE
-        assert _tree_counts(kea_sql_statements).pop(ENGINE) == 98
+        # (Q267) 96: five statements by row id went with the row-id routes (the edit form's and the edit's read of the host, the note's
+        # move to a new row id, the two bulk reads); three came: the reservation of a key, the key's parts of row ids, and the count of
+        # lease rows with no hardware address
+        assert _tree_counts(kea_sql_statements).pop(ENGINE) == 96
 
     def test_no_file_gained_a_statement_over_keas_tables(self):
         found = _tree_counts(kea_sql_statements)
@@ -1113,7 +1131,7 @@ class TestTheDoorIsTheOnlyWayToKeasDatabase:
             for name, obj in vars(sql_engine.Statements).items()
             if inspect.isfunction(obj) and re.search(r"_\d+$", name)
         ]
-        assert len(named) == 55 and len(set(named)) == 55
+        assert len(named) == 50 and len(set(named)) == 50  # (Q267) the five by row id that went
         for name in named:
             doc = getattr(sql_engine.Statements, name).__doc__ or ""
             assert doc.startswith("From `") and doc.endswith("`."), name

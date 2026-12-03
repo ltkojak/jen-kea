@@ -594,7 +594,7 @@ class TestARowsOwnFormIsARealForm:
             (
                 "_reservations_results.html",
                 "_reservation_row.html",
-                'name="host_ids[]" value="{{ h.host_id }}" form="bulk-form"',
+                'name="res_keys[]" value="{{ h.key }}" form="bulk-form"',
             ),
         ],
     )

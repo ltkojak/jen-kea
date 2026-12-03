@@ -521,9 +521,14 @@ def a_reservation(db):
 
 class TestEditReservationCanDelete:
     def test_the_page_has_a_delete_form_of_its_own_to_the_lists_route(self, logged_in_client, mock_kea, a_reservation):
-        html = logged_in_client.get(f"/reservations/edit/{a_reservation}").get_data(as_text=True)
-        form = re.search(r'<form method="POST" action="/reservations/delete/(\d+)"([^>]*)>(.*?)</form>', html, re.S)
-        assert form and int(form.group(1)) == a_reservation
+        # (Q267) a reservation is named by its key; the URL by row id from before 7.3.0-beta.3 is redirected to it
+        old = logged_in_client.get(f"/reservations/edit/{a_reservation}")
+        assert old.status_code == 302 and old.headers["Location"].endswith(
+            "/reservations/edit/1~hw-address~aabbcc248b16"
+        )
+        html = logged_in_client.get("/reservations/edit/1~hw-address~aabbcc248b16").get_data(as_text=True)
+        form = re.search(r'<form method="POST" action="/reservations/delete/([^"]+)"([^>]*)>(.*?)</form>', html, re.S)
+        assert form and form.group(1) == "1~hw-address~aabbcc248b16"
         attrs, inner = form.group(2), form.group(3)
         assert 'data-confirm="Delete the reservation for 10.99.0.77? This cannot be undone."' in attrs
         assert 'data-confirm-label="Delete"' in attrs
@@ -542,7 +547,12 @@ class TestEditReservationCanDelete:
         monkeypatch.setattr(
             kea_svc, "kea_command", lambda cmd, *a, **kw: sent.append((cmd, kw.get("arguments"))) or {"result": 0}
         )
-        r = logged_in_client.post(f"/reservations/delete/{a_reservation}")
+        old = logged_in_client.post(f"/reservations/delete/{a_reservation}")
+        assert old.status_code == 307 and old.headers["Location"].endswith(
+            "/reservations/delete/1~hw-address~aabbcc248b16"
+        )
+        assert sent == [], "the old URL is a redirect: Kea is sent nothing until the form arrives at the key's URL"
+        r = logged_in_client.post("/reservations/delete/1~hw-address~aabbcc248b16")
         assert r.status_code == 302 and r.headers["Location"].endswith("/reservations")
         assert sent[0][0] == "reservation-del" and sent[0][1]["subnet-id"] == 1
         with logged_in_client.session_transaction() as sess:

@@ -305,7 +305,7 @@ _HOSTS_READS = {
         "checkbox, and (Q257) the single release, which asks the rule of the row's menu (5); the IP map reads one subnet the caller was checked for",
     ),
     "jen/routes/reservations.py": (
-        16,
+        11,
         0,
         "the Reservations pages: the reservation rows themselves, each under the page's own subnet check; and (Q258) Use next free, which reads the addresses "
         "reservations hold inside one pool of a subnet the caller was checked for and answers with an address none of them holds",
@@ -349,13 +349,16 @@ _HOSTS_READS = {
         "a bundled plugin (not edited here): hosts to offer, a global one to unrestricted callers only",
     ),
     "jen/services/kea_store/sql_engine.py": (
-        6,
+        8,
         0,
         "(Q265) the reservation half alone of five statements that join the lease table, read by the door when the leases are read from Kea "
         "itself: each has the joined statement's own reservation conditions and is restricted by the same caller. The one that marks a client "
         "reserved for an account's list (`v4_reservations_by_hw`, the Leases page's Reserved filter) hands every row to its caller, which keeps "
         "the ones `access.sees_reservation_in` counts (`leases._reserved_hexes`). (Q266) `reserved_subnets_of_client_id` is the sixth: the subnets "
-        "a lease's client identifier is reserved in, handed to `leases._holder_is_reserved`, which asks the same rule of each",
+        "a lease's client identifier is reserved in, handed to `leases._holder_is_reserved`, which asks the same rule of each. (Q267) Two more, neither of which marks a client on a list or a "
+        "card: `reservation_by_key` is the one reservation a key names, read by the edit and delete routes, which check its subnet before they "
+        "answer; `reservation_keys_of_hosts` is the key of each row id, read to give a note its key and to redirect a URL by row id (the route "
+        "it lands on checks the subnet). The Reservations pages' five statements by row id are gone (11, was 16)",
     ),
 }
 _ASKS_THE_RULE = re.compile(r"sees_reservation_in\(")
@@ -387,7 +390,7 @@ class TestEveryReadOfHostsIsPlaced:
             "a query of the hosts table was added or removed: read it, and if its answer says a client has a reservation on a list or a card, "
             "hold it to access.sees_reservation_in before placing it on _HOSTS_READS"
         )
-        assert sum(found.values()) == 61 and sum(j for _n, j, _w in _HOSTS_READS.values()) == 7
+        assert sum(found.values()) == 58 and sum(j for _n, j, _w in _HOSTS_READS.values()) == 7
 
     def test_each_file_that_judges_asks_the_one_rule(self):
         for rel, (_n, judges, why) in _HOSTS_READS.items():

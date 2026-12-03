@@ -1527,7 +1527,49 @@ def _db_jen(ctx) -> Check:
 
 
 def _db_kea(ctx) -> Check:
+    # (Q267, BP2) an install with no Kea database has none to reach: 7.3.0-beta.2 made that a supported install and this check still said FAIL
+    if not (extensions.KEA_DB_HOST or "").strip():
+        c = Check("db_kea", "Kea database", "jen")
+        c.status, c.detail = "skip", "no Kea database is configured ([kea_db] host is blank): Jen reads Kea itself"
+        return c
     return _db_roundtrip(__db.kea_db, "db_kea", "Kea database")
+
+
+NOTES_ON_THEIR_RESERVATIONS = "every note is on its reservation"
+NOTES_WAITING = (
+    "{count} could not be matched to {their} yet: Kea's database is not read on this install or did not answer. "
+    "{They} not shown until it is."
+)
+NOTES_GONE = "{count} to {a_reservation} that {is_} no longer in Kea's database; {they} kept and shown on no page"
+
+
+def _reservation_notes(ctx) -> Check:
+    """(Q267) Whether every note Jen keeps for a reservation is held by its reservation's key. It runs the move itself
+    (`reservation_notes.follow_hosts`, which also looks again for the notes it once found no reservation for), so opening Health is the
+    retry. A note whose reservation is gone is said, not warned about: nothing is wrong and nothing is to be done."""
+    import jen.services.reservation_notes as __notes
+
+    c = Check("reservation_notes", "Reservation notes", "jen")
+    __notes.follow_hosts(include_gone=True)
+    with __db.jen_db() as jdb:
+        waiting, gone = __notes.counts(jdb)
+    if waiting:
+        c.status = "warn"
+        c.detail = NOTES_WAITING.format(
+            count=_plural(waiting, "note"),
+            their="its reservation" if waiting == 1 else "their reservations",
+            They="It is" if waiting == 1 else "They are",
+        )
+        return c
+    c.status, c.detail = "ok", NOTES_ON_THEIR_RESERVATIONS
+    if gone:
+        c.detail = NOTES_GONE.format(
+            count=f"{_plural(gone, 'note')} belong{'s' if gone == 1 else ''}",
+            a_reservation="a reservation" if gone == 1 else "reservations",
+            is_="is" if gone == 1 else "are",
+            they="it is" if gone == 1 else "they are",
+        )
+    return c
 
 
 def _kea_identifiers(ctx) -> Check:
@@ -2125,6 +2167,7 @@ _CHECKS = [
     _db_jen,
     _db_kea,
     _kea_identifiers,
+    _reservation_notes,
     _schema_current,
     _helper_installed,
     _background_workers,
@@ -2167,6 +2210,7 @@ _CHECK_META = {
     "db_jen": ("Jen database", "jen"),
     "db_kea": ("Kea database", "jen"),
     "kea_identifiers": ("Kea reservations have plausible identifiers", "jen"),
+    "reservation_notes": ("Reservation notes", "jen"),
     "schema_current": ("Database schema current", "jen"),
     "helper_installed": ("Kea host helper installed", "jen"),
     "background_workers": ("Background workers running", "jen"),

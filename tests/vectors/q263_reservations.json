@@ -127,6 +127,10 @@
     ],
     "notes": [
      [
+      null,
+      "added"
+     ],
+     [
       "bravo-res",
       "the note of bravo"
      ]
@@ -223,6 +227,10 @@
      ]
     ],
     "notes": [
+     [
+      null,
+      "added"
+     ],
      [
       "bravo-res",
       "the note of bravo"
@@ -707,6 +715,7 @@
     "host_id": null,
     "hostname": "new-east",
     "ip": "10.71.0.45",
+    "key": "71~hw-address~aa7100000045",
     "mac": "aa:71:00:00:00:45",
     "subnet_id": 71
    },
@@ -804,6 +813,7 @@
     "host_id": null,
     "hostname": "new-east",
     "ip": "10.71.0.45",
+    "key": "71~hw-address~aa7100000045",
     "mac": "aa:71:00:00:00:45",
     "subnet_id": 71
    },
@@ -829,6 +839,7 @@
     "host_id": null,
     "hostname": "new-west",
     "ip": "10.72.0.45",
+    "key": "72~hw-address~aa7200000045",
     "mac": "aa:72:00:00:00:45",
     "subnet_id": 72
    },
@@ -860,6 +871,7 @@
    "body": {
     "deleted": "<id>",
     "ip": "10.71.0.50",
+    "key": "71~hw-address~aa7200000011",
     "mac": "aa:72:00:00:00:11",
     "subnet_id": 71
    },
@@ -879,6 +891,7 @@
    "body": {
     "deleted": "<id>",
     "ip": "10.71.0.50",
+    "key": "71~hw-address~aa7200000011",
     "mac": "aa:72:00:00:00:11",
     "subnet_id": 71
    },
@@ -916,6 +929,7 @@
    "body": {
     "deleted": "<id>",
     "ip": "10.72.0.70",
+    "key": "72~hw-address~aa7200000099",
     "mac": "aa:72:00:00:00:99",
     "subnet_id": 72
    },
@@ -947,6 +961,7 @@
      {
       "hostname": "bravo-res",
       "ip": "10.71.0.11",
+      "key": "71~hw-address~aa7100000011",
       "mac": "aa:71:00:00:00:11",
       "subnet_id": 71,
       "subnet_name": "Q259 East"
@@ -954,6 +969,7 @@
      {
       "hostname": "sixteen-wants-seventeen",
       "ip": "10.71.0.17",
+      "key": "71~hw-address~aa7100000016",
       "mac": "aa:71:00:00:00:16",
       "subnet_id": 71,
       "subnet_name": "Q259 East"
@@ -961,6 +977,7 @@
      {
       "hostname": "foxtrot-res",
       "ip": "10.71.0.50",
+      "key": "71~hw-address~aa7200000011",
       "mac": "aa:72:00:00:00:11",
       "subnet_id": 71,
       "subnet_name": "Q259 East"
@@ -968,6 +985,7 @@
      {
       "hostname": "alpha-by-client-id",
       "ip": "10.71.0.60",
+      "key": "71~client-id~aa7100000010",
       "mac": "aa:71:00:00:00:10",
       "subnet_id": 71,
       "subnet_name": "Q259 East"
@@ -975,6 +993,7 @@
      {
       "hostname": "hotel",
       "ip": "10.72.0.70",
+      "key": "72~hw-address~aa7200000099",
       "mac": "aa:72:00:00:00:99",
       "subnet_id": 72,
       "subnet_name": "Q259 West"
@@ -982,6 +1001,7 @@
      {
       "hostname": "duid-res",
       "ip": "10.72.0.71",
+      "key": "72~duid~000100012a00000061aa00000099",
       "mac": "00:01:00:01:2a:00",
       "subnet_id": 72,
       "subnet_name": "Q259 West"
@@ -998,6 +1018,7 @@
      {
       "hostname": "bravo-res",
       "ip": "10.71.0.11",
+      "key": "71~hw-address~aa7100000011",
       "mac": "aa:71:00:00:00:11",
       "subnet_id": 71,
       "subnet_name": "Q259 East"
@@ -1005,6 +1026,7 @@
      {
       "hostname": "sixteen-wants-seventeen",
       "ip": "10.71.0.17",
+      "key": "71~hw-address~aa7100000016",
       "mac": "aa:71:00:00:00:16",
       "subnet_id": 71,
       "subnet_name": "Q259 East"
@@ -1012,6 +1034,7 @@
      {
       "hostname": "foxtrot-res",
       "ip": "10.71.0.50",
+      "key": "71~hw-address~aa7200000011",
       "mac": "aa:72:00:00:00:11",
       "subnet_id": 71,
       "subnet_name": "Q259 East"
@@ -1019,6 +1042,7 @@
      {
       "hostname": "alpha-by-client-id",
       "ip": "10.71.0.60",
+      "key": "71~client-id~aa7100000010",
       "mac": "aa:71:00:00:00:10",
       "subnet_id": 71,
       "subnet_name": "Q259 East"
@@ -1037,6 +1061,7 @@
      {
       "hostname": "hotel",
       "ip": "10.72.0.70",
+      "key": "72~hw-address~aa7200000099",
       "mac": "aa:72:00:00:00:99",
       "subnet_id": 72,
       "subnet_name": "Q259 West"

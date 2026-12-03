@@ -11,6 +11,22 @@ item below. The previous page, covering everything since 7.1.0 through
 the 7.2.0 baseline, is archived at
 [`docs/release-history/upgrading-7.1.0-to-7.2.0.md`](release-history/upgrading-7.1.0-to-7.2.0.md).
 
+## 7.3.0-beta.3: a reservation is named by its key, and two faults of 7.3.0-beta.2 are fixed
+
+One step (7.3.0-beta.3). Migration 42 runs by itself. No helper build, no sudoers line. An install on Kea's MySQL database has nothing to do.
+
+**If you run 7.3.0-beta.2 and read leases from Kea itself on a Kea whose leases are in MySQL, or were about to switch to that, upgrade first.** kea-dhcp4 3.0 and 3.2 stop when they are asked over the API for a lease whose hardware address is NULL in their MySQL lease table, and 7.3.0-beta.2 asked. Kea does not write such a row itself; a hand edit, another tool or a restored table can. Jen now looks first and does not ask: the page says how many such leases there are and the statement that finds them. `docs/troubleshooting.md` has the steps.
+
+**Reservation notes are matched to their reservations once.** A note is now held by its reservation's key (the subnet id, the identifier's type and the identifier), not by a row id of Kea's database. The first time the Reservations list, an edit, an export or Health is opened after the upgrade, Jen reads each note's reservation from Kea's database and moves the note to its key. Nothing needs to be run. If Kea's database does not answer at that moment the notes wait, and Health's new check **Reservation notes** says how many. A backup of Jen made before this release restores the same way.
+
+**Bookmarks and scripts.** `/reservations/edit/<number>` is redirected to `/reservations/edit/<key>`. A script that POSTs to `/reservations/delete/<number>` or `/reservations/edit/<number>` now gets a 307 to the key's URL and must follow it. The bulk forms post `res_keys[]`. In the REST API every reservation has a `key`, `DELETE /api/v1/reservations/<key>` is new, and `DELETE /api/v1/reservations/<host id>` works as before.
+
+**A reservation by client identifier, DUID, circuit id or flex id** can now be edited and deleted in Jen. Until this release both failed with Kea's "not found", because Jen sent every reservation to Kea as one by hardware address.
+
+**Health on an install with no Kea database** no longer shows "Kea database: FAIL". The check is skipped there.
+
+**What the notes of 7.3.0-beta.2 got wrong** is listed in the CHANGELOG entry. The two that may matter to you: the value that makes Jen read leases from Kea itself is `[kea_db] leases = no` (a hand-written `leases = kea` means the database; use the card), and on Kea itself two leases with the same sort value may come in a different order than from the database, so the second page of a list can differ between the two.
+
 ## 7.3.0-beta.2: leases from a Kea with no database, a released lease is deleted, and the sign-in pages' new look
 
 Two steps (7.3.0-beta.2). No migration, no helper build, no sudoers line. An install on Kea's MySQL database has nothing to do and reads what it read.
@@ -43,7 +59,7 @@ Ten steps (7.3.0-beta.1). It adds one migration (41, one nullable column `users.
 
 **A blank Kea database host.** A blank `[kea_db] host` now means "no Kea database". Earlier releases dialed Jen's own machine for it. If you edited `jen.config` by hand to a blank host and Kea's database is on Jen's own machine, write `host = localhost`. An install made by `install.sh` and `/setup` is not affected.
 
-**The Kea logging card with logger entries of any name.** This replaces what the 7.2.2 section below says about logger entries of their own. Jen no longer matches logger names: it asks Kea for every line the severity allows and takes either one, so an entry named `commands` or `dhcp4`, or an entry that diverts nothing, no longer gets a working change put back. When no asked line arrives and the configuration has logger entries besides `kea-dhcp4`, choose a file name that does not exist yet: Kea creates it, and that is the proof. At INFO or DEBUG you may meet one ERROR line, `DHCP4_PARSER_FAIL ... jen-log-proof-...`, in Kea's log when the first read did not find Jen's line.
+**The Kea logging card with logger entries of any name.** This replaces what the 7.2.2 section below says about logger entries of their own. Jen no longer matches logger names: it asks Kea for every line the severity allows and takes either one, so an entry named `commands` or `dhcp4`, or an entry that diverts nothing, no longer gets a working change put back. When no asked line arrives and the configuration has logger entries besides `kea-dhcp4`, choose a file name that does not exist yet: Kea creates it, and that is the proof. At INFO or DEBUG you may meet up to four ERROR lines, `DHCP4_PARSER_FAIL ... jen-log-proof-...`, in Kea's log when the first read did not find Jen's line (this page said one until 7.3.0-beta.3; Jen asks up to four more times).
 
 **The card says what Jen read.** A kea-dhcp4 that is stopped behind a Control Agent is told as not answering. A file that was never created, and a file that could not be read over SSH, each have a sentence of their own.
 

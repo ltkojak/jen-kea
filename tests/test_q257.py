@@ -230,7 +230,7 @@ class TestAReservationIsByHardwareAddress:
 
 
 #: every comparison of `hosts.dhcp_identifier` with a hardware address under jen/ and plugins/ (`test_every_match_of_a_hardware_address_names_the_type`)
-COMPARISONS = 16
+COMPARISONS = 17
 
 
 # ── BL5: the subnets in which a restricted account counts a reservation ──────

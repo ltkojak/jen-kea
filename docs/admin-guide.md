@@ -138,7 +138,7 @@ Kea keeps two things Jen shows: its **leases** and its **reservations**. Kea can
 
 Jen reads each of the two in one of two ways:
 
-- **From Kea's database.** Jen connects to Kea's MySQL or MariaDB database (`[kea_db]` in `jen.config`) and reads the tables. This is how every install made before 7.3.0 works, and nothing changes for it on upgrade.
+- **From Kea's database.** Jen connects to Kea's MySQL or MariaDB database (`[kea_db]` in `jen.config`) and reads the tables. This is how every install made before 7.3.0 works, and it reads on upgrade what it read.
 - **From Kea itself.** Jen asks Kea over its API. For leases this needs Kea's lease commands hook, `libdhcp_lease_cmds.so`. A Kea whose leases are in a file or in PostgreSQL is read this way, and so is a MySQL one that Jen has no account on.
 
 What works in this release:
@@ -175,7 +175,7 @@ A bare file name is enough: Kea looks in its own hooks directory. The file comes
 
 A release is refused for a client that has a reservation by its hardware address or by its client identifier: Kea would give it the reserved address again.
 
-**The two switches.** `[kea_db] leases` and `[kea_db] reservations` (each `yes` unless it says `no`) say which of the two the database holds. The card and the wizard write them; you do not need to edit them by hand.
+**The two switches.** `[kea_db] leases` and `[kea_db] reservations` (each `yes` unless it says `no`) say which of the two the database holds. The setup wizard and Databases, Connections write both when a database is named, and the card writes `leases`; you do not need to edit them by hand.
 
 ## Kea Reconnect Settings
 
@@ -812,7 +812,8 @@ Go to **Settings → Access & Security → API Keys** to generate, view, and rev
 | GET | `/api/v1/devices/{mac}` | Single device with online status and current lease |
 | GET | `/api/v1/reservations` | Reservations — params: subnet, limit |
 | POST | `/api/v1/reservations` | Create a reservation — JSON `{subnet_id, ip, mac, hostname?, dns?, notes?}` → 201 (v5.34.0, write key) |
-| DELETE | `/api/v1/reservations/{host_id}` | Delete a reservation by Kea host id (v5.34.0, write key) |
+| DELETE | `/api/v1/reservations/{host_id}` | Delete a reservation by Kea host id (v5.34.0, write key). It works where Jen reads reservations from Kea's database |
+| DELETE | `/api/v1/reservations/{key}` | Delete a reservation by its key (7.3.0-beta.3, write key). Every reservation the API returns carries `key`: the IPv4 subnet id, the identifier's type and the identifier in hex, joined by `~` (`30~hw-address~aabbccddeeff`) |
 | PATCH | `/api/v1/devices/{mac}` | Set a device's `name`, `owner`, `notes` (any subset; `null` clears) (v5.34.0, write key) |
 | POST | `/api/v1/subnets/{id}/notes` | Set the subnet's note — JSON `{text}` (empty clears) (v5.34.0, write key) |
 
@@ -2120,7 +2121,8 @@ here.
 | **Kea servers reachable** | `version-get` per configured server | Settings → Kea; the server itself |
 | **Kea version supported** | direct mode needs Kea ≥ 2.7.2; `ca` mode warns on Kea ≥ 3.0 (Control Agent deprecated) and fails on ≥ 3.2 (removed) | Settings → Kea → connection mode |
 | **HA state healthy** | each server's HA state — `hot-standby`/`load-balancing` is ok, `partner-down`/`waiting`/`syncing` warn, `terminated` fails | Servers page; the Kea HA config |
-| **Kea hooks loaded** | `libdhcp_host_cmds.so` (reservations), `libdhcp_lease_cmds.so` (leases), and `libdhcp_ha.so` when HA is configured | add the hook to `kea-dhcp4.conf` and reload |
+| **Kea hooks loaded** | the hook libraries this install needs: `libdhcp_host_cmds.so` where reservations are read from Kea's database, `libdhcp_lease_cmds.so` where leases are read from Kea itself (an install that reads them from Kea's database does not need it), and `libdhcp_ha.so` when HA is configured | add the hook to `kea-dhcp4.conf` and reload, or Settings → Kea → Where Kea keeps its data → Add the lease hook |
+| **Where Kea keeps its data** (7.3.0-beta.2) | where `jen.config` tells Jen to read Kea's leases and reservations, against what Kea itself says about its lease store and its hosts databases | Settings → Kea → Where Kea keeps its data |
 | **Kea clock in sync** | the `Date` header Kea returns vs Jen's clock — warns > 30 s, fails > 5 min (HA and lease timers assume synced clocks) | NTP on the Kea host and the Jen host |
 | **No DEBUG logging left on** (v5.68.0-beta.3) | Fails when a server's investigation logging should have ended and Jen's sweep has not been able to put the log level back (two minutes' grace). Reads Jen's own index, never SSH at render time. | Turn it off from Trace or Servers; see Troubleshooting → "No DEBUG logging left on" |
 | **Problems inbox sweep** (v5.68.0-beta.17) | Fails when the sweep that fills the Problems inbox has not been able to read an SSH-configured server's Kea log for six sweeps in a row (thirty minutes), naming the server, its last successful read and its last error — or when the sweep itself has not run for that long. The next successful read turns it green. Skipped when no server has SSH configured. Warns (5.68.0-beta.21) when the last sweep refused new problem keys because a log held more than 200 new (kind, client, address) combinations - a NAK storm - and says how many. Reads Jen's own records (settings keys `client_problems_read:`/`_err:`/`_miss:<server id>`, `client_problems_dropped`), never SSH at render time. | Settings → Kea → SSH; see Troubleshooting → "Problems inbox sweep" |
@@ -2135,7 +2137,8 @@ here.
 | **kea-dhcp-ddns reachable** | when dhcp4 `dhcp-ddns.enable-updates` is on: `version-get` on the `d2` service (`ca` mode only) | DDNS page; the D2 service |
 | **kea-dhcp-ddns error counters** | D2's `ncr-error` + `update-error` statistics | DDNS page; the DNS server / TSIG keys |
 | **TLS certificate expiry** | days until Jen's HTTPS certificate expires — warns at 30 days, fails at 7 | Settings → Access & Security → upload a renewed certificate |
-| **Jen database** / **Kea database** | a `SELECT 1` round trip and its latency | the database host / credentials |
+| **Jen database** / **Kea database** | a `SELECT 1` round trip and its latency. **Kea database** is skipped, with the reason, on an install that has none (7.3.0-beta.3; 7.3.0-beta.2 showed it as failed there) | the database host / credentials |
+| **Reservation notes** (7.3.0-beta.3) | whether every note Jen keeps for a reservation is on its reservation. A note written before 7.3.0-beta.3, or restored from a backup made before it, is matched to its reservation from Kea's database; opening Health runs the match. A warning when notes wait because Kea's database is not read or did not answer. A note whose reservation is no longer in Kea's database is counted in the detail, kept, and shown on no page: nothing is wrong | nothing to do when green; when notes wait, the Kea database |
 | **Database schema current** | the applied migration version matches the latest | restart Jen (migrations run at startup) |
 | **Kea reservations have plausible identifiers** (v5.67.0-beta.11) | `hosts` rows whose identifier (hw-address, DUID or client-id) is the ASCII text of its own hex — the mark an older restore or migration left; `skip` for a subnet-restricted account (the count is fleet-wide) | Settings → Databases → Import → Check reservation identifiers |
 | **Kea host helper installed** | each SSH-configured Kea host has recorded a `jen-kea-helper` version, and (v5.20.0) whether the legacy `python3` grant is still present | Settings → Kea → SSH → Install helper; **Remove legacy grant** (or remove `/etc/sudoers.d/jen-kea` by hand) |

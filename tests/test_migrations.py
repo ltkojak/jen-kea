@@ -1710,3 +1710,128 @@ class TestMigration41UsersLastLoginAt:
             with jen_db() as db, db.cursor() as cur:
                 cur.execute("DELETE FROM users WHERE id=%s", (uid,))
                 db.commit()
+
+
+class TestMigration42ReservationNotesResKey:
+    """Q267: a reservation's note is held by the reservation's key. Three DDL statements, each with its own guard: `res_key` (the longest key
+    there is, ascii and binary), its unique index, and `host_id` made optional. Interrupted between any two, the next start finishes it; a
+    rerun over the final state changes nothing; and no note is lost or changed whichever way it goes."""
+
+    @staticmethod
+    def _state(cur):
+        cur.execute(
+            "SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, CHARACTER_SET_NAME, COLLATION_NAME FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'reservation_notes' AND COLUMN_NAME IN ('res_key', 'host_id')"
+        )
+        columns = {r["COLUMN_NAME"]: r for r in cur.fetchall()}
+        cur.execute(
+            "SELECT INDEX_NAME, NON_UNIQUE FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() "
+            "AND TABLE_NAME = 'reservation_notes' AND COLUMN_NAME = 'res_key'"
+        )
+        return columns, [(r["INDEX_NAME"], int(r["NON_UNIQUE"])) for r in cur.fetchall()]
+
+    @staticmethod
+    def _before(cur):
+        """The table as migration 1 made it and every release before 7.3.0-beta.3 had it."""
+        cur.execute("DELETE FROM reservation_notes")
+        cur.execute("ALTER TABLE reservation_notes DROP INDEX uq_reservation_notes_res_key")
+        cur.execute("ALTER TABLE reservation_notes DROP COLUMN res_key")
+        cur.execute("ALTER TABLE reservation_notes MODIFY COLUMN host_id INT NOT NULL")
+        cur.execute("INSERT INTO reservation_notes (host_id, notes) VALUES (4201, 'kept one'), (4202, 'kept two')")
+
+    @staticmethod
+    def _notes(cur):
+        cur.execute("SELECT host_id, notes FROM reservation_notes ORDER BY host_id")
+        return [(r["host_id"], r["notes"]) for r in cur.fetchall()]
+
+    def test_registered_and_applied(self):
+        from jen.models.migrations import MIGRATIONS
+
+        by_version = {v: fn.__name__ for v, _d, fn in MIGRATIONS}
+        assert by_version[42] == "_m042_reservation_notes_res_key" and MIGRATIONS[-1][0] >= 42
+        assert 42 in applied_versions()
+
+    def test_the_final_state(self):
+        with jen_db() as db, db.cursor() as cur:
+            columns, indexes = self._state(cur)
+        key = columns["res_key"]
+        assert (key["COLUMN_TYPE"].lower(), key["IS_NULLABLE"]) == ("varchar(278)", "YES")
+        assert (key["CHARACTER_SET_NAME"], key["COLLATION_NAME"]) == ("ascii", "ascii_bin")
+        assert columns["host_id"]["IS_NULLABLE"] == "YES"
+        assert indexes == [("uq_reservation_notes_res_key", 0)]
+
+    def test_278_is_the_longest_key_there_is(self):
+        from jen.services import kea_store
+
+        longest_type = max(kea_store.IDENTIFIER_TYPES, key=len)
+        longest = kea_store.reservation_key(4294967295, longest_type, "ab" * 128)
+        assert len(longest) == 278
+        with jen_db() as db, db.cursor() as cur:
+            try:
+                cur.execute("INSERT INTO reservation_notes (res_key, notes) VALUES (%s, 'the longest')", (longest,))
+                cur.execute("SELECT notes FROM reservation_notes WHERE res_key=%s", (longest,))
+                assert cur.fetchone() == {"notes": "the longest"}
+                # binary: a key is one spelling, and its capitals are another text
+                cur.execute("SELECT COUNT(*) AS cnt FROM reservation_notes WHERE res_key=%s", (longest.upper(),))
+                assert cur.fetchone()["cnt"] == 0
+            finally:
+                cur.execute("DELETE FROM reservation_notes WHERE res_key=%s", (longest,))
+                db.commit()
+
+    @pytest.mark.parametrize("statements_done", [0, 1, 2, 3])
+    def test_interrupted_after_each_statement_a_rerun_finishes_it_and_keeps_every_note(self, statements_done):
+        from jen.models.migrations import RES_KEY_COLUMN, _m042_reservation_notes_res_key
+
+        steps = [
+            f"ALTER TABLE reservation_notes ADD COLUMN res_key {RES_KEY_COLUMN}",
+            "ALTER TABLE reservation_notes ADD UNIQUE INDEX uq_reservation_notes_res_key (res_key)",
+            "ALTER TABLE reservation_notes MODIFY COLUMN host_id INT NULL",
+        ]
+        with jen_db() as db, db.cursor() as cur:
+            try:
+                self._before(cur)
+                db.commit()
+                for statement in steps[:statements_done]:  # the migration, stopped after this many of its statements
+                    cur.execute(statement)
+                db.commit()
+                _m042_reservation_notes_res_key(db)
+                db.commit()
+                final = self._state(cur)
+                assert final[1] == [("uq_reservation_notes_res_key", 0)] and final[0]["host_id"]["IS_NULLABLE"] == "YES"
+                assert final[0]["res_key"]["COLUMN_TYPE"].lower() == "varchar(278)"
+                _m042_reservation_notes_res_key(db)  # a rerun over the final state
+                db.commit()
+                assert self._state(cur) == final
+                assert self._notes(cur) == [(4201, "kept one"), (4202, "kept two")]
+            finally:
+                _m042_reservation_notes_res_key(db)
+                cur.execute("DELETE FROM reservation_notes")
+                db.commit()
+
+    def test_a_column_of_another_type_is_redeclared_and_its_keys_survive(self):
+        from jen.models.migrations import _m042_reservation_notes_res_key
+
+        with jen_db() as db, db.cursor() as cur:
+            try:
+                cur.execute("DELETE FROM reservation_notes")
+                cur.execute(
+                    "ALTER TABLE reservation_notes MODIFY COLUMN res_key VARCHAR(160) NULL"
+                )  # the width the plan first gave it
+                cur.execute(
+                    "INSERT INTO reservation_notes (res_key, host_id, notes) VALUES ('1~hw-address~aabbccddeeff', 7, 'n')"
+                )
+                db.commit()
+                _m042_reservation_notes_res_key(db)
+                db.commit()
+                columns, indexes = self._state(cur)
+                assert (
+                    columns["res_key"]["COLUMN_TYPE"].lower() == "varchar(278)"
+                    and columns["res_key"]["COLLATION_NAME"] == "ascii_bin"
+                )
+                assert indexes == [("uq_reservation_notes_res_key", 0)]
+                cur.execute("SELECT res_key, host_id, notes FROM reservation_notes")
+                assert cur.fetchall() == [{"res_key": "1~hw-address~aabbccddeeff", "host_id": 7, "notes": "n"}]
+            finally:
+                _m042_reservation_notes_res_key(db)
+                cur.execute("DELETE FROM reservation_notes")
+                db.commit()

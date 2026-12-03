@@ -390,7 +390,10 @@ class TestPacketHealthCheck:
         self._insert(db, 1, 0, {"pkt4-received": 200, "pkt4-receive-drop": 50})
         c = health._packet_health(_ctx())
         assert c.status == "fail"
-        assert "Test Kea" in c.detail
+        # (Q267, BP28) the name of server 1 as Health itself reads it now. This asserted "Test Kea", the name conftest gives the server;
+        # a test file that ran before this one and re-derived the config globals left "Kea Server 1" (the fallback of `jen/config.py`),
+        # so the test passed or failed by the order of the files. What it holds is that the detail names the server.
+        assert c.detail.startswith(health._server_name_by_id(1) + ": ")
 
     def test_ok_with_no_traffic_note(self, db):
         with db.cursor() as cur:

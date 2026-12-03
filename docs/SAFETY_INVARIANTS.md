@@ -1507,8 +1507,8 @@ Jen's reading of the leases is forgotten after every write, whether it worked or
 
 ### KEASTORE-012 - An install that reads no reservations says so on the pages that are the reservations, and counts none beside its leases
 **Rule.** Where `jen.config` names no database for Kea's reservations, a route that IS the reservations (the Reservations blueprint, the three REST reservation routes) is answered with the store's own
-sentence before it does anything: a page, a flash, or JSON with 503. A caller that reads reservations BESIDE the leases it shows asks for `statements(beside_leases=True)` and is never refused: with a database
-it is that connection, and with none it is `no_database.NoReservations`, on which every statement that only reads the reservation tables answers what an empty table answers and every other statement
+sentence before it does anything: a page, a flash, or JSON with 503. A caller that reads reservations BESIDE the leases it shows asks for `statements(beside_leases=True)` and is never refused: where
+`[kea_db]` holds leases or reservations it is that connection, and where it holds neither (no host, or both switches off) it is `no_database.NoReservations`, on which every statement that only reads the reservation tables answers what an empty table answers and every other statement
 raises. That object opens nothing. A route shows a failure's own text only for the store's two exceptions (`kea_store.SAID_WHY`), in a clause of its own above its broad one; the broad one says what it
 always said (sweep S11).
 **Established.** Q266 (BO5 of the pass on v7.3.0-beta.1).
@@ -1534,6 +1534,33 @@ are one function (`kea_store.required_hooks`), read by Health, the wizard and th
 - `tests/test_q266_store.py::TestRequiredHooks`
 - `tests/test_q266_routes.py::TestTheCard`
 - `tests/test_q266_routes.py::TestConnectionsWritesTheSwitches`
+
+### KEASTORE-014 - Kea is not asked for a lease while its database holds one it stops on
+**Rule.** kea-dhcp4 3.0.5 and 3.2.1 abort when `lease4-get` or `lease4-get-page` returns a lease whose hardware address is NULL in Kea's MySQL lease table, and a DHCP server that exits serves no
+client. Where `[kea_db]` names a host, every lease command that reads asks that table first (`sql_engine.lease_rows_without_hwaddr`), and with one such row Kea is not asked: the read is refused with
+a sentence that says how many and how to find them. So the checked change of where leases are read is refused by its first command and writes nothing. A table that cannot be read refuses nothing, and
+an install with no Kea database has no table to ask. Kea's own commands write no such row (Kea binds NULL only for a lease object with no hardware address, and `lease4-add` refuses one); the rule
+is for a row made by hand, by another tool or by a restored table.
+**Established.** Q267 (the pass on 7.3.0-beta.2, BP1).
+**Enforced at.** `jen/services/kea_store/api_engine.py` (`refuse_a_lease_kea_stops_on`, the first statement of `_ask`).
+**Tests.**
+- `tests/test_q267.py::TestKeaIsNotAskedForALeaseItStopsOn`
+
+### KEASTORE-015 - A reservation has one name, its key, and its note is held by it
+**Rule.** A reservation is named by `kea_store.reservation_key` (the IPv4 subnet, the identifier's type and the identifier: Kea's own unique index) in a URL, a form, a REST reply and the note Jen
+keeps for it. The table `reservation_notes` is named in one module. A note that has a row id of Kea's database and no key (written before migration 42, or restored from a backup made before it) is
+given its key from Kea's database before a note is next read or written, one note at a time and each on its own guard; a note whose reservation is not there is kept and marked, never deleted, and a
+database that did not answer marks nothing. Kea is told which reservation by the key's own type and identifier. A URL by row id is answered with a redirect to the key's, and a reservation in a
+subnet the caller may not see is answered as one that does not exist, by key as by row id.
+**Established.** Q267.
+**Enforced at.** `jen/services/reservation_notes.py`; `jen/routes/reservations.py` (`_host_of_key`, `_kea_identifier`, `_old_url`); `jen/routes/api.py` (`_api_delete_reservation`); `jen/models/migrations.py` (`_m042_reservation_notes_res_key`).
+**Tests.**
+- `tests/test_q267.py::TestANoteIsHeldByItsKey`
+- `tests/test_q267.py::TestANoteFromBeforeTheMigrationIsGivenItsKey`
+- `tests/test_q267.py::TestAUrlByRowIdIsRedirected`
+- `tests/test_q267.py::TestEditAndDeleteByKey`
+- `tests/test_q267.py::TestRestCarriesTheKey`
+- `tests/test_migrations.py::TestMigration42ReservationNotesResKey`
 
 ## Retired ids
 

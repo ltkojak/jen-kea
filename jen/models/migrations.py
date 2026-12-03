@@ -1408,6 +1408,36 @@ def _m041_users_last_login_at(db):
     logger.info("Migration 41: users.last_login_at")
 
 
+RES_KEY_COLUMN = "VARCHAR(278) CHARACTER SET ascii COLLATE ascii_bin NULL"
+
+
+def _m042_reservation_notes_res_key(db):
+    """
+    (Q267) - a reservation's note is held by the reservation's KEY (`kea_store.reservation_key`: the IPv4 subnet, the identifier's type and
+    the identifier), not by `hosts.host_id`: Kea has no row id for a reservation in its configuration file, and gives a new one to a
+    reservation Jen edits. THREE DDL statements, each with its own guard, so a crash between any two is finished by the next start and a
+    rerun over the final state changes nothing:
+
+      1. `res_key` is added (re-declared when it is there with another type). 278 characters is the longest key there is (a subnet id of ten
+         digits, the longest type name, 128 bytes of identifier in hex); ascii and binary, as a key is, so its index is 278 bytes.
+      2. its unique index `uq_reservation_notes_res_key` (many rows may have no key yet: a unique index allows any number of NULLs).
+      3. `host_id` may be NULL: a note of a reservation that has no row id. Its own unique index stays.
+
+    No row is touched. A note that has a `host_id` and no key gets its key from Kea's database when it is next read
+    (`jen.services.reservation_notes.ensure`): a migration cannot depend on Kea's database being up.
+    """
+    with db.cursor() as cur:
+        if _column_missing(cur, "reservation_notes", "res_key"):
+            cur.execute(f"ALTER TABLE reservation_notes ADD COLUMN res_key {RES_KEY_COLUMN}")
+        elif _column_type(cur, "reservation_notes", "res_key") != "varchar(278)":
+            cur.execute(f"ALTER TABLE reservation_notes MODIFY COLUMN res_key {RES_KEY_COLUMN}")
+        if not _index_exists(cur, "reservation_notes", "uq_reservation_notes_res_key"):
+            cur.execute("ALTER TABLE reservation_notes ADD UNIQUE INDEX uq_reservation_notes_res_key (res_key)")
+        if not _column_nullable(cur, "reservation_notes", "host_id"):
+            cur.execute("ALTER TABLE reservation_notes MODIFY COLUMN host_id INT NULL")
+    logger.info("Migration 42: reservation_notes.res_key")
+
+
 _LEGACY_TELEGRAM_KEYS = ("telegram_token", "telegram_chat_id", "telegram_enabled")
 
 
@@ -1572,6 +1602,11 @@ MIGRATIONS = [
         41,
         "users.last_login_at: the moment of an account's last completed sign-in, shown on the Users list (Q258)",
         _m041_users_last_login_at,
+    ),
+    (
+        42,
+        "reservation_notes.res_key: a reservation's note is held by the reservation's key, not by Kea's row id (Q267)",
+        _m042_reservation_notes_res_key,
     ),
 ]
 

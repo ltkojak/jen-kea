@@ -57,6 +57,11 @@ NOT_READABLE = (
 )
 #: (Q266) a lease write Kea refused. `lease4-del` is the one lease command of Jen's that changes Kea.
 WRITE_REFUSED = "Kea ({server}) refused to delete a lease ({command}). The details are in Jen's log."
+#: (Q267, BP1) kea-dhcp4 3.0.5 and 3.2.1 abort when a lease command returns a lease whose hardware address is NULL in Kea's database.
+NO_HWADDR = (
+    "{count} in Kea's database (the table lease4 in [kea_db]) {have} no hardware address, and Kea 3.0 and 3.2 stop when they are asked for "
+    "such a lease. Jen did not ask Kea. Find {them} with: SELECT INET_NTOA(address) FROM lease4 WHERE hwaddr IS NULL"
+)
 STOPPED_PART_WAY = "Kea ({server}) stopped answering after {done} of its stale leases were deleted: {text}"
 
 
@@ -94,9 +99,42 @@ def _reply(command: str, arguments: dict, server: dict, refused: str = REFUSED):
     return reply
 
 
+def refuse_a_lease_kea_stops_on() -> None:
+    """(Q267, BP1, KEASTORE-014) Raises `StoreUnavailable` when the lease table in `[kea_db]` holds a row with a NULL hardware address:
+    kea-dhcp4 3.0.5 and 3.2.1 abort (an assertion on a null `HWAddr`) when `lease4-get` or `lease4-get-page` returns such a lease, and a
+    DHCP server that exits serves no client. Kea's own commands write no such row (Kea binds NULL only for a lease object with no hardware
+    address, and `lease4-add` refuses one); a hand edit, another tool or a restored table can.
+
+    Asked before EVERY lease command that reads (`_ask`), so the checked change of where leases are read is covered by its first command.
+    With no `[kea_db]` host there is no table to ask and Kea keeps no such row Jen could find: nothing is refused. A database that cannot
+    be read refuses nothing either (the reason is logged): Jen then knows no more than it did before this guard."""
+    from jen import extensions
+    from jen.services.kea_store import sql_engine as _sql
+
+    if not (extensions.KEA_DB_HOST or "").strip():
+        return
+    try:
+        count = _sql.lease_rows_without_hwaddr()
+    except Exception as error:
+        logger.warning(
+            f"the lease table in [kea_db] could not be asked for rows with no hardware address: {type(error).__name__}"
+        )
+        return
+    if count:
+        raise StoreUnavailable(
+            NO_HWADDR.format(
+                count="1 lease" if count == 1 else f"{count} leases",
+                have="has" if count == 1 else "have",
+                them="it" if count == 1 else "them",
+            )
+        )
+
+
 def _ask(command: str, arguments: dict, server: dict):
     """Kea's `arguments` for a lease command, or None when Kea answered that nothing matched (result 3). Anything else raises `StoreUnavailable`:
-    no answer, the hook not loaded (result 2), a refusal, or an answer that is not a reply's shape."""
+    no answer, the hook not loaded (result 2), a refusal, an answer that is not a reply's shape, or (Q267) a lease in Kea's database that
+    Kea stops on (`refuse_a_lease_kea_stops_on`), in which case Kea is not asked."""
+    refuse_a_lease_kea_stops_on()
     reply = _reply(command, arguments, server)
     if reply.get("result") == 3:
         return None
