@@ -69,6 +69,28 @@ def _store_said_why(error):
     return api_error(error.sentence, 503)
 
 
+def _incomplete(body: dict) -> dict:
+    """(Q269, BR12) `body` as it is, plus `"incomplete": true` and the one sentence while the reservations in Kea's configuration file are
+    missing from what this answer holds (an install that reads reservations from Kea's database while Kea does not answer for its file).
+    Both are absent when the answer is whole: the fields are additive."""
+    sentence = __store.config_reservations_unread()
+    if sentence:
+        body = {**body, "incomplete": True, "warning": sentence}
+    return body
+
+
+def _outside_subnet(info, ip):
+    """(Q269, BR36) The sentence for an address that is not inside the subnet (`info`: its entry of the subnet map, which the caller has judged
+    the key may see) it was sent for, else None: asked of Jen's own map before Kea is."""
+    import ipaddress
+
+    try:
+        inside = ipaddress.IPv4Address(ip) in ipaddress.IPv4Network(info["cidr"], strict=False)
+    except (ValueError, KeyError, TypeError):
+        return None
+    return None if inside else f"{ip} is not inside {info['name']} ({info['cidr']})."
+
+
 def _resolve_subnet_filter(raw, scope):
     """`(subnet_id, None)` for a `?subnet=` the key may filter by, `(None, None)` when there is no filter, `(None, 400 response)` when it names no subnet the key can see.
     It used to be dropped silently - a typo returned EVERYTHING in scope - and a subnet outside a scoped key's list now answers exactly like one that does not exist
@@ -234,7 +256,7 @@ def api_v1_subnets():
     except Exception as e:
         logger.error(f"api_v1_subnets error: {e}")
         return api_error("Internal error. Check server logs for details.", 500)
-    return api_ok({"subnets": result, "count": len(result)})
+    return api_ok(_incomplete({"subnets": result, "count": len(result)}))
 
 
 def _packet_health_summary(server_id, window_minutes=60):
@@ -561,7 +583,7 @@ def api_v1_reservations():
     except Exception as e:
         logger.error(f"api_v1_reservations error: {e}")
         return api_error("Internal error. Check server logs for details.", 500)
-    return api_ok({"reservations": result, "count": len(result)})
+    return api_ok(_incomplete({"reservations": result, "count": len(result)}))
 
 
 # ── REST API v1 — writes (v5.34.0, Q33) ──────────────────────────────────────
@@ -634,6 +656,10 @@ def api_v1_reservation_create():
         problems.append("invalid dns")
     if problems:
         return api_error("; ".join(problems), 400)
+    # (Q269, BR36) Jen's own check, before Kea is asked: the same answer whichever store the reservation would have gone to
+    outside = _outside_subnet(extensions.SUBNET_MAP[subnet_id], ip)
+    if outside:
+        return api_error(outside, 400)
     res = {"subnet-id": subnet_id, "hw-address": mac, "ip-address": ip, "hostname": hostname}
     if dns:
         res["option-data"] = [{"name": "domain-name-servers", "data": dns}]
@@ -644,8 +670,17 @@ def api_v1_reservation_create():
     # (Q268) a new reservation is written where Kea keeps them: its hosts database, else its configuration file (one change set)
     try:
         target = __writes.new_goes_to()
+        # (Q269, BR10) the import's check, for every source: an address or a client that another source reserves in this subnet is refused, and a
+        # source that cannot be read refuses the create with the store's sentence
+        __store.require_config_rows()
+        with __store.statements() as db, db.cursor() as cur:
+            ip_taken, client_taken = __store.taken_by_another(
+                cur, subnet_id, ip, "hw-address", __store.normalize_identifier(mac)
+            )
     except __store.SAID_WHY as e:
         return _store_said_why(e)
+    if ip_taken or client_taken:
+        return api_error(f"{ip if ip_taken else mac} is already reserved in subnet {subnet_id}.", 409)
     if target == __writes.DATABASE:
         result = __writes.kea_add(res)
         if result.get("result") != 0:
@@ -693,7 +728,8 @@ def api_v1_reservation_create():
 def _api_delete_reservation(key, host, res_key, said, audit_as, deleted):
     """(Q267) The one deletion behind both DELETE routes. `host` is the row of Kea's `hosts` table (None: no such reservation), `res_key` its
     key, `said` how the request named it in the not-found sentence, `audit_as` in the audit row, and `deleted` what the reply's `deleted` carries."""
-    if not host or not res_key or not _api_scope_allows(key, host["subnet_id"] or 0):
+    # (Q269, BR23) a global reservation (subnet 0) is on no list: not found
+    if not host or not res_key or not host["subnet_id"] or not _api_scope_allows(key, host["subnet_id"]):
         # v5.69.0-beta.2 (Q171 fixup, G6): a reservation the key may not see is answered as one that does not exist (RBAC-002) - the same status and body
         return api_error(f"No reservation with {said}.", 404)
     subnet_id, id_type, identifier = __store.parse_reservation_key(res_key)
@@ -742,6 +778,7 @@ def api_v1_reservation_delete(host_id):
         return api_error(NO_ROW_ID, 409)
     try:
         __notes.ensure()
+        __store.require_config_rows()  # (Q269, BR9) which source the row is in is not known while the file cannot be read
         with __store.statements() as db, db.cursor() as cur:
             cur.api_api_v1_reservation_delete_1(host_id=host_id)
             host = cur.fetchone()
@@ -767,6 +804,7 @@ def api_v1_reservation_delete_by_key(res_key):
     host = None
     try:
         __notes.ensure()
+        __store.require_config_rows()  # (Q269, BR9) which source the reservation is in is not known while the file cannot be read
         try:
             subnet_id, id_type, identifier = __store.parse_reservation_key(res_key)
         except ValueError:

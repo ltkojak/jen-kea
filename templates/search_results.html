@@ -51,6 +51,7 @@
 </div>
 {% endif %}
 
+{% if config_not_shown is defined and config_not_shown %}<p class="form-note" id="search-config-not-shown" role="status">{{ config_not_shown }}</p>{% endif %}
 {% if results.reservations %}
 <div class="card">
     <div class="card-header"><span class="card-title">{{ icon("pin") }} Reservations ({{ results.reservations|length|number }})</span></div>

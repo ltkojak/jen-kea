@@ -1,0 +1,19 @@
+# Q269 (R51) - the lease-file stack: laid over docker-compose.yml by tests/system/stack.py when SYS_VARIANT=leasefile
+# (`docker compose -f docker-compose.yml -f docker-compose.leasefile.yml`). The two Kea hosts run kea-dhcp4 with a persisted
+# lease file (memfile, /var/lib/kea/kea-leases4.csv, written by stack.kea_config) and NO database of any kind, and Jen's
+# `[kea_db]` host is blank (stack.jen_config). MariaDB stays: it is Jen's own database (`jen`), and the init script of this
+# variant creates that database only - there is no `kea` database, user or table for anything to read by mistake.
+name: jensys
+
+services:
+  mariadb:
+    volumes:
+      - ./mariadb-init-leasefile.sql:/docker-entrypoint-initdb.d/init.sql:ro
+
+  kea-a:
+    environment:
+      KEA_VARIANT: leasefile
+
+  kea-b:
+    environment:
+      KEA_VARIANT: leasefile

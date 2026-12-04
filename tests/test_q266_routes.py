@@ -173,6 +173,8 @@ def no_kea_database(db, monkeypatch):
     monkeypatch.setattr(kea_svc, "kea_command", kea)
     monkeypatch.setattr(kea_svc, "kea_is_up", lambda *a, **kw: True)
     monkeypatch.setattr(kea_svc, "get_active_kea_server", lambda: {"id": 1, "name": "Test Kea"})
+    # (Q269) one server: a lease delete goes to every configured server
+    monkeypatch.setattr(extensions, "KEA_SERVERS", [{"id": 1, "name": "Test Kea"}])
     monkeypatch.setattr(
         kea_svc,
         "get_all_server_status",

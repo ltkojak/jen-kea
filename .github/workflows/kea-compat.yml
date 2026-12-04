@@ -14,6 +14,10 @@ name: Kea compatibility
 # pulled anonymously. Their tags are EXACT patch versions — there is no
 # floating `3.0`; when Kea ships a new patch, bump the matrix.
 #   3.0.x  LTS      3.2.x  stable      3.3.x  dev (informational only)
+# Q269 (R35, R50): each version runs TWICE - `db: mysql` (leases and reservations in the MariaDB service) and `db: pgsql` (the same in the postgres service). Jen has
+# no driver for PostgreSQL: that leg proves it by running the rows that need no database of Jen's own (what Kea itself answers, the API engine alone, the
+# reservations through Kea's host commands and the configuration file) against a Kea whose lease-database and hosts-database are of type postgresql. If the image
+# lacks libdhcp_pgsql.so the leg builds its own from the same base with that one package added and says so; a leg that cannot start fails in its first step.
 on:
   schedule:
     - cron: '17 5 * * 1' # Mondays 05:17 UTC
@@ -32,7 +36,7 @@ defaults:
 
 jobs:
   compat:
-    name: Kea ${{ matrix.kea }}${{ matrix.dev && ' (dev, non-blocking)' || '' }}
+    name: Kea ${{ matrix.kea }} on ${{ matrix.db }}${{ matrix.dev && ' (dev, non-blocking)' || '' }}
     runs-on: ubuntu-latest
     # The dev leg informs, it never blocks: a red 3.3 is a heads-up about
     # what the next stable will do, not a Jen defect to fix this week.
@@ -45,14 +49,35 @@ jobs:
         include:
           - kea: 3.0.5
             dev: false
+            db: mysql
+            tag: 3.0.5
           - kea: 3.2.1
             dev: false
+            db: mysql
+            tag: 3.2.1
           - kea: 3.3.3
             dev: true
+            db: mysql
+            tag: 3.3.3
+          - kea: 3.0.5
+            dev: false
+            db: pgsql
+            tag: 3.0.5-pgsql
+          - kea: 3.2.1
+            dev: false
+            db: pgsql
+            tag: 3.2.1-pgsql
+          - kea: 3.3.3
+            dev: true
+            db: pgsql
+            tag: 3.3.3-pgsql
 
     env:
       JEN_ROOT: ${{ github.workspace }}
-      IMAGE: docker.cloudsmith.io/isc/docker/kea-dhcp4:${{ matrix.kea }}
+      BASE_IMAGE: docker.cloudsmith.io/isc/docker/kea-dhcp4:${{ matrix.kea }}
+      # a PostgreSQL leg runs the image its own step builds (ISC's image with the pgsql hook and kea-admin's PostgreSQL dependencies added), tagged locally
+      IMAGE: ${{ matrix.db == 'pgsql' && format('kea-pgsql-local:{0}', matrix.kea) || format('docker.cloudsmith.io/isc/docker/kea-dhcp4:{0}', matrix.kea) }}
+      KEA_COMPAT_DB_KIND: ${{ matrix.db }}
 
     services:
       database:
@@ -66,6 +91,20 @@ jobs:
           - 3306:3306
         options: >-
           --health-cmd="mariadb-admin ping -h 127.0.0.1 -u root -pci_root_pw"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      # (Q269) up on every leg, used by the pgsql ones only (a service container cannot be conditional on the matrix)
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: kea
+          POSTGRES_PASSWORD: kea_pw
+          POSTGRES_DB: kea
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U kea -d kea"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=10
@@ -84,8 +123,8 @@ jobs:
 
       - name: Pull the Kea image
         run: |
-          if ! docker pull "$IMAGE"; then
-            echo "::error::Could not pull $IMAGE — the tag may have been removed or renamed. Tags are exact patch versions; check https://cloudsmith.io/~isc/repos/docker/ and update the matrix."
+          if ! docker pull "$BASE_IMAGE"; then
+            echo "::error::Could not pull $BASE_IMAGE — the tag may have been removed or renamed. Tags are exact patch versions; check https://cloudsmith.io/~isc/repos/docker/ and update the matrix."
             exit 1
           fi
 
@@ -95,6 +134,7 @@ jobs:
       # self-generated cert out of the box — hence peer verification off
       # on the daemon below (a throwaway loopback database).
       - name: Install the Kea MySQL schema
+        if: matrix.db == 'mysql'
         # No kea-admin image is published, so borrow the daemon image
         # (it already has ISC's apk repo configured) and add kea-admin at
         # the SAME version — the schema must match the daemon.
@@ -102,7 +142,7 @@ jobs:
         # exactly the way ISC's Dockerfile picked it: even minor = the
         # kea-X-Y LTS/stable repo, odd minor = kea-dev.
         run: |
-          docker run --rm --network host --entrypoint ash "$IMAGE" -c '
+          docker run --rm --network host --entrypoint ash "$BASE_IMAGE" -c '
             set -e
             apk add --no-cache curl bash >/dev/null
             v="${{ matrix.kea }}"; minor=$(echo "$v" | cut -d . -f 2)
@@ -115,6 +155,47 @@ jobs:
             echo "skip-ssl" >> /etc/my.cnf.d/nossl.cnf
             kea-admin db-init mysql -h 127.0.0.1 -u kea -p kea_pw -n kea
           '
+
+      # Q269 (R35, R50) - the PostgreSQL leg's first step, and the one that fails the leg LOUDLY when it cannot be made: ISC's image gets the one package that holds
+      # libdhcp_pgsql.so (found by name in ISC's own repository, at the matrix's exact version) and kea-admin with the PostgreSQL client, the image is tagged
+      # locally, and the Kea schema is made in the postgres service with `kea-admin db-init pgsql`. The assertions at the end are what a leg that "starts and skips
+      # every test" would have hidden: the hook file is there, kea-admin is there and the schema's lease4 table is in the database.
+      - name: Build the PostgreSQL Kea image and install its schema
+        if: matrix.db == 'pgsql'
+        run: |
+          v="${{ matrix.kea }}"; minor=$(echo "$v" | cut -d . -f 2)
+          if [ $((minor % 2)) = 0 ]; then repo="kea-$(echo "$v" | cut -d . -f 1)-$minor"; else repo=kea-dev; fi
+          mkdir -p pgsql-image
+          cat > pgsql-image/Dockerfile <<'DOCKERFILE'
+          ARG BASE_IMAGE
+          FROM ${BASE_IMAGE}
+          ARG KEA_VERSION
+          ARG KEA_REPO
+          RUN set -e; \
+              apk add --no-cache curl bash postgresql-client >/dev/null; \
+              curl -1sLf "https://dl.cloudsmith.io/public/isc/${KEA_REPO}/setup.alpine.sh" | bash >/dev/null; \
+              apk update >/dev/null; \
+              apk search -v "isc-kea*"; \
+              apk add --no-cache "isc-kea-pgsql~=${KEA_VERSION}" "isc-kea-admin~=${KEA_VERSION}" >/dev/null
+          DOCKERFILE
+          if ! docker build --build-arg "BASE_IMAGE=$BASE_IMAGE" --build-arg "KEA_VERSION=$v" --build-arg "KEA_REPO=$repo" -t "$IMAGE" pgsql-image; then
+            echo "::error::Could not build the PostgreSQL image for Kea $v from $BASE_IMAGE: ISC's repository may have no isc-kea-pgsql package at that version (the build log above lists the isc-kea packages it has)."
+            exit 1
+          fi
+          if ! docker run --rm --entrypoint ash "$IMAGE" -c 'test -e /usr/lib/kea/hooks/libdhcp_pgsql.so && command -v kea-admin >/dev/null'; then
+            echo "::error::The image $IMAGE has no /usr/lib/kea/hooks/libdhcp_pgsql.so or no kea-admin"
+            exit 1
+          fi
+          if ! docker run --rm --network host --entrypoint kea-admin "$IMAGE" db-init pgsql -h 127.0.0.1 -u kea -p kea_pw -n kea; then
+            echo "::error::kea-admin db-init pgsql failed against the postgres service"
+            exit 1
+          fi
+          tables=$(docker run --rm --network host -e PGPASSWORD=kea_pw --entrypoint psql "$IMAGE" -h 127.0.0.1 -U kea -d kea -tAc "select count(*) from information_schema.tables where table_name = 'lease4'")
+          if [ "$tables" != "1" ]; then
+            echo "::error::the Kea PostgreSQL schema has no lease4 table (psql said: $tables)"
+            exit 1
+          fi
+          echo "PostgreSQL image $IMAGE and schema ready"
 
       - name: Start kea-dhcp4
         run: |
@@ -149,22 +230,23 @@ jobs:
           KEA_COMPAT_USER: jen
           KEA_COMPAT_PASS: jen_api_pw
           KEA_COMPAT_VERSION: ${{ matrix.kea }}
-          KEA_COMPAT_RESULTS: ${{ github.workspace }}/results/${{ matrix.kea }}.json
-          KEA_COMPAT_PKT4_OUT: ${{ github.workspace }}/results/pkt4-${{ matrix.kea }}.json
-          KEA_COMPAT_IDENT_OUT: ${{ github.workspace }}/results/ident-${{ matrix.kea }}.json
+          KEA_COMPAT_RESULTS: ${{ github.workspace }}/results/${{ matrix.tag }}.json
+          KEA_COMPAT_PKT4_OUT: ${{ github.workspace }}/results/pkt4-${{ matrix.tag }}.json
+          KEA_COMPAT_IDENT_OUT: ${{ github.workspace }}/results/ident-${{ matrix.tag }}.json
           # v5.67.0-beta.13 (Q127) — the database half: Jen's imports, merges, migrations and the reservation
           # export against the `kea-admin db-init`ed schema above (tests/kea_compat/test_db_moves.py), and
           # the facts of ISC's real schema it records (unique keys, foreign-key rules, option scopes)
-          KEA_COMPAT_DB_HOST: 127.0.0.1
+          # (Q269) blank on a PostgreSQL leg: the rows that read Kea's MySQL tables skip there, and the rest run (`tests/kea_compat/test_lease_reads.py`)
+          KEA_COMPAT_DB_HOST: ${{ matrix.db == 'mysql' && '127.0.0.1' || '' }}
           KEA_COMPAT_DB_PORT: '3306'
           KEA_COMPAT_DB_USER: kea
           KEA_COMPAT_DB_PASS: kea_pw
           KEA_COMPAT_DB_NAME: kea
           KEA_COMPAT_DB_ROOT_PASS: ci_root_pw
-          KEA_COMPAT_SCHEMA_OUT: ${{ github.workspace }}/results/schema-${{ matrix.kea }}.json
+          KEA_COMPAT_SCHEMA_OUT: ${{ github.workspace }}/results/schema-${{ matrix.tag }}.json
           # v5.68.0-beta.6 (Q141) - who owns ISC's kea-dhcp4 and who the daemon runs as on this image
           # (tests/kea_compat/test_binary_facts.py): the helper's two-tier trust rule is written against it
-          KEA_COMPAT_BINARY_OUT: ${{ github.workspace }}/results/binary-${{ matrix.kea }}.json
+          KEA_COMPAT_BINARY_OUT: ${{ github.workspace }}/results/binary-${{ matrix.tag }}.json
         run: python -m pytest tests/kea_compat -m kea_compat -v
 
       # Q211 - Jen's own mutation over the daemon's API on real Kea: config-get is not redacted, config-set applies live and moves the digest, config-write persists
@@ -182,7 +264,7 @@ jobs:
           KEA_COMPAT_IMAGE: ${{ env.IMAGE }}
           KEA_COMPAT_CONF_DIR: ${{ github.workspace }}/kea-conf
           KEA_COMPAT_RUN_DIR: ${{ github.workspace }}/kea-run
-          KEA_COMPAT_WRITE_OUT: ${{ github.workspace }}/results/config-write-${{ matrix.kea }}.json
+          KEA_COMPAT_WRITE_OUT: ${{ github.workspace }}/results/config-write-${{ matrix.tag }}.json
         run: python -m pytest tests/kea_compat/test_config_write.py -m kea_write -v
 
       # Q268 - reservations in Kea's configuration FILE, written by Jen's own change set (host_writes.config_add / config_replace / config_delete over
@@ -199,7 +281,7 @@ jobs:
           KEA_COMPAT_IMAGE: ${{ env.IMAGE }}
           KEA_COMPAT_CONF_DIR: ${{ github.workspace }}/kea-conf
           KEA_COMPAT_RUN_DIR: ${{ github.workspace }}/kea-run
-          KEA_COMPAT_RESERVATIONS_OUT: ${{ github.workspace }}/results/reservations-${{ matrix.kea }}.json
+          KEA_COMPAT_RESERVATIONS_OUT: ${{ github.workspace }}/results/reservations-${{ matrix.tag }}.json
         run: python -m pytest tests/kea_compat/test_reservations.py -m kea_write -v
 
       # v5.68.0-beta.2 (Q135) - what a real daemon writes about one client at each log level, and what it stores in the
@@ -207,7 +289,7 @@ jobs:
       # suite above (-m kea_compat leaves it out); the findings are in results/log-levels-<version>.json and the raw logs
       # in results/logs-<version>/.
       - name: What Kea's log carries at each level
-        if: always()
+        if: always() && matrix.db == 'mysql'
         env:
           KEA_COMPAT_URL: http://127.0.0.1:8004/
           KEA_COMPAT_USER: jen
@@ -216,8 +298,8 @@ jobs:
           KEA_COMPAT_IMAGE: ${{ env.IMAGE }}
           KEA_COMPAT_CONF_DIR: ${{ github.workspace }}/kea-conf
           KEA_COMPAT_RUN_DIR: ${{ github.workspace }}/kea-run
-          KEA_COMPAT_LOG_DIR: ${{ github.workspace }}/results/logs-${{ matrix.kea }}
-          KEA_COMPAT_LOG_OUT: ${{ github.workspace }}/results/log-levels-${{ matrix.kea }}.json
+          KEA_COMPAT_LOG_DIR: ${{ github.workspace }}/results/logs-${{ matrix.tag }}
+          KEA_COMPAT_LOG_OUT: ${{ github.workspace }}/results/log-levels-${{ matrix.tag }}.json
           KEA_COMPAT_DB_HOST: 127.0.0.1
           KEA_COMPAT_DB_PORT: '3306'
           KEA_COMPAT_DB_USER: kea
@@ -227,13 +309,13 @@ jobs:
 
       - name: Kea log
         if: always()
-        run: docker logs kea > results/kea-${{ matrix.kea }}.log 2>&1 || true
+        run: docker logs kea > results/kea-${{ matrix.tag }}.log 2>&1 || true
 
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: kea-compat-${{ matrix.kea }}
+          name: kea-compat-${{ matrix.tag }}
           path: results/
           if-no-files-found: ignore
 

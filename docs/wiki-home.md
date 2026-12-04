@@ -64,4 +64,4 @@ New to Jen? Start here:
           └─────────────────┘
 ```
 
-Jen connects to three things on your Kea server: the Control Agent REST API (for reservation management and config reads), the Kea MySQL database (for lease and host data), and via SSH for subnet config editing.
+Jen connects to three things on your Kea server: the Control Agent REST API (for reservation management and config reads), the Kea MySQL database (optional: for lease and host data when Kea keeps them in MySQL and Jen has an account on it; otherwise Jen reads them through Kea's API), and via SSH for subnet config editing.

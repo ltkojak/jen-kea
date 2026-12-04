@@ -128,6 +128,7 @@
         <div class="card-header">
             <h3>Export <span style="color:var(--warning-ink);font-weight:800;">Kea Data</span></h3>
         </div>
+        {% if kea_export.kind == 'tables' %}
         <p class="u-c0a2eb">
             Exports data from <strong>{{ kea_db_host }} / {{ kea_db_name }}</strong> to a compressed JSON file. The reservation tables are ticked: they are what a backup saves. Leases are a point-in-time snapshot; tick <code class="u-11a508">lease4</code> to put one in the same file. An option or IPv6 row is restored only with the <code class="u-11a508">hosts</code> row it belongs to, so export <code class="u-11a508">hosts</code> with them.
         </p>
@@ -146,11 +147,24 @@
                     {% endfor %}
                 </div>
             </div>
-            <div class="alert alert-warning" style="font-size:12px;margin-bottom:12px;">
+            <div class="alert alert-warning u-7e9c8d">
                 Kea exports may contain MAC addresses, IP assignments, and hostnames for your entire network. Store securely.
             </div>
             <button type="submit" class="btn btn-warning u-046678">Download Kea Export</button>
         </form>
+        {% elif kea_export.kind == 'api' %}
+        <p class="u-c0a2eb">
+            Exports every reservation of Kea's hosts database, asked of Kea itself, to a compressed JSON file. Reservations in Kea's configuration file are not in it: Config history and the configuration backup hold those.
+        </p>
+        <form method="POST" action="/database/export/kea" data-download><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="alert alert-warning u-7e9c8d">
+                Kea exports may contain MAC addresses, IP assignments, and hostnames for your entire network. Store securely.
+            </div>
+            <button type="submit" class="btn btn-warning u-046678">Download Kea Export</button>
+        </form>
+        {% else %}
+        <p class="u-c0a2eb">{{ kea_export.sentence }}</p>
+        {% endif %}
     </div>
 </div>
 {% endif %}
@@ -179,10 +193,14 @@
         <button type="submit" class="btn btn-secondary u-8a77e5">{{ icon("search") }} Inspect File &amp; Continue</button>
     </form>
 </div>
+{% if identifier_repair[0] %}
 <div class="card">
     <div class="card-header"><h3>Restored Kea reservations with an older Jen?</h3></div>
     <p>An older restore or migration of Kea data stored reservation identifiers as text, so Kea no longer matches those clients. <a href="{{ url_for('database.kea_identifiers') }}">Check reservation identifiers</a> shows exactly which rows are affected and repairs them only when you press the button.</p>
 </div>
+{% else %}
+<div class="card"><p>{{ identifier_repair[1] }}</p></div>
+{% endif %}
 {% endif %}
 
 <!-- ══════════════════════════════════════════════════════════════════════════ -->
@@ -219,7 +237,7 @@
             <td data-m="badge">
                 {% if b.db == 'JEN' %}
                 <span style="color:var(--primary);font-weight:700;">{{ icon("circle", "ico-dot ico-success") }} Jen</span>
-                {% elif b.db == 'KEA' %}
+                {% elif b.db == 'KEA' or b.db == 'KEA-API' %}
                 <span style="color:var(--warning-ink);font-weight:700;">{{ icon("circle", "ico-dot ico-warning") }} Kea</span>
                 {% else %}
                 <span class="u-5872de">{{ b.db }}</span>

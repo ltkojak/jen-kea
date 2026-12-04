@@ -97,11 +97,11 @@ class TestReservations:
             client,
             "/api/v1/reservations",
             RAW_RW,
-            {"subnet_id": 1, "ip": "192.168.1.50", "mac": "AA:BB:CC:DD:EE:01", "hostname": "printer"},
+            {"subnet_id": 1, "ip": "10.99.0.50", "mac": "AA:BB:CC:DD:EE:01", "hostname": "printer"},
         )
         assert r.status_code == 201, r.data
         body = r.get_json()
-        assert body["mac"] == "aa:bb:cc:dd:ee:01" and body["subnet_id"] == 1 and body["ip"] == "192.168.1.50"
+        assert body["mac"] == "aa:bb:cc:dd:ee:01" and body["subnet_id"] == 1 and body["ip"] == "10.99.0.50"
         with db.cursor() as cur:
             cur.execute(
                 "SELECT details FROM audit_log WHERE action='ADD_RESERVATION' AND details LIKE '[api-key:_probe_rw]%%' ORDER BY id DESC LIMIT 1"
@@ -142,7 +142,7 @@ class TestReservations:
 
         monkeypatch.setattr(kea_svc, "kea_command", lambda *a, **k: {"result": 1, "text": "Duplicate host"})
         r = _post(
-            client, "/api/v1/reservations", RAW_RW, {"subnet_id": 1, "ip": "192.168.1.5", "mac": "aa:bb:cc:dd:ee:01"}
+            client, "/api/v1/reservations", RAW_RW, {"subnet_id": 1, "ip": "10.99.0.5", "mac": "aa:bb:cc:dd:ee:01"}
         )
         assert r.status_code == 502 and "Duplicate host" in r.get_json()["error"]
 

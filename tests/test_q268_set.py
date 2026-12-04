@@ -454,7 +454,8 @@ class TestConfigPart:
         held = repr(part) + repr(host_set._config_cache)
         for secret in ("SECRET-PW-1", "SECRET-PW-2", "SECRET-PW-3", "db.example"):
             assert secret not in held
-        assert set(type(part).__dataclass_fields__) == {"rows", "has_database"}
+        # Q269: a third field, one boolean (Kea's own ip-reservations-unique); still nothing of a database's description
+        assert set(type(part).__dataclass_fields__) == {"rows", "has_database", "ip_unique"}
 
     @pytest.mark.parametrize(
         "extra, named",

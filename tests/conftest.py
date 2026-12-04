@@ -536,10 +536,14 @@ def _config_reservations_are_inert(request, monkeypatch):
     from jen.services.kea_store import host_set
 
     host_set.drop()
+    host_set._last_file_count.clear()  # (Q269, BR12) what the last successful read of the file showed is this test's own
     if "real_config_reservations" not in request.fixturenames:
         monkeypatch.setattr(kea_store, "_config_rows_beside_the_table", lambda: None)
+        # (Q269) and no guard asks whether the file's reservations could be read: they are "read", and there are none
+        monkeypatch.setattr(kea_store, "_config_unreadable", lambda: None)
     yield
     host_set.drop()
+    host_set._last_file_count.clear()
 
 
 @pytest.fixture
@@ -610,6 +614,17 @@ def _reset_kea_health_cache(request):
     clear_kea_health_cache()
     yield
     clear_kea_health_cache()
+
+
+@pytest.fixture(autouse=True)
+def _reset_restart_pacing():
+    """v7.3.0-beta.5 (Q269, BR1) - `jen.services.kea_host` remembers when it sent each daemon's last restarts and makes a fifth inside eleven seconds wait. Every test starts with none
+    remembered, so the restarts one test sent to its stub never make the next test wait."""
+    from jen.services import kea_host
+
+    kea_host._restart_times.clear()
+    yield
+    kea_host._restart_times.clear()
 
 
 @pytest.fixture(autouse=True)

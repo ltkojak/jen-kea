@@ -14,7 +14,10 @@ ends, and what `lease4-get-by-state` answers.
 The named differences of the engines (the registry's KEASTORE-010) are asserted as differences, not hidden: a lease that never expires is current
 where leases are read from Kea, and its database row is not.
 
-Every test skips unless KEA_COMPAT_URL AND KEA_COMPAT_DB_HOST are set (kea-compat.yml sets both).
+Every test skips unless KEA_COMPAT_URL is set. The rows that compare the two engines or read Kea's table skip unless KEA_COMPAT_DB_HOST is set too
+(the MySQL legs of kea-compat.yml set both). (Q269, R35) On the PostgreSQL legs there is no such host - Jen has no driver for that database - and the
+rows that remain are the API engine alone: what Kea itself answers (`TestWhatKeaAnswers`) and `TestTheApiEngineAloneOnAnyStore`, which holds the
+same expectations the comparison holds, on the one engine every store has.
 """
 
 import calendar
@@ -47,8 +50,11 @@ VERSION = os.environ.get("KEA_COMPAT_VERSION", "unknown")
 pytestmark = [
     pytest.mark.kea_compat,
     pytest.mark.skipif(not os.environ.get("KEA_COMPAT_URL"), reason="KEA_COMPAT_URL not set - the real-Kea suite"),
-    pytest.mark.skipif(not DB_HOST, reason="KEA_COMPAT_DB_HOST not set - the database half of the real-Kea suite"),
 ]
+needs_mysql = pytest.mark.skipif(
+    not DB_HOST,
+    reason="KEA_COMPAT_DB_HOST not set - the MySQL half of the real-Kea suite (the PostgreSQL legs have none)",
+)
 
 SUBNET = 1  # the compat daemon's one subnet, 10.99.0.0/24
 NET = "10.99.0"
@@ -197,6 +203,17 @@ UNORDERED = {
     "leased_addresses_between",
     "active_leases_of_subnet",
     "search_leases",
+    "active_lease_rows",
+    "active_lease_rows_with_reserved",
+}
+#: (Q269, BR35) the lease halves of the two engines that are NOT functions of the door: a holder of `statements()` reaches them through `lease_count_on`,
+#: `lease_rows_on` and `held_rows_on`. They are compared on the engines' own modules, with the engine chosen the way `_answer` chooses it.
+ENGINE_ONLY = {
+    "active_count",
+    "dynamic_count",
+    "active_lease_rows",
+    "active_lease_rows_with_reserved",
+    "active_holders",
 }
 FIRST = int(ipaddress.IPv4Address(f"{NET}.0"))  # an address as a number is FIRST + its last octet
 
@@ -261,6 +278,19 @@ CALLS = {
         (("65:00:00:00:36",), {"scope": EVERY}),
         (("q265",), {"scope": NOT_MINE}),
     ],
+    # (Q269, BR35) the five halves the alert loop, the pool and reservation pages and the dynamic count read, on the engines' own modules
+    "active_count": [((SUBNET,), {}), ((SUBNET + 1,), {})],
+    "dynamic_count": [
+        ((SUBNET, frozenset()), {}),
+        ((SUBNET, frozenset({"026500000031", "026500000099"})), {}),
+        ((SUBNET + 1, frozenset({"026500000031"})), {}),
+    ],
+    "active_lease_rows": [((), {})],
+    "active_lease_rows_with_reserved": [
+        ((frozenset(),), {}),
+        ((frozenset({(SUBNET, "026500000031"), (SUBNET, "026500000099"), (SUBNET + 1, "026500000032")}),), {}),
+    ],
+    "active_holders": [((), {})],
 }
 WRITES = {"delete_stale_leases", "release_lease"}
 
@@ -268,6 +298,13 @@ WRITES = {"delete_stale_leases", "release_lease"}
 def _answer(engine_is_sql, name, args, kwargs):
     extensions.KEA_DB_HOLDS_LEASES = engine_is_sql
     api_engine.SNAPSHOT.drop()
+    if name in ENGINE_ONLY:
+        found = getattr(sql_engine if engine_is_sql else api_engine, name)(*args, **kwargs)
+        if isinstance(
+            found, dict
+        ):  # `active_holders`: `{address: (expire, hardware address)}`, only this module's addresses
+            found = {ip: row for ip, row in found.items() if ip.startswith(f"{NET}.3")}
+        return _unordered(name, _plain(_ours(list(found)) if isinstance(found, (list, tuple)) else found))
     found = getattr(kea_store, name)(*args, **kwargs)
     if name == "lease_page":
         found = {"rows": _ours(list(found.rows)), "total": found.total, "expiring_soon": found.expiring_soon}
@@ -275,7 +312,10 @@ def _answer(engine_is_sql, name, args, kwargs):
         found = dict(found)
     else:
         found = _ours(list(found)) if isinstance(found, (list, tuple)) else found
-    found = _plain(found)
+    return _unordered(name, _plain(found))
+
+
+def _unordered(name, found):
     if name in UNORDERED and isinstance(found, list):
         found = sorted(found, key=lambda row: json.dumps(row, sort_keys=True))
     return found
@@ -294,6 +334,7 @@ def _both(name, args, kwargs):
     pytest.fail(f"{name}: Kea's database gave two different answers five times in a row")
 
 
+@needs_mysql
 class TestBothEnginesAnswerAlikeOnARealKea:
     @pytest.mark.parametrize("name", sorted(CALLS))
     def test_every_call_of_a_read_is_answered_alike(self, name):
@@ -319,6 +360,16 @@ class TestBothEnginesAnswerAlikeOnARealKea:
             "every lease row not past its end, in any state"
         )
         assert _both("active_count_in_range", (SUBNET, _n(31), _n(34)), {"scope": EVERY})[1] == 4
+        # (Q269, BR35) the five halves that are not functions of the door answer something too
+        assert _both("active_count", (SUBNET,), {})[1] >= 5
+        assert _both("dynamic_count", (SUBNET, frozenset({"026500000031", "026500000099"})), {})[1] >= 3
+        rows = _both("active_lease_rows", (), {})[1]
+        assert {f"{NET}.{last}" for last in (31, 32, 33, 34, 37)} <= {row["ip"] for row in rows}
+        reserved = _both("active_lease_rows_with_reserved", (frozenset({(SUBNET, "026500000031")}),), {})[1]
+        assert [row["is_reserved"] for row in reserved if row["ip"] == f"{NET}.31"] == [1]
+        assert [row["is_reserved"] for row in reserved if row["ip"] == f"{NET}.32"] == [0]
+        holders = _both("active_holders", (), {})[1]
+        assert holders[f"{NET}.31"][1] == "026500000031" and f"{NET}.36" not in holders
         expiries = _both("lease_expiries", ((_n(31), _n(36), _n(38), _n(250)),), {"scope": EVERY})[1]
         assert [row["ip"] for row in expiries] == [f"{NET}.31", f"{NET}.36", f"{NET}.38"]
 
@@ -334,8 +385,79 @@ class TestEveryFunctionIsCompared:
             and hasattr(sql_engine, name)
         }
         assert functions - WRITES == set(CALLS)
+        assert set(CALLS) >= ENGINE_ONLY and functions >= ENGINE_ONLY, (
+            "the engine-only halves are in the table AND in the engines"
+        )
 
 
+class TestTheApiEngineAloneOnAnyStore:
+    """(Q269, R35, R50) What the comparison holds about the API engine's own answers, asked of the API engine only: the same rows on a Kea whose leases are
+    in MySQL, in PostgreSQL or in a lease file. Every expected value is the one `TestBothEnginesAnswerAlikeOnARealKea` and `TestALeaseThatNeverExpires`
+    assert about `from_kea`, taken from the table of leases above."""
+
+    def test_the_answers_are_not_empty_ones(self):
+        page = _answer(
+            False,
+            "lease_page",
+            (LeaseQuery(search="02:65:00:00:00", show_expired=True, sort="ip", desc=False),),
+            {"scope": EVERY},
+        )
+        assert page["total"] == len(LEASES) and [row["ip"] for row in page["rows"]] == [
+            f"{NET}.{row[0]}" for row in LEASES
+        ]
+        assert _answer(False, "active_counts", ([SUBNET],), {"scope": EVERY})[SUBNET] >= 5
+        in_range = _answer(False, "leased_addresses_between", (_n(30), _n(40)), {"scope": EVERY})
+        assert [row["address"] - FIRST for row in in_range] == [31, 32, 33, 34, 35, 37]
+        assert _answer(False, "active_count_in_range", (SUBNET, _n(31), _n(34)), {"scope": EVERY}) == 4
+        expiries = _answer(False, "lease_expiries", ((_n(31), _n(36), _n(38), _n(250)),), {"scope": EVERY})
+        assert [row["ip"] for row in expiries] == [f"{NET}.31", f"{NET}.36", f"{NET}.38"]
+        assert _answer(False, "active_count", (SUBNET,), {}) >= 5
+        rows = _answer(False, "active_lease_rows", (), {})
+        assert {f"{NET}.{last}" for last in (31, 32, 33, 34, 37)} <= {row["ip"] for row in rows}
+        holders = _answer(False, "active_holders", (), {})
+        assert holders[f"{NET}.31"][1] == "026500000031" and f"{NET}.36" not in holders
+
+    def test_a_client_with_two_leases_has_one_current_and_the_newest_is_found(self):
+        current = _answer(False, "active_leases_of_mac", ("026500000099",), {"scope": EVERY})
+        assert [row["ip"] for row in current] == [f"{NET}.37"]
+        newest = _answer(False, "newest_lease_of_mac", ("026500000099",), {"scope": EVERY})
+        # the roamer's earlier lease (.38) was renewed LATER than its current one (.37): newest by renewal, not by end
+        assert newest is not None and newest["ip"] == f"{NET}.38"
+        assert _answer(False, "active_lease_at", (f"{NET}.36",), {"scope": EVERY}) is None, (
+            "a reclaimed lease is not current"
+        )
+        assert _answer(False, "active_lease_at", (f"{NET}.250",), {"scope": EVERY}) is None
+
+    def test_a_lease_that_never_expires_is_current_and_its_end_is_136_years_on(self):
+        last, mac, name = FOREVER
+        ip = f"{NET}.{last}"
+        reply = _ask(
+            "lease4-add",
+            {
+                "ip-address": ip,
+                "hw-address": mac,
+                "subnet-id": SUBNET,
+                "valid-lft": INFINITE_LIFETIME,
+                "hostname": name,
+            },
+        )
+        assert reply.get("result") == 0, reply.get("text")
+        try:
+            cltt = _ask("lease4-get", {"ip-address": ip})["arguments"]["cltt"]
+            assert _answer(False, "active_lease_at", (ip,), {"scope": EVERY})["mac_hex"] == mac.replace(":", "").upper()
+            taken = [
+                row["address"]
+                for row in _answer(False, "leased_addresses_between", (_n(last), _n(last)), {"scope": EVERY})
+            ]
+            assert taken == [_n(last)]
+            assert _answer(False, "lease_expiries", ((_n(last),),), {"scope": EVERY}) == [
+                {"ip": ip, "ts": cltt + INFINITE_LIFETIME}
+            ]
+        finally:
+            _ask("lease4-del", {"ip-address": ip})
+
+
+@needs_mysql
 class TestALeaseThatNeverExpires:
     """The first named difference, on a row a real Kea wrote."""
 

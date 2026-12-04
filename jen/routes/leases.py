@@ -337,8 +337,12 @@ def delete_stale_leases():
     # read-side subnet restriction elsewhere in the app.
     try:
         deleted = __store.delete_stale_leases(scope=scope_for_user())
+        warning = getattr(deleted, "warning", "")
+        # (Q269) where Kea's servers are a pair the delete went to each of them: a server that did not answer is ONE line, not one per lease
         flash(f"Deleted {_plural(deleted, 'expired/stale lease')}.", "success")
-        __user.audit("DELETE_STALE_LEASES", "leases", f"Deleted {deleted}")
+        if warning:
+            flash(warning, "warning")
+        __user.audit("DELETE_STALE_LEASES", "leases", f"Deleted {deleted}{_servers_audit(deleted)}")
     except __store.StoreUnavailable as e:
         # (Q266, BO5) the store said why: its own sentence. Where leases are read from Kea itself each one is deleted by a command of its own,
         # so the ones before a fault stand (`e.done`): the audit log has them, and the sentence says how many
@@ -356,10 +360,23 @@ def delete_stale_leases():
 RELEASE_RESERVED = "The client that holds {ip} has a reservation, so its lease was not released: Kea would give it the reserved address again."
 
 
+def _servers_audit(released) -> str:
+    """(Q269) What the audit row adds when a delete went to more than one Kea server: ` Servers=<name>:<0|3|none>,...`. Nothing for one server or
+    for a store that reads Kea's database (the `int` it returns carries no servers)."""
+    servers = getattr(released, "servers", None) or []
+    if len(servers) < 2:
+        return ""
+    return " Servers=" + ",".join(f"{s['name']}:{'none' if s['result'] is None else s['result']}" for s in servers)
+
+
 def _holder_is_reserved(cur, row, statement: str = "leases_release_lease_1") -> bool:
     """Whether the client that holds a lease (`row`: `kea_store.active_lease_to_release`) has a reservation this account counts: by its hardware
     address (the rule of the row's menu and checkbox, `V4_RESERVATION`) or (Q266, BO26) by its client identifier, which the page's mark does
     not read and Kea honors the same way. `cur` is the holder's `statements(beside_leases=True)`."""
+    try:
+        __store.require_config_rows()  # (Q269, BR22) a file that cannot be read is not "this client has no reservation in it"
+    except __store.StoreUnavailable as e:
+        raise __store.StoreUnavailable(f"Jen could not tell whether this client has a reservation: {e.sentence}") from e
     getattr(cur, statement)(V4_RESERVATION=V4_RESERVATION, row=row)
     if any(sees_reservation_in(current_user, h["subnet_id"]) for h in cur.fetchall()):
         return True
@@ -399,8 +416,15 @@ def release_lease():
         # (the lease was read and its subnet judged above) (Q266) the lease is deleted: see `kea_store.release_lease`
         affected = __store.release_lease(ip, scope=__store.Scope.ALL)
         if affected:
-            flash(f"Lease for {ip} released.", "success")
-            __user.audit("RELEASE_LEASE", "leases", f"Released {ip} by {current_user.username}")
+            warning = getattr(affected, "warning", "")
+            if warning:
+                # (Q269) deleted on one Kea server, another did not answer and still holds it: the sentence names it
+                flash(warning, "warning")
+            else:
+                flash(f"Lease for {ip} released.", "success")
+            __user.audit(
+                "RELEASE_LEASE", "leases", f"Released {ip} by {current_user.username}{_servers_audit(affected)}"
+            )
         else:
             flash(f"No active lease found for {ip}.", "warning")
     except __store.SAID_WHY as e:
@@ -442,7 +466,13 @@ def bulk_release_leases():
 
     released = 0
     errors = 0
+    missed: dict = {}  # (Q269) servers that did not answer a delete -> how many leases they still hold
     try:
+        try:
+            __store.require_config_rows()  # (Q269, BR22) nothing is released while whether a client is reserved cannot be told
+        except __store.StoreUnavailable as e:
+            flash(f"Jen could not tell whether these clients have a reservation: {e.sentence}", "error")
+            return redirect(url_for("leases.leases"))
         with __store.statements(beside_leases=True) as db, db.cursor() as cur:
             for ip in ips:
                 try:
@@ -460,7 +490,12 @@ def bulk_release_leases():
                     if _holder_is_reserved(cur, row, "leases_bulk_release_leases_1"):
                         errors += 1
                         continue
-                    if __store.release_lease(ip, scope=__store.Scope.ALL):
+                    # a server that did not answer one delete is not waited for again in this request
+                    result = __store.release_lease(ip, scope=__store.Scope.ALL, skip=tuple(missed))
+                    for answer in getattr(result, "servers", None) or []:
+                        if answer["result"] is None:
+                            missed[answer["name"]] = missed.get(answer["name"], 0) + 1
+                    if result:
                         released += 1
                     else:
                         errors += 1
@@ -486,9 +521,22 @@ def bulk_release_leases():
 
     flash(
         f"Released {_plural(released, 'lease')}." + (f" {errors} failed or skipped." if errors else ""),
-        "success" if errors == 0 else "warning",
+        "success" if errors == 0 and not missed else "warning",
     )
-    __user.audit("BULK_RELEASE_LEASES", "leases", f"Released={released} Errors={errors} by {current_user.username}")
+    if missed:
+        # (Q269) ONE line for the whole bulk release, naming each server that did not answer and how many of the leases it still holds
+        names = ", ".join(f"{name} ({_plural(count, 'lease')})" for name, count in missed.items())
+        flash(
+            f"{names} did not answer, and still hold what they held: Kea's servers copy leases to each other, so those leases can come back. "
+            "Release them again when the server answers.",
+            "warning",
+        )
+    audit_servers = f" NotReached={','.join(missed)}" if missed else ""
+    __user.audit(
+        "BULK_RELEASE_LEASES",
+        "leases",
+        f"Released={released} Errors={errors}{audit_servers} by {current_user.username}",
+    )
     return redirect(url_for("leases.leases"))
 
 

@@ -119,6 +119,8 @@ KEA_EXPORT_GROUPS = {
     },
 }
 
+#: (Q269) the tables of the lease group: read from Kea's database only where leases are (`kea_store.supports("lease_table_export")`)
+KEA_LEASE_TABLES = tuple(KEA_EXPORT_GROUPS["leases"]["tables"])
 KEA_ALL_TABLES = {t for grp in KEA_EXPORT_GROUPS.values() for t in grp["tables"]}
 # the order an import restores in: parents before the rows that reference them
 KEA_RESTORE_ORDER = ["hosts", "dhcp4_options", "dhcp6_options", "ipv6_reservations", "lease4"]
@@ -745,6 +747,7 @@ def write_kea_export(path, group=KEA_BACKUP_GROUP, tables=None):
         raise ValueError(f"Unknown export group: {group}")
     else:
         wanted = KEA_EXPORT_GROUPS[group]["tables"]
+    _require_sql_tables(wanted)
     conn = _direct_kea_conn()
     row_counts = {}
     try:
@@ -796,6 +799,78 @@ def export_kea(group=KEA_BACKUP_GROUP):
         with contextlib.suppress(OSError):
             os.remove(tmp_path)
     return content, filename
+
+
+# ── the export of an install that has no account on Kea's database (Q269, R37) ──────────────────────────────
+# `database: "kea-api"`, `kea_api_version: 1`. The envelope is the one of every other export (`_envelope_problem`); `data.reservations` is the
+# list of Kea's own reservation objects as `reservation-get-page` returned them, and `_meta.kea` says which Kea answered. The reservations of
+# Kea's CONFIGURATION FILE are not in it: they are in Kea's configuration, which Config history and the config backup hold.
+KEA_API_KIND = "kea-api"
+KEA_API_VERSION = 1
+KEA_API_NOT_INCLUDED = [
+    "reservations in Kea's configuration file (Config history and the configuration backup hold them)",
+    "IPv6 reservations",
+    "leases",
+]
+KEA_API_LABEL = "Kea reservations (hosts database, through Kea)"
+
+
+class KeaExportNotApplicable(Exception):
+    """This install has no Kea reservations an export can hold (Kea keeps them in its configuration file). `public` is the sentence; it is not a failure."""
+
+    def __init__(self, public):
+        self.public = public
+        super().__init__(public)
+
+
+def _require_sql_tables(wanted):
+    """A raw-table export reads Kea's MySQL tables: refused with the sentence of `kea_store.supports` where Jen has no account on them (the reservation
+    tables) or where the lease table is not read from there (`lease4`). Raises `StoreUnavailable`."""
+    from jen.services import kea_store
+
+    if any(t not in KEA_LEASE_TABLES for t in wanted):
+        kea_store.needs_sql(kea_store.HOSTS)
+    if any(t in KEA_LEASE_TABLES for t in wanted):
+        ok, sentence = kea_store.supports("lease_table_export")
+        if not ok:
+            raise kea_store.StoreUnavailable(sentence)
+
+
+def write_kea_api_export(path):
+    """The `kea-api` export (Q269, R37): every reservation of Kea's hosts database, asked of Kea, as gzip JSON at `path`. Kea is asked BEFORE anything is
+    written, and a Kea that did not answer in full raises `StoreUnavailable`: through `publish_backup` that leaves no file. Returns the `_meta` dict plus
+    `uncompressed_bytes`, as `write_kea_export` does. Written 0600 when `path` is an actual path."""
+    from jen.services import kea_store
+
+    got = kea_store.export_reservations()
+    reservations = got["reservations"]
+    meta = _make_metadata(KEA_API_KIND, ["reservations"], {"group": KEA_API_KIND})
+    meta["kea_api_version"] = KEA_API_VERSION
+    meta["kea"] = {"version": got["version"], "server": got["server"]}
+    meta["not_included"] = list(KEA_API_NOT_INCLUDED)
+    meta["row_counts"] = {"reservations": len(reservations)}
+    text = json.dumps({"data": {"reservations": reservations}, "_meta": meta}, default=str)
+    with gzip.open(path, "wt", encoding="utf-8") as f:
+        f.write(text)
+    if isinstance(path, (str, os.PathLike)):
+        os.chmod(path, 0o600)
+    result = dict(meta)
+    result["uncompressed_bytes"] = len(text.encode("utf-8"))
+    return result
+
+
+def write_kea_backup(path):
+    """The Kea part of a backup, whichever kind this install writes (`kea_store.export_kind`): today's raw-table export where reservations are read from
+    Kea's MySQL tables, the `kea-api` export where they are asked of Kea, and `KeaExportNotApplicable` (no file, no error) where Kea keeps them in its
+    configuration file only. For `publish_backup`."""
+    from jen.services import kea_store
+
+    kind = kea_store.export_kind()
+    if kind == kea_store.EXPORT_TABLES:
+        return write_kea_export(path, KEA_BACKUP_GROUP)
+    if kind == kea_store.EXPORT_API:
+        return write_kea_api_export(path)
+    raise KeaExportNotApplicable(kea_store.EXPORT_NONE_SENTENCE)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -894,6 +969,9 @@ def _envelope_problem(payload) -> str | None:
         and all(isinstance(v, list) and all(isinstance(c, str) for c in v) for v in binary.values())
     ):
         return "_meta.binary_columns is not a table-to-columns map"
+    kea = meta.get("kea")
+    if kea is not None and not (isinstance(kea, dict) and all(v is None or isinstance(v, str) for v in kea.values())):
+        return "_meta.kea is not a version-and-server map"
     plugins = meta.get("plugin_tables")
     if plugins is not None and not (
         isinstance(plugins, dict)
@@ -1692,6 +1770,9 @@ def import_kea(file_bytes, duplicate_mode="skip"):
         raise ValueError(f"This export is for '{meta.get('database')}' — expected 'kea'. Wrong file?")
     if duplicate_mode not in ("skip", "overwrite"):
         raise ValueError(f"Unknown duplicate mode: {duplicate_mode!r}")
+    refusal = raw_restore_refusal()
+    if refusal:
+        raise StoreMismatch(refusal)
     overwrite = duplicate_mode == "overwrite"
 
     fmt = meta.get("format", 1)
@@ -1906,6 +1987,139 @@ def import_kea(file_bytes, duplicate_mode="skip"):
     finally:
         conn.close()
     return results
+
+
+class StoreMismatch(Exception):
+    """A file of one kind of Kea export offered to an install that keeps Kea's reservations the other way (Q269, R38). Raised before anything is touched;
+    `public` is the sentence."""
+
+    def __init__(self, public):
+        self.public = public
+        super().__init__(public)
+
+
+RAW_FILE_ON_API = (
+    "This file holds Kea's MySQL tables. This install has no account on Kea's database: restore it with Kea's own tools, "
+    "or give Jen the database under Settings."
+)
+API_FILE_ON_SQL = (
+    "This file holds the reservations of a Kea hosts database as Kea's own commands gave them. This install reads Kea's MySQL tables: "
+    "restore a file made by this install's own export."
+)
+API_FILE_NO_DATABASE = (
+    "Kea names no hosts database here (its reservations are in its configuration file), so there is nowhere to restore this file to. "
+    "Jen's Config history holds the configuration."
+)
+
+
+def raw_restore_refusal() -> str:
+    """The sentence that refuses a raw-table export on this install, or "" when it can be restored (`kea_store.supports("raw_export_restore")`)."""
+    from jen.services import kea_store
+
+    ok, _sentence = kea_store.supports("raw_export_restore")
+    return "" if ok else RAW_FILE_ON_API
+
+
+def api_restore_refusal() -> str:
+    """The sentence that refuses a `kea-api` export on this install, or "" when it can be restored: reservations are asked of Kea and Kea names a hosts
+    database. Asks Kea (its configuration, fresh); raises `StoreUnavailable` when it cannot be asked."""
+    from jen.services import kea_store
+    from jen.services.kea_store import host_set
+
+    if kea_store.engine().hosts == kea_store.SQL:
+        return API_FILE_ON_SQL
+    return "" if host_set.config_part(fresh=True).has_database else API_FILE_NO_DATABASE
+
+
+#: What of a reservation `reservation-get-page` returns is not a field `reservation-add` takes
+_KEA_API_NOT_ADDABLE = ("host-id",)
+KEA_API_FAILURES_SHOWN = 10
+
+
+def _restore_kea_api_rows(reservations, duplicate_mode):
+    """Add each reservation through Kea's own `reservation-add` (`host_writes`), one at a time, NOT atomically. Returns one dict per reservation:
+    `{"n": position, "status": "added" | "skipped" | "failed", "text": Kea's sentence or ""}`. A client Kea already has (asked with `reservation-get`)
+    is skipped, never failed; with "overwrite" the database's reservation is deleted and the file's added, and if that add fails the original is put back."""
+    from jen.services.kea_store import host_writes
+    from jen.services.kea_store.model import IDENTIFIER_TYPES
+
+    rows = []
+    for n, raw in enumerate(reservations, 1):
+        id_name = next((t for t in IDENTIFIER_TYPES if isinstance(raw, dict) and t in raw), None)
+        subnet = raw.get("subnet-id") if isinstance(raw, dict) else None
+        if (
+            id_name is None
+            or isinstance(subnet, bool)
+            or not isinstance(subnet, int)
+            or not isinstance(raw[id_name], str)
+        ):
+            rows.append(
+                {
+                    "n": n,
+                    "status": "failed",
+                    "text": "not a reservation Kea can add: it has no subnet-id or no identifier",
+                }
+            )
+            continue
+        add = {k: v for k, v in raw.items() if k not in _KEA_API_NOT_ADDABLE}
+        found = host_writes.kea_get(subnet, id_name, raw[id_name])
+        if found.get("result") not in (0, 3):
+            rows.append({"n": n, "status": "failed", "text": str(found.get("text") or "Kea gave no reason")[:200]})
+            continue
+        exists = found.get("result") == 0 and bool(found.get("arguments"))
+        original = found.get("arguments") if exists else None
+        if exists and duplicate_mode != "overwrite":
+            rows.append({"n": n, "status": "skipped", "text": ""})
+            continue
+        if exists:
+            gone = host_writes.kea_delete(subnet, id_name, raw[id_name])
+            if gone.get("result") != 0:
+                rows.append({"n": n, "status": "failed", "text": str(gone.get("text") or "Kea gave no reason")[:200]})
+                continue
+        reply = host_writes.kea_add(add)
+        if reply.get("result") == 0:
+            rows.append({"n": n, "status": "added", "text": ""})
+            continue
+        text = str(reply.get("text") or "Kea gave no reason")[:200]
+        if original:
+            back = host_writes.kea_add(dict(original, **{"subnet-id": subnet}))
+            text += (
+                " The reservation Kea had was put back."
+                if back.get("result") == 0
+                else " The reservation Kea had could not be put back."
+            )
+        rows.append({"n": n, "status": "failed", "text": text})
+    return rows
+
+
+def import_kea_api(file_bytes, duplicate_mode="skip"):
+    """(Q269, R38) Restore a `kea-api` export: `reservation-add` per host, not atomic. Returns result lines in the shape of `import_kea`'s: one summary
+    line (`ERR_MARK` when any row failed) and the first failures' sentences. Raises `ValueError` for a file that is not this kind, `StoreMismatch` before
+    anything is touched when this install cannot restore it, `kea_store.StoreUnavailable` when Kea cannot be asked."""
+    meta, data, err = parse_import_file(file_bytes)
+    if err:
+        raise ValueError(err)
+    if meta.get("database") != KEA_API_KIND:
+        raise ValueError(f"This export is for '{meta.get('database')}' — expected '{KEA_API_KIND}'. Wrong file?")
+    if duplicate_mode not in ("skip", "overwrite"):
+        raise ValueError(f"Unknown duplicate mode: {duplicate_mode!r}")
+    if meta.get("kea_api_version") != KEA_API_VERSION:
+        raise StoreMismatch(
+            f"This file is version {meta.get('kea_api_version')!r} of the Kea API export; this Jen restores version {KEA_API_VERSION}."
+        )
+    refusal = api_restore_refusal()
+    if refusal:
+        raise StoreMismatch(refusal)
+    rows = _restore_kea_api_rows(data.get("reservations") or [], duplicate_mode)
+    added = sum(1 for r in rows if r["status"] == "added")
+    skipped = sum(1 for r in rows if r["status"] == "skipped")
+    failed = [r for r in rows if r["status"] == "failed"]
+    line = f"Kea reservations: {added} added, {skipped} skipped, {len(failed)} failed (each reservation is its own command: this restore is not saved whole or not at all)"
+    lines = [(ERR_MARK if failed else "\u2705") + " " + line]
+    lines += [f"{ERR_MARK} reservation {r['n']}: {r['text']}" for r in failed[:KEA_API_FAILURES_SHOWN]]
+    if len(failed) > KEA_API_FAILURES_SHOWN:
+        lines.append(f"{ERR_MARK} {len(failed) - KEA_API_FAILURES_SHOWN} more reservations failed")
+    return lines
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -2281,6 +2495,13 @@ def migrate_kea(
 
     if group not in KEA_EXPORT_GROUPS:
         raise ValueError(f"Unknown migration group: {group}")
+    from jen.services import kea_store
+
+    leased = any(t in KEA_LEASE_TABLES for t in KEA_EXPORT_GROUPS[group]["tables"])
+    wanted_feature = "lease_table_export" if leased else "migrate"
+    ok, why = kea_store.supports(wanted_feature)
+    if not ok:
+        raise MigrationRefused(why + " Nothing was changed.")
     results = []
 
     _cb(f"Connecting to source Kea DB ({extensions.KEA_DB_HOST}/{extensions.KEA_DB_NAME})...")
@@ -2563,10 +2784,14 @@ def run_scheduled_backup():
             # v5.67.0-beta.11 (Q123) — the reservations_all group (IPv4 AND IPv6), streamed row by row
             # through publish_backup like the Jen half: no whole-table dict, no dumps/loads round trip.
             path = os.path.join(BACKUP_DIR, f"kea-scheduled-{ts}.json.gz")
-            meta = publish_backup(path, lambda f: write_kea_export(f, KEA_BACKUP_GROUP))
+            meta = publish_backup(path, write_kea_backup)
             _write_meta_sidecar(path, meta)
             results.append(f"{KEA_BACKUP_LABEL}: {path}")
             _prune_backups(keep, "kea")
+        except KeaExportNotApplicable as e:
+            # (Q269, R37) not an error and not a failed backup: ONE line in the log and in the result
+            logger.info("scheduled backup: the Kea part was skipped: %s", e.public)
+            results.append(f"{KEA_BACKUP_LABEL}: skipped - {e.public}")
         except Exception as e:
             results.append(f"{KEA_BACKUP_LABEL}: FAILED — {e}")
 

@@ -785,12 +785,11 @@ class TestHealthOnAnInstallWithNoKeaDatabase:
     """BP2: 7.3.0-beta.2 made an install with no Kea database a supported one, and its Health page said "Kea database: FAIL"."""
 
     @pytest.mark.parametrize("blank", ["", "   "])
-    def test_the_check_is_skipped_with_the_reason_and_nothing_is_dialed(self, monkeypatch, blank):
+    def test_the_check_has_no_row_and_nothing_is_dialed(self, monkeypatch, blank):
+        # (Q269, R39) a check that cannot apply is not a skipped row: it answers None and `run_checks` leaves it out
         monkeypatch.setattr(extensions, "KEA_DB_HOST", blank)
         monkeypatch.setattr(health, "_db_roundtrip", lambda *a: pytest.fail("the database was asked"))
-        c = health._db_kea({})
-        assert (c.id, c.status) == ("db_kea", "skip")
-        assert c.detail == "no Kea database is configured ([kea_db] host is blank): Jen reads Kea itself"
+        assert health._db_kea({}) is None
 
     def test_with_a_database_it_is_asked_as_before(self):
         c = health._db_kea({})

@@ -16,7 +16,7 @@
         <span style="font-size:32px;">{% if meta.database == 'jen' %}{{ icon("circle", "ico-dot ico-success") }}{% else %}{{ icon("circle", "ico-dot ico-warning") }}{% endif %}</span>
         <div>
             <div style="font-size:18px;font-weight:700;color:{% if meta.database == 'jen' %}var(--primary-ink){% else %}var(--warning-ink){% endif %};">
-                This is a <strong>{{ meta.database | upper }} DATABASE</strong> export
+                {% if meta.database == 'kea-api' %}This is an export of <strong>KEA RESERVATIONS</strong>, taken through Kea{% else %}This is a <strong>{{ meta.database | upper }} DATABASE</strong> export{% endif %}
             </div>
             <div style="font-size:13px;color:var(--text-muted);margin-top:4px;">
                 Exported from Jen v{{ meta.jen_app_version }} on {{ meta.exported_at[:19].replace('T',' ') if meta.exported_at else 'unknown date' }} UTC
@@ -51,6 +51,7 @@
                 {% elif tbl == 'dhcp6_options' %}Per-host DHCPv6 option overrides
                 {% elif tbl == 'ipv6_reservations' %}IPv6 reservations (addresses and prefixes per host)
                 {% elif tbl == 'lease4' %}Active dynamic leases
+                {% elif tbl == 'reservations' %}Reservations of Kea's hosts database, as Kea's own commands gave them
                 {% endif %}
                 {% endif %}
             </td>
@@ -90,6 +91,19 @@
         </div>
     </div>
 
+    {% elif meta.database == 'kea-api' %}
+    <!-- Kea API options -->
+    <div class="card u-87c136">
+        <div class="card-header"><h3>{{ icon("circle", "ico-dot ico-warning") }} Kea Restore Options</h3></div>
+        <div class="form-group">
+            <label for="f-duplicate_mode">Duplicate Handling</label>
+            <select id="f-duplicate_mode" name="duplicate_mode" aria-describedby="f-duplicate_mode-hint">
+                <option value="skip">Skip — keep a reservation Kea already has (safe)</option>
+                <option value="overwrite">Overwrite — replace a reservation Kea has in its hosts database with the file's</option>
+            </select>
+            <div class="form-hint" id="f-duplicate_mode-hint">Each reservation is added with Kea's own command, so Kea checks it. A reservation Kea refuses is counted as failed and named; the rest are still added. Overwrite deletes Kea's reservation and adds the file's, and puts Kea's back if the add is refused.</div>
+        </div>
+    </div>
     {% else %}
     <!-- Kea options -->
     <div class="card u-87c136">
@@ -108,6 +122,10 @@
     {% if meta.database == 'jen' %}
     <div class="alert alert-danger u-87c136">
         {{ icon("ban") }} <strong>Final warning:</strong> Importing will modify live data, and a successful import is permanent. <strong>Replace</strong> mode first saves a snapshot of the whole Jen database and puts it back if anything fails, so a failed replace leaves the database as it was (anything written to it between the snapshot and the failure is lost with the import). <strong>Merge</strong> mode takes no snapshot: the core tables are committed together, then each plugin's tables one plugin at a time, and a failure stops there — what was already committed stays. Make sure you have a backup.
+    </div>
+    {% elif meta.database == 'kea-api' %}
+    <div class="alert alert-danger u-87c136">
+        {{ icon("ban") }} <strong>Final warning:</strong> Importing will add reservations to the live Kea. Unlike a Jen or table import it is not saved whole or not at all: each reservation is its own command, so a failure part way leaves the ones already added. Make sure you have a backup.
     </div>
     {% else %}
     <div class="alert alert-danger u-87c136">

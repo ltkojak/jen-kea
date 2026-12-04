@@ -43,9 +43,17 @@ def doctor_page():
     error = None if cfg is not None else (result.get("text") or "config-get failed")
 
     findings = []
+    reservations_unread = ""
     if cfg is not None:
+        hosts = __health._doctor_hosts()
+        if hosts is None:
+            reservations_unread = __health.DOCTOR_RESERVATIONS_UNREAD  # (Q269, BR18)
         findings = __doctor.diagnose(
-            cfg, __health._doctor_hosts(), ha_configs=__health._doctor_ha_configs(), jen_config=extensions.cfg
+            cfg,
+            hosts,
+            ha_configs=__health._doctor_ha_configs(),
+            jen_config=extensions.cfg,
+            reservations_read=hosts is not None,
         )
     else:
         findings = __doctor.diagnose(None, jen_config=extensions.cfg)  # (CRED-003 reads Jen's own file, not Kea's)
@@ -61,5 +69,10 @@ def doctor_page():
         counts[f["severity"]] = counts.get(f["severity"], 0) + 1
 
     return render_template(
-        "doctor.html", findings=findings, groups=__doctor.group_findings(findings), error=error, counts=counts
+        "doctor.html",
+        findings=findings,
+        groups=__doctor.group_findings(findings),
+        error=error,
+        counts=counts,
+        reservations_unread=reservations_unread,
     )

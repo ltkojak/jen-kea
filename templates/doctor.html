@@ -11,12 +11,15 @@
 
 {% if error %}
 <div class="alert alert-warning">{{ icon("triangle-alert") }} Could not read the Kea config: {{ error }}</div>
+{% elif not findings and reservations_unread %}
+<div class="alert alert-warning" id="doctor-reservations-unread">{{ icon("triangle-alert") }} {{ reservations_unread }}.</div>
 {% elif not findings %}
 <div class="card u-9e5b2e">
     <div class="u-4228e6">{{ icon("circle-check") }}</div>
     <div>No findings — nothing here looks contradictory or unused.</div>
 </div>
 {% else %}
+{% if reservations_unread %}<div class="alert alert-warning" id="doctor-reservations-unread">{{ icon("triangle-alert") }} {{ reservations_unread }}.</div>{% endif %}
 <div class="hc-summary u-2b583d">
     <span><strong>{{ counts.fail }}</strong> fail</span>
     <span><strong>{{ counts.warn }}</strong> warn</span>

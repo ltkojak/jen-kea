@@ -2144,6 +2144,11 @@ def check_stale_reservation_alerts(cur) -> None:
     """`stale_reservation` for every device not seen for `stale_device_days` that has a reservation, once - recorded as told only when a channel TOOK it. The set of
     macs already told was `alerted_stale_macs`, local to `check_alerts`: a restart told every one of them again, and an alert nobody received was recorded as sent.
     `cur` is an open Kea-database cursor (the reservation lookup)."""
+    try:
+        __store.require_config_rows()  # (Q269, BR11) before the door's statements are chosen: the table alone is not "every reservation"
+    except __store.StoreUnavailable as e:
+        logger.warning(f"stale reservation pass skipped, no alert state changed and nothing sent: {e.sentence}")
+        return
     cur = __store.statements_over(cur)  # (Q263) the door's connection in the loop; a plain cursor where one is handed
     stale_days = __get_stale_device_days()
     with __jen_db_ctx() as jdb, jdb.cursor() as jcur:
@@ -2153,13 +2158,21 @@ def check_stale_reservation_alerts(cur) -> None:
         )
         stale_rows = jcur.fetchall()
     live = set()
-    for row in stale_rows:
-        # the reservation is by hardware address (identifier type 0): the same bytes as another identifier type would be another client.
-        # (Q251) and it is an IPv4 one: a row with no IPv4 subnet id is an IPv6 reservation, which this alert (an address, a subnet) is not about
-        cur.alerts_check_stale_reservation_alerts_1(row=row)
-        res = cur.fetchone()
-        if not res:
-            continue
+    try:
+        # (Q269, BR11) every reservation is looked up BEFORE any state is changed or anything is sent: one that could not be read (Kea silent for its
+        # file part-way) ends the pass with the stored states as they were, and the next pass starts from them
+        found = []
+        for row in stale_rows:
+            # the reservation is by hardware address (identifier type 0): the same bytes as another identifier type would be another client.
+            # (Q251) and it is an IPv4 one: a row with no IPv4 subnet id is an IPv6 reservation, which this alert (an address, a subnet) is not about
+            cur.alerts_check_stale_reservation_alerts_1(row=row)
+            res = cur.fetchone()
+            if res:
+                found.append((row, res))
+    except __store.StoreUnavailable as e:
+        logger.warning(f"stale reservation pass stopped, no alert state changed and nothing sent: {e.sentence}")
+        return
+    for row, res in found:
         live.add(row["mac"])
         notify_condition(
             "stale_reservation",
@@ -2317,7 +2330,18 @@ def check_alerts():
                     # only a different alert type once something IS
                     # fresh.
                     # (Q265) the loop's first read of a cycle: where leases are read from Kea itself, this is the read that asks Kea
-                    lease_rows = __store.lease_rows_on(cur, "alerts_check_alerts_2", fresh=True)
+                    # (Q269, BR8) the half of the cycle that needs reservations (is a new lease a reserved client's, the stale pass) is skipped
+                    # for a cycle whose reservations could not be read; the leases are read all the same
+                    reservations_read = True
+                    try:
+                        __store.require_config_rows()
+                        lease_rows = __store.lease_rows_on(cur, "alerts_check_alerts_2", fresh=True)
+                    except __store.StoreUnavailable as e:
+                        reservations_read = False
+                        lease_rows = __store.lease_rows_on(cur, "alerts_check_alerts_1", fresh=True)
+                        logger.warning(
+                            f"alert cycle: reservations could not be read, so new-lease alerts and the stale pass are skipped this cycle: {e.sentence}"
+                        )
                     # v5.42.0 (Q43) — IP-keyed dict, not just a set of IPs,
                     # so diff_leases() (pure, factored out) can also spot
                     # an IP change or a hostname change on the same MAC,
@@ -2327,11 +2351,13 @@ def check_alerts():
                             "mac": __format_mac(row["hwaddr"]),
                             "hostname": row["hostname"] or "",
                             "subnet_id": row["subnet_id"],
-                            "is_reserved": bool(row["is_reserved"]),
+                            "is_reserved": bool(row["is_reserved"]) if reservations_read else False,
                         }
                         for row in lease_rows
                     }
-                    lease_events = [] if first_run else diff_leases(last_seen_leases, current_leases)
+                    lease_events = (
+                        [] if first_run or not reservations_read else diff_leases(last_seen_leases, current_leases)
+                    )
 
                     # ── Device inventory update ──
                     all_leases = __store.lease_rows_on(cur, "alerts_check_alerts_1")
@@ -2431,8 +2457,11 @@ def check_alerts():
                     for row in all_leases:
                         known_macs.add(__format_mac(row["hwaddr"]))
 
-                    last_seen_leases = current_leases
-                    first_run = False
+                    if reservations_read:
+                        # (Q269, BR8) a cycle that could not tell reserved from not leaves the last reading as it was: the lease that came in meanwhile
+                        # is new to the next cycle that can, and is announced as what it is
+                        last_seen_leases = current_leases
+                        first_run = False
 
                     # ── Utilization alerts ──
                     kea_cfg = __kea_command("config-get", server=__get_active_kea_server())
@@ -2441,7 +2470,9 @@ def check_alerts():
 
                     # ── Stale reservation alerts ──
                     # (every ten minutes: one reservation lookup per stale device is not a thirty-second job - the second pass, Q172, finding 13)
-                    if last_stale_pass is None or time.time() - last_stale_pass >= STALE_PASS_EVERY_S:
+                    if reservations_read and (
+                        last_stale_pass is None or time.time() - last_stale_pass >= STALE_PASS_EVERY_S
+                    ):
                         last_stale_pass = time.time()
                         try:
                             check_stale_reservation_alerts(cur)

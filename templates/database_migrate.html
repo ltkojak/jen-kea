@@ -32,13 +32,13 @@
         </div>
         <div class="card u-9eaad6"  id="card-kea">
             <div class="u-b87ca3">
-                <input type="radio" name="which" value="kea" id="radio-kea" aria-label="Kea Database">
+                <input type="radio" name="which" value="kea" id="radio-kea" aria-label="Kea Database"{% if not kea_migrate[0] %} disabled{% endif %}>
                 <div>
                     <div style="font-weight:700;color:var(--warning-ink);font-size:15px;">{{ icon("circle", "ico-dot ico-warning") }} Kea Database</div>
                     <div class="u-f3ca1e">
                         Source: <code>{{ kea_db_host }} / {{ kea_db_name }}</code>
                     </div>
-                    <div class="u-865c33">Reservations, DHCP options, active leases…</div>
+                    <div class="u-865c33">{% if kea_migrate[0] %}Reservations, DHCP options, active leases…{% else %}{{ kea_migrate[1] }}{% endif %}</div>
                 </div>
             </div>
         </div>
@@ -288,8 +288,10 @@ function toggleAll(groupId, cb) {
 // v5.22.0 (Q18) — converted from inline on*= handlers.
 document.getElementById('card-jen').addEventListener('click', function() { selectDB('jen'); });
 document.getElementById('radio-jen').addEventListener('change', function() { selectDB('jen'); });
-document.getElementById('card-kea').addEventListener('click', function() { selectDB('kea'); });
-document.getElementById('radio-kea').addEventListener('change', function() { selectDB('kea'); });
+if ({{ kea_migrate[0]|tojson }}) {
+    document.getElementById('card-kea').addEventListener('click', function() { selectDB('kea'); });
+    document.getElementById('radio-kea').addEventListener('change', function() { selectDB('kea'); });
+}
 document.querySelectorAll('.toggle-all-cb').forEach(function(cb) {
     cb.addEventListener('change', function() { toggleAll(cb.getAttribute('data-toggle-group'), cb); });
 });

@@ -49,10 +49,6 @@ _REST_409 = (
     "a reservation is not a row of a table here, so DELETE /api/v1/reservations/<row id> answers 409 with the sentence that names the key; "
     "the record answered 200 or 404 by row id"
 )
-_REFUSED = (
-    "the record's Kea accepted every reservation-add; the stand-in refuses an address the subnet already reserves (result 4), so the form is shown "
-    "again with 400 and nothing is saved"
-)
 _IPV6 = "Kea's IPv4 reservations do not include the IPv6-only row of the hosts table (six-res), which the record's doctor read from the table"
 _CHANGE_SET = (
     "the write is ONE change set of Kea's configuration (its flash lines are the change set's) and Jen sends no host command, so the commands Kea was "
@@ -62,7 +58,6 @@ _SOURCE = "a reservation of the configuration file is `source: config` (the reco
 
 DIFFERENT_DATABASE = {
     "add a reservation (rows 27, 30)": _ROW_IDS,
-    "add a reservation at an address that is reserved": _REFUSED,
     "add a reservation in the other subnet": _ROW_IDS,
     "api v1 reservation create (row 7)": _ROW_IDS,
     "api v1 reservation delete (row 8)": _REST_409,
@@ -90,7 +85,6 @@ DIFFERENT_DATABASE = {
 
 DIFFERENT_CONFIG = {
     "add a reservation (rows 27, 30)": _CHANGE_SET,
-    "add a reservation at an address that is reserved": _REFUSED,
     "add a reservation in the other subnet": _CHANGE_SET,
     "api v1 reservation create (row 7)": _SOURCE + "; and " + _CHANGE_SET,
     "api v1 reservation create, in the other subnet": _SOURCE + "; and " + _CHANGE_SET,

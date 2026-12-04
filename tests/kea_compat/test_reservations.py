@@ -120,11 +120,44 @@ def test_02_config_part_over_the_real_daemon(monkeypatch):
     try:
         part = host_set.config_part(fresh=True)
         assert len(part.rows) == 2
-        assert part.has_database is True, "the job's daemon names a MySQL hosts database"
+        assert part.has_database is True, "the job's daemon names a hosts database"
         found = __store_facts.ask(__cw._compat_server())
-        assert found is not None and "mysql" in found.hosts and __store_facts.HOST_HOOK in found.hooks
+        # (Q269, R35) the leg's own database: the MySQL legs name `mysql`, the PostgreSQL legs `postgresql` (`kea_config.build` reads KEA_COMPAT_DB_KIND)
+        assert found is not None and kea_config.db_type() in found.hosts and __store_facts.HOST_HOOK in found.hooks
     finally:
         host_set.drop()
+
+
+@pytest.mark.kea_compat
+def test_03_a_reservation_in_the_hosts_database_is_added_read_and_deleted_through_kea(monkeypatch, facts):
+    """(Q269, R35) The same row on every leg: whatever database Kea keeps its reservations in (MySQL, PostgreSQL), Jen writes with `reservation-add` and
+    `reservation-del` and reads with `reservation-get-page`, with no driver of its own: the row appears with source `database` and is gone after the delete."""
+    monkeypatch.setattr(__kea, "get_active_kea_server", lambda: __cw._compat_server())
+    host_set.drop()
+    reservation = {
+        "subnet-id": 1,
+        "hw-address": "aa:bb:cc:99:00:31",
+        "ip-address": "10.99.0.80",
+        "hostname": "compat-db-row",
+    }
+    try:
+        added = host_writes.kea_add(dict(reservation))
+        if added.get("result") == 2:
+            pytest.skip("the host_cmds hook is not loaded in this image: " + (added.get("text") or "")[:120])
+        facts["database_add"] = {"result": added.get("result"), "text": (added.get("text") or "")[:200]}
+        assert added.get("result") == 0, added
+        found = [row for row in host_set.read(fresh=True).rows if row["hostname"] == "compat-db-row"]
+        assert [(row["source"], row["ip"], row["mac_hex"]) for row in found] == [
+            ("database", "10.99.0.80", "AABBCC990031")
+        ]
+        assert host_writes.kea_get(1, "hw-address", "aa:bb:cc:99:00:31").get("result") == 0
+    finally:
+        gone = host_writes.kea_delete(1, "hw-address", "aa:bb:cc:99:00:31")
+        facts["database_delete"] = {"result": gone.get("result")}
+        host_set.drop()
+    assert gone.get("result") == 0
+    assert not [row for row in host_set.read(fresh=True).rows if row["hostname"] == "compat-db-row"]
+    host_set.drop()
 
 
 # ── the writing rows ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -243,6 +276,145 @@ def test_15_a_delete_of_a_reservation_the_file_does_not_have_changes_nothing(jen
     facts["config_delete_a_stranger"] = {"applied": applied, "code": code}
     assert not applied and code == "notfound"
     assert _file_rows() == before
+
+
+# ── Q269: a hand-written file, and a lost reply ──────────────────────────────────────────────────────────────────────
+
+#: (BR4) a file as a person writes it: every identifier type of Kea's documentation, spelled as the documentation spells it (colons; a quoted string for
+#: a flex id), in an order that is not the order Kea's `config-get` answers in (D's records on 3.0.5, 3.2.1 and 3.3.4: duid, client-id, flex-id,
+#: circuit-id, hw-address for the same set). It is NOT `kea_config.FILE_RESERVATIONS` and that fixture stays as it is.
+HAND_WRITTEN = [
+    {"hw-address": "aa:bb:cc:99:00:01", "ip-address": "10.99.0.50", "hostname": "compat-hand-hw"},
+    {"client-id": "01:aa:bb:cc:99:00:02", "ip-address": "10.99.0.51", "hostname": "compat-hand-cid"},
+    {"duid": "00:03:00:01:aa:bb:cc:99:00:03", "ip-address": "10.99.0.52", "hostname": "compat-hand-duid"},
+    {"circuit-id": "65:74:68:30", "ip-address": "10.99.0.53", "hostname": "compat-hand-circuit"},
+    {"flex-id": "'d-flex'", "ip-address": "10.99.0.54", "hostname": "compat-hand-flex"},
+]
+IDENTIFIER_KEYS = ("hw-address", "client-id", "duid", "circuit-id", "flex-id")
+
+
+def _identifiers(reservations):
+    return [next(row[key] for key in IDENTIFIER_KEYS if key in row) for row in reservations]
+
+
+def _the_job_file_back():
+    """The bytes the module started on go back into the file, the daemon is restarted on them and Jen's reading is dropped."""
+    __cw._write_conf_as_root(_STATE["bytes"])
+    __cw._restart_daemon()
+    host_set.drop()
+
+
+@pytest.fixture
+def hand_file(jen, facts):
+    """The daemon restarted on a hand-written file (`HAND_WRITTEN` in subnet 1 of the job's own configuration), the job's file back afterward."""
+    section = kea_config.build()["Dhcp4"]
+    section["subnet4"][0]["reservations"] = copy.deepcopy(HAND_WRITTEN)
+    __cw._write_conf_as_root(json.dumps({"Dhcp4": section}, indent=2).encode())
+    __cw._restart_daemon()
+    host_set.drop()
+    try:
+        yield section
+    finally:
+        _the_job_file_back()
+
+
+@pytest.mark.kea_write
+def test_16_a_hand_written_file_is_proved_loaded_and_an_add_on_it_is_one_config_set(hand_file, jen, facts):
+    """BR4 against the real `config-get`: `kea_api_config.file_in_daemon` says the file the daemon was started on is the daemon's configuration although
+    the daemon spells and orders the reservations differently, and an Add through Jen's change set on it is ONE `config-set`."""
+    from jen.services import kea_api_config
+
+    daemon, filed = __cw._get()["Dhcp4"], __cw._file()["Dhcp4"]
+    file_order = _identifiers(filed["subnet4"][0]["reservations"])
+    daemon_order = [
+        next(row[key] for key in IDENTIFIER_KEYS if key in row) for row in daemon["subnet4"][0]["reservations"]
+    ]
+    facts["hand_written"] = {
+        "file_order": file_order,
+        "daemon_order": daemon_order,
+        "first_difference": kea_api_config.first_difference(daemon, filed),
+    }
+    assert len(daemon_order) == len(HAND_WRITTEN), "the daemon loaded every reservation of the file"
+    assert [str(i).replace(":", "").lower() for i in daemon_order] != [
+        str(i).replace(":", "").lower() for i in file_order
+    ], "the premise: the daemon's order is not the file's (the row proves nothing where it is)"
+    facts["hand_written"]["file_in_daemon"] = kea_api_config.file_in_daemon(
+        {"Dhcp4": filed}, {"Dhcp4": daemon}, "dhcp4"
+    )
+    assert facts["hand_written"]["file_in_daemon"] is True, facts["hand_written"]
+
+    sent = []
+    real = __kea.kea_command
+
+    def counting(command, *args, **kwargs):
+        sent.append(command)
+        return real(command, *args, **kwargs)
+
+    jen_add = {"hw-address": "aa:bb:cc:99:00:21", "ip-address": "10.99.0.70", "hostname": "compat-hand-added"}
+    original_command = __kea.kea_command
+    __kea.kea_command = counting
+    try:
+        applied, lines, code = host_writes.config_add([(1, jen_add)], "compat: add to a hand-written file")
+    finally:
+        __kea.kea_command = original_command
+    facts["hand_written"]["add"] = {
+        "applied": applied,
+        "code": code,
+        "commands": [c for c in sent if c in ("config-set", "config-write", "config-test")],
+        "lines": [text for _kind, text in lines][:6],
+    }
+    assert applied and code == "ok", lines
+    assert sent.count("config-set") == 1, f"one change is one config-set: {sent}"
+    assert (1, "AABBCC990021", "compat-hand-added") in _config_rows()
+    assert len(_config_rows()) == len(HAND_WRITTEN) + 1
+
+
+@pytest.mark.kea_write
+def test_17_a_config_set_whose_reply_is_lost_settles_even_when_the_new_reservation_sorts_first(jen, facts):
+    """BR5: the real Kea gets the `config-set` and applies it; Jen gets a timeout (the channel is dropped in this test's own wrapper, nothing else is faked).
+    The new reservation's identifier sorts FIRST in Kea's order (`00:00:00:00:00:01`), where the comparison by position never agreed. Jen finds the change
+    in the daemon, and the next write goes through. Reader K's cell: `test_order`, variant sorts-first."""
+    from jen.services import kea_api_config
+
+    real = __kea.kea_command
+    lost = []
+
+    def lossy(command, service="dhcp4", arguments=None, server=None, timeout=10, **kwargs):
+        reply = real(command, service, arguments, server=server, timeout=timeout, **kwargs)
+        if command == "config-set" and not lost:
+            lost.append(reply.get("result"))
+            return {"result": 1, "text": "Kea API request timed out.", "transport": "timeout"}
+        return reply
+
+    first = {"hw-address": "00:00:00:00:00:01", "ip-address": "10.99.0.91", "hostname": "compat-sorts-first"}
+    second = {"hw-address": "aa:bb:cc:99:00:93", "ip-address": "10.99.0.93", "hostname": "compat-next"}
+    __kea.kea_command = lossy
+    try:
+        applied, lines, code = host_writes.config_add([(1, first)], "compat: a reply that is lost")
+    finally:
+        __kea.kea_command = real
+    facts["lost_reply"] = {
+        "real_kea_reply_result": lost,
+        "first": {"applied": applied, "code": code, "lines": [text for _kind, text in lines][:6]},
+    }
+    assert lost == [0], "the real Kea applied the config-set whose reply Jen never saw"
+    assert (1, "000000000001", "compat-sorts-first") in _config_rows(), "the change is in the daemon"
+    settled, done = kea_api_config.settle_pending(jen)
+    facts["lost_reply"]["settle"] = {"settled": done, "lines": [str(line)[:200] for line in settled][:4]}
+    host_set.drop()
+    applied2, lines2, code2 = host_writes.config_add([(1, second)], "compat: the next write")
+    facts["lost_reply"]["next"] = {"applied": applied2, "code": code2, "lines": [text for _kind, text in lines2][:6]}
+    assert applied2 and code2 == "ok", lines2
+    text = " ".join(text for _kind, text in lines2)
+    assert "ROLLBACK FAILED" not in text and "neither the change" not in text, text
+    rows = _config_rows()
+    assert (1, "000000000001", "compat-sorts-first") in rows and (1, "AABBCC990093", "compat-next") in rows
+    assert kea_api_config.pending_note(jen) == "", "nothing is left pending"
+    gone, lines3, code3 = host_writes.config_delete(
+        [_row_of("compat-sorts-first"), _row_of("compat-next")], "compat: clean up"
+    )
+    assert gone and code3 == "ok", lines3
+    assert _config_rows() == _the_file_rows_of_the_job()
 
 
 # ── what real Kea answers where it has no hosts database ─────────────────────────────────────────────────────────────

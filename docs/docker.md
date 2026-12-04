@@ -10,11 +10,11 @@ Jen supports two Docker deployment modes. **Both are configured through
 
 | Mode | Jen's own DB | Kea DB |
 |---|---|---|
-| **External** (`docker-compose.yml`) | a MySQL/MariaDB server you already run | a server you already run |
-| **Bundled** (`docker-compose.mysql.yml`) | a MariaDB container Docker manages | a server you already run |
+| **External** (`docker-compose.yml`) | a MySQL/MariaDB server you already run | a server you already run, if Kea has a MySQL database for Jen to read |
+| **Bundled** (`docker-compose.mysql.yml`) | a MariaDB container Docker manages | a server you already run, if Kea has a MySQL database for Jen to read |
 
-The Kea database **always** connects to your external Kea server — Docker
-never manages that. The whole **Kea** section is optional: leave it blank
+The Kea database, when there is one, **always** connects to your external Kea server — Docker
+never manages that. A Kea with a lease file or PostgreSQL has none: leave the `JEN_KEA_DB_*` lines blank and Jen reads through Kea's API. The whole **Kea** section is optional: leave it blank
 and connect Kea afterward, live in the browser, from the `/setup` wizard
 that greets a fresh superadmin's first login.
 

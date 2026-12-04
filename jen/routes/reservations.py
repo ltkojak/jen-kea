@@ -741,6 +741,23 @@ def add_reservation_post():
     if errors:
         return _refuse(*errors)
 
+    # (Q269, BR10) the import's own check, for every source Kea reads: an address or a client another source already reserves in this subnet is
+    # refused here, and a source that cannot be read refuses the Add with the store's sentence
+    try:
+        __store.require_config_rows()
+        with __store.statements() as db, db.cursor() as cur:
+            ip_taken, client_taken = __store.taken_by_another(
+                cur, subnet_id, ip, "hw-address", __store.normalize_identifier(mac)
+            )
+    except __store.SAID_WHY as e:
+        return _refuse(e.sentence)
+    if ip_taken:
+        errors.append(("ip", f"{ip} is already reserved in subnet {subnet_id}"))
+    if client_taken:
+        errors.append(("mac", f"{mac} is already reserved in subnet {subnet_id}"))
+    if errors:
+        return _refuse(*errors)
+
     res = {"subnet-id": subnet_id, "hw-address": mac, "ip-address": ip, "hostname": hostname}
     if dns_override:
         res["option-data"] = [{"name": "domain-name-servers", "data": dns_override}]
@@ -869,6 +886,7 @@ _KEPT_RESERVATION_KEYS = ("client-classes", "boot-file-name", "next-server", "se
 CHANGED_SINCE_EDIT = (
     "This reservation was changed since this page was loaded. Nothing was saved; the form shows it as it is now."
 )
+GONE_SINCE_EDIT = "This reservation was deleted since this page was loaded. Nothing was saved."
 CHANGED_SINCE_DELETE = "This reservation was changed since this page was loaded. Reload the page."
 
 
@@ -971,6 +989,10 @@ def edit_reservation_post(res_key):
                     __writes.edited(host["raw"], hostname, dns_override),
                     f"reservation {host['ip']} changed",
                 )
+                if not applied and code == "notfound":
+                    # (Q269, BR39) another admin deleted it since the page was drawn: an error line, and the list (the edit page of a gone reservation)
+                    flash(GONE_SINCE_EDIT, "error")
+                    return redirect(url_for("reservations.reservations"))
                 for style, text in lines:
                     flash(text, style)
                 if not (applied or code == "nochange"):
@@ -1029,6 +1051,10 @@ def _edit_in_database(host, res_key, id_type, identifier, hostname, dns_override
         # A refusal and a lost reply look the same here (`kea_command` turns a timeout or a 5xx into result 1), and a reply that never came may have been APPLIED:
         # ask Kea whether the reservation is still there before deciding that nothing happened.
         still_there = _present_by_key(res_key)
+        if still_there is False and deleted.get("result") == 3:
+            # (Q269, BR39) Kea says there was nothing to delete and nothing is there: another admin deleted it. It is not put back by the add below
+            flash(GONE_SINCE_EDIT, "error")
+            return redirect(url_for("reservations.reservations"))
         if still_there is not False:
             if still_there is None:
                 flash(
@@ -1097,10 +1123,13 @@ def delete_reservation(res_key):
     seen = request.form.get("seen", "").strip()
     row_id = "reservation-unknown"
     try:
+        # (Q269, BR9) where the reservation is kept is read from the file as well as the table: a file that cannot be read is not "has none"
+        __store.require_config_rows()
         with __store.statements() as db, db.cursor() as cur:
             host = _host_of_key(cur, res_key)
             # v5.69.0-beta.2 (Q171): hidden and nonexistent are ONE answer (the same sentence, the same status, the same redirect)
-            if not host or not current_user.can_access_subnet(host["subnet_id"]):
+            # (Q269, BR23) a global reservation (subnet 0) is on no list and is answered as the REST route answers it: not found
+            if not host or not host["subnet_id"] or not current_user.can_access_subnet(host["subnet_id"]):
                 if is_htmx:
                     return (
                         '<tr><td colspan="7" style="color:var(--danger);padding:8px;">Reservation not found.</td></tr>',
@@ -1337,6 +1366,8 @@ def _identity_columns(row) -> list:
 def export_reservations():
     __notes.ensure()
     try:
+        # (Q269, BR12) a CSV that leaves out the file's reservations without a word is not exported: Kea's file may hold some and cannot be read
+        __store.refuse_if_file_may_hold()
         with __store.statements() as db, __db.jen_db() as jdb:
             output = io.StringIO()
             writer = csv.writer(output)
@@ -1429,6 +1460,8 @@ def import_reservations():
         seen_ips: set = set()
         seen_clients: set = set()
         accepted = []  # (line, subnet_id, reservation): what a real run sends
+        # (Q269, BR10, BR12) the check below reads every source: a file that cannot be read refuses the import, the dry run too
+        __store.require_config_rows()
         target = None if dry_run else __writes.new_goes_to()
         with __store.statements() as db:
             for row in reader:
@@ -1471,17 +1504,10 @@ def import_reservations():
                     continue
                 with db.cursor() as cur:
                     # the duplicate check runs in the dry run too: a preview that says "would be added" for a row the real run skips is not a preview
-                    cur.reservations_import_reservations_3(ip=ip, subnet_id=subnet_id)
-                    ip_taken = bool(cur.fetchone()) or (ip, subnet_id) in seen_ips
-                    if id_name == "hw-address":
-                        cur.reservations_import_reservations_2(mac_bytes=identifier, subnet_id=subnet_id)
-                    else:
-                        cur.reservation_by_key(
-                            subnet_id=subnet_id,
-                            id_type=__store.IDENTIFIER_TYPES.index(id_name),
-                            identifier_hex=identifier,
-                        )
-                    client_taken = bool(cur.fetchone()) or (id_name, identifier, subnet_id) in seen_clients
+                    # (Q269, BR10) the one check the Add form and the REST create make too: `kea_store.taken_by_another`
+                    ip_taken, client_taken = __store.taken_by_another(cur, subnet_id, ip, id_name, identifier)
+                    ip_taken = ip_taken or ((ip, subnet_id) in seen_ips and __store.addresses_are_unique())
+                    client_taken = client_taken or (id_name, identifier, subnet_id) in seen_clients
                     if ip_taken or client_taken:
                         results["skipped"] += 1
                         typed = (row.get("mac") or row.get("MAC") or "").strip()
@@ -1578,6 +1604,8 @@ def bulk_delete_reservations():
     errors = 0
     __notes.ensure()
     try:
+        # (Q269, BR9) nothing is deleted when the file's reservations cannot be read: which of these is the file's is not known
+        __store.require_config_rows()
         with __store.statements() as db, __db.jen_db() as jdb:
             in_config = []  # the rows Kea keeps in its configuration file: ONE change set for all of them
             with db.cursor() as cur:
@@ -1586,7 +1614,7 @@ def bulk_delete_reservations():
                         host = _host_of_key(cur, res_key)
                         # (Q268, BQ2) a reservation in a subnet this account may not see is answered exactly as a key of no reservation: nothing
                         # is deleted, and it is neither counted as deleted nor as an error
-                        if not host or not current_user.can_access_subnet(host["subnet_id"]):
+                        if not host or not host["subnet_id"] or not current_user.can_access_subnet(host["subnet_id"]):
                             continue
                         if _source_of(host) == __writes.CONFIG:
                             in_config.append((res_key, host))
@@ -1603,18 +1631,26 @@ def bulk_delete_reservations():
                     except Exception:
                         errors += 1
                 if in_config:
-                    applied, lines, _code = __writes.config_delete(
+                    applied, lines, _code, found = __writes.config_delete_found(
                         [host for _key, host in in_config], f"{len(in_config)} reservations deleted"
                     )
                     for style, text in lines:
                         flash(text, style)
                     if applied:
-                        for res_key, _host in in_config:
-                            __notes.forget(jdb, res_key)
-                        deleted += len(in_config)
+                        # (Q269, BR40) only what the change set found in the file and removed is deleted: the rest is neither counted nor forgotten
+                        removed = {id(row) for row in found}
+                        for res_key, row in in_config:
+                            if id(row) in removed:
+                                __notes.forget(jdb, res_key)
+                                deleted += 1
+                            else:
+                                errors += 1
                     else:
                         errors += len(in_config)
             jdb.commit()
+    except __store.SAID_WHY as e:
+        flash(e.sentence, "error")
+        return redirect(url_for("reservations.reservations"))
     except Exception as e:
         logger.error(f"Bulk delete reservations error: {e}")
         flash("Bulk delete failed. Check server logs for details.", "error")

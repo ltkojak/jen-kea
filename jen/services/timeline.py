@@ -87,6 +87,7 @@ def build_timeline(mac: str = "", ip: str = "", limit: int = 300, accessible_v4_
     lease = leases4[0] if leases4 else None
     reservations = __subject.load_reservations4(__subject.mac_hex(ctx_mac)) if ctx_mac else []
     reservation = reservations[0] if reservations else None
+    reservations_unread = __subject.unread_of(reservations)  # (Q269, BR17) "could not be read" is not "none"
     if not ip and lease:
         ip = lease["ip"]
     elif not ip and device:
@@ -220,6 +221,7 @@ def build_timeline(mac: str = "", ip: str = "", limit: int = 300, accessible_v4_
         "device": device,
         "lease": lease,
         "reservation": reservation,
+        "reservations_unread": reservations_unread,
         "subnet_id": subnet_id,
         "rows": rows,
         "v6_addresses": v6_addresses,

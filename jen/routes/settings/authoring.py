@@ -333,8 +333,11 @@ def _author_kea_common(service, form):
         return None, None, "At least one interface is required."
     if not control_socket_path:
         return None, None, "Control socket path is required."
-    if not (db_host and db_user and db_name):
+    # (Q269, R40) no database host at all is a config with a lease file (memfile); a host with the rest missing is still a mistake
+    if db_host and not (db_user and db_name):
         return None, None, "Database host, username, and name are required."
+    if not db_host:
+        db_user = db_name = ""
 
     direct = __caps.is_direct()
     bind_addresses = {}

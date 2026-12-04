@@ -151,6 +151,9 @@ class ClientSubject:
     leases6: list = field(default_factory=list)
     reservations: list = field(default_factory=list)
     reservations6: list = field(default_factory=list)
+    # (Q269, BR17) the store's sentence when the v4 reservations could not be read ("" when they were): `reservations` is then what could be
+    # read, and no page says "none" for it
+    reservations_unread: str = ""
     device: dict | None = None
     subnet_ids: frozenset = field(default_factory=frozenset)
     holder_mac: str = ""
@@ -292,16 +295,36 @@ def load_leases4(mac: str, ip: str = "") -> list[dict]:
         return []
 
 
+class ReservationList(list):
+    """(Q269, BR17) The rows `load_reservations4` read, as the list every caller has always had, plus `unread`: the sentence of a read that
+    could not be made ("" for one that was). An empty list with an `unread` is "could not be read", never "none"."""
+
+    unread = ""
+
+
+def unread_of(reservations) -> str:
+    """The `unread` sentence of what `load_reservations4` returned ("" for a plain list), for the ones that say so beside it."""
+    return getattr(reservations, "unread", "")
+
+
+def _unread(sentence: str) -> ReservationList:
+    out = ReservationList()
+    out.unread = sentence
+    return out
+
+
 def load_reservations4(hw_hex: str = "", cid_hex: str = "") -> list[dict]:
     """Host-DB reservations matching either identifier — Explain's own
     dual match (hw-address OR client-id), moved here verbatim so it isn't
-    duplicated between Explain and this module."""
+    duplicated between Explain and this module. (Q269, BR17) A read that could not be made returns an empty `ReservationList` whose `unread`
+    is the sentence; all seven uses (the three of `resolve`, Explain, Trace, Timeline) say it where they would say "none"."""
     if not hw_hex and not cid_hex:
-        return []
+        return ReservationList()
     try:
+        _store.require_config_rows()  # the table alone is not "every reservation" while Kea's file cannot be read
         with _store.statements(beside_leases=True) as db, db.cursor() as cur:
             cur.client_subject_load_reservations4_2(hw_hex=hw_hex, cid_hex=cid_hex)
-            rows = []
+            rows = ReservationList()
             for r in cur.fetchall():
                 classes = [c.strip() for c in str(r.get("dhcp4_client_classes") or "").split(",") if c.strip()]
                 cur.client_subject_load_reservations4_1(r=r)
@@ -325,9 +348,12 @@ def load_reservations4(hw_hex: str = "", cid_hex: str = "") -> list[dict]:
                     }
                 )
             return rows
+    except _store.SAID_WHY as e:
+        logger.error(f"client_subject: reservation lookup failed for hw_hex={hw_hex!r}: {e}")
+        return _unread(e.sentence)
     except Exception as e:
         logger.error(f"client_subject: reservation lookup failed for hw_hex={hw_hex!r}: {e}")
-        return []
+        return _unread("Jen could not ask for them. The details are in Jen's log.")
 
 
 def load_leases6(mac: str, accessible_v4_ids=None) -> list[dict]:
@@ -585,6 +611,7 @@ def _resolve_v6(kind: str, normalized: str, identifier: str, now) -> ClientSubje
     t_device = datetime.now(timezone.utc)
     leases4 = load_leases4(mac) if mac else []
     reservations = load_reservations4(mac_hex(mac)) if mac else []
+    unread = unread_of(reservations)
     subnet_ids = {
         *([device["last_subnet_id"]] if device and device.get("last_subnet_id") else []),
         *(row["subnet_id"] for row in leases4 if row.get("subnet_id")),
@@ -611,6 +638,7 @@ def _resolve_v6(kind: str, normalized: str, identifier: str, now) -> ClientSubje
         leases6=leases6,
         reservations=reservations,
         reservations6=reservations6,
+        reservations_unread=unread,
         device=device,
         subnet_ids=frozenset(subnet_ids),
         mac_source=mac_source,
@@ -675,6 +703,7 @@ def resolve(identifier: str, *, accessible_ids=None, all_subnets: bool = True, n
             leases4=leases4,
             leases6=leases6,
             reservations=reservations,
+            reservations_unread=unread_of(reservations),
             device=device,
             subnet_ids=frozenset(subnet_ids),
             fetched_at={"device": t_device, "leases": t_leases, "reservations": t_res},
@@ -705,6 +734,7 @@ def resolve(identifier: str, *, accessible_ids=None, all_subnets: bool = True, n
             leases4=leases4,
             leases6=leases6,
             reservations=reservations,
+            reservations_unread=unread_of(reservations),
             device=device,
             subnet_ids=frozenset(subnet_ids),
             holder_mac=holder,

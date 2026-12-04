@@ -659,6 +659,7 @@ class TestTheModuleIsTheOneSender:
             "jen.services.secret_keys.without_credentials",  # (Q221, AE12; Q241, AZ2) the ONE definition of a value as a page may show it: a leaf the compare prints carries no password, no query value and nothing after a `#`; a pure module
             "jen.services.config_revisions",
             "jen.services.kea",
+            "jen.services.kea_config_edit",  # (Q269, BR4) the ONE reading of a reservation's identifier as bytes; a pure module that opens nothing
             "jen.services.kea_host",
             "jen.services.kea_authoring",
             "jen.services.kea_tls",

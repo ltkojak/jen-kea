@@ -416,6 +416,8 @@ def _reconcile_rows():
     never touches Kea."""
     rows = []
     expired_names = set()
+    # (Q269, BR12) a reconcile that leaves out the file's reservations without a word is not run: Kea's file may hold some and cannot be read
+    __store.refuse_if_file_may_hold()
     with __store.statements(beside_leases=True) as db, db.cursor() as cur:
         # bandit B608 (reviewed, baselined): the f-string interpolates only a
         # WHERE clause joined from fixed literals and add_subnet_restriction's

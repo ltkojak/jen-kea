@@ -258,9 +258,10 @@ class TestTheEngineIsAFunctionOfKeaDb:
 
 
 class TestWhatAStoreSupports:
-    def test_the_features_are_the_seven_of_the_plan(self):
+    def test_the_features_are_the_seven_of_the_plan_and_the_ping(self):
         assert sorted(kea_store.FEATURES) == [
             "atomic_import",
+            "database_ping",
             "host_id",
             "identifier_repair",
             "ipv6",

@@ -113,6 +113,57 @@ def ha_status(server: dict) -> dict | None:
     }
 
 
+#: (Q269, plan R36) The two states a pair rests in: both servers answer, or one answers for both. Anything else is a state on its way somewhere.
+STEADY_STATES = ("hot-standby", "load-balancing")
+
+#: (Q269) How far two servers' assigned counts for one subnet may differ before Health says so: the larger of this many addresses and one percent of
+#: the larger count. A difference is expected for the seconds between a client's ACK and its copy reaching the partner (and Jen asks the two servers one
+#: after the other), and a pair that is NOT copying shows a difference that only grows.
+COUNT_TOLERANCE = 10
+
+
+def lease_counts(server: dict) -> dict | None:
+    """`stat-lease4-get`'s `assigned-addresses` per subnet id on one server, or None when it did not answer with a result set (the hook not loaded,
+    a refusal, no answer). Measured on kea-dhcp4 3.0.5 and 3.2.1: `columns` is `[subnet-id, total-addresses, cumulative-assigned-addresses,
+    assigned-addresses, declined-addresses]` and `rows` one list per subnet."""
+    from jen.services import kea as __kea
+
+    resp = __kea.kea_command("stat-lease4-get", server=server)
+    if resp.get("result") != 0:
+        return None
+    result_set = (resp.get("arguments") or {}).get("result-set")
+    if not isinstance(result_set, dict):
+        return None
+    columns, rows = result_set.get("columns"), result_set.get("rows")
+    if (
+        not isinstance(columns, list)
+        or not isinstance(rows, list)
+        or "subnet-id" not in columns
+        or "assigned-addresses" not in columns
+    ):
+        return None
+    at_id, at_count = columns.index("subnet-id"), columns.index("assigned-addresses")
+    out: dict[int, int] = {}
+    for row in rows:
+        try:
+            out[int(row[at_id])] = int(row[at_count])
+        except (TypeError, IndexError, ValueError):
+            return None
+    return out
+
+
+def count_differences(per_server: dict[str, dict]) -> list[tuple[int, dict]]:
+    """`[(subnet_id, {server name: assigned})]` for each subnet whose counts differ by more than `COUNT_TOLERANCE` (or one percent of the larger).
+    Pure: `per_server` is `{name: {subnet_id: assigned}}`, a subnet a server does not list counts as 0 there."""
+    out = []
+    for sid in sorted({sid for counts in per_server.values() for sid in counts}):
+        row = {name: counts.get(sid, 0) for name, counts in per_server.items()}
+        spread = max(row.values()) - min(row.values())
+        if spread > max(COUNT_TOLERANCE, max(row.values()) // 100):
+            out.append((sid, row))
+    return out
+
+
 def ha_config(dhcp4_cfg: dict | None) -> dict | None:
     """The `high-availability[0]` parameters of the `libdhcp_ha.so` hook
     in a `Dhcp4` config map. None when the hook isn't configured. Pure —

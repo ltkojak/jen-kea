@@ -79,6 +79,8 @@ def kea(monkeypatch):
     found = KeaInMemory(LEASES)
     monkeypatch.setattr(kea_svc, "kea_command", found)
     monkeypatch.setattr(kea_svc, "get_active_kea_server", lambda: SERVER)
+    # (Q269) the one server these tests stand in for: a lease delete goes to every configured server
+    monkeypatch.setattr(extensions, "KEA_SERVERS", [SERVER])
     monkeypatch.setattr(extensions, "KEA_DB_HOST", "db.example")
     monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", False)
     monkeypatch.setattr(extensions, "KEA_DB_HOLDS_HOSTS", True)

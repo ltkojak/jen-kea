@@ -566,10 +566,30 @@ def lease_page(query, scope):
 
 
 # ── the lease writes (Q266) ──────────────────────────────────────────────────
-# One command changes Kea's leases: `lease4-del`, sent from `_delete` alone, to the active server. Kea answers 0 (deleted) or 3 (no lease at that
+# One command changes Kea's leases: `lease4-del`, sent from `_delete` alone. Kea answers 0 (deleted) or 3 (no lease at that
 # address: someone, or Kea's own reclaim, was first), and neither is a fault. Kea has no "all of these or none", so a write of many leases is
 # many commands: what was deleted before a fault stands, and the fault says how many (`StoreUnavailable.done`). Jen's reading of the leases is
 # forgotten after every write, whether it worked or not, so no page shows a lease that is gone.
+#
+# (Q269, plan R36) Kea's HA copies the leases that DHCP clients make and never a lease command: a `lease4-del` on one server leaves the lease on
+# its partner, which answers 0 to the same delete (it held the lease), and the next sync puts the lease back (measured on kea-dhcp4 3.0.5 and
+# 3.2.1, `docs/ARCHITECTURE.md` section 3.18). So where more than one server is configured the delete goes to EVERY server, the active one first.
+# With one server it is the one command it always was.
+
+
+class Released(int):
+    """What `release_lease` and `delete_stale_leases` return here: the count they always returned (an `int`, so `== 1` and `if released` hold), with
+    `servers` (a list of `{"name", "result"}`: result is Kea's 0 or 3, or None for a server that did not answer or refused) and `warning` (a sentence,
+    or "" when every server was reached). A store that reads Kea's database returns a plain `int`: callers read both with `getattr`."""
+
+    servers: list
+    warning: str
+
+    def __new__(cls, count: int, servers=None, warning: str = ""):
+        value = super().__new__(cls, count)
+        value.servers = list(servers or [])
+        value.warning = warning
+        return value
 
 
 def _delete(address: str, server: dict) -> bool:
@@ -577,26 +597,86 @@ def _delete(address: str, server: dict) -> bool:
     return _reply("lease4-del", {"ip-address": address}, server, refused=WRITE_REFUSED).get("result") == 0
 
 
+def _every_server(active: dict) -> list:
+    """The configured servers with the active one first. One element for one server (no second command is ever sent)."""
+    from jen import extensions
+
+    others = [server for server in (extensions.KEA_SERVERS or []) if server is not active and server != active]
+    return [active] + others
+
+
+def _delete_on_every_server(address: str, active: dict, skip=()) -> list:
+    """`lease4-del` to each server, the active one first. `[{"name", "result"}]`, result 0, 3 or None (no answer, or a refusal: logged by `_reply`).
+    A fault of the ACTIVE server raises, as it always did, and nothing else is asked: the release did not happen. A server in `skip` (names that
+    did not answer earlier in this run) is not asked again and is reported as None."""
+    out = []
+    for server in _every_server(active):
+        name = _name(server)
+        if server is active or server == active:
+            out.append({"name": name, "result": 0 if _delete(address, server) else 3})
+        elif name in skip:
+            out.append({"name": name, "result": None})
+        else:
+            try:
+                out.append({"name": name, "result": 0 if _delete(address, server) else 3})
+            except StoreUnavailable as error:
+                logger.warning(f"lease4-del for {address} did not reach {name}: {error.sentence}")
+                out.append({"name": name, "result": None})
+    return out
+
+
+def _names(names: list) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _not_reached(deleted_on: list, missed: list, many: bool) -> str:
+    """The one sentence for servers that did not answer a delete. `deleted_on` are the servers that deleted at least one lease, `missed` those that did
+    not answer. `many` is a bulk write (one summary line, not one per lease)."""
+    if not missed:
+        return ""
+    they = "them" if many else "it"
+    hold = "hold" if (many or len(missed) > 1) else "holds"
+    if deleted_on:
+        done = f"{'The leases were' if many else 'The lease was'} deleted on {_names(deleted_on)}."
+    else:
+        done = "Nothing was deleted."
+    return (
+        f"{done} {_names(missed)} did not answer, and still {hold} {they}: "
+        f"Kea's servers copy leases to each other, so {'they' if many else 'it'} can come back. "
+        f"Release {they} again when {_names(missed)} answers."
+    )
+
+
 def delete_stale_leases(scope) -> int:
-    """Deletes every lease of the scope's subnets that is out of state 0, as the statement does, one `lease4-del` each. How many Kea deleted."""
+    """Deletes every lease of the scope's subnets that is out of state 0, as the statement does, one `lease4-del` each (to every server, Q269).
+    How many Kea deleted (a `Released`, whose `warning` is ONE sentence for a server that did not answer)."""
     server = _server()
     deleted = 0
+    down: dict = {}
+    reached_names: list = []
     try:
         for lease in _all(fresh=True).rows:
             if lease.state == 0 or not scope.allows(lease.subnet_id):
                 continue
             try:
-                if _delete(lease.ip, server):
-                    deleted += 1
+                answers = _delete_on_every_server(lease.ip, server, skip=set(down))
             except StoreUnavailable as error:
                 if not deleted:
                     raise
                 raise StoreUnavailable(
                     STOPPED_PART_WAY.format(server=_name(server), done=deleted, text=error.sentence), done=deleted
                 ) from None
+            if any(a["result"] == 0 for a in answers):
+                deleted += 1
+            for a in answers:
+                if a["result"] == 0 and a["name"] not in reached_names:
+                    reached_names.append(a["name"])
+                if a["result"] is None:
+                    down[a["name"]] = down.get(a["name"], 0) + 1
     finally:
         SNAPSHOT.drop()
-    return deleted
+    servers = [{"name": _name(s), "result": None if _name(s) in down else 0} for s in _every_server(server)]
+    return Released(deleted, servers, _not_reached(reached_names, list(down), many=True))
 
 
 def active_lease_to_release(ip: str):
@@ -606,8 +686,10 @@ def active_lease_to_release(ip: str):
     return {"subnet_id": lease.subnet_id, "mac_hex": _hex(lease), "client_id_hex": lease.client_id.upper()}
 
 
-def release_lease(ip: str) -> int:
-    """Deletes the lease at an address. 1 when Kea deleted it, 0 when it held none there (or `ip` is not an address)."""
+def release_lease(ip: str, skip=()) -> int:
+    """Deletes the lease at an address, on every server. 1 when Kea deleted it (on any server), 0 when it held none there (or `ip` is not an address).
+    The result is a `Released`: `servers` says which answered what, and `warning` is the sentence for a server that did not answer. `skip` names
+    servers that did not answer an earlier delete of the same request (a bulk release): they are not asked again and are reported as not reached."""
     try:
         address = str(ipaddress.IPv4Address(ip))
     except (ipaddress.AddressValueError, TypeError, ValueError):
@@ -615,9 +697,12 @@ def release_lease(ip: str) -> int:
     if address != ip:
         return 0
     try:
-        return 1 if _delete(address, _server()) else 0
+        answers = _delete_on_every_server(address, _server(), skip)
     finally:
         SNAPSHOT.drop()
+    deleted_on = [a["name"] for a in answers if a["result"] == 0]
+    missed = [a["name"] for a in answers if a["result"] is None]
+    return Released(1 if deleted_on else 0, answers, _not_reached(deleted_on, missed, many=False))
 
 
 def active_leases_of_subnet(subnet_id) -> list:

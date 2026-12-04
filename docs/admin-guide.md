@@ -94,7 +94,9 @@ with Jen stopped, not a flag: `docs/runbooks.md` §5.
 
 ## Prerequisites — Kea MySQL Setup
 
-Jen needs remote read/write access to the Kea MySQL database. Run this on your MySQL server:
+**Optional (7.3.0).** Do this only if Kea keeps its leases or reservations in MySQL or MariaDB and you want Jen to read those tables. A Kea with a lease file or PostgreSQL, or one you give Jen no account on, needs none of it: see "Where Kea keeps its data" below. Jen's own database (next section) is always required.
+
+With Kea's MySQL database, Jen needs remote read/write access to it. Run this on your MySQL server:
 
 ```sql
 CREATE USER 'kea'@'YOUR-JEN-SERVER-IP' IDENTIFIED BY 'your-password';
@@ -169,11 +171,11 @@ To read leases from a database that was never connected, enter it under Database
 
 A bare file name is enough: Kea looks in its own hooks directory. The file comes with Kea's hooks package (`isc-kea-hooks` from ISC's packages). On a server Jen reaches over SSH the card's "Add the lease commands hook" button adds the entry as one change over the file path; Kea's own test of the file refuses it when the library is not installed, and nothing is changed then.
 
-**Releasing a lease deletes it.** Release and bulk release delete the lease, on every install. Before 7.3.0-beta.2 Jen marked the lease's row with state 1, which is Kea's "declined": Kea kept the address out of its pool until the old lease ran out, and Jen's Problems page listed it as an address a client had refused. Where leases are read from Kea itself the lease is deleted with `lease4-del`, on the active server.
+**Releasing a lease deletes it.** Release and bulk release delete the lease, on every install. Before 7.3.0-beta.2 Jen marked the lease's row with state 1, which is Kea's "declined": Kea kept the address out of its pool until the old lease ran out, and Jen's Problems page listed it as an address a client had refused. Where leases are read from Kea itself the lease is deleted with `lease4-del`, on the active server and, from 7.3.0-beta.5, on every other server Jen is configured with (see "A pair of Kea servers" below).
 
 "Delete stale" on an install that reads leases from Kea is one command for each lease. If Kea stops answering part-way, the leases already deleted stay deleted; the page says how many, and the audit row carries `Stopped=1`.
 
-A release is refused for a client that has a reservation by its hardware address or by its client identifier: Kea would give it the reserved address again.
+A release is refused for a client that has a reservation by its hardware address or by its client identifier: Kea would give it the reserved address again. From 7.3.0-beta.5 it is also refused, with "Jen could not tell whether this client has a reservation" and the store's sentence, while Kea's configuration file cannot be read and so cannot be asked.
 
 **The two switches.** `[kea_db] leases` and `[kea_db] reservations` (each `yes` unless it says `no`) say which of the two the database holds. The setup wizard writes both from Kea's answer when a database is first named or its host, port or name changes, and keeps what the card says when the same database is saved again. Databases, Connections writes both only when no database was named before and Kea answers; if Kea does not answer it says so and leaves both at `yes`. The card writes `leases`. You do not need to edit them by hand.
 
@@ -202,9 +204,27 @@ Kea reads reservations from two places at once: its configuration file (its glob
 
 **When Kea does not answer.** An install that reads reservations from Kea's database shows the database's, and the list says "Kea did not answer, so reservations in its configuration file are not shown." An install that must ask Kea says why it cannot. Jen never shows "no reservations" for a read it could not make.
 
+From 7.3.0-beta.5 the rule is the same everywhere, and it has two halves. What only shows a list (search, the dashboard's `/api/stats`, the REST list and stats, with `"incomplete": true` and `"warning"`) shows what it has and says the file's reservations are missing. What decides or changes something refuses with the sentence and does nothing: a delete, a bulk delete, an Add, an import (the dry run too), a subnet delete, a release, and the alerts' stale-reservation pass, which also changes no stored alert state. The CSV export and DDNS Reconcile refuse when Jen last saw at least one reservation in the file (or has not read it yet), and go on when the last good read showed none, so a MySQL install keeps exporting with Kea stopped. Investigation says "Reservations could not be read" and the Configuration Doctor skips the four checks that are about reservations and says so.
+
+**An Add checks every source.** The Add form, the REST create and the import all refuse an address, or a client, that already has a reservation in the same subnet in the table, the configuration file or a hosts database (a field error on the form, 409 on REST). A REST create outside its subnet answers 400. A global reservation (subnet 0) is on no list and the form's delete answers not found, as REST does.
+
+**File mode and restarts.** On a server in File mode a save of a reservation in the configuration file is a restart of Kea, and systemd refuses a sixth start of a unit inside ten seconds. Jen sends at most four restarts to one daemon of one server in eleven seconds, whatever asked for them (a save, a rollback, a put-back); a fifth waits for the oldest to leave the window and the change says "waited N s before restarting". It cannot see a start it did not send. If Kea is `failed` with `start-limit-hit` anyway, run `systemctl reset-failed` and `systemctl start` for the unit on the Kea host.
+
 **CSV.** The export ends with two columns, `identifier_type` and `identifier` (the whole identifier in hex), so a reservation by client identifier, DUID, circuit id or flex id is imported again as what it is. A file without them is read by its `mac` column, as before. On an install with a hosts database each imported row is Kea's own `reservation-add`; a row Kea refuses is listed with its line, and the import is then audited as `IMPORT_RESERVATIONS_FAILED`.
 
 **A page drawn before someone else's change.** An Edit form or a Delete button that shows a reservation as it was before another admin changed it is refused: "changed since this page was loaded". Reload and try again.
+
+## An install with no Kea MySQL database: what is and is not there (7.3.0-beta.5)
+
+Jen's own database is always MariaDB or MySQL. Kea's is optional: Kea may keep leases in a lease file, MySQL or PostgreSQL, and reservations in its configuration file or a hosts database, and Jen asks Kea for what it has no account on. Where Jen reads nothing from Kea's MySQL tables (`[kea_db]` host blank, or both switches off) these need those tables and are absent or disabled with a sentence that says why (`kea_store.supports`):
+
+- **Migrating Kea's database** (Settings, Databases, Migrate) and exporting the **lease table**.
+- **Restoring an export of Kea's database tables**, and the **repair of reservation identifiers** with its Health check ("Kea reservations have plausible identifiers").
+- **The "Kea database" ping** in Health: there is no row where nothing is read from the database.
+- **IPv6.** IPv6 leases and reservations need Kea's MySQL database in 7.3.0.
+- **The bundled plugins** that read Kea's `hosts` table themselves (ipam, network-discovery, watchdog, wol, dns-sync) need it until their own release, and none of them sees a reservation kept in Kea's configuration file.
+
+What a Kea with no hosts database offers instead is the `kea-api` export (see "Kea data: exports, backups and migration"). A starter `kea-dhcp4.conf` from Settings, Kea, authoring writes a lease file (`memfile`, persisted, `lfc-interval` 3600), no `hosts-database` and the hooks `libdhcp_lease_cmds.so`, `libdhcp_host_cmds.so` and `libdhcp_stat_cmds.so` when no database host is set, and says so on the page; with a host it writes the MySQL lease database it always wrote.
 
 ## Kea Reconnect Settings
 
@@ -1316,6 +1336,8 @@ The **Switch to live API** button sits at the bottom and is enabled when steps 1
 
 **What changes.** Kea writes its file in its own form: comments and key order are not kept. The switch to Live API is the one moment they are lost, and the card says so before the click. Kea writes the file in place, so a crash in the middle of a write (milliseconds, a few kilobytes) leaves a file the daemon cannot start on; where there is no SSH that is yours to repair by hand from Config history. One Jen instance per daemon is the supported configuration: inside the two round trips of a change, a second client's `config-set` is overwritten without a trace (Kea has no compare-and-set).
 
+**How the file and the daemon are compared for reservations (7.3.0-beta.5).** Kea does not list a reservation as the file wrote it: `config-get` lists a subnet's reservations in ascending order of the identifier's bytes whatever the file's order, and spells `client-id`, `circuit-id` and `flex-id` as plain hex in capitals (measured on Kea 3.0.5, 3.2.1 and 3.3.4). Through 7.3.0-beta.4 the check "is this file what Kea runs" compared a reservation list by position and strings byte for byte, so a hand-written file in the spelling of ISC's own documentation was never proved loaded and every write to that server was refused with advice to restart Kea. Now each reservation of the file is paired with the daemon's reservation for the same identifier (the same key name and the same bytes) before the two are compared, and an identifier is compared by its bytes. Everything else of a reservation (address, hostname, classes, options) is compared exactly, and a list whose identifiers do not pair one to one is compared by position as before. So "the file is what Kea runs" is true of a file in any order and either spelling. A change made to the daemon outside Jen is still a difference.
+
 **A file that says `dhcp-socket-type: raw` (7.0.0-beta.14).** Kea reports that key only when it is `udp`, so through 7.0.0-beta.13 the readiness check answered "the file says "raw", the daemon nothing" for a file the daemon had loaded, and step 3 asked you to accept "The config file has an edit the daemon never loaded; discard it". There was no such edit, and ticking the box lost nothing but the `raw` line (Kea uses raw sockets by default). From 7.0.0-beta.14 such a file matches. The card also comes back on the panel you pressed a button in: **Run check**, **Allow the daemon to write its file**, **Take the write right back** and **Update helper** used to reload the page on the current mode's panel, hiding the result until you selected Live API again. After a switch, step 3 of the current mode shows the consent on record - *Accepted* and when, its boxes ticked and locked, no button - where it used to look exactly as it did before you accepted. And Config history's last column is headed *Hash* and says which kind each row shows: *file* (the sha256 of the config file) or *Kea digest* (what the daemon itself reports for a change sent over the API; the two are never compared with each other).
 
 **The daemon must be able to write its file.** On ISC's own container images the daemon runs as root and writes it already. On a package install the daemon is an unprivileged account (`_kea` on Debian and Ubuntu) and the file belongs to root: press **Allow the daemon to write its file** on step 2 (it needs the Kea host helper build 19 and a recent confirmation of your password). It changes the file's group to the daemon's and its mode to 0660 - the file only, never the directory, never an `o` bit - and **Take the write right back** returns it to 0640. Where there is no SSH, a write the daemon refuses is undone by Jen, remembered on the card ("the daemon may not write <path>") and blocks further changes to that server until you fix it and press **I have fixed it**; a restore from Config history is never held up by that memory (it is the way out), and where the host CAN prove the permission the button sends you to the readiness check instead.
@@ -1939,6 +1961,10 @@ Backups, the migration page and a request that posts `group=` use three fixed Ke
 | **Kea reservations — IPv4 only** | `hosts`, `dhcp4_options` | The IPv4 half, kept for exports made before the group above existed. |
 | **Active leases** | `lease4` | A point-in-time snapshot, on request only. Leases are transient — they expire and renew on their own — so they are never part of a backup. |
 
+**Which export an install writes depends on where it reads reservations from (7.3.0-beta.5).** Where reservations are read from Kea's MySQL tables, everything in this section is as written. Where they are asked of Kea and Kea's configuration names a hosts database, the Kea export (button, backup and scheduled backup) is the **`kea-api` export**: every reservation of that hosts database as Kea's own objects, with Kea's version and the server asked, and a note of what it leaves out (reservations in Kea's configuration file, IPv6 reservations, leases). Config history and the configuration backup hold the configuration file's. An export that could not ask Kea in full fails and leaves no file. Where Kea names no hosts database the button is replaced by "Kea keeps its reservations in its configuration file here; Jen's Config history holds them." and the scheduled backup skips the Kea part, with one line in its result and its log and no error.
+
+Restoring a `kea-api` file sends `reservation-add` for each host (it needs the host commands hook and a Kea with a hosts database). It is not saved whole or not at all: a failure part way leaves the hosts already added. A host Kea already has is skipped, or with Overwrite deleted and added again (and put back if Kea refuses the add). The result says how many were added, skipped and failed and names the first ten failures. There is no dry run. A file of the other kind is refused before anything is touched: a table export on an install with no account on Kea's database ("restore it with Kea's own tools, or give Jen the database under Settings"), and a `kea-api` file on an install that reads Kea's tables. A recovery bundle holds no Kea database part and does not change.
+
 A backup is *reservations*, not "Kea's database": it carries no leases and none of Kea's configuration (that lives in `kea-dhcp4.conf`, which Jen keeps a revision history of under Servers → Config history). A table that does not exist on your Kea is left out of the file rather than written empty.
 
 The Kea export is streamed to disk one row at a time, like the Jen export, so a large `lease4` never has to fit in memory.
@@ -2150,6 +2176,7 @@ here.
 | **Kea servers reachable** | `version-get` per configured server | Settings → Kea; the server itself |
 | **Kea version supported** | direct mode needs Kea ≥ 2.7.2; `ca` mode warns on Kea ≥ 3.0 (Control Agent deprecated) and fails on ≥ 3.2 (removed) | Settings → Kea → connection mode |
 | **HA state healthy** | each server's HA state — `hot-standby`/`load-balancing` is ok, `partner-down`/`waiting`/`syncing` warn, `terminated` fails | Servers page; the Kea HA config |
+| **Kea pair** (7.3.0-beta.5) | where more than one server is configured: each server's `status-get` HA state, and where leases are read from Kea each server's assigned count per subnet; `ok` when both are in `hot-standby` or `load-balancing` and the counts agree; `warn` for a silent server, a state that is not steady, `partner-down`, both servers saying the other is down, or counts that differ by more than the larger of 10 addresses and 1% | Servers page; "A pair of Kea servers whose leases Jen reads from Kea" |
 | **Kea hooks loaded** | the hook libraries this install needs: `libdhcp_host_cmds.so` where reservations are read from Kea's database, `libdhcp_lease_cmds.so` where leases are read from Kea itself (an install that reads them from Kea's database does not need it), and `libdhcp_ha.so` when HA is configured | add the hook to `kea-dhcp4.conf` and reload, or Settings → Kea → Where Kea keeps its data → Add the lease commands hook |
 | **Where Kea keeps its data** (7.3.0-beta.2) | where `jen.config` tells Jen to read Kea's leases and reservations, against what Kea itself says about its lease store and its hosts databases | Settings → Kea → Where Kea keeps its data |
 | **Kea clock in sync** | the `Date` header Kea returns vs Jen's clock — warns > 30 s, fails > 5 min (HA and lease timers assume synced clocks) | NTP on the Kea host and the Jen host |
@@ -2400,6 +2427,15 @@ sections by hand.
 ### How Active Node Routing Works
 
 When HA is configured, Jen automatically routes `config-get` and subnet editing commands to the active node. Jen queries `ha-heartbeat` on each server and selects the primary in `hot-standby`, `load-balancing`, or `partner-down` state. Falls back to the first reachable server if no active node is identified.
+
+### A pair of Kea servers whose leases Jen reads from Kea (7.3.0-beta.5)
+
+This applies when more than one Kea server is configured and leases are read from Kea itself. An install that reads leases from MySQL, and a single server, send what they always sent. The measurements are in `docs/ARCHITECTURE.md` section 3.20.
+
+- **Releasing a lease.** Kea's HA copies the leases clients make and never a lease command, and a restart or a resync puts a deleted lease back from the partner. So Jen sends `lease4-del` to every server, the active one first. A server that answers "deleted" or "no such lease" is done. A server that does not answer is named, and the page says the lease can come back and to release it again when the server answers. A bulk release and "delete stale" say this once for the run. The audit row of a release ends ` Servers=<name>:<0|3|none>,...`, and a bulk release ends ` NotReached=<names>`.
+- **Health, "Kea pair".** It asks each server's `status-get` once, and each server's `stat-lease4-get`, and is `ok` when every server answers, both are in `hot-standby` or `load-balancing`, and the assigned counts of each subnet agree to within the larger of 10 addresses and one percent. Otherwise it warns and names the server and the state: a server that does not answer, a state on its way somewhere (`waiting`, `syncing`, `ready`), one server in `partner-down`, or both in `partner-down`. When both say the other is down, both answer DHCP from their own lease lists (a cut link does this) and the list Jen shows is one server's.
+- **A change is applied one server at a time.** A `config-set` or a restart puts that server in `waiting` for about two seconds, and its partner does not take over meanwhile; two at once left the pair with no DHCP for 4.5 to 6.5 seconds. The change set waits for the first server's `ha-heartbeat` to report a resting state (`hot-standby`, `load-balancing` or `partner-down`) before it changes the next, for at most 15 seconds, and says "had not returned to its HA state after 15 s" if the wait ran out. A server with no HA state is not waited for.
+- **Not done.** The lease list is the active server's and is not merged with the partner's.
 
 ### Operating HA from Jen (v5.21.0)
 

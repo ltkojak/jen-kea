@@ -630,6 +630,19 @@ v7.2.0-beta.2 emptied every such table whole, which deleted the API keys, MFA me
 - `tests/test_plugin_restore_lifecycle.py::TestStrictAboutAPluginWhoseCodeIsPresent::test_a_plugins_commit_that_raised_is_not_called_a_rollback`
 - `tests/test_kea_binary_decode.py::TestARollbackThatFailsIsNotARollback`
 
+### TXN-004 - A restart of a Kea daemon is paced under systemd's start limit, and a change to a pair waits for each server to be steady
+**Rule.** The one place Jen sends a restart of a Kea daemon (`kea_host.service_action`, called for every restart of the change set through `kea_changeset._restart`) keeps the times of the restarts it sent
+to each daemon of each server and never sends a fifth inside eleven seconds: it waits for the oldest to leave the window and then sends, and says how long it waited. It never refuses, because the
+caller may be a rollback that must restart. systemd refuses a sixth start in ten seconds and leaves the unit `failed`, with no DHCP, until a person starts it. A restart that failed counts, a status or
+an enable does not, and a start Jen did not send is not seen. Between one target's commit and the next target's, a change set on a server that reports an HA state waits for that server's `ha-heartbeat`
+to report a state it rests in (`hot-standby`, `load-balancing`, `partner-down`), for at most 15 seconds, and continues with one warning on a timeout: a `config-set` or a restart puts a server in WAITING for
+about two seconds and two at once left a pair with no DHCP (`docs/ARCHITECTURE.md` sections 3.3 and 3.20).
+**Established.** Q269 (BR1 of the pass on v7.3.0-beta.4; plan R36).
+**Enforced at.** `jen/services/kea_host.py` (`service_action`, `_wait_for_a_start`); `jen/services/kea_changeset.py` (`_restart`, `_wait_for_ha`).
+**Tests.**
+- `tests/test_q269_a.py::TestARestartIsPaced`
+- `tests/test_q269_h.py::TestTheChangeWaitsForTheServer`
+
 ### BG-001 - Health reports what is proven, never what was once attempted
 **Rule.** A background worker's health is its liveness, the age of its last dispatch and its job outcomes - never the fact that it was once started or once attempted.
 **Established.** Q154, Q155, Q156, Q157.
@@ -1496,7 +1509,7 @@ with no hostname is `""`, not NULL; rows equal in what a statement orders by com
 **Rule.** Releasing a lease deletes it, on both engines: Kea's database row is deleted (it was set to state 1, which is Kea's DECLINED), and where leases are read from Kea itself the lease is deleted with
 `lease4-del`, which is written in one function (`api_engine._delete`) and is the only command of Jen's that changes Kea's leases. Kea's answer 3 (no lease at that address) is not a fault. Kea has no "all of
 these or none": "delete stale" is one command a lease, the leases deleted before a fault stand, and the fault carries how many (`StoreUnavailable.done`), which the page says and the audit log records.
-Jen's reading of the leases is forgotten after every write, whether it worked or not. The command goes to the active server; a pair of servers that share no lease store is the work of a later step.
+Jen's reading of the leases is forgotten after every write, whether it worked or not. The command goes to every configured server, the active one first (Q269, KEASTORE-019): Kea's HA never copies a lease command to the partner.
 **Established.** Q266.
 **Enforced at.** `jen/services/kea_store/api_engine.py` (`_delete`, `release_lease`, `delete_stale_leases`); `jen/services/kea_store/sql_engine.py` (`release_lease`); `jen/routes/leases.py` (`delete_stale_leases`).
 **Tests.**
@@ -1504,13 +1517,14 @@ Jen's reading of the leases is forgotten after every write, whether it worked or
 - `tests/test_q266_store.py::TestAReleaseIsADeleteOnMySQL`
 - `tests/test_q266_routes.py::TestAReleaseDeletesTheLease`
 - `tests/test_q265_engine.py::TestThePageLimit`
+- `tests/test_q269_h.py::TestADeleteGoesToEveryServer`
 
 ### KEASTORE-012 - An install that reads no reservations says so on the pages that are the reservations, and counts none beside its leases
 **Rule.** Where `jen.config` names no database for Kea's reservations, a route that IS the reservations (the Reservations blueprint, the three REST reservation routes) is answered with the store's own
 sentence before it does anything: a page, a flash, or JSON with 503. A caller that reads reservations BESIDE the leases it shows asks for `statements(beside_leases=True)` and is never refused: where
 `[kea_db]` holds leases or reservations it is that connection, and where it holds neither (no host, or both switches off) it is `no_database.NoReservations`, on which every statement that only reads the reservation tables answers what an empty table answers and every other statement
 raises. That object opens nothing. A route shows a failure's own text only for the store's two exceptions (`kea_store.SAID_WHY`), in a clause of its own above its broad one; the broad one says what it
-always said (sweep S11).
+always said (sweep S11). Since 7.3.0-beta.4 (Q268, KEASTORE-017) an install with a Kea server and no database asks Kea for its reservations, so this sentence is the answer only of an install with neither a database nor a Kea server to ask.
 **Established.** Q266 (BO5 of the pass on v7.3.0-beta.1).
 **Enforced at.** `jen/services/kea_store/__init__.py` (`available`, `statements`, `SAID_WHY`); `jen/services/kea_store/no_database.py`; `jen/routes/reservations.py` (`_reservations_need_their_store`).
 **Tests.**
@@ -1596,6 +1610,54 @@ configuration names a hosts database. Nothing of a `config-get` reply is kept bu
 - `tests/test_q268_set.py::TestDatabaseRowsFromKea`
 - `tests/test_q268_door.py::TestTheDecisionTable`
 - `tests/test_q268_door.py::TestTheCheckedChange`
+
+### KEASTORE-018 - A decision is never made on a reservation list that could not be read
+**Rule.** A function that needs the reservations of Kea's configuration file to decide or to change something calls `kea_store.require_config_rows()` first and refuses with the store's own sentence when
+they cannot be read (Kea did not answer `config-get`): a delete, a bulk delete, an Add, an import and its dry run, a subnet delete, a lease release, the alerts' stale-reservation pass (which changes
+no stored alert state and sends nothing), the Configuration Doctor's reservation checks and Investigation's "is this client reserved". What only shows a list may show what it has and says in the same answer
+that the file's reservations are missing (`kea_store.CONFIG_NOT_SHOWN`, REST `"incomplete": true` and `"warning"`). What leaves Jen whole (the CSV export, the DDNS reconcile) refuses through
+`kea_store.refuse_if_file_may_hold()` when this process last saw a reservation in the file or has not read it yet. "Is this address or client taken" is one function over every source
+(`kea_store.taken_by_another`), used by the Add form, the REST create and the import. Nothing is cleared, deleted, released or announced on an unreadable answer.
+**Established.** Q269 (BR8, BR9, BR10, BR11, BR12, BR17, BR18, BR21, BR22 of the pass on v7.3.0-beta.4).
+**Enforced at.** `jen/services/kea_store/__init__.py` (`require_config_rows`, `refuse_if_file_may_hold`, `config_reservations_unread`, `taken_by_another`); `jen/services/kea_store/host_set.py` (`file_may_hold_reservations`); `jen/routes/reservations.py`; `jen/routes/api.py`; `jen/routes/subnets.py`; `jen/routes/leases.py`; `jen/services/alerts.py`; `jen/services/client_subject.py`; `jen/services/health.py` (`_doctor_hosts`).
+**Tests.**
+- `tests/test_q269_n.py::TestDeleteIsRefused`
+- `tests/test_q269_n.py::TestAddAndImportAskEverySource`
+- `tests/test_q269_n.py::TestSubnetDeleteAndRelease`
+- `tests/test_q269_n.py::TestTheStaleAlertPass`
+- `tests/test_q269_n.py::TestTheAlertLoopKeepsTheLeaseHalf`
+- `tests/test_q269_n.py::TestInvestigationSaysSo`
+- `tests/test_q269_n.py::TestDoctorAndHealthSaySo`
+- `tests/test_q269_n.py::TestWhatLeavesJenWhole`
+
+### KEASTORE-019 - A lease delete reaches every server of a pair, and a server that did not answer is named
+**Rule.** Where more than one Kea server is configured and leases are read from Kea, `lease4-del` is sent to every server, the active one first (`api_engine._delete_on_every_server`), because Kea's HA never
+copies a lease command to the partner and a sync puts a deleted lease back. Kea's 0 and 3 are both "done there"; a server that did not answer is reported by name in one sentence ("it can come back") and
+does not undo the others; a fault of the active server is the error it always was and nothing else is asked. A bulk release and "delete stale" say it once per run. With one server, and where leases are read from
+Kea's database, no second command is sent. Health's `kea_pair` check asks the servers themselves and warns on a pair that is not steady, on both servers saying the other is down, and on counts that differ by more than the tolerance.
+**Established.** Q269 (plan R36).
+**Enforced at.** `jen/services/kea_store/api_engine.py` (`_delete_on_every_server`, `release_lease`, `delete_stale_leases`, `Released`); `jen/routes/leases.py`; `jen/services/health.py` (`_kea_pair`); `jen/services/kea_ha.py` (`lease_counts`, `count_differences`).
+**Tests.**
+- `tests/test_q269_h.py::TestADeleteGoesToEveryServer`
+- `tests/test_q269_h.py::TestOneServerAndTheDatabase`
+- `tests/test_q269_h.py::TestTheReleasePages`
+- `tests/test_q269_h.py::TestKeaPairHealth`
+
+### KEASTORE-020 - An export never mixes kinds, and an export that could not read everything leaves no file
+**Rule.** Which Kea export an install writes is the store's answer (`kea_store.export_kind`): Kea's MySQL tables where reservations are read from them (unchanged), the `kea-api` export where they are asked of Kea and
+Kea names a hosts database, none where Kea keeps its reservations in its configuration file. A file of one kind is refused with a sentence on an install of the other kind before anything is touched
+(`dbexport.StoreMismatch`, `raw_restore_refusal`, `api_restore_refusal`), by the restore and the confirmation page alike. Kea is asked before anything is written, and an export that
+could not ask in full raises and leaves no file (`publish_backup`); the scheduled backup of an install with nothing to export skips the Kea part with one line and no error. What needs Kea's MySQL tables
+(`kea_store.supports`: migrate, identifier repair, a table restore, the lease-table export, the database ping) is absent or refused with that one sentence and never a traceback.
+**Established.** Q269 (plan R37, R38, R39).
+**Enforced at.** `jen/services/dbexport.py` (`write_kea_api_export`, `write_kea_backup`, `import_kea_api`, `_require_sql_tables`); `jen/services/kea_store/__init__.py` (`export_kind`, `export_reservations`, `supports`); `jen/routes/database.py`.
+**Tests.**
+- `tests/test_q269_x.py::TestExportKind`
+- `tests/test_q269_x.py::TestKeaApiExport`
+- `tests/test_q269_x.py::TestTablesExportIsUnchanged`
+- `tests/test_q269_x.py::TestBackupPart`
+- `tests/test_q269_x.py::TestRestoreOfKeaApi`
+- `tests/test_q269_x.py::TestSqlOnlyFeatures`
 
 ## Retired ids
 

@@ -33,6 +33,7 @@ import re
 
 from jen.services import config_revisions as _rev
 from jen.services import kea as _kea
+from jen.services import kea_config_edit as _edit
 from jen.services import kea_host as _host
 
 logger = logging.getLogger(__name__)
@@ -149,6 +150,65 @@ def _space_insensitive(path: str) -> bool:
     return any(blank == known or blank.endswith("." + known) for known in SPACE_INSENSITIVE_PATHS)
 
 
+# (Q269, BR4) The TWO things Kea re-renders in a list of reservations, measured on kea-dhcp4 3.0.5, 3.2.1 and 3.3.4 (the pass on v7.3.0-beta.4, reader D; kea-compat rows test_11 and
+# test_12): `config-get` lists a reservation list in ascending order of the identifier's BYTES, whatever its type and whatever the file's order, and it re-spells the identifier itself
+# (`client-id`, `circuit-id` and `flex-id` as plain hex in capitals, text in single quotes as its bytes; `hw-address` and `duid` in lower case with colons). A file a person wrote in the
+# spelling of ISC's own documentation was therefore never "the daemon's configuration", and every write to that server was refused. So, at these paths and nowhere else: a reservation
+# list is compared entry by entry AFTER each of the file's entries is put beside the daemon's entry for the same identifier (same key name, same bytes), and an identifier is compared by
+# its bytes. Everything else of a reservation (its address, hostname, options, classes) is compared exactly, as before. A list whose identifiers cannot be matched one to one (an entry
+# without one, the same one twice, one the other side lacks) is compared by position, as before, and so reads as a difference. Nothing under a `user-context` is touched.
+RESERVATION_LIST_KEY = "reservations"
+RESERVATION_IDENTIFIER_KEYS = _edit.RESERVATION_IDENTIFIERS
+
+
+def _is_reservation_list(path: str) -> bool:
+    blank = _INDEX.sub("[]", path)
+    return "user-context" not in blank and (blank == RESERVATION_LIST_KEY or blank.endswith("." + RESERVATION_LIST_KEY))
+
+
+def _is_reservation_identifier(path: str) -> bool:
+    blank = _INDEX.sub("[]", path)
+    holder, _dot, key = blank.rpartition(".")
+    return key in RESERVATION_IDENTIFIER_KEYS and holder.endswith("[]") and _is_reservation_list(holder[:-2])
+
+
+def _same_identifier(running: str, candidate: str) -> bool:
+    """Two spellings of one identifier: the same bytes. A value that is not an identifier Kea would read (odd digits, not hex) is only ever equal to itself."""
+    a, b = _edit.reservation_identifier_hex(running), _edit.reservation_identifier_hex(candidate)
+    return running == candidate if a is None or b is None else a == b
+
+
+def _reservation_identity(entry: object):
+    """`((key name, bytes as hex), ...)` for the identifier keys a reservation carries, or None for an entry that carries none Kea would read."""
+    if not isinstance(entry, dict):
+        return None
+    found = []
+    for key in RESERVATION_IDENTIFIER_KEYS:
+        if key in entry:
+            hexed = _edit.reservation_identifier_hex(entry[key])
+            if hexed is None:
+                return None
+            found.append((key, hexed))
+    return tuple(found) or None
+
+
+def _in_the_daemons_order(running: list, candidate: list, path: str) -> list:
+    """`candidate` with each entry beside the daemon's entry for the same identifier, when `path` is a reservation list and the two lists name the same identifiers, each once; else `candidate`
+    as it is. The lists are the same length (the caller checked)."""
+    if not _is_reservation_list(path):
+        return candidate
+    theirs = [_reservation_identity(entry) for entry in running]
+    mine = {}
+    for entry in candidate:
+        identity = _reservation_identity(entry)
+        if identity is None or identity in mine:
+            return candidate
+        mine[identity] = entry
+    if None in theirs or len(set(theirs)) != len(theirs) or set(theirs) != set(mine):
+        return candidate
+    return [mine[identity] for identity in theirs]
+
+
 # Keys of `interfaces-config` that `config-get` OMITS when they hold their default (compat row 11, Kea 3.0.5, 3.2.1 and 3.3.3: a file carrying `service-sockets-require-all: false` and
 # `service-sockets-max-retries: 0` comes back without them). A file that carries one at its default is carried by a daemon that does not report it; any other value is a difference.
 # (Q228, F1) `dhcp-socket-type: "raw"` is the third: the first real walk of the Write mode card (the maintainer's kea-dhcp4, 2026-11-11) answered "the file says "raw", the daemon nothing"
@@ -213,6 +273,7 @@ def _walk(running: object, candidate: object, under: str | None = None, path: st
             return (path, candidate, running)
         if len(running) != len(candidate):
             return (path, candidate, running)
+        candidate = _in_the_daemons_order(running, candidate, path)
         for i, (r, c) in enumerate(zip(running, candidate, strict=True)):
             found = _walk(r, c, under, f"{path}[{i}]")
             if found is not None:
@@ -221,6 +282,8 @@ def _walk(running: object, candidate: object, under: str | None = None, path: st
     if isinstance(running, str) and isinstance(candidate, str):
         if _space_insensitive(path):
             same = running.replace(" ", "") == candidate.replace(" ", "")
+        elif _is_reservation_identifier(path):
+            same = _same_identifier(running, candidate)
         else:
             same = running == candidate
         return None if same else (path, candidate, running)
@@ -317,6 +380,7 @@ def _lacks(running: object, candidate: object, defaults: frozenset, path: str = 
             return (here, _MISSING, v)
         return None
     if isinstance(running, list) and isinstance(candidate, list) and len(running) == len(candidate):
+        candidate = _in_the_daemons_order(running, candidate, path)
         for i, (r, c) in enumerate(zip(running, candidate, strict=True)):
             found = _lacks(r, c, defaults, f"{path}[{i}]", scope)
             if found is not None:
@@ -1196,11 +1260,23 @@ def _undo(server: dict, service: str, before_cfg: dict | None, before_hash: str)
     return got is not None and (digest == before_hash or _canonical(got, service) == _canonical(before_cfg, service))
 
 
+#: (Q269, BR3) Kea 3.0.x refuses a `config-set` that lands during its lease file cleanup ("unable to load leases from files while the lease file cleanup is in progress")
+#: and, after that refusal, can answer no DHCP until the next good `config-set` or a restart. Jen cannot fix Kea: it says so, with the way out.
+LEASE_CLEANUP_TEXT = "lease file cleanup"
+LEASE_CLEANUP_SENTENCE = (
+    "Kea 3.0 can stop answering DHCP after this error until its configuration is applied again. "
+    "Save the change again in a minute, or restart Kea on that host."
+)
+
+
 def _after_a_set_failure(server: dict, service: str, expect_hash: str, reply: dict) -> dict:
     """`config-set` was refused by Kea: ISC's rule is that the old configuration keeps serving, and Jen asks the daemon rather than assume it."""
     now = hash(server, service)
     if now == expect_hash:
-        return _result(False, "set-failed", _text(reply) or "config-set was refused")
+        said = _text(reply) or "config-set was refused"
+        if LEASE_CLEANUP_TEXT in said.lower():
+            said = f"{said} {LEASE_CLEANUP_SENTENCE}"
+        return _result(False, "set-failed", said)
     if now is None:
         return _unproved(
             "noanswer",

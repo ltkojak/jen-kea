@@ -336,27 +336,10 @@
      ]
     ]
    },
-   "flashes": [
-    [
-     "success",
-     "Reservation added: 10.71.0.11 \u2192 aa:71:00:00:00:41"
-    ]
-   ],
-   "kea": [
-    [
-     "reservation-add",
-     {
-      "reservation": {
-       "hostname": "new-east",
-       "hw-address": "aa:71:00:00:00:41",
-       "ip-address": "10.71.0.11",
-       "subnet-id": 71
-      }
-     }
-    ]
-   ],
-   "status": 302,
-   "to": "/reservations"
+   "flashes": [],
+   "kea": [],
+   "status": 400,
+   "to": ""
   },
   "east": {
    "after": {
@@ -433,27 +416,10 @@
      ]
     ]
    },
-   "flashes": [
-    [
-     "success",
-     "Reservation added: 10.71.0.11 \u2192 aa:71:00:00:00:41"
-    ]
-   ],
-   "kea": [
-    [
-     "reservation-add",
-     {
-      "reservation": {
-       "hostname": "new-east",
-       "hw-address": "aa:71:00:00:00:41",
-       "ip-address": "10.71.0.11",
-       "subnet-id": 71
-      }
-     }
-    ]
-   ],
-   "status": 302,
-   "to": "/reservations"
+   "flashes": [],
+   "kea": [],
+   "status": 400,
+   "to": ""
   }
  },
  "add a reservation in the other subnet": {

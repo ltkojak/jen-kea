@@ -117,6 +117,8 @@ mysql -u kea -p -h YOUR-KEA-SERVER kea -e "DESCRIBE dhcp4_options;"
 
 ### Can't connect to Kea database
 
+This applies only where Jen reads Kea's MySQL database (`[kea_db]` has a host). A Kea with a lease file or PostgreSQL, or one Jen has no account on, needs no such connection: leave Kea's database empty and Jen asks Kea through its API.
+
 ```
 pymysql.err.OperationalError: (2003, "Can't connect to MySQL server")
 ```
@@ -679,9 +681,19 @@ Then delete them, or give each the hardware address of its client. Jen reads lea
 
 This install reads Kea's leases from Kea itself, and Kea's configuration does not load `libdhcp_lease_cmds.so`. Settings → Kea → **Where Kea keeps its data** shows which hook libraries the install needs and whether Kea loads each, and its **Add the lease commands hook** button adds it and restarts Kea. By hand: add `{"library": "libdhcp_lease_cmds.so"}` to `hooks-libraries` in `kea-dhcp4.conf` and restart Kea. Until then no page can show a lease, and the alert loop logs one error a cycle.
 
-On an install with no Kea database the Reservations pages say that reservations are not read: that is this beta's state, not a fault. `docs/admin-guide.md`, "Where Kea keeps its data", has the whole of it.
+On an install with no Kea database the Reservations pages read and write reservations through Kea itself (7.3.0-beta.4 and later; 7.3.0-beta.2 and beta.3 said they were not read). `docs/admin-guide.md`, "Where Kea keeps its data", has the whole of it.
 
 ---
+
+## "Kea did not answer, so reservations in its configuration file are not shown", or "could not be read" (7.3.0-beta.5)
+
+Reservations live in two places Jen reads: Kea's configuration file (asked of Kea with `config-get`, kept ten seconds) and its database. When Kea does not answer for the file, Jen no longer acts as if the file held none. Lists show what they have and say the file's reservations are missing. A delete, an Add, an import, a subnet delete, a lease release and the alerts' stale-reservation pass refuse or skip with the same sentence. The CSV export and DDNS Reconcile refuse when Jen last saw reservations in the file. Investigation says "Reservations could not be read" and the Configuration Doctor skips its four reservation checks. Nothing needs fixing in Jen: make Kea answer (Health, "Kea servers reachable"), and the next read, at most ten seconds later, clears it.
+
+An Add that says "already reserved in subnet" means the address or the client has a reservation in the same subnet in the table, the configuration file or a hosts database. Kea refuses two clients at one address unless its configuration says `ip-reservations-unique: false`; with that set, Jen accepts the second client too. Open the Reservations list: a reservation Kea does not use (the same client in both places) is marked "not used by Kea".
+
+## "This file holds Kea's MySQL tables" and other export refusals (7.3.0-beta.5)
+
+A table export of Kea (from an install that reads Kea's MySQL database) cannot be restored on an install that has no account on that database; the page says so and nothing is changed. Restore it with Kea's own tools, or give Jen the database under Settings, Databases, Connections. A `kea-api` export (an install that asks Kea) cannot be restored on an install that reads Kea's tables, nor on a Kea with no hosts database. Migrating Kea's database, the identifier repair and the lease-table export each say "needs Kea's MySQL database" on an install that reads Kea itself; that is not a fault.
 
 ## Reservations Page 500 Error
 
@@ -768,6 +780,23 @@ server no longer replaces it): a clean change that restarts the server it names
 clears its incident, and an administrator can dismiss them all. (Before
 v5.65.1 this was a warning, `restart_failed`, that left the new config on
 disk and the daemon stopped.)
+
+### Kea is `failed` with `start-limit-hit` after saving reservations in File mode (fixed in 7.3.0-beta.5)
+
+On a server in File mode, a save of a reservation kept in Kea's configuration file restarts Kea. systemd refuses to start a unit more than five times in ten seconds (`StartLimitBurst=5`, its default, which ISC's unit uses) and leaves it `failed`: `systemctl status kea-dhcp4-server` says `start-limit-hit` and the journal says "Start request repeated too quickly". 7.3.0-beta.4 could do this to a server with six quick saves, and its rollback restart was refused the same way. Since 7.3.0-beta.5 Jen sends at most four restarts to one daemon of one server in eleven seconds, and a fifth waits; the change says "waited N s before restarting Kea". Jen cannot see a start it did not send (yours, or a second Jen's).
+
+To bring Kea back, on the Kea host:
+
+```bash
+sudo systemctl reset-failed kea-dhcp4-server
+sudo systemctl start kea-dhcp4-server
+```
+
+(`isc-kea-dhcp4-server` on older Ubuntu packages.) Then check Servers, Config history, for the last revision.
+
+### Kea answers no DHCP after "unable to load leases from files while the lease file cleanup is in progress" (Kea 3.0)
+
+A `config-set` that reached Kea while its lease file cleanup (`kea-lfc`) was running was refused with that text. On kea-dhcp4 3.0.x the refusal can leave Kea with no lease manager, so it answers no DHCP until its configuration is next applied or it is restarted (`stat-lease4-get` says "no current lease manager is available"). Kea 3.3 refuses cleanly and keeps serving. This is Kea's defect and Jen cannot fix it; since 7.3.0-beta.5 the line Jen shows adds "Kea 3.0 can stop answering DHCP after this error until its configuration is applied again. Save the change again in a minute, or restart Kea on that host." Do one of the two. A longer `lfc-interval` makes the cleanup, and so the window, rarer.
 
 ### "Could not verify the current configuration on \<host\> — no changes were written" (v5.28.1)
 
@@ -1191,6 +1220,12 @@ If `ha-heartbeat` isn't supported by your Kea version, Jen falls back to the fir
 1. Confirm an alert channel is configured with the **HA failover / state change** alert type enabled
 2. Check the Jen logs for `ha-heartbeat` errors: `sudo journalctl -u jen -n 50 --no-pager`
 3. HA state monitoring only runs when multiple servers are configured — single server setups don't query `ha-heartbeat`
+
+### Health says "Kea pair" is warning, or a released lease came back (7.3.0-beta.5)
+
+This is for two Kea servers where Jen reads leases from Kea itself. The check names what it found: a server that does not answer, a state that is not steady (`waiting`, `syncing`, `ready`: a server is on its way somewhere, usually after a restart or a `config-set`, and the check clears in seconds), `partner-down`, or "both servers say the other is down and both answer DHCP": the link between the servers is cut, each serves from its own lease list, and the list Jen shows is one server's. Fix the link; the pair resynchronizes by itself, and leases both made meanwhile are the same addresses. "Subnet N holds different numbers of leases" means the servers' assigned counts differ by more than the larger of 10 addresses and one percent: Kea's HA copies leases clients make but not leases changed by hand, so a lease added or deleted on one server only stays there, and a resync can bring a deleted one back.
+
+A release sends the delete to every server. If one did not answer, the page says "... did not answer, and still holds it ... Release it again when <server> answers." Do that; the lease is then gone on both. Until then a restart of the other server can copy it back.
 
 ### Servers page shows "HA mode not configured" warning
 

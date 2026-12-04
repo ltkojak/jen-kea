@@ -110,6 +110,7 @@ Each server is authored from its <em>own</em> API settings and binds its <em>own
                 <input type="text" name="db_name" id="f-db-name" value="{{ detected.lease_db_name or default_db.name }}">
             </div>
         </div>
+        <div class="form-hint u-2b583d" data-author-store>{% if (detected.lease_db_host or default_db.host) %}This writes a MySQL lease-database on the host above, and the hooks <code>host_cmds</code> and <code>lease_cmds</code>. Clear the three fields to write a lease file instead.{% else %}No database host is set, so this writes a lease file (memfile) on the Kea host and the hooks <code>lease_cmds</code>, <code>host_cmds</code> and <code>stat_cmds</code>; Jen reads leases and reservations through Kea. Fill in the three fields to write a MySQL lease-database instead.{% endif %}</div>
         <div class="form-hint u-2b583d">Database password is taken from Jen's own {{ 'Kea' if service == 'dhcp4' else 'Kea6' }} API settings — not re-entered here.</div>
 
         <div class="form-group">

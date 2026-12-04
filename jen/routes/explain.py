@@ -136,9 +136,11 @@ def explain_page():
         # chosen from BEFORE the subnet is. It filtered them after: a MAC whose only reservation sat in a hidden subnet picked that subnet, was refused
         # ("You do not have access to that subnet") and got a different page from a MAC nobody has ever seen - an existence oracle. A denial and a
         # not-found are one message (docs/ARCHITECTURE.md section 2).
-        reservations = [
-            r for r in _load_reservations(mac_hex, cid_hex) if r["subnet_id"] == 0 or r["subnet_id"] in subnet_map
-        ]
+        loaded = _load_reservations(mac_hex, cid_hex)
+        if __subject.unread_of(loaded):
+            # (Q269, BR17) the decision below is made without them: the page says so, and never reads "no reservation" into it
+            say(f"Reservations could not be read: {__subject.unread_of(loaded)}")
+        reservations = [r for r in loaded if r["subnet_id"] == 0 or r["subnet_id"] in subnet_map]
         if is_whole(raw_subnet):
             subnet_id = int(raw_subnet)
             chosen_how = "chosen"

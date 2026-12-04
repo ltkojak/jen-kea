@@ -495,10 +495,12 @@ class TestAdd:
         assert _notes(db) == [] and len(config_world.in_file(EAST)) == 2
         assert _audit(db, "ADD_RESERVATION") == []
 
-    def test_a_duplicate_in_the_file_is_refused_with_the_change_sets_own_line(self, logged_in_client, config_world):
+    def test_a_duplicate_in_the_file_is_refused_before_the_change_set_is_asked(self, logged_in_client, config_world):
+        """(Q269, BR10) the import's own check runs first, for every source: the sentence is Jen's, and no change set was applied."""
         r = _add(logged_in_client, ip=f"{EAST_NET}.50", mac="aa:bb:cc:68:00:30")
         assert r.status_code == 400
-        assert "already reserves that client or that address" in r.get_data(as_text=True)
+        assert f"{EAST_NET}.50 is already reserved in subnet {EAST}" in r.get_data(as_text=True)
+        assert config_world.applied() == []
 
     def test_the_form_tells_what_saving_does_when_the_target_is_the_file(self, logged_in_client, config_world):
         from jen.services.kea_store import host_writes

@@ -46,13 +46,30 @@ def clean_tables():
     yield
 
 
+VARIANT = os.environ.get("SYS_VARIANT", "")
+
+
 def pytest_collection_modifyitems(config, items):
-    if ENABLED:
+    if not ENABLED:
+        skip = pytest.mark.skip(reason="JEN_SYSTEM_TESTS not set - the system suite runs only in system-tests.yml")
+        for item in items:
+            if "system" in item.keywords:
+                item.add_marker(skip)
         return
-    skip = pytest.mark.skip(reason="JEN_SYSTEM_TESTS not set - the system suite runs only in system-tests.yml")
+    # (Q269, R51) two stacks, never up together: the scenarios of test_leasefile.py run on the lease-file stack (SYS_VARIANT=leasefile) and every other
+    # scenario on the default one
     for item in items:
-        if "system" in item.keywords:
-            item.add_marker(skip)
+        if "system" not in item.keywords:
+            continue
+        on_lease_file = item.module.__name__.rsplit(".", 1)[-1] == "test_leasefile"
+        if on_lease_file and VARIANT != "leasefile":
+            item.add_marker(pytest.mark.skip(reason="a lease-file scenario: it runs with SYS_VARIANT=leasefile"))
+        elif VARIANT == "leasefile" and not on_lease_file:
+            item.add_marker(
+                pytest.mark.skip(
+                    reason="a scenario of the default stack: SYS_VARIANT=leasefile runs test_leasefile.py only"
+                )
+            )
 
 
 def _artifact_dir():

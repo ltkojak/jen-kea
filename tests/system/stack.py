@@ -21,6 +21,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_DIR = Path(__file__).resolve().parent / "compose"
 COMPOSE_FILE = COMPOSE_DIR / "docker-compose.yml"
+#: (Q269, R51) The stack's variant: "" is the stack every scenario before 27 runs on (Kea's leases in memfile with `persist` off, a `kea` database in MariaDB that Jen reads);
+#: "leasefile" is the lease-file stack, `SYS_VARIANT=leasefile`: both Kea hosts keep their leases in a persisted memfile and name NO database at all, and Jen's `[kea_db]` host
+#: is blank. `docker-compose.leasefile.yml` is laid over the first file; `tests/system/test_leasefile.py` is the only module that runs on it.
+VARIANT = os.environ.get("SYS_VARIANT", "")
+LEASEFILE = VARIANT == "leasefile"
+COMPOSE_FILES = [COMPOSE_FILE] + ([COMPOSE_DIR / "docker-compose.leasefile.yml"] if LEASEFILE else [])
 WORK = Path(os.environ.get("SYS_WORK") or (ROOT / "system-work")).resolve()
 
 JEN = "sys-jen"
@@ -63,7 +69,7 @@ def run(cmd, *, check=True, timeout=300, input=None, env=None) -> subprocess.Com
 
 def compose(*args, check=True, timeout=900) -> subprocess.CompletedProcess:
     return run(
-        ["docker", "compose", "-f", COMPOSE_FILE, *args],
+        ["docker", "compose", *[part for f in COMPOSE_FILES for part in ("-f", f)], *args],
         check=check,
         timeout=timeout,
         env={"SYS_WORK": str(WORK)},
@@ -169,7 +175,11 @@ def kea_config(name: str, http_port=8004) -> dict:
                     },
                 }
             ],
-            "lease-database": {"type": "memfile", "persist": False},
+            "lease-database": (
+                {"type": "memfile", "persist": True, "name": "/var/lib/kea/kea-leases4.csv"}
+                if LEASEFILE
+                else {"type": "memfile", "persist": False}
+            ),
             "hooks-libraries": [
                 {"library": "/usr/lib/kea/hooks/libdhcp_lease_cmds.so"},
                 {"library": "/usr/lib/kea/hooks/libdhcp_host_cmds.so"},
@@ -196,6 +206,12 @@ def kea_config(name: str, http_port=8004) -> dict:
 
 
 def jen_config(*, server2_url="http://kea-b:8004/") -> str:
+    # (Q269, R51) on the lease-file stack Kea has no database and Jen is told so: `host` blank is "no account"
+    kea_db = (
+        "[kea_db]\nhost =\n"
+        if LEASEFILE
+        else "[kea_db]\nhost = mariadb\nuser = kea\npassword = kea_pw\ndatabase = kea\n"
+    )
     return f"""[kea]
 name = kea-a
 role = primary
@@ -224,12 +240,7 @@ user = keaadmin
 key_path = /etc/jen/ssh/jen_rsa
 kea_conf = {KEA_CONF}
 
-[kea_db]
-host = mariadb
-user = kea
-password = kea_pw
-database = kea
-
+{kea_db}
 [jen_db]
 host = mariadb
 user = jen
@@ -562,9 +573,10 @@ def ha_kea_config(node: str, ips: dict) -> dict:
     return cfg
 
 
-def kea_command(host, command, port=8004):
+def kea_command(host, command, port=8004, arguments=None):
     """One command to a daemon's own http control socket, from inside the
-    Jen container. Returns the parsed reply (or None when it does not answer)."""
+    Jen container. Returns the parsed reply (or None when it does not answer).
+    (Q269) `arguments` is the command's arguments, for the lease and reservation commands."""
     p = dexec(
         JEN,
         "curl",
@@ -576,7 +588,7 @@ def kea_command(host, command, port=8004):
         "-H",
         "Content-Type: application/json",
         "-d",
-        json.dumps({"command": command}),
+        json.dumps({"command": command, **({"arguments": arguments} if arguments else {})}),
         f"http://{host}:{port}/",
         check=False,
     )

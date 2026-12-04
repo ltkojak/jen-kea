@@ -1,0 +1,353 @@
+"""
+tests/system/test_leasefile.py
+───────────────────────────────
+Q269 (R51) - Jen on the stack most small installs are: two Kea hosts that keep their leases in a LEASE FILE (memfile, persisted) and name NO database of
+any kind, and Jen with `[kea_db]` host blank. Everything before scenario 27 runs on a stack where Kea has a MariaDB behind it; nothing there is Jen as an
+operator with no database runs it. Real processes throughout: Jen under gunicorn, two real kea-dhcp4 daemons, sshd, the helper Jen installs through its own
+`install_helper`, Jen's own MariaDB. Driven with `docker compose` (the default file with `compose/docker-compose.leasefile.yml` over it) and `docker exec`.
+
+This module runs ONLY with SYS_VARIANT=leasefile (conftest.py skips it otherwise, and skips every other module then): the workflow's job "Lease-file
+scenarios" sets it. Scenarios 27 to 30 are the critical subset of a beta tag; 31 and 32 run weekly, on rc tags and on dispatch.
+
+Stand-ins, named where they matter: there is no systemd in a container (`compose/kea-node/systemctl` is a stand-in that restarts the daemon), so scenario 30
+cannot show systemd's start limit; it asserts what the stack can show and says what it cannot.
+NOTHING HERE HAS MET THE STACK YET: it was written against the default stack's scenarios (24, 25, 26), the routes' own code and the compat suite's records,
+and its first run is the workflow's.
+"""
+
+import json
+import re
+import time
+
+import pytest
+
+from tests.system import stack as st
+
+pytestmark = pytest.mark.system
+
+SUBNET = 1
+NET = "10.99.0"
+
+
+def emitted(out):
+    return out[0] if out else None
+
+
+# ── helpers ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def _lease(host, last, mac, hostname="", lifetime=3600):
+    arguments = {"ip-address": f"{NET}.{last}", "hw-address": mac, "subnet-id": SUBNET, "valid-lft": lifetime}
+    if hostname:
+        arguments["hostname"] = hostname
+    reply = st.kea_command(host, "lease4-add", arguments=arguments)
+    assert reply and reply.get("result") == 0, f"lease4-add on {host}: {reply}"
+
+
+def _lease_ips(host):
+    reply = st.kea_command(host, "lease4-get-all")
+    assert reply and reply.get("result") in (0, 3), f"lease4-get-all on {host}: {reply}"
+    return sorted(lease["ip-address"] for lease in (reply.get("arguments") or {}).get("leases") or [])
+
+
+def _wipe_leases(host):
+    for ip in _lease_ips(host):
+        st.kea_command(host, "lease4-del", arguments={"ip-address": ip})
+
+
+def _reservations_in_daemon(node):
+    host = node.replace("sys-", "")
+    reply = st.kea_command(host, "config-get")
+    assert reply and reply.get("result") == 0, f"config-get on {host}: {reply}"
+    subnet = next(s for s in reply["arguments"]["Dhcp4"]["subnet4"] if s["id"] == SUBNET)
+    return sorted(_identifier(row) for row in subnet.get("reservations") or [])
+
+
+def _reservations_in_file(node):
+    subnet = next(s for s in json.loads(st.kea_conf_bytes(node))["Dhcp4"]["subnet4"] if s["id"] == SUBNET)
+    return sorted(_identifier(row) for row in subnet.get("reservations") or [])
+
+
+def _identifier(row):
+    return (
+        str(next(row[key] for key in ("hw-address", "client-id", "duid", "circuit-id", "flex-id") if key in row))
+        .replace(":", "")
+        .lower()
+    )
+
+
+def _restart(node):
+    st.dexec(node, "/usr/local/bin/keactl", "restart")
+    host = node.replace("sys-", "")
+    st.wait_for(lambda: st.kea_answers(host), timeout=60, what=f"{host} answering after its restart")
+
+
+REVISIONS = """
+from jen.models import db
+with app.app_context():
+    with db.jen_db() as c, c.cursor() as cur:
+        cur.execute(
+            "SELECT server_id, COUNT(*) AS n FROM kea_config_revisions WHERE service='dhcp4' "
+            "AND source NOT IN ('pending', 'damaged', 'rendering') GROUP BY server_id"
+        )
+        emit({str(r["server_id"]): r["n"] for r in cur.fetchall()})
+"""
+
+
+def _revisions():
+    out, proc = st.jen_py(REVISIONS, check=False)
+    assert out, f"no answer counting Config history:\n{proc.stdout[-800:]}\n{proc.stderr[-800:]}"
+    return out[0]
+
+
+def _add_reservation(web, ip, mac, hostname):
+    r = web.post("/reservations/add", data={"ip": ip, "mac": mac, "hostname": hostname, "subnet_id": str(SUBNET)})
+    return r
+
+
+# ── 27. first run to a Leases page ────────────────────────────────────────────────────────────────────────────────────
+
+LEASE_PAGE_SCRIPT = """
+from jen.services import kea_store
+with app.app_context():
+    page = kea_store.lease_page(kea_store.LeaseQuery(), scope=kea_store.Scope.ALL)
+    emit({"ips": sorted(row["ip"] for row in page.rows), "total": page.total, "engine": kea_store.engine().leases})
+"""
+
+
+def test_27_first_run_a_leases_page_shows_the_rows_lease4_get_all_answers(stack):
+    """INVARIANT: with Kea's leases in a lease file and no database in Jen's config, the Leases page (and the service under it, asked from a brand-new Jen process with
+    nothing cached) shows exactly the leases Kea itself lists with `lease4-get-all`, and no lease Kea does not have."""
+    _wipe_leases("kea-a")
+    _lease("kea-a", 101, "02:69:00:00:00:01", "lf-one")
+    _lease("kea-a", 102, "02:69:00:00:00:02", "lf-two")
+    _lease("kea-a", 103, "02:69:00:00:00:03")
+    try:
+        from_kea = _lease_ips("kea-a")
+        assert from_kea == [f"{NET}.101", f"{NET}.102", f"{NET}.103"], f"the stack's own premise: {from_kea}"
+        out, proc = st.jen_py(LEASE_PAGE_SCRIPT, check=False)
+        rows = emitted(out)
+        assert rows is not None, f"no answer from the lease service:\n{proc.stdout[-1500:]}\n{proc.stderr[-1500:]}"
+        assert rows["engine"] == "api", f"INVARIANT: with no [kea_db] the leases are read from Kea itself: {rows}"
+        assert rows["ips"] == from_kea and rows["total"] == len(from_kea), (
+            f"INVARIANT: the service's rows are lease4-get-all's: Kea {from_kea}, Jen {rows}"
+        )
+        web = st.Web().login()
+        page = web.get("/leases")
+        assert page.status_code == 200, page.status_code
+        for ip in from_kea:
+            assert ip in page.text, f"INVARIANT: {ip} is a lease of Kea's and is on the page"
+        assert f"{NET}.150" not in page.text, "INVARIANT: nothing the page shows is a lease Kea does not have"
+        assert "did not answer" not in page.text and "Traceback" not in page.text
+    finally:
+        _wipe_leases("kea-a")
+
+
+# ── 28. a lease released ──────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_28_a_lease_released_in_jen_is_gone_from_kea(stack):
+    """INVARIANT: Release lease on a lease-file install is Kea's own `lease4-del`: after it the lease is gone from `lease4-get`, from `lease4-get-all` and from the page,
+    and the lease next to it is untouched."""
+    _wipe_leases("kea-a")
+    _lease("kea-a", 111, "02:69:00:00:00:11", "lf-release")
+    _lease("kea-a", 112, "02:69:00:00:00:12", "lf-stays")
+    try:
+        web = st.Web().login()
+        r = web.post("/leases/release", data={"ip": f"{NET}.111"}, page="/leases")
+        assert r.status_code == 200 and f"Lease for {NET}.111 released." in r.text, (
+            f"INVARIANT: Jen says the lease was released: {r.status_code} {r.text[-600:]}"
+        )
+        gone = st.kea_command("kea-a", "lease4-get", arguments={"ip-address": f"{NET}.111"})
+        assert gone and gone.get("result") == 3, f"INVARIANT: the lease is gone from Kea itself: {gone}"
+        assert _lease_ips("kea-a") == [f"{NET}.112"], "INVARIANT: only the released lease was removed"
+        page = web.get("/leases").text
+        assert f"{NET}.111" not in page and f"{NET}.112" in page
+    finally:
+        _wipe_leases("kea-a")
+
+
+# ── 29. a reservation added in Jen ────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_29_a_reservation_added_in_jen_is_in_the_daemon_the_file_and_after_a_restart_with_one_revision(stack):
+    """INVARIANT: with no database for Kea, a reservation added in Jen is written ONCE to Kea's configuration file: it is in each daemon's `config-get`, in each host's
+    file, and still there after both daemons restart, and Config history gained ONE revision per server for it (the `rendering` rows the host's own write leaves, BR42, are not
+    a person's revisions and are not counted)."""
+    before = _revisions()
+    web = st.Web().login()
+    r = _add_reservation(web, f"{NET}.50", "aa:bb:cc:99:00:41", "sys-lf-add")
+    assert r.status_code == 200 and f"Reservation added: {NET}.50" in r.text, (
+        f"INVARIANT: Jen says the reservation was added: {r.status_code} {re.sub(r'<[^>]+>', ' ', r.text)[-800:]}"
+    )
+    wanted = "aabbcc990041"
+    for node in (st.KEA_A, st.KEA_B):
+        assert wanted in _reservations_in_daemon(node), f"INVARIANT: {node}'s daemon runs the reservation"
+        assert wanted in _reservations_in_file(node), f"INVARIANT: {node}'s file holds the reservation"
+    for node in (st.KEA_A, st.KEA_B):
+        _restart(node)
+    for node in (st.KEA_A, st.KEA_B):
+        assert wanted in _reservations_in_daemon(node), f"INVARIANT: the reservation survives {node}'s restart"
+    after = _revisions()
+    gained = {server: after.get(server, 0) - before.get(server, 0) for server in after}
+    assert gained and all(n == 1 for n in gained.values()), (
+        f"INVARIANT: one Config history revision per server for one save: {gained} (before {before}, after {after})"
+    )
+
+
+# ── 30. BR1: eight saves one second apart ─────────────────────────────────────────────────────────────────────────────
+
+
+def test_30_eight_reservation_saves_one_second_apart_all_succeed_and_kea_keeps_running(stack):
+    """INVARIANT (BR1): on a host in File mode (Jen writes the file over SSH and restarts Kea) eight reservation saves one second apart all succeed, Kea runs on both
+    hosts afterward and every reservation is in every file. WHAT THIS STACK CANNOT SHOW: there is no systemd in the container (`compose/kea-node/systemctl` is a stand-in
+    that restarts the daemon with `keactl`, with no start limit and no `failed` state), so `systemctl is-failed` is not asked: its stand-in answers success to every verb it
+    does not know. The unit's start limit (5 starts in 10 s) is proven on real systemd elsewhere: reader K's burst cell and the product's own pacing test, not here."""
+    web = st.Web().login()
+    macs = []
+    results = []
+    for n in range(1, 9):
+        mac = f"aa:bb:cc:99:01:{n:02x}"
+        macs.append(mac.replace(":", ""))
+        started = time.monotonic()
+        r = _add_reservation(web, f"{NET}.{60 + n}", mac, f"sys-lf-burst-{n}")
+        results.append(
+            (n, r.status_code, f"Reservation added: {NET}.{60 + n}" in r.text, round(time.monotonic() - started, 1))
+        )
+        # one second after the save began, or when it ended if that took longer
+        time.sleep(max(0.0, 1.0 - (time.monotonic() - started)))
+    failed = [row for row in results if row[1] != 200 or not row[2]]
+    assert not failed, f"INVARIANT: every save of eight succeeds (n, status, said added, seconds): {results}"
+    for node in (st.KEA_A, st.KEA_B):
+        assert st.kea_running(node), f"INVARIANT: kea-dhcp4 runs on {node} after the burst"
+        assert st.kea_answers(node.replace("sys-", "")), f"INVARIANT: {node}'s daemon answers"
+        in_file = _reservations_in_file(node)
+        missing = [mac for mac in macs if mac not in in_file]
+        assert not missing, f"INVARIANT: every reservation of the burst is in {node}'s file; missing {missing}"
+        in_daemon = _reservations_in_daemon(node)
+        assert not [mac for mac in macs if mac not in in_daemon], f"INVARIANT: and in {node}'s daemon"
+
+
+# ── 31. Kea stopped ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+ALERT_STATES = """
+from jen.models import db
+with app.app_context():
+    with db.jen_db() as c, c.cursor() as cur:
+        cur.execute("SELECT setting_key, setting_value FROM settings WHERE setting_key LIKE 'alert_state:%'")
+        states = {r["setting_key"]: r["setting_value"] for r in cur.fetchall()}
+        cur.execute("SELECT COUNT(*) AS n FROM alert_log")
+        logged = cur.fetchone()["n"]
+        cur.execute("SELECT COUNT(*) AS n FROM devices")
+        devices = cur.fetchone()["n"]
+    emit({"states": states, "logged": logged, "devices": devices})
+"""
+
+KEA_DOWN_SCRIPT = """
+from jen.services import alerts
+sent = []
+def counting(alert_type, *args, **kwargs):
+    sent.append(alert_type)
+    return None
+alerts.send_alert = counting
+with app.app_context():
+    srv = next(s for s in extensions.KEA_SERVERS if s["name"] == "kea-a")
+    results = [alerts.check_kea_status_alert(srv, False) for _ in range(6)]
+emit({"results": results, "sent": sent})
+"""
+
+
+def _alert_facts():
+    out, proc = st.jen_py(ALERT_STATES, check=False)
+    assert out, f"no answer reading the alert state:\n{proc.stdout[-800:]}\n{proc.stderr[-800:]}"
+    return out[0]
+
+
+def test_31_kea_stopped_the_pages_say_unavailable_there_is_no_alert_storm_and_nothing_is_cleared(stack):
+    """INVARIANT: with kea-a (the server Jen reads) stopped, the Leases page and the Reservations page answer, say that Kea did not answer (never an empty list, never a
+    traceback), the Kea-down alert is sent at most once however often the loop asks, and nothing Jen keeps is cleared: every alert state that was stored is still stored with its
+    value and the device list has as many rows as before. When Kea is back the pages show its leases again."""
+    web = st.Web().login()
+    _wipe_leases("kea-a")
+    _lease("kea-a", 121, "02:69:00:00:00:21", "lf-down")
+    before = _alert_facts()
+    try:
+        st.dexec(st.KEA_A, "/usr/local/bin/keactl", "stop")
+        st.wait_for(lambda: not st.kea_answers("kea-a"), timeout=30, what="kea-a stopped")
+        leases = web.get("/leases")
+        reservations = web.get("/reservations")
+        for name, r in (("Leases", leases), ("Reservations", reservations)):
+            assert r.status_code == 200, f"INVARIANT: the {name} page answers while Kea is stopped: {r.status_code}"
+            assert "Traceback" not in r.text and "Internal Server Error" not in r.text, f"the {name} page broke"
+            assert "did not answer" in r.text, (
+                f"INVARIANT: the {name} page says that Kea did not answer: {re.sub(r'<[^>]+>', ' ', r.text)[-600:]}"
+            )
+        assert f"{NET}.121" not in leases.text, (
+            "INVARIANT: a list that could not be read is not shown as an empty one or a stale one"
+        )
+        time.sleep(40)  # a full cycle of the background loop with Kea down
+        out, proc = st.jen_py(KEA_DOWN_SCRIPT, check=False)
+        down = emitted(out)
+        assert down is not None, f"no answer from the alert script:\n{proc.stdout[-1500:]}\n{proc.stderr[-1500:]}"
+        assert set(down["sent"]) <= {"kea_down"} and len(down["sent"]) <= 1, (
+            f"INVARIANT: no alert storm: six asks sent {down['sent']} ({down['results']})"
+        )
+        after = _alert_facts()
+        cleared = [key for key in before["states"] if key not in after["states"]]
+        assert not cleared, f"INVARIANT: no stored alert state was cleared by a read that failed: {cleared}"
+        assert after["devices"] == before["devices"], (
+            f"INVARIANT: no device was dropped: {before['devices']} -> {after['devices']}"
+        )
+        assert after["logged"] - before["logged"] <= 2, (
+            f"INVARIANT: the alert log did not fill: {before['logged']} -> {after['logged']}"
+        )
+    finally:
+        st.dexec(st.KEA_A, "/usr/local/bin/keactl", "start", check=False)
+        st.wait_for(lambda: st.kea_answers("kea-a"), timeout=60, what="kea-a back")
+    page = web.get("/leases")
+    assert page.status_code == 200 and f"{NET}.121" in page.text and "did not answer" not in page.text, (
+        "INVARIANT: with Kea back the page shows its leases again"
+    )
+    _wipe_leases("kea-a")
+
+
+# ── 32. the hooks missing ─────────────────────────────────────────────────────────────────────────────────────────────
+
+LEASE_HOOK = "libdhcp_lease_cmds.so"
+
+
+def test_32_a_kea_without_the_lease_commands_hook_is_named_by_the_page_health_and_the_doctor(stack, request):
+    """INVARIANT: a Kea that does not load `libdhcp_lease_cmds.so`, on an install that reads its leases from Kea, is said to lack THAT hook: by the Leases page, by Health's
+    "Kea hooks loaded" check (a failure that names the file) and by the Doctor page. The Doctor's own wording is RECORDED as the scenario's note: its findings are about the
+    configuration and may not name a hook, in which case the note says so and the assertion is that the page answers."""
+    conf = json.loads(st.kea_conf_bytes(st.KEA_A))
+    hooks = conf["Dhcp4"]["hooks-libraries"]
+    kept = [h for h in hooks if not h["library"].endswith(LEASE_HOOK)]
+    assert len(kept) == len(hooks) - 1, f"the stack's premise: kea-a loads {LEASE_HOOK}: {hooks}"
+    conf["Dhcp4"]["hooks-libraries"] = kept
+    st.dexec(st.KEA_A, "sh", "-c", f"cat > {st.KEA_CONF}", input=json.dumps(conf, indent=2))
+    _restart(st.KEA_A)
+    web = st.Web().login()
+
+    leases = web.get("/leases")
+    text = re.sub(r"<[^>]+>", " ", leases.text)
+    assert leases.status_code == 200 and LEASE_HOOK in text, (
+        f"INVARIANT: the Leases page names the missing hook: {leases.status_code} {text[-700:]}"
+    )
+
+    def health_row():
+        r = web.get("/health-center/data")
+        if r.status_code != 200:
+            return None
+        row = next((c for c in r.json()["checks"] if c["id"] == "kea_hooks"), None)
+        return row if row and row["status"] == "fail" else None
+
+    row = st.wait_for(health_row, timeout=90, interval=3, what="Health's kea_hooks check failing")
+    assert LEASE_HOOK in row["detail"], f"INVARIANT: Health names the hook: {row}"
+
+    doctor = web.get("/tools/doctor")
+    assert doctor.status_code == 200, f"the Doctor page answers: {doctor.status_code}"
+    named = LEASE_HOOK in doctor.text
+    note = f"the Doctor page {'names' if named else 'does not name'} {LEASE_HOOK}"
+    request.node.user_properties.append(("note", note))  # the summary prints it (conftest.pytest_runtest_logreport)
+    assert "Traceback" not in doctor.text

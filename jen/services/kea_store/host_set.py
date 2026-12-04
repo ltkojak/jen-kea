@@ -257,17 +257,36 @@ class ConfigPart:
 
     rows: tuple
     has_database: bool
+    #: Kea's `ip-reservations-unique` (its default is true): False only when the running configuration says `false`, which lets two clients of
+    #: one subnet be reserved the same address
+    ip_unique: bool = True
 
 
 _lock = threading.Lock()
 #: {server key: (monotonic time, ConfigPart or the StoreUnavailable that was the answer)}. `tests/test_cache_resets.py` knows it.
 _config_cache: dict = {}
+#: (Q269, BR12) {server key: how many reservations the configuration file held at the last SUCCESSFUL read of this process}. Kept without a time
+#: limit and forgotten by nothing but a restart (`drop` does not clear it): it answers one question, whether a file that cannot be read now
+#: may hold reservations. `tests/test_cache_resets.py` knows it.
+_last_file_count: dict = {}
 
 
 def drop() -> None:
     """Forget what was read of Kea's configuration: the next read asks Kea. After every write of a reservation."""
     with _lock:
         _config_cache.clear()
+
+
+def _server_key(server: dict):
+    return server.get("id") if server.get("id") is not None else _name(server)
+
+
+def file_may_hold_reservations() -> bool:
+    """(Q269, BR12) Whether the configuration file of the active server may hold a reservation, as far as this process knows: False only when
+    its last successful read showed none; True when it showed one or more, and True when there has been no successful read yet."""
+    with _lock:
+        count = _last_file_count.get(_server_key(_server()))
+    return count is None or count > 0
 
 
 def _ask_config(server: dict) -> ConfigPart:
@@ -284,14 +303,16 @@ def _ask_config(server: dict) -> ConfigPart:
         raise StoreUnavailable(NO_CONFIG.format(server=_name(server)))
     found = facts.detect(dhcp4)
     # nothing else of the reply is kept: its database sections carry a password
-    return ConfigPart(tuple(rows_of_config(dhcp4)), bool(found and found.hosts))
+    return ConfigPart(
+        tuple(rows_of_config(dhcp4)), bool(found and found.hosts), dhcp4.get("ip-reservations-unique") is not False
+    )
 
 
 def config_part(fresh: bool = False) -> ConfigPart:
     """`ConfigPart` of the active server, at most `CONFIG_TTL` seconds old (`fresh`: asked now). A Kea that did not answer is remembered
     for as long, so a page does not wait for it once per statement. Raises `StoreUnavailable`."""
     server = _server()
-    key = server.get("id") if server.get("id") is not None else _name(server)
+    key = _server_key(server)
     now = time.monotonic()
     with _lock:
         held = _config_cache.get(key)
@@ -300,17 +321,33 @@ def config_part(fresh: bool = False) -> ConfigPart:
             answer = _ask_config(server)
         except StoreUnavailable as error:
             answer = error
-        held = (now, answer)
+        # (Q269, BR2) stamped when the answer ARRIVED: a Kea that took the whole wait to say nothing was stored already `CONFIG_TTL` old,
+        # so the next statement of the same page waited for it again
+        held = (time.monotonic(), answer)
         with _lock:
             _config_cache[key] = held
+            if isinstance(answer, ConfigPart):
+                _last_file_count[key] = len(answer.rows)
     if isinstance(held[1], StoreUnavailable):
         raise StoreUnavailable(held[1].sentence)
     return held[1]
 
 
+def server_version(server: dict) -> str:
+    """(Q269, R37) The version line `version-get` gives for `server` ("" when it did not answer): what an export says of the Kea it asked."""
+    from jen.services import kea as _kea
+
+    return _kea.probe_kea_health(server).get("version") or ""
+
+
 def database_rows_from_kea() -> list:
-    """Every reservation of Kea's hosts database, asked of Kea itself, in Kea's own order: the one place `reservation-get-page` is sent,
-    with the one limit.
+    """Every reservation of Kea's hosts database as rows (`rows_of_kea`), in Kea's own order. See `database_hosts_from_kea`."""
+    return rows_of_kea(database_hosts_from_kea())
+
+
+def database_hosts_from_kea() -> list:
+    """(Q269, R37) Every reservation of Kea's hosts database, asked of Kea itself, in Kea's own order, as the objects `reservation-get-page`
+    returned: the one place `reservation-get-page` is sent, with the one limit. The export of such a database is these objects, unread.
 
     Kea pages through its sources in turn: source 0 is its configuration file, 1 and up are its hosts databases, and each reply's
     `next.source-index` says which source that page came from. kea-dhcp4 3.0.5 does this whatever `operation-target` is named
@@ -348,7 +385,7 @@ def database_rows_from_kea() -> list:
             logger.error(f"a page of Kea's answer to {command} does not say which source it came from")
             raise StoreUnavailable(NOT_READABLE.format(server=_name(server), command=command))
         if source >= 1:
-            out.extend(rows_of_kea(hosts))
+            out.extend(hosts)
         arguments = {**arguments, "from": following["from"], "source-index": source}
     logger.error(f"Kea holds more reservations than Jen reads ({MAX_PAGES * HOST_PAGE_LIMIT})")
     raise StoreUnavailable(NOT_READABLE.format(server=_name(server), command=command))

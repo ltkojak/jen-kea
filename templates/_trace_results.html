@@ -7,6 +7,7 @@
     {% if watching %}<strong>Watching</strong> — refreshing every {{ watch_step }} s, stops after {{ watch_max // 60 }} minutes or when you leave the page; ask the device to renew and watch the exchange land.{% endif %}
 </div>
 
+{% if reservations_unread is defined and reservations_unread %}<div class="form-hint">Reservations could not be read: {{ reservations_unread }}</div>{% endif %}
 {% if explained %}
 <div class="card u-e25041">
     <div class="card-header"><span class="card-title">{{ icon("compass") }} What Jen expects</span>

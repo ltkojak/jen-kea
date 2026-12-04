@@ -49,6 +49,17 @@ logger = logging.getLogger(__name__)
 
 REQUIRED_HOOKS = ["host_cmds", "lease_cmds"]
 
+#: (Q269, R40) What a config with NO Kea database needs: Jen reads the leases and the hosts database through Kea (`lease4-get-page`, `reservation-get-page`,
+#: `stat-lease4-get`), so the three command libraries are loaded, by bare file name (`kea-dhcp4 -t` takes one: measured on 3.0.5, `pass/q266/f7_noble.txt`).
+MEMFILE_HOOKS = ["libdhcp_lease_cmds.so", "libdhcp_host_cmds.so", "libdhcp_stat_cmds.so"]
+MEMFILE_LEASE_DATABASE = {"type": "memfile", "persist": True, "lfc-interval": 3600}
+
+
+def has_lease_database(lease_db: dict) -> bool:
+    """Whether the store a config is authored for is a MySQL database: `[kea_db]` (or the form) names a host. Else Kea's own lease file (memfile)."""
+    return bool(str((lease_db or {}).get("host") or "").strip())
+
+
 # Kea's own documented defaults (see the ARM) — used only when nothing
 # more specific (a sibling config, or the operator's own input) exists.
 DEFAULT_TIMERS = {
@@ -403,7 +414,11 @@ def build_new_kea_config(
     `control-socket` map exactly as every prior release emitted.
     """
     timers = DEFAULT_TIMERS[service]
-    hooks_libraries = [{"library": os.path.join(hooks_dir, f"libdhcp_{h}.so")} for h in REQUIRED_HOOKS]
+    with_database = has_lease_database(lease_db)
+    if with_database:
+        hooks_libraries = [{"library": os.path.join(hooks_dir, f"libdhcp_{h}.so")} for h in REQUIRED_HOOKS]
+    else:
+        hooks_libraries = [{"library": name} for name in MEMFILE_HOOKS]
 
     subnet_blocks = []
     for sid, info in subnets.items():
@@ -450,13 +465,17 @@ def build_new_kea_config(
     section = {
         "interfaces-config": {"interfaces": interfaces},
         **control,
-        "lease-database": {
-            "type": lease_db.get("type", "mysql"),
-            "host": lease_db["host"],
-            "user": lease_db["user"],
-            "password": lease_db["password"],
-            "name": lease_db["name"],
-        },
+        "lease-database": (
+            {
+                "type": lease_db.get("type", "mysql"),
+                "host": lease_db["host"],
+                "user": lease_db["user"],
+                "password": lease_db["password"],
+                "name": lease_db["name"],
+            }
+            if with_database
+            else dict(MEMFILE_LEASE_DATABASE)
+        ),
         "hooks-libraries": hooks_libraries,
         **timers,
     }

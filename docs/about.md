@@ -50,8 +50,11 @@ Public License v3. The source is at
   Kea Control Agent (deprecated by ISC in Kea 3.0, removed in 3.2) or
   per-daemon HTTP(S) control sockets (required from Kea 3.2 onward;
   Jen can set these up).
-- MySQL or MariaDB, used both by Kea (leases, reservations, options)
-  and by Jen (users, settings, audit log, config history).
+- MySQL or MariaDB for Jen's own data (users, settings, audit log, config
+  history). Kea may keep its leases in a file, MySQL or PostgreSQL and its
+  reservations in its configuration file or a hosts database; Jen reads
+  Kea's MySQL tables when it has an account on them, and asks Kea itself
+  otherwise.
 
 See the [compatibility table](../README.md#compatibility) for the
 exact Kea, OS, database, and Python versions tested in CI.
@@ -75,7 +78,8 @@ and nothing they do not say is claimed. Checked on 2026-10-02 against ISC's page
   pools, reservations, and options — with monitoring and diagnostics
   built around that.
 - **Database.** Stork requires PostgreSQL. Jen requires MySQL or
-  MariaDB — the same database family Kea itself typically uses.
+  MariaDB for its own data; Kea's own database may be MySQL, MariaDB or
+  PostgreSQL, or none.
 - **Access control.** Both support role-based access: Stork has three
   built-in groups (`super-admin`, `admin`, `read-only`) with local
   accounts, or LDAP through a hook; Jen has three roles (Superadmin, Admin, Viewer)

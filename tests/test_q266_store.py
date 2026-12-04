@@ -65,6 +65,8 @@ def kea(monkeypatch):
     found = KeaInMemory(_leases())
     monkeypatch.setattr(kea_svc, "kea_command", found)
     monkeypatch.setattr(kea_svc, "get_active_kea_server", lambda: SERVER)
+    # (Q269) the one server these tests stand in for: a lease delete goes to every configured server
+    monkeypatch.setattr(extensions, "KEA_SERVERS", [SERVER])
     monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
     monkeypatch.setattr(api_engine, "_now", lambda: NOW + 1)
     api_engine.SNAPSHOT.drop()
@@ -419,7 +421,8 @@ class TestWhichStatementsACallerGets:
         assert set(plain) == {"jen/routes/api.py", "jen/routes/reservations.py", "jen/services/reservation_notes.py"}
         # (Q268) the notes' module holds three: the identity of the database being read (`_current_identity`), the keys of row ids (`_keys_of_hosts`)
         # and the count of notes with no reservation (`without_a_reservation`)
-        assert plain["jen/routes/api.py"] == 4 and plain["jen/services/reservation_notes.py"] == 3
+        # (Q269, BR10) the REST create asks `taken_by_another` on its own read before it writes: five
+        assert plain["jen/routes/api.py"] == 5 and plain["jen/services/reservation_notes.py"] == 3
 
 
 class TestRequiredHooks:
@@ -719,7 +722,8 @@ class TestARouteShowsOnlyTheStoresOwnSentence:
                 "except __store.StoreUnavailable as e:"
             )
         # (Q268) the Windows import: the place reservations are written is asked of the store, and its own sentence is a line of the import's results
-        assert counts == {"leases": 4, "subnets": 3, "devices": 1, "search": 1, "dashboard": 1}
+        # (Q269, BR22) a release and a bulk release say the store's sentence when whether a client is reserved cannot be told: six in leases
+        assert counts == {"leases": 6, "subnets": 3, "devices": 1, "search": 1, "dashboard": 1}
 
 
 class TestAnUpgradeKeepsKeaDb:

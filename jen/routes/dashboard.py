@@ -468,17 +468,20 @@ def api_stats():
                 if ver.get("result") == 0:
                     v = (ver.get("arguments") or {}).get("extended", ver.get("text", ""))
                     srv["version"] = v.splitlines()[0] if v else ""
-        return jsonify(
-            {
-                "subnets": stats,
-                "pool_sizes": pool_sizes,
-                "kea_up": any(s["up"] for s in server_statuses),
-                "kea_version": kea_version,
-                "servers": server_statuses,
-                "kea_config_error": kea_config_error,
-                "subnets6": subnets6,
-            }
-        )
+        answer = {
+            "subnets": stats,
+            "pool_sizes": pool_sizes,
+            "kea_up": any(s["up"] for s in server_statuses),
+            "kea_version": kea_version,
+            "servers": server_statuses,
+            "kea_config_error": kea_config_error,
+            "subnets6": subnets6,
+        }
+        # (Q269, BR12) the reservation counts above hold the table's rows alone while Kea's file cannot be read: the answer says so, additively
+        unread = __store.config_reservations_unread()
+        if unread:
+            answer["incomplete"], answer["warning"] = True, unread
+        return jsonify(answer)
     except __store.SAID_WHY as e:
         # (Q266, BO5) the store said why (Kea not answering, its lease commands not loaded): its own sentence, with the answer's usual shape
         logger.error(f"api_stats error: {e}")

@@ -105,6 +105,7 @@ def trace_page():
         "error": "",
         "groups": None,
         "note": "",
+        "reservations_unread": "",
         "explained": None,
         "subnet_id": None,
         "total_events": 0,
@@ -122,6 +123,9 @@ def trace_page():
             mac_hex = _hex_identifier(mac_raw)
             lease = _load_lease(mac_hex)
             reservations = _load_reservations(mac_hex, "")
+            ctx["reservations_unread"] = __subject.unread_of(
+                reservations
+            )  # (Q269, BR17) shown beside "What Jen expects"
             subnet_map = get_accessible_subnet_map()
             known_subnets = {int(lease["subnet_id"])} if lease and lease.get("subnet_id") else set()
             known_subnets |= {int(r["subnet_id"]) for r in reservations if r["subnet_id"]}

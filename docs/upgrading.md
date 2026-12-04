@@ -11,6 +11,24 @@ item below. The previous page, covering everything since 7.1.0 through
 the 7.2.0 baseline, is archived at
 [`docs/release-history/upgrading-7.1.0-to-7.2.0.md`](release-history/upgrading-7.1.0-to-7.2.0.md).
 
+## 7.3.0-beta.5: Kea is not restarted too often, an HA pair is handled as a pair, and no Kea database means an export
+
+One step (7.3.0-beta.5). No migration, no helper build, no sudoers line. An install whose every reservation and lease is in Kea's MySQL database has nothing to do, and sees one difference: item 2 below.
+
+**1. A server in File mode no longer stops Kea with a run of reservation saves.** If you run 7.3.0-beta.4 with a server in File mode and keep reservations in Kea's configuration file, six saves in ten seconds could leave Kea `failed` with no DHCP. Jen now sends at most four restarts to one daemon of one server in eleven seconds; a fifth waits and the change says so. If Kea is already `failed` with `start-limit-hit`, run `sudo systemctl reset-failed kea-dhcp4-server` and then `sudo systemctl start kea-dhcp4-server` on the Kea host (the unit is `isc-kea-dhcp4-server` on older Ubuntu packages).
+
+**2. An Add that repeats an address or a client is refused.** The Add form and the REST create now refuse an address, or a client, that already has a reservation in the same subnet, whichever store holds it. The form shows a field error and REST answers 409. A script that relied on Kea being asked, and on Kea's answer, sees this answer first. The CSV import already did this.
+
+**3. A page that cannot read the file's reservations says so.** If Kea does not answer for a moment, a delete, a release, an import, a subnet delete and the alerts' stale pass now refuse or skip with the sentence, where 7.3.0-beta.4 acted as if the file held none. Search, the dashboard's stats and the REST list and stats show what they have and say the file's reservations are missing (`"incomplete": true` and `"warning"` in REST). The CSV export and DDNS Reconcile refuse when Jen last saw reservations in the file. Investigation and the Configuration Doctor say "could not be read" where they said "No reservation" or "No findings".
+
+**4. If you run two Kea servers as an HA pair and read leases from Kea itself:** a release now deletes the lease on both servers (Kea's HA never copies a lease command to the partner, and a sync brings a deleted lease back), and says which server did not answer. Health has a new check, "Kea pair". A configuration change is applied to one server, and the next server waits until the first is back in its HA state, for at most 15 seconds. The lease list is still one server's; Health warns when both servers say the other is down.
+
+**5. If your Kea has no MySQL database,** Settings, Databases has an export of Kea's hosts database (`kea-api`), the scheduled backup takes it, and a restore sends each reservation to Kea. If Kea keeps its reservations only in its configuration file, the export says so and the backup skips the Kea part with one line. Migrating Kea's database, the identifier repair, restoring a table export and exporting the lease table say why they are not there, and Health has no row for the Kea database check.
+
+**6. A starter `kea-dhcp4.conf` from the authoring page writes a lease file** when `[kea_db]` has no host, with the three command hooks. With a host it writes what it did before.
+
+**Scripts.** The changed words are listed in the CHANGELOG entry under "Words a script may match": the REST `incomplete` and `warning` fields, the 409 and 400 sentences of a create, the release sentence and the audit endings `Servers=` and `NotReached=`, the Health check `kea_pair`, and the export kind `kea-api`.
+
 ## 7.3.0-beta.4: reservations wherever Kea keeps them
 
 One step (7.3.0-beta.4). Migration 43 runs by itself. No helper build, no sudoers line. An install whose every reservation is in Kea's MySQL database has nothing to do.

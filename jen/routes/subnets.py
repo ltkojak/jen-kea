@@ -602,6 +602,8 @@ def delete_subnet(subnet_id):
     try:
         # the one subnet this account was checked for above; a count that cannot be made stops the delete (the `except` below)
         active_leases = __store.active_counts([subnet_id], scope=scope_for_user())[subnet_id]
+        # (Q269, BR21) a subnet whose only reservations are in Kea's file is not "empty" while that file cannot be read
+        __store.require_config_rows()
         with __store.statements(beside_leases=True) as db, db.cursor() as cur:
             cur.subnets_delete_subnet_1(subnet_id=subnet_id)
             reservations = cur.fetchone()["cnt"]

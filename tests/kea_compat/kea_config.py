@@ -33,6 +33,23 @@ FILE_RESERVATIONS = [
 ]
 
 
+#: (Q269, R35) The database the daemon keeps its leases and reservations in: `mysql` (the default) or `pgsql`, from $KEA_COMPAT_DB_KIND. The PostgreSQL
+#: legs of kea-compat.yml run the same rows against it; Jen has no driver for it and reads and writes through Kea.
+DB_KINDS = {"mysql": ("mysql", "libdhcp_mysql.so"), "pgsql": ("postgresql", "libdhcp_pgsql.so")}
+
+
+def db_kind() -> str:
+    kind = os.environ.get("KEA_COMPAT_DB_KIND", "mysql") or "mysql"
+    if kind not in DB_KINDS:
+        raise ValueError(f"KEA_COMPAT_DB_KIND must be one of {sorted(DB_KINDS)}, not {kind!r}")
+    return kind
+
+
+def db_type() -> str:
+    """The `type` Kea's configuration names for this leg's database."""
+    return DB_KINDS[db_kind()][0]
+
+
 def build(
     db_host="127.0.0.1",
     db_name="kea",
@@ -51,7 +68,7 @@ def build(
     vendor and user class options, and `store-extended-info` so the relay-agent options reach the lease row.
     `ddns=True` (v5.68.0-beta.9, Q144) turns DNS updates on toward a kea-dhcp-ddns that is NOT running, so the daemon logs its own
     DHCP4_DDNS_REQUEST_SEND_FAILED line - the probe records what that line carries."""
-    backend = {"type": "mysql", "host": db_host, "name": db_name, "user": db_user, "password": db_pass}
+    backend = {"type": db_type(), "host": db_host, "name": db_name, "user": db_user, "password": db_pass}
     cfg = {
         "Dhcp4": {
             # udp sockets + no hard failure when an interface can't be
@@ -84,8 +101,9 @@ def build(
             "hosts-database": dict(backend),
             "hooks-libraries": [
                 # Kea 3.0+ ships its database backends as hooks: without
-                # libdhcp_mysql the daemon has no "mysql" lease/host type.
-                {"library": f"{HOOKS_DIR}/libdhcp_mysql.so"},
+                # libdhcp_mysql the daemon has no "mysql" lease/host type
+                # (libdhcp_pgsql on a PostgreSQL leg, Q269).
+                {"library": f"{HOOKS_DIR}/{DB_KINDS[db_kind()][1]}"},
                 {"library": f"{HOOKS_DIR}/libdhcp_lease_cmds.so"},
                 {"library": f"{HOOKS_DIR}/libdhcp_host_cmds.so"},
             ],

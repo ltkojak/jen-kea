@@ -395,7 +395,7 @@ def active_lease_to_release(ip: str):
         return cur.fetchone()
 
 
-def release_lease(ip: str) -> int:
+def release_lease(ip: str, skip=()) -> int:  # `skip` is the API engine's (servers of a pair); one database has none
     """From `leases.release_lease` and `bulk_release_leases`: deletes the lease row at an address, and commits. How many rows. (Q266) It used to
     set the row's state to 1, which is Kea's DECLINED: Kea kept the address out of its pool until the old lease ran out, and Jen's own Problems
     page listed it as an address a client had refused. A released lease is a lease that is gone, here as where leases are read from Kea."""

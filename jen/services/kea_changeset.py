@@ -218,6 +218,54 @@ def change_lock(wait: float | None = None):
         _CHANGE_LOCK.release()
 
 
+# (Q269, plan R36) A change to one server of an HA pair puts THAT server in WAITING for about two seconds (no DHCP from it, and its partner does not take over
+# meanwhile), and two at once left the pair with no DHCP at all for 4.5 to 6.5 s (measured on kea-dhcp4 3.0.5, `docs/ARCHITECTURE.md` section 3.18). So between one
+# target's commit (an API `config-set`, or a restart) and the next target's, Jen asks the committed server's `ha-heartbeat` until it is back in a state it rests in.
+HA_SETTLE_SECONDS = 15.0
+HA_SETTLE_STEP = 0.5
+HA_RESTING_STATES = ("hot-standby", "load-balancing", "partner-down")
+_ha_clock = time.monotonic  # a test replaces these two names: no test sleeps for real
+_ha_sleep = time.sleep
+
+
+def _restart(t, service: str, daemon_label: str, lines: list) -> dict:
+    """THE restart of a target's daemon. `kea_host.service_action` paces restarts so that systemd's start limit on the Kea host is never reached by Jen's own (Q269, BR1); when this one
+    waited, a line says so and for how long."""
+    answer = _safe(_host.service_action, t.server, service, "restart")
+    if answer.get("waited"):
+        lines.append(
+            (
+                "warning",
+                f"⏳ {t.name}: waited {answer['waited']:g} s before restarting {daemon_label}. Restarting it more than a few times in ten seconds makes systemd refuse to start it.",
+            )
+        )
+    return answer
+
+
+def _wait_for_ha(t, service: str, lines: list) -> None:
+    """Wait (at most `HA_SETTLE_SECONDS`, polling every `HA_SETTLE_STEP`) until `t`'s server reports an HA state it rests in. A server that answers with no
+    HA state (HA is not configured on it) is not waited for. A timeout does not stop the change - the config is already proved by the phases before - and
+    adds one warning line. Never called for a single target."""
+    if service != "dhcp4":
+        return
+    from jen.services import kea as _kea
+
+    deadline = _ha_clock() + HA_SETTLE_SECONDS
+    while True:
+        reply = _kea.kea_command("ha-heartbeat", "dhcp4", server=t.server, timeout=3)
+        args = _kea.ha_arguments(reply)
+        if args is not None:
+            state = _kea.ha_text(args, "state", "")
+            if not state or state in HA_RESTING_STATES:
+                return
+        elif not reply.get("transport"):
+            return  # Kea answered, and has no HA command (or refused it): it is not in a pair
+        if _ha_clock() >= deadline:
+            lines.append(("warning", f"⚠️ {t.name} had not returned to its HA state after {HA_SETTLE_SECONDS:.0f} s"))
+            return
+        _ha_sleep(HA_SETTLE_STEP)
+
+
 _DETAIL_TAIL = 300
 #: (Q227, AM14) the part of the ROLLBACK FAILED line for an api target whose rollback raised before it reported anything
 ROLLBACK_NOT_KNOWN = "the rollback over the API stopped before it reported what was sent, so what the daemon and the file hold is not known (the Write mode card shows it; a pending change there is settled with Settle it now)"
@@ -603,7 +651,8 @@ def _run_change_unlocked(
     # ── Phase 3: commit sequentially, revert on the first failure ────
     committed: list[Target] = []
     # file targets first (written, not yet live), then api targets (live at once): the window in which servers disagree is the restarts only
-    for t in [t for t in targets if t.transport != "api"] + [t for t in targets if t.transport == "api"]:
+    commit_order = [t for t in targets if t.transport != "api"] + [t for t in targets if t.transport == "api"]
+    for at, t in enumerate(commit_order):
         if t.transport == "api":
             res = _safe(
                 _api.apply,
@@ -631,6 +680,10 @@ def _run_change_unlocked(
         if res.get("ok"):
             t.applied_sha = res.get("sha256")
             committed.append(t)
+            if t.transport == "api" and at < len(commit_order) - 1:
+                _wait_for_ha(
+                    t, service, lines
+                )  # (Q269) the next target's change waits for this one's server to be steady
             continue
 
         # First failure — revert every already-committed target.
@@ -671,8 +724,16 @@ def _run_change_unlocked(
                         )
                     )
                 continue
+            if done.transport == "api" and done is not committed[0]:
+                _wait_for_ha(
+                    done, service, lines
+                )  # (Q269) an api target put back is live at once: the next one waits for it
             if restart and done.transport == "file":
-                rres_restart = _safe(_host.service_action, done.server, service, "restart")
+                rres_restart = _restart(done, service, daemon_label, lines)
+                if rres_restart.get("ok") and done is not committed[0]:
+                    _wait_for_ha(
+                        done, service, lines
+                    )  # (Q269) the next target put back waits for this server to be steady
                 if not rres_restart.get("ok"):
                     # v5.65.6 (Q95) - this was a warning line and the status stayed "aborted", which is
                     # never persisted: the Servers banner never showed it and the operator could miss
@@ -765,9 +826,11 @@ def _run_change_unlocked(
         t for t in targets if t.transport == "file"
     ]  # an api target is live already and has nothing to restart
     if restart and restartable:
-        restarts = {
-            t.key: _safe(_host.service_action, t.server, service, "restart") for t in restartable
-        }  # by id, never by the free-text name
+        restarts = {}  # by id, never by the free-text name
+        for at, t in enumerate(restartable):
+            restarts[t.key] = _restart(t, service, daemon_label, lines)
+            if restarts[t.key].get("ok") and at < len(restartable) - 1:
+                _wait_for_ha(t, service, lines)  # (Q269) the next restart waits for this server to be steady
         failed = [t for t in restartable if not restarts[t.key].get("ok")]
         if failed:
             # A restart failed although the config passed preflight and was written: the daemon
@@ -893,8 +956,14 @@ def _put_everything_back(targets, service, summary, daemon_label, lines, *, rest
             )
             continue
         if not restart or t.transport != "file":
+            if t.transport == "api" and t is not targets[0]:
+                _wait_for_ha(
+                    t, service, lines
+                )  # (Q269) an api target put back is live at once: the next one waits for it
             continue
-        again = _safe(_host.service_action, t.server, service, "restart")
+        again = _restart(t, service, daemon_label, lines)
+        if again.get("ok") and t is not targets[0]:
+            _wait_for_ha(t, service, lines)  # (Q269) the next target put back waits for this server to be steady
         if not again.get("ok"):
             stuck.append(t)
             lines.append(

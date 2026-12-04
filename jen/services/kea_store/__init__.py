@@ -44,6 +44,7 @@ from jen.services.kea_store.model import (
 
 __all__ = [
     "API",
+    "CONFIG_NOT_SHOWN",
     "EXPIRING_SOON",
     "FEATURES",
     "HOSTS",
@@ -72,16 +73,20 @@ __all__ = [
     "active_leases_named",
     "active_leases_of_mac",
     "active_leases_of_subnet",
+    "addresses_are_unique",
     "active_named_leases",
     "active_subnet_of_mac",
     "available",
     "cltt_of_row",
     "config_reservations_read",
+    "config_reservations_unread",
     "declined_leases",
     "delete_stale_leases",
     "drop_lease_snapshot",
     "drop_reservations",
     "engine",
+    "export_kind",
+    "export_reservations",
     "held_rows_on",
     "is_active",
     "lease6_rows",
@@ -104,6 +109,8 @@ __all__ = [
     "release_lease",
     "required_hooks",
     "reservation_key",
+    "refuse_if_file_may_hold",
+    "require_config_rows",
     "reservation_page_on",
     "reservations_from_rows",
     "reservations_readable",
@@ -114,6 +121,7 @@ __all__ = [
     "statements6",
     "statements_over",
     "supports",
+    "taken_by_another",
 ]
 
 #: (Q266) The two halves of the store, as `available()` and `needs_sql()` take them.
@@ -129,6 +137,8 @@ FEATURES = {
     "ipv6": ("leases", "IPv6 leases and reservations"),
     "atomic_import": ("hosts", "An import that is saved whole or not at all"),
     "host_id": ("hosts", "A reservation addressed by its row id"),
+    # (Q269) "either": the ping of Kea's database applies when Jen reads ANY half from it
+    "database_ping": ("either", "Reaching Kea's database"),
 }
 
 _NOT_YET = {
@@ -151,6 +161,10 @@ def supports(feature: str) -> tuple:
         raise ValueError(f"unknown store feature: {feature!r}")
     half, what = FEATURES[feature]
     info = engine()
+    if half == "either":
+        if SQL in (info.leases, info.hosts):
+            return True, ""
+        return False, f"{what} needs Kea's MySQL database, and this install reads Kea's data from Kea itself."
     if getattr(info, half) == SQL:
         return True, ""
     return (
@@ -187,6 +201,37 @@ def reservations_readable() -> tuple:
     if engine().hosts == SQL or extensions.KEA_SERVERS:
         return True, ""
     return False, _hosts.NO_SERVER
+
+
+#: (Q269, R37) What an export of Kea's reservations is on this install: Kea's own MySQL tables, Kea's hosts database asked through Kea, or nothing
+#: (Kea keeps its reservations in its configuration file only, which Config history holds).
+EXPORT_TABLES = "tables"
+EXPORT_API = "api"
+EXPORT_NONE = "none"
+EXPORT_NONE_SENTENCE = "Kea keeps its reservations in its configuration file here; Jen's Config history holds them."
+
+
+def export_kind() -> str:
+    """(Q269) `EXPORT_TABLES` where reservations are read from Kea's MySQL tables; else `EXPORT_API` when Kea's own configuration names a hosts
+    database; else `EXPORT_NONE`. The engine decides, never a setting. Asks Kea (its configuration, kept ten seconds) only where reservations are asked
+    of Kea: raises `StoreUnavailable` when Kea cannot be asked."""
+    if engine().hosts == SQL:
+        return EXPORT_TABLES
+    return EXPORT_API if _hosts.config_part().has_database else EXPORT_NONE
+
+
+def export_reservations() -> dict:
+    """(Q269) Every reservation of Kea's hosts database as the objects Kea's own `reservation-get-page` returned, with the server asked and its
+    version: `{"reservations": [...], "server": name, "version": text}`. Raises `StoreUnavailable` when Kea cannot be asked or does not name a hosts
+    database: an export that could not read everything is never a shorter one."""
+    if export_kind() != EXPORT_API:
+        raise StoreUnavailable(
+            EXPORT_NONE_SENTENCE if engine().hosts != SQL else "Kea's reservations are in its MySQL tables here."
+        )
+    server = _hosts._server()
+    hosts = _hosts.database_hosts_from_kea()
+    version = _hosts.server_version(server)
+    return {"reservations": hosts, "server": _hosts._name(server), "version": version}
 
 
 #: (Q266, BO5) What a route may catch above its broad `except` and SHOW: the store's own two exceptions, whose `sentence` is written here
@@ -411,10 +456,11 @@ def active_lease_to_release(ip: str, *, scope):
     return _leases_of_every_subnet(scope).active_lease_to_release(ip)
 
 
-def release_lease(ip: str, *, scope) -> int:
+def release_lease(ip: str, *, scope, skip=()) -> int:
     """Deletes the lease at an address (Q266: it used to mark the row declined). 1 when a lease was deleted, 0 when there was none. The caller
-    has read `active_lease_to_release` and judged its subnet."""
-    return _leases_of_every_subnet(scope).release_lease(ip)
+    has read `active_lease_to_release` and judged its subnet. (Q269) `skip`: names of Kea servers that did not answer an earlier delete of the same
+    request, which are not asked again (a bulk release waits for a silent server once, not once per lease)."""
+    return _leases_of_every_subnet(scope).release_lease(ip, skip)
 
 
 def active_leases_of_subnet(subnet_id, *, scope):
@@ -474,6 +520,74 @@ def _config_rows_beside_the_table():
         return _hosts.config_part().rows
     except StoreUnavailable:
         return None
+
+
+#: (Q269, BR12) the ONE sentence a surface that shows reservations says when the file's reservations are missing from what it shows
+#: (`templates/_reservations_results.html` carries the same words; `tests/test_q269_n.py` holds them equal).
+CONFIG_NOT_SHOWN = "Kea did not answer, so reservations in its configuration file are not shown."
+
+
+def _config_unreadable():
+    """(Q269) The store's own sentence when this install reads reservations from Kea's database AND Kea's configuration file may hold some
+    that cannot be read now (Kea did not answer for it), else None. On an install that reads reservations from Kea itself the read raises
+    its own `StoreUnavailable`, so there is nothing to add there. One function, so that the unit suite can make it inert
+    (`tests/conftest.py`, beside `_config_rows_beside_the_table`)."""
+    from jen import extensions
+
+    if engine().hosts != SQL or not extensions.KEA_SERVERS:
+        return None
+    try:
+        _hosts.config_part()
+    except StoreUnavailable as error:
+        return error.sentence
+    return None
+
+
+def require_config_rows() -> None:
+    """(Q269) A function that needs the file's reservations to DECIDE or to CHANGE something calls this first: it raises `StoreUnavailable`
+    with the store's own sentence when they cannot be read. Without it, the table's own statements answer "none in the file" for a file that
+    was not read."""
+    sentence = _config_unreadable()
+    if sentence:
+        raise StoreUnavailable(sentence)
+
+
+def refuse_if_file_may_hold() -> None:
+    """(Q269, BR12) For what leaves Jen whole (the CSV export, the DDNS reconcile): `StoreUnavailable` with the store's sentence when the file's
+    reservations cannot be read AND this process last saw at least one in the file (or has not read it yet). A file last seen empty
+    changes nothing: the usual MySQL install keeps exporting with Kea stopped."""
+    sentence = _config_unreadable()
+    if sentence and _hosts.file_may_hold_reservations():
+        raise StoreUnavailable(sentence)
+
+
+def config_reservations_unread():
+    """(Q269, BR12) `CONFIG_NOT_SHOWN` while the file's reservations are missing from what a table over Kea's database shows, else None."""
+    return CONFIG_NOT_SHOWN if _config_unreadable() else None
+
+
+def addresses_are_unique() -> bool:
+    """(Q269) Whether Kea refuses a second reservation of one address in a subnet: its `ip-reservations-unique`, true unless the running
+    configuration says `false`. A Kea that cannot be asked is taken to refuse it (Kea's default); the callers ask after `require_config_rows()`."""
+    try:
+        return _hosts.config_part().ip_unique
+    except StoreUnavailable:
+        return True
+
+
+def taken_by_another(cur, subnet_id, ip: str, id_name: str, identifier_hex: str) -> tuple:
+    """(Q269, BR10) `(address taken, client taken)` in one subnet, over every source the cursor's statements read: the one check the CSV import,
+    the Add form and the REST create all make. The caller has called `require_config_rows()`. An address is never "taken" where Kea's own
+    `ip-reservations-unique` is `false` (`addresses_are_unique`): Kea accepts a second client at it there, and so does Jen."""
+    cur.reservations_import_reservations_3(ip=ip, subnet_id=subnet_id)
+    ip_taken = bool(cur.fetchone()) and addresses_are_unique()
+    if id_name == "hw-address":
+        cur.reservations_import_reservations_2(mac_bytes=identifier_hex, subnet_id=subnet_id)
+    else:
+        cur.reservation_by_key(
+            subnet_id=subnet_id, id_type=IDENTIFIER_TYPES.index(id_name), identifier_hex=identifier_hex
+        )
+    return ip_taken, bool(cur.fetchone())
 
 
 def config_reservations_read() -> bool:

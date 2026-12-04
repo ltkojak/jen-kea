@@ -164,13 +164,19 @@ class TestTheRoute:
         assert "f\"Exported tables: {', '.join(tables)}\"" in self.BODY
 
     def test_the_page_is_handed_the_tables_and_which_are_ticked(self):
-        assert "kea_tables=dbexport.KEA_EXPORT_TABLES," in ROUTE
+        assert 'kea_tables=kea_export["tables"],' in ROUTE
         assert "kea_default_tables=dbexport.KEA_EXPORT_DEFAULT_TABLES," in ROUTE
 
 
 def _card():
     start = PAGE.index("<!-- Kea Export -->")
-    return PAGE[start : PAGE.index("{% endif %}", PAGE.index("Download Kea Export"))]
+    # (Q269) the card is the first branch of `kea_export.kind`: from after its `if` to its `elif` (the `kea-api` export has no table picker)
+    begin = PAGE.index("{% if kea_export.kind == 'tables' %}", start) + len("{% if kea_export.kind == 'tables' %}")
+    header = PAGE[start:begin]
+    return (
+        header[: header.index("{% if kea_export.kind")]
+        + PAGE[begin : PAGE.index("{% elif kea_export.kind == 'api' %}", begin)]
+    )
 
 
 @pytest.fixture(scope="module")
@@ -218,7 +224,7 @@ class TestTheCard:
         assert "style=" not in heading, "by class: tools/extract_inline_styles.py turned the shared styles into classes"
         form = _card()[_card().index("<form") :]
         # Q248 (V4): the button's own style named a fixed black for its text; the color is the theme's now (.btn-warning) and the width that was left is a class
-        assert form.count("style=") == 1, "the one it has: the warning (the button had one until Q248)"
+        assert form.count("style=") == 0, "none: the warning's became a class in Q269 (the button's in Q248)"
         assert 'class="btn btn-warning u-046678"' in form and "color:black" not in form
 
     def test_an_all_box_follows_its_boxes(self):

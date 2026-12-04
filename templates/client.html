@@ -66,7 +66,8 @@
     </table>
 </div>
 {% elif not view %}
-<div class="card"><p class="u-5872de">No client matched that identifier, or you don't have access to it.</p></div>
+<div class="card"><p class="u-5872de">No client matched that identifier, or you don't have access to it.</p>{% if subject and subject.reservations_unread %}
+<p class="u-5872de" id="client-reservations-unread" role="status">Reservations could not be read: {{ subject.reservations_unread }}</p>{% endif %}</div>
 {% else %}
 
 {# Q248 (V38): the views of a client are tabs in the one in-page tab style (they were status badges in a card) #}
@@ -152,8 +153,11 @@
         {% endfor %}
         </tbody>
     </table>
-    {% else %}
+    {% elif not view.reservations_unread %}
     <p class="u-5872de">No reservation.</p>
+    {% endif %}
+    {% if view.reservations_unread %}
+    <p class="u-5872de" id="client-reservations-unread" role="status">Reservations could not be read: {{ view.reservations_unread }}</p>
     {% endif %}
     {% if view.reservations6 %}
     <table class="rowlist">

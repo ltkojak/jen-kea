@@ -52,6 +52,9 @@
         {% if result.reservation %}
         <div><div class="stat-label">Reservation</div><div class="mono">{{ result.reservation.ip }}</div></div>
         {% endif %}
+        {% if result.reservations_unread %}
+        <div><div class="stat-label">Reservation</div><div class="u-5872de" id="timeline-reservations-unread">Reservations could not be read: {{ result.reservations_unread }}</div></div>
+        {% endif %}
         {% if result.v6_addresses %}
         <div><div class="stat-label">IPv6 <span class="badge badge-tone-blue u-41ccf8">v6</span></div><div class="mono">{% for a in result.v6_addresses %}{{ a.address }}{% if a.type_name == 'IA_PD' %}/{{ a.prefix_len }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</div></div>
         {% endif %}

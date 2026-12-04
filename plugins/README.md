@@ -131,7 +131,7 @@ nothing new lives behind it, and importing it does no work:
 
 | Area | Names |
 |---|---|
-| Database | `jen_db()`, `kea_db()`, `kea6_db()` (context managers, preferred); `get_jen_db()`, `get_kea_db()` (raw connections — close what you open) |
+| Database | `jen_db()`, `kea_db()`, `kea6_db()` (context managers, preferred); `get_jen_db()`, `get_kea_db()` (raw connections — close what you open). **`kea_db()` is Kea's MySQL database and exists only where the install has one** (7.3.0): on an install whose Kea keeps its data in a lease file or PostgreSQL, or where Jen has no account on it, there is no `[kea_db]` host and a connection to it fails. The bundled plugins that read Kea's `hosts` table (ipam, network-discovery, watchdog, wol, dns-sync) need it until their own release, and do not see a reservation kept in Kea's configuration file |
 | Audit & settings | `audit(action, entity, details)`, `get_global_setting(key, default)`, `set_global_setting(key, value)` |
 | Access control | `assert_subnet_access(subnet_id)`, `get_accessible_subnet_map()`, `is_admin_or_above()`, `is_superadmin()`, decorators `admin_required`, `superadmin_required`, `viewer_or_above`; `can_access_subnet(subnet_id, *, allow_unattributed=False)` and `api_key_can_access_subnet(key, subnet_id, *, allow_unattributed=False)` (v5.65.2) |
 | Diagnostic surface (v5.65.2) | decorator `diagnostic_surface(subject="client")` — mark a route that looks up one client (see below) |

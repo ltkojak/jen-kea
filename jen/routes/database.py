@@ -37,6 +37,7 @@ from jen import extensions
 from jen.models import user as __user
 from jen.services import auth as __auth
 from jen.services import dbexport
+from jen.services import kea_store as __store
 from jen.services.access import admin_required as _admin_required
 from jen.services.access import recent_auth_required as _recent_auth_required
 from jen.services.access import superadmin_required as _superadmin_required
@@ -61,6 +62,25 @@ def _table_groups() -> dict:
         logger.error(f"Databases page: the plugin tables could not be listed: {type(e).__name__}")
         flash("Jen's database is not reachable, so the plugin tables are not listed here.", "warning")
         return {}
+
+
+def _kea_export_state() -> dict:
+    """(Q269, R37) What the Kea export is on this install, for the pages that offer it: `kind` is `tables` (Kea's MySQL tables, today's), `api` (Kea's
+    hosts database asked through Kea), `none` (Kea keeps its reservations in its configuration file) or `unknown` (Kea could not be asked); `sentence`
+    says why for the last two; `tables` is what the table picker offers (the lease table only where it is read from Kea's database)."""
+    tables = dict(dbexport.KEA_EXPORT_TABLES)
+    if not __store.supports("lease_table_export")[0]:
+        for table in dbexport.KEA_LEASE_TABLES:
+            tables.pop(table, None)
+    try:
+        kind = __store.export_kind()
+    except __store.SAID_WHY as e:
+        return {"kind": "unknown", "sentence": e.sentence, "tables": tables}
+    return {
+        "kind": kind,
+        "sentence": __store.EXPORT_NONE_SENTENCE if kind == __store.EXPORT_NONE else "",
+        "tables": tables,
+    }
 
 
 def _render_database_page(tab: str):
@@ -98,16 +118,23 @@ def _render_database_page(tab: str):
     if tab == "recovery" and current_user.role == "superadmin":
         already_seen = __user.get_global_setting("plugin_backup_notice_seen", "") == "1"
         show_plugin_backup_notice = not already_seen and any(_table_groups().values())
+    kea_export = (
+        _kea_export_state()
+        if current_user.role == "superadmin" and tab in ("export", "backups", "schedule", "import")
+        else {"kind": "tables", "sentence": "", "tables": dict(dbexport.KEA_EXPORT_TABLES)}
+    )
     return render_template(
         "database.html",
         active_tab=tab,
+        kea_export=kea_export,
+        identifier_repair=__store.supports("identifier_repair"),
         conn=conn,
         backups=backups,
         schedule=schedule,
         jen_tables=dbexport.JEN_TABLES,
         plugin_table_groups=plugin_table_groups,
         show_plugin_backup_notice=show_plugin_backup_notice,
-        kea_tables=dbexport.KEA_EXPORT_TABLES,
+        kea_tables=kea_export["tables"],
         kea_default_tables=dbexport.KEA_EXPORT_DEFAULT_TABLES,
         jen_db_host=extensions.JEN_DB_HOST,
         jen_db_name=extensions.JEN_DB_NAME,
@@ -204,6 +231,17 @@ def export_jen():
 @login_required
 @_superadmin_required
 def export_kea():
+    # (Q269, R37) which export this install writes is the door's answer: Kea's MySQL tables (below, as ever), the `kea-api` export, or none
+    try:
+        kind = __store.export_kind()
+    except __store.SAID_WHY as e:
+        flash(e.sentence, "error")
+        return redirect(url_for("database.database", tab="export"))
+    if kind == __store.EXPORT_NONE:
+        flash(__store.EXPORT_NONE_SENTENCE, "info")
+        return redirect(url_for("database.database", tab="export"))
+    if kind == __store.EXPORT_API:
+        return _export_kea_api()
     # v7.1.0-beta.1 (Q233) — the page posts `tables` (one per ticked box), the way the Jen card does. A
     # request that names a `group` (a script, an older page) is answered as it always was.
     if "group" in request.form:
@@ -228,7 +266,13 @@ def export_kea():
         os.makedirs(extensions.CONTENT_TMP_DIR, exist_ok=True)
         fd, tmp_path = tempfile.mkstemp(dir=extensions.CONTENT_TMP_DIR, suffix=".kea-export.json.gz")
         os.close(fd)
-        dbexport.write_kea_export(tmp_path, group, tables)
+        try:
+            dbexport.write_kea_export(tmp_path, group, tables)
+        except __store.SAID_WHY as e:
+            with contextlib.suppress(OSError):
+                os.remove(tmp_path)
+            flash(e.sentence, "error")
+            return redirect(url_for("database.database", tab="export"))
         filename = f"kea-{group}-export-{datetime.utcnow().strftime('%Y-%m-%d-%H%M%S')}.json.gz"
         __user.audit(
             "DB_EXPORT",
@@ -255,6 +299,46 @@ def export_kea():
             with contextlib.suppress(OSError):
                 os.remove(tmp_path)
         logger.error(f"Kea DB export failed: {e}")
+        flash("Kea export failed. Check server logs for details.", "error")
+        return redirect(url_for("database.database", tab="export"))
+
+
+def _export_kea_api():
+    """(Q269, R37) The download of the `kea-api` export: streamed from a temp file, which is removed when Kea could not be asked in full."""
+    tmp_path = None
+    try:
+        os.makedirs(extensions.CONTENT_TMP_DIR, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(dir=extensions.CONTENT_TMP_DIR, suffix=".kea-export.json.gz")
+        os.close(fd)
+        dbexport.write_kea_api_export(tmp_path)
+        filename = f"kea-api-export-{datetime.utcnow().strftime('%Y-%m-%d-%H%M%S')}.json.gz"
+        __user.audit("DB_EXPORT", dbexport.KEA_API_KIND, "Exported the reservations of Kea's hosts database")
+
+        def _stream():
+            try:
+                with open(tmp_path, "rb") as f:
+                    while chunk := f.read(1024 * 1024):
+                        yield chunk
+            finally:
+                with contextlib.suppress(OSError):
+                    os.remove(tmp_path)
+
+        return Response(
+            stream_with_context(_stream()),
+            mimetype="application/gzip",
+            headers={"Content-Disposition": f"attachment; filename={filename}", "Cache-Control": "no-store"},
+        )
+    except __store.SAID_WHY as e:
+        if tmp_path:
+            with contextlib.suppress(OSError):
+                os.remove(tmp_path)
+        flash(e.sentence, "error")
+        return redirect(url_for("database.database", tab="export"))
+    except Exception as e:
+        if tmp_path:
+            with contextlib.suppress(OSError):
+                os.remove(tmp_path)
+        logger.error(f"Kea API export failed: {type(e).__name__}")
         flash("Kea export failed. Check server logs for details.", "error")
         return redirect(url_for("database.database", tab="export"))
 
@@ -635,15 +719,19 @@ def backup_now():
             # publish_backup like the Jen half above.
             os.makedirs(dbexport.BACKUP_DIR, exist_ok=True)
             path = os.path.join(dbexport.BACKUP_DIR, f"kea-manual-{ts}.json.gz")
-            meta = dbexport.publish_backup(path, lambda f: dbexport.write_kea_export(f, dbexport.KEA_BACKUP_GROUP))
+            meta = dbexport.publish_backup(path, dbexport.write_kea_backup)
             dbexport._write_meta_sidecar(path, meta)
             results.append((True, f"{dbexport.KEA_BACKUP_LABEL} backup saved: {os.path.basename(path)}"))
             __user.audit("DB_BACKUP_MANUAL", "kea", path)
+        except dbexport.KeaExportNotApplicable as e:
+            results.append((None, e.public))
+        except __store.SAID_WHY as e:
+            results.append((False, f"{dbexport.KEA_BACKUP_LABEL} backup failed - {e.sentence}"))
         except Exception:
             logger.exception("manual Kea backup failed")
             results.append((False, f"{dbexport.KEA_BACKUP_LABEL} backup failed - the reason is in the Jen log."))
     for ok, msg in results:
-        flash(msg, "success" if ok else "error")
+        flash(msg, "info" if ok is None else ("success" if ok else "error"))
     return redirect(url_for("database.database", tab="backups"))
 
 
@@ -755,6 +843,11 @@ def import_inspect():
     meta, data, err = dbexport.parse_import_file(file_bytes)
     if err:
         return _abort(f"Cannot read file: {err}")
+    # (Q269, R38) the wrong kind of Kea file is refused here, before the confirmation page, with its sentence
+    if meta.get("database") == "kea" and dbexport.raw_restore_refusal():
+        return _abort(dbexport.raw_restore_refusal())
+    if meta.get("database") == dbexport.KEA_API_KIND and __store.engine().hosts == __store.SQL:
+        return _abort(dbexport.API_FILE_ON_SQL)
 
     return render_template(
         "database_import_confirm.html",
@@ -832,6 +925,9 @@ def import_confirm():
         elif db == "kea":
             results = dbexport.import_kea(file_bytes, duplicate_mode=dup)
             scope = f"duplicate_mode={dup}"
+        elif db == dbexport.KEA_API_KIND:
+            results = dbexport.import_kea_api(file_bytes, duplicate_mode=dup)
+            scope = f"duplicate_mode={dup}"
         else:
             flash(f"Unknown database type '{db}' in export file.", "error")
             return redirect(url_for("database.database", tab="import"))
@@ -851,6 +947,13 @@ def import_confirm():
         for r in results:
             ok, msg = _split_mark(r)
             flash(msg, "success" if ok else ("error" if r.startswith(dbexport.ERR_MARK) else "warning"))
+    except dbexport.StoreMismatch as e:
+        # (Q269, R38) refused before anything was touched: the file is of the other kind of Kea export
+        __user.audit("DB_IMPORT_FAILED", db, "refused; nothing was changed")
+        flash(f"{e.public} Nothing was changed.", "error")
+    except __store.SAID_WHY as e:
+        __user.audit("DB_IMPORT_FAILED", db, "Kea could not be asked; nothing was changed")
+        flash(f"{e.sentence} Nothing was changed.", "error")
     except dbexport.GuardedImportError as e:
         __user.audit("DB_IMPORT_FAILED", "jen", f"state={e.state}")
         flash(e.public, "error")
@@ -881,7 +984,7 @@ def import_confirm():
         # (Q238, AW9, AW10) the one ending whose outcome is not known - a commit or a rollback that itself failed - is the one that left no record
         __user.audit(
             "DB_IMPORT_FAILED",
-            db if db in ("jen", "kea") else "unknown",
+            db if db in ("jen", "kea", dbexport.KEA_API_KIND) else "unknown",
             f"{type(e).__name__}; the outcome is not known",
         )
         flash("Import failed. Check server logs for details.", "error")
@@ -898,11 +1001,18 @@ def _identifier_page(results=None):
     from jen.services import kea_identifiers as __ident
 
     found, options, total, error = [], [], 0, None
+    # (Q269, R39) the repair is of Kea's MySQL table: where Jen has no account on it the page says so and runs nothing
+    available, why = __store.supports("identifier_repair")
     try:
+        if not available:
+            error = why
+            raise __store.StoreUnavailable(why)
         with kea_db() as db:
             total = __ident.count_checked(db)
             found = __ident.find_damaged(db)
             options = __ident.find_option_candidates(db)
+    except __store.StoreUnavailable:
+        pass  # `error` is the sentence of `supports`
     except Exception as e:
         logger.error(f"Kea identifier check failed: {e}")
         error = "Could not read Kea's database. Check server logs for details."
@@ -934,6 +1044,10 @@ def kea_identifiers_repair():
     from jen.models.db import kea_db
     from jen.services import kea_identifiers as __ident
 
+    available, why = __store.supports("identifier_repair")
+    if not available:
+        flash(why, "error")
+        return redirect(url_for("database.kea_identifiers"))
     ids = [i for i in request.form.getlist("host_id") if is_whole(i)]
     option_ids = [i for i in request.form.getlist("option_id") if is_whole(i)]
     if not ids and not option_ids:
@@ -998,6 +1112,7 @@ def save_schedule():
 def migrate_page():
     return render_template(
         "database_migrate.html",
+        kea_migrate=__store.supports("migrate"),
         jen_db_host=extensions.JEN_DB_HOST,
         jen_db_name=extensions.JEN_DB_NAME,
         kea_db_host=extensions.KEA_DB_HOST,
@@ -1054,6 +1169,13 @@ def migrate_run():
     ca, ca_err = _migrate_target_ca()
     if ca_err:
         return Response(f"event: error\ndata: {ca_err}\n\n", mimetype="text/event-stream")
+    if which != "jen":
+        # (Q269, R39) refused with the sentence of `supports`, not a traceback; `migrate_kea` asks the same question itself
+        group_tables = dbexport.KEA_EXPORT_GROUPS.get(kea_grp, {}).get("tables", [])
+        feature = "lease_table_export" if any(t in dbexport.KEA_LEASE_TABLES for t in group_tables) else "migrate"
+        available, why = __store.supports(feature)
+        if not available:
+            return Response(f"event: error\ndata: {why}\n\n", mimetype="text/event-stream")
 
     q = queue.Queue()
 

@@ -14,11 +14,11 @@ ISC Stork is ISC's own graphical tool for Kea and BIND 9: a Stork server plus an
 
 ### Does Jen replace Kea?
 
-No. Jen is a management interface — Kea still does all the actual DHCP work. Jen talks to Kea through its REST API and MySQL database.
+No. Jen is a management interface — Kea still does all the actual DHCP work. Jen talks to Kea through its REST API and, when Kea keeps its data in MySQL or MariaDB and Jen has an account on it, that database.
 
 ### What version of Kea does Jen support?
 
-Kea 3.0+ with MySQL backend. Kea's MySQL schema has changed between versions — if you upgrade Kea, check the Jen troubleshooting guide if you encounter errors.
+Kea 3.0 or later. Kea may keep its leases in a lease file, MySQL or MariaDB, or PostgreSQL, and its reservations in its configuration file or a hosts database; Jen reads Kea's MySQL tables when it has an account on them and asks Kea itself otherwise. Kea's MySQL schema has changed between versions — if you upgrade Kea, check the Jen troubleshooting guide if you encounter errors.
 
 ### Does Jen work on mobile?
 
@@ -30,7 +30,7 @@ Yes. The UI is responsive and works on phones and tablets. Dark mode is the defa
 
 ### Do I need to install Jen on the same server as Kea?
 
-No. Jen is designed to run on a separate server. It connects to Kea's REST API and MySQL database over the network. In a typical setup Kea runs on one server and Jen runs on another.
+No. Jen is designed to run on a separate server. It connects to Kea's REST API (and, if you give it one, Kea's MySQL database) over the network. In a typical setup Kea runs on one server and Jen runs on another.
 
 ### Can I run Jen on the same server as Kea?
 
@@ -84,7 +84,7 @@ It sends a custom DNS server list to that specific device instead of the subnet'
 
 ### Why can't I edit subnets without SSH?
 
-Kea's subnet configuration lives in `kea-dhcp4.conf` on the Kea server. Unlike reservations (which are stored in MySQL and can be changed via the API), subnet settings like pool ranges and lease times are only in the config file. Editing them requires writing to that file and restarting Kea — which requires SSH access to the server.
+Kea's subnet configuration lives in `kea-dhcp4.conf` on the Kea server. Unlike reservations (which Jen changes through Kea's host commands or, for ones in the configuration file, as a change to Kea's whole configuration), subnet settings like pool ranges and lease times are only in the config file. Editing them requires writing to that file and restarting Kea — which requires SSH access to the server.
 
 ### Will there be DHCP downtime when I edit a subnet?
 

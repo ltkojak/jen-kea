@@ -177,6 +177,8 @@ def global_search():
             flash("Search failed. Check server logs for details.", "error")
 
     total = sum(len(v) for v in results.values())
+    # (Q269, BR12) the reservations above are the table's alone while Kea's file cannot be read: the page says so, in the one sentence
+    config_not_shown = __store.config_reservations_unread() if len(q) >= 2 else None
     subnet_names = {sid: info["name"] for sid, info in current_user.filter_subnet_map(extensions.SUBNET_MAP).items()}
     subnet6_names = {sid: info["name"] for sid, info in accessible_subnet6_map().items()}
 
@@ -204,6 +206,7 @@ def global_search():
         subnet_names=subnet_names,
         subnet6_names=subnet6_names,
         provider_results=provider_results,
+        config_not_shown=config_not_shown,
     )
 
 

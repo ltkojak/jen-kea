@@ -138,12 +138,36 @@ def config_replace(row: dict, new: dict, summary: str):
     )
 
 
-def config_delete(rows, summary: str):
-    """Remove the configuration file's reservations `rows` (rows of `host_set`) in ONE change set. `(applied, lines, code)`."""
+def config_delete_found(rows, summary: str):
+    """(Q269, BR40) Remove the configuration file's reservations `rows` (rows of `host_set`) in ONE change set. `(applied, lines, code, found)`:
+    `found` is the rows the change set found in the file and removed (on any server it was applied to), in the order given. A row the file
+    did not hold is not in it: it was not deleted, and the caller does not count it or forget its note."""
     from jen.services import kea_config_edit
 
+    rows = list(rows)
     targets = [(row["subnet_id"], IDENTIFIER_TYPES[row["id_type"]], row["mac_hex"]) for row in rows]
-    return _apply(lambda cfg: kea_config_edit.delete_reservations4(cfg, targets), summary)
+    held: set = set()
+    ran: list = []
+
+    def mutate(cfg):
+        ran.append(True)
+        for target in targets:
+            if kea_config_edit.delete_reservations4(cfg, [target])[1] == "ok":
+                held.add(target)
+        return kea_config_edit.delete_reservations4(cfg, targets)
+
+    applied, lines, code = _apply(mutate, summary)
+    if not applied:
+        return applied, lines, code, []
+    if not ran:  # a change set that never asked the mutation (a stand-in): nothing says which were found, so all were
+        return applied, lines, code, rows
+    return applied, lines, code, [row for row, target in zip(rows, targets, strict=True) if target in held]
+
+
+def config_delete(rows, summary: str):
+    """Remove the configuration file's reservations `rows` (rows of `host_set`) in ONE change set. `(applied, lines, code)`."""
+    applied, lines, code, _found = config_delete_found(rows, summary)
+    return applied, lines, code
 
 
 def edited(raw: dict, hostname: str, dns: str) -> dict:

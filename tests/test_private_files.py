@@ -295,6 +295,8 @@ REVIEWED_WRITES = {
     ("jen/services/dbexport.py", "_write_backup.write_fn"): "gzip stream onto an fd the caller created 0600",
     ("jen/services/dbexport.py", "write_jen_export"): "gzip stream; the path is chmod 0600 and the folder is 0700",
     ("jen/services/dbexport.py", "write_kea_export"): "gzip stream; the path is chmod 0600 and the folder is 0700",
+    # (Q269) the `kea-api` export: the same stream to the same 0700 folder, and through `publish_backup` an fd created 0600
+    ("jen/services/dbexport.py", "write_kea_api_export"): "gzip stream; the path is chmod 0600 and the folder is 0700",
     (
         "jen/services/kea_tls.py",
         "_write_public_pem",

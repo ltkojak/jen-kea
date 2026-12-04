@@ -11,7 +11,7 @@ message, never a 500.
 
 Groups and check ids are stable (tests and the JSON twin key off them):
 
-  kea       kea_reachable · kea_version_supported · kea_ha_state ·
+  kea       kea_reachable · kea_version_supported · kea_ha_state · kea_pair ·
             kea_hooks · kea_time_sync · debug_logging_left_on · problems_sweep ·
             kea_config_drift ·
             kea_subnets_declared · config_doctor · packet_health ·
@@ -241,6 +241,68 @@ def _kea_ha_state(ctx) -> Check:
         c.detail = "; ".join(f"{_server_name(srv)}: {st}" for srv, st in unhealthy)
         return c
     c.status, c.detail = "ok", f"{', '.join(sorted(set(reported)))}"
+    return c
+
+
+def _kea_pair(ctx) -> Check:
+    """(Q269, plan R36) The pair as the servers themselves say it: each server's `status-get` `high-availability` part (one `status-get` a server; no other
+    check asks it), and, where leases are read from Kea, each server's `stat-lease4-get`. Only where more than one server is configured. `warn` for
+    everything it finds: a server that does not answer, a state that is not steady, both servers saying the other is down (each then answers DHCP
+    from its own leases, so the list Jen shows is one server's), and assigned counts that differ by more than `kea_ha.COUNT_TOLERANCE`."""
+    from jen.services import kea_ha
+
+    c = Check("kea_pair", "Kea pair", "kea", fix_url="/servers")
+    servers = list(extensions.KEA_SERVERS)
+    if len(servers) < 2:
+        c.status, c.detail = "skip", "one Kea server"
+        return c
+    up = {(s["server"].get("id")): bool(s.get("up")) for s in ctx.get("server_status") or []}
+    problems: list[str] = []
+    states: dict[str, str] = {}
+    for server in servers:
+        name = _server_name(server)
+        if up and not up.get(server.get("id"), True):
+            problems.append(f"{name} does not answer")
+            continue
+        ha = kea_ha.ha_status(server)
+        if ha is None:
+            problems.append(f"{name} did not answer with an HA state (the HA hook may not be loaded)")
+            continue
+        states[name] = str(ha["local"].get("state") or "unknown")
+    for name, state in states.items():
+        if state not in kea_ha.STEADY_STATES and state != "partner-down":
+            problems.append(f"{name} is in {state}")
+    down = [n for n, st in states.items() if st == "partner-down"]
+    if len(down) > 1:
+        problems.append(
+            "both servers say the other is down and both answer DHCP; the lease list Jen shows is one server's"
+        )
+    elif down:
+        problems.append(f"{down[0]} is in partner-down: its partner is not answering the pair")
+    counts_note = ""
+    if __store.engine().leases == __store.API:
+        per_server = {}
+        for server in servers:
+            name = _server_name(server)
+            if name in states:
+                counts = kea_ha.lease_counts(server)
+                if counts is None:
+                    problems.append(f"{name} did not answer stat-lease4-get")
+                else:
+                    per_server[name] = counts
+        if len(per_server) > 1:
+            for sid, row in kea_ha.count_differences(per_server)[:3]:
+                shown = ", ".join(f"{n} {v}" for n, v in row.items())
+                problems.append(
+                    f"subnet {sid} holds different numbers of leases ({shown}); more than {kea_ha.COUNT_TOLERANCE} addresses or 1% apart is more than a few seconds of DHCP explain"
+                )
+            if not problems:
+                counts_note = "; assigned counts agree"
+    if problems:
+        c.status, c.detail = "warn", "; ".join(problems)
+        return c
+    c.status = "ok"
+    c.detail = ", ".join(f"{n}: {st}" for n, st in states.items()) + counts_note
     return c
 
 
@@ -670,17 +732,24 @@ def _kea_subnets_declared(ctx) -> Check:
     return c
 
 
-def _doctor_hosts() -> list[dict]:
+#: (Q269, BR18) what Health and the Doctor page say when the reservation checks did not run
+DOCTOR_RESERVATIONS_UNREAD = "reservations could not be read, so the reservation checks did not run"
+
+
+def _doctor_hosts() -> list[dict] | None:
     """Every reservation row config_doctor's checks need — id/identifier/
     address only, one SELECT, no per-subnet filtering (the pure checks
-    just ignore a subnet_id that isn't in the config)."""
+    just ignore a subnet_id that isn't in the config). (Q269, BR18) None
+    when they could not be read: "could not be read" is not "none", and the
+    caller says so and runs the checks that need no reservation."""
     try:
+        __store.require_config_rows()
         with __store.statements(beside_leases=True) as db, db.cursor() as cur:
             cur.health_doctor_hosts_1()
             return cur.fetchall()
     except Exception as e:
         _log_err("config_doctor", e)
-        return []
+        return None
 
 
 def _doctor_ha_configs() -> dict | None:
@@ -718,7 +787,22 @@ def _config_doctor(ctx) -> Check:
         c.status, c.detail = "skip", "config-get unavailable"
         return c
 
-    findings = config_doctor.diagnose(cfg, _doctor_hosts(), ha_configs=_doctor_ha_configs())
+    hosts = _doctor_hosts()
+    findings = config_doctor.diagnose(cfg, hosts, ha_configs=_doctor_ha_configs(), reservations_read=hosts is not None)
+    if hosts is None:
+        # (Q269, BR18) the findings that need no reservation still show; the result is never better than a warning
+        if not findings:
+            c.status, c.detail = "warn", DOCTOR_RESERVATIONS_UNREAD
+            return c
+        fails = [f for f in findings if f["severity"] == "fail"]
+        first = fails[0] if fails else findings[0]
+        c.status = "fail" if fails else "warn"
+        c.detail = (
+            f"{DOCTOR_RESERVATIONS_UNREAD}. {first['title']}: {first['detail']} — {_plural(len(findings), 'finding')}"
+        )
+        if ctx.get("admin", True):
+            c.link, c.link_label = "/tools/doctor", "Open Doctor"
+        return c
     if not findings:
         c.status, c.detail = "ok", "no findings"
         return c
@@ -1524,12 +1608,11 @@ def _db_jen(ctx) -> Check:
     return _db_roundtrip(__db.jen_db, "db_jen", "Jen database")
 
 
-def _db_kea(ctx) -> Check:
-    # (Q267, BP2) an install with no Kea database has none to reach: 7.3.0-beta.2 made that a supported install and this check still said FAIL
-    if not (extensions.KEA_DB_HOST or "").strip():
-        c = Check("db_kea", "Kea database", "jen")
-        c.status, c.detail = "skip", "no Kea database is configured ([kea_db] host is blank): Jen reads Kea itself"
-        return c
+def _db_kea(ctx) -> Check | None:
+    # (Q267, BP2) an install with no Kea database has none to reach: 7.3.0-beta.2 made that a supported install and this check still said FAIL.
+    # (Q269, R39) and a check that cannot apply has no row at all: `run_checks` leaves out a check that answers None
+    if not __store.supports("database_ping")[0]:
+        return None
     return _db_roundtrip(__db.kea_db, "db_kea", "Kea database")
 
 
@@ -1635,13 +1718,16 @@ def _reservation_notes(ctx) -> Check:
     return c
 
 
-def _kea_identifiers(ctx) -> Check:
+def _kea_identifiers(ctx) -> Check | None:
     """v5.67.0-beta.11 (Q123) — a one-shot look for the damage the binary-column bug already did: `hosts` rows
     whose identifier is the ASCII text of its own hex (a restore or migration through Jen before this
     release stored a MAC as the twelve characters of "341343e60e2a"). Read-only, one indexed table, cheap
     enough for the page. A subnet-restricted caller skips it: the count is fleet-wide."""
     from jen.services import kea_identifiers as __ident
 
+    # (Q269, R39) the repair is of Kea's MySQL table: where Jen has no account on it there is no row
+    if not __store.supports("identifier_repair")[0]:
+        return None
     c = Check(
         "kea_identifiers",
         "Kea reservations have plausible identifiers",
@@ -2206,6 +2292,7 @@ _CHECKS = [
     _kea_reachable,
     _kea_version_supported,
     _kea_ha_state,
+    _kea_pair,
     _kea_hooks,
     _kea_store,
     _kea_time_sync,
@@ -2250,6 +2337,7 @@ _CHECK_META = {
     "kea_reachable": ("Kea servers reachable", "kea"),
     "kea_version_supported": ("Kea version supported", "kea"),
     "kea_ha_state": ("HA state healthy", "kea"),
+    "kea_pair": ("Kea pair", "kea"),
     "kea_hooks": ("Kea hooks loaded", "kea"),
     "kea_store": ("Where Kea keeps its data", "kea"),
     "kea_time_sync": ("Kea clock in sync", "kea"),
@@ -2315,6 +2403,8 @@ def run_checks(ctx: dict | None = None) -> list[Check]:
                 cid, e
             )  # Q204 (LEAK-001): see readiness_checks - the log has the exception, the row has the sentence
             c = Check(cid, title, group, "fail", CHECK_ERRORED_DETAIL)
+        if c is None:  # (Q269, R39) a check that cannot apply on this install has no row
+            continue
         c.elapsed_ms = int((time.monotonic() - t0) * 1000)
         out.append(c)
     return _links_for_caller(out, ctx)

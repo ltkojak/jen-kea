@@ -27,6 +27,7 @@ import logging
 import re
 import shlex
 import threading
+import time
 from datetime import datetime, timezone
 
 from flask import flash, g, has_request_context
@@ -1345,14 +1346,53 @@ def _record_revision_after_apply(server, service, cfg, sha, summary, source):
 _SERVICE_UNIT_FAM = {"dhcp4": "dhcp4", "dhcp6": "dhcp6", "d2": "dhcp-ddns"}
 
 
+# (Q269, BR1) systemd refuses to start a unit more than `StartLimitBurst` times inside `StartLimitIntervalSec` (5 times in 10 s: systemd's own default, and what ISC's kea-dhcp4 unit runs
+# with), and a unit refused that way stays `failed` - no DHCP - until a person starts it. In File mode every change Jen applies is a restart, and from 7.3.0-beta.4 a reservation kept in
+# Kea's configuration file is such a change: six saves in ten seconds stopped Kea, and the restart of Jen's own rollback was refused the same way (the pass on v7.3.0-beta.4, reader K, on
+# kea-dhcp4 3.3.4). So THE one place a restart is sent keeps the times of the restarts it sent to each daemon of each server and never sends a fifth inside the window: it waits first, for
+# the seconds the oldest of them needs to leave it. One start of the five is left to systemd's own `Restart=on-failure` or to a person at the host. A wait is the answer and never a
+# refusal: the caller may be a rollback, which must restart. What this does not see: starts Jen did not send (a person's, a second Jen's), and a unit whose own limit is tighter.
+RESTART_BURST = 4
+RESTART_WINDOW = (
+    11.0  # the unit's ten seconds and one more: systemd counts a start when it happens, a moment after Jen asked
+)
+_restart_times: dict = {}
+_restart_lock = threading.Lock()
+_clock = time.monotonic
+_sleep = time.sleep
+
+
+def _wait_for_a_start(server: dict, service: str) -> float:
+    """Wait until a restart of `service` on `server` is one systemd will accept, record it as sent now, and return the seconds waited (0.0 for none)."""
+    key = (server.get("id") if server.get("id") is not None else server.get("ssh_host"), service)
+    waited = 0.0
+    while True:
+        with _restart_lock:
+            now = _clock()
+            times = [at for at in _restart_times.get(key, ()) if now - at < RESTART_WINDOW]
+            if len(times) < RESTART_BURST:
+                _restart_times[key] = times + [now]
+                return round(waited, 1)
+            pause = times[0] + RESTART_WINDOW - now
+        logger.info(
+            f"restart of {service} on {server.get('name') or server.get('ssh_host')} waits {pause:.1f} s: {RESTART_BURST} restarts were sent in the last {RESTART_WINDOW:.0f} s"
+        )
+        _sleep(pause)
+        waited += pause
+
+
 def service_action(server: dict, service: str, action: str) -> dict:
-    """action ∈ restart | enable | disable | status.
+    """action ∈ restart | enable | disable | status. A restart is paced (`_wait_for_a_start`); `waited` in the answer is the seconds it waited, when it did.
 
     v5.69.0-beta.19 (Q188, AD6): a transport exception (paramiko's `socket.timeout`, `EOFError`, `SSHException`, a reset socket) is a FAILED ANSWER, not an exception - the routes call this unwrapped, and
     the first step of a compensation is one: an escape abandoned the compensation, dropped every flash and left the working socket gone. The class stays in the detail, is logged, and `transport` is
     set so a caller that must tell a refusal from a lost channel can."""
+    waited = _wait_for_a_start(server, service) if action == "restart" else 0.0
     try:
-        return _service_action(server, service, action)
+        result = _service_action(server, service, action)
+        if waited:
+            result["waited"] = waited
+        return result
     except Exception as e:
         logger.warning(
             f"service_action {action} on {server.get('name') or server.get('ssh_host')}: {type(e).__name__}: {e}"

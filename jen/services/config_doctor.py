@@ -216,10 +216,20 @@ def _check_subnet_without_pools_or_reservations(dhcp4_cfg, hosts) -> list[Findin
 # ── reservations ────────────────────────────────────────────────────────────
 
 
+def _reserved_address(host):
+    """The address a reservation reserves, or None when it reserves none. (Q269, BR6) A reservation that only names a hostname, a class or
+    options has no address: Kea's table holds 0 or NULL for it and a row read from Kea's configuration has no `ip-address`, and both
+    arrive here as "0.0.0.0". That is no address to be outside a subnet or to be reserved twice."""
+    ip = host.get("ip")
+    if not ip or str(ip).strip() == "0.0.0.0":  # nosec B104 - compared, never bound: Kea's spelling of "no address"
+        return None
+    return ip
+
+
 def _check_reservation_outside_subnet(dhcp4_cfg, hosts) -> list[Finding]:
     out = []
     for h in hosts or []:
-        sid, ip = h.get("subnet_id"), h.get("ip")
+        sid, ip = h.get("subnet_id"), _reserved_address(h)
         if not sid or not ip:
             continue
         found = _view.subnet4_by_id(dhcp4_cfg, sid)
@@ -297,7 +307,7 @@ def _check_duplicate_reservations(dhcp4_cfg, hosts) -> list[Finding]:
             continue
         ident_key = (sid, h.get("identifier_type"), (h.get("identifier") or "").lower())
         by_identifier.setdefault(ident_key, []).append(h)
-        if h.get("ip"):
+        if _reserved_address(h):
             by_address.setdefault((sid, h["ip"]), []).append(h)
 
     for (sid, _itype, ident), rows in by_identifier.items():
@@ -979,6 +989,7 @@ def diagnose(
     lease_history_summary=None,
     ha_configs: dict | None = None,
     jen_config=None,
+    reservations_read: bool = True,
 ) -> list[Finding]:
     """Every finding for the given config, most severe first. `hosts` is
     reservation rows from Kea's host database — {subnet_id,
@@ -988,7 +999,9 @@ def diagnose(
     the HA-comparison finding only fires with exactly two non-null
     entries. `lease_history_summary` is accepted for forward
     compatibility but not used by any check yet. `jen_config` is Jen's own loaded configuration (the parser), for the one check that reads it
-    (`endpoint-has-no-credential` and `credential-shared-same-host`, CRED-004); it does not depend on the Kea config being readable."""
+    (`endpoint-has-no-credential` and `credential-shared-same-host`, CRED-004); it does not depend on the Kea config being readable.
+    (Q269, BR18) `reservations_read=False` says the reservations could not be read: the four checks that are about reservations are not run
+    (a missing list would read as "a subnet with no reservation" and "nothing reserved twice"); every other check runs and shows."""
     out: list[Finding] = []
     out += _check_ha_peer_semantic_diff(ha_configs)
     out += _check_credential_endpoints(jen_config)
@@ -1001,10 +1014,11 @@ def diagnose(
     out += _check_pools_overlap(dhcp4_cfg, hosts)
     out += _check_pool_outside_subnet(dhcp4_cfg, hosts)
     out += _check_contradictory_pool_guards(dhcp4_cfg, hosts)
-    out += _check_subnet_without_pools_or_reservations(dhcp4_cfg, hosts)
-    out += _check_reservation_outside_subnet(dhcp4_cfg, hosts)
-    out += _check_reservation_inside_pool(dhcp4_cfg, hosts)
-    out += _check_duplicate_reservations(dhcp4_cfg, hosts)
+    if reservations_read:
+        out += _check_subnet_without_pools_or_reservations(dhcp4_cfg, hosts)
+        out += _check_reservation_outside_subnet(dhcp4_cfg, hosts)
+        out += _check_reservation_inside_pool(dhcp4_cfg, hosts)
+        out += _check_duplicate_reservations(dhcp4_cfg, hosts)
     out += _check_class_unknown_member(dhcp4_cfg)
     out += _check_class_unreferenced(dhcp4_cfg)
     out += _check_class_unreachable(dhcp4_cfg)
