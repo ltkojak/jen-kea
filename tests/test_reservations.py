@@ -60,6 +60,23 @@ def mock_kea_reservations(monkeypatch):
     )
 
 
+@pytest.fixture
+def kea_adds(monkeypatch, mock_kea_reservations):
+    """(Q268) The reservations Kea was sent with `reservation-add`, in order: an import no longer inserts into Kea's table, it asks Kea."""
+    from jen.services import kea as kea_svc
+
+    sent = []
+    inner = kea_svc.kea_command
+
+    def record(cmd, *args, **kwargs):
+        if cmd == "reservation-add":
+            sent.append((kwargs.get("arguments") or args[0])["reservation"])
+        return inner(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(kea_svc, "kea_command", record)
+    return sent
+
+
 class TestReservationsList:
     """Reservations list page."""
 
@@ -769,7 +786,7 @@ class TestImportReservations:
         assert self._count(db) == 0
 
     def test_each_kind_of_bad_row_is_named_and_the_good_rows_around_it_are_imported(
-        self, logged_in_client, db, mock_kea_reservations
+        self, logged_in_client, db, kea_adds
     ):
         body = (
             self.HEADER
@@ -791,13 +808,12 @@ class TestImportReservations:
         assert "line 7: unknown subnet_id 9" in text
         assert "line 8: 192.0.2.26 is not inside" in text
         assert "Import complete: 2 added" in text
-        with db.cursor() as cur:
-            cur.execute(
-                "SELECT inet_ntoa(ipv4_address) AS ip, HEX(dhcp_identifier) AS mac FROM hosts ORDER BY ipv4_address"
-            )
-            rows = cur.fetchall()
-        db.commit()
-        assert [(x["ip"], x["mac"]) for x in rows] == [("10.99.0.20", "AABBCCDDEE20"), ("10.99.0.27", "AABBCCDDEE27")]
+        # (Q268) the good rows are sent to Kea, one `reservation-add` each, and nothing is inserted into its table by Jen
+        assert [(x["ip-address"], x["hw-address"], x["subnet-id"]) for x in kea_adds] == [
+            ("10.99.0.20", "aa:bb:cc:dd:ee:20", 1),
+            ("10.99.0.27", "aa:bb:cc:dd:ee:27", 1),
+        ]
+        assert self._count(db) == 0
 
     def test_the_dry_run_reports_a_duplicate_and_inserts_nothing(self, logged_in_client, db, mock_kea_reservations):
         with db.cursor() as cur:
@@ -818,7 +834,7 @@ class TestImportReservations:
         assert self._count(db) == 1, "the dry run inserted nothing"
 
     def test_the_dry_run_and_the_real_run_agree_on_a_repeated_row_and_a_repeated_mac(
-        self, logged_in_client, db, mock_kea_reservations
+        self, logged_in_client, db, kea_adds
     ):
         body = (
             self.HEADER
@@ -827,10 +843,10 @@ class TestImportReservations:
             + "10.99.0.42,aa:bb:cc:dd:ee:40,same-mac,1\n"
         )
         dry = self._post(logged_in_client, body, dry_run=True).get_data(as_text=True)
-        assert "Dry run: 1 would be added, 2 skipped" in dry
+        assert "Dry run: 1 would be added, 2 skipped" in dry and kea_adds == []
         real = self._post(logged_in_client, body).get_data(as_text=True)
         assert "Import complete: 1 added, 2 skipped" in real
-        assert self._count(db) == 1
+        assert [x["ip-address"] for x in kea_adds] == ["10.99.0.40"]
 
 
 class TestDeleteReservation:
@@ -1095,7 +1111,8 @@ class TestBulkReservationActions:
         r = client.post(
             "/reservations/bulk-delete", data={"res_keys[]": ["1~hw-address~aabbccddee11"]}, follow_redirects=True
         )
-        assert r.status_code == 200 and b"1 failed" in r.data
+        # (Q268, BQ2) a key of a hidden reservation is answered as a key of no reservation: not deleted, and not counted as a failure either
+        assert r.status_code == 200 and b"1 failed" not in r.data and b"Deleted 0 reservations." in r.data
         with db.cursor() as cur:
             cur.execute("SELECT * FROM hosts WHERE host_id=%s", (host_id,))
             assert cur.fetchone() is not None, "reservation outside the restricted admin's scope must survive"

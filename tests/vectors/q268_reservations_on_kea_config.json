@@ -1,0 +1,2777 @@
+{
+ "add a reservation (rows 27, 30) [all]": {
+  "after": {
+   "hosts": [
+    [
+     "AA7100000010",
+     3,
+     71,
+     null,
+     "10.71.0.60",
+     "alpha-by-client-id"
+    ],
+    [
+     "AA7100000011",
+     0,
+     71,
+     null,
+     "10.71.0.11",
+     "bravo-res"
+    ],
+    [
+     "000100012A00000061AA00000099",
+     1,
+     72,
+     null,
+     "10.72.0.71",
+     "duid-res"
+    ],
+    [
+     "AA7200000011",
+     0,
+     71,
+     null,
+     "10.71.0.50",
+     "foxtrot-res"
+    ],
+    [
+     "AA7200000099",
+     0,
+     72,
+     null,
+     "10.72.0.70",
+     "hotel"
+    ],
+    [
+     "AA7100000040",
+     0,
+     71,
+     null,
+     "10.71.0.40",
+     "new-east"
+    ],
+    [
+     "AA7100000012",
+     0,
+     0,
+     null,
+     "10.71.0.90",
+     "printer-global"
+    ],
+    [
+     "000100012A00000061AA00000010",
+     1,
+     null,
+     61,
+     null,
+     "six-res"
+    ],
+    [
+     "AA7100000016",
+     0,
+     71,
+     null,
+     "10.71.0.17",
+     "sixteen-wants-seventeen"
+    ]
+   ],
+   "notes": [
+    [
+     null,
+     "added"
+    ],
+    [
+     "bravo-res",
+     "the note of bravo"
+    ]
+   ]
+  },
+  "flashes": [
+   [
+    "warning",
+    "No atomic guard on Test Kea: helper v1 / legacy \u2014 the write proceeded on a best-effort check."
+   ],
+   [
+    "success",
+    "\u2705 Test Kea: reservation 10.71.0.40 added, Kea restarted"
+   ],
+   [
+    "success",
+    "Reservation added: 10.71.0.40 \u2192 aa:71:00:00:00:40"
+   ]
+  ],
+  "kea": [],
+  "status": 302,
+  "to": "/reservations"
+ },
+ "add a reservation (rows 27, 30) [east]": {
+  "after": {
+   "hosts": [
+    [
+     "AA7100000010",
+     3,
+     71,
+     null,
+     "10.71.0.60",
+     "alpha-by-client-id"
+    ],
+    [
+     "AA7100000011",
+     0,
+     71,
+     null,
+     "10.71.0.11",
+     "bravo-res"
+    ],
+    [
+     "000100012A00000061AA00000099",
+     1,
+     72,
+     null,
+     "10.72.0.71",
+     "duid-res"
+    ],
+    [
+     "AA7200000011",
+     0,
+     71,
+     null,
+     "10.71.0.50",
+     "foxtrot-res"
+    ],
+    [
+     "AA7200000099",
+     0,
+     72,
+     null,
+     "10.72.0.70",
+     "hotel"
+    ],
+    [
+     "AA7100000040",
+     0,
+     71,
+     null,
+     "10.71.0.40",
+     "new-east"
+    ],
+    [
+     "AA7100000012",
+     0,
+     0,
+     null,
+     "10.71.0.90",
+     "printer-global"
+    ],
+    [
+     "000100012A00000061AA00000010",
+     1,
+     null,
+     61,
+     null,
+     "six-res"
+    ],
+    [
+     "AA7100000016",
+     0,
+     71,
+     null,
+     "10.71.0.17",
+     "sixteen-wants-seventeen"
+    ]
+   ],
+   "notes": [
+    [
+     null,
+     "added"
+    ],
+    [
+     "bravo-res",
+     "the note of bravo"
+    ]
+   ]
+  },
+  "flashes": [
+   [
+    "warning",
+    "No atomic guard on Test Kea: helper v1 / legacy \u2014 the write proceeded on a best-effort check."
+   ],
+   [
+    "success",
+    "\u2705 Test Kea: reservation 10.71.0.40 added, Kea restarted"
+   ],
+   [
+    "success",
+    "Reservation added: 10.71.0.40 \u2192 aa:71:00:00:00:40"
+   ]
+  ],
+  "kea": [],
+  "status": 302,
+  "to": "/reservations"
+ },
+ "add a reservation at an address that is reserved [all]": {
+  "after": {
+   "hosts": [
+    [
+     "AA7100000010",
+     3,
+     71,
+     null,
+     "10.71.0.60",
+     "alpha-by-client-id"
+    ],
+    [
+     "AA7100000011",
+     0,
+     71,
+     null,
+     "10.71.0.11",
+     "bravo-res"
+    ],
+    [
+     "000100012A00000061AA00000099",
+     1,
+     72,
+     null,
+     "10.72.0.71",
+     "duid-res"
+    ],
+    [
+     "AA7200000011",
+     0,
+     71,
+     null,
+     "10.71.0.50",
+     "foxtrot-res"
+    ],
+    [
+     "AA7200000099",
+     0,
+     72,
+     null,
+     "10.72.0.70",
+     "hotel"
+    ],
+    [
+     "AA7100000012",
+     0,
+     0,
+     null,
+     "10.71.0.90",
+     "printer-global"
+    ],
+    [
+     "000100012A00000061AA00000010",
+     1,
+     null,
+     61,
+     null,
+     "six-res"
+    ],
+    [
+     "AA7100000016",
+     0,
+     71,
+     null,
+     "10.71.0.17",
+     "sixteen-wants-seventeen"
+    ]
+   ],
+   "notes": [
+    [
+     "bravo-res",
+     "the note of bravo"
+    ]
+   ]
+  },
+  "flashes": [],
+  "kea": [],
+  "status": 400,
+  "to": ""
+ },
+ "add a reservation at an address that is reserved [east]": {
+  "after": {
+   "hosts": [
+    [
+     "AA7100000010",
+     3,
+     71,
+     null,
+     "10.71.0.60",
+     "alpha-by-client-id"
+    ],
+    [
+     "AA7100000011",
+     0,
+     71,
+     null,
+     "10.71.0.11",
+     "bravo-res"
+    ],
+    [
+     "000100012A00000061AA00000099",
+     1,
+     72,
+     null,
+     "10.72.0.71",
+     "duid-res"
+    ],
+    [
+     "AA7200000011",
+     0,
+     71,
+     null,
+     "10.71.0.50",
+     "foxtrot-res"
+    ],
+    [
+     "AA7200000099",
+     0,
+     72,
+     null,
+     "10.72.0.70",
+     "hotel"
+    ],
+    [
+     "AA7100000012",
+     0,
+     0,
+     null,
+     "10.71.0.90",
+     "printer-global"
+    ],
+    [
+     "000100012A00000061AA00000010",
+     1,
+     null,
+     61,
+     null,
+     "six-res"
+    ],
+    [
+     "AA7100000016",
+     0,
+     71,
+     null,
+     "10.71.0.17",
+     "sixteen-wants-seventeen"
+    ]
+   ],
+   "notes": [
+    [
+     "bravo-res",
+     "the note of bravo"
+    ]
+   ]
+  },
+  "flashes": [],
+  "kea": [],
+  "status": 400,
+  "to": ""
+ },
+ "add a reservation in the other subnet [all]": {
+  "after": {
+   "hosts": [
+    [
+     "AA7100000010",
+     3,
+     71,
+     null,
+     "10.71.0.60",
+     "alpha-by-client-id"
+    ],
+    [
+     "AA7100000011",
+     0,
+     71,
+     null,
+     "10.71.0.11",
+     "bravo-res"
+    ],
+    [
+     "000100012A00000061AA00000099",
+     1,
+     72,
+     null,
+     "10.72.0.71",
+     "duid-res"
+    ],
+    [
+     "AA7200000011",
+     0,
+     71,
+     null,
+     "10.71.0.50",
+     "foxtrot-res"
+    ],
+    [
+     "AA7200000099",
+     0,
+     72,
+     null,
+     "10.72.0.70",
+     "hotel"
+    ],
+    [
+     "AA7200000040",
+     0,
+     72,
+     null,
+     "10.72.0.40",
+     "new-west"
+    ],
+    [
+     "AA7100000012",
+     0,
+     0,
+     null,
+     "10.71.0.90",
+     "printer-global"
+    ],
+    [
+     "000100012A00000061AA00000010",
+     1,
+     null,
+     61,
+     null,
+     "six-res"
+    ],
+    [
+     "AA7100000016",
+     0,
+     71,
+     null,
+     "10.71.0.17",
+     "sixteen-wants-seventeen"
+    ]
+   ],
+   "notes": [
+    [
+     "bravo-res",
+     "the note of bravo"
+    ]
+   ]
+  },
+  "flashes": [
+   [
+    "warning",
+    "No atomic guard on Test Kea: helper v1 / legacy \u2014 the write proceeded on a best-effort check."
+   ],
+   [
+    "success",
+    "\u2705 Test Kea: reservation 10.72.0.40 added, Kea restarted"
+   ],
+   [
+    "success",
+    "Reservation added: 10.72.0.40 \u2192 aa:72:00:00:00:40"
+   ]
+  ],
+  "kea": [],
+  "status": 302,
+  "to": "/reservations"
+ },
+ "api v1 reservation create (row 7) [all]": {
+  "after": {
+   "hosts": [
+    [
+     "AA7100000010",
+     3,
+     71,
+     null,
+     "10.71.0.60",
+     "alpha-by-client-id"
+    ],
+    [
+     "AA7100000011",
+     0,
+     71,
+     null,
+     "10.71.0.11",
+     "bravo-res"
+    ],
+    [
+     "000100012A00000061AA00000099",
+     1,
+     72,
+     null,
+     "10.72.0.71",
+     "duid-res"
+    ],
+    [
+     "AA7200000011",
+     0,
+     71,
+     null,
+     "10.71.0.50",
+     "foxtrot-res"
+    ],
+    [
+     "AA7200000099",
+     0,
+     72,
+     null,
+     "10.72.0.70",
+     "hotel"
+    ],
+    [
+     "AA7100000045",
+     0,
+     71,
+     null,
+     "10.71.0.45",
+     "new-east"
+    ],
+    [
+     "AA7100000012",
+     0,
+     0,
+     null,
+     "10.71.0.90",
+     "printer-global"
+    ],
+    [
+     "000100012A00000061AA00000010",
+     1,
+     null,
+     61,
+     null,
+     "six-res"
+    ],
+    [
+     "AA7100000016",
+     0,
+     71,
+     null,
+     "10.71.0.17",
+     "sixteen-wants-seventeen"
+    ]
+   ],
+   "notes": [
+    [
+     "bravo-res",
+     "the note of bravo"
+    ]
+   ]
+  },
+  "body": {
+   "host_id": null,
+   "hostname": "new-east",
+   "ip": "10.71.0.45",
+   "key": "71~hw-address~aa7100000045",
+   "mac": "aa:71:00:00:00:45",
+   "source": "config",
+   "subnet_id": 71
+  },
+  "kea": [],
+  "status": 201
+ },
+ "api v1 reservation create (row 7) [east]": {
+  "after": {
+   "hosts": [
+    [
+     "AA7100000010",
+     3,
+     71,
+     null,
+     "10.71.0.60",
+     "alpha-by-client-id"
+    ],
+    [
+     "AA7100000011",
+     0,
+     71,
+     null,
+     "10.71.0.11",
+     "bravo-res"
+    ],
+    [
+     "000100012A00000061AA00000099",
+     1,
+     72,
+     null,
+     "10.72.0.71",
+     "duid-res"
+    ],
+    [
+     "AA7200000011",
+     0,
+     71,
+     null,
+     "10.71.0.50",
+     "foxtrot-res"
+    ],
+    [
+     "AA7200000099",
+     0,
+     72,
+     null,
+     "10.72.0.70",
+     "hotel"
+    ],
+    [
+     "AA7100000045",
+     0,
+     71,
+     null,
+     "10.71.0.45",
+     "new-east"
+    ],
+    [
+     "AA7100000012",
+     0,
+     0,
+     null,
+     "10.71.0.90",
+     "printer-global"
+    ],
+    [
+     "000100012A00000061AA00000010",
+     1,
+     null,
+     61,
+     null,
+     "six-res"
+    ],
+    [
+     "AA7100000016",
+     0,
+     71,
+     null,
+     "10.71.0.17",
+     "sixteen-wants-seventeen"
+    ]
+   ],
+   "notes": [
+    [
+     "bravo-res",
+     "the note of bravo"
+    ]
+   ]
+  },
+  "body": {
+   "host_id": null,
+   "hostname": "new-east",
+   "ip": "10.71.0.45",
+   "key": "71~hw-address~aa7100000045",
+   "mac": "aa:71:00:00:00:45",
+   "source": "config",
+   "subnet_id": 71
+  },
+  "kea": [],
+  "status": 201
+ },
+ "api v1 reservation create, in the other subnet [all]": {
+  "body": {
+   "host_id": null,
+   "hostname": "new-west",
+   "ip": "10.72.0.45",
+   "key": "72~hw-address~aa7200000045",
+   "mac": "aa:72:00:00:00:45",
+   "source": "config",
+   "subnet_id": 72
+  },
+  "kea": [],
+  "status": 201
+ },
+ "api v1 reservation delete (row 8) [all]": {
+  "body": {
+   "error": "This install does not read reservations from Kea's database, so a reservation has no row id. Delete it by its key: DELETE /api/v1/reservations/<key> (the key is in the list)."
+  },
+  "kea": [],
+  "status": 409
+ },
+ "api v1 reservation delete (row 8) [east]": {
+  "body": {
+   "error": "This install does not read reservations from Kea's database, so a reservation has no row id. Delete it by its key: DELETE /api/v1/reservations/<key> (the key is in the list)."
+  },
+  "kea": [],
+  "status": 409
+ },
+ "api v1 reservation delete, no such reservation [all]": {
+  "body": {
+   "error": "This install does not read reservations from Kea's database, so a reservation has no row id. Delete it by its key: DELETE /api/v1/reservations/<key> (the key is in the list)."
+  },
+  "kea": [],
+  "status": 409
+ },
+ "api v1 reservation delete, no such reservation [east]": {
+  "body": {
+   "error": "This install does not read reservations from Kea's database, so a reservation has no row id. Delete it by its key: DELETE /api/v1/reservations/<key> (the key is in the list)."
+  },
+  "kea": [],
+  "status": 409
+ },
+ "api v1 reservation delete, of the other subnet [all]": {
+  "body": {
+   "error": "This install does not read reservations from Kea's database, so a reservation has no row id. Delete it by its key: DELETE /api/v1/reservations/<key> (the key is in the list)."
+  },
+  "kea": [],
+  "status": 409
+ },
+ "api v1 reservation delete, of the other subnet [east]": {
+  "body": {
+   "error": "This install does not read reservations from Kea's database, so a reservation has no row id. Delete it by its key: DELETE /api/v1/reservations/<key> (the key is in the list)."
+  },
+  "kea": [],
+  "status": 409
+ },
+ "api v1 reservations (row 6) [all]": {
+  "body": {
+   "count": 6,
+   "reservations": [
+    {
+     "hostname": "bravo-res",
+     "ip": "10.71.0.11",
+     "key": "71~hw-address~aa7100000011",
+     "mac": "aa:71:00:00:00:11",
+     "source": "config",
+     "subnet_id": 71,
+     "subnet_name": "Q259 East"
+    },
+    {
+     "hostname": "sixteen-wants-seventeen",
+     "ip": "10.71.0.17",
+     "key": "71~hw-address~aa7100000016",
+     "mac": "aa:71:00:00:00:16",
+     "source": "config",
+     "subnet_id": 71,
+     "subnet_name": "Q259 East"
+    },
+    {
+     "hostname": "foxtrot-res",
+     "ip": "10.71.0.50",
+     "key": "71~hw-address~aa7200000011",
+     "mac": "aa:72:00:00:00:11",
+     "source": "config",
+     "subnet_id": 71,
+     "subnet_name": "Q259 East"
+    },
+    {
+     "hostname": "alpha-by-client-id",
+     "ip": "10.71.0.60",
+     "key": "71~client-id~aa7100000010",
+     "mac": "aa:71:00:00:00:10",
+     "source": "config",
+     "subnet_id": 71,
+     "subnet_name": "Q259 East"
+    },
+    {
+     "hostname": "hotel",
+     "ip": "10.72.0.70",
+     "key": "72~hw-address~aa7200000099",
+     "mac": "aa:72:00:00:00:99",
+     "source": "config",
+     "subnet_id": 72,
+     "subnet_name": "Q259 West"
+    },
+    {
+     "hostname": "duid-res",
+     "ip": "10.72.0.71",
+     "key": "72~duid~000100012a00000061aa00000099",
+     "mac": "00:01:00:01:2a:00",
+     "source": "config",
+     "subnet_id": 72,
+     "subnet_name": "Q259 West"
+    }
+   ]
+  },
+  "kea": [],
+  "status": 200
+ },
+ "api v1 reservations (row 6) [east]": {
+  "body": {
+   "count": 4,
+   "reservations": [
+    {
+     "hostname": "bravo-res",
+     "ip": "10.71.0.11",
+     "key": "71~hw-address~aa7100000011",
+     "mac": "aa:71:00:00:00:11",
+     "source": "config",
+     "subnet_id": 71,
+     "subnet_name": "Q259 East"
+    },
+    {
+     "hostname": "sixteen-wants-seventeen",
+     "ip": "10.71.0.17",
+     "key": "71~hw-address~aa7100000016",
+     "mac": "aa:71:00:00:00:16",
+     "source": "config",
+     "subnet_id": 71,
+     "subnet_name": "Q259 East"
+    },
+    {
+     "hostname": "foxtrot-res",
+     "ip": "10.71.0.50",
+     "key": "71~hw-address~aa7200000011",
+     "mac": "aa:72:00:00:00:11",
+     "source": "config",
+     "subnet_id": 71,
+     "subnet_name": "Q259 East"
+    },
+    {
+     "hostname": "alpha-by-client-id",
+     "ip": "10.71.0.60",
+     "key": "71~client-id~aa7100000010",
+     "mac": "aa:71:00:00:00:10",
+     "source": "config",
+     "subnet_id": 71,
+     "subnet_name": "Q259 East"
+    }
+   ]
+  },
+  "kea": [],
+  "status": 200
+ },
+ "api v1 reservations, one subnet and a limit [all]": {
+  "body": {
+   "count": 1,
+   "reservations": [
+    {
+     "hostname": "hotel",
+     "ip": "10.72.0.70",
+     "key": "72~hw-address~aa7200000099",
+     "mac": "aa:72:00:00:00:99",
+     "source": "config",
+     "subnet_id": 72,
+     "subnet_name": "Q259 West"
+    }
+   ]
+  },
+  "kea": [],
+  "status": 200
+ },
+ "bulk delete, one of each subnet (row 37) [all]": {
+  "after": {
+   "hosts": [
+    [
+     "AA7100000010",
+     3,
+     71,
+     null,
+     "10.71.0.60",
+     "alpha-by-client-id"
+    ],
+    [
+     "000100012A00000061AA00000099",
+     1,
+     72,
+     null,
+     "10.72.0.71",
+     "duid-res"
+    ],
+    [
+     "AA7200000011",
+     0,
+     71,
+     null,
+     "10.71.0.50",
+     "foxtrot-res"
+    ],
+    [
+     "AA7100000012",
+     0,
+     0,
+     null,
+     "10.71.0.90",
+     "printer-global"
+    ],
+    [
+     "000100012A00000061AA00000010",
+     1,
+     null,
+     61,
+     null,
+     "six-res"
+    ],
+    [
+     "AA7100000016",
+     0,
+     71,
+     null,
+     "10.71.0.17",
+     "sixteen-wants-seventeen"
+    ]
+   ],
+   "notes": [
+    [
+     "bravo-res",
+     "the note of bravo"
+    ]
+   ]
+  },
+  "flashes": [
+   [
+    "warning",
+    "No atomic guard on Test Kea: helper v1 / legacy \u2014 the write proceeded on a best-effort check."
+   ],
+   [
+    "success",
+    "\u2705 Test Kea: 2 reservations deleted, Kea restarted"
+   ],
+   [
+    "success",
+    "Deleted 2 reservations."
+   ]
+  ],
+  "kea": [],
+  "status": 302,
+  "to": "/reservations"
+ },
+ "bulk delete, one of each subnet (row 37) [east]": {
+  "after": {
+   "hosts": [
+    [
+     "AA7100000010",
+     3,
+     71,
+     null,
+     "10.71.0.60",
+     "alpha-by-client-id"
+    ],
+    [
+     "000100012A00000061AA00000099",
+     1,
+     72,
+     null,
+     "10.72.0.71",
+     "duid-res"
+    ],
+    [
+     "AA7200000011",
+     0,
+     71,
+     null,
+     "10.71.0.50",
+     "foxtrot-res"
+    ],
+    [
+     "AA7200000099",
+     0,
+     72,
+     null,
+     "10.72.0.70",
+     "hotel"
+    ],
+    [
+     "AA7100000012",
+     0,
+     0,
+     null,
+     "10.71.0.90",
+     "printer-global"
+    ],
+    [
+     "000100012A00000061AA00000010",
+     1,
+     null,
+     61,
+     null,
+     "six-res"
+    ],
+    [
+     "AA7100000016",
+     0,
+     71,
+     null,
+     "10.71.0.17",
+     "sixteen-wants-seventeen"
+    ]
+   ],
+   "notes": [
+    [
+     "bravo-res",
+     "the note of bravo"
+    ]
+   ]
+  },
+  "flashes": [
+   [
+    "warning",
+    "No atomic guard on Test Kea: helper v1 / legacy \u2014 the write proceeded on a best-effort check."
+   ],
+   [
+    "success",
+    "\u2705 Test Kea: 1 reservations deleted, Kea restarted"
+   ],
+   [
+    "success",
+    "Deleted 1 reservation."
+   ]
+  ],
+  "kea": [],
+  "status": 302,
+  "to": "/reservations"
+ },
+ "bulk export, one of each subnet (row 38) [all]": {
+  "flashes": [],
+  "lines": [
+   "ip,mac,hostname,subnet_id,subnet_name,dns_override,notes,identifier_type,identifier",
+   "10.71.0.11,aa:71:00:00:00:11,bravo-res,71,Q259 East,\"10.71.0.2, 10.71.0.3\",,hw-address,aa7100000011",
+   "10.72.0.70,aa:72:00:00:00:99,hotel,72,Q259 West,,,hw-address,aa7200000099",
+   "10.71.0.90,aa:71:00:00:00:12,printer-global,0,,,,hw-address,aa7100000012"
+  ],
+  "status": 200
+ },
+ "bulk export, one of each subnet (row 38) [east]": {
+  "flashes": [],
+  "lines": [
+   "ip,mac,hostname,subnet_id,subnet_name,dns_override,notes,identifier_type,identifier",
+   "10.71.0.11,aa:71:00:00:00:11,bravo-res,71,Q259 East,\"10.71.0.2, 10.71.0.3\",,hw-address,aa7100000011"
+  ],
+  "status": 200
+ },
+ "delete a reservation (row 34) [all]": {
+  "after": {
+   "hosts": [
+    [
+     "AA7100000010",
+     3,
+     71,
+     null,
+     "10.71.0.60",
+     "alpha-by-client-id"
+    ],
+    [
+     "AA7100000011",
+     0,
+     71,
+     null,
+     "10.71.0.11",
+     "bravo-res"
+    ],
+    [
+     "000100012A00000061AA00000099",
+     1,
+     72,
+     null,
+     "10.72.0.71",
+     "duid-res"
+    ],
+    [
+     "AA7200000099",
+     0,
+     72,
+     null,
+     "10.72.0.70",
+     "hotel"
+    ],
+    [
+     "AA7100000012",
+     0,
+     0,
+     null,
+     "10.71.0.90",
+     "printer-global"
+    ],
+    [
+     "000100012A00000061AA00000010",
+     1,
+     null,
+     61,
+     null,
+     "six-res"
+    ],
+    [
+     "AA7100000016",
+     0,
+     71,
+     null,
+     "10.71.0.17",
+     "sixteen-wants-seventeen"
+    ]
+   ],
+   "notes": [
+    [
+     "bravo-res",
+     "the note of bravo"
+    ]
+   ]
+  },
+  "flashes": [
+   [
+    "warning",
+    "No atomic guard on Test Kea: helper v1 / legacy \u2014 the write proceeded on a best-effort check."
+   ],
+   [
+    "success",
+    "\u2705 Test Kea: reservation 10.71.0.50 deleted, Kea restarted"
+   ],
+   [
+    "success",
+    "Reservation 10.71.0.50 deleted."
+   ]
+  ],
+  "kea": [],
+  "status": 302,
+  "to": "/reservations"
+ },
+ "delete a reservation (row 34) [east]": {
+  "after": {
+   "hosts": [
+    [
+     "AA7100000010",
+     3,
+     71,
+     null,
+     "10.71.0.60",
+     "alpha-by-client-id"
+    ],
+    [
+     "AA7100000011",
+     0,
+     71,
+     null,
+     "10.71.0.11",
+     "bravo-res"
+    ],
+    [
+     "000100012A00000061AA00000099",
+     1,
+     72,
+     null,
+     "10.72.0.71",
+     "duid-res"
+    ],
+    [
+     "AA7200000099",
+     0,
+     72,
+     null,
+     "10.72.0.70",
+     "hotel"
+    ],
+    [
+     "AA7100000012",
+     0,
+     0,
+     null,
+     "10.71.0.90",
+     "printer-global"
+    ],
+    [
+     "000100012A00000061AA00000010",
+     1,
+     null,
+     61,
+     null,
+     "six-res"
+    ],
+    [
+     "AA7100000016",
+     0,
+     71,
+     null,
+     "10.71.0.17",
+     "sixteen-wants-seventeen"
+    ]
+   ],
+   "notes": [
+    [
+     "bravo-res",
+     "the note of bravo"
+    ]
+   ]
+  },
+  "flashes": [
+   [
+    "warning",
+    "No atomic guard on Test Kea: helper v1 / legacy \u2014 the write proceeded on a best-effort check."
+   ],
+   [
+    "success",
+    "\u2705 Test Kea: reservation 10.71.0.50 deleted, Kea restarted"
+   ],
+   [
+    "success",
+    "Reservation 10.71.0.50 deleted."
+   ]
+  ],
+  "kea": [],
+  "status": 302,
+  "to": "/reservations"
+ },
+ "delete a reservation of the other subnet [all]": {
+  "after": {
+   "hosts": [
+    [
+     "AA7100000010",
+     3,
+     71,
+     null,
+     "10.71.0.60",
+     "alpha-by-client-id"
+    ],
+    [
+     "AA7100000011",
+     0,
+     71,
+     null,
+     "10.71.0.11",
+     "bravo-res"
+    ],
+    [
+     "000100012A00000061AA00000099",
+     1,
+     72,
+     null,
+     "10.72.0.71",
+     "duid-res"
+    ],
+    [
+     "AA7200000011",
+     0,
+     71,
+     null,
+     "10.71.0.50",
+     "foxtrot-res"
+    ],
+    [
+     "AA7100000012",
+     0,
+     0,
+     null,
+     "10.71.0.90",
+     "printer-global"
+    ],
+    [
+     "000100012A00000061AA00000010",
+     1,
+     null,
+     61,
+     null,
+     "six-res"
+    ],
+    [
+     "AA7100000016",
+     0,
+     71,
+     null,
+     "10.71.0.17",
+     "sixteen-wants-seventeen"
+    ]
+   ],
+   "notes": [
+    [
+     "bravo-res",
+     "the note of bravo"
+    ]
+   ]
+  },
+  "flashes": [
+   [
+    "warning",
+    "No atomic guard on Test Kea: helper v1 / legacy \u2014 the write proceeded on a best-effort check."
+   ],
+   [
+    "success",
+    "\u2705 Test Kea: reservation 10.72.0.70 deleted, Kea restarted"
+   ],
+   [
+    "success",
+    "Reservation 10.72.0.70 deleted."
+   ]
+  ],
+  "kea": [],
+  "status": 302,
+  "to": "/reservations"
+ },
+ "edit a reservation (rows 29-33) [all]": {
+  "after": {
+   "hosts": [
+    [
+     "AA7100000010",
+     3,
+     71,
+     null,
+     "10.71.0.60",
+     "alpha-by-client-id"
+    ],
+    [
+     "AA7100000011",
+     0,
+     71,
+     null,
+     "10.71.0.11",
+     "bravo-renamed"
+    ],
+    [
+     "000100012A00000061AA00000099",
+     1,
+     72,
+     null,
+     "10.72.0.71",
+     "duid-res"
+    ],
+    [
+     "AA7200000011",
+     0,
+     71,
+     null,
+     "10.71.0.50",
+     "foxtrot-res"
+    ],
+    [
+     "AA7200000099",
+     0,
+     72,
+     null,
+     "10.72.0.70",
+     "hotel"
+    ],
+    [
+     "AA7100000012",
+     0,
+     0,
+     null,
+     "10.71.0.90",
+     "printer-global"
+    ],
+    [
+     "000100012A00000061AA00000010",
+     1,
+     null,
+     61,
+     null,
+     "six-res"
+    ],
+    [
+     "AA7100000016",
+     0,
+     71,
+     null,
+     "10.71.0.17",
+     "sixteen-wants-seventeen"
+    ]
+   ],
+   "notes": [
+    [
+     null,
+     "a new note"
+    ],
+    [
+     "bravo-res",
+     "the note of bravo"
+    ]
+   ]
+  },
+  "flashes": [
+   [
+    "warning",
+    "No atomic guard on Test Kea: helper v1 / legacy \u2014 the write proceeded on a best-effort check."
+   ],
+   [
+    "success",
+    "\u2705 Test Kea: reservation 10.71.0.11 changed, Kea restarted"
+   ],
+   [
+    "success",
+    "Reservation updated."
+   ]
+  ],
+  "kea": [],
+  "status": 302,
+  "to": "/reservations"
+ },
+ "edit a reservation (rows 29-33) [east]": {
+  "after": {
+   "hosts": [
+    [
+     "AA7100000010",
+     3,
+     71,
+     null,
+     "10.71.0.60",
+     "alpha-by-client-id"
+    ],
+    [
+     "AA7100000011",
+     0,
+     71,
+     null,
+     "10.71.0.11",
+     "bravo-renamed"
+    ],
+    [
+     "000100012A00000061AA00000099",
+     1,
+     72,
+     null,
+     "10.72.0.71",
+     "duid-res"
+    ],
+    [
+     "AA7200000011",
+     0,
+     71,
+     null,
+     "10.71.0.50",
+     "foxtrot-res"
+    ],
+    [
+     "AA7200000099",
+     0,
+     72,
+     null,
+     "10.72.0.70",
+     "hotel"
+    ],
+    [
+     "AA7100000012",
+     0,
+     0,
+     null,
+     "10.71.0.90",
+     "printer-global"
+    ],
+    [
+     "000100012A00000061AA00000010",
+     1,
+     null,
+     61,
+     null,
+     "six-res"
+    ],
+    [
+     "AA7100000016",
+     0,
+     71,
+     null,
+     "10.71.0.17",
+     "sixteen-wants-seventeen"
+    ]
+   ],
+   "notes": [
+    [
+     null,
+     "a new note"
+    ],
+    [
+     "bravo-res",
+     "the note of bravo"
+    ]
+   ]
+  },
+  "flashes": [
+   [
+    "warning",
+    "No atomic guard on Test Kea: helper v1 / legacy \u2014 the write proceeded on a best-effort check."
+   ],
+   [
+    "success",
+    "\u2705 Test Kea: reservation 10.71.0.11 changed, Kea restarted"
+   ],
+   [
+    "success",
+    "Reservation updated."
+   ]
+  ],
+  "kea": [],
+  "status": 302,
+  "to": "/reservations"
+ },
+ "edit a reservation of the other subnet [all]": {
+  "after": {
+   "hosts": [
+    [
+     "AA7100000010",
+     3,
+     71,
+     null,
+     "10.71.0.60",
+     "alpha-by-client-id"
+    ],
+    [
+     "AA7100000011",
+     0,
+     71,
+     null,
+     "10.71.0.11",
+     "bravo-res"
+    ],
+    [
+     "000100012A00000061AA00000099",
+     1,
+     72,
+     null,
+     "10.72.0.71",
+     "duid-res"
+    ],
+    [
+     "AA7200000011",
+     0,
+     71,
+     null,
+     "10.71.0.50",
+     "foxtrot-res"
+    ],
+    [
+     "AA7200000099",
+     0,
+     72,
+     null,
+     "10.72.0.70",
+     "hotel-renamed"
+    ],
+    [
+     "AA7100000012",
+     0,
+     0,
+     null,
+     "10.71.0.90",
+     "printer-global"
+    ],
+    [
+     "000100012A00000061AA00000010",
+     1,
+     null,
+     61,
+     null,
+     "six-res"
+    ],
+    [
+     "AA7100000016",
+     0,
+     71,
+     null,
+     "10.71.0.17",
+     "sixteen-wants-seventeen"
+    ]
+   ],
+   "notes": [
+    [
+     null,
+     ""
+    ],
+    [
+     "bravo-res",
+     "the note of bravo"
+    ]
+   ]
+  },
+  "flashes": [
+   [
+    "warning",
+    "No atomic guard on Test Kea: helper v1 / legacy \u2014 the write proceeded on a best-effort check."
+   ],
+   [
+    "success",
+    "\u2705 Test Kea: reservation 10.72.0.70 changed, Kea restarted"
+   ],
+   [
+    "success",
+    "Reservation updated."
+   ]
+  ],
+  "kea": [],
+  "status": 302,
+  "to": "/reservations"
+ },
+ "edit form, a reservation with a note and a DNS option (row 28) [all]": {
+  "fields": {
+   "dns_override": "10.71.0.2, 10.71.0.3",
+   "hostname": "bravo-res",
+   "ip": null,
+   "mac": null,
+   "notes": ""
+  },
+  "flashes": [],
+  "status": 200,
+  "to": ""
+ },
+ "edit form, a reservation with a note and a DNS option (row 28) [east]": {
+  "fields": {
+   "dns_override": "10.71.0.2, 10.71.0.3",
+   "hostname": "bravo-res",
+   "ip": null,
+   "mac": null,
+   "notes": ""
+  },
+  "flashes": [],
+  "status": 200,
+  "to": ""
+ },
+ "export every reservation (row 35) [all]": {
+  "lines": [
+   "ip,mac,hostname,subnet_id,subnet_name,dns_override,notes,identifier_type,identifier",
+   "10.71.0.11,AA:71:00:00:00:11,bravo-res,71,Q259 East,\"10.71.0.2, 10.71.0.3\",,hw-address,aa7100000011",
+   "10.71.0.17,AA:71:00:00:00:16,sixteen-wants-seventeen,71,Q259 East,,,hw-address,aa7100000016",
+   "10.71.0.50,AA:72:00:00:00:11,foxtrot-res,71,Q259 East,,,hw-address,aa7200000011",
+   "10.71.0.60,AA:71:00:00:00:10,alpha-by-client-id,71,Q259 East,,,client-id,aa7100000010",
+   "10.72.0.70,AA:72:00:00:00:99,hotel,72,Q259 West,,,hw-address,aa7200000099",
+   "10.72.0.71,00:01:00:01:2A:00,duid-res,72,Q259 West,,,duid,000100012a00000061aa00000099"
+  ],
+  "status": 200
+ },
+ "export every reservation (row 35) [east]": {
+  "lines": [
+   "ip,mac,hostname,subnet_id,subnet_name,dns_override,notes,identifier_type,identifier",
+   "10.71.0.11,AA:71:00:00:00:11,bravo-res,71,Q259 East,\"10.71.0.2, 10.71.0.3\",,hw-address,aa7100000011",
+   "10.71.0.17,AA:71:00:00:00:16,sixteen-wants-seventeen,71,Q259 East,,,hw-address,aa7100000016",
+   "10.71.0.50,AA:72:00:00:00:11,foxtrot-res,71,Q259 East,,,hw-address,aa7200000011",
+   "10.71.0.60,AA:71:00:00:00:10,alpha-by-client-id,71,Q259 East,,,client-id,aa7100000010"
+  ],
+  "status": 200
+ },
+ "import a CSV [all]": {
+  "after": {
+   "hosts": [
+    [
+     "AA7100000010",
+     3,
+     71,
+     null,
+     "10.71.0.60",
+     "alpha-by-client-id"
+    ],
+    [
+     "AA7100000011",
+     0,
+     71,
+     null,
+     "10.71.0.11",
+     "bravo-res"
+    ],
+    [
+     "AA7100000041",
+     0,
+     71,
+     null,
+     "10.71.0.41",
+     "csv-one"
+    ],
+    [
+     "AA7200000041",
+     0,
+     72,
+     null,
+     "10.72.0.41",
+     "csv-two"
+    ],
+    [
+     "000100012A00000061AA00000099",
+     1,
+     72,
+     null,
+     "10.72.0.71",
+     "duid-res"
+    ],
+    [
+     "AA7200000011",
+     0,
+     71,
+     null,
+     "10.71.0.50",
+     "foxtrot-res"
+    ],
+    [
+     "AA7200000099",
+     0,
+     72,
+     null,
+     "10.72.0.70",
+     "hotel"
+    ],
+    [
+     "AA7100000012",
+     0,
+     0,
+     null,
+     "10.71.0.90",
+     "printer-global"
+    ],
+    [
+     "000100012A00000061AA00000010",
+     1,
+     null,
+     61,
+     null,
+     "six-res"
+    ],
+    [
+     "AA7100000016",
+     0,
+     71,
+     null,
+     "10.71.0.17",
+     "sixteen-wants-seventeen"
+    ]
+   ],
+   "notes": [
+    [
+     "bravo-res",
+     "the note of bravo"
+    ]
+   ]
+  },
+  "flashes": [
+   [
+    "warning",
+    "No atomic guard on Test Kea: helper v1 / legacy \u2014 the write proceeded on a best-effort check."
+   ],
+   [
+    "success",
+    "\u2705 Test Kea: 2 reservations imported, Kea restarted"
+   ],
+   [
+    "success",
+    "Import complete: 2 added, 2 skipped. 1 error."
+   ],
+   [
+    "warning",
+    "line 6: not an IPv4 address"
+   ],
+   [
+    "info",
+    "line 4: 10.71.0.11 is already reserved in subnet 71 - skipped"
+   ],
+   [
+    "info",
+    "line 5: aa:71:00:00:00:11 is already reserved in subnet 71 - skipped"
+   ]
+  ],
+  "kea": [],
+  "status": 302,
+  "to": "/reservations"
+ },
+ "import a CSV [east]": {
+  "after": {
+   "hosts": [
+    [
+     "AA7100000010",
+     3,
+     71,
+     null,
+     "10.71.0.60",
+     "alpha-by-client-id"
+    ],
+    [
+     "AA7100000011",
+     0,
+     71,
+     null,
+     "10.71.0.11",
+     "bravo-res"
+    ],
+    [
+     "AA7100000041",
+     0,
+     71,
+     null,
+     "10.71.0.41",
+     "csv-one"
+    ],
+    [
+     "000100012A00000061AA00000099",
+     1,
+     72,
+     null,
+     "10.72.0.71",
+     "duid-res"
+    ],
+    [
+     "AA7200000011",
+     0,
+     71,
+     null,
+     "10.71.0.50",
+     "foxtrot-res"
+    ],
+    [
+     "AA7200000099",
+     0,
+     72,
+     null,
+     "10.72.0.70",
+     "hotel"
+    ],
+    [
+     "AA7100000012",
+     0,
+     0,
+     null,
+     "10.71.0.90",
+     "printer-global"
+    ],
+    [
+     "000100012A00000061AA00000010",
+     1,
+     null,
+     61,
+     null,
+     "six-res"
+    ],
+    [
+     "AA7100000016",
+     0,
+     71,
+     null,
+     "10.71.0.17",
+     "sixteen-wants-seventeen"
+    ]
+   ],
+   "notes": [
+    [
+     "bravo-res",
+     "the note of bravo"
+    ]
+   ]
+  },
+  "flashes": [
+   [
+    "warning",
+    "No atomic guard on Test Kea: helper v1 / legacy \u2014 the write proceeded on a best-effort check."
+   ],
+   [
+    "success",
+    "\u2705 Test Kea: 1 reservations imported, Kea restarted"
+   ],
+   [
+    "success",
+    "Import complete: 1 added, 2 skipped. 2 errors."
+   ],
+   [
+    "warning",
+    "line 3: no access to subnet_id 72"
+   ],
+   [
+    "warning",
+    "line 6: not an IPv4 address"
+   ],
+   [
+    "info",
+    "line 4: 10.71.0.11 is already reserved in subnet 71 - skipped"
+   ],
+   [
+    "info",
+    "line 5: aa:71:00:00:00:11 is already reserved in subnet 71 - skipped"
+   ]
+  ],
+  "kea": [],
+  "status": 302,
+  "to": "/reservations"
+ },
+ "reservations list (rows 26, 62) [all]": {
+  "flashes": [],
+  "rows": [
+   {
+    "copies": [
+     "10.71.0.11",
+     "AA:71:00:00:00:11",
+     "AA:71:00:00:00:11"
+    ],
+    "marks": [
+     "Active"
+    ],
+    "names": [
+     "bravo-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.17",
+     "AA:71:00:00:00:16",
+     "AA:71:00:00:00:16"
+    ],
+    "marks": [],
+    "names": [
+     "sixteen-wants-seventeen"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.50",
+     "AA:72:00:00:00:11",
+     "AA:72:00:00:00:11"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "foxtrot-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.60",
+     "AA:71:00:00:00:10",
+     "AA:71:00:00:00:10"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "alpha-by-client-id"
+    ]
+   },
+   {
+    "copies": [
+     "10.72.0.70",
+     "AA:72:00:00:00:99",
+     "AA:72:00:00:00:99"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "hotel"
+    ]
+   },
+   {
+    "copies": [
+     "10.72.0.71",
+     "00:01:00:01:2A:00",
+     "00:01:00:01:2A:00"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "duid-res"
+    ]
+   }
+  ],
+  "status": 200,
+  "summary": "6 reservations"
+ },
+ "reservations list (rows 26, 62) [east]": {
+  "flashes": [],
+  "rows": [
+   {
+    "copies": [
+     "10.71.0.11",
+     "AA:71:00:00:00:11",
+     "AA:71:00:00:00:11"
+    ],
+    "marks": [
+     "Active"
+    ],
+    "names": [
+     "bravo-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.17",
+     "AA:71:00:00:00:16",
+     "AA:71:00:00:00:16"
+    ],
+    "marks": [],
+    "names": [
+     "sixteen-wants-seventeen"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.50",
+     "AA:72:00:00:00:11",
+     "AA:72:00:00:00:11"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "foxtrot-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.60",
+     "AA:71:00:00:00:10",
+     "AA:71:00:00:00:10"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "alpha-by-client-id"
+    ]
+   }
+  ],
+  "status": 200,
+  "summary": "4 reservations"
+ },
+ "reservations list, by hostname descending [all]": {
+  "flashes": [],
+  "rows": [
+   {
+    "copies": [
+     "10.71.0.17",
+     "AA:71:00:00:00:16",
+     "AA:71:00:00:00:16"
+    ],
+    "marks": [],
+    "names": [
+     "sixteen-wants-seventeen"
+    ]
+   },
+   {
+    "copies": [
+     "10.72.0.70",
+     "AA:72:00:00:00:99",
+     "AA:72:00:00:00:99"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "hotel"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.50",
+     "AA:72:00:00:00:11",
+     "AA:72:00:00:00:11"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "foxtrot-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.72.0.71",
+     "00:01:00:01:2A:00",
+     "00:01:00:01:2A:00"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "duid-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.11",
+     "AA:71:00:00:00:11",
+     "AA:71:00:00:00:11"
+    ],
+    "marks": [
+     "Active"
+    ],
+    "names": [
+     "bravo-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.60",
+     "AA:71:00:00:00:10",
+     "AA:71:00:00:00:10"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "alpha-by-client-id"
+    ]
+   }
+  ],
+  "status": 200,
+  "summary": "6 reservations"
+ },
+ "reservations list, by hostname descending [east]": {
+  "flashes": [],
+  "rows": [
+   {
+    "copies": [
+     "10.71.0.17",
+     "AA:71:00:00:00:16",
+     "AA:71:00:00:00:16"
+    ],
+    "marks": [],
+    "names": [
+     "sixteen-wants-seventeen"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.50",
+     "AA:72:00:00:00:11",
+     "AA:72:00:00:00:11"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "foxtrot-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.11",
+     "AA:71:00:00:00:11",
+     "AA:71:00:00:00:11"
+    ],
+    "marks": [
+     "Active"
+    ],
+    "names": [
+     "bravo-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.60",
+     "AA:71:00:00:00:10",
+     "AA:71:00:00:00:10"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "alpha-by-client-id"
+    ]
+   }
+  ],
+  "status": 200,
+  "summary": "4 reservations"
+ },
+ "reservations list, by mac ascending [all]": {
+  "flashes": [],
+  "rows": [
+   {
+    "copies": [
+     "10.72.0.71",
+     "00:01:00:01:2A:00",
+     "00:01:00:01:2A:00"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "duid-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.60",
+     "AA:71:00:00:00:10",
+     "AA:71:00:00:00:10"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "alpha-by-client-id"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.11",
+     "AA:71:00:00:00:11",
+     "AA:71:00:00:00:11"
+    ],
+    "marks": [
+     "Active"
+    ],
+    "names": [
+     "bravo-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.17",
+     "AA:71:00:00:00:16",
+     "AA:71:00:00:00:16"
+    ],
+    "marks": [],
+    "names": [
+     "sixteen-wants-seventeen"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.50",
+     "AA:72:00:00:00:11",
+     "AA:72:00:00:00:11"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "foxtrot-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.72.0.70",
+     "AA:72:00:00:00:99",
+     "AA:72:00:00:00:99"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "hotel"
+    ]
+   }
+  ],
+  "status": 200,
+  "summary": "6 reservations"
+ },
+ "reservations list, by mac ascending [east]": {
+  "flashes": [],
+  "rows": [
+   {
+    "copies": [
+     "10.71.0.60",
+     "AA:71:00:00:00:10",
+     "AA:71:00:00:00:10"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "alpha-by-client-id"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.11",
+     "AA:71:00:00:00:11",
+     "AA:71:00:00:00:11"
+    ],
+    "marks": [
+     "Active"
+    ],
+    "names": [
+     "bravo-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.17",
+     "AA:71:00:00:00:16",
+     "AA:71:00:00:00:16"
+    ],
+    "marks": [],
+    "names": [
+     "sixteen-wants-seventeen"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.50",
+     "AA:72:00:00:00:11",
+     "AA:72:00:00:00:11"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "foxtrot-res"
+    ]
+   }
+  ],
+  "status": 200,
+  "summary": "4 reservations"
+ },
+ "reservations list, by subnet descending [all]": {
+  "flashes": [],
+  "rows": [
+   {
+    "copies": [
+     "10.72.0.70",
+     "AA:72:00:00:00:99",
+     "AA:72:00:00:00:99"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "hotel"
+    ]
+   },
+   {
+    "copies": [
+     "10.72.0.71",
+     "00:01:00:01:2A:00",
+     "00:01:00:01:2A:00"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "duid-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.11",
+     "AA:71:00:00:00:11",
+     "AA:71:00:00:00:11"
+    ],
+    "marks": [
+     "Active"
+    ],
+    "names": [
+     "bravo-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.17",
+     "AA:71:00:00:00:16",
+     "AA:71:00:00:00:16"
+    ],
+    "marks": [],
+    "names": [
+     "sixteen-wants-seventeen"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.50",
+     "AA:72:00:00:00:11",
+     "AA:72:00:00:00:11"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "foxtrot-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.60",
+     "AA:71:00:00:00:10",
+     "AA:71:00:00:00:10"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "alpha-by-client-id"
+    ]
+   }
+  ],
+  "status": 200,
+  "summary": "6 reservations"
+ },
+ "reservations list, by subnet descending [east]": {
+  "flashes": [],
+  "rows": [
+   {
+    "copies": [
+     "10.71.0.11",
+     "AA:71:00:00:00:11",
+     "AA:71:00:00:00:11"
+    ],
+    "marks": [
+     "Active"
+    ],
+    "names": [
+     "bravo-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.17",
+     "AA:71:00:00:00:16",
+     "AA:71:00:00:00:16"
+    ],
+    "marks": [],
+    "names": [
+     "sixteen-wants-seventeen"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.50",
+     "AA:72:00:00:00:11",
+     "AA:72:00:00:00:11"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "foxtrot-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.60",
+     "AA:71:00:00:00:10",
+     "AA:71:00:00:00:10"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "alpha-by-client-id"
+    ]
+   }
+  ],
+  "status": 200,
+  "summary": "4 reservations"
+ },
+ "reservations list, one subnet [all]": {
+  "flashes": [],
+  "rows": [
+   {
+    "copies": [
+     "10.71.0.11",
+     "AA:71:00:00:00:11",
+     "AA:71:00:00:00:11"
+    ],
+    "marks": [
+     "Active"
+    ],
+    "names": [
+     "bravo-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.17",
+     "AA:71:00:00:00:16",
+     "AA:71:00:00:00:16"
+    ],
+    "marks": [],
+    "names": [
+     "sixteen-wants-seventeen"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.50",
+     "AA:72:00:00:00:11",
+     "AA:72:00:00:00:11"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "foxtrot-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.60",
+     "AA:71:00:00:00:10",
+     "AA:71:00:00:00:10"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "alpha-by-client-id"
+    ]
+   }
+  ],
+  "status": 200,
+  "summary": "4 reservations in Q259 East"
+ },
+ "reservations list, one subnet [east]": {
+  "flashes": [],
+  "rows": [
+   {
+    "copies": [
+     "10.71.0.11",
+     "AA:71:00:00:00:11",
+     "AA:71:00:00:00:11"
+    ],
+    "marks": [
+     "Active"
+    ],
+    "names": [
+     "bravo-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.17",
+     "AA:71:00:00:00:16",
+     "AA:71:00:00:00:16"
+    ],
+    "marks": [],
+    "names": [
+     "sixteen-wants-seventeen"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.50",
+     "AA:72:00:00:00:11",
+     "AA:72:00:00:00:11"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "foxtrot-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.60",
+     "AA:71:00:00:00:10",
+     "AA:71:00:00:00:10"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "alpha-by-client-id"
+    ]
+   }
+  ],
+  "status": 200,
+  "summary": "4 reservations in Q259 East"
+ },
+ "reservations list, search part of a name [all]": {
+  "flashes": [],
+  "rows": [
+   {
+    "copies": [
+     "10.71.0.11",
+     "AA:71:00:00:00:11",
+     "AA:71:00:00:00:11"
+    ],
+    "marks": [
+     "Active"
+    ],
+    "names": [
+     "bravo-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.50",
+     "AA:72:00:00:00:11",
+     "AA:72:00:00:00:11"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "foxtrot-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.72.0.71",
+     "00:01:00:01:2A:00",
+     "00:01:00:01:2A:00"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "duid-res"
+    ]
+   }
+  ],
+  "status": 200,
+  "summary": "3 reservations"
+ },
+ "reservations list, search part of a name [east]": {
+  "flashes": [],
+  "rows": [
+   {
+    "copies": [
+     "10.71.0.11",
+     "AA:71:00:00:00:11",
+     "AA:71:00:00:00:11"
+    ],
+    "marks": [
+     "Active"
+    ],
+    "names": [
+     "bravo-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.50",
+     "AA:72:00:00:00:11",
+     "AA:72:00:00:00:11"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "foxtrot-res"
+    ]
+   }
+  ],
+  "status": 200,
+  "summary": "2 reservations"
+ },
+ "reservations list, the other subnet [east]": {
+  "flashes": [],
+  "rows": [
+   {
+    "copies": [
+     "10.71.0.11",
+     "AA:71:00:00:00:11",
+     "AA:71:00:00:00:11"
+    ],
+    "marks": [
+     "Active"
+    ],
+    "names": [
+     "bravo-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.17",
+     "AA:71:00:00:00:16",
+     "AA:71:00:00:00:16"
+    ],
+    "marks": [],
+    "names": [
+     "sixteen-wants-seventeen"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.50",
+     "AA:72:00:00:00:11",
+     "AA:72:00:00:00:11"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "foxtrot-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.60",
+     "AA:71:00:00:00:10",
+     "AA:71:00:00:00:10"
+    ],
+    "marks": [
+     "Inactive"
+    ],
+    "names": [
+     "alpha-by-client-id"
+    ]
+   }
+  ],
+  "status": 200,
+  "summary": "4 reservations"
+ },
+ "reservations list, with a current lease [all]": {
+  "flashes": [],
+  "rows": [
+   {
+    "copies": [
+     "10.71.0.11",
+     "AA:71:00:00:00:11",
+     "AA:71:00:00:00:11"
+    ],
+    "marks": [
+     "Active"
+    ],
+    "names": [
+     "bravo-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.17",
+     "AA:71:00:00:00:16",
+     "AA:71:00:00:00:16"
+    ],
+    "marks": [],
+    "names": [
+     "sixteen-wants-seventeen"
+    ]
+   }
+  ],
+  "status": 200,
+  "summary": "2 reservations"
+ },
+ "reservations list, with a current lease [east]": {
+  "flashes": [],
+  "rows": [
+   {
+    "copies": [
+     "10.71.0.11",
+     "AA:71:00:00:00:11",
+     "AA:71:00:00:00:11"
+    ],
+    "marks": [
+     "Active"
+    ],
+    "names": [
+     "bravo-res"
+    ]
+   },
+   {
+    "copies": [
+     "10.71.0.17",
+     "AA:71:00:00:00:16",
+     "AA:71:00:00:00:16"
+    ],
+    "marks": [],
+    "names": [
+     "sixteen-wants-seventeen"
+    ]
+   }
+  ],
+  "status": 200,
+  "summary": "2 reservations"
+ },
+ "the doctor's reservation rows (row 54) [none]": [
+  {
+   "hostname": "alpha-by-client-id",
+   "identifier": "AA7100000010",
+   "identifier_type": 3,
+   "ip": "10.71.0.60",
+   "subnet_id": 71
+  },
+  {
+   "hostname": "bravo-res",
+   "identifier": "AA7100000011",
+   "identifier_type": 0,
+   "ip": "10.71.0.11",
+   "subnet_id": 71
+  },
+  {
+   "hostname": "duid-res",
+   "identifier": "000100012A00000061AA00000099",
+   "identifier_type": 1,
+   "ip": "10.72.0.71",
+   "subnet_id": 72
+  },
+  {
+   "hostname": "foxtrot-res",
+   "identifier": "AA7200000011",
+   "identifier_type": 0,
+   "ip": "10.71.0.50",
+   "subnet_id": 71
+  },
+  {
+   "hostname": "hotel",
+   "identifier": "AA7200000099",
+   "identifier_type": 0,
+   "ip": "10.72.0.70",
+   "subnet_id": 72
+  },
+  {
+   "hostname": "printer-global",
+   "identifier": "AA7100000012",
+   "identifier_type": 0,
+   "ip": "10.71.0.90",
+   "subnet_id": 0
+  },
+  {
+   "hostname": "sixteen-wants-seventeen",
+   "identifier": "AA7100000016",
+   "identifier_type": 0,
+   "ip": "10.71.0.17",
+   "subnet_id": 71
+  }
+ ]
+}

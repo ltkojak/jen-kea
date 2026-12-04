@@ -12,11 +12,13 @@ SAME vector rows written to `lease4` and judged by `ACTIVE_LEASE4` and by `is_ac
 import ast
 import collections
 import configparser
+import contextlib
 import inspect
 import json
 import pathlib
 import re
 import time
+import types
 
 import pymysql
 import pytest
@@ -25,6 +27,7 @@ from jen import extensions
 from jen.services import kea_store
 
 from jen.services.kea_store import api_engine, sql_engine  # isort: skip
+from jen.services.kea_store.host_rows import HostRows  # isort: skip
 from jen.services.kea_store import (
     IDENTIFIER_TYPES,
     INFINITE_LIFETIME,
@@ -84,7 +87,9 @@ class TestTheModelImportsNothingOfJen:
                 names.add(node.module)
                 if node.module == "jen":
                     assert [alias.name for alias in node.names] == ["extensions"]
-        assert names == {"jen.services.kea_store.model", "jen.services.kea_store", "jen"}
+        # (Q268) `contextlib` and `dataclasses` (the row statements are a context manager; `ConfigPart` is a dataclass); `host_rows` and `host_set` are
+        # `from jen.services.kea_store import ...`, the package's own module name
+        assert names == {"jen.services.kea_store.model", "jen.services.kea_store", "jen", "contextlib", "dataclasses"}
         for node in ast.walk(tree):
             if isinstance(node, ast.FunctionDef) and node.name in ("engine", "supports", "needs_sql"):
                 assert "_sql" not in {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}, node.name
@@ -141,7 +146,7 @@ class TestReservationKey:
         assert reservation_key(*parse_reservation_key(key)) == key
 
     def test_the_longest_identifier_kea_keeps_is_a_key_and_one_byte_more_is_not(self):
-        longest = "ab" * 128
+        longest = "ab" * 255
         assert parse_reservation_key(reservation_key(1, "flex-id", longest)) == (1, "flex-id", longest)
         with pytest.raises(ValueError):
             reservation_key(1, "flex-id", longest + "ab")
@@ -308,14 +313,13 @@ class TestTheGateOfThisRelease:
         with pytest.raises(StoreUnavailable) as leases:
             kea_store.needs_sql("leases")
         assert leases.value.sentence == (
-            "No Kea database is configured ([kea_db] host is blank). Jen reads Kea's leases from Kea's database only: "
-            "reading them from Kea itself is not in this release."
+            "No Kea database is configured ([kea_db] host is blank). This needs Kea's leases in a MySQL database that Jen reads ([kea_db])."
         )
         with pytest.raises(StoreUnavailable) as hosts:
             kea_store.needs_sql("hosts")
         # (Q266) the reservation half's sentence, as a page now shows it
         assert hosts.value.sentence == (
-            "No Kea database is configured ([kea_db] host is blank). Jen reads Kea's reservations from Kea's database only in this release."
+            "No Kea database is configured ([kea_db] host is blank). This needs Kea's reservations in a MySQL database that Jen reads ([kea_db])."
         )
 
     def test_one_half_switched_off_is_refused_and_its_neighbor_passes(self, monkeypatch):
@@ -747,6 +751,13 @@ class TestEveryLeaseReadOfTheDoor:
                     "reservation_status_condition",
                     "lease_table_rows",
                     "lease_rows_without_hwaddr",  # (Q267) asked before Kea is asked for a lease: `api_engine.refuse_a_lease_kea_stops_on`
+                    "host_table_rows",  # (Q268) the database's own count of reservations, asked before "the database" is saved for them
+                    # (Q268) the lease half of a holder's reads, the twins of `api_engine`'s functions of the same names (`lease_count_on` ...)
+                    "active_count",
+                    "dynamic_count",
+                    "active_lease_rows",
+                    "active_lease_rows_with_reserved",
+                    "active_holders",
                 )
             )
         )
@@ -1004,11 +1015,19 @@ _SQL_WORD = re.compile(r"\b(?:SELECT|INSERT|UPDATE|DELETE|FROM|JOIN|INTO|TRUNCAT
 
 #: Strings that name one of Kea's tables, outside the door: file -> (how many strings, why). A number only goes DOWN.
 TABLE_TEXT_OUTSIDE_THE_DOOR = {
+    "jen/routes/api_spec.py": (
+        1,
+        '(Q268) the description shown to the operator of the delete-by-row-id endpoint, which says "hosts table": prose, not SQL',
+    ),
     "jen/routes/ddns.py": (1, 'the word "hosts" as a key of the reconcile page\'s own answer, not a table'),
     "jen/routes/leases.py": (2, "RESERVED_ANY and RESERVED_VISIBLE (see SQL_OUTSIDE_THE_DOOR)"),
     "jen/routes/reservations.py": (
         1,
         'the word "hosts" as the name the list\'s template is given its rows under, not a table',
+    ),
+    "jen/routes/settings/infrastructure.py": (
+        1,
+        '(Q268) the word "hosts" as the name of the form field that says where Jen reads reservations (`save_kea_store_hosts`), not a table',
     ),
     "jen/services/client_subject.py": (1, "a log line that says which lookup failed"),
     "jen/services/dbexport.py": (
@@ -1107,7 +1126,11 @@ class TestTheDoorIsTheOnlyWayToKeasDatabase:
         # (Q267) 96: five statements by row id went with the row-id routes (the edit form's and the edit's read of the host, the note's
         # move to a new row id, the two bulk reads); three came: the reservation of a key, the key's parts of row ids, and the count of
         # lease rows with no hardware address
-        assert _tree_counts(kea_sql_statements).pop(ENGINE) == 96
+        # (Q268) 102: six came, counted by this test's own method: the hosts row count (`host_table_rows`), the whole `hosts` and `dhcp4_options`
+        # tables (`hosts_whole`, `host_options_whole`: what an install on Kea's MySQL database that also has configuration-file reservations is
+        # read from), and the lease half of the joined reads that `sql_engine` now answers by itself (`active_count`/`dynamic_count`,
+        # `active_lease_rows`, `active_holders`)
+        assert _tree_counts(kea_sql_statements).pop(ENGINE) == 102
 
     def test_no_file_gained_a_statement_over_keas_tables(self):
         found = _tree_counts(kea_sql_statements)
@@ -1383,23 +1406,39 @@ class TestTheTwoLeaseWritesThroughTheDoor:
 
 
 class TestTheStatementsConnection:
-    def test_it_is_refused_when_the_reservations_are_not_in_keas_database(self, monkeypatch):
+    def test_it_is_answered_from_kea_when_the_reservations_are_not_in_keas_database(self, monkeypatch):
         """(Q265, BO6) Its statements are the reservation half's. 7.3.0-beta.1 refused it for either half, so `leases = no` took the reservation
-        pages away too; the lease statements a holder runs on it now go through the door, which asks Kea where the leases are not here."""
+        pages away too; the lease statements a holder runs on it now go through the door, which asks Kea where the leases are not here.
+        (Q268) Where the reservations are not in Kea's database it is no longer refused: it is `HostRows`, the same names answered from Kea
+        (`kea_store.reservations_readable()` is what a page asks first); it opens the database only where a half of the store is there."""
         monkeypatch.setattr(sql_engine, "statements", lambda: pytest.fail("the engine was reached"))
         monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
-        with pytest.raises(StoreUnavailable):
-            kea_store.statements()
+        with kea_store.statements() as held:
+            assert isinstance(held, HostRows) and held.base is None
         monkeypatch.setattr(extensions, "KEA_DB_HOST", "db.example")
-        for leases in (True, False):
-            monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", leases)
-            monkeypatch.setattr(extensions, "KEA_DB_HOLDS_HOSTS", False)
-            with pytest.raises(StoreUnavailable):
-                kea_store.statements()
-        monkeypatch.setattr(sql_engine, "statements", lambda: "the connection")
+        monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", False)
+        monkeypatch.setattr(extensions, "KEA_DB_HOLDS_HOSTS", False)
+        with kea_store.statements() as held:
+            assert isinstance(held, HostRows) and held.base is None
+        # a database that holds the leases is the holder's connection for their half
+        monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", True)
+
+        stand_in = types.SimpleNamespace(
+            _conn=None, _cur=object()
+        )  # what a holder's connection has: HostRows reads these two
+
+        @contextlib.contextmanager
+        def connection():
+            yield stand_in
+
+        monkeypatch.setattr(sql_engine, "statements", connection)
+        with kea_store.statements() as held:
+            assert isinstance(held, HostRows) and held.base is stand_in
+        # and where the reservations are in it, with none in Kea's configuration file, it is the connection itself
         monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", False)
         monkeypatch.setattr(extensions, "KEA_DB_HOLDS_HOSTS", True)
-        assert kea_store.statements() == "the connection"
+        with kea_store.statements() as held:
+            assert held is stand_in
 
     def test_the_ipv6_connection_is_not_gated_by_the_ipv4_store(self, monkeypatch):
         monkeypatch.setattr(extensions, "KEA_DB_HOST", "")

@@ -767,7 +767,9 @@ class TestHealthCheck:
 
     def test_it_is_registered_in_the_jen_group_beside_the_kea_database_check(self):
         ids = health.CHECK_IDS
-        assert ids.index("kea_identifiers") == ids.index("db_kea") + 1
+        # Q268 (BQ5): "Leases Kea stops on" now sits between the two, right after the Kea database check
+        assert ids.index("leases_kea_stops_on") == ids.index("db_kea") + 1
+        assert ids.index("kea_identifiers") == ids.index("db_kea") + 2
         assert health._CHECK_META["kea_identifiers"][1] == "jen"
 
 

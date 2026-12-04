@@ -5,6 +5,8 @@ Reservation management routes including bulk operations.
 """
 
 import csv
+import functools
+import hashlib
 import io
 import ipaddress
 import logging
@@ -23,6 +25,7 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required
+from markupsafe import escape
 
 import jen.models.db as __db
 import jen.models.user as __user
@@ -34,6 +37,7 @@ import jen.services.kea as __kea
 import jen.services.kea6 as __kea6
 import jen.services.kea_config_view as __view
 import jen.services.kea_store as __store
+import jen.services.kea_store.host_writes as __writes
 import jen.services.pools as __pools
 import jen.services.reservation_notes as __notes
 import jen.services.view_prefs as __view_prefs
@@ -49,23 +53,62 @@ logger = logging.getLogger(__name__)
 bp = Blueprint("reservations", __name__)
 
 
-@bp.before_request
-def _reservations_need_their_store():
-    """(Q266, BO5) Every route of this blueprint IS Kea's database reservations. On an install that does not read them (no Kea database, or
-    `[kea_db] reservations = no`) each one answers the store's sentence before it does anything: a page for a GET, the sentence as JSON with
-    503 for a request that asked for JSON, a flash and the same page for a POST. 7.3.0-beta.1 let each route fail in its own way, with "check
-    the logs". A person who is not signed in is not answered here: `login_required` sends them to the sign-in page first."""
-    if not current_user.is_authenticated:
-        return None
-    ok, sentence = __store.available(__store.HOSTS)
+#: Where a GET is answered by a flash and a redirect and not by the page of the sentence: the two CSV exports (a file is what the caller asked for).
+_EXPORTS = ("reservations.export_reservations", "reservations.bulk_export_reservations")
+
+
+def _unreadable_answer():
+    """(Q266 BO5, Q268) None when this install has somewhere to read reservations from (Kea's database, or a Kea server to ask: its
+    configuration file's reservations and a hosts database it reaches itself). Else the answer of a route that cannot do anything: the store's
+    sentence as a page for a GET, as JSON with 503 for `next_free`, as a flash and a redirect for a POST and for an export (BP32: an export
+    never answers with an HTML page and 200)."""
+    ok, sentence = __store.reservations_readable()
     if ok:
         return None
     if request.endpoint == "reservations.next_free":
         return jsonify({"ip": None, "message": sentence}), 503
-    if request.method != "GET":
+    if request.method != "GET" or request.endpoint in _EXPORTS:
         flash(sentence, "error")
         return redirect(url_for("reservations.reservations"))
     return render_template("store_unavailable.html", what="Reservations", sentence=sentence)
+
+
+def _needs_reservations(view):
+    """(Q268) The gate of an IPv4 reservation route, which replaces the blueprint's `before_request` (BP9: the IPv6 routes are not behind it).
+    It is placed BELOW `login_required` and `_admin_required`, so a person who is not signed in or may not write gets the answer they always
+    got and never the store's sentence (BP23)."""
+
+    @functools.wraps(view)
+    def gated(*args, **kwargs):
+        answer = _unreadable_answer()
+        return answer if answer is not None else view(*args, **kwargs)
+
+    return gated
+
+
+def _seen(*parts) -> str:
+    """(Q268, BQ8, BQ9) What a form carries of the reservation it drew: the first 16 hex characters of the sha256 of its parts. The POST computes it
+    from the reservation as it is NOW; a different one means the reservation changed between the page and the click."""
+    return hashlib.sha256("|".join(str(part) for part in parts).encode("utf-8")).hexdigest()[:16]
+
+
+def _seen_of(row, dns) -> str:
+    return _seen(row["ip"], row["hostname"] or "", dns or "", _source_of(row))
+
+
+def _source_of(row) -> str:
+    """Where Kea keeps a reservation: a row of `HostRows` says (`config` or `database`); a row of the table's own statements is the database's."""
+    return row.get("source") or "database"
+
+
+def _dns_of(cur, row) -> str:
+    """The reservation's own domain-name-servers option: the row's own `dns_override` where it carries one (a row of `HostRows`), else the
+    table's lookup by its row id."""
+    if "dns_override" in row:
+        return row["dns_override"] or ""
+    cur.reservations_edit_reservation_1(host_id=row["host_id"])
+    found = cur.fetchone()
+    return (found["formatted_value"] if found else "") or ""
 
 
 def _JEN_VERSION():
@@ -81,14 +124,24 @@ def _dns_and_notes(kea_cur, jen_db, rows):
     dns_by_host: dict = {}
     for row in rows:
         row["key"] = __notes.key_of_row(row)
-    host_ids = [row["host_id"] for row in rows]
-    if not host_ids:
+    if not rows:
         return dns_by_host, {}
-    marks = ",".join(["%s"] * len(host_ids))
-    kea_cur.reservations_dns_and_notes_by_host_1(marks=marks, host_ids=host_ids)
-    for d in kea_cur.fetchall():
-        dns_by_host.setdefault(d["host_id"], d)
+    # (Q268) a row of `HostRows` carries its own DNS option (and may have no row id): only the table's own rows are asked for by id, in ONE query
+    host_ids = [row["host_id"] for row in rows if "dns_override" not in row and row["host_id"] is not None]
+    if host_ids:
+        marks = ",".join(["%s"] * len(host_ids))
+        kea_cur.reservations_dns_and_notes_by_host_1(marks=marks, host_ids=host_ids)
+        for d in kea_cur.fetchall():
+            dns_by_host.setdefault(d["host_id"], d)
     return dns_by_host, __notes.by_keys(jen_db, [row["key"] for row in rows])
+
+
+def _listed_dns(row, dns_by_host) -> str:
+    """The DNS option of a row of a list read by `_dns_and_notes`."""
+    if "dns_override" in row:
+        return row["dns_override"] or ""
+    found = dns_by_host.get(row["host_id"])
+    return (found["formatted_value"] if found else "") or ""
 
 
 def _mac_of(row) -> str:
@@ -134,8 +187,12 @@ def _kea_identifier(res_key, capitals: bool = True) -> tuple:
 def _event_mac(res_key) -> str:
     """The hardware address an event and an audit row carry: the reservation's own when it is one by hardware address, "" for any other type
     (a circuit id or a DUID cut to six bytes is the address of no client)."""
-    id_type, identifier = _kea_identifier(res_key)
-    return identifier if id_type == "hw-address" else ""
+    _subnet_id, id_type, identifier = __store.parse_reservation_key(res_key)
+    if (
+        id_type != "hw-address" or len(identifier) != 12
+    ):  # (Q268, BQ7) a hardware address is six bytes: any other length is no client's address
+        return ""
+    return ":".join(identifier[i : i + 2] for i in range(0, 12, 2)).upper()
 
 
 OLD_PAGE = "This page is from before the upgrade. Reload it and select again."
@@ -148,6 +205,9 @@ def reservations():
     # v5.69.0-beta.2 (Q171): IPv6 is off until the superadmin turns it on, and a `[subnets6]` section in the config does not turn it on - the view falls back to the v4 page
     if view_mode == "v6" and __kea6.is_ipv6_enabled():
         return _reservations_v6()
+    gated = _unreadable_answer()
+    if gated is not None:
+        return gated
 
     subnet_filter = request.args.get("subnet", "all")
     search = __auth.sanitize_search(request.args.get("search", "").strip())
@@ -181,6 +241,7 @@ def reservations():
         page = 1
     hosts = []
     total = 0
+    unread = False
     accessible_subnet_map = current_user.filter_subnet_map(extensions.SUBNET_MAP)
     __notes.ensure()
     try:
@@ -234,10 +295,11 @@ def reservations():
             )
             # v5.69.0-beta.3 (Q172): the note and the DNS override of every row of the page in ONE query each (they were two queries PER row)
             dns_by_host, notes_by_key = _dns_and_notes(cur, jdb, rows)
-            for row in rows:
+            for number, row in enumerate(rows):
                 mac = _mac_of(row)
                 note = notes_by_key.get(row["key"])
-                dns_row = dns_by_host.get(row["host_id"])
+                dns = _listed_dns(row, dns_by_host)
+                shadowed = bool(row.get("shadowed"))
                 # Active: the reserved IP currently has a live
                 # lease (the JOIN above only matches CURRENT leases -
                 # ACTIVE_LEASE4: state 0 and not expired - so a match here means "in use
@@ -260,22 +322,37 @@ def reservations():
                         **row,
                         "mac": mac,
                         "notes": note or "",
-                        "dom_id": __notes.dom_id(row["key"]) if row["key"] else f"reservation-{row['host_id']}",
-                        "dns_override": dns_row["formatted_value"] if dns_row else "",
+                        # a database row the configuration file also holds has the same key as that file's row: its element id is its own
+                        "dom_id": __notes.dom_id(row["key"]) + ("-database" if shadowed else "")
+                        if row["key"]
+                        else f"reservation-{row['host_id'] if row['host_id'] is not None else 'row-' + str(number)}",
+                        "dns_override": dns,
+                        # (Q268) where Kea keeps it, and whether Kea uses it: a database row the configuration file also holds is listed and has no actions
+                        "source": _source_of(row),
+                        "shadowed": shadowed,
+                        "actionable": bool(row["key"]) and not shadowed,
+                        "seen_delete": _seen(row["ip"]),
                         "subnet_name": extensions.SUBNET_MAP.get(row["subnet_id"], {}).get("name", ""),
                         "is_active": is_active,
                         "is_conflict": is_conflict,
                     }
                 )
+    except __store.SAID_WHY as e:
+        # (Q268, BQ5) the store says why it could not be read: that sentence, which carries no credential, and not "check the logs"
+        flash(e.sentence, "error")
+        unread = True
     except Exception as e:
         logger.error(f"Could not load reservations: {e}")
         flash("Could not load reservations. Check server logs for details.", "error")
+        unread = True
     pages = max(1, (total + per_page - 1) // per_page) if per_page else 1
     stale_days = __user.get_stale_device_days()
     mac_list = [h["mac"] for h in hosts if h.get("mac")]
     device_info = __fp.get_device_info_map(mac_list)
     template_vars = {
         "hosts": hosts,
+        # (Q268) the read failed: the table says so, and never "No reservations" (a read that could not be made is not "none")
+        "unread": unread,
         "subnet_filter": subnet_filter,
         "search": search,
         "subnet_map": accessible_subnet_map,
@@ -291,6 +368,8 @@ def reservations():
         "get_manufacturer_icon_url": __fp.get_manufacturer_icon_url,
         "device_type_display": __fp.DEVICE_TYPE_DISPLAY,
         "view_mode": "v4",
+        # (Q268) Kea did not answer for its configuration file, so only the database's reservations are shown: the page says so
+        "config_not_read": not __store.config_reservations_read(),
         "subnet6_map": accessible_subnet6_map(),
         # Q206 (AV4, AV6): the subnet's name is the filter's own, looked up in the caller's OWN map (view_prefs.subnet_filter_name)
         "subnet_filter_name": __view_prefs.subnet_filter_name(subnet_filter, accessible_subnet_map),
@@ -526,6 +605,7 @@ def _next_free_address(subnet_id):
 @bp.route("/reservations/next-free")
 @login_required
 @_admin_required
+@_needs_reservations
 def next_free():
     """(Q258) What the Add Reservation form's "Use next free" asks: `{"ip": "10.0.0.5", "message": ""}`, or `{"ip": null, "message": why}`. The subnet is one of the
     caller's OWN map, as the form's select is; any other id, and anything that is no id, is the same 404."""
@@ -544,11 +624,17 @@ def next_free():
 @bp.route("/reservations/add")
 @login_required
 @_admin_required
+@_needs_reservations
 def add_reservation():
     ip = request.args.get("ip", "")
     mac = request.args.get("mac", "")
     subnet_map = current_user.filter_subnet_map(extensions.SUBNET_MAP)
     resolved = _resolve_add_reservation_subnet(subnet_map, ip, mac)
+    try:
+        notice = __writes.notice_for_config() if __writes.new_goes_to() == __writes.CONFIG else ""
+    except __store.SAID_WHY as e:
+        flash(e.sentence, "error")
+        return redirect(url_for("reservations.reservations"))
     prefill = {
         "ip": ip,
         "mac": mac,
@@ -566,12 +652,14 @@ def add_reservation():
         # unfiltered one.
         subnet_cidrs={sid: info["cidr"] for sid, info in subnet_map.items()},
         subnet_pools=_pools_by_subnet(subnet_map),
+        config_notice=notice,
     )
 
 
 @bp.route("/reservations/add", methods=["POST"])
 @login_required
 @_admin_required
+@_needs_reservations
 def add_reservation_post():
     ip = request.form.get("ip", "").strip()
     mac = request.form.get("mac", "").strip().lower()
@@ -580,6 +668,15 @@ def add_reservation_post():
     dns_override = request.form.get("dns_override", "").strip()
     raw_subnet = request.form.get("subnet_id", "").strip()
     subnet_map = current_user.filter_subnet_map(extensions.SUBNET_MAP)
+    # (Q268) where a new reservation is written: nothing is sent when that cannot be told, and the form shows the sentence
+    notice = ""
+    target_error = None
+    try:
+        target = __writes.new_goes_to()
+        if target == __writes.CONFIG:
+            notice = __writes.notice_for_config()
+    except __store.SAID_WHY as e:
+        target, target_error = None, e.sentence
 
     # v5.66.0-beta.8 (Q110) — every failure path below re-renders the form with everything the
     # operator typed instead of a blank redirect; HTTP 400 in place of the old 302.
@@ -604,8 +701,11 @@ def add_reservation_post():
             prefill=prefill,
             subnet_cidrs={sid: info["cidr"] for sid, info in subnet_map.items()},
             subnet_pools=_pools_by_subnet(subnet_map),
+            config_notice=notice,
         ), 400
 
+    if target_error:
+        return _refuse(target_error)
     # No fallback to subnet 1 — an untouched or empty select is refused, never silently defaulted.
     if not raw_subnet:
         return _refuse(("subnet_id", "Choose a subnet."))
@@ -644,22 +744,33 @@ def add_reservation_post():
     res = {"subnet-id": subnet_id, "hw-address": mac, "ip-address": ip, "hostname": hostname}
     if dns_override:
         res["option-data"] = [{"name": "domain-name-servers", "data": dns_override}]
-    result = __kea.kea_command("reservation-add", arguments={"reservation": res})
+    if target == __writes.DATABASE:
+        result = __writes.kea_add(res)
+    else:
+        # the configuration file: ONE change set, and every line of it is the person's to read (KEASTORE-016)
+        # Kea's configuration file reads a hardware address with colons: the form typed is made one spelling
+        in_file = {k: v for k, v in res.items() if k != "subnet-id"}
+        in_file["hw-address"] = ":".join(__store.normalize_identifier(mac)[i : i + 2] for i in range(0, 12, 2))
+        applied, lines, _code = __writes.config_add([(subnet_id, in_file)], f"reservation {ip} added")
+        for style, text in lines:
+            flash(text, style)
+        if not applied:
+            return _refuse()
+        result = {"result": 0}
     if result.get("result") == 0:
         if notes:
             try:
                 __notes.ensure()
-                # (Q267) the note is held by the key, which is known from what was just added; the row id is kept beside it while Kea's database gives one
-                with __store.statements() as db, db.cursor() as cur:
-                    cur.reservations_add_reservation_post_1(ip=ip)
+                # (Q267) the note is held by the key, which is known from what was just added. (Q268, BQ12) the row id is read BY KEY, on a fresh read,
+                # and is None where Kea's reservation has no row of Kea's database
+                key = __store.reservation_key(subnet_id, "hw-address", mac)
+                with __store.statements(fresh=True) as db, db.cursor() as cur:
+                    cur.reservation_by_key(
+                        subnet_id=subnet_id, id_type=0, identifier_hex=__store.normalize_identifier(mac)
+                    )
                     row = cur.fetchone()
                 with __db.jen_db() as jdb:
-                    __notes.save(
-                        jdb,
-                        __store.reservation_key(subnet_id, "hw-address", mac),
-                        notes,
-                        host_id=row["host_id"] if row else None,
-                    )
+                    __notes.save(jdb, key, notes, host_id=row["host_id"] if row else None)
                     jdb.commit()
             except Exception:
                 pass
@@ -697,6 +808,7 @@ def _old_url(host_id, endpoint, code):
 @bp.route("/reservations/edit/<int:host_id>")
 @login_required
 @_admin_required
+@_needs_reservations
 def edit_reservation_by_host_id(host_id):
     return _old_url(host_id, "reservations.edit_reservation", 302)
 
@@ -704,6 +816,7 @@ def edit_reservation_by_host_id(host_id):
 @bp.route("/reservations/edit/<int:host_id>", methods=["POST"])
 @login_required
 @_admin_required
+@_needs_reservations
 def edit_reservation_post_by_host_id(host_id):
     return _old_url(host_id, "reservations.edit_reservation_post", 307)
 
@@ -711,6 +824,7 @@ def edit_reservation_post_by_host_id(host_id):
 @bp.route("/reservations/delete/<int:host_id>", methods=["POST"])
 @login_required
 @_admin_required
+@_needs_reservations
 def delete_reservation_by_host_id(host_id):
     return _old_url(host_id, "reservations.delete_reservation", 307)
 
@@ -718,6 +832,7 @@ def delete_reservation_by_host_id(host_id):
 @bp.route("/reservations/edit/<res_key>")
 @login_required
 @_admin_required
+@_needs_reservations
 def edit_reservation(res_key):
     __notes.ensure()
     try:
@@ -727,24 +842,34 @@ def edit_reservation(res_key):
             if not host or not current_user.can_access_subnet(host["subnet_id"]):
                 flash("Reservation not found.", "error")
                 return redirect(url_for("reservations.reservations"))
-            host_id = host["host_id"]
-            mac = _mac_of(host)
-            cur.reservations_edit_reservation_1(host_id=host_id)
-            dns_row = cur.fetchone()
-            host["mac"] = mac
-            host["dns_override"] = dns_row["formatted_value"] if dns_row else ""
+            host["mac"] = _mac_of(host)
+            host["dns_override"] = _dns_of(cur, host)
             host["notes"] = __notes.of(jdb, res_key)
+    except __store.SAID_WHY as e:
+        flash(e.sentence, "error")
+        return redirect(url_for("reservations.reservations"))
     except Exception as e:
         logger.error(f"Error loading reservation {res_key} for edit: {e}")
         flash("Error loading reservation. Check server logs for details.", "error")
         return redirect(url_for("reservations.reservations"))
     return render_template(
-        "edit_reservation.html", host=host, subnet_map=current_user.filter_subnet_map(extensions.SUBNET_MAP)
+        "edit_reservation.html",
+        host=host,
+        subnet_map=current_user.filter_subnet_map(extensions.SUBNET_MAP),
+        # (Q268) what the form tells about a reservation Kea keeps in its configuration file, and what it drew (BQ8, BQ9)
+        config_notice=__writes.notice_for_config() if _source_of(host) == __writes.CONFIG else "",
+        seen=_seen_of(host, host["dns_override"]),
+        seen_delete=_seen(host["ip"]),
     )
 
 
 # What a reservation carries beyond its address, hostname and DNS option, that an edit (Kea's delete + add) must not drop (the second pass, Q172, finding 3).
 _KEPT_RESERVATION_KEYS = ("client-classes", "boot-file-name", "next-server", "server-hostname", "user-context")
+
+CHANGED_SINCE_EDIT = (
+    "This reservation was changed since this page was loaded. Nothing was saved; the form shows it as it is now."
+)
+CHANGED_SINCE_DELETE = "This reservation was changed since this page was loaded. Reload the page."
 
 
 def _is_dns_option(option):
@@ -758,10 +883,7 @@ def _capture_reservation(host, id_type, identifier):
     import copy
 
     try:
-        got = __kea.kea_command(
-            "reservation-get",
-            arguments={"subnet-id": host["subnet_id"], "identifier-type": id_type, "identifier": identifier},
-        )
+        got = __writes.kea_get(host["subnet_id"], id_type, identifier)
     except Exception:
         return {}
     args = got.get("arguments") if isinstance(got, dict) and got.get("result") == 0 else None
@@ -774,26 +896,19 @@ def _capture_reservation(host, id_type, identifier):
     return kept
 
 
-def _host_present(host_id):
-    """True / False / None (could not tell): is the `hosts` row still there? A FRESH read - Kea writes over its own connection, and this is asked
-    from inside the edit's own block. (Q265) `fresh=True` says so: a thread holds one connection, so the second one this used to open is gone."""
+def _present_by_key(res_key):
+    """True / False / None (could not tell): is the reservation `res_key` names there NOW? A FRESH read - Kea writes over its own connection, and this is asked from
+    inside the edit's own block. (Q268, BQ12) By the key: a row id is not a reservation's identity, and a reservation Kea keeps outside a database has none. (Q265)
+    `fresh=True` says so: a thread holds one connection, so the second one this used to open is gone."""
     try:
+        subnet_id, id_type, identifier = __store.parse_reservation_key(res_key)
         with __store.statements(fresh=True) as kdb, kdb.cursor() as kcur:
-            kcur.reservations_host_present_1(host_id=host_id)
+            kcur.reservation_by_key(
+                subnet_id=subnet_id, id_type=__store.IDENTIFIER_TYPES.index(id_type), identifier_hex=identifier
+            )
             return kcur.fetchone() is not None
     except Exception as e:
-        logger.error(f"Could not look for reservation {host_id}: {e}")
-        return None
-
-
-def _reservation_present(subnet_id, ip):
-    """True / False / None: is there a reservation of this address in this subnet NOW (any host_id)? A fresh read, as `_host_present`."""
-    try:
-        with __store.statements(fresh=True) as kdb, kdb.cursor() as kcur:
-            kcur.reservations_reservation_present_1(subnet_id=subnet_id, ip=ip)
-            return kcur.fetchone() is not None
-    except Exception as e:
-        logger.error(f"Could not look for the reservation of {ip}: {e}")
+        logger.error(f"Could not look for the reservation {res_key}: {e}")
         return None
 
 
@@ -813,10 +928,12 @@ def _with_options(base, dns):
 @bp.route("/reservations/edit/<res_key>", methods=["POST"])
 @login_required
 @_admin_required
+@_needs_reservations
 def edit_reservation_post(res_key):
     hostname = request.form.get("hostname", "").strip()[:253]
     notes = request.form.get("notes", "").strip()[:1000]
     dns_override = request.form.get("dns_override", "").strip()
+    seen = request.form.get("seen", "").strip()
     __notes.ensure()
     try:
         with __store.statements() as db, db.cursor() as cur:
@@ -825,16 +942,18 @@ def edit_reservation_post(res_key):
             if not host or not current_user.can_access_subnet(host["subnet_id"]):
                 flash("Reservation not found.", "error")
                 return redirect(url_for("reservations.reservations"))
-            host_id = host["host_id"]
             # (Q267) Kea is told which reservation by the key's own type and identifier. Until 7.3.0-beta.3 every reservation was sent as one
             # by hardware address with the first six bytes of its identifier, so an edit of one by client id or DUID rebuilt it as another reservation.
             id_type, identifier = _kea_identifier(res_key)
             mac = _event_mac(res_key)
             # v5.69.0-beta.3 (Q172): the edit is Kea's delete and add, so a value Kea will refuse must be refused HERE, before the delete - with the validators the add
             # route uses. A refusal after the delete left the reservation gone: the client lost its address on the strength of a typo.
-            cur.reservations_edit_reservation_post_2(host_id=host_id)
-            original_dns = cur.fetchone()
-            original_dns_value = (original_dns["formatted_value"] if original_dns else "") or ""
+            original_dns_value = _dns_of(cur, host)
+            # (Q268, BQ8) the form drew the reservation as it was: one that is different now is not overwritten with what a person typed over the old one. A
+            # script that posts no `seen` is accepted.
+            if seen and seen != _seen_of(host, original_dns_value):
+                flash(CHANGED_SINCE_EDIT, "error")
+                return redirect(url_for("reservations.edit_reservation", res_key=res_key))
             # only a value the person CHANGED is held to the add route's rules: a reservation that came from Kea's own file (a hostname with an underscore) must stay editable
             invalid = []
             if hostname and hostname != (host["hostname"] or "") and not __auth.valid_hostname(hostname):
@@ -845,83 +964,32 @@ def edit_reservation_post(res_key):
                 for message in invalid:
                     flash(message, "error")
                 return redirect(url_for("reservations.edit_reservation", res_key=res_key))
-            # what the reservation is NOW, captured before the delete, so a failed add can put exactly this back - and what the form does not show (classes, boot file,
-            # options) travels with it, in the edit and in the restore alike
-            carried = _capture_reservation(host, id_type, identifier)
-            original = _with_options(
-                {
-                    "subnet-id": host["subnet_id"],
-                    id_type: identifier,
-                    "ip-address": host["ip"],
-                    "hostname": host["hostname"] or "",
-                    **carried,
-                },
-                original_dns_value,
-            )
-            deleted = __kea.kea_command(
-                "reservation-del",
-                arguments={"subnet-id": host["subnet_id"], "identifier-type": id_type, "identifier": identifier},
-            )
-            if deleted.get("result") != 0:
-                # A refusal and a lost reply look the same here (`kea_command` turns a timeout or a 5xx into result 1), and a reply that never came may have been APPLIED:
-                # ask the database whether the row is still there before deciding that nothing happened.
-                still_there = _host_present(host_id)
-                if still_there is not False:
-                    if still_there is None:
-                        flash(
-                            f"Kea error: {deleted.get('text')} - Jen could not tell whether the reservation for {host['ip']} was removed. Check the reservations list.",
-                            "error",
-                        )
-                    else:
-                        flash(f"Kea error: {deleted.get('text')} - the reservation was not changed.", "error")
+            if _source_of(host) == __writes.CONFIG:
+                # (Q268) kept in Kea's configuration file: ONE in-place replace, in the change set (KEASTORE-016). "nothing to change" is a success
+                applied, lines, code = __writes.config_replace(
+                    host,
+                    __writes.edited(host["raw"], hostname, dns_override),
+                    f"reservation {host['ip']} changed",
+                )
+                for style, text in lines:
+                    flash(text, style)
+                if not (applied or code == "nochange"):
                     return redirect(url_for("reservations.edit_reservation", res_key=res_key))
-                logger.warning(
-                    f"reservation-del for {host['ip']} answered an error but the reservation is gone: the reply was lost"
+            else:
+                failed = _edit_in_database(
+                    host, res_key, id_type, identifier, hostname, dns_override, original_dns_value
                 )
-            res = _with_options(
-                {
-                    "subnet-id": host["subnet_id"],
-                    id_type: identifier,
-                    "ip-address": host["ip"],
-                    "hostname": hostname,
-                    **carried,
-                },
-                dns_override,
-            )
-            result = __kea.kea_command("reservation-add", arguments={"reservation": res})
-            if result.get("result") != 0 and _reservation_present(host["subnet_id"], host["ip"]):
-                # the add was applied and its reply was lost: the edited reservation exists, and putting the original "back" would only fail as a duplicate
-                logger.warning(
-                    f"reservation-add for {host['ip']} answered an error but the reservation exists: the reply was lost"
-                )
-                result = {"result": 0}
-            if result.get("result") != 0:
-                # the delete went through and the add did not: put the ORIGINAL back, and say which of the two states the client is in
-                restored = __kea.kea_command("reservation-add", arguments={"reservation": original})
-                if restored.get("result") != 0 and _reservation_present(host["subnet_id"], host["ip"]):
-                    restored = {"result": 0}
-                if restored.get("result") == 0:
-                    # (Q267) the note stays where it is: it is held by the key, and the reservation put back has the key it had
-                    flash(
-                        f"Kea error: {result.get('text')} - the reservation for {host['ip']} was put back with its address, hostname and options.",
-                        "error",
-                    )
-                else:
-                    logger.error(
-                        f"Reservation {host['ip']} / {identifier} was deleted by an edit and could not be put back"
-                    )
-                    flash(
-                        f"Kea error: {result.get('text')} - and the reservation for {host['ip']} could NOT be put back "
-                        f"({restored.get('text')}). It no longer exists: add {host['ip']} for {identifier} again by hand.",
-                        "error",
-                    )
-                return redirect(url_for("reservations.edit_reservation", res_key=res_key))
-        # Kea's reservation-del + reservation-add gives the row a new hosts.host_id (an AUTO_INCREMENT key). (Q267) The note no longer
-        # follows it: it is held by the reservation's key, which an edit does not change. The new row id is still kept beside the note while
-        # Kea's database gives one; Kea wrote it over its own connection, so it is read on a FRESH one (the one above still sees the row
-        # it read before Kea's write, under REPEATABLE READ).
+                if failed is not None:
+                    return failed
+        # the row id of the reservation is read BY KEY on a FRESH read (Kea wrote over its own connection; the read above still sees the row it read
+        # before, under REPEATABLE READ), and is None where Kea keeps no row of its database for it. (Q267) The note is held by the key.
         with __store.statements(fresh=True) as db2, db2.cursor() as cur2:
-            cur2.reservations_edit_reservation_post_1(host=host)
+            subnet_id, key_type, key_identifier = __store.parse_reservation_key(res_key)
+            cur2.reservation_by_key(
+                subnet_id=subnet_id,
+                id_type=__store.IDENTIFIER_TYPES.index(key_type),
+                identifier_hex=key_identifier,
+            )
             new_host_row = cur2.fetchone()
         with __db.jen_db() as jdb:
             __notes.save(jdb, res_key, notes, host_id=new_host_row["host_id"] if new_host_row else None)
@@ -931,17 +999,102 @@ def edit_reservation_post(res_key):
         __events.emit(
             "reservation.changed", mac=mac, ip=host["ip"], subnet_id=host["subnet_id"], hostname=hostname or None
         )
+    except __store.SAID_WHY as e:
+        flash(e.sentence, "error")
     except Exception as e:
         logger.error(f"Error editing reservation {res_key}: {e}")
         flash("Error saving reservation. Check server logs for details.", "error")
     return redirect(url_for("reservations.reservations"))
 
 
+def _edit_in_database(host, res_key, id_type, identifier, hostname, dns_override, original_dns_value):
+    """An edit of a reservation in Kea's hosts database: Kea's delete and add, with the original put back when the add is refused. None when the edit
+    was made, else the redirect to answer with (the reason is flashed)."""
+    # what the reservation is NOW, captured before the delete, so a failed add can put exactly this back - and what the form does not show (classes, boot file,
+    # options) travels with it, in the edit and in the restore alike
+    carried = _capture_reservation(host, id_type, identifier)
+    original = _with_options(
+        {
+            "subnet-id": host["subnet_id"],
+            id_type: identifier,
+            "ip-address": host["ip"],
+            "hostname": host["hostname"] or "",
+            **carried,
+        },
+        original_dns_value,
+    )
+    again = redirect(url_for("reservations.edit_reservation", res_key=res_key))
+    deleted = __writes.kea_delete(host["subnet_id"], id_type, identifier)
+    if deleted.get("result") != 0:
+        # A refusal and a lost reply look the same here (`kea_command` turns a timeout or a 5xx into result 1), and a reply that never came may have been APPLIED:
+        # ask Kea whether the reservation is still there before deciding that nothing happened.
+        still_there = _present_by_key(res_key)
+        if still_there is not False:
+            if still_there is None:
+                flash(
+                    f"Kea error: {deleted.get('text')} - Jen could not tell whether the reservation for {host['ip']} was removed. Check the reservations list.",
+                    "error",
+                )
+            else:
+                flash(f"Kea error: {deleted.get('text')} - the reservation was not changed.", "error")
+            return again
+        logger.warning(
+            f"reservation-del for {host['ip']} answered an error but the reservation is gone: the reply was lost"
+        )
+    res = _with_options(
+        {
+            "subnet-id": host["subnet_id"],
+            id_type: identifier,
+            "ip-address": host["ip"],
+            "hostname": hostname,
+            **carried,
+        },
+        dns_override,
+    )
+    result = __writes.kea_add(res)
+    if result.get("result") != 0 and _present_by_key(res_key):
+        # the add was applied and its reply was lost: the edited reservation exists, and putting the original "back" would only fail as a duplicate
+        logger.warning(
+            f"reservation-add for {host['ip']} answered an error but the reservation exists: the reply was lost"
+        )
+        result = {"result": 0}
+    if result.get("result") != 0:
+        # the delete went through and the add did not: put the ORIGINAL back, and say which of the two states the client is in
+        restored = __writes.kea_add(original)
+        if restored.get("result") != 0 and _present_by_key(res_key):
+            restored = {"result": 0}
+        if restored.get("result") == 0:
+            # (Q267) the note stays where it is: it is held by the key, and the reservation put back has the key it had
+            flash(
+                f"Kea error: {result.get('text')} - the reservation for {host['ip']} was put back with its address, hostname and options.",
+                "error",
+            )
+        else:
+            logger.error(f"Reservation {host['ip']} / {identifier} was deleted by an edit and could not be put back")
+            flash(
+                f"Kea error: {result.get('text')} - and the reservation for {host['ip']} could NOT be put back "
+                f"({restored.get('text')}). It no longer exists: add {host['ip']} for {identifier} again by hand.",
+                "error",
+            )
+        return again
+    return None
+
+
+def _row_answer(row_id, text, status):
+    """What a failed Delete from the list answers in place of the row (htmx swaps the row for it)."""
+    return (
+        f'<tr id="{row_id}"><td colspan="7" style="color:var(--danger);padding:8px;">{escape(text)}</td></tr>',
+        status,
+    )
+
+
 @bp.route("/reservations/delete/<res_key>", methods=["POST"])
 @login_required
 @_admin_required
+@_needs_reservations
 def delete_reservation(res_key):
     is_htmx = request.headers.get("HX-Request") == "true"
+    seen = request.form.get("seen", "").strip()
     row_id = "reservation-unknown"
     try:
         with __store.statements() as db, db.cursor() as cur:
@@ -956,14 +1109,23 @@ def delete_reservation(res_key):
                 flash("Reservation not found.", "error")
                 return redirect(url_for("reservations.reservations"))
             row_id = __notes.dom_id(res_key)
+            # (Q268, BQ9) the page drew the reservation at this address; one that is another now is not deleted on the strength of the old picture
+            if seen and seen != _seen(host["ip"]):
+                if is_htmx:
+                    return _row_answer(row_id, CHANGED_SINCE_DELETE, 409)
+                flash(CHANGED_SINCE_DELETE, "error")
+                return redirect(url_for("reservations.reservations"))
             # (Q267) by the key's own type and identifier: a reservation by client id or DUID was sent as one by hardware address, and Kea found none
             id_type, identifier = _kea_identifier(res_key)
             mac = _event_mac(res_key)
-            result = __kea.kea_command(
-                "reservation-del",
-                arguments={"subnet-id": host["subnet_id"], "identifier-type": id_type, "identifier": identifier},
-            )
-            if result.get("result") == 0:
+            lines = []
+            if _source_of(host) == __writes.CONFIG:
+                applied, lines, _code = __writes.config_delete([host], f"reservation {host['ip']} deleted")
+                done, why = applied, " ".join(text for _style, text in lines) or "Kea's configuration was not changed."
+            else:
+                result = __writes.kea_delete(host["subnet_id"], id_type, identifier)
+                done, why = result.get("result") == 0, f"Kea error: {result.get('text')}"
+            if done:
                 with __db.jen_db() as jdb:
                     __notes.forget(jdb, res_key)
                     jdb.commit()
@@ -972,21 +1134,25 @@ def delete_reservation(res_key):
                 if is_htmx:
                     # Return empty string — HTMX swaps row with nothing (removes it)
                     return "", 200
+                for style, text in lines:
+                    flash(text, style)
                 flash(f"Reservation {host['ip']} deleted.", "success")
             else:
                 if is_htmx:
-                    return (
-                        f'<tr id="{row_id}"><td colspan="7" style="color:var(--danger);padding:8px;">Kea error: {result.get("text")}</td></tr>',
-                        422,
-                    )
-                flash(f"Kea error: {result.get('text')}", "error")
+                    return _row_answer(row_id, why, 422)
+                if lines:
+                    for style, text in lines:
+                        flash(text, style)
+                else:
+                    flash(why, "error")
+    except __store.SAID_WHY as e:
+        if is_htmx:
+            return _row_answer(row_id, e.sentence, 503)
+        flash(e.sentence, "error")
     except Exception as e:
         logger.error(f"Error deleting reservation {res_key}: {e}")
         if is_htmx:
-            return (
-                f'<tr id="{row_id}"><td colspan="7" style="color:var(--danger);padding:8px;">Error deleting reservation — check server logs.</td></tr>',
-                500,
-            )
+            return _row_answer(row_id, "Error deleting reservation — check server logs.", 500)
         flash("Error deleting reservation. Check server logs for details.", "error")
     return redirect(url_for("reservations.reservations"))
 
@@ -1146,15 +1312,35 @@ def delete_reservation6():
     return redirect(url_for("reservations.reservations", view="v6"))
 
 
+#: What both exports write, in this order. (Q268, BQ13) The last two name the reservation by its identifier's type and the whole identifier as lowercase hex, so a
+#: reservation by client id, DUID or circuit id survives an export and an import; `mac` stays as it was.
+EXPORT_COLUMNS = [
+    "ip",
+    "mac",
+    "hostname",
+    "subnet_id",
+    "subnet_name",
+    "dns_override",
+    "notes",
+    "identifier_type",
+    "identifier",
+]
+
+
+def _identity_columns(row) -> list:
+    return [__store.IDENTIFIER_TYPES[row["id_type"]], (row["mac_hex"] or "").lower()]
+
+
 @bp.route("/reservations/export")
 @login_required
+@_needs_reservations
 def export_reservations():
     __notes.ensure()
     try:
         with __store.statements() as db, __db.jen_db() as jdb:
             output = io.StringIO()
             writer = csv.writer(output)
-            writer.writerow(["ip", "mac", "hostname", "subnet_id", "subnet_name", "dns_override", "notes"])
+            writer.writerow(EXPORT_COLUMNS)
             with db.cursor() as cur:
                 cur.reservations_export_reservations_1()
                 visible = [r for r in cur.fetchall() if current_user.can_access_subnet(r["subnet_id"])]
@@ -1162,8 +1348,7 @@ def export_reservations():
                 dns_by_host, notes_by_key = _dns_and_notes(cur, jdb, visible)
                 for row in visible:
                     mac = _mac_of(row)
-                    dns_row = dns_by_host.get(row["host_id"])
-                    dns = dns_row["formatted_value"] if dns_row else ""
+                    dns = _listed_dns(row, dns_by_host)
                     note = notes_by_key.get(row["key"])
                     subnet_name = extensions.SUBNET_MAP.get(row["subnet_id"], {}).get("name", "")
                     # v5.30.0 (Q30, A3) — hostname/notes are operator- and
@@ -1178,6 +1363,7 @@ def export_reservations():
                                 subnet_name,
                                 dns,
                                 note or "",
+                                *_identity_columns(row),
                             ]
                         )
                     )
@@ -1187,15 +1373,48 @@ def export_reservations():
             mimetype="text/csv",
             headers={"Content-Disposition": "attachment;filename=reservations.csv"},
         )
+    except __store.SAID_WHY as e:
+        flash(e.sentence, "error")
+        return redirect(url_for("reservations.reservations"))
     except Exception as e:
         logger.error(f"Error exporting reservations: {e}")
         flash("Export failed. Check server logs for details.", "error")
         return redirect(url_for("reservations.reservations"))
 
 
+def _import_identity(row, line):
+    """`(identifier type name, identifier as lowercase hex, error)` for a row of an import file. A row that has BOTH `identifier_type` and `identifier` (what the
+    exports write) names its reservation by them, whatever Kea's type; else it is one by hardware address, from `mac`, as the file always was."""
+    id_name = (row.get("identifier_type") or "").strip().lower()
+    raw_identifier = (row.get("identifier") or "").strip()
+    if id_name and raw_identifier:
+        if id_name not in __store.IDENTIFIER_TYPES:
+            return None, None, f"line {line}: not an identifier type Kea has"
+        try:
+            return id_name, __store.normalize_identifier(raw_identifier), None
+        except ValueError:
+            return None, None, f"line {line}: not an identifier (hex digits)"
+    mac_raw = (row.get("mac") or row.get("MAC") or "").strip()
+    if not mac_raw:
+        return None, None, f"line {line}: missing IP or MAC"
+    mac_bytes = re.sub(r"[:\-.\s]", "", mac_raw).lower()
+    if not re.fullmatch(r"[0-9a-f]{12}", mac_bytes):
+        return None, None, f"line {line}: not a MAC address (12 hex digits)"
+    return "hw-address", mac_bytes, None
+
+
+def _import_reservation(subnet_id, id_name, identifier, ip, hostname) -> dict:
+    """The reservation as Kea's commands take it: a hardware address with colons (as the Add form sends it), every other type as plain hex."""
+    sent = (
+        ":".join(identifier[i : i + 2] for i in range(0, len(identifier), 2)) if id_name == "hw-address" else identifier
+    )
+    return {"subnet-id": subnet_id, id_name: sent, "ip-address": ip, "hostname": hostname}
+
+
 @bp.route("/reservations/import", methods=["POST"])
 @login_required
 @_admin_required
+@_needs_reservations
 def import_reservations():
     dry_run = request.args.get("dry_run", "0") == "1"
     csv_file = request.files.get("csv_file")
@@ -1206,17 +1425,19 @@ def import_reservations():
     try:
         stream = io.StringIO(csv_file.stream.read().decode("utf-8-sig"))
         reader = csv.DictReader(stream)
-        # v5.69.0-beta.3 (Q172): the rows of the file that are already taken, so the dry run (which inserts nothing) and the real run answer the same way
+        # v5.69.0-beta.3 (Q172): the rows of the file that are already taken, so the dry run (which adds nothing) and the real run answer the same way
         seen_ips: set = set()
-        seen_macs: set = set()
+        seen_clients: set = set()
+        accepted = []  # (line, subnet_id, reservation): what a real run sends
+        target = None if dry_run else __writes.new_goes_to()
         with __store.statements() as db:
             for row in reader:
                 line = reader.line_num  # the file's own line, header included: the line a person finds the row on
                 ip = (row.get("ip") or row.get("IP") or "").strip()
-                mac_raw = (row.get("mac") or row.get("MAC") or "").strip()
                 hostname = (row.get("hostname") or row.get("HOSTNAME") or "").strip()
                 subnet_id = (row.get("subnet_id") or row.get("SUBNET_ID") or "").strip()
-                if not ip or not mac_raw:
+                named = (row.get("identifier_type") or "").strip() and (row.get("identifier") or "").strip()
+                if not ip or not (named or (row.get("mac") or row.get("MAC") or "").strip()):
                     results["errors"].append(f"line {line}: missing IP or MAC")
                     continue
                 # every value is checked before anything is written for the row, with the rules the add route holds a typed reservation to
@@ -1225,9 +1446,9 @@ def import_reservations():
                 except ValueError:
                     results["errors"].append(f"line {line}: not an IPv4 address")
                     continue
-                mac_bytes = re.sub(r"[:\-.\s]", "", mac_raw).lower()
-                if not re.fullmatch(r"[0-9a-f]{12}", mac_bytes):
-                    results["errors"].append(f"line {line}: not a MAC address (12 hex digits)")
+                id_name, identifier, error = _import_identity(row, line)
+                if error:
+                    results["errors"].append(error)
                     continue
                 if hostname and not __auth.valid_hostname(hostname):
                     results["errors"].append(f"line {line}: not a valid hostname")
@@ -1252,48 +1473,86 @@ def import_reservations():
                     # the duplicate check runs in the dry run too: a preview that says "would be added" for a row the real run skips is not a preview
                     cur.reservations_import_reservations_3(ip=ip, subnet_id=subnet_id)
                     ip_taken = bool(cur.fetchone()) or (ip, subnet_id) in seen_ips
-                    cur.reservations_import_reservations_2(mac_bytes=mac_bytes, subnet_id=subnet_id)
-                    mac_taken = bool(cur.fetchone()) or (mac_bytes, subnet_id) in seen_macs
-                    if ip_taken or mac_taken:
+                    if id_name == "hw-address":
+                        cur.reservations_import_reservations_2(mac_bytes=identifier, subnet_id=subnet_id)
+                    else:
+                        cur.reservation_by_key(
+                            subnet_id=subnet_id,
+                            id_type=__store.IDENTIFIER_TYPES.index(id_name),
+                            identifier_hex=identifier,
+                        )
+                    client_taken = bool(cur.fetchone()) or (id_name, identifier, subnet_id) in seen_clients
+                    if ip_taken or client_taken:
                         results["skipped"] += 1
-                        what = f"{ip} is" if ip_taken else f"{mac_raw} is"
+                        typed = (row.get("mac") or row.get("MAC") or "").strip()
+                        what = (
+                            f"{ip} is"
+                            if ip_taken
+                            else f"{typed if id_name == 'hw-address' and typed else identifier} is"
+                        )
                         results["skips"].append(f"line {line}: {what} already reserved in subnet {subnet_id} - skipped")
                         continue
-                    if not dry_run:
-                        cur.reservations_import_reservations_1(
-                            mac_bytes=mac_bytes, subnet_id=subnet_id, ip=ip, hostname=hostname
-                        )
                 seen_ips.add((ip, subnet_id))
-                seen_macs.add((mac_bytes, subnet_id))
+                seen_clients.add((id_name, identifier, subnet_id))
+                accepted.append((line, subnet_id, _import_reservation(subnet_id, id_name, identifier, ip, hostname)))
                 results["added"] += 1
-            if not dry_run:
-                db.commit()
+        failed = 0
+        if not dry_run and accepted:
+            if target == __writes.CONFIG:
+                # Kea's configuration file: ONE change set for the whole file (KEASTORE-016), all or nothing
+                applied, lines, _code = __writes.config_add(
+                    [
+                        (subnet_id, {k: v for k, v in res.items() if k != "subnet-id"})
+                        for _line, subnet_id, res in accepted
+                    ],
+                    f"{len(accepted)} reservations imported",
+                )
+                for style, text in lines:
+                    flash(text, style)
+                if not applied:
+                    failed, results["added"] = len(accepted), 0
+            else:
+                # Kea's hosts database: Kea's own command for each row, so Kea validates it and every Kea server sees it
+                results["added"] = 0
+                for line, _subnet_id, res in accepted:
+                    reply = __writes.kea_add(res)
+                    if reply.get("result") == 0:
+                        results["added"] += 1
+                    else:
+                        failed += 1
+                        results["errors"].append(
+                            f"line {line}: Kea refused it: {str(reply.get('text') or 'no reason given')[:200]}"
+                        )
         if dry_run:
             flash(
                 f"Dry run: {results['added']} would be added, {results['skipped']} skipped. {_plural(len(results['errors']), 'error')}.",
                 "info",
             )
         else:
-            flash(
-                f"Import complete: {results['added']} added, {results['skipped']} skipped. {_plural(len(results['errors']), 'error')}.",
-                "success",
+            if failed and target == __writes.CONFIG:
+                flash("Import failed: nothing was added, because Kea's configuration was not changed.", "error")
+            else:
+                flash(
+                    f"Import complete: {results['added']} added, {results['skipped']} skipped. {_plural(len(results['errors']), 'error')}.",
+                    "success" if not failed else "warning",
+                )
+            __user.audit(
+                "IMPORT_RESERVATIONS_FAILED" if failed else "IMPORT_RESERVATIONS",
+                "reservations",
+                f"Added={results['added']} Failed={failed}",
             )
-            __user.audit("IMPORT_RESERVATIONS", "reservations", f"Added {results['added']} by {current_user.username}")
         for err in results["errors"][:10]:
             flash(err, "warning")
         if len(results["errors"]) > 10:
             flash(f"... and {_plural(len(results['errors']) - 10, 'more row')} with errors.", "warning")
         for skip in results["skips"][:10]:
             flash(skip, "info")
+    except __store.SAID_WHY as e:
+        flash(e.sentence, "error")
     except Exception as e:
         logger.error(f"Error importing reservations: {e}")
         flash("Import failed. Check server logs for details.", "error")
     return redirect(url_for("reservations.reservations"))
-
-
-# ─────────────────────────────────────────
-# Subnets
-# ─────────────────────────────────────────
 
 
 def _posted_keys():
@@ -1309,6 +1568,7 @@ def _posted_keys():
 @bp.route("/reservations/bulk-delete", methods=["POST"])
 @login_required
 @_admin_required
+@_needs_reservations
 def bulk_delete_reservations():
     res_keys, answer = _posted_keys()
     if answer is not None:
@@ -1319,30 +1579,41 @@ def bulk_delete_reservations():
     __notes.ensure()
     try:
         with __store.statements() as db, __db.jen_db() as jdb:
+            in_config = []  # the rows Kea keeps in its configuration file: ONE change set for all of them
             with db.cursor() as cur:
-                for res_key in res_keys:
+                for res_key in dict.fromkeys(res_keys):
                     try:
                         host = _host_of_key(cur, res_key)
-                        if host and not current_user.can_access_subnet(host["subnet_id"]):
-                            errors += 1
+                        # (Q268, BQ2) a reservation in a subnet this account may not see is answered exactly as a key of no reservation: nothing
+                        # is deleted, and it is neither counted as deleted nor as an error
+                        if not host or not current_user.can_access_subnet(host["subnet_id"]):
                             continue
-                        if host:
-                            id_type, identifier = _kea_identifier(res_key, capitals=False)
-                            result = __kea.kea_command(
-                                "reservation-del",
-                                arguments={
-                                    "subnet-id": host["subnet_id"],
-                                    "identifier-type": id_type,
-                                    "identifier": identifier,
-                                },
-                            )
-                            if result.get("result") == 0:
-                                __notes.forget(jdb, res_key)
-                                deleted += 1
-                            else:
-                                errors += 1
+                        if _source_of(host) == __writes.CONFIG:
+                            in_config.append((res_key, host))
+                            continue
+                        id_type, identifier = _kea_identifier(res_key, capitals=False)
+                        result = __writes.kea_delete(host["subnet_id"], id_type, identifier)
+                        if result.get("result") == 0:
+                            __notes.forget(jdb, res_key)
+                            deleted += 1
+                        else:
+                            errors += 1
+                    except __store.SAID_WHY:
+                        errors += 1
                     except Exception:
                         errors += 1
+                if in_config:
+                    applied, lines, _code = __writes.config_delete(
+                        [host for _key, host in in_config], f"{len(in_config)} reservations deleted"
+                    )
+                    for style, text in lines:
+                        flash(text, style)
+                    if applied:
+                        for res_key, _host in in_config:
+                            __notes.forget(jdb, res_key)
+                        deleted += len(in_config)
+                    else:
+                        errors += len(in_config)
             jdb.commit()
     except Exception as e:
         logger.error(f"Bulk delete reservations error: {e}")
@@ -1359,16 +1630,18 @@ def bulk_delete_reservations():
 
 @bp.route("/reservations/bulk-export", methods=["POST"])
 @login_required
+@_needs_reservations
 def bulk_export_reservations():
     res_keys, answer = _posted_keys()
     if answer is not None:
         return answer
     __notes.ensure()
+    written = 0
     try:
         with __store.statements() as db, __db.jen_db() as jdb:
             output = io.StringIO()
             writer = csv.writer(output)
-            writer.writerow(["ip", "mac", "hostname", "subnet_id", "subnet_name", "dns_override", "notes"])
+            writer.writerow(EXPORT_COLUMNS)
             with db.cursor() as cur:
                 for res_key in res_keys:
                     try:
@@ -1378,9 +1651,7 @@ def bulk_export_reservations():
                         if row:
                             # the whole identifier with colons, as this export has always written it
                             mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, len(row["mac_hex"]), 2)).lower()
-                            cur.reservations_bulk_export_reservations_1(host_id=row["host_id"])
-                            dns_row = cur.fetchone()
-                            dns = dns_row["formatted_value"] if dns_row and dns_row["formatted_value"] else ""
+                            dns = _dns_of(cur, row)
                             subnet_name = extensions.SUBNET_MAP.get(row["subnet_id"], {}).get("name", "")
                             writer.writerow(
                                 _safe_row(
@@ -1392,18 +1663,26 @@ def bulk_export_reservations():
                                         subnet_name,
                                         dns,
                                         __notes.of(jdb, res_key),
+                                        *_identity_columns(row),
                                     ]
                                 )
                             )
+                            written += 1
+                    except __store.SAID_WHY:
+                        raise
                     except Exception:
                         pass
         output.seek(0)
-        __user.audit("BULK_EXPORT_RESERVATIONS", "reservations", f"Exported {len(res_keys)} selected")
+        # (Q268, BQ18) the rows written, not the keys posted: a key of no reservation, or of one this account may not see, is not a row
+        __user.audit("BULK_EXPORT_RESERVATIONS", "reservations", f"Exported {written} selected")
         return Response(
             output.getvalue(),
             mimetype="text/csv",
             headers={"Content-Disposition": "attachment;filename=reservations_selected.csv"},
         )
+    except __store.SAID_WHY as e:
+        flash(e.sentence, "error")
+        return redirect(url_for("reservations.reservations"))
     except Exception as e:
         logger.error(f"Error exporting selected reservations: {e}")
         flash("Export failed. Check server logs for details.", "error")

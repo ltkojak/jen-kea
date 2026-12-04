@@ -1022,8 +1022,16 @@
         </tr>
         <tr>
             <th scope="row">Reservations</th>
-            <td data-store-hosts="{{ 'database' if kea_store.hosts == 'sql' else 'none' }}">{% if kea_store.hosts == 'sql' %}Jen reads them from Kea's database (<code>{{ kea_store.database }}</code>).{% else %}Not read on this install in this release.{% endif %}</td>
+            <td data-store-hosts="{{ 'database' if kea_store.hosts == 'sql' else 'kea' }}">{% if kea_store.hosts == 'sql' %}Jen reads them from Kea's database (<code>{{ kea_store.database }}</code>).{% else %}Jen asks Kea itself (its reservation commands and its configuration).{% endif %}</td>
             <td>{% if not kea_store.kea_answered %}Kea did not give its configuration.{% elif kea_store.kea_hosts %}Kea names a hosts database: {{ kea_store.kea_hosts | join(", ") }}.{% else %}Kea names no hosts database: its reservations are in its configuration file.{% endif %}</td>
+        </tr>
+        <tr>
+            <th scope="row">In the configuration file</th>
+            <td colspan="2" data-store-config-reservations>Reservations in Kea's configuration file: {% if kea_store.config_reservations is none %}Kea did not say{% else %}{{ kea_store.config_reservations }}{% endif %}.</td>
+        </tr>
+        <tr>
+            <th scope="row">A new reservation is written to</th>
+            <td colspan="2" data-store-writes-to="{{ kea_store.writes_to }}">{{ kea_store.writes_to_text }}</td>
         </tr>
         {% for h in kea_store.hooks %}
         <tr>
@@ -1056,7 +1064,17 @@
             <label class="wm-mode-label"><input type="radio" name="leases" value="database" {% if kea_store.leases == 'sql' %}checked{% endif %}> <strong>Kea's database</strong><span class="form-hint">For a Kea whose lease store is MySQL or MariaDB. {% if kea_store.has_database %}Jen reads the lease table in <code>{{ kea_store.database }}</code>.{% else %}No Kea database is connected: enter it under Databases, Connections first.{% endif %}</span></label>
             <label class="wm-mode-label"><input type="radio" name="leases" value="kea" {% if kea_store.leases != 'sql' %}checked{% endif %}> <strong>Kea itself</strong><span class="form-hint">For a Kea whose lease store is a file (memfile) or PostgreSQL, and for a MySQL one Jen has no account on. It needs Kea's lease commands hook.</span></label>
         </fieldset>
-        <div class="form-hint mb-3">Jen checks the place you choose before it saves: it reads the leases from there once, and for the database it asks Kea where its leases are. Nothing is saved when the check fails. Jen never moves Kea's own data: change Kea first, then tell Jen here. Where reservations are read from cannot be changed in this release.</div>
+        <div class="form-hint mb-3">Jen checks the place you choose before it saves: it reads the leases from there once, and for the database it asks Kea where its leases are. Nothing is saved when the check fails. Jen never moves Kea's own data: change Kea first, then tell Jen here.</div>
+        <button type="submit" class="btn btn-sm btn-primary">Check and save</button>
+    </form>
+    <form method="POST" action="/settings/infrastructure/kea-store/hosts" id="kea-store-hosts-form" class="mt-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <fieldset class="form-group">
+            <legend>Read Kea's reservations from</legend>
+            <label class="wm-mode-label"><input type="radio" name="hosts" value="database" {% if kea_store.hosts == 'sql' %}checked{% endif %}> <strong>Kea's database</strong><span class="form-hint">For a Kea whose hosts database is MySQL or MariaDB. {% if kea_store.has_database %}Jen reads the hosts table in <code>{{ kea_store.database }}</code>.{% else %}No Kea database is connected: enter it under Databases, Connections first.{% endif %}</span></label>
+            <label class="wm-mode-label"><input type="radio" name="hosts" value="kea" {% if kea_store.hosts != 'sql' %}checked{% endif %}> <strong>Kea itself</strong><span class="form-hint">For a Kea that keeps reservations in its configuration file or in a hosts database Jen has no account on. Jen asks Kea for them.</span></label>
+        </fieldset>
+        <div class="form-hint mb-3">Jen checks the place you choose before it saves, and saves nothing when the check fails. Reservations in Kea's configuration file are read either way.</div>
         <button type="submit" class="btn btn-sm btn-primary">Check and save</button>
     </form>
 </div>

@@ -97,6 +97,10 @@ def reports():
                     "pool_used": last["pool_used"] if last else None,
                     "peak": peak["peak"] if peak and peak["peak"] is not None else None,
                 }
+    except __store.SAID_WHY as e:
+        # (Q268, BP8) the store said why: its own sentence, instead of a summary that is silently empty
+        logger.error(f"Reports summary error: {e}")
+        flash(e.sentence, "error")
     except Exception as e:
         logger.error(f"Reports summary error: {e}")
 

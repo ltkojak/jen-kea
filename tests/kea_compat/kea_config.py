@@ -20,6 +20,18 @@ HOOKS_DIR = "/usr/lib/kea/hooks"
 API_USER = "jen"
 API_PASS = "jen_api_pw"
 
+#: (Q268) The two reservations the job's configuration FILE holds in subnet 1 when `reservations=True`: one by hardware address with a DNS option,
+#: one by client identifier. Outside the pool, in addresses and identifiers no other module of this suite uses.
+FILE_RESERVATIONS = [
+    {
+        "hw-address": "aa:bb:cc:99:00:01",
+        "ip-address": "10.99.0.50",
+        "hostname": "compat-file-hw",
+        "option-data": [{"name": "domain-name-servers", "data": "10.99.0.2"}],
+    },
+    {"client-id": "01:aa:bb:cc:99:00:02", "ip-address": "10.99.0.51", "hostname": "compat-file-cid"},
+]
+
 
 def build(
     db_host="127.0.0.1",
@@ -32,6 +44,7 @@ def build(
     probe=False,
     ddns=False,
     forms=False,
+    reservations=False,
 ) -> dict:
     """`severity`/`debuglevel` set the kea-dhcp4 logger (the log-level probe, Q135, boots one daemon per level);
     `probe=True` adds what that probe needs on top of the compat config: two client classes whose tests read the
@@ -96,6 +109,8 @@ def build(
             ],
         }
     }
+    if reservations:
+        cfg["Dhcp4"]["subnet4"][0]["reservations"] = json.loads(json.dumps(FILE_RESERVATIONS))
     if probe:
         dhcp4 = cfg["Dhcp4"]
         dhcp4["store-extended-info"] = True
@@ -155,6 +170,7 @@ if __name__ == "__main__":
             build(
                 db_host=os.environ.get("KEA_DB_HOST", "127.0.0.1"),
                 db_pass=os.environ.get("KEA_DB_PASS", "kea_pw"),
+                reservations=True,
             ),
             indent=2,
         )

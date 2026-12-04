@@ -235,6 +235,27 @@ def setup_connect():
             )
         return render_template("setup_connect.html", progress=_progress(), **retry_ctx)
 
+    # (Q268, BP38) a database that works is not dropped by a form whose host was cleared: nothing is written until the person says so on the
+    # warning (its button sends `continue_without_kea_db`). A fresh install, with no database named, goes straight through.
+    if (
+        not kea_db_host
+        and (extensions.KEA_DB_HOST or "").strip()
+        and request.form.get("continue_without_kea_db") != "1"
+    ):
+        flash(
+            "Jen is reading Kea's database at "
+            f"{extensions.KEA_DB_HOST} now, and the host field is empty. Nothing was saved. Name the database again to keep it, "
+            "or continue without it: Jen then stops reading it, and its host and account are cleared.",
+            "warning",
+        )
+        return render_template("setup_connect.html", progress=_progress(), **{**retry_ctx, "confirm_drop_kea_db": True})
+    # (Q268, BP39) the two store switches are written from Kea's answer when the database is FIRST named or its address changed; a re-save of
+    # the same database keeps what the card under Settings, Kea says
+    database_changed = (
+        (extensions.KEA_DB_HOST or "").strip() != kea_db_host
+        or int(extensions.KEA_DB_PORT) != int(kea_db_port)
+        or (extensions.KEA_DB_NAME or "") != kea_db_name
+    )
     __setup.save_connection(
         api_url=kea_result["url"],
         api_user=api_user,
@@ -256,7 +277,8 @@ def setup_connect():
     # keeps a store in MySQL, the form comes back once and says so: the operator names the database, or goes on without it.
     stores = __setup.kea_stores()
     if kea_db_host:
-        __setup.save_store_switches(stores)
+        if database_changed:
+            __setup.save_store_switches(stores)
     elif (
         stores is not None
         and (stores.leases == "mysql" or "mysql" in stores.hosts)

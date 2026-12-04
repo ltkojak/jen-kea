@@ -258,6 +258,11 @@ def build_spec(version: str, base_url: str = "") -> dict:
                         "hostname": {"type": "string"},
                         "subnet_id": {"type": "integer"},
                         "subnet_name": {"type": "string"},
+                        "source": {
+                            "type": "string",
+                            "enum": ["database", "config"],
+                            "description": "Where Kea keeps the reservation: a hosts database, or its configuration file",
+                        },
                     },
                 },
                 "ReservationList": {
@@ -539,7 +544,7 @@ def build_spec(version: str, base_url: str = "") -> dict:
                     "responses": {"200": _resp("OK", "ReservationList"), "401": _ERR},
                 },
                 "post": {
-                    "summary": "Create a reservation through Kea's host_cmds hook (write key)",
+                    "summary": "Create a reservation: in Kea's hosts database through its host_cmds hook, else in its configuration file (write key)",
                     "security": [_KEY],
                     "requestBody": {
                         "required": True,
@@ -551,6 +556,10 @@ def build_spec(version: str, base_url: str = "") -> dict:
                         "401": _ERR,
                         "403": _ERR,
                         "404": _ERR,
+                        "409": {
+                            "description": "Kea's configuration file was not changed (the lines of the change set in `error`)",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+                        },
                         "429": _ERR,
                         "502": {
                             "description": "Kea refused (its own message in `error`)",
@@ -561,7 +570,7 @@ def build_spec(version: str, base_url: str = "") -> dict:
             },
             "/api/v1/reservations/{host_id}": {
                 "delete": {
-                    "summary": "Delete a reservation by Kea host id (write key)",
+                    "summary": "Delete a reservation by Kea host id (write key; only where Jen reads Kea's hosts table)",
                     "security": [_KEY],
                     "parameters": [{"name": "host_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
                     "responses": {
@@ -569,6 +578,10 @@ def build_spec(version: str, base_url: str = "") -> dict:
                         "401": _ERR,
                         "403": _ERR,
                         "404": _ERR,
+                        "409": {
+                            "description": "This install does not read reservations from Kea's database, so a reservation has no row id: delete it by its key",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+                        },
                         "429": _ERR,
                         "502": _ERR,
                     },

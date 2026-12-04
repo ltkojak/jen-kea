@@ -639,10 +639,16 @@ class TestTheBulkFormsPostKeys:
         one = _host(world)
         _old_note(world, one, "exported")
         text = logged_in_client.post("/reservations/bulk-export", data={"res_keys[]": [KEY]}).get_data(as_text=True)
-        assert text.splitlines()[1] == "10.99.0.201,aa:bb:cc:26:7a:01,q267-one,1,Test Network,,exported"
+        # (Q268, BQ13) the two columns at the end name the reservation by its identifier's type and the whole identifier
+        assert (
+            text.splitlines()[1]
+            == "10.99.0.201,aa:bb:cc:26:7a:01,q267-one,1,Test Network,,exported,hw-address,aabbcc267a01"
+        )
         restricted_client(client, db, allowed_subnets=[999])
         text = client.post("/reservations/bulk-export", data={"res_keys[]": [KEY]}).get_data(as_text=True)
-        assert text.splitlines() == ["ip,mac,hostname,subnet_id,subnet_name,dns_override,notes"]
+        assert text.splitlines() == [
+            "ip,mac,hostname,subnet_id,subnet_name,dns_override,notes,identifier_type,identifier"
+        ]
 
 
 class TestAddKeepsItsNoteByKey:

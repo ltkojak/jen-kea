@@ -677,7 +677,7 @@ Then delete them, or give each the hardware address of its client. Jen reads lea
 
 ## "Kea's lease commands are not loaded on ..." (7.3.0-beta.2)
 
-This install reads Kea's leases from Kea itself, and Kea's configuration does not load `libdhcp_lease_cmds.so`. Settings → Kea → **Where Kea keeps its data** shows which hook libraries the install needs and whether Kea loads each, and its **Add the lease hook** button adds it and restarts Kea. By hand: add `{"library": "libdhcp_lease_cmds.so"}` to `hooks-libraries` in `kea-dhcp4.conf` and restart Kea. Until then no page can show a lease, and the alert loop logs one error a cycle.
+This install reads Kea's leases from Kea itself, and Kea's configuration does not load `libdhcp_lease_cmds.so`. Settings → Kea → **Where Kea keeps its data** shows which hook libraries the install needs and whether Kea loads each, and its **Add the lease commands hook** button adds it and restarts Kea. By hand: add `{"library": "libdhcp_lease_cmds.so"}` to `hooks-libraries` in `kea-dhcp4.conf` and restart Kea. Until then no page can show a lease, and the alert loop logs one error a cycle.
 
 On an install with no Kea database the Reservations pages say that reservations are not read: that is this beta's state, not a fault. `docs/admin-guide.md`, "Where Kea keeps its data", has the whole of it.
 

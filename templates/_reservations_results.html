@@ -1,5 +1,6 @@
 {# Q206 (AV4): the count lives in the swap, so a filter change updates it #}
-<p class="results-summary" id="reservations-summary">{{ total|plural('reservation') }}{% if subnet_filter_name %} in {{ subnet_filter_name }}{% endif %}</p>
+{% if config_not_read %}<p class="form-note" id="reservations-config-not-read" role="status">Kea did not answer, so reservations in its configuration file are not shown.</p>{% endif %}
+<p class="results-summary" id="reservations-summary">{% if unread %}The reservations could not be read{% else %}{{ total|plural('reservation') }}{% if subnet_filter_name %} in {{ subnet_filter_name }}{% endif %}{% endif %}</p>
 <form id="bulk-form" method="POST">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="action-bar bulk-bar" id="reservations-bulk-bar">
@@ -31,6 +32,9 @@
     {% for h in hosts %}
     {% include '_reservation_row.html' %}
     {% else %}
+    {% if unread %}
+    <tr id="reservations-unread"><td colspan="{{ 9 if current_user.role in ('superadmin','admin') else 8 }}" data-m="full">The reservations could not be read, so none are listed. The message above says why.</td></tr>
+    {% else %}
     {% from '_empty.html' import empty_state %}
     <tr id="no-reservations"><td colspan="{{ 9 if current_user.role in ('superadmin','admin') else 8 }}" data-m="full">
         {# Q206 (AV6): with a filter in force the empty row names it and offers the way out; with none, the sentence stays what it always was #}
@@ -45,6 +49,7 @@
         {{ empty_state(icon('pin'), 'No reservations. Convert a lease or add one.', res_buttons) }}
         {% endif %}
     </td></tr>
+    {% endif %}
     {% endfor %}
     </tbody>
 </table>

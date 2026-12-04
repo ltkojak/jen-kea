@@ -98,6 +98,10 @@
         {# Q266 - shown once, after Kea said it keeps a store in MySQL and no database was named #}
         <button type="submit" class="btn btn-secondary" name="without_kea_db" value="1">Continue without Kea's database</button>
         {% endif %}
+        {% if confirm_drop_kea_db is defined and confirm_drop_kea_db %}
+        {# Q268 (BP38) - shown when the form has no database host while one is saved; nothing was written #}
+        <button type="submit" class="btn btn-secondary" name="continue_without_kea_db" value="1">Continue without Kea's database</button>
+        {% endif %}
     </form>
     {% include "_setup_nav.html" %}
 </div>

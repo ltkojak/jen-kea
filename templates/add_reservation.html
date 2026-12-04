@@ -3,6 +3,7 @@
 {% block content %}
 <div class="page-header">
     <h1>{{ icon("pin", "ico-lg") }} Add Reservation</h1>
+    {% if config_notice %}<p class="form-note" id="config-notice" data-config-notice>{{ config_notice }}</p>{% endif %}
 </div>
 <div class="card u-cd90f7">
     <form data-guard-unsaved method="POST"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

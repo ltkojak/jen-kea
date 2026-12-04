@@ -415,6 +415,13 @@ def lease_table_rows() -> int:
         return int(cur.fetchone()["cnt"])
 
 
+def host_table_rows() -> int:
+    """(Q268) How many rows the reservation table holds: what the checked change of where reservations are read reports."""
+    with _db.kea_db() as db, db.cursor() as cur:
+        cur.execute("SELECT COUNT(*) AS cnt FROM hosts")
+        return int(cur.fetchone()["cnt"])
+
+
 def lease_rows_without_hwaddr() -> int:
     """(Q267, BP1) How many rows of the lease table in `[kea_db]` have a NULL hardware address. kea-dhcp4 3.0.5 and 3.2.1 abort when a lease
     command returns such a lease (`lease4-get`, `lease4-get-page`), so the Kea engine asks this before it asks Kea (`api_engine._ask`).
@@ -422,6 +429,55 @@ def lease_rows_without_hwaddr() -> int:
     with _db.kea_db() as db, db.cursor() as cur:
         cur.execute("SELECT COUNT(*) AS cnt FROM lease4 WHERE hwaddr IS NULL")
         return int(cur.fetchone()["cnt"])
+
+
+# ── (Q268) the lease half of the statements that JOIN the two tables, for a holder whose reservations are not read from the table ──────────
+# Each has the name and the answer of the function of `api_engine` it stands beside (`kea_store.lease_count_on` and the three next to it
+# call whichever engine reads the leases). The joined statements of `Statements` stay as they were, for an install whose reservations are
+# all in this database.
+
+
+def active_count(subnet_id) -> int:
+    return active_counts([subnet_id])[subnet_id]
+
+
+def dynamic_count(subnet_id, reserved_hexes) -> int:
+    """The current leases of a subnet whose hardware address is none of `reserved_hexes` (hex, capitals)."""
+    with _db.kea_db() as db, db.cursor() as cur:
+        cur.execute(
+            f"SELECT HEX(hwaddr) AS mac_hex FROM lease4 WHERE {ACTIVE_LEASE4} AND subnet_id=%s",  # nosec B608 - a fixed constant
+            (subnet_id,),
+        )
+        return sum(1 for row in cur.fetchall() if not row["mac_hex"] or row["mac_hex"] not in reserved_hexes)
+
+
+def active_lease_rows(fresh: bool = False) -> list:
+    """Every current lease as the alert loop reads it (`Statements.alerts_check_alerts_1`). The table is always read now."""
+    with _db.kea_db() as db, db.cursor() as cur:
+        cur.execute(
+            "SELECT inet_ntoa(l.address) AS ip, l.hwaddr, IFNULL(l.hostname,'') AS hostname, l.subnet_id "
+            f"FROM lease4 l WHERE {active_lease4('l')}"  # nosec B608 - a fixed constant
+        )
+        return list(cur.fetchall())
+
+
+def active_lease_rows_with_reserved(reserved, fresh: bool = False) -> list:
+    """The same rows with `is_reserved`: 1 when `(subnet id, hardware address as hex in capitals)` is in `reserved`, else 0."""
+    out = active_lease_rows()
+    for row in out:
+        row["is_reserved"] = (
+            1 if row["hwaddr"] and (row["subnet_id"], bytes(row["hwaddr"]).hex().upper()) in reserved else 0
+        )
+    return out
+
+
+def active_holders() -> dict:
+    """`{address: (expire, hardware address as hex in capitals)}` of every current lease: what a list of reservations joins to."""
+    with _db.kea_db() as db, db.cursor() as cur:
+        cur.execute(
+            f"SELECT inet_ntoa(address) AS ip, expire, HEX(hwaddr) AS mac_hex FROM lease4 WHERE {ACTIVE_LEASE4}"  # nosec B608 - a fixed constant
+        )
+        return {row["ip"]: (row["expire"], row["mac_hex"] or "") for row in cur.fetchall()}
 
 
 def active_leases_of_subnet(subnet_id) -> list:
@@ -742,6 +798,11 @@ class Statements:
             list(host_ids),
         )
 
+    def database_identity(self):
+        """(Q268, BQ1) Which database this connection reads: `host:port/schema` as the server itself names them. A note's key is read in one database; the
+        identity beside it is how a later read knows the database `[kea_db]` names has changed. One row, one column: `ident`."""
+        self._cur.execute("SELECT CONCAT(@@hostname, ':', @@port, '/', DATABASE()) AS ident")
+
     def reservations_export_reservations_1(self):
         """From `reservations.export_reservations`."""
         self._cur.execute(
@@ -959,6 +1020,22 @@ class Statements:
         address, with its subnet. The caller keeps the ones its account counts (`access.sees_reservation_in`)."""
         self._cur.execute(
             f"SELECT HEX(dhcp_identifier) AS mac_hex, dhcp4_subnet_id AS subnet_id FROM hosts WHERE {V4_RESERVATION.format(h='')}"  # nosec B608 - a fixed constant
+        )
+
+    # ── (Q268) the reservation table read whole: what `host_set.rows_of_table` builds its rows from, on an install that has reservations
+    # in this database AND in Kea's configuration file
+
+    def hosts_whole(self):
+        """Every row of `hosts`, by row id, with the columns every reservation statement above gives."""
+        self._cur.execute(
+            "SELECT host_id, inet_ntoa(ipv4_address) AS ip, ipv4_address, hostname, HEX(dhcp_identifier) AS mac_hex, "
+            "dhcp_identifier_type AS id_type, dhcp4_subnet_id AS subnet_id, dhcp4_client_classes AS classes FROM hosts ORDER BY host_id"
+        )
+
+    def host_options_whole(self):
+        """Every IPv4 option of a reservation, in the order the options of one reservation were written."""
+        self._cur.execute(
+            "SELECT host_id, code, formatted_value, HEX(value) AS value_hex FROM dhcp4_options WHERE host_id IS NOT NULL ORDER BY option_id"
         )
 
     def kea6_count_reservations6_by_subnet_1(self):

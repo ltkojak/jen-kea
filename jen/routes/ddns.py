@@ -464,6 +464,11 @@ def ddns_reconcile():
 
     try:
         rows, expired_names = _reconcile_rows()
+    except __store.SAID_WHY as e:
+        # (Q268, BP8) the store said why: its own sentence, which carries no credential and no driver's text
+        logger.error(f"dns_reconcile row fetch failed: {e}")
+        flash(e.sentence, "error")
+        return redirect(url_for("ddns.ddns"))
     except Exception as e:
         logger.error(f"dns_reconcile row fetch failed: {e}")
         flash("Could not load reservations/leases to reconcile. Check server logs for details.", "error")

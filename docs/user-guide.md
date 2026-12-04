@@ -192,7 +192,7 @@ For an admin, a free address on the map is a link: select it and the Add Reserva
 
 ## Reservations
 
-The Reservations page shows all static host reservations — devices that always receive the same IP address.
+The Reservations page shows all static host reservations — devices that always receive the same IP address. A reservation with a "config file" badge is kept in Kea's configuration file and not in a database: saving a change to one applies Kea's whole configuration, and the form says so (see the admin guide, "Reservations wherever Kea keeps them").
 
 ### Adding a Reservation
 
@@ -221,7 +221,7 @@ Click **🗑️** and confirm to delete a reservation. The device will fall back
 
 ### Exporting Reservations
 
-Click **⬇ Export CSV** to download all reservations as a CSV file. The export includes IP, MAC, hostname, subnet, DNS override, and notes.
+Click **⬇ Export CSV** to download all reservations as a CSV file. The export includes IP, MAC, hostname, subnet, DNS override, and notes. From 7.3.0-beta.4 it ends with two more columns, `identifier_type` and `identifier`, which keep a reservation that is not by MAC address as what it is when the file is imported again.
 
 ### Importing Reservations
 

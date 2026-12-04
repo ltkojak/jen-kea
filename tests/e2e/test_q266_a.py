@@ -70,7 +70,7 @@ class TestTheCardUnderSettingsKea:
         expect(card).to_be_visible()
         expect(card.locator('[data-store-leases="kea"]')).to_be_visible()
         expect(card.locator('input[name="leases"][value="kea"]')).to_be_checked()
-        expect(card.get_by_role("button", name="Check and save")).to_be_visible()
+        expect(card.locator("#kea-store-form").get_by_role("button", name="Check and save")).to_be_visible()
 
     def test_a_change_kea_does_not_support_is_refused_on_the_page_and_nothing_is_saved(
         self, admin, base_url, leases_from_kea
@@ -81,7 +81,7 @@ class TestTheCardUnderSettingsKea:
         admin.goto(f"{base_url}/settings/kea#kea-store")
         card = admin.locator("#kea-store")
         card.locator('input[name="leases"][value="database"]').check()
-        card.get_by_role("button", name="Check and save").click()
+        card.locator("#kea-store-form").get_by_role("button", name="Check and save").click()
         admin.wait_for_load_state("load")
         text = admin.content().replace("&#39;", "'")
         # the fake Kea names no lease database, which is Kea's lease file
@@ -99,18 +99,21 @@ class TestAnInstallWithNoKeaDatabase:
         monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
         return leases_from_kea
 
-    def test_the_reservations_page_says_why_and_leads_to_the_card(self, admin, base_url, no_database):
+    def test_the_reservations_page_says_why_and_leads_to_the_card(self, admin, base_url, no_database, monkeypatch):
+        from jen import extensions
         from jen.services import kea_store
 
+        # (Q268) with a Kea server to ask, reservations are read from Kea itself; the page says why only where there is no source at all
+        monkeypatch.setattr(extensions, "KEA_SERVERS", [])
         response = admin.goto(f"{base_url}/reservations")
         assert response.status == 200
         box = admin.locator("#store-unavailable")
         expect(box).to_be_visible()
-        expect(box.locator("[data-store-sentence]")).to_have_text(kea_store.available(kea_store.HOSTS)[1])
+        expect(box.locator("[data-store-sentence]")).to_have_text(kea_store.reservations_readable()[1])
         box.get_by_role("link", name="Where Kea keeps its data").click()
         admin.wait_for_load_state("load")
         expect(admin.locator("#kea-store")).to_be_visible()
-        expect(admin.locator('#kea-store [data-store-hosts="none"]')).to_be_visible()
+        expect(admin.locator('#kea-store [data-store-hosts="kea"]')).to_be_visible()
 
     def test_the_leases_page_lists_keas_leases(self, admin, base_url, no_database):
         admin.goto(f"{base_url}/leases?search=q266-kea")

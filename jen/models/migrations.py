@@ -1429,13 +1429,52 @@ def _m042_reservation_notes_res_key(db):
     with db.cursor() as cur:
         if _column_missing(cur, "reservation_notes", "res_key"):
             cur.execute(f"ALTER TABLE reservation_notes ADD COLUMN res_key {RES_KEY_COLUMN}")
-        elif _column_type(cur, "reservation_notes", "res_key") != "varchar(278)":
+        elif _column_type(cur, "reservation_notes", "res_key") not in ("varchar(278)", "varchar(532)"):
             cur.execute(f"ALTER TABLE reservation_notes MODIFY COLUMN res_key {RES_KEY_COLUMN}")
         if not _index_exists(cur, "reservation_notes", "uq_reservation_notes_res_key"):
             cur.execute("ALTER TABLE reservation_notes ADD UNIQUE INDEX uq_reservation_notes_res_key (res_key)")
         if not _column_nullable(cur, "reservation_notes", "host_id"):
             cur.execute("ALTER TABLE reservation_notes MODIFY COLUMN host_id INT NULL")
     logger.info("Migration 42: reservation_notes.res_key")
+
+
+RES_KEY_COLUMN_WIDE = "VARCHAR(532) CHARACTER SET ascii COLLATE ascii_bin NULL"
+MATCHED_ON_COLUMN = "VARCHAR(190) NULL"
+
+
+def _column_charset(cur, table: str, column: str) -> tuple:
+    """`(character set, collation)` of a column, lowercase; `("", "")` when it is not there."""
+    cur.execute(
+        "SELECT CHARACTER_SET_NAME AS cs, COLLATION_NAME AS co FROM information_schema.COLUMNS "
+        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND COLUMN_NAME = %s",
+        (table, column),
+    )
+    row = cur.fetchone()
+    return (str(row["cs"] or "").lower(), str(row["co"] or "").lower()) if row else ("", "")
+
+
+def _m043_reservation_notes_matched_on(db):
+    """
+    (Q268, BQ1 and BQ3) - TWO DDL statements, each with its own guard, so a crash between them is finished by the next start and a rerun over
+    the final state changes nothing:
+
+      1. `matched_on` (VARCHAR(190) NULL) is added: the identity of the Kea database (`host:port/schema`) a note's key was read in. A note a
+         person saved keeps NULL. A note whose `matched_on` is not the database `[kea_db]` names now is matched again from its row id.
+      2. `res_key` is widened to VARCHAR(532) ascii_bin: Kea stores client identifiers of up to 255 bytes, so the longest key is
+         10+1+10+1+510 = 532 characters. Re-declared when it is narrower or has another character set or collation. Its unique index stays.
+
+    No row is touched.
+    """
+    with db.cursor() as cur:
+        if _column_missing(cur, "reservation_notes", "matched_on"):
+            cur.execute(f"ALTER TABLE reservation_notes ADD COLUMN matched_on {MATCHED_ON_COLUMN}")
+        elif _column_type(cur, "reservation_notes", "matched_on") != "varchar(190)":
+            cur.execute(f"ALTER TABLE reservation_notes MODIFY COLUMN matched_on {MATCHED_ON_COLUMN}")
+        if _column_type(cur, "reservation_notes", "res_key") != "varchar(532)" or _column_charset(
+            cur, "reservation_notes", "res_key"
+        ) != ("ascii", "ascii_bin"):
+            cur.execute(f"ALTER TABLE reservation_notes MODIFY COLUMN res_key {RES_KEY_COLUMN_WIDE}")
+    logger.info("Migration 43: reservation_notes.matched_on, res_key widened")
 
 
 _LEGACY_TELEGRAM_KEYS = ("telegram_token", "telegram_chat_id", "telegram_enabled")
@@ -1607,6 +1646,11 @@ MIGRATIONS = [
         42,
         "reservation_notes.res_key: a reservation's note is held by the reservation's key, not by Kea's row id (Q267)",
         _m042_reservation_notes_res_key,
+    ),
+    (
+        43,
+        "reservation_notes.matched_on: the Kea database a note's key was read in; res_key widened to 532 for 255-byte identifiers (Q268)",
+        _m043_reservation_notes_matched_on,
     ),
 ]
 

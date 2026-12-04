@@ -185,6 +185,23 @@ jobs:
           KEA_COMPAT_WRITE_OUT: ${{ github.workspace }}/results/config-write-${{ matrix.kea }}.json
         run: python -m pytest tests/kea_compat/test_config_write.py -m kea_write -v
 
+      # Q268 - reservations in Kea's configuration FILE, written by Jen's own change set (host_writes.config_add / config_replace / config_delete over
+      # kea_changeset.apply_change) against the real daemon, and what `reservation-get-page` answers on a Kea with no hosts database
+      # (tests/kea_compat/test_reservations.py). THE SECOND STEP THAT WRITES, built as the one above: it recreates the daemon with /etc/kea read-write and its last
+      # row puts the original file back, so the log-level step below starts from the file it always did. Facts: results/reservations-<version>.json.
+      - name: Reservations in the configuration file
+        if: always()
+        env:
+          KEA_COMPAT_URL: http://127.0.0.1:8004/
+          KEA_COMPAT_USER: jen
+          KEA_COMPAT_PASS: jen_api_pw
+          KEA_COMPAT_VERSION: ${{ matrix.kea }}
+          KEA_COMPAT_IMAGE: ${{ env.IMAGE }}
+          KEA_COMPAT_CONF_DIR: ${{ github.workspace }}/kea-conf
+          KEA_COMPAT_RUN_DIR: ${{ github.workspace }}/kea-run
+          KEA_COMPAT_RESERVATIONS_OUT: ${{ github.workspace }}/results/reservations-${{ matrix.kea }}.json
+        run: python -m pytest tests/kea_compat/test_reservations.py -m kea_write -v
+
       # v5.68.0-beta.2 (Q135) - what a real daemon writes about one client at each log level, and what it stores in the
       # lease row (tests/kea_compat/test_log_levels.py). It restarts the daemon once per level, so it cannot share the
       # suite above (-m kea_compat leaves it out); the findings are in results/log-levels-<version>.json and the raw logs

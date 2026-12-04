@@ -105,8 +105,11 @@ def build_timeline(mac: str = "", ip: str = "", limit: int = 300, accessible_v4_
         try:
             with __db.jen_db() as db, db.cursor() as cur:
                 cur.execute(
-                    "SELECT ts, kind, mac, subnet_id, detail FROM events WHERE mac=%s OR ip=%s ORDER BY ts DESC LIMIT %s",
-                    (mac, ip, limit),
+                    # (Q268, BQ6) an absent subject part is '' and `mac=''` is a ROW's empty MAC (a reservation that is not by hardware address
+                    # writes one): it is never "the same client", so each half is asked only when that part is given.
+                    "SELECT ts, kind, mac, subnet_id, detail FROM events WHERE (%s <> '' AND mac=%s) OR (%s <> '' AND ip=%s) "
+                    "ORDER BY ts DESC LIMIT %s",
+                    (mac, mac, ip, ip, limit),
                 )
                 for r in cur.fetchall():
                     ev_mac = (r["mac"] or "").lower()

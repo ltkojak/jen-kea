@@ -11,6 +11,24 @@ item below. The previous page, covering everything since 7.1.0 through
 the 7.2.0 baseline, is archived at
 [`docs/release-history/upgrading-7.1.0-to-7.2.0.md`](release-history/upgrading-7.1.0-to-7.2.0.md).
 
+## 7.3.0-beta.4: reservations wherever Kea keeps them
+
+One step (7.3.0-beta.4). Migration 43 runs by itself. No helper build, no sudoers line. An install whose every reservation is in Kea's MySQL database has nothing to do.
+
+**Reservations in Kea's configuration file now show in Jen.** If your Kea has reservations in its configuration file, they appear on the Reservations list with a "config file" badge after the upgrade, are counted on Subnets and the dashboard, and their clients are marked as reserved. Nothing was added to Kea: Jen did not show them before. If the same client is reserved in the file and in the database, Kea uses the file's, and the list marks the database one "not used by Kea".
+
+**Saving a reservation that is in the configuration file applies Kea's whole configuration.** Kea answers no DHCP request while it does: a moment on most networks, about half a second with 50,000 leases. On a server in File mode it restarts Kea. The form says which before you save. Reservations in a hosts database are written as before and pause nothing.
+
+**An install with no Kea database** has working Reservations pages now. New reservations are written to Kea's configuration file through Config history, so each one is a revision you can put back.
+
+**CSV import** now goes through Kea row by row on an install with a hosts database (it wrote Kea's table directly), so it needs the host commands hook, as adding one reservation always did. The export has two more columns at the end, `identifier_type` and `identifier`.
+
+**Reservation notes.** If Jen was pointed at the wrong Kea database when 7.3.0-beta.3 first matched notes to reservations, correcting `[kea_db]` now puts the notes right at the next read; Health says how many were matched again.
+
+**Health** has a new check, "Leases Kea stops on", which is green unless Kea's MySQL lease table holds a row with no hardware address.
+
+**Scripts.** The changed words are listed in the CHANGELOG entry under "Words a script may match": the export's header line, the import's audit detail, `source` on REST reservations, and the 409 for a REST delete by row id on an install that does not read reservations from Kea's database.
+
 ## 7.3.0-beta.3: a reservation is named by its key, and two faults of 7.3.0-beta.2 are fixed
 
 One step (7.3.0-beta.3). Migration 42 runs by itself. No helper build, no sudoers line. An install on Kea's MySQL database has nothing to do.

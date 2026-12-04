@@ -1164,3 +1164,127 @@ def restore_logger_output(cfg: dict, snapshot: dict):
     else:
         entry["output-options"] = copy.deepcopy(snapshot["options"])
     return cfg, "ok"
+
+
+# ── (Q268) reservations in the configuration file ─────────────────────────────────────────────────────────────────────────────────────────
+# Kea reads reservations from its configuration file on every install: `Dhcp4.reservations` (its global ones, "subnet 0" to Jen) and each
+# subnet's own list. They are written here and applied by `kea_changeset.apply_change`, ONE change set per thing a person did, however many
+# reservations it carries (KEASTORE-016): a `config-set` reloads Kea's lease file and answers no DHCP packet while it runs (measured:
+# `docs/ARCHITECTURE.md` section 3.18), so five hundred imported rows are one of them and not five hundred.
+
+RESERVATION_IDENTIFIERS = ("hw-address", "duid", "circuit-id", "client-id", "flex-id")
+
+
+def reservation_identifier_hex(value) -> str | None:
+    """An identifier as Kea writes one in a reservation, as hex in capitals: bytes with or without colons, `0x...`, or text in single
+    quotes. None for anything else. The same reading as `kea_store.host_set._hex_of` (`tests/vectors/reservation_identifiers.json`
+    holds the two equal): this module imports nothing that opens a connection."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if len(text) >= 2 and text[0] == "'" and text[-1] == "'":
+        return text[1:-1].encode("utf-8").hex().upper() or None
+    if text[:2] in ("0x", "0X"):
+        text = text[2:]
+    text = text.replace(":", "").replace("-", "").replace(" ", "")
+    if not text or len(text) % 2:
+        return None
+    try:
+        return bytes.fromhex(text).hex().upper()
+    except ValueError:
+        return None
+
+
+def _reservation_holder4(cfg, subnet_id):
+    """The dict whose `reservations` list is subnet `subnet_id`'s: `Dhcp4` itself for 0, else the subnet, in a shared network or not. None
+    when this configuration has no such subnet."""
+    section = cfg.get("Dhcp4") if isinstance(cfg, dict) else None
+    if not isinstance(section, dict):
+        return None
+    if subnet_id == 0:
+        return section
+    for subnet in _iter_subnets(cfg, "Dhcp4", "subnet4"):
+        if subnet.get("id") == subnet_id:
+            return subnet
+    return None
+
+
+def _is_reservation_of(reservation, id_name, identifier_hex) -> bool:
+    return (
+        isinstance(reservation, dict)
+        and id_name in reservation
+        and reservation_identifier_hex(reservation.get(id_name)) == str(identifier_hex).upper()
+    )
+
+
+def _reservation_identity(reservation):
+    for name in RESERVATION_IDENTIFIERS:
+        if isinstance(reservation, dict) and name in reservation:
+            return name, reservation_identifier_hex(reservation.get(name))
+    return None, None
+
+
+def add_reservations4(cfg, items):
+    """Add reservations to the configuration file. `items` is a list of `(subnet_id, reservation)`, each reservation as Kea writes one
+    in a subnet (no `subnet-id` of its own). Returns (cfg, code): "ok"; "nosubnet" when a subnet is not in this configuration;
+    "exists" when the file already reserves that client or that address in that subnet; "invalid" for a reservation with no identifier
+    Kea knows. Any code but "ok" leaves the configuration as it was: a change set never adds a part of what was asked."""
+    cfg = copy.deepcopy(cfg)
+    for subnet_id, reservation in items:
+        holder = _reservation_holder4(cfg, subnet_id)
+        if holder is None:
+            return cfg, "nosubnet"
+        id_name, hexed = _reservation_identity(reservation)
+        if id_name is None or hexed is None:
+            return cfg, "invalid"
+        existing = holder.get("reservations")
+        if not isinstance(existing, list):
+            existing = []
+            holder["reservations"] = existing
+        address = reservation.get("ip-address")
+        for held in existing:
+            if _is_reservation_of(held, id_name, hexed):
+                return cfg, "exists"
+            if address and isinstance(held, dict) and held.get("ip-address") == address:
+                return cfg, "exists"
+        added = copy.deepcopy(reservation)
+        added.pop("subnet-id", None)
+        existing.append(added)
+    return cfg, "ok"
+
+
+def replace_reservation4(cfg, subnet_id, id_name, identifier_hex, new):
+    """Put `new` in the place of the reservation of one client in one subnet (`id_name` is one of RESERVATION_IDENTIFIERS,
+    `identifier_hex` its identifier as hex). Returns (cfg, code): "ok", "nochange", or "notfound" when this configuration does not hold
+    it."""
+    cfg = copy.deepcopy(cfg)
+    holder = _reservation_holder4(cfg, subnet_id)
+    existing = holder.get("reservations") if holder is not None else None
+    if not isinstance(existing, list):
+        return cfg, "notfound"
+    for index, held in enumerate(existing):
+        if _is_reservation_of(held, id_name, identifier_hex):
+            replacement = copy.deepcopy(new)
+            replacement.pop("subnet-id", None)
+            if replacement == held:
+                return cfg, "nochange"
+            existing[index] = replacement
+            return cfg, "ok"
+    return cfg, "notfound"
+
+
+def delete_reservations4(cfg, targets):
+    """Remove reservations from the configuration file. `targets` is a list of `(subnet_id, id_name, identifier_hex)`. Returns
+    (cfg, code): "ok" when at least one was there and is gone, "notfound" when this configuration held none of them. A list left empty
+    stays as an empty list: Kea reads `"reservations": []` as none."""
+    cfg = copy.deepcopy(cfg)
+    removed = 0
+    for subnet_id, id_name, identifier_hex in targets:
+        holder = _reservation_holder4(cfg, subnet_id)
+        existing = holder.get("reservations") if holder is not None else None
+        if not isinstance(existing, list):
+            continue
+        kept = [held for held in existing if not _is_reservation_of(held, id_name, identifier_hex)]
+        removed += len(existing) - len(kept)
+        existing[:] = kept
+    return cfg, ("ok" if removed else "notfound")

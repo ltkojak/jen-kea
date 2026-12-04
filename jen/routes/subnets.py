@@ -2455,14 +2455,31 @@ def _finish_windows_import(token, entry):
     report = entry["report"]
 
     reservation_results = {"added": 0, "errors": []}
-    for res in reservation_rows:
-        result = __kea.kea_command("reservation-add", arguments={"reservation": res})
-        if result.get("result") == 0:
-            reservation_results["added"] += 1
+    # (Q268) a reservation is written where Kea keeps reservations: its hosts database through Kea's own command, one at a time, or
+    # its configuration file through ONE change set for all of them (KEASTORE-016)
+    from jen.services.kea_store import host_writes as __writes
+
+    try:
+        target = __writes.new_goes_to() if reservation_rows else __writes.DATABASE
+    except __store.StoreUnavailable as e:
+        target = None
+        reservation_results["errors"].append(e.sentence)
+    if target == __writes.CONFIG:
+        items = [(res["subnet-id"], {k: v for k, v in res.items() if k != "subnet-id"}) for res in reservation_rows]
+        applied, lines, _code = __writes.config_add(items, f"{_plural(len(items), 'reservation')} imported")
+        if applied:
+            reservation_results["added"] = len(items)
         else:
-            reservation_results["errors"].append(
-                f"{res['ip-address']} / {res['hw-address']}: {result.get('text', 'unknown error')}"
-            )
+            reservation_results["errors"].extend(text for _style, text in lines)
+    elif target == __writes.DATABASE:
+        for res in reservation_rows:
+            result = __writes.kea_add(res)
+            if result.get("result") == 0:
+                reservation_results["added"] += 1
+            else:
+                reservation_results["errors"].append(
+                    f"{res['ip-address']} / {res['hw-address']}: {result.get('text', 'unknown error')}"
+                )
     report.append(f"Reservations: {reservation_results['added']} added, {len(reservation_results['errors'])} failed.")
     report.extend(f"Reservation {e}" for e in reservation_results["errors"])
 

@@ -8,9 +8,9 @@
 {% from '_icons.html' import icon_edit, icon_trash, icon_dots %}
 <tr id="{{ h.dom_id }}">
     <td>
-        <input type="checkbox" class="row-checkbox" name="res_keys[]" value="{{ h.key }}" form="bulk-form" aria-label="Select {{ (h.hostname | hostname) or h.ip }}">
+        {% if h.actionable %}<input type="checkbox" class="row-checkbox" name="res_keys[]" value="{{ h.key }}" form="bulk-form" aria-label="Select {{ (h.hostname | hostname) or h.ip }}">{% endif %}
     </td>
-    <td class="mono" data-m="secondary">{{ copy_cell(h.ip) }}</td>
+    <td class="mono" data-m="secondary">{{ copy_cell(h.ip) }}{% if h.source == 'config' %} <span class="badge badge-tone-blue xs" data-source="config" title="Kept in Kea's configuration file">config file</span>{% endif %}{% if h.shadowed %} <span class="badge badge-tone-yellow xs" data-shadowed title="Kea's configuration file reserves the same client in this subnet, and Kea uses that one.">not used by Kea</span>{% endif %}</td>
     {# Q248 (V12): the name is a .clip - one line, cut at the column's width, whole in its title; what follows it keeps its size #}
     <td class="nw-d" data-m="primary">
         <div class="clip-row">
@@ -49,17 +49,20 @@
             <div class="action-menu-dropdown" role="menu">
                 <div class="action-menu-item disabled mono">{{ copy_cell(h.mac) }}</div>
                 {{ investigate_link(h.mac) }}
-                <a href="/reservations/edit/{{ h.key }}" class="action-menu-item" role="menuitem">{{ icon_edit() }}Edit reservation</a>
+                {% if h.actionable %}<a href="/reservations/edit/{{ h.key }}" class="action-menu-item" role="menuitem">{{ icon_edit() }}Edit reservation</a>{% endif %}
                 <a href="/tools/explain?mac={{ h.mac }}&subnet={{ h.subnet_id }}&hostname={{ h.hostname|urlencode }}" class="action-menu-item" role="menuitem">{{ icon("compass") }} Why this address?</a>
                 <a href="/timeline?mac={{ h.mac }}" class="action-menu-item" role="menuitem">{{ icon("clock") }} Timeline</a>
                 {% if current_user.role in ('superadmin','admin') and current_user.all_subnets %}<a href="/tools/trace?mac={{ h.mac }}" class="action-menu-item" role="menuitem">{{ icon("search-code") }} Trace in Kea log</a>{% endif %}
+                {% if h.actionable %}
                 <div class="action-menu-divider"></div>
                 <button type="button" class="action-menu-item danger" role="menuitem"
                         hx-post="/reservations/delete/{{ h.key }}"
+                        hx-vals='{"seen": "{{ h.seen_delete }}"}'
                         hx-target="#{{ h.dom_id }}"
                         hx-swap="outerHTML swap:300ms"
                         hx-confirm="Delete the reservation for {{ h.ip }}? This cannot be undone." data-confirm-label="Delete"
                         hx-indicator="#{{ h.dom_id }}">{{ icon_trash() }}Delete reservation</button>
+                {% endif %}
                 {% set p_actions = plugin_row_actions('reservation', h, current_user.role) %}
                 {% if p_actions %}
                 <div class="action-menu-divider"></div>

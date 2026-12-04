@@ -141,30 +141,30 @@
         "path": "/api/v1/reservations",
         "title": "List Reservations",
         "auth": true,
-        "desc": "Returns all static DHCP reservations.",
+        "desc": "Returns all static DHCP reservations. Each carries its source: database (a hosts database) or config (Kea's configuration file).",
         "params": [
             {"name": "subnet", "desc": "Filter by subnet name or ID"},
             {"name": "limit", "desc": "Max results (default: 200, max: 1000)"}
         ],
         "example_path": "/api/v1/reservations?subnet=IoT",
-        "example_response": '{\n  "count": 17,\n  "reservations": [\n    {\n      "ip": "10.10.30.1",\n      "mac": "70:2c:1f:31:37:7d",\n      "hostname": "samsung-familyhub",\n      "subnet_id": 30,\n      "subnet_name": "IoT",\n      "key": "30~hw-address~702c1f31377d"\n    }\n  ]\n}'
+        "example_response": '{\n  "count": 17,\n  "reservations": [\n    {\n      "ip": "10.10.30.1",\n      "mac": "70:2c:1f:31:37:7d",\n      "hostname": "samsung-familyhub",\n      "subnet_id": 30,\n      "subnet_name": "IoT",\n      "key": "30~hw-address~702c1f31377d",\n      "source": "database"\n    }\n  ]\n}'
     },
     {
         "method": "POST",
         "path": "/api/v1/reservations",
         "title": "Create Reservation (write key)",
         "auth": true,
-        "desc": "Creates a static reservation through Kea's host_cmds hook — the same path the Reservations page uses. JSON body: subnet_id, ip, mac (required); hostname, dns, notes (optional). 403 for a read-only key; 502 with Kea's own message if Kea refuses (duplicate address, unknown subnet).",
+        "desc": "Creates a static reservation where Kea keeps new ones: its hosts database through the host_cmds hook, else its configuration file as one change set. Both are the path the Reservations page uses. JSON body: subnet_id, ip, mac (required); hostname, dns, notes (optional). 403 for a read-only key; 502 with Kea's own message if Kea refuses (duplicate address, unknown subnet); 409 if Kea's configuration file was not changed.",
         "params": [],
         "example_path": "/api/v1/reservations",
-        "example_response": '{\n  "host_id": 42,\n  "key": "30~hw-address~aabbccddeeff",\n  "ip": "10.10.30.50",\n  "mac": "aa:bb:cc:dd:ee:ff",\n  "hostname": "printer",\n  "subnet_id": 30\n}'
+        "example_response": '{\n  "host_id": 42,\n  "key": "30~hw-address~aabbccddeeff",\n  "ip": "10.10.30.50",\n  "mac": "aa:bb:cc:dd:ee:ff",\n  "hostname": "printer",\n  "subnet_id": 30,\n  "source": "database"\n}'
     },
     {
         "method": "DELETE",
         "path": "/api/v1/reservations/{host_id}",
         "title": "Delete Reservation (write key)",
         "auth": true,
-        "desc": "Deletes the reservation with that Kea host id (host_id comes from the create response or Kea's hosts table). It works where Jen reads reservations from Kea's database; the key below works on every store.",
+        "desc": "Deletes the reservation with that Kea host id (host_id comes from the create response or Kea's hosts table). It works only where Jen reads reservations from Kea's database; on an install that does not, it answers 409 and the key below is the way. The key works on every store and on both sources.",
         "params": [],
         "example_path": "/api/v1/reservations/42",
         "example_response": '{\n  "deleted": 42,\n  "key": "30~hw-address~aabbccddeeff",\n  "ip": "10.10.30.50",\n  "mac": "aa:bb:cc:dd:ee:ff",\n  "subnet_id": 30\n}'

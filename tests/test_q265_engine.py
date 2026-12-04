@@ -20,10 +20,12 @@ Q265 (a step toward 7.3.0-beta.2): the engine that reads Kea's leases from Kea i
 """
 
 import ast
+import contextlib
 import datetime
 import inspect
 import pathlib
 import time
+import types
 
 import pytest
 
@@ -31,6 +33,7 @@ from jen import extensions
 from jen.services import kea as kea_svc
 from jen.services import kea_store
 from jen.services.kea_store import api_engine, sql_engine
+from jen.services.kea_store.host_rows import HostRows
 from jen.services.kea_store.model import INFINITE_LIFETIME, LeaseQuery, Scope, StoreUnavailable
 from tests._kea_leases_standin import KeaInMemory, lease
 
@@ -488,14 +491,24 @@ class TestTheDoor:
         assert kea_store._lease_engine() is api_engine
 
     def test_statements_needs_the_reservation_half_only(self, kea, monkeypatch):
-        monkeypatch.setattr(sql_engine, "statements", lambda: "the connection")
-        assert (
-            kea_store.statements() == "the connection"
-        )  # leases are read from Kea: the reservation statements still have their connection
+        stand_in = types.SimpleNamespace(
+            _conn=None, _cur=object()
+        )  # what a holder's connection has: HostRows reads these two
+
+        @contextlib.contextmanager
+        def connection(fresh=False):
+            yield stand_in
+
+        monkeypatch.setattr(sql_engine, "statements", connection)
+        with kea_store.statements() as held:
+            # leases are read from Kea: the reservation statements still have their connection
+            assert held is stand_in
         monkeypatch.setattr(extensions, "KEA_DB_HOLDS_HOSTS", False)
         monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", True)
-        with pytest.raises(StoreUnavailable):
-            kea_store.statements()
+        # Q268: reservations that are not in Kea's database are answered from Kea (HostRows), no longer refused
+        with kea_store.statements() as held:
+            assert isinstance(held, HostRows)
+            assert held.base is stand_in  # the lease half still runs on the connection there is
 
     def test_a_scope_is_still_required(self, kea):
         with pytest.raises(TypeError):
@@ -521,6 +534,7 @@ _NOT_LEASE_READS = {
     "reservation_status_condition",
     "lease_table_rows",  # (Q266) the database's own row count, asked only when the database is what is being changed to
     "lease_rows_without_hwaddr",  # (Q267) the database's own answer, asked before Kea is asked for a lease
+    "host_table_rows",  # (Q268) the database's own row count of reservations, asked only when the database is what is being changed to
 }
 
 
@@ -535,7 +549,7 @@ class TestBothEnginesHaveEveryFunction:
     def test_every_lease_function_of_the_sql_engine_has_a_twin_with_the_same_arguments(self):
         ours = self._functions(api_engine)
         theirs = {name: found for name, found in self._functions(sql_engine).items() if name not in _NOT_LEASE_READS}
-        assert len(theirs) == 26
+        assert len(theirs) == 31
         for name, found in theirs.items():
             assert name in ours, f"api_engine has no {name}"
             assert list(inspect.signature(ours[name]).parameters) == list(inspect.signature(found).parameters), name

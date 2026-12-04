@@ -86,11 +86,14 @@ LEASE_HOOK_MISSING = (
     "until it does."
 )
 HOSTS_NOT_IN_MYSQL = (
-    "Jen reads Kea's reservations from the database in [kea_db], and Kea names no MySQL hosts database: reservations Kea keeps in "
-    "its configuration file are not shown."
+    "Jen reads Kea's reservations from the database in [kea_db], and Kea names no MySQL hosts database: that database's hosts table "
+    "is not Kea's. Change where Jen reads them under Settings, Kea, Where Kea keeps its data."
 )
-RESERVATIONS_NOT_READ = (
-    "Reservations are not read on this install in this release, so every client counts as not reserved."
+HOST_HOOK_MISSING = (
+    "Kea keeps reservations in a database and does not load the "
+    + HOST_HOOK
+    + " hook library: Jen cannot add, change or remove "
+    "one, and where it asks Kea for them it cannot list them."
 )
 
 
@@ -104,6 +107,9 @@ def mismatches(info, found: Found) -> list:
         out.append(("fail", LEASE_HOOK_MISSING))
     if info.hosts == SQL and "mysql" not in found.hosts:
         out.append(("warn", HOSTS_NOT_IN_MYSQL))
+    if info.hosts == API and found.hosts and HOST_HOOK not in found.hooks:
+        # where reservations are read from Kea's database the hook's absence is the hooks check's own row
+        out.append(("fail", HOST_HOOK_MISSING))
     return out
 
 
@@ -158,6 +164,7 @@ def card() -> dict:
         ],
         "lease_hook_missing": bool(found) and LEASE_HOOK in needed and LEASE_HOOK not in found.hooks,
         "mismatches": mismatches(info, found) if found else [],
+        "config_reservations": _config_reservation_count(),
         "reading": reading,
         "reading_at": (
             datetime.datetime.fromtimestamp(reading["at"], datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
@@ -165,6 +172,74 @@ def card() -> dict:
             else ""
         ),
     }
+
+
+def _config_reservation_count():
+    """How many reservations Kea's configuration file holds, or None when Kea did not say."""
+    from jen.services.kea_store import host_set
+    from jen.services.kea_store.model import StoreUnavailable
+
+    try:
+        return len(host_set.config_part().rows)
+    except StoreUnavailable:
+        return None
+
+
+HOSTS_ALREADY = "Jen already reads Kea's reservations from there. Nothing was changed."
+HOSTS_NOW_FROM_KEA = "Jen now asks Kea itself for its reservations: {count} read just now."
+HOSTS_NOW_FROM_DATABASE = (
+    "Jen now reads Kea's reservations from Kea's database ([kea_db]): its hosts table holds {count}."
+)
+HOSTS_KEA_REFUSED = "Nothing was changed: Jen could not read Kea's reservations from Kea itself. {why}"
+HOSTS_KEA_NOT_MYSQL = "Nothing was changed: Kea names no MySQL hosts database, so its reservations are not in [kea_db]. Jen asks Kea for them."
+HOSTS_TABLE_UNREADABLE = (
+    "Nothing was changed: Jen could not read the hosts table in Kea's database ([kea_db]). The reason is in Jen's log."
+)
+
+
+def change_hosts(target: str) -> tuple:
+    """(Q268) Change where Jen reads Kea's database reservations to `target` (`model.SQL`: Kea's database; `model.API`: Kea itself).
+    `(changed, sentence)`. A CHECKED change, as `change_leases` is: the place it changes to must answer NOW, and for the database Kea
+    itself must name a MySQL hosts database, or nothing is written. This is the one writer of `[kea_db] reservations` after setup."""
+    import logging
+
+    from jen import extensions
+    from jen.config import app_config
+    from jen.services import kea_store
+    from jen.services.kea_store import host_set, sql_engine
+    from jen.services.kea_store.model import StoreUnavailable
+
+    if target not in (SQL, API):
+        raise ValueError(f"unknown place to read reservations from: {target!r}")
+    if kea_store.engine().hosts == target:
+        return False, HOSTS_ALREADY
+    if target == API:
+        try:
+            count = len(host_set.read(fresh=True).rows)
+        except StoreUnavailable as error:
+            return False, HOSTS_KEA_REFUSED.format(why=error.sentence)
+        sentence = HOSTS_NOW_FROM_KEA.format(count=_plural_reservations(count))
+    else:
+        if not (extensions.KEA_DB_HOST or "").strip():
+            return False, NO_DATABASE
+        found = ask()
+        if found is None:
+            return False, KEA_DID_NOT_SAY
+        if "mysql" not in found.hosts:
+            return False, HOSTS_KEA_NOT_MYSQL
+        try:
+            count = sql_engine.host_table_rows()
+        except Exception as error:
+            logging.getLogger(__name__).error(f"the hosts table in [kea_db] could not be read: {type(error).__name__}")
+            return False, HOSTS_TABLE_UNREADABLE
+        sentence = HOSTS_NOW_FROM_DATABASE.format(count=_plural_reservations(count))
+    app_config.write_values([("kea_db", "reservations", "yes" if target == SQL else "no")])
+    host_set.drop()
+    return True, sentence
+
+
+def _plural_reservations(count: int) -> str:
+    return "1 reservation" if count == 1 else f"{count} reservations"
 
 
 def change_leases(target: str) -> tuple:

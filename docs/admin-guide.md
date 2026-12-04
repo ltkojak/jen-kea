@@ -146,18 +146,18 @@ What works in this release:
 | | Read from Kea's database | Read from Kea itself |
 |---|---|---|
 | Leases | yes | yes |
-| Reservations | yes | not in this release |
+| Reservations | yes | yes (from 7.3.0-beta.4: the configuration file's, and a hosts database through Kea) |
 
-**An install with no Kea database.** Leave Kea's database empty in the setup wizard (or leave `[kea_db] host` blank). The Leases page, the dashboard, Subnets, the IP map, Devices, search, alerts and the REST lease routes all work from Kea itself. The Reservations pages and the REST reservation routes say that reservations are not read on this install, and every lease counts as not reserved. Reservations in Kea's configuration file are not shown on any install yet.
+**An install with no Kea database.** Leave Kea's database empty in the setup wizard (or leave `[kea_db] host` blank). The Leases page, the dashboard, Subnets, the IP map, Devices, search, alerts and the REST lease routes all work from Kea itself. From 7.3.0-beta.4 the Reservations pages and the REST reservation routes work there too: see "Reservations wherever Kea keeps them" below.
 
 **The card.** Settings, Kea, "Where Kea keeps its data" (superadmin) shows what Jen reads, what Kea itself says about its lease store and its hosts databases, the hook libraries this install needs and whether Kea loads each, and Jen's last reading of the leases. Health has the same comparison as the check "Where Kea keeps its data". The support bundle carries it as `kea-store.json`.
 
 **Changing where leases are read.** On that card, choose "Kea's database" or "Kea itself" and press Check and save. Jen checks the place you chose before it saves anything:
 
 - for Kea itself, it reads the leases from Kea once;
-- for the database, it reads the lease table, and it asks Kea where its leases are. If Kea says they are not in MySQL, nothing is saved.
+- for the database, it reads the lease table, and it asks Kea where its leases are. If Kea says they are not in MySQL, nothing is saved. It is also refused while a row of the lease table has no hardware address: Kea 3.0 and 3.2 stop when they are asked for such a lease, so Jen does not ask. The message gives the query that finds those rows; delete them in Kea's database and check again. Kea can write such a row back when it reclaims an expired lease.
 
-A check that fails changes nothing and says why. Jen never moves Kea's own data: change Kea first (its `lease-database`), then tell Jen. Where reservations are read from cannot be changed in this release. The change needs a superadmin and a password confirmed in the last ten minutes, and it is one audit row (`SAVE_KEA_STORE`).
+A check that fails changes nothing and says why. Jen never moves Kea's own data: change Kea first (its `lease-database`), then tell Jen. Where reservations are read from is changed the same way, on the line below it (7.3.0-beta.4). The change needs a superadmin and a password confirmed in the last ten minutes, and it is one audit row (`SAVE_KEA_STORE`).
 
 To read leases from a database that was never connected, enter it under Databases, Connections first. When a database is named where there was none, Jen reads from it what Kea says it keeps there: its leases, its reservations, or both.
 
@@ -175,7 +175,36 @@ A bare file name is enough: Kea looks in its own hooks directory. The file comes
 
 A release is refused for a client that has a reservation by its hardware address or by its client identifier: Kea would give it the reserved address again.
 
-**The two switches.** `[kea_db] leases` and `[kea_db] reservations` (each `yes` unless it says `no`) say which of the two the database holds. The setup wizard and Databases, Connections write both when a database is named, and the card writes `leases`; you do not need to edit them by hand.
+**The two switches.** `[kea_db] leases` and `[kea_db] reservations` (each `yes` unless it says `no`) say which of the two the database holds. The setup wizard writes both from Kea's answer when a database is first named or its host, port or name changes, and keeps what the card says when the same database is saved again. Databases, Connections writes both only when no database was named before and Kea answers; if Kea does not answer it says so and leaves both at `yes`. The card writes `leases`. You do not need to edit them by hand.
+
+
+## Reservations wherever Kea keeps them (7.3.0-beta.4)
+
+Kea reads reservations from two places at once: its configuration file (its global `reservations`, and each subnet's own) and a hosts database, when its configuration names one. Jen shows and changes both.
+
+**What you see.** A reservation that is in Kea's configuration file has a "config file" badge on the Reservations list. It is counted on Subnets and the dashboard, its client is marked as reserved on Leases and Devices, and search, Explain, DDNS Reconcile, the IP map, the alerts and the REST API know it. When the same client is reserved in the file and in the database, Kea uses the file's: the list marks the database one "not used by Kea" and offers no action on it.
+
+**Where a new reservation is written.** In Kea's hosts database where Kea has one, else in its configuration file. The card under Settings, Kea, "Where Kea keeps its data" says which, and how many reservations the file holds.
+
+**Saving a reservation in the configuration file applies Kea's whole configuration.** Jen does it as one change through Config history, so it is a revision you can put back, and it is applied to every Kea server. Kea answers no DHCP request while it loads a configuration:
+
+| Leases | A save pauses DHCP for about |
+|---|---|
+| a few thousand | a moment (under 0.1 s) |
+| 50,000 | half a second |
+| 200,000 | 1.6 seconds |
+
+(measured on kea-dhcp4 3.0.5 with a lease file; clients retry). On a server whose write mode is File, the change is written to the file and Kea is restarted. The Add and Edit forms say which before you save. A CSV import and a bulk delete are ONE such change however many reservations they carry. A reservation in a hosts database is written by Kea's own command and pauses nothing.
+
+**An install with no Kea database** reads and writes every reservation this way, in Kea's configuration file.
+
+**A hosts database Jen has no account on** (PostgreSQL, or a MySQL one you give Jen no credentials for) is read and written through Kea. Set `[kea_db] reservations = no`, or use the card: "Kea itself" on the reservations line. Kea must load the host commands hook, `libdhcp_host_cmds.so`.
+
+**When Kea does not answer.** An install that reads reservations from Kea's database shows the database's, and the list says "Kea did not answer, so reservations in its configuration file are not shown." An install that must ask Kea says why it cannot. Jen never shows "no reservations" for a read it could not make.
+
+**CSV.** The export ends with two columns, `identifier_type` and `identifier` (the whole identifier in hex), so a reservation by client identifier, DUID, circuit id or flex id is imported again as what it is. A file without them is read by its `mac` column, as before. On an install with a hosts database each imported row is Kea's own `reservation-add`; a row Kea refuses is listed with its line, and the import is then audited as `IMPORT_RESERVATIONS_FAILED`.
+
+**A page drawn before someone else's change.** An Edit form or a Delete button that shows a reservation as it was before another admin changed it is refused: "changed since this page was loaded". Reload and try again.
 
 ## Kea Reconnect Settings
 
@@ -813,7 +842,7 @@ Go to **Settings → Access & Security → API Keys** to generate, view, and rev
 | GET | `/api/v1/reservations` | Reservations — params: subnet, limit |
 | POST | `/api/v1/reservations` | Create a reservation — JSON `{subnet_id, ip, mac, hostname?, dns?, notes?}` → 201 (v5.34.0, write key) |
 | DELETE | `/api/v1/reservations/{host_id}` | Delete a reservation by Kea host id (v5.34.0, write key). It works where Jen reads reservations from Kea's database |
-| DELETE | `/api/v1/reservations/{key}` | Delete a reservation by its key (7.3.0-beta.3, write key). Every reservation the API returns carries `key`: the IPv4 subnet id, the identifier's type and the identifier in hex, joined by `~` (`30~hw-address~aabbccddeeff`) |
+| DELETE | `/api/v1/reservations/{res_key}` | Delete a reservation by its key (7.3.0-beta.3, write key). Every reservation the API returns carries `key`: the IPv4 subnet id, the identifier's type and the identifier in hex, joined by `~` (`30~hw-address~aabbccddeeff`) |
 | PATCH | `/api/v1/devices/{mac}` | Set a device's `name`, `owner`, `notes` (any subset; `null` clears) (v5.34.0, write key) |
 | POST | `/api/v1/subnets/{id}/notes` | Set the subnet's note — JSON `{text}` (empty clears) (v5.34.0, write key) |
 
@@ -2121,7 +2150,7 @@ here.
 | **Kea servers reachable** | `version-get` per configured server | Settings → Kea; the server itself |
 | **Kea version supported** | direct mode needs Kea ≥ 2.7.2; `ca` mode warns on Kea ≥ 3.0 (Control Agent deprecated) and fails on ≥ 3.2 (removed) | Settings → Kea → connection mode |
 | **HA state healthy** | each server's HA state — `hot-standby`/`load-balancing` is ok, `partner-down`/`waiting`/`syncing` warn, `terminated` fails | Servers page; the Kea HA config |
-| **Kea hooks loaded** | the hook libraries this install needs: `libdhcp_host_cmds.so` where reservations are read from Kea's database, `libdhcp_lease_cmds.so` where leases are read from Kea itself (an install that reads them from Kea's database does not need it), and `libdhcp_ha.so` when HA is configured | add the hook to `kea-dhcp4.conf` and reload, or Settings → Kea → Where Kea keeps its data → Add the lease hook |
+| **Kea hooks loaded** | the hook libraries this install needs: `libdhcp_host_cmds.so` where reservations are read from Kea's database, `libdhcp_lease_cmds.so` where leases are read from Kea itself (an install that reads them from Kea's database does not need it), and `libdhcp_ha.so` when HA is configured | add the hook to `kea-dhcp4.conf` and reload, or Settings → Kea → Where Kea keeps its data → Add the lease commands hook |
 | **Where Kea keeps its data** (7.3.0-beta.2) | where `jen.config` tells Jen to read Kea's leases and reservations, against what Kea itself says about its lease store and its hosts databases | Settings → Kea → Where Kea keeps its data |
 | **Kea clock in sync** | the `Date` header Kea returns vs Jen's clock — warns > 30 s, fails > 5 min (HA and lease timers assume synced clocks) | NTP on the Kea host and the Jen host |
 | **No DEBUG logging left on** (v5.68.0-beta.3) | Fails when a server's investigation logging should have ended and Jen's sweep has not been able to put the log level back (two minutes' grace). Reads Jen's own index, never SSH at render time. | Turn it off from Trace or Servers; see Troubleshooting → "No DEBUG logging left on" |

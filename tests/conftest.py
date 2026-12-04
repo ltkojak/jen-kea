@@ -526,6 +526,29 @@ def _reset_lease_snapshot():
 
 
 @pytest.fixture(autouse=True)
+def _config_reservations_are_inert(request, monkeypatch):
+    """(Q268) On an install that reads reservations from Kea's database, every reservation read first asks Kea (`config-get`, kept ten
+    seconds) whether its configuration file holds reservations too, and answers from rows when it does. A unit test that does not name
+    Kea's configuration gets NO such question: Kea "was not asked", the table's own statements run, and a test that counts the commands
+    Kea was sent counts what it always did. A test of the reservations of Kea's configuration carries `real_config_reservations`. What
+    was read of Kea's configuration is forgotten before and after every test, either way."""
+    from jen.services import kea_store
+    from jen.services.kea_store import host_set
+
+    host_set.drop()
+    if "real_config_reservations" not in request.fixturenames:
+        monkeypatch.setattr(kea_store, "_config_rows_beside_the_table", lambda: None)
+    yield
+    host_set.drop()
+
+
+@pytest.fixture
+def real_config_reservations():
+    """Opt out of `_config_reservations_are_inert`: this test's Kea is asked for the reservations of its configuration file."""
+    return True
+
+
+@pytest.fixture(autouse=True)
 def _no_thread_takes_two_kea_connections(_pool_depth_is_watched):
     del _KEA_POOL_NESTINGS[:]
     yield

@@ -19,16 +19,18 @@ Q266 (7.3.0-beta.2): the door's second half of the lease work, with no database.
 """
 
 import ast
+import contextlib
 import inspect
 import pathlib
 import time
+import types
 
 import pytest
 
 from jen import extensions
 from jen.services import health, kea_config_edit, kea_store
 from jen.services import kea as kea_svc
-from jen.services.kea_store import api_engine, facts, no_database, sql_engine
+from jen.services.kea_store import api_engine, facts, host_set, no_database, sql_engine
 from jen.services.kea_store.model import API, SQL, NotOnThisStore, Scope, StoreUnavailable
 from tests._kea_leases_standin import KeaInMemory, lease
 
@@ -312,42 +314,70 @@ class TestNoDatabaseStatements:
 
 
 class TestWhichStatementsACallerGets:
-    def _kind(self, monkeypatch, **kwargs):
+    """(Q268) `statements()` is never refused for want of reservations in Kea's database: where they are not there it gives `HostRows`,
+    the same names answered from Kea. `no_database.NoReservations` is for a caller beside leases on an install with no Kea server to
+    ask and no table: `docs` DESIGN table "When which implementation answers"."""
+
+    def _kind(self, monkeypatch, servers, **kwargs):
         opened = []
-        monkeypatch.setattr(sql_engine, "statements", lambda fresh=False: opened.append(fresh) or "the database")
-        got = kea_store.statements(**kwargs)
-        return ("database" if got == "the database" else type(got).__name__), opened
+
+        held = types.SimpleNamespace(
+            _conn=None, _cur=object()
+        )  # what a holder's connection has: HostRows reads these two
+
+        @contextlib.contextmanager
+        def connection(fresh=False):
+            opened.append(fresh)
+            yield held
+
+        monkeypatch.setattr(sql_engine, "statements", connection)
+        monkeypatch.setattr(extensions, "KEA_SERVERS", [{"name": "kea-one"}] if servers else [])
+        with kea_store.statements(**kwargs) as got:
+            if got is held:
+                return "database", opened
+            return type(got).__name__, opened
 
     @pytest.mark.parametrize(
-        "host, leases, hosts, expected",
+        "host, leases, hosts, servers, expected, opened",
         [
-            ("db.example", True, True, "database"),
-            ("db.example", False, True, "database"),
-            ("db.example", True, False, "database"),
-            ("db.example", False, False, "stand-in"),
-            ("", True, True, "stand-in"),
+            ("db.example", True, True, True, "database", [False]),
+            ("db.example", False, True, True, "database", [False]),
+            ("db.example", True, False, False, "database", [False]),
+            ("db.example", True, False, True, "HostRows", [False]),
+            ("db.example", False, False, False, "NoReservations", []),
+            ("db.example", False, False, True, "HostRows", []),
+            ("", True, True, False, "NoReservations", []),
+            ("", True, True, True, "HostRows", []),
         ],
     )
-    def test_beside_leases_is_never_refused(self, monkeypatch, host, leases, hosts, expected):
+    def test_beside_leases_is_never_refused(self, monkeypatch, host, leases, hosts, servers, expected, opened):
         _config(monkeypatch, host, leases, hosts)
-        kind, opened = self._kind(monkeypatch, beside_leases=True)
-        if expected == "database":
-            assert kind == "database" and opened == [False]
-        else:
-            assert kind != "database" and opened == []
-            with kea_store.statements(beside_leases=True) as db:
-                assert isinstance(db, no_database.NoReservations)
+        kind, was_opened = self._kind(monkeypatch, servers, beside_leases=True)
+        assert (kind, was_opened) == (expected, opened)
 
     @pytest.mark.parametrize(
         "host, leases, hosts", [("", True, True), ("db.example", True, False), ("db.example", False, False)]
     )
-    def test_a_caller_that_is_the_reservations_is_refused_with_the_sentence(self, monkeypatch, host, leases, hosts):
+    def test_a_caller_that_is_the_reservations_is_answered_from_kea_where_the_database_has_none(
+        self, monkeypatch, host, leases, hosts
+    ):
         _config(monkeypatch, host, leases, hosts)
-        with pytest.raises(StoreUnavailable) as caught:
-            kea_store.statements()
+        kind, _opened = self._kind(monkeypatch, True)
+        assert kind == "HostRows"
+        assert kea_store.reservations_readable() == (True, "")
+        # `available` and `needs_sql` still say whether the DATABASE holds them
         ok, sentence = kea_store.available(kea_store.HOSTS)
-        assert not ok and sentence == caught.value.sentence
-        assert sentence.endswith("Jen reads Kea's reservations from Kea's database only in this release.")
+        assert not ok
+        assert sentence.endswith("This needs Kea's reservations in a MySQL database that Jen reads ([kea_db]).")
+        with pytest.raises(StoreUnavailable) as caught:
+            kea_store.needs_sql(kea_store.HOSTS)
+        assert caught.value.sentence == sentence
+
+    @pytest.mark.parametrize("host, leases", [("", True), ("db.example", False)])
+    def test_with_no_kea_server_and_no_table_the_reservations_page_is_told_so(self, monkeypatch, host, leases):
+        _config(monkeypatch, host, leases, False)
+        monkeypatch.setattr(extensions, "KEA_SERVERS", [])
+        assert kea_store.reservations_readable() == (False, host_set.NO_SERVER)
 
     def test_available_says_yes_with_no_sentence(self, monkeypatch):
         _config(monkeypatch, "db.example")
@@ -387,7 +417,9 @@ class TestWhichStatementsACallerGets:
         # the three REST reservation routes and the Reservations blueprint: refused with the sentence where reservations are not read
         # (Q267) and the notes' own module, which reads the keys of row ids only after it asked that reservations are read from the database
         assert set(plain) == {"jen/routes/api.py", "jen/routes/reservations.py", "jen/services/reservation_notes.py"}
-        assert plain["jen/routes/api.py"] == 4 and plain["jen/services/reservation_notes.py"] == 1
+        # (Q268) the notes' module holds three: the identity of the database being read (`_current_identity`), the keys of row ids (`_keys_of_hosts`)
+        # and the count of notes with no reservation (`without_a_reservation`)
+        assert plain["jen/routes/api.py"] == 4 and plain["jen/services/reservation_notes.py"] == 3
 
 
 class TestRequiredHooks:
@@ -407,7 +439,13 @@ class TestRequiredHooks:
 
     def test_an_install_on_keas_mysql_database_needs_what_health_always_named(self, monkeypatch):
         _config(monkeypatch, "db.example")
-        assert kea_store.required_hooks() == health._REQUIRED_HOOKS
+        # (Q268) the door's sentence now names `reservation-get-page` too (the list is read through it); `health._REQUIRED_HOOKS` keeps the older
+        # words, so the library is held equal and every command Health names is in the door's sentence
+        found = kea_store.required_hooks()
+        assert set(found) == set(health._REQUIRED_HOOKS)
+        for library, why in health._REQUIRED_HOOKS.items():
+            for command in ("reservation-add", "reservation-del"):
+                assert command in why and command in found[library], (library, command)
 
     def test_health_and_the_wizard_read_the_one_function(self, monkeypatch):
         from jen.services import setup_wizard
@@ -473,8 +511,11 @@ class TestWhatKeaSays:
             (SQL, SQL, facts.Found("mysql", (), frozenset()), ["warn"]),
             (API, SQL, facts.Found("memfile", ("mysql",), frozenset()), ["fail"]),
             (API, SQL, facts.Found("memfile", ("mysql",), frozenset({facts.LEASE_HOOK})), []),
-            (API, API, facts.Found("postgresql", ("postgresql",), frozenset({facts.LEASE_HOOK})), []),
-            (API, API, facts.Found("mysql", ("mysql",), frozenset({facts.LEASE_HOOK})), []),
+            # Q268: with reservations asked of Kea and Kea naming a hosts database, its host hook must load; without a hosts database there is nothing to ask
+            (API, API, facts.Found("postgresql", ("postgresql",), frozenset({facts.LEASE_HOOK})), ["fail"]),
+            (API, API, facts.Found("mysql", ("mysql",), frozenset({facts.LEASE_HOOK})), ["fail"]),
+            (API, API, facts.Found("mysql", ("mysql",), frozenset({facts.LEASE_HOOK, facts.HOST_HOOK})), []),
+            (API, API, facts.Found("mysql", (), frozenset({facts.LEASE_HOOK})), []),
             (SQL, API, facts.Found("postgresql", (), frozenset()), ["fail"]),
         ],
     )
@@ -504,7 +545,15 @@ class TestWhatKeaSays:
             kea_store.engine
         )
         source = (ROOT / "jen/services/kea_store/facts.py").read_text(encoding="utf-8")
-        assert source.count("write_values(") == 1
+        # two writers of `[kea_db]` (Q268): `change_leases` writes `leases`, `change_hosts` writes `reservations`; each writes what the caller asked
+        # for (`target`), never a value read from Kea's reply
+        calls = source.split("write_values(")[1:]
+        assert len(calls) == 2
+        for call in calls:
+            argument = call.splitlines()[0]
+            assert "target" in argument and "found" not in argument, argument
+        assert sum('("kea_db", "leases", "yes" if target' in call for call in calls) == 1
+        assert sum('("kea_db", "reservations", "yes" if target' in call for call in calls) == 1
         writers = []
         for path in sorted((ROOT / "jen").rglob("*.py")):
             text = path.read_text(encoding="utf-8")
@@ -657,7 +706,9 @@ class TestARouteShowsOnlyTheStoresOwnSentence:
         source = (ROOT / "jen/routes/api.py").read_text(encoding="utf-8")
         start = source.index("def api_v1_reservation_create():")
         body = source[start : source.index("def api_v1_reservation_delete", start)]
-        assert body.index("__store.available(__store.HOSTS)") < body.index('"reservation-add"')
+        # (Q268) the write is `__writes.kea_add` or `__writes.config_add` now, and the refusal is asked as `reservations_readable()`; both writes come after it
+        refusal = body.index("__store.reservations_readable()")
+        assert refusal < body.index("__writes.kea_add(") and refusal < body.index("__writes.config_add(")
         assert "return api_error(sentence, 503)" in body
 
     def test_the_pages_that_show_the_sentence(self):
@@ -667,7 +718,8 @@ class TestARouteShowsOnlyTheStoresOwnSentence:
             counts[rel] = text.count("except __store.SAID_WHY as e:") + text.count(
                 "except __store.StoreUnavailable as e:"
             )
-        assert counts == {"leases": 4, "subnets": 2, "devices": 1, "search": 1, "dashboard": 1}
+        # (Q268) the Windows import: the place reservations are written is asked of the store, and its own sentence is a line of the import's results
+        assert counts == {"leases": 4, "subnets": 3, "devices": 1, "search": 1, "dashboard": 1}
 
 
 class TestAnUpgradeKeepsKeaDb:

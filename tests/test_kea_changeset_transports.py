@@ -536,11 +536,12 @@ class TestTheCallersDoNotChange:
                         sites.append((path.relative_to(ROOT).as_posix(), node))
         return sites
 
-    def test_sixteen_call_sites_exactly_six_pass_transport_file_and_none_passes_api(self):
+    def test_seventeen_call_sites_exactly_six_pass_transport_file_and_none_passes_api(self):
         sites = self._calls()
         # (Q249) thirteen, and the two of the Kea logging card: the change and its put-back (`kea_log_trace.change_log_output`), each on the server's own transport
         # (Q266) and the one that adds Kea's lease hook: hooks are never changed over the API, so it names the file path
-        assert len(sites) == 16, [(p, n.lineno) for p, n in sites]
+        # (Q268) and the one of the reservation writes (`kea_store/host_writes._apply`): it names no transport, so it follows each server's own, like the logging card's
+        assert len(sites) == 17, [(p, n.lineno) for p, n in sites]
         assert [p for p, _n in sites].count("jen/services/kea_log_trace.py") == 2
         file_path, other = [], []
         for path, node in sites:

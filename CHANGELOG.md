@@ -2,6 +2,115 @@
 
 *Detailed per-series notes for the 3.x line live in [docs/release-history/](docs/release-history/).*
 
+## [7.3.0-beta.4] - 2026-12-03
+
+**The fourth beta of 7.3.0: Jen reads and writes reservations wherever Kea keeps them. A reservation in Kea's configuration file is on every page beside the ones in a database, an install with no Kea database has working Reservations pages, and a hosts database Jen has no account for is read through Kea. With it, the rows the passes on 7.3.0-beta.2 and beta.3 registered that sit in this code.** One step (Q268). Migration 43. No helper build, no sudoers line. An install whose every reservation is in Kea's MySQL database has nothing to do, and runs the statements it always ran.
+
+**What an operator does or notices.**
+
+1. **Nothing, on the usual install.** If Kea's configuration file holds no reservation and `[kea_db]` holds Kea's reservations, every page reads the table as it did.
+2. **Reservations in Kea's configuration file are shown.** Kea reads reservations from its configuration file on every install, beside its database. Jen now lists them, with a "config file" badge, counts them on Subnets and the dashboard, marks their clients as reserved on Leases and Devices, and finds them in search, Explain, DDNS Reconcile, the IP map, the alerts and the REST API. Until this release Jen did not see them at all, and "Use next free" was the one place that knew of them.
+3. **An install with no Kea database has Reservations.** List, add, edit, delete, bulk delete, export and import work against Kea itself. 7.3.0-beta.2 and beta.3 answered those pages with a sentence.
+4. **Saving a reservation that is in the configuration file applies Kea's whole configuration.** Kea answers no DHCP request while it does: a moment on most networks, about half a second with 50,000 leases, a second or two with 200,000. On a server in File mode it is a restart of Kea. The Add and Edit forms say which before you save. An import or a bulk delete is ONE such change however many rows it carries. See "What a change of the configuration file costs" below.
+5. **A CSV import goes through Kea.** On an install with a hosts database each row is now Kea's own `reservation-add`, where it was a row written straight into Kea's table. Kea checks each one and a refused row is named with its line. An import in which any row was refused is audited as `IMPORT_RESERVATIONS_FAILED`. It needs the host commands hook, as adding one reservation always did.
+6. **The CSV export has two more columns, at the end:** `identifier_type` and `identifier`. With them an export and an import keep a reservation by client identifier, DUID, circuit id or flex id as what it is (BQ13). The `mac` column is unchanged; a file without the new columns imports as before.
+7. **Settings, Kea, "Where Kea keeps its data" can change where reservations are read,** by a checked change like the one for leases, and shows how many reservations the configuration file holds and where a new one is written.
+8. **Health has one new check, "Leases Kea stops on",** and its "Reservation notes" check says more. See "The rows of the two passes".
+9. **A stale page no longer writes over a newer change.** An Edit form or a Delete button that was drawn before someone else changed the reservation is refused with "changed since this page was loaded" (BQ8, BQ9).
+10. **The setup wizard's Connect step no longer drops a working Kea database** when its host field is cleared: it asks first (BP38).
+11. **Words a script may match changed.** They are listed under "Words a script may match" below.
+
+### Where a reservation is, and how Jen reads it (Q268)
+
+Kea keeps reservations in two places at once: its configuration file (`Dhcp4.reservations` for its global ones, and each subnet's own `reservations`) and a hosts database, when its configuration names one. Jen read the second only, and only from MySQL.
+
+Every reader of reservations in Jen already ran a named statement of one module (the work of 7.3.0-beta.1). This release writes each of those statements a second time, in Python, over rows: the reservations of the configuration file from `config-get`, the reservations of a hosts database from Kea itself (`reservation-get-page`), and, where `[kea_db]` holds Kea's reservations and the configuration file holds some too, the `hosts` table read whole. So no reader changed, and none knows where Kea keeps a reservation. Which of the two answers:
+
+| `[kea_db]` says the reservations are | Kea's configuration file holds | The pages are answered from |
+|---|---|---|
+| in the database | no reservation, or Kea did not answer | the table's own SQL, as 7.3.0-beta.3 |
+| in the database | one or more | the table read whole, plus the file's |
+| not there, or no database | anything | the file's, plus a hosts database asked through Kea when Kea names one |
+
+Kea's configuration is asked for at most every ten seconds. **With Kea silent,** an install that reads its reservations from the database shows the database's and says "Kea did not answer, so reservations in its configuration file are not shown"; an install that must ask Kea answers with a sentence. A reservation read that could not be made is never shown as "no reservations", and a condition of a list that the new implementation does not know is an error, never "every row".
+
+**The same client in both places.** Kea uses the configuration file's reservation. The list shows the database's too, marked "not used by Kea", with no actions; every count and every "is this client reserved" answer leaves it out.
+
+**Which engine reads Kea's database reservations is still `jen.config`'s** (`[kea_db] reservations`). Kea's answer adds rows and tests a superadmin's checked change; it never chooses.
+
+**A hosts database with no account for Jen** (PostgreSQL, or MySQL that Jen is given no credentials for) is read and written through Kea: `[kea_db] reservations = no`, or no `[kea_db]` at all. It needs the host commands hook. It was built against a stand-in and a MySQL hosts database; PostgreSQL itself is the work of the next beta.
+
+### Writing a reservation (Q268)
+
+A reservation is written where Kea reads it from. **In a hosts database** it is Kea's own host command, as it always was; those commands are now sent from one module and from no route. **In the configuration file** it is a change of Kea's configuration through Jen's own change set: planned, tested, written, verified, recorded as one revision in Config history and put back on a failure, on every server and on either write mode. Jen never uses Kea's "memory" target for it: that changes the running configuration behind the change set, which would then read Jen's own reservation as a stranger's change. A new reservation goes to the hosts database where Kea has one, else to the configuration file. An edit of a file reservation replaces it in place and keeps everything the form does not show (its classes, boot fields, every option but the DNS servers, its user context).
+
+The Windows DHCP import writes its reservations the same way.
+
+### What a change of the configuration file costs
+
+Measured on kea-dhcp4 3.0.5 with a lease file (memfile), before this was built, adding one reservation each time:
+
+| Leases | Reservations in the file | One `config-set` | DHCP silent for |
+|---|---|---|---|
+| 0 | 0 | 0.005 s | not seen |
+| 50,000 | 0 | 0.36 s | 0.36 s |
+| 0 | 2,000 | 0.13 s | 0.16 s |
+| 50,000 | 2,000 | 0.47 s | 0.48 s |
+| 200,000 | 2,000 | 1.6 s | 1.6 s |
+
+Kea reloads its lease file and every hook library on each `config-set`, answers no DHCP packet meanwhile, and mostly loses the packets that arrive in that time; a client retries. No lease is lost. That is why one action is one change set. Not measured: Kea 3.2 and 3.3, a lease file with LFC enabled, an HA pair. `docs/ARCHITECTURE.md` section 3.19 has the record.
+
+**A second finding, on a real Kea:** `reservation-get-page` does not obey the source it is asked for. kea-dhcp4 3.0.5 pages through its configuration file first and its hosts database after it, whatever target is named, and with no hosts database it answers the file's reservations for "database" too. What tells them apart is each page's own source number. So Jen takes the file's reservations from `config-get` only, asks Kea for database reservations only when Kea's configuration names a hosts database, and keeps only the pages that come from one.
+
+### The rows of the two passes
+
+- **A note keyed to the wrong reservation, for good (BQ1).** If `[kea_db]` named another database when 7.3.0-beta.3 first matched the notes to their reservations (or after a restore of an older backup), each note took the key of that database's reservation with the same row id, and correcting `[kea_db]` repaired nothing. **Migration 43** adds `reservation_notes.matched_on`: the database a note's key was read in. When `[kea_db]` later names a different database, the notes Jen matched (never one a person has saved since) are matched again from their row ids, and Health says how many. The 7.3.0-beta.3 notes said correcting `[kea_db]` repairs the notes; from this release it does.
+- **Identifiers of 129 to 255 bytes (BQ3).** Kea stores client identifiers that long, and such a reservation had no key: no edit, no delete, no note. The key now reaches 255 bytes; migration 43 widens `res_key` to 532 characters.
+- **Bulk delete answered a hidden reservation differently from none (BQ2).** A subnet-restricted admin could learn whether a client was reserved in a subnet they may not see. Both are now the same silence.
+- **"Leases Kea stops on" (BQ5).** While a lease row with no hardware address makes Jen refuse to ask Kea, Health now names it, with the count and the query that finds the rows, and the Reservations list says the store's own sentence where it said "check server logs".
+- **Events of a reservation that is not by hardware address (BQ6, BQ7).** An address's Timeline listed every such event from every address; and a hardware address longer than six bytes lost its event row. Both fixed: an event with no hardware address matches by its own address only, and an identifier that is not six bytes is carried in the event's detail.
+- **A stale form (BQ8, BQ9).** Described above.
+- **Notes with no reservation (BQ10).** Health counts them and says so; the repair of identifiers no longer leaves a repaired reservation showing another's note.
+- **The new row id is read by key, not by address (BQ12),** so with two reservations on one address the first one's note is no longer deleted by an add.
+- **Export then import keeps the identifier's type (BQ13).** Described above.
+- **"Add the lease commands hook" (BP5, BP12).** With no server Jen can change, it now says so and writes no audit row; a server that already has the hook is skipped and the others are changed, so a pair with the hook on one server can be completed.
+- **The store's own sentence (BP8)** is shown on DDNS Reconcile, Reports and About where they said "check server logs" or nothing.
+- **The IPv6 reservation pages (BP9)** are no longer closed with the IPv4 ones on an install with no IPv4 Kea database, and a viewer gets the answer of their role first (BP23). The export answers a sentence and a redirect, never an HTML page with status 200 (BP32).
+- **Databases, Connections (BP13)** says when Kea was not asked. **The wizard's Connect step (BP38, BP39)** asks before it drops a database, and rewrites the two store switches only when the database's address changed.
+
+### What the notes of 7.3.0-beta.3 said that was not so
+
+- **"Correcting `[kea_db]` repairs the notes."** True only of notes that had not been matched yet (BQ1, above). Fixed here.
+- **"Words a script may match" said `EDIT_RESERVATION` carries an empty `MAC=`.** It carries no MAC at all (`hostname=` only). A `DELETE_RESERVATION` of a reservation that is not by hardware address carries `MAC=` with nothing after it (BQ15).
+- **The docs called the button "Add the lease hook".** It is "Add the lease commands hook". It restarts Kea (it writes the file); the pass's reading that it reloads was not so (BQ16).
+- **"Databases, Connections write both switches when a database is named"** is true only when a database is FIRST named and Kea answers (BQ17).
+- **The API docs named the delete's parameter `{key}`;** the specification says `res_key` (BQ18).
+
+### Registered, not fixed here
+
+- The guard against a lease Kea stops on still cannot see a row in a database Jen cannot count, or one written between its count and the command (BQ4). Where Kea's row ids are reused after its `hosts` table is rebuilt, a note can still follow a row id to an unrelated reservation (BQ11); migration 43's column narrows it to one database.
+- From the pass on 7.3.0-beta.2, in the lease engine and the connection pools: BP3, BP4, BP6, BP10, BP11, BP14 to BP17, BP19, BP20, BP22, BP25, BP26.
+- A reservation by client identifier, DUID, circuit id or flex id still shows its first six bytes in the list's MAC column.
+- The system tests have no stack with a lease-file Kea yet; it comes with the next beta. What stands in for it here is named under "Verified".
+- The statement that wrote an import's rows straight into Kea's table is still in the store module; nothing calls it.
+
+### Words a script may match
+
+- **CSV export:** two columns added at the end, `identifier_type` and `identifier`. A script that reads columns by position up to `notes` is not affected; one that checks the header line is.
+- **Audit:** `IMPORT_RESERVATIONS` detail is now `Added=<n> Failed=<m>` (it was `Added <n> by <user>`); `IMPORT_RESERVATIONS_FAILED` is new. `SAVE_KEA_STORE` also carries `reservations=<database|kea>`. `ADD_KEA_HOOK` is written only when a server was changed. The bulk export's row counts the rows written.
+- **REST:** every reservation has `source` (`database` or `config`). `DELETE /api/v1/reservations/<row id>` answers 409 with a sentence on an install that does not read reservations from Kea's database. A create that the configuration file refuses answers 409 with the change set's lines; a delete it refuses answers 502. The 404 of an unknown key echoes at most 80 characters of it.
+- **Pages:** an Edit POST or a Delete with a stale `seen` field answers a refusal (a redirect with a message; for htmx, 409 with a row). A POST with no `seen` field is accepted, so a script that posts the form keeps working. `GET /reservations/export` on an install with nowhere to read reservations from answers 302 with a message.
+- **The setup wizard:** a Connect POST with the database host cleared, on an install that has one, writes nothing and no `SETUP_WIZARD` row until it is confirmed (`continue_without_kea_db=1`).
+- **Health:** a new check id `leases_kea_stops_on`, after `db_kea`.
+
+**Verified.** Before filing, on the test machine (Ubuntu 24.04, Python 3.12, MariaDB): the whole unit suite, `20 failed, 22102 passed, 180 skipped`. Eight of the 20 are that machine's own and fail on every tree there (it is no CI runner: `test_install_database` 2, `test_jen_update_root` 4, `test_kea_helper_investigation` 1, `test_no_shipped_symlinks` 1). Twelve were older tests that pin a count or a list this release moved on purpose (the statements that name the current-lease condition, the call sites of the change set, the endpoints of Settings, three notices classed as field hints); each was read, brought in line, and run again with every test that reads the same templates: `5 failed, 4771 passed, 7 skipped` over 73 files, four of the five that machine's own and the fifth a style test that reads the stylesheet's own rule for a field hint, to which the notices' rule had been joined; the notices have a rule of their own, and the tests that read that template then ran again, `4 failed, 3440 passed, 7 skipped`, the four the machine's own. The browser journeys as CI runs them: `1 failed, 648 passed, 9 skipped`, the one being the measured height of Settings, Kea, which is taller by the reservations' lines and was recorded as the earlier cards were; the screenshots `16 passed, 1 skipped`; the tour of every page for every account `1 passed`; then the height test and the reservation journeys again on the final tree, `69 passed, 7 skipped`. The investigation model walk at 500 seeds, `1098 passed`, and the snapshot model walk at 500 seeds, `513 passed`; bandit against the baseline, no new finding. Under Python 3.10 (Ubuntu 22.04), thirty-three files this release adds or changes: `2939 passed`. As controls, each lane's new tests on the product of 7.3.0-beta.3: the routes' tests `63 failed`, the notes' and Health's `29 failed` with 13 errors, the small rows' `16 failed`.
+
+The reservation record of 7.3.0-beta.1 was replayed twice with the reservations served by a stand-in Kea, once as a hosts database and once as the configuration file: 89 captures each, 44 and 40 answer exactly what the MySQL table answers, and each of the others differs for one of eight named reasons. That replay found one fault before filing: the stale-reservation alert read the table directly on an install that asks Kea. Fixed, with its test.
+
+Against a real kea-dhcp4 3.0.5 with nothing faked. A Kea with a lease file and no database, Jen with no `[kea_db]`: the list with its badges; an add is one `config-set`, is in Kea's running configuration and in its file, is one Config history revision, and is there after a restart of Kea; an edit keeps every other key of the reservation; a second change right after is not taken for a stranger's; a 500-row import is ONE `config-set` (0.44 s); a bulk delete of 100 is one; delete by the button and by REST; the dashboard, Leases, Subnets, Devices, search and one cycle of the alert loop. A Kea with a MySQL hosts database and two reservations in its file: both on one list, the twin marked, each client counted once, database writes sent as host commands and file writes as `config-set`. That run found two faults before filing. Kea answers `reservation-get-page` with the file's reservations first whatever source is asked for, even with a hosts database, so an install that asks Kea listed every file reservation twice; Jen now keeps pages by Kea's own source index. And with Kea stopped the list said its sentence and also "No reservations". After both fixes the cells were run again on the real Kea: the list of an install that asks Kea equals the list of one that reads MySQL, field by field; 1,200 database reservations cross a page with none twice; with Kea stopped the list says it could not be read.
+
+**Not run before filing:** MySQL 8 for migration 43 (CI's MySQL 8 leg is its first); the eight write tests of the compatibility workflow's new step against Kea in a container (two read tests of that file passed on the real Kea above); Kea 3.2 and 3.3 for anything of this release (the compatibility workflow runs after the tag, as it always does); a hosts database in PostgreSQL; the system tests' stack with a lease-file Kea, which does not exist yet; the whole unit suite on the last commit (it ran before the twelve tests and three notices were brought in line; what those touch was run after).
+
 ## [7.3.0-beta.3] - 2026-12-03
 
 **The third beta of 7.3.0: a reservation is named by its key, the same name on every store Jen will read, and the note Jen keeps for it is held by that key. Two faults the pass on 7.3.0-beta.2 found are fixed: Jen no longer asks Kea for a lease that stops Kea, and Health no longer says "Kea database: FAIL" on an install that has none.** One step (Q267). Migration 42. No helper build, no sudoers line. An install on Kea's MySQL database upgrades with nothing to do.

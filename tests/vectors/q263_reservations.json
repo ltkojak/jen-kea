@@ -717,6 +717,7 @@
     "ip": "10.71.0.45",
     "key": "71~hw-address~aa7100000045",
     "mac": "aa:71:00:00:00:45",
+    "source": "database",
     "subnet_id": 71
    },
    "kea": [
@@ -815,6 +816,7 @@
     "ip": "10.71.0.45",
     "key": "71~hw-address~aa7100000045",
     "mac": "aa:71:00:00:00:45",
+    "source": "database",
     "subnet_id": 71
    },
    "kea": [
@@ -841,6 +843,7 @@
     "ip": "10.72.0.45",
     "key": "72~hw-address~aa7200000045",
     "mac": "aa:72:00:00:00:45",
+    "source": "database",
     "subnet_id": 72
    },
    "kea": [
@@ -963,6 +966,7 @@
       "ip": "10.71.0.11",
       "key": "71~hw-address~aa7100000011",
       "mac": "aa:71:00:00:00:11",
+      "source": "database",
       "subnet_id": 71,
       "subnet_name": "Q259 East"
      },
@@ -971,6 +975,7 @@
       "ip": "10.71.0.17",
       "key": "71~hw-address~aa7100000016",
       "mac": "aa:71:00:00:00:16",
+      "source": "database",
       "subnet_id": 71,
       "subnet_name": "Q259 East"
      },
@@ -979,6 +984,7 @@
       "ip": "10.71.0.50",
       "key": "71~hw-address~aa7200000011",
       "mac": "aa:72:00:00:00:11",
+      "source": "database",
       "subnet_id": 71,
       "subnet_name": "Q259 East"
      },
@@ -987,6 +993,7 @@
       "ip": "10.71.0.60",
       "key": "71~client-id~aa7100000010",
       "mac": "aa:71:00:00:00:10",
+      "source": "database",
       "subnet_id": 71,
       "subnet_name": "Q259 East"
      },
@@ -995,6 +1002,7 @@
       "ip": "10.72.0.70",
       "key": "72~hw-address~aa7200000099",
       "mac": "aa:72:00:00:00:99",
+      "source": "database",
       "subnet_id": 72,
       "subnet_name": "Q259 West"
      },
@@ -1003,6 +1011,7 @@
       "ip": "10.72.0.71",
       "key": "72~duid~000100012a00000061aa00000099",
       "mac": "00:01:00:01:2a:00",
+      "source": "database",
       "subnet_id": 72,
       "subnet_name": "Q259 West"
      }
@@ -1020,6 +1029,7 @@
       "ip": "10.71.0.11",
       "key": "71~hw-address~aa7100000011",
       "mac": "aa:71:00:00:00:11",
+      "source": "database",
       "subnet_id": 71,
       "subnet_name": "Q259 East"
      },
@@ -1028,6 +1038,7 @@
       "ip": "10.71.0.17",
       "key": "71~hw-address~aa7100000016",
       "mac": "aa:71:00:00:00:16",
+      "source": "database",
       "subnet_id": 71,
       "subnet_name": "Q259 East"
      },
@@ -1036,6 +1047,7 @@
       "ip": "10.71.0.50",
       "key": "71~hw-address~aa7200000011",
       "mac": "aa:72:00:00:00:11",
+      "source": "database",
       "subnet_id": 71,
       "subnet_name": "Q259 East"
      },
@@ -1044,6 +1056,7 @@
       "ip": "10.71.0.60",
       "key": "71~client-id~aa7100000010",
       "mac": "aa:71:00:00:00:10",
+      "source": "database",
       "subnet_id": 71,
       "subnet_name": "Q259 East"
      }
@@ -1063,6 +1076,7 @@
       "ip": "10.72.0.70",
       "key": "72~hw-address~aa7200000099",
       "mac": "aa:72:00:00:00:99",
+      "source": "database",
       "subnet_id": 72,
       "subnet_name": "Q259 West"
      }
@@ -1249,8 +1263,8 @@
    },
    "flashes": [
     [
-     "warning",
-     "Deleted 1 reservation. 1 failed."
+     "success",
+     "Deleted 1 reservation."
     ]
    ],
    "kea": [
@@ -1271,18 +1285,18 @@
   "all": {
    "flashes": [],
    "lines": [
-    "ip,mac,hostname,subnet_id,subnet_name,dns_override,notes",
-    "10.71.0.11,aa:71:00:00:00:11,bravo-res,71,Q259 East,\"10.71.0.2, 10.71.0.3\",the note of bravo",
-    "10.72.0.70,aa:72:00:00:00:99,hotel,72,Q259 West,,",
-    "10.71.0.90,aa:71:00:00:00:12,printer-global,0,,,"
+    "ip,mac,hostname,subnet_id,subnet_name,dns_override,notes,identifier_type,identifier",
+    "10.71.0.11,aa:71:00:00:00:11,bravo-res,71,Q259 East,\"10.71.0.2, 10.71.0.3\",the note of bravo,hw-address,aa7100000011",
+    "10.72.0.70,aa:72:00:00:00:99,hotel,72,Q259 West,,,hw-address,aa7200000099",
+    "10.71.0.90,aa:71:00:00:00:12,printer-global,0,,,,hw-address,aa7100000012"
    ],
    "status": 200
   },
   "east": {
    "flashes": [],
    "lines": [
-    "ip,mac,hostname,subnet_id,subnet_name,dns_override,notes",
-    "10.71.0.11,aa:71:00:00:00:11,bravo-res,71,Q259 East,\"10.71.0.2, 10.71.0.3\",the note of bravo"
+    "ip,mac,hostname,subnet_id,subnet_name,dns_override,notes,identifier_type,identifier",
+    "10.71.0.11,aa:71:00:00:00:11,bravo-res,71,Q259 East,\"10.71.0.2, 10.71.0.3\",the note of bravo,hw-address,aa7100000011"
    ],
    "status": 200
   }
@@ -2253,23 +2267,23 @@
  "export every reservation (row 35)": {
   "all": {
    "lines": [
-    "ip,mac,hostname,subnet_id,subnet_name,dns_override,notes",
-    "10.71.0.11,AA:71:00:00:00:11,bravo-res,71,Q259 East,\"10.71.0.2, 10.71.0.3\",the note of bravo",
-    "10.71.0.17,AA:71:00:00:00:16,sixteen-wants-seventeen,71,Q259 East,,",
-    "10.71.0.50,AA:72:00:00:00:11,foxtrot-res,71,Q259 East,,",
-    "10.71.0.60,AA:71:00:00:00:10,alpha-by-client-id,71,Q259 East,,",
-    "10.72.0.70,AA:72:00:00:00:99,hotel,72,Q259 West,,",
-    "10.72.0.71,00:01:00:01:2A:00,duid-res,72,Q259 West,,"
+    "ip,mac,hostname,subnet_id,subnet_name,dns_override,notes,identifier_type,identifier",
+    "10.71.0.11,AA:71:00:00:00:11,bravo-res,71,Q259 East,\"10.71.0.2, 10.71.0.3\",the note of bravo,hw-address,aa7100000011",
+    "10.71.0.17,AA:71:00:00:00:16,sixteen-wants-seventeen,71,Q259 East,,,hw-address,aa7100000016",
+    "10.71.0.50,AA:72:00:00:00:11,foxtrot-res,71,Q259 East,,,hw-address,aa7200000011",
+    "10.71.0.60,AA:71:00:00:00:10,alpha-by-client-id,71,Q259 East,,,client-id,aa7100000010",
+    "10.72.0.70,AA:72:00:00:00:99,hotel,72,Q259 West,,,hw-address,aa7200000099",
+    "10.72.0.71,00:01:00:01:2A:00,duid-res,72,Q259 West,,,duid,000100012a00000061aa00000099"
    ],
    "status": 200
   },
   "east": {
    "lines": [
-    "ip,mac,hostname,subnet_id,subnet_name,dns_override,notes",
-    "10.71.0.11,AA:71:00:00:00:11,bravo-res,71,Q259 East,\"10.71.0.2, 10.71.0.3\",the note of bravo",
-    "10.71.0.17,AA:71:00:00:00:16,sixteen-wants-seventeen,71,Q259 East,,",
-    "10.71.0.50,AA:72:00:00:00:11,foxtrot-res,71,Q259 East,,",
-    "10.71.0.60,AA:71:00:00:00:10,alpha-by-client-id,71,Q259 East,,"
+    "ip,mac,hostname,subnet_id,subnet_name,dns_override,notes,identifier_type,identifier",
+    "10.71.0.11,AA:71:00:00:00:11,bravo-res,71,Q259 East,\"10.71.0.2, 10.71.0.3\",the note of bravo,hw-address,aa7100000011",
+    "10.71.0.17,AA:71:00:00:00:16,sixteen-wants-seventeen,71,Q259 East,,,hw-address,aa7100000016",
+    "10.71.0.50,AA:72:00:00:00:11,foxtrot-res,71,Q259 East,,,hw-address,aa7200000011",
+    "10.71.0.60,AA:71:00:00:00:10,alpha-by-client-id,71,Q259 East,,,client-id,aa7100000010"
    ],
    "status": 200
   }
@@ -2293,22 +2307,6 @@
       null,
       "10.71.0.11",
       "bravo-res"
-     ],
-     [
-      "AA7100000041",
-      0,
-      71,
-      null,
-      "10.71.0.41",
-      "csv-one"
-     ],
-     [
-      "AA7200000041",
-      0,
-      72,
-      null,
-      "10.72.0.41",
-      "csv-two"
      ],
      [
       "000100012A00000061AA00000099",
@@ -2384,7 +2382,30 @@
      "line 5: aa:71:00:00:00:11 is already reserved in subnet 71 - skipped"
     ]
    ],
-   "kea": [],
+   "kea": [
+    [
+     "reservation-add",
+     {
+      "reservation": {
+       "hostname": "csv-one",
+       "hw-address": "aa:71:00:00:00:41",
+       "ip-address": "10.71.0.41",
+       "subnet-id": 71
+      }
+     }
+    ],
+    [
+     "reservation-add",
+     {
+      "reservation": {
+       "hostname": "csv-two",
+       "hw-address": "aa:72:00:00:00:41",
+       "ip-address": "10.72.0.41",
+       "subnet-id": 72
+      }
+     }
+    ]
+   ],
    "status": 302,
    "to": "/reservations"
   },
@@ -2406,14 +2427,6 @@
       null,
       "10.71.0.11",
       "bravo-res"
-     ],
-     [
-      "AA7100000041",
-      0,
-      71,
-      null,
-      "10.71.0.41",
-      "csv-one"
      ],
      [
       "000100012A00000061AA00000099",
@@ -2493,7 +2506,19 @@
      "line 5: aa:71:00:00:00:11 is already reserved in subnet 71 - skipped"
     ]
    ],
-   "kea": [],
+   "kea": [
+    [
+     "reservation-add",
+     {
+      "reservation": {
+       "hostname": "csv-one",
+       "hw-address": "aa:71:00:00:00:41",
+       "ip-address": "10.71.0.41",
+       "subnet-id": 71
+      }
+     }
+    ]
+   ],
    "status": 302,
    "to": "/reservations"
   }

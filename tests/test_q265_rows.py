@@ -279,8 +279,8 @@ class TestAReadAfterKeaWroteIsFresh:
                 asked[node.name] = ast.unparse(node).count("statements(fresh=True)")
         fresh = {name: count for name, count in asked.items() if count}
         assert fresh == {
-            "_host_present": 1,
-            "_reservation_present": 1,
+            "_present_by_key": 1,
+            "add_reservation_post": 1,
             "edit_reservation_post": 1,
         }
 

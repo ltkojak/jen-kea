@@ -303,6 +303,9 @@ def about():
     try:
         counted = __store.active_counts(list(visible_subnets), scope=scope_for_user())
         lease_counts.update(counted)
+    except __store.SAID_WHY as e:
+        # (Q268, BP8) the store said why: its own sentence, instead of lease counts that are silently empty
+        flash(e.sentence, "error")
     except Exception:
         pass
     from jen.config import ssl_configured

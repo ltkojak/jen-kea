@@ -2333,6 +2333,55 @@ Through a Control Agent (3.0 only; 3.2 has none) a page of 1,000 takes 59 ms, so
 
 **Adding the hook (Q266, measured on kea-dhcp4 3.0.5 from ISC's packages).** `kea-dhcp4 -t` refuses a `hooks-libraries` entry whose file is missing (exit 1, "hooks libraries failed to validate") and one outside Kea's own hooks directory ("invalid path specified ... supported path is ..."), and accepts a bare file name. So Jen writes `{"library": "libdhcp_lease_cmds.so"}` and holds no path per distribution. The change goes over the file path only: a change to the hook libraries is never sent over the API (`kea_api_config._api_only_guard`), and Kea's own test of the file is what refuses a library that is not installed. Not measured: Kea 3.2 and 3.3, and whether the running daemon loads a bare name as its test accepts it; a compatibility row holds the second.
 
+### 3.19 Reservations wherever Kea keeps them (7.3.0-beta.4, Q268; written from measurements on real kea-dhcp4 3.0.5)
+
+Kea reads reservations from two places at once: its configuration file (`Dhcp4.reservations` for its global ones, and each subnet's own
+`reservations`) and a hosts database, when its configuration names one. Until 7.3.0-beta.4 Jen read the second only, and only from MySQL.
+
+**One shape, three sources.** `jen/services/kea_store/host_set.py` reads every reservation as a row of one shape: the configuration
+file's from `config-get` (kept ten seconds), a hosts database's from Kea itself (`reservation-get-page` in pages of 1,000), and, where
+`[kea_db]` holds Kea's reservations AND the configuration file holds some too, the `hosts` table read whole. `host_rows.HostRows` is
+the door's named reservation statements (`sql_engine.Statements`) written a second time over those rows, so no reader of reservations
+knows where Kea keeps one. On an install whose every reservation is a row of Kea's MySQL database, the table's own SQL runs as it
+always did: the second implementation answers only where there is something the table does not hold.
+
+**The engine is still `jen.config`'s (KEASTORE-006).** Kea's answer adds rows; it never chooses. With Kea silent, an install that reads
+reservations from its database shows the database's reservations and says the configuration file's are not shown; an install that
+must ask Kea refuses with a sentence. A read that could not be made is never an empty answer (KEASTORE-017).
+
+**Which source a reservation came from.** A reservation in a reply does not say, and `operation-target` does not choose on
+`reservation-get-page`: kea-dhcp4 3.0.5 pages through its sources in turn whatever target is named. With no hosts database it answered
+the configuration file's reservations for every target, `database` included (2,005 of 2,005); with one, it answered the file's first
+and the database's after them, for `database`, `all` and no target alike. What does say is the page: each reply's `next.source-index`
+is 0 for the configuration file and 1 or more for a hosts database. So the configuration file's reservations are always taken from
+`config-get`; Kea is asked for database reservations only when `config-get` names a hosts database; and of its pages only those of
+source 1 and up are kept. A page that holds reservations and does not say its source is an answer Jen refuses to read. (The first
+build of this trusted the target, and a real Kea with both sources showed every file reservation twice on the list: found by the run
+against real Kea before release.)
+
+**Writing a reservation in the configuration file is a whole `config-set`, through the change set (KEASTORE-016).** Never
+`reservation-add` with `operation-target: memory`: it changes the running configuration outside the change set, whose digest guard
+then reads Jen's own reservation as a stranger's change, and it makes Jen a second writer of the running configuration, which the file
+proof (section 3.17) names as outside its supported case. What a whole `config-set` costs was measured before this was built, on a
+memfile Kea with one reservation added each time:
+
+| leases | reservations in the file | `config-set` | DHCP silent for |
+|---|---|---|---|
+| 0 | 0 | 0.005 s | not seen |
+| 50,000 | 0 | 0.36 s | 0.36 s |
+| 0 | 2,000 | 0.13 s | 0.16 s |
+| 50,000 | 2,000 | 0.47 s | 0.48 s |
+| 200,000 | 2,000 | 1.6 s | 1.6 s |
+
+Kea reloads its lease file and every hook library on each `config-set` (about 7 ms per 1,000 leases, about 60 ms per 1,000
+reservations), answers no DHCP packet while it does, and mostly loses the packets that arrive in that time (of 23 sent in the 0.47 s
+window none was answered; service was back within 14 ms of the reply; a client retries). No lease is lost and the lease file is not
+rewritten. So one action of a person is ONE change set, however many reservations it carries: an import of 500 rows is one pause and
+not 500, and the Add and Edit forms say that saving applies Kea's whole configuration (or, on a server in File mode, restarts Kea).
+`config-get` with 2,000 reservations is 418 KB in 14 ms; `config-write` after it takes 11 ms.
+
+Not measured: Kea 3.2 and 3.3, a lease file with LFC enabled, a `config-set` while clients are being given leases, an HA pair.
+
 ## 4. CI/CD verification
 
 As of the process work following the v4.4.10 audit series:

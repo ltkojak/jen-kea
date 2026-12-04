@@ -42,7 +42,7 @@ def _stall(f):
 
 class TestOnePlaceSetsTheWait:
     def test_no_test_file_sets_the_wait_itself(self):
-        """Whole tree, never a file list: a thirteenth file that sets a wait of its own is the family coming back."""
+        """Whole tree, never a file list: a fourteenth file that sets a wait of its own is the family coming back."""
         mine = {"_kea_api_world.py", pathlib.Path(__file__).name}
         found = sorted(
             p.name
@@ -58,7 +58,8 @@ class TestOnePlaceSetsTheWait:
             if p.name != pathlib.Path(__file__).name
             and re.search(r"world\.install_wait\(", p.read_text(encoding="utf-8"))
         )
-        assert len(users) == 12, users
+        # (Q268) thirteen: `test_q268_writes.py` drives the reservation writes against the fake Kea API and installs the same roomy wait
+        assert len(users) == 13, users
 
     def test_the_two_numbers(self):
         assert world.HUNG_WAIT < 1.2 < world.ROOMY_WAIT

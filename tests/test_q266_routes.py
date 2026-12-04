@@ -197,6 +197,16 @@ def no_kea_database(db, monkeypatch):
     api_engine.SNAPSHOT.drop()
 
 
+@pytest.fixture
+def no_reservation_source(no_kea_database, monkeypatch):
+    """(Q268) An install with no Kea database AND no Kea server to ask: the one install where nothing can answer for a reservation. With a Kea server
+    the reservations are read from Kea itself (its configuration file, and a hosts database it reaches), so the gate no longer stands in its way."""
+    from jen import extensions
+
+    monkeypatch.setattr(extensions, "KEA_SERVERS", [])
+    return no_kea_database
+
+
 class TestAnInstallWithNoKeaDatabase:
     def test_the_leases_page_lists_keas_leases(self, logged_in_client, db, no_kea_database):
         _lease(db, 40)
@@ -240,31 +250,33 @@ class TestAnInstallWithNoKeaDatabase:
         subnet = data["subnets"]["58"] if "58" in data["subnets"] else data["subnets"][58]
         assert subnet["active"] == 1 and subnet["reservations"] == 0 and subnet["dynamic"] == 1
 
-    def test_the_reservations_page_says_why(self, logged_in_client, no_kea_database):
+    def test_the_reservations_page_says_why(self, logged_in_client, no_reservation_source):
         from jen.services import kea_store
 
         r = logged_in_client.get("/reservations")
         body = r.get_data(as_text=True)
         assert r.status_code == 200 and 'id="store-unavailable"' in body
-        assert kea_store.available(kea_store.HOSTS)[1] in body.replace("&#39;", "'")
+        assert kea_store.reservations_readable()[1] in body.replace("&#39;", "'")
         assert "Check server logs" not in body and 'href="/settings/kea#kea-store"' in body
 
     @pytest.mark.parametrize(
         "path", ["/reservations/add", "/reservations/import", "/reservations/bulk-delete", "/reservations/delete/1"]
     )
-    def test_a_reservation_write_is_refused_before_it_does_anything(self, logged_in_client, no_kea_database, path):
+    def test_a_reservation_write_is_refused_before_it_does_anything(
+        self, logged_in_client, no_reservation_source, path
+    ):
         from jen.services import kea_store
 
         r = logged_in_client.post(path, data={"ip": f"{NET}.50", "mac": "aa:bb:cc:dd:ee:50", "subnet_id": "58"})
         assert r.status_code == 302 and r.headers["Location"].endswith("/reservations")
-        assert _flashes(logged_in_client) == [kea_store.available(kea_store.HOSTS)[1]]
-        assert [c for c, _ in no_kea_database.calls if c.startswith("reservation-")] == []
+        assert _flashes(logged_in_client) == [kea_store.reservations_readable()[1]]
+        assert [c for c, _ in no_reservation_source.calls if c.startswith("reservation-")] == []
 
-    def test_use_next_free_answers_the_sentence_as_json(self, logged_in_client, no_kea_database):
+    def test_use_next_free_answers_the_sentence_as_json(self, logged_in_client, no_reservation_source):
         from jen.services import kea_store
 
         r = logged_in_client.get("/reservations/next-free?subnet_id=58")
-        assert r.status_code == 503 and r.get_json() == {"ip": None, "message": kea_store.available(kea_store.HOSTS)[1]}
+        assert r.status_code == 503 and r.get_json() == {"ip": None, "message": kea_store.reservations_readable()[1]}
 
     def test_a_person_who_is_not_signed_in_is_sent_to_sign_in_and_told_nothing(self, client, no_kea_database):
         r = client.get("/reservations")
@@ -340,7 +352,8 @@ class TestHealth:
         assert health._kea_store(self._ctx(None)).status == "skip"
         monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
         from_kea = health._kea_store(self._ctx(DHCP4))
-        assert from_kea.status == "ok" and from_kea.detail.endswith(facts.RESERVATIONS_NOT_READ)
+        # (Q268) reservations are read on such an install now: the sentence that said they were not is gone
+        assert from_kea.status == "ok" and from_kea.detail.endswith("a lease file (memfile).")
         no_hook = health._kea_store(self._ctx({"lease-database": {"type": "memfile"}}))
         assert no_hook.status == "fail" and no_hook.detail == facts.LEASE_HOOK_MISSING
 
@@ -386,7 +399,7 @@ class TestTheCard:
         _lease(db, 47)
         logged_in_client.get("/leases")
         body = logged_in_client.get("/settings/kea").get_data(as_text=True)
-        assert 'data-store-leases="kea"' in body and 'data-store-hosts="none"' in body
+        assert 'data-store-leases="kea"' in body and 'data-store-hosts="kea"' in body
         assert 'data-store-hook="loaded"' in body and "1 lease, read in" in body
         assert "data-store-mismatch" not in body
 
@@ -478,9 +491,12 @@ class TestTheConnectStep:
 
     @pytest.fixture
     def wizard(self, monkeypatch):
+        # (Q268, BP38) these are fresh installs: a saved database is not dropped by a blank host without a second post (TestTheConnectStepKeepsWhatWorks)
+        from jen import extensions
         from jen.services import setup_wizard
         from jen.services.kea_store import facts
 
+        monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
         seen = {"saved": [], "switches": [], "db_tests": [], "stores": facts.Found("memfile", (), frozenset())}
         monkeypatch.setattr(
             setup_wizard,

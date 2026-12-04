@@ -27,8 +27,9 @@ API = "api"
 #: Kea's identifier types, in the order of `hosts.dhcp_identifier_type` (0 to 4).
 IDENTIFIER_TYPES = ("hw-address", "duid", "circuit-id", "client-id", "flex-id")
 
-#: The longest identifier Kea keeps for a reservation, in bytes (`hosts.dhcp_identifier` is VARBINARY(128)).
-MAX_IDENTIFIER_BYTES = 128
+#: The longest identifier Kea keeps for a reservation, in bytes (a client identifier of up to 255 bytes is accepted and stored; Q268, BQ3). The longest key
+#: is then 10+1+10+1+510 = 532 characters, the width of `reservation_notes.res_key` (migration 43).
+MAX_IDENTIFIER_BYTES = 255
 
 _KEY = re.compile(
     r"(0|[1-9][0-9]{0,9})~(" + "|".join(IDENTIFIER_TYPES) + r")~((?:[0-9a-f]{2}){1," + str(MAX_IDENTIFIER_BYTES) + r"})"
@@ -146,7 +147,7 @@ def normalize_identifier(identifier: str) -> str:
         raise ValueError("a reservation's identifier is text")
     text = identifier.strip().lower().replace(":", "").replace("-", "").replace(" ", "")
     if not _HEX.fullmatch(text) or len(text) > 2 * MAX_IDENTIFIER_BYTES:
-        raise ValueError("a reservation's identifier is 1 to 128 bytes of hex")
+        raise ValueError("a reservation's identifier is 1 to 255 bytes of hex")
     return text
 
 

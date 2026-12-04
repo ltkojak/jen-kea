@@ -254,7 +254,7 @@ def _kea_ha_state(ctx) -> Check:
 # is not told the reservation commands are. `_REQUIRED_HOOKS` is what that function answers on an install made on Kea's MySQL database
 # (`tests/test_q266_store.py` holds the two equal there).
 _REQUIRED_HOOKS = {
-    "libdhcp_host_cmds.so": "reservation-add / reservation-del (reservation add, edit and delete, CSV import)",
+    "libdhcp_host_cmds.so": "reservation-add / reservation-del / reservation-get-page (reservations kept in a database: list, add, edit, delete, CSV import)",
 }
 
 
@@ -299,8 +299,6 @@ def _kea_store(ctx) -> Check:
     leases = "Kea's database" if info.leases == __store.SQL else "Kea itself"
     c.status = "ok"
     c.detail = f"Leases are read from {leases}; Kea keeps them in {__facts.store_name(found.leases)}."
-    if info.hosts != __store.SQL:
-        c.detail += " " + __facts.RESERVATIONS_NOT_READ
     return c
 
 
@@ -1535,12 +1533,51 @@ def _db_kea(ctx) -> Check:
     return _db_roundtrip(__db.kea_db, "db_kea", "Kea database")
 
 
+def _leases_kea_stops_on(ctx) -> Check:
+    """(Q268, BQ5) Whether the lease table in `[kea_db]` holds a row with no hardware address. kea-dhcp4 3.0 and 3.2 stop when they are asked for such a
+    lease, so Jen does not ask while one is there (`api_engine.refuse_a_lease_kea_stops_on`); until now nothing on Health named the row and Kea's own
+    reclamation keeps it. FAIL with the count and the SELECT that finds them (the refusal's own sentence); a count that could not be made is a warning."""
+    from jen.services.kea_store import api_engine as __api_engine
+    from jen.services.kea_store import sql_engine as __sql_engine
+
+    c = Check("leases_kea_stops_on", "Leases Kea stops on", "jen")
+    if not (extensions.KEA_DB_HOST or "").strip():
+        c.status, c.detail = (
+            "skip",
+            "no Kea database is configured ([kea_db] host is blank): there is no lease table to count in",
+        )
+        return c
+    try:
+        count = __sql_engine.lease_rows_without_hwaddr()
+    except Exception as e:
+        _log_err("leases_kea_stops_on", e)
+        c.status, c.detail = (
+            "warn",
+            "the lease table could not be asked for rows with no hardware address — see server logs",
+        )
+        return c
+    if count:
+        c.status = "fail"
+        c.detail = __api_engine.NO_HWADDR.format(
+            count="1 lease" if count == 1 else f"{count} leases",
+            have="has" if count == 1 else "have",
+            them="it" if count == 1 else "them",
+        )
+        return c
+    c.status, c.detail = "ok", "no lease in Kea's database is without a hardware address"
+    return c
+
+
 NOTES_ON_THEIR_RESERVATIONS = "every note is on its reservation"
 NOTES_WAITING = (
     "{count} could not be matched to {their} yet: Kea's database is not read on this install or did not answer. "
     "{They} not shown until it is."
 )
 NOTES_GONE = "{count} to {a_reservation} that {is_} no longer in Kea's database; {they} kept and shown on no page"
+NOTES_WITHOUT_RESERVATION = (
+    "{count} {is_held} by {a_key} that no reservation in Kea has; {they} kept and shown on no page until one does"
+)
+NOTES_REMATCHED = "{count} matched again to {their} in the database [kea_db] names now"
 
 
 def _reservation_notes(ctx) -> Check:
@@ -1550,6 +1587,9 @@ def _reservation_notes(ctx) -> Check:
     import jen.services.reservation_notes as __notes
 
     c = Check("reservation_notes", "Reservation notes", "jen")
+    rematched = (
+        __notes.rematch()
+    )  # first: it also takes the notes marked gone in a database other than the one named now
     __notes.follow_hosts(include_gone=True)
     with __db.jen_db() as jdb:
         waiting, gone = __notes.counts(jdb)
@@ -1561,13 +1601,36 @@ def _reservation_notes(ctx) -> Check:
             They="It is" if waiting == 1 else "They are",
         )
         return c
-    c.status, c.detail = "ok", NOTES_ON_THEIR_RESERVATIONS
+    c.status = "ok"
+    parts = []
     if gone:
-        c.detail = NOTES_GONE.format(
-            count=f"{_plural(gone, 'note')} belong{'s' if gone == 1 else ''}",
-            a_reservation="a reservation" if gone == 1 else "reservations",
-            is_="is" if gone == 1 else "are",
-            they="it is" if gone == 1 else "they are",
+        parts.append(
+            NOTES_GONE.format(
+                count=f"{_plural(gone, 'note')} belong{'s' if gone == 1 else ''}",
+                a_reservation="a reservation" if gone == 1 else "reservations",
+                is_="is" if gone == 1 else "are",
+                they="it is" if gone == 1 else "they are",
+            )
+        )
+    # (Q268, BQ10) a note held by a key no reservation has: said, not warned about (the reservation may be made again). Asked of Kea's reservations
+    # through the door; not readable, nothing is said.
+    asked = __notes.without_a_reservation()
+    if asked and asked[0]:
+        missing, at_least = asked
+        exact = missing == 1 and not at_least
+        parts.append(
+            NOTES_WITHOUT_RESERVATION.format(
+                count=("at least " if at_least else "") + _plural(missing, "note"),
+                is_held="is held" if exact else "are held",
+                a_key="a key" if exact else "keys",
+                they="it is" if exact else "they are",
+            )
+        )
+    c.detail = "; ".join(parts) if parts else NOTES_ON_THEIR_RESERVATIONS
+    if rematched:
+        c.detail += "; " + NOTES_REMATCHED.format(
+            count=f"{_plural(rematched, 'note')} {'was' if rematched == 1 else 'were'}",
+            their="its reservation" if rematched == 1 else "their reservations",
         )
     return c
 
@@ -2166,6 +2229,7 @@ _CHECKS = [
     _kea_tls_expiry,
     _db_jen,
     _db_kea,
+    _leases_kea_stops_on,
     _kea_identifiers,
     _reservation_notes,
     _schema_current,
@@ -2209,6 +2273,7 @@ _CHECK_META = {
     "kea_tls_expiry": ("Kea mTLS certificates", "jen"),
     "db_jen": ("Jen database", "jen"),
     "db_kea": ("Kea database", "jen"),
+    "leases_kea_stops_on": ("Leases Kea stops on", "jen"),
     "kea_identifiers": ("Kea reservations have plausible identifiers", "jen"),
     "reservation_notes": ("Reservation notes", "jen"),
     "schema_current": ("Database schema current", "jen"),

@@ -1560,7 +1560,42 @@ subnet the caller may not see is answered as one that does not exist, by key as 
 - `tests/test_q267.py::TestAUrlByRowIdIsRedirected`
 - `tests/test_q267.py::TestEditAndDeleteByKey`
 - `tests/test_q267.py::TestRestCarriesTheKey`
+- `tests/test_q268_c.py::TestTheDatabaseAKeyWasReadIn`
+- `tests/test_q268_c.py::TestIdentifiersOf255Bytes`
 - `tests/test_migrations.py::TestMigration42ReservationNotesResKey`
+
+### KEASTORE-016 - A reservation in Kea's configuration file is written by Jen's change set, one per action
+**Rule.** A reservation is written where Kea reads it from. In a hosts database it is Kea's own host command, sent from `jen/services/kea_store/host_writes.py` and from no route, service or
+plugin. In Kea's configuration file it is a mutation of that configuration (`kea_config_edit.add_reservations4`, `replace_reservation4`, `delete_reservations4`) applied by
+`kea_changeset.apply_change`, never a host command with `operation-target: memory`: that changes the running configuration outside the change set, whose digest guard then reads Jen's own
+reservation as a stranger's change. One action of a person is ONE change set, however many reservations it carries (an import, a bulk delete): a `config-set` reloads Kea's lease file and
+answers no DHCP packet while it runs (`docs/ARCHITECTURE.md` section 3.19). A change set that adds reservations adds all of them or none.
+**Established.** Q268.
+**Enforced at.** `jen/services/kea_store/host_writes.py` (`config_add`, `config_replace`, `config_delete`, `kea_add`, `kea_delete`); `jen/services/kea_config_edit.py` (the three mutators); `jen/routes/reservations.py`; `jen/routes/api.py`; `jen/routes/subnets.py` (`_finish_windows_import`).
+**Tests.**
+- `tests/test_q268_writes.py::TestOneChangeSetPerAction`
+- `tests/test_q268_writes.py::TestTheRealChangeSet`
+- `tests/test_q268_writes.py::TestAddReservations4`
+- `tests/test_q268_b.py::TestNothingOutsideTheDoorSendsAReservationCommand`
+- `tests/test_q268_b.py::TestExportAndImport`
+
+### KEASTORE-017 - A reservation that could not be read is refused, never "none", and the engine is still `jen.config`'s
+**Rule.** Reservations are read as rows of one shape from Kea's configuration file, from a hosts database asked through Kea, and from the `hosts` table (`kea_store/host_set.py`), and the door's
+named statements are answered from them (`host_rows.HostRows`) wherever the table does not hold every reservation. A read that could not be made raises `StoreUnavailable` with a sentence: it is
+never an empty answer. A condition a caller wrote that the row implementation does not know raises: it is never read as "every row". Which engine reads Kea's database reservations is a function
+of `jen.config` alone (KEASTORE-006): Kea's answer adds rows and tests a superadmin's checked change (`facts.change_hosts`), and never chooses. Every statement of `sql_engine.Statements` that reads
+the reservation tables is written for rows or is on the reviewed list of the ones left to the table; `reservation-get-page` is sent from one function, with one limit, and only to a Kea whose own
+configuration names a hosts database. Nothing of a `config-get` reply is kept but the reservation rows and whether a hosts database is named.
+**Established.** Q268.
+**Enforced at.** `jen/services/kea_store/host_set.py` (`config_part`, `database_rows_from_kea`, `read`); `jen/services/kea_store/host_rows.py` (`conditions`, `HostRows`, `LEFT_TO_THE_TABLE`); `jen/services/kea_store/__init__.py` (`statements`, `reservations_readable`); `jen/services/kea_store/facts.py` (`change_hosts`).
+**Tests.**
+- `tests/test_q268_rows.py::TestParity`
+- `tests/test_q268_rows.py::TestTheWholeClass`
+- `tests/test_q268_rows.py::TestTheConditions`
+- `tests/test_q268_set.py::TestConfigPart`
+- `tests/test_q268_set.py::TestDatabaseRowsFromKea`
+- `tests/test_q268_door.py::TestTheDecisionTable`
+- `tests/test_q268_door.py::TestTheCheckedChange`
 
 ## Retired ids
 

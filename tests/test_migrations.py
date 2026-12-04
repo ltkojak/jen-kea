@@ -1755,17 +1755,18 @@ class TestMigration42ReservationNotesResKey:
         with jen_db() as db, db.cursor() as cur:
             columns, indexes = self._state(cur)
         key = columns["res_key"]
-        assert (key["COLUMN_TYPE"].lower(), key["IS_NULLABLE"]) == ("varchar(278)", "YES")
+        # migration 43 (Q268) widened it from 278 to 532: Kea stores client identifiers of up to 255 bytes
+        assert (key["COLUMN_TYPE"].lower(), key["IS_NULLABLE"]) == ("varchar(532)", "YES")
         assert (key["CHARACTER_SET_NAME"], key["COLLATION_NAME"]) == ("ascii", "ascii_bin")
         assert columns["host_id"]["IS_NULLABLE"] == "YES"
         assert indexes == [("uq_reservation_notes_res_key", 0)]
 
-    def test_278_is_the_longest_key_there_is(self):
+    def test_532_is_the_longest_key_there_is(self):
         from jen.services import kea_store
 
         longest_type = max(kea_store.IDENTIFIER_TYPES, key=len)
-        longest = kea_store.reservation_key(4294967295, longest_type, "ab" * 128)
-        assert len(longest) == 278
+        longest = kea_store.reservation_key(4294967295, longest_type, "ab" * 255)
+        assert len(longest) == 532
         with jen_db() as db, db.cursor() as cur:
             try:
                 cur.execute("INSERT INTO reservation_notes (res_key, notes) VALUES (%s, 'the longest')", (longest,))
@@ -1780,7 +1781,11 @@ class TestMigration42ReservationNotesResKey:
 
     @pytest.mark.parametrize("statements_done", [0, 1, 2, 3])
     def test_interrupted_after_each_statement_a_rerun_finishes_it_and_keeps_every_note(self, statements_done):
-        from jen.models.migrations import RES_KEY_COLUMN, _m042_reservation_notes_res_key
+        from jen.models.migrations import (
+            RES_KEY_COLUMN,
+            _m042_reservation_notes_res_key,
+            _m043_reservation_notes_matched_on,
+        )
 
         steps = [
             f"ALTER TABLE reservation_notes ADD COLUMN res_key {RES_KEY_COLUMN}",
@@ -1805,11 +1810,12 @@ class TestMigration42ReservationNotesResKey:
                 assert self._notes(cur) == [(4201, "kept one"), (4202, "kept two")]
             finally:
                 _m042_reservation_notes_res_key(db)
+                _m043_reservation_notes_matched_on(db)  # the test database is left as the released schema has it
                 cur.execute("DELETE FROM reservation_notes")
                 db.commit()
 
     def test_a_column_of_another_type_is_redeclared_and_its_keys_survive(self):
-        from jen.models.migrations import _m042_reservation_notes_res_key
+        from jen.models.migrations import _m042_reservation_notes_res_key, _m043_reservation_notes_matched_on
 
         with jen_db() as db, db.cursor() as cur:
             try:
@@ -1833,5 +1839,145 @@ class TestMigration42ReservationNotesResKey:
                 assert cur.fetchall() == [{"res_key": "1~hw-address~aabbccddeeff", "host_id": 7, "notes": "n"}]
             finally:
                 _m042_reservation_notes_res_key(db)
+                _m043_reservation_notes_matched_on(db)
+                cur.execute("DELETE FROM reservation_notes")
+                db.commit()
+
+
+class TestMigration43ReservationNotesMatchedOn:
+    """Q268: `matched_on` (the Kea database a note's key was read in, BQ1) and `res_key` widened to 532 for identifiers of up to 255 bytes (BQ3). Two DDL
+    statements, each with its own guard: interrupted between them, the next start finishes it; a rerun over the final state changes nothing; no note
+    is lost or changed whichever way it goes."""
+
+    STEPS = [
+        "ALTER TABLE reservation_notes ADD COLUMN matched_on VARCHAR(190) NULL",
+        "ALTER TABLE reservation_notes MODIFY COLUMN res_key VARCHAR(532) CHARACTER SET ascii COLLATE ascii_bin NULL",
+    ]
+
+    @staticmethod
+    def _state(cur):
+        cur.execute(
+            "SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, CHARACTER_SET_NAME, COLLATION_NAME FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'reservation_notes' AND COLUMN_NAME IN ('res_key', 'matched_on')"
+        )
+        columns = {r["COLUMN_NAME"]: r for r in cur.fetchall()}
+        cur.execute(
+            "SELECT INDEX_NAME, NON_UNIQUE FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() "
+            "AND TABLE_NAME = 'reservation_notes' AND COLUMN_NAME = 'res_key'"
+        )
+        return columns, [(r["INDEX_NAME"], int(r["NON_UNIQUE"])) for r in cur.fetchall()]
+
+    @staticmethod
+    def _before(cur):
+        """The table as migration 42 left it and 7.3.0-beta.3 had it: no `matched_on`, `res_key` of 278."""
+        from jen.models.migrations import RES_KEY_COLUMN
+
+        cur.execute("DELETE FROM reservation_notes")
+        cur.execute("ALTER TABLE reservation_notes DROP COLUMN matched_on")
+        cur.execute(f"ALTER TABLE reservation_notes MODIFY COLUMN res_key {RES_KEY_COLUMN}")
+        cur.execute(
+            "INSERT INTO reservation_notes (host_id, res_key, notes) VALUES "
+            "(4301, '1~hw-address~aabbcc430001', 'kept one'), (4302, NULL, 'kept two')"
+        )
+
+    @staticmethod
+    def _notes(cur):
+        cur.execute("SELECT host_id, res_key, notes FROM reservation_notes ORDER BY host_id")
+        return [(r["host_id"], r["res_key"], r["notes"]) for r in cur.fetchall()]
+
+    def test_registered_and_applied(self):
+        from jen.models.migrations import MIGRATIONS
+
+        by_version = {v: fn.__name__ for v, _d, fn in MIGRATIONS}
+        assert by_version[43] == "_m043_reservation_notes_matched_on" and MIGRATIONS[-1][0] >= 43
+        assert 43 in applied_versions()
+
+    def test_the_final_state_and_the_longest_key_fits_the_unique_index(self):
+        from jen.services import kea_store
+
+        with jen_db() as db, db.cursor() as cur:
+            columns, indexes = self._state(cur)
+            assert (columns["matched_on"]["COLUMN_TYPE"].lower(), columns["matched_on"]["IS_NULLABLE"]) == (
+                "varchar(190)",
+                "YES",
+            )
+            key = columns["res_key"]
+            assert (key["COLUMN_TYPE"].lower(), key["CHARACTER_SET_NAME"], key["COLLATION_NAME"]) == (
+                "varchar(532)",
+                "ascii",
+                "ascii_bin",
+            )
+            assert indexes == [("uq_reservation_notes_res_key", 0)]
+            longest = kea_store.reservation_key(4294967295, "circuit-id", "ab" * 255)
+            assert len(longest) == 10 + 1 + 10 + 1 + 510
+            try:
+                cur.execute("INSERT INTO reservation_notes (res_key, notes) VALUES (%s, 'the longest')", (longest,))
+                with pytest.raises(Exception, match="Duplicate"):
+                    cur.execute("INSERT INTO reservation_notes (res_key, notes) VALUES (%s, 'again')", (longest,))
+            finally:
+                db.rollback()
+                cur.execute("DELETE FROM reservation_notes WHERE res_key=%s", (longest,))
+                db.commit()
+
+    @pytest.mark.parametrize("statements_done", [0, 1, 2])
+    def test_interrupted_after_each_statement_a_rerun_finishes_it_and_keeps_every_note(self, statements_done):
+        from jen.models.migrations import _m043_reservation_notes_matched_on
+
+        with jen_db() as db, db.cursor() as cur:
+            try:
+                self._before(cur)
+                db.commit()
+                for statement in self.STEPS[
+                    :statements_done
+                ]:  # the migration, stopped after this many of its statements
+                    cur.execute(statement)
+                db.commit()
+                _m043_reservation_notes_matched_on(db)
+                db.commit()
+                final = self._state(cur)
+                assert final[0]["matched_on"]["COLUMN_TYPE"].lower() == "varchar(190)"
+                assert final[0]["res_key"]["COLUMN_TYPE"].lower() == "varchar(532)"
+                assert (final[0]["res_key"]["CHARACTER_SET_NAME"], final[0]["res_key"]["COLLATION_NAME"]) == (
+                    "ascii",
+                    "ascii_bin",
+                )
+                assert final[1] == [("uq_reservation_notes_res_key", 0)]
+                _m043_reservation_notes_matched_on(db)  # a rerun over the final state
+                db.commit()
+                assert self._state(cur) == final
+                assert self._notes(cur) == [(4301, "1~hw-address~aabbcc430001", "kept one"), (4302, None, "kept two")]
+                cur.execute("SELECT COUNT(*) AS cnt FROM reservation_notes WHERE matched_on IS NOT NULL")
+                assert cur.fetchone()["cnt"] == 0, (
+                    "no row is touched: a note written before the column has no `matched_on`"
+                )
+            finally:
+                _m043_reservation_notes_matched_on(db)
+                cur.execute("DELETE FROM reservation_notes")
+                db.commit()
+
+    def test_a_key_column_of_another_character_set_is_redeclared_and_its_keys_survive(self):
+        from jen.models.migrations import _m043_reservation_notes_matched_on
+
+        with jen_db() as db, db.cursor() as cur:
+            try:
+                cur.execute("DELETE FROM reservation_notes")
+                cur.execute(
+                    "ALTER TABLE reservation_notes MODIFY COLUMN res_key VARCHAR(532) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL"
+                )  # the width is right and the spelling is not binary: BQ19's first half
+                cur.execute(
+                    "INSERT INTO reservation_notes (host_id, res_key, notes) VALUES (7, '1~hw-address~aabbccddeeff', 'n')"
+                )
+                db.commit()
+                _m043_reservation_notes_matched_on(db)
+                db.commit()
+                columns, indexes = self._state(cur)
+                assert (columns["res_key"]["CHARACTER_SET_NAME"], columns["res_key"]["COLLATION_NAME"]) == (
+                    "ascii",
+                    "ascii_bin",
+                )
+                assert indexes == [("uq_reservation_notes_res_key", 0)]
+                assert self._notes(cur) == [(7, "1~hw-address~aabbccddeeff", "n")]
+            finally:
+                _m043_reservation_notes_matched_on(db)
                 cur.execute("DELETE FROM reservation_notes")
                 db.commit()

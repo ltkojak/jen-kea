@@ -15,6 +15,11 @@ Rules of the door, for every function added to it:
 - The engine is a function of `jen.config`, never of a Kea reply.
 """
 
+import contextlib
+import dataclasses
+
+from jen.services.kea_store import host_rows as _rows
+from jen.services.kea_store import host_set as _hosts
 from jen.services.kea_store import sql_engine as _sql
 from jen.services.kea_store.model import (
     API,
@@ -71,9 +76,11 @@ __all__ = [
     "active_subnet_of_mac",
     "available",
     "cltt_of_row",
+    "config_reservations_read",
     "declined_leases",
     "delete_stale_leases",
     "drop_lease_snapshot",
+    "drop_reservations",
     "engine",
     "held_rows_on",
     "is_active",
@@ -98,6 +105,8 @@ __all__ = [
     "required_hooks",
     "reservation_key",
     "reservation_page_on",
+    "reservations_from_rows",
+    "reservations_readable",
     "resolve",
     "search_leases",
     "snapshot_facts",
@@ -123,8 +132,8 @@ FEATURES = {
 }
 
 _NOT_YET = {
-    "leases": "{reason} Jen reads Kea's leases from Kea's database only: reading them from Kea itself is not in this release.",
-    "hosts": "{reason} Jen reads Kea's reservations from Kea's database only in this release.",
+    "leases": "{reason} This needs Kea's leases in a MySQL database that Jen reads ([kea_db]).",
+    "hosts": "{reason} This needs Kea's reservations in a MySQL database that Jen reads ([kea_db]).",
 }
 
 
@@ -169,6 +178,17 @@ def needs_sql(half: str) -> None:
         raise StoreUnavailable(sentence)
 
 
+def reservations_readable() -> tuple:
+    """(Q268) `(True, "")` when this install has somewhere to read reservations from: Kea's database, or a Kea server to ask (its
+    configuration file's reservations, and a hosts database it reaches itself). Else `(False, sentence)`. What the pages that ARE the
+    reservations ask before they do anything. It dials nothing: a Kea that does not answer is the read's own `StoreUnavailable`."""
+    from jen import extensions
+
+    if engine().hosts == SQL or extensions.KEA_SERVERS:
+        return True, ""
+    return False, _hosts.NO_SERVER
+
+
 #: (Q266, BO5) What a route may catch above its broad `except` and SHOW: the store's own two exceptions, whose `sentence` is written here
 #: and carries no credential and no driver's text. 7.3.0-beta.1 logged the sentence and showed "check the logs". A route never shows what a
 #: broad `except` caught (sweep S11), so this is a clause of its own at each place.
@@ -176,7 +196,7 @@ SAID_WHY = (StoreUnavailable, NotOnThisStore)
 
 
 _LEASE_HOOK_WHY = "lease4-get / lease4-get-page / lease4-del (every page that shows, counts or releases a lease)"
-_HOST_HOOK_WHY = "reservation-add / reservation-del (reservation add, edit and delete, CSV import)"
+_HOST_HOOK_WHY = "reservation-add / reservation-del / reservation-get-page (reservations kept in a database: list, add, edit, delete, CSV import)"
 
 
 def required_hooks() -> dict:
@@ -189,9 +209,22 @@ def required_hooks() -> dict:
     out = {}
     if info.leases != SQL:
         out[facts.LEASE_HOOK] = _LEASE_HOOK_WHY
-    if info.hosts == SQL:
+    if info.hosts == SQL or _kea_names_a_hosts_database():
         out[facts.HOST_HOOK] = _HOST_HOOK_WHY
     return out
+
+
+def _kea_names_a_hosts_database() -> bool:
+    """(Q268) Whether Kea's own configuration names a hosts database, as far as Jen knows without waiting: False when Kea was not asked
+    or did not answer (the hook is then not called missing; the reservation read says what is wrong)."""
+    from jen import extensions
+
+    if not extensions.KEA_SERVERS:
+        return False
+    try:
+        return _hosts.config_part().has_database
+    except StoreUnavailable:
+        return False
 
 
 def snapshot_facts():
@@ -357,6 +390,13 @@ def lease_page(query, *, scope):
         raise ValueError(f"unknown sort key: {query.sort!r}")
     if query.subnet_id is not None:
         _named_subnet(query.subnet_id, scope)
+    if found is _sql and query.conditions and query.reserved_of is not None and reservations_from_rows():
+        # (Q268) the page's Reserved filter is a condition on the reservation TABLE; where reservations are read from rows it is asked
+        # as the hardware addresses those rows reserve, which is what the engine that reads leases from Kea is given too
+        hexes = sorted({str(value).upper() for value in query.reserved_of()})
+        marks = ",".join(["%s"] * len(hexes))
+        condition = (f"HEX(l.hwaddr) IN ({marks})", tuple(hexes)) if hexes else ("1=0", ())
+        query = dataclasses.replace(query, conditions=(condition,))
     return found.lease_page(query, scope)
 
 
@@ -422,26 +462,72 @@ def active_lease6_counts(*, scope):
 # a single subnet, and sweep S16 holds the callers. Folding them into scoped functions is the work of the release that adds the second engine.
 
 
-def statements(fresh: bool = False, beside_leases: bool = False):
-    """A context manager: one connection to Kea's database that runs the engine's named statements (`sql_engine.Statements`). Refused when Kea's
-    reservations are not read from that database. (Q265) Its statements that read the lease table are run through the functions below, which answer
-    from Kea itself where the leases are not in this database; 7.3.0-beta.1 refused the whole connection for either half (BO6).
+def _config_rows_beside_the_table():
+    """(Q268) On an install whose reservations are read from Kea's database: the reservations of Kea's configuration file, or None when
+    Kea could not be asked for them (no server, no answer). One function, so that the unit suite can make it inert (`tests/conftest.py`):
+    a test that does not name Kea's configuration then runs the table's own statements, as every test before this release did."""
+    from jen import extensions
 
-    (Q266) `beside_leases=True` is for a caller that reads reservations BESIDE the leases it shows or counts (the dashboard, Subnets, the Leases
-    page, the alert loop): it is never refused. Where `[kea_db]` names a database it is that connection, whatever the two switches say; where
-    it names none, or holds neither half, it is `no_database.NoReservations`, whose reservation reads answer "none" and which opens nothing.
-    A caller that IS the reservations leaves it False and is refused with a sentence."""
-    if beside_leases:
-        info = engine()
-        if info.leases != SQL and info.hosts != SQL:
+    if not extensions.KEA_SERVERS:
+        return None
+    try:
+        return _hosts.config_part().rows
+    except StoreUnavailable:
+        return None
+
+
+def config_reservations_read() -> bool:
+    """(Q268) Whether the reservations of Kea's configuration file are on the pages now. False only on an install that reads reservations
+    from Kea's database while Kea does not answer: the pages then show the database's alone, and the Reservations list says so."""
+    return engine().hosts != SQL or _config_rows_beside_the_table() is not None
+
+
+def reservations_from_rows() -> bool:
+    """(Q268) Whether `statements()` answers reservation statements from rows (`host_rows.HostRows`) and not from the table's own SQL:
+    wherever Kea's database does not hold the reservations, and where it does AND Kea's configuration file holds some too."""
+    return engine().hosts != SQL or bool(_config_rows_beside_the_table())
+
+
+@contextlib.contextmanager
+def _row_statements(fresh: bool):
+    from jen import extensions
+
+    info = engine()
+    if (extensions.KEA_DB_HOST or "").strip() and SQL in (info.leases, info.hosts):
+        with _sql.statements(fresh=True) if fresh else _sql.statements() as base:
+            table = base if info.hosts == SQL else None
+            yield _rows.HostRows(base, lambda: _hosts.read(table_db=table, fresh=fresh).rows)
+    else:
+        yield _rows.HostRows(None, lambda: _hosts.read(fresh=fresh).rows)
+
+
+def statements(fresh: bool = False, beside_leases: bool = False):
+    """A context manager: the door's named reservation statements (`sql_engine.Statements`), for one holder.
+
+    (Q268) Where every reservation is a row of Kea's database it is one connection to that database, as it always was. Where Kea's
+    database does not hold them (`[kea_db] reservations = no`, or no database), or Kea's configuration file holds reservations as well,
+    it is `host_rows.HostRows`: the same names, answered from every reservation Kea has (`host_set`). The statements that read only the
+    lease table still run on the connection, where there is one.
+
+    `fresh`: for a read that must see what Kea has just written. On the database it ends the holder's transaction first (a thread holds
+    one connection, KEASTORE-009); from Kea it asks Kea now.
+
+    `beside_leases=True` is for a caller that reads reservations BESIDE the leases it shows or counts (the dashboard, Subnets, the Leases
+    page, the alert loop). On an install with no Kea server to ask and no reservations in a database it is `no_database.NoReservations`,
+    whose reservation reads answer "none": there is nowhere a reservation could be. A caller that IS the reservations leaves it False;
+    its page asks `reservations_readable()` first."""
+    from jen import extensions
+
+    info = engine()
+    if info.hosts == SQL and not reservations_from_rows():
+        return _sql.statements(fresh=True) if fresh else _sql.statements()
+    if beside_leases and info.hosts != SQL and not extensions.KEA_SERVERS:
+        if info.leases != SQL:
             from jen.services.kea_store import no_database
 
             return no_database.statements()
         return _sql.statements(fresh=True) if fresh else _sql.statements()
-    needs_sql("hosts")
-    # `fresh`: for a read that must see what Kea has just written (a reservation it added or deleted over its own connection). A thread holds one
-    # connection (KEASTORE-009), so such a read no longer gets a second one: the holder's transaction is ended first, and the read is new.
-    return _sql.statements(fresh=True) if fresh else _sql.statements()
+    return _row_statements(fresh)
 
 
 def statements6():
@@ -450,9 +536,17 @@ def statements6():
 
 
 def statements_over(cursor):
-    """The engine's named statements on a cursor of Kea's database that the caller was handed (`alerts.check_utilization_alerts(cur, ...)`,
-    `alerts.check_stale_reservation_alerts(cur)`): the door's own connection is returned as it is. It opens nothing."""
-    return _sql.Statements.over(cursor)
+    """The door's named statements for a caller that was HANDED a cursor of Kea's database (`alerts.check_utilization_alerts(cur, ...)`,
+    `alerts.check_stale_reservation_alerts(cur)`): the door's own statements are returned as they are. It opens nothing. (Q268) Over a
+    plain cursor the reservation statements are answered from rows wherever `statements()` would answer them so: a caller handed a
+    cursor reads the same reservations as one that asked the door."""
+    if isinstance(cursor, _sql.Statements):
+        return cursor
+    base = _sql.Statements.over(cursor)
+    if not reservations_from_rows():
+        return base
+    table = base if engine().hosts == SQL else None
+    return _rows.HostRows(base, lambda: _hosts.read(table_db=table).rows)
 
 
 # ── the lease half of a holder's statements (Q265) ───────────────────────────────────────────────────────────────────────────────────────────
@@ -470,7 +564,7 @@ def lease_count_on(db, statement: str, subnet_id) -> int:
     if kind not in ("active_count", "dynamic_count"):
         raise ValueError(f"{statement!r} is not a statement that counts leases")
     found = _lease_engine()
-    if found is _sql:
+    if found is _sql and not isinstance(db, _rows.HostRows):
         getattr(db, statement)(subnet_id=subnet_id)
         return db.fetchone()["cnt"]
     if kind == "active_count":
@@ -487,7 +581,7 @@ def lease_rows_on(db, statement: str, fresh: bool = False) -> list:
     if kind not in ("active_rows", "active_rows_with_reserved"):
         raise ValueError(f"{statement!r} is not a statement that lists leases")
     found = _lease_engine()
-    if found is _sql:
+    if found is _sql and not isinstance(db, _rows.HostRows):
         getattr(db, statement)()
         return db.fetchall()
     if kind == "active_rows":
@@ -500,7 +594,7 @@ def lease_rows_on(db, statement: str, fresh: bool = False) -> list:
 def pool_use_on(db, subnet_id, pools) -> int:
     """The current leases of one subnet inside the union of its pools, for a holder (the history snapshot, the utilization alert)."""
     found = _lease_engine()
-    if found is _sql:
+    if found is _sql and not isinstance(db, _rows.HostRows):
         return db.pool_use(subnet_id, pools)
     return found.pool_use(subnet_id, pools)
 
@@ -509,7 +603,7 @@ def held_rows_on(db, limit: int) -> list:
     """Up to `limit` reservations by hardware address whose address is held by a current lease of a different hardware address: the reservation's
     hardware address (hex), the address, the subnet and the holder's hardware address (hex)."""
     found = _lease_engine()
-    if found is _sql:
+    if found is _sql and not isinstance(db, _rows.HostRows):
         db.client_problems_held_rows_1(MAX_DB_ROWS=limit)
         return list(db.fetchall())
     db.reserved_addresses_by_hw()
@@ -530,7 +624,7 @@ def reservation_page_on(db, where, params, status, sort_col, direction, per_page
     Active filter (`status`: "active", "inactive" or anything else for every reservation), its order and its page. Each row carries `lease_expire`
     and `lease_mac_hex` of the current lease at its address, or None for both."""
     found = _lease_engine()
-    if found is _sql:
+    if found is _sql and not isinstance(db, _rows.HostRows):
         where = list(where)
         condition = _sql.reservation_status_condition(status)
         if condition is not None:
@@ -561,3 +655,9 @@ def drop_lease_snapshot() -> None:
     """Forget Jen's reading of Kea's leases, so the next read asks Kea. Nothing to do where the leases are read from Kea's database."""
     if _lease_engine() is not _sql:
         _lease_engine().SNAPSHOT.drop()
+
+
+def drop_reservations() -> None:
+    """(Q268) Forget what Jen read of Kea's configuration, so the next reservation read asks Kea. After every reservation write, and
+    after any change of Kea's configuration that Jen makes."""
+    _hosts.drop()

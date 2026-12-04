@@ -47,6 +47,10 @@ HOSTNAME_MAX_LENGTH = 253  # events.hostname is VARCHAR(253); Kea allows 255 (Q1
 # manifest id's own charset (letters/digits/hyphens) for the plugin id.
 _PLUGIN_KIND_RE = re.compile(r"^plugin\.[a-z0-9-]+\.[a-z_]+$")
 
+# (Q268, BQ7) the only MAC an event row holds: exactly six bytes, as 12 hex digits with ':' or '-' between pairs or none at all. "" and None are no MAC.
+_SIX_BYTES = re.compile(r"(?:[0-9A-Fa-f]{2}[:-]?){5}[0-9A-Fa-f]{2}|")
+IDENTIFIER_DETAIL_MAX = 560  # 255 bytes as hex is 510 characters, plus separators in the form a caller writes it
+
 _SUBSCRIBERS: list[tuple[str, object]] = []  # (kind_or_"*", fn)
 _lock = threading.Lock()
 
@@ -267,6 +271,12 @@ def emit(kind, *, mac=None, ip=None, subnet_id=None, hostname=None, server=None,
         # events.hostname is VARCHAR(253) but Kea accepts 255: the INSERT failed in strict mode and the row was lost without a word (v5.69.0-beta.3, Q172)
         hostname = hostname[:HOSTNAME_MAX_LENGTH]
         detail = f"{detail} [hostname truncated to {HOSTNAME_MAX_LENGTH} characters]".strip()
+    if mac is not None and not _SIX_BYTES.fullmatch(str(mac)):
+        # events.mac is VARCHAR(17), the six bytes of a hardware address: a longer identifier (Kea keeps up to 255 bytes) made the INSERT fail and the row was
+        # lost (Q268, BQ7). The row is kept with no MAC, which matches no client; the whole identifier goes in the detail.
+        if str(mac).strip():
+            detail = f"{detail} [identifier {str(mac)[:IDENTIFIER_DETAIL_MAX]}]".strip()
+        mac = ""
     event_id = None
     try:
         from jen.models.db import jen_db

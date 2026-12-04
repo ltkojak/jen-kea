@@ -35,6 +35,7 @@ from jen.services.kea import (
     kea_command,
     probe_kea_health,
 )
+from jen.services.kea_store import host_writes as __writes
 from jen.services.text import is_whole
 
 bp = Blueprint("api", __name__)
@@ -551,6 +552,8 @@ def api_v1_reservations():
                         "subnet_name": si.get("name", ""),
                         # (Q267) the reservation's name on every store: what DELETE /api/v1/reservations/<key> takes
                         "key": __notes.key_of_row(row),
+                        # (Q268) where Kea keeps it: "database" (a hosts database) or "config" (Kea's configuration file)
+                        "source": row.get("source") or "database",
                     }
                 )
     except __store.SAID_WHY as e:
@@ -635,17 +638,31 @@ def api_v1_reservation_create():
     if dns:
         res["option-data"] = [{"name": "domain-name-servers", "data": dns}]
     # (Q266) refused before Kea is sent anything where this install reads no reservations: the reads below would be refused after the write
-    available, sentence = __store.available(__store.HOSTS)
+    available, sentence = __store.reservations_readable()
     if not available:
         return api_error(sentence, 503)
-    result = __kea.kea_command("reservation-add", arguments={"reservation": res})
-    if result.get("result") != 0:
-        return api_error(f"Kea refused the reservation: {result.get('text', 'unknown error')}", 502)
+    # (Q268) a new reservation is written where Kea keeps them: its hosts database, else its configuration file (one change set)
+    try:
+        target = __writes.new_goes_to()
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
+    if target == __writes.DATABASE:
+        result = __writes.kea_add(res)
+        if result.get("result") != 0:
+            return api_error(f"Kea refused the reservation: {result.get('text', 'unknown error')}", 502)
+    else:
+        # Kea's configuration file reads a hardware address with colons: the form typed is made one spelling
+        in_file = {k: v for k, v in res.items() if k != "subnet-id"}
+        in_file["hw-address"] = ":".join(__store.normalize_identifier(mac)[i : i + 2] for i in range(0, 12, 2))
+        applied, lines, _code = __writes.config_add([(subnet_id, in_file)], f"reservation {ip} added")
+        if not applied:
+            return api_error("; ".join(text for _style, text in lines) or "Kea's configuration was not changed.", 409)
     host_id = None
     res_key = __store.reservation_key(subnet_id, "hw-address", mac)
     try:
-        with __store.statements() as db, db.cursor() as cur:
-            cur.api_api_v1_reservation_create_1(ip=ip)
+        # (Q268, BQ12) the row id is read BY KEY on a fresh read, never by address; None where Kea keeps no row of its database for it
+        with __store.statements(fresh=True) as db, db.cursor() as cur:
+            cur.reservation_by_key(subnet_id=subnet_id, id_type=0, identifier_hex=__store.normalize_identifier(mac))
             row = cur.fetchone()
             host_id = row["host_id"] if row else None
         if notes:
@@ -661,7 +678,15 @@ def api_v1_reservation_create():
         "reservation.added", mac=mac, ip=ip, subnet_id=subnet_id, hostname=hostname or None, actor=key["name"]
     )
     return api_ok(
-        {"host_id": host_id, "key": res_key, "ip": ip, "mac": mac, "hostname": hostname, "subnet_id": subnet_id}
+        {
+            "host_id": host_id,
+            "key": res_key,
+            "ip": ip,
+            "mac": mac,
+            "hostname": hostname,
+            "subnet_id": subnet_id,
+            "source": "database" if target == __writes.DATABASE else "config",
+        }
     ), 201
 
 
@@ -675,12 +700,20 @@ def _api_delete_reservation(key, host, res_key, said, audit_as, deleted):
     by_mac = id_type == "hw-address"
     # by the key's own type and identifier: a reservation by client id or DUID was sent as one by hardware address, and Kea found none
     sent = ":".join(identifier[i : i + 2] for i in range(0, len(identifier), 2)) if by_mac else identifier
-    mac = sent if by_mac else ""
-    result = __kea.kea_command(
-        "reservation-del", arguments={"subnet-id": subnet_id, "identifier-type": id_type, "identifier": sent}
-    )
-    if result.get("result") != 0:
-        return api_error(f"Kea refused the deletion: {result.get('text', 'unknown error')}", 502)
+    mac = sent if by_mac and len(identifier) == 12 else ""  # (Q268, BQ7) a hardware address is six bytes
+    if host.get("source") == __writes.CONFIG:
+        # (Q268) kept in Kea's configuration file: ONE change set
+        applied, lines, _code = __writes.config_delete([host], f"reservation {host['ip']} deleted")
+        if not applied:
+            return api_error(
+                "Kea's configuration was not changed: "
+                + ("; ".join(text for _style, text in lines) or "no reason given"),
+                502,
+            )
+    else:
+        result = __writes.kea_delete(subnet_id, id_type, sent)
+        if result.get("result") != 0:
+            return api_error(f"Kea refused the deletion: {result.get('text', 'unknown error')}", 502)
     try:
         with jen_db() as jdb:
             __notes.forget(jdb, res_key)
@@ -692,12 +725,21 @@ def _api_delete_reservation(key, host, res_key, said, audit_as, deleted):
     return api_ok({"deleted": deleted, "key": res_key, "ip": host["ip"], "mac": mac, "subnet_id": host["subnet_id"]})
 
 
+NO_ROW_ID = (
+    "This install does not read reservations from Kea's database, so a reservation has no row id. Delete it by its key: "
+    "DELETE /api/v1/reservations/<key> (the key is in the list)."
+)
+
+
 @bp.route("/api/v1/reservations/<int:host_id>", methods=["DELETE"])
 def api_v1_reservation_delete(host_id):
     """By the row id of Kea's database, as before 7.3.0-beta.3: it works wherever Jen reads reservations from that database."""
     key, err = _api_write_gate()
     if err:
         return err
+    if __store.engine().hosts != __store.SQL:
+        # (Q268) a reservation has a row id only where Jen reads Kea's `hosts` table: say so, and name the way that works on every install
+        return api_error(NO_ROW_ID, 409)
     try:
         __notes.ensure()
         with __store.statements() as db, db.cursor() as cur:
@@ -740,7 +782,7 @@ def api_v1_reservation_delete_by_key(res_key):
     except Exception as e:
         logger.error(f"api reservation delete lookup: {e}")
         return api_error("Internal error. Check server logs for details.", 500)
-    return _api_delete_reservation(key, host, res_key, f"key {res_key}", f"key={res_key}", res_key)
+    return _api_delete_reservation(key, host, res_key, f"key {res_key[:80]}", f"key={res_key}", res_key)
 
 
 @bp.route("/api/v1/devices/<mac>", methods=["PATCH"])

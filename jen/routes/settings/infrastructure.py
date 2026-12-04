@@ -692,12 +692,23 @@ def settings_kea():
 def __kea_store_card():
     """The card's facts, or None when they could not be put together: the Settings page is never lost to this card."""
     from jen.services.kea_store import facts as __facts
+    from jen.services.kea_store import host_writes as __writes
+    from jen.services.kea_store.model import StoreUnavailable as __Unavailable
 
     try:
-        return __facts.card()
+        card = __facts.card()
     except Exception as e:
         logger.warning(f"kea store card: {type(e).__name__}")
         return None
+    # (Q268) where a new reservation is written: its own sentence when that cannot be told
+    try:
+        goes_to = __writes.new_goes_to()
+        card["writes_to"] = goes_to
+        card["writes_to_text"] = "Kea's hosts database" if goes_to == __writes.DATABASE else "Kea's configuration file"
+    except __Unavailable as e:
+        card["writes_to"] = "unknown"
+        card["writes_to_text"] = e.sentence
+    return card
 
 
 def _helper_by_hand_command() -> str:
@@ -856,6 +867,7 @@ def save_infra_kea_db():
     items = [("kea_db", "host", host), ("kea_db", "user", user), ("kea_db", "database", database)]
     if password:
         items.append(("kea_db", "password", password))
+    kea_silent = False
     if not extensions.cfg.get("kea_db", "host", fallback="").strip():
         # (Q266) a database named where there was none: it is read for the half Kea itself says it keeps in MySQL, so an install that read
         # its leases from Kea does not begin to show an empty lease table. A database that was already named keeps its switches.
@@ -864,9 +876,18 @@ def save_infra_kea_db():
         found = __facts.ask()
         if found is not None:
             items += __facts.switches(found)
+        else:
+            kea_silent = True
     __config.app_config.write_values(items, typed={"kea_db"} if password else None)
     __user.set_global_setting("restart_pending", "true")
     flash("Kea database settings saved. Restart Jen to apply.", "success")
+    if kea_silent:
+        # (Q268, BP13) nothing about the switches was written: say why, so "yes" is not read as Kea's answer
+        flash(
+            "Kea did not answer, so Jen could not check which of its stores are in this database: it will read both from it. "
+            "Check the card under Settings, Kea.",
+            "warning",
+        )
     __user.audit("SAVE_INFRA", "kea_db", f"host={host}")
     return redirect(url_for("database.database", tab="connections"))
 
@@ -4656,6 +4677,26 @@ def save_kea_store():
     return redirect(url_for("settings.settings_kea") + "#kea-store")
 
 
+@bp.route("/settings/infrastructure/kea-store/hosts", methods=["POST"])
+@login_required
+@_superadmin_required
+@_recent_auth_required(minutes=10)
+def save_kea_store_hosts():
+    """(Q268) Where Jen reads Kea's reservations: Kea's database or Kea itself. A checked change (`kea_store.facts.change_hosts`), beside
+    the leases one: nothing is written when the place asked for does not answer, and the audit row says what was written."""
+    from jen.services.kea_store import facts as __facts
+
+    target = {"database": __store.SQL, "kea": __store.API}.get(request.form.get("hosts", "").strip())
+    if target is None:
+        flash("Choose where Jen reads Kea's reservations.", "error")
+        return redirect(url_for("settings.settings_kea") + "#kea-store")
+    changed, sentence = __facts.change_hosts(target)
+    if changed:
+        __user.audit("SAVE_KEA_STORE", "kea_db", f"reservations={'database' if target == __store.SQL else 'kea'}")
+    flash(sentence, "success" if changed else "error")
+    return redirect(url_for("settings.settings_kea") + "#kea-store")
+
+
 #: (Q266) the summary of the change set that adds Kea's lease commands hook
 LEASE_HOOK_SUMMARY = "lease commands hook (libdhcp_lease_cmds.so) added"
 
@@ -4677,6 +4718,7 @@ def add_lease_hook():
         lambda cfg: __edit.add_hook_library(cfg, __facts.LEASE_HOOK),
         LEASE_HOOK_SUMMARY,
         transport="file",
+        skip_codes=("present",),  # (Q268, BP12) a server that has the hook is skipped; the others are changed
         code_messages={
             "present": "the lease commands hook is already in this server's configuration",
             "badname": "not a hook library's file name",
@@ -4684,7 +4726,18 @@ def add_lease_hook():
     )
     for style, text in result.lines:
         flash(text, style)
-    if result.status not in __changeset.NOT_APPLIED:
+    if result.status == "noservers" and not result.lines:
+        # (Q268, BP5) nothing was asked of any server: say so, and write no row of a change that did not happen
+        flash(
+            "No Kea server has SSH set up for Jen to change its configuration file, so nothing was changed. "
+            "Add the hook to the server's hooks-libraries by hand: the card shows the entry.",
+            "error",
+        )
+    if result.status not in (
+        *__changeset.NOT_APPLIED,
+        "noservers",
+        "nothing",
+    ):  # (Q268, BP5) only a change that was made
         __user.audit("ADD_KEA_HOOK", "kea", __facts.LEASE_HOOK)
         __store.drop_lease_snapshot()
     return redirect(url_for("settings.settings_kea") + "#kea-store")

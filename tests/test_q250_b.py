@@ -349,7 +349,7 @@ _HOSTS_READS = {
         "a bundled plugin (not edited here): hosts to offer, a global one to unrestricted callers only",
     ),
     "jen/services/kea_store/sql_engine.py": (
-        8,
+        10,
         0,
         "(Q265) the reservation half alone of five statements that join the lease table, read by the door when the leases are read from Kea "
         "itself: each has the joined statement's own reservation conditions and is restricted by the same caller. The one that marks a client "
@@ -358,7 +358,10 @@ _HOSTS_READS = {
         "a lease's client identifier is reserved in, handed to `leases._holder_is_reserved`, which asks the same rule of each. (Q267) Two more, neither of which marks a client on a list or a "
         "card: `reservation_by_key` is the one reservation a key names, read by the edit and delete routes, which check its subnet before they "
         "answer; `reservation_keys_of_hosts` is the key of each row id, read to give a note its key and to redirect a URL by row id (the route "
-        "it lands on checks the subnet). The Reservations pages' five statements by row id are gone (11, was 16)",
+        "it lands on checks the subnet). The Reservations pages' five statements by row id are gone (11, was 16). "
+        "(Q268) Two more, neither of which marks a client on a list or a card: `host_table_rows` is a count of the table, reported to the superadmin by the "
+        "checked change of where reservations are read; `hosts_whole` reads every row for `host_set.rows_of_table`, whose rows then pass through the HostRows "
+        "statements that apply the same conditions, the caller's subnet restriction included, as the SQL they twin",
     ),
 }
 _ASKS_THE_RULE = re.compile(r"sees_reservation_in\(")
@@ -390,7 +393,7 @@ class TestEveryReadOfHostsIsPlaced:
             "a query of the hosts table was added or removed: read it, and if its answer says a client has a reservation on a list or a card, "
             "hold it to access.sees_reservation_in before placing it on _HOSTS_READS"
         )
-        assert sum(found.values()) == 58 and sum(j for _n, j, _w in _HOSTS_READS.values()) == 7
+        assert sum(found.values()) == 60 and sum(j for _n, j, _w in _HOSTS_READS.values()) == 7
 
     def test_each_file_that_judges_asks_the_one_rule(self):
         for rel, (_n, judges, why) in _HOSTS_READS.items():
