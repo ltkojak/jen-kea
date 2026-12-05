@@ -88,7 +88,7 @@ with app.app_context():
     with db.jen_db() as c, c.cursor() as cur:
         cur.execute(
             "SELECT server_id, COUNT(*) AS n FROM kea_config_revisions WHERE service='dhcp4' "
-            "AND source NOT IN ('pending', 'damaged', 'rendering') GROUP BY server_id"
+            "AND source NOT IN ('pending', 'damaged', 'rendering', 'baseline') GROUP BY server_id"
         )
         emit({str(r["server_id"]): r["n"] for r in cur.fetchall()})
 """
@@ -173,7 +173,7 @@ def test_28_a_lease_released_in_jen_is_gone_from_kea(stack):
 def test_29_a_reservation_added_in_jen_is_in_the_daemon_the_file_and_after_a_restart_with_one_revision(stack):
     """INVARIANT: with no database for Kea, a reservation added in Jen is written ONCE to Kea's configuration file: it is in each daemon's `config-get`, in each host's
     file, and still there after both daemons restart, and Config history gained ONE revision per server for it (the `rendering` rows the host's own write leaves, BR42, are not
-    a person's revisions and are not counted)."""
+    a person's revisions and are not counted; nor is the `baseline` row, the configuration as Jen first saw it, which the first save on a server with no history records beside its own)."""
     before = _revisions()
     web = st.Web().login()
     r = _add_reservation(web, f"{NET}.50", "aa:bb:cc:99:00:41", "sys-lf-add")
