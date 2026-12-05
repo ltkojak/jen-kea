@@ -146,6 +146,7 @@
     [
      "reservation-add",
      {
+      "operation-target": "database",
       "reservation": {
        "hostname": "new-east",
        "hw-address": "aa:71:00:00:00:40",
@@ -247,6 +248,7 @@
     [
      "reservation-add",
      {
+      "operation-target": "database",
       "reservation": {
        "hostname": "new-east",
        "hw-address": "aa:71:00:00:00:40",
@@ -508,6 +510,7 @@
     [
      "reservation-add",
      {
+      "operation-target": "database",
       "reservation": {
        "hostname": "new-west",
        "hw-address": "aa:72:00:00:00:40",
@@ -690,6 +693,7 @@
     [
      "reservation-add",
      {
+      "operation-target": "database",
       "reservation": {
        "hostname": "new-east",
        "hw-address": "aa:71:00:00:00:45",
@@ -789,6 +793,7 @@
     [
      "reservation-add",
      {
+      "operation-target": "database",
       "reservation": {
        "hostname": "new-east",
        "hw-address": "aa:71:00:00:00:45",
@@ -816,6 +821,7 @@
     [
      "reservation-add",
      {
+      "operation-target": "database",
       "reservation": {
        "hostname": "new-west",
        "hw-address": "aa:72:00:00:00:45",
@@ -850,6 +856,7 @@
      {
       "identifier": "aa:72:00:00:00:11",
       "identifier-type": "hw-address",
+      "operation-target": "database",
       "subnet-id": 71
      }
     ]
@@ -870,6 +877,7 @@
      {
       "identifier": "aa:72:00:00:00:11",
       "identifier-type": "hw-address",
+      "operation-target": "database",
       "subnet-id": 71
      }
     ]
@@ -908,6 +916,7 @@
      {
       "identifier": "aa:72:00:00:00:99",
       "identifier-type": "hw-address",
+      "operation-target": "database",
       "subnet-id": 72
      }
     ]
@@ -1142,6 +1151,7 @@
      {
       "identifier": "aa:71:00:00:00:11",
       "identifier-type": "hw-address",
+      "operation-target": "database",
       "subnet-id": 71
      }
     ],
@@ -1150,6 +1160,7 @@
      {
       "identifier": "aa:72:00:00:00:99",
       "identifier-type": "hw-address",
+      "operation-target": "database",
       "subnet-id": 72
      }
     ]
@@ -1239,6 +1250,7 @@
      {
       "identifier": "aa:71:00:00:00:11",
       "identifier-type": "hw-address",
+      "operation-target": "database",
       "subnet-id": 71
      }
     ]
@@ -1355,6 +1367,7 @@
      {
       "identifier": "AA:72:00:00:00:11",
       "identifier-type": "hw-address",
+      "operation-target": "database",
       "subnet-id": 71
      }
     ]
@@ -1449,6 +1462,7 @@
      {
       "identifier": "AA:72:00:00:00:11",
       "identifier-type": "hw-address",
+      "operation-target": "database",
       "subnet-id": 71
      }
     ]
@@ -1545,6 +1559,7 @@
      {
       "identifier": "AA:72:00:00:00:99",
       "identifier-type": "hw-address",
+      "operation-target": "database",
       "subnet-id": 72
      }
     ]
@@ -1797,20 +1812,14 @@
      {
       "identifier": "AA:71:00:00:00:11",
       "identifier-type": "hw-address",
+      "operation-target": "database",
       "subnet-id": 71
      }
     ],
     [
-     "reservation-del",
+     "reservation-update",
      {
-      "identifier": "AA:71:00:00:00:11",
-      "identifier-type": "hw-address",
-      "subnet-id": 71
-     }
-    ],
-    [
-     "reservation-add",
-     {
+      "operation-target": "database",
       "reservation": {
        "hostname": "bravo-renamed",
        "hw-address": "AA:71:00:00:00:11",
@@ -1916,20 +1925,14 @@
      {
       "identifier": "AA:71:00:00:00:11",
       "identifier-type": "hw-address",
+      "operation-target": "database",
       "subnet-id": 71
      }
     ],
     [
-     "reservation-del",
+     "reservation-update",
      {
-      "identifier": "AA:71:00:00:00:11",
-      "identifier-type": "hw-address",
-      "subnet-id": 71
-     }
-    ],
-    [
-     "reservation-add",
-     {
+      "operation-target": "database",
       "reservation": {
        "hostname": "bravo-renamed",
        "hw-address": "AA:71:00:00:00:11",
@@ -2041,20 +2044,14 @@
      {
       "identifier": "AA:72:00:00:00:99",
       "identifier-type": "hw-address",
+      "operation-target": "database",
       "subnet-id": 72
      }
     ],
     [
-     "reservation-del",
+     "reservation-update",
      {
-      "identifier": "AA:72:00:00:00:99",
-      "identifier-type": "hw-address",
-      "subnet-id": 72
-     }
-    ],
-    [
-     "reservation-add",
-     {
+      "operation-target": "database",
       "reservation": {
        "hostname": "hotel-renamed",
        "hw-address": "AA:72:00:00:00:99",
@@ -2352,6 +2349,7 @@
     [
      "reservation-add",
      {
+      "operation-target": "database",
       "reservation": {
        "hostname": "csv-one",
        "hw-address": "aa:71:00:00:00:41",
@@ -2363,6 +2361,7 @@
     [
      "reservation-add",
      {
+      "operation-target": "database",
       "reservation": {
        "hostname": "csv-two",
        "hw-address": "aa:72:00:00:00:41",
@@ -2476,6 +2475,7 @@
     [
      "reservation-add",
      {
+      "operation-target": "database",
       "reservation": {
        "hostname": "csv-one",
        "hw-address": "aa:71:00:00:00:41",

@@ -86,7 +86,8 @@ class FakeHelper:
 
     # convenience
     def ops(self):
-        return [op for (_sid, op, _p) in self.calls]
+        """Every op sent, in order - except the `status` that follows each restart (Q270, BS1: Jen asks whether the unit stayed up), which `calls` still holds."""
+        return [op for (_sid, op, p) in self.calls if not (op == "service" and p.get("action") == "status")]
 
     def payload_for(self, op):
         return next(p for (_sid, o, p) in self.calls if o == op)

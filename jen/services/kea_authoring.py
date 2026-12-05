@@ -49,6 +49,10 @@ logger = logging.getLogger(__name__)
 
 REQUIRED_HOOKS = ["host_cmds", "lease_cmds"]
 
+#: (Q270, BS5) Kea 3 loads its MySQL backend as a hook: a config that names a MySQL lease or hosts database lists this library, once, by bare file name
+#: (`kea-dhcp4 -t` takes one: measured on 3.0.5, `pass/q266/f7_noble.txt`). Without it 3.0.5 passes `-t` and then refuses to start ("unknown database type: mysql").
+MYSQL_BACKEND_HOOK = "libdhcp_mysql.so"
+
 #: (Q269, R40) What a config with NO Kea database needs: Jen reads the leases and the hosts database through Kea (`lease4-get-page`, `reservation-get-page`,
 #: `stat-lease4-get`), so the three command libraries are loaded, by bare file name (`kea-dhcp4 -t` takes one: measured on 3.0.5, `pass/q266/f7_noble.txt`).
 MEMFILE_HOOKS = ["libdhcp_lease_cmds.so", "libdhcp_host_cmds.so", "libdhcp_stat_cmds.so"]
@@ -417,6 +421,8 @@ def build_new_kea_config(
     with_database = has_lease_database(lease_db)
     if with_database:
         hooks_libraries = [{"library": os.path.join(hooks_dir, f"libdhcp_{h}.so")} for h in REQUIRED_HOOKS]
+        if str(lease_db.get("type") or "mysql").lower() == "mysql":
+            hooks_libraries.append({"library": MYSQL_BACKEND_HOOK})
     else:
         hooks_libraries = [{"library": name} for name in MEMFILE_HOOKS]
 

@@ -856,7 +856,8 @@ def edit_reservation(res_key):
         with __store.statements() as db, __db.jen_db() as jdb, db.cursor() as cur:
             host = _host_of_key(cur, res_key)
             # v5.69.0-beta.2 (Q171): a reservation in a subnet the caller may not see is answered exactly as one that does not exist
-            if not host or not current_user.can_access_subnet(host["subnet_id"]):
+            # (Q270, BS11) and a global reservation (subnet 0), which the Delete answers as not found, is answered so by the Edit page too
+            if not host or not host["subnet_id"] or not current_user.can_access_subnet(host["subnet_id"]):
                 flash("Reservation not found.", "error")
                 return redirect(url_for("reservations.reservations"))
             host["mac"] = _mac_of(host)
@@ -894,24 +895,23 @@ def _is_dns_option(option):
     return isinstance(option, dict) and (option.get("name") == "domain-name-servers" or option.get("code") == 6)
 
 
-def _capture_reservation(host, id_type, identifier):
-    """The settings of a reservation Kea holds that the edit form does not show - client classes, boot file, next server, user context and every option other than the DNS
-    servers - read back with `reservation-get` BEFORE the delete, so the new reservation and a restored original both carry them. {} when Kea does not answer (the edit then
-    carries the address, the hostname and the DNS option only, as it always did)."""
+def _carried(args):
+    """What of a reservation Kea gave (`args`) the edit form does not show - client classes, boot file, next server, user context and every option other than
+    the DNS servers - so the edited reservation and a restored original both carry them."""
     import copy
 
-    try:
-        got = __writes.kea_get(host["subnet_id"], id_type, identifier)
-    except Exception:
-        return {}
-    args = got.get("arguments") if isinstance(got, dict) and got.get("result") == 0 else None
-    if not isinstance(args, dict) or args.get("ip-address") != host["ip"]:
-        return {}
     kept = {k: copy.deepcopy(args[k]) for k in _KEPT_RESERVATION_KEYS if args.get(k) not in (None, "", [], {})}
     options = [copy.deepcopy(o) for o in args.get("option-data") or [] if isinstance(o, dict) and not _is_dns_option(o)]
     if options:
         kept["option-data"] = options
     return kept
+
+
+def _capture_reservation(host, id_type, identifier):
+    """The settings of a reservation Kea holds in its DATABASE that the edit form does not show (`_carried`), read with `reservation-get`. {} when Kea does
+    not answer (the edit then carries the address, the hostname and the DNS option only, as it always did)."""
+    state, args = _read_in_database(host, id_type, identifier)
+    return _carried(args) if state else {}
 
 
 def _present_by_key(res_key):
@@ -954,10 +954,14 @@ def edit_reservation_post(res_key):
     seen = request.form.get("seen", "").strip()
     __notes.ensure()
     try:
+        # (Q270, BS23) where the reservation is kept is read from the file as well as the table, as the Delete reads it: a file that cannot be read is
+        # not "has none", and a reservation held in both would be edited in its table copy while Kea uses the file's
+        __store.require_config_rows()
         with __store.statements() as db, db.cursor() as cur:
             host = _host_of_key(cur, res_key)
             # v5.69.0-beta.2 (Q171): a reservation in a subnet the caller may not see is answered exactly as one that does not exist
-            if not host or not current_user.can_access_subnet(host["subnet_id"]):
+            # (Q270, BS11) a global reservation (subnet 0) is answered as the Delete answers it: not found
+            if not host or not host["subnet_id"] or not current_user.can_access_subnet(host["subnet_id"]):
                 flash("Reservation not found.", "error")
                 return redirect(url_for("reservations.reservations"))
             # (Q267) Kea is told which reservation by the key's own type and identifier. Until 7.3.0-beta.3 every reservation was sent as one
@@ -998,6 +1002,14 @@ def edit_reservation_post(res_key):
                 if not (applied or code == "nochange"):
                     return redirect(url_for("reservations.edit_reservation", res_key=res_key))
             else:
+                if __store.addresses_are_unique() and _database_rivals(cur, host):
+                    # (Q270, BS3) Kea's update is a delete and an add inside Kea, and Kea refuses the add where another database row holds the address:
+                    # the reservation would be gone. Nothing is sent
+                    flash(
+                        f"Kea holds two reservations for {host['ip']} in this subnet. Kea would refuse to write this one back, and it would be lost: remove one of the two first.",
+                        "error",
+                    )
+                    return redirect(url_for("reservations.edit_reservation", res_key=res_key))
                 failed = _edit_in_database(
                     host, res_key, id_type, identifier, hostname, dns_override, original_dns_value
                 )
@@ -1029,81 +1041,116 @@ def edit_reservation_post(res_key):
     return redirect(url_for("reservations.reservations"))
 
 
+def _database_rivals(cur, host) -> list:
+    """(Q270, BS3) The reservations of ANOTHER client that the hosts DATABASE holds at this reservation's address in its subnet: the rows of the table
+    where the table is read, and the rows of `host_set` with source "database" where Kea is asked. A reservation in Kea's configuration file is
+    not one of them. Raises `StoreUnavailable` (the store's own sentence) when they cannot be read."""
+    if hasattr(cur, "rows"):
+        return [
+            row
+            for row in cur.rows()
+            if row["source"] == __writes.DATABASE
+            and row["ip"] == host["ip"]
+            and row["subnet_id"] == host["subnet_id"]
+            and row["key"] != host["key"]
+        ]
+    cur.reservations_edit_reservation_post_1(host)
+    return [row for row in cur.fetchall() if row["host_id"] != host["host_id"]]
+
+
+def _read_in_database(host, id_type, identifier):
+    """`(state, arguments)`: `reservation-get` in the DATABASE. state True with the reservation as Kea holds it, False when the database has none
+    (result 3), None when it could not be told (no answer, an error, or a reservation that is not at this address)."""
+    try:
+        got = __writes.kea_get(host["subnet_id"], id_type, identifier)
+    except Exception:
+        return None, {}
+    if not isinstance(got, dict) or got.get("transport"):
+        return None, {}
+    if got.get("result") == 3:
+        return False, {}
+    args = got.get("arguments") if got.get("result") == 0 else None
+    if not isinstance(args, dict) or args.get("ip-address") != host["ip"]:
+        return None, {}
+    return True, args
+
+
 def _edit_in_database(host, res_key, id_type, identifier, hostname, dns_override, original_dns_value):
-    """An edit of a reservation in Kea's hosts database: Kea's delete and add, with the original put back when the add is refused. None when the edit
-    was made, else the redirect to answer with (the reason is flashed)."""
-    # what the reservation is NOW, captured before the delete, so a failed add can put exactly this back - and what the form does not show (classes, boot file,
-    # options) travels with it, in the edit and in the restore alike
-    carried = _capture_reservation(host, id_type, identifier)
-    original = _with_options(
-        {
-            "subnet-id": host["subnet_id"],
-            id_type: identifier,
-            "ip-address": host["ip"],
-            "hostname": host["hostname"] or "",
-            **carried,
-        },
-        original_dns_value,
+    """(Q270, BS2) An edit of a reservation in Kea's hosts database is ONE command: `reservation-update` of the whole edited reservation. It used to be
+    Kea's delete and add, and a Kea that answered the delete late removed the reservation after Jen said "not changed". An update that fails is
+    followed by a read, and a reservation that Kea's own update removed (FACTS.md K3 f) is put back. None when the edit was made, else the redirect
+    to answer with (the reason is flashed)."""
+    ip = host["ip"]
+    # what the reservation is NOW, in the database: what the form does not show (classes, boot file, options) travels with the edit and with a put-back
+    state, read = _read_in_database(host, id_type, identifier)
+    carried = _carried(read) if state else {}
+    original = (
+        {k: v for k, v in read.items() if k != "host-id"} | {"subnet-id": host["subnet_id"]}
+        if state
+        else _with_options(
+            {
+                "subnet-id": host["subnet_id"],
+                id_type: identifier,
+                "ip-address": ip,
+                "hostname": host["hostname"] or "",
+                **carried,
+            },
+            original_dns_value,
+        )
     )
     again = redirect(url_for("reservations.edit_reservation", res_key=res_key))
-    deleted = __writes.kea_delete(host["subnet_id"], id_type, identifier)
-    if deleted.get("result") != 0:
-        # A refusal and a lost reply look the same here (`kea_command` turns a timeout or a 5xx into result 1), and a reply that never came may have been APPLIED:
-        # ask Kea whether the reservation is still there before deciding that nothing happened.
-        still_there = _present_by_key(res_key)
-        if still_there is False and deleted.get("result") == 3:
-            # (Q269, BR39) Kea says there was nothing to delete and nothing is there: another admin deleted it. It is not put back by the add below
-            flash(GONE_SINCE_EDIT, "error")
-            return redirect(url_for("reservations.reservations"))
-        if still_there is not False:
-            if still_there is None:
-                flash(
-                    f"Kea error: {deleted.get('text')} - Jen could not tell whether the reservation for {host['ip']} was removed. Check the reservations list.",
-                    "error",
-                )
-            else:
-                flash(f"Kea error: {deleted.get('text')} - the reservation was not changed.", "error")
-            return again
-        logger.warning(
-            f"reservation-del for {host['ip']} answered an error but the reservation is gone: the reply was lost"
-        )
+    if state is None:
+        # `reservation-update` replaces the WHOLE reservation: one sent without what Kea holds now would drop its classes, boot fields and options
+        flash(f"Jen could not read the reservation for {ip} from Kea, so it was not changed.", "error")
+        return again
+    if state is False:
+        # (Q269, BR39) the database has none: another admin deleted it. Nothing is sent
+        flash(GONE_SINCE_EDIT, "error")
+        return redirect(url_for("reservations.reservations"))
     res = _with_options(
-        {
-            "subnet-id": host["subnet_id"],
-            id_type: identifier,
-            "ip-address": host["ip"],
-            "hostname": hostname,
-            **carried,
-        },
+        {"subnet-id": host["subnet_id"], id_type: identifier, "ip-address": ip, "hostname": hostname, **carried},
         dns_override,
     )
-    result = __writes.kea_add(res)
-    if result.get("result") != 0 and _present_by_key(res_key):
-        # the add was applied and its reply was lost: the edited reservation exists, and putting the original "back" would only fail as a duplicate
-        logger.warning(
-            f"reservation-add for {host['ip']} answered an error but the reservation exists: the reply was lost"
+    result = __writes.kea_update(res)
+    if result.get("result") == 0:
+        return None
+    if result.get("transport"):
+        # no answer: Kea may have applied it. Nothing more is sent
+        flash(
+            f"Kea did not answer in time. The change to {ip} may still be applied: check the reservation before editing it again.",
+            "error",
         )
-        result = {"result": 0}
-    if result.get("result") != 0:
-        # the delete went through and the add did not: put the ORIGINAL back, and say which of the two states the client is in
-        restored = __writes.kea_add(original)
-        if restored.get("result") != 0 and _present_by_key(res_key):
-            restored = {"result": 0}
-        if restored.get("result") == 0:
-            # (Q267) the note stays where it is: it is held by the key, and the reservation put back has the key it had
-            flash(
-                f"Kea error: {result.get('text')} - the reservation for {host['ip']} was put back with its address, hostname and options.",
-                "error",
-            )
-        else:
-            logger.error(f"Reservation {host['ip']} / {identifier} was deleted by an edit and could not be put back")
-            flash(
-                f"Kea error: {result.get('text')} - and the reservation for {host['ip']} could NOT be put back "
-                f"({restored.get('text')}). It no longer exists: add {host['ip']} for {identifier} again by hand.",
-                "error",
-            )
         return again
-    return None
+    now, _args = _read_in_database(host, id_type, identifier)
+    if now is None:
+        flash(
+            f"Kea error: {result.get('text')} - Jen could not tell whether the reservation for {ip} was removed. Check the reservations list.",
+            "error",
+        )
+        return again
+    if now:
+        flash(f"Kea error: {result.get('text')} - the reservation was not changed.", "error")
+        return again
+    if state is False:
+        # (Q269, BR39) Kea had none when the edit began: another admin deleted it. It is not put back
+        flash(GONE_SINCE_EDIT, "error")
+        return redirect(url_for("reservations.reservations"))
+    # Kea's update took the reservation out and did not put the new one in: put the ORIGINAL back, and say which of the two states the client is in
+    restored = __writes.kea_add(original)
+    if restored.get("result") == 0:
+        # (Q267) the note stays where it is: it is held by the key, and the reservation put back has the key it had
+        flash(
+            f"Kea error: {result.get('text')} - the reservation for {ip} was put back with its address, hostname and options.",
+            "error",
+        )
+    else:
+        logger.error(f"Reservation {ip} / {identifier} was removed by an edit and could not be put back")
+        flash(
+            f"Kea error: {result.get('text')} - and the reservation for {ip} could NOT be put back "
+            f"({restored.get('text')}). It no longer exists: add {ip} for {identifier} again by hand.",
+            "error",
+        )
+    return again
 
 
 def _row_answer(row_id, text, status):
@@ -1674,6 +1721,8 @@ def bulk_export_reservations():
     __notes.ensure()
     written = 0
     try:
+        # (Q270, BS24) the same refusal as the CSV export: a file of Kea's reservations that cannot be read is not left out without a word
+        __store.refuse_if_file_may_hold()
         with __store.statements() as db, __db.jen_db() as jdb:
             output = io.StringIO()
             writer = csv.writer(output)

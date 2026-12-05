@@ -223,7 +223,7 @@ def change_lock(wait: float | None = None):
 # target's commit (an API `config-set`, or a restart) and the next target's, Jen asks the committed server's `ha-heartbeat` until it is back in a state it rests in.
 HA_SETTLE_SECONDS = 15.0
 HA_SETTLE_STEP = 0.5
-HA_RESTING_STATES = ("hot-standby", "load-balancing", "partner-down")
+HA_RESTING_STATES = ("hot-standby", "load-balancing", "partner-down", "passive-backup", "backup")
 _ha_clock = time.monotonic  # a test replaces these two names: no test sleeps for real
 _ha_sleep = time.sleep
 
@@ -233,11 +233,10 @@ def _restart(t, service: str, daemon_label: str, lines: list) -> dict:
     waited, a line says so and for how long."""
     answer = _safe(_host.service_action, t.server, service, "restart")
     if answer.get("waited"):
+        lines.append(("warning", _host.waited_sentence(t.name, daemon_label, answer["waited"])))
+    if answer.get("hold_unknown"):
         lines.append(
-            (
-                "warning",
-                f"⏳ {t.name}: waited {answer['waited']:g} s before restarting {daemon_label}. Restarting it more than a few times in ten seconds makes systemd refuse to start it.",
-            )
+            ("warning", f"⚠️ {t.name}: Jen could not ask whether {daemon_label} stayed running after the restart")
         )
     return answer
 

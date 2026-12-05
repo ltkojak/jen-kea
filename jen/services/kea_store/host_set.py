@@ -69,22 +69,11 @@ NOT_READABLE = (
 
 
 def _hex_of(value) -> str | None:
-    """A reservation's identifier as Kea writes one, as hex in capitals: bytes with or without colons, `0x...`, or text in single quotes
-    (Kea's own form for a circuit id or a flex id typed as text). None for anything else."""
-    if not isinstance(value, str):
-        return None
-    text = value.strip()
-    if len(text) >= 2 and text[0] == "'" and text[-1] == "'":
-        return text[1:-1].encode("utf-8").hex().upper() or None
-    if text[:2] in ("0x", "0X"):
-        text = text[2:]
-    text = text.replace(":", "").replace("-", "").replace(" ", "")
-    if not text or len(text) % 2:
-        return None
-    try:
-        return bytes.fromhex(text).hex().upper()
-    except ValueError:
-        return None
+    """A reservation's identifier as hex in capitals: `kea_config_edit.reservation_identifier_hex`, the one reading (Q270: the way Kea reads it, so
+    `1:2:3:4:5:6` is `010203040506` and `abc` is `0ABC`). None for anything that is no identifier."""
+    from jen.services import kea_config_edit
+
+    return kea_config_edit.reservation_identifier_hex(value)
 
 
 def _is_dns(option) -> bool:
@@ -351,14 +340,15 @@ def database_hosts_from_kea() -> list:
 
     Kea pages through its sources in turn: source 0 is its configuration file, 1 and up are its hosts databases, and each reply's
     `next.source-index` says which source that page came from. kea-dhcp4 3.0.5 does this whatever `operation-target` is named
-    (measured with and without a hosts database: `docs/ARCHITECTURE.md` section 3.19), so the target is sent and never trusted: a
-    page of source 0 is left out here (the file's reservations are read from `config-get`), and a page that holds reservations and
-    does not say its source is an answer Jen cannot read. The caller has read that Kea names a hosts database."""
+    (measured with and without a hosts database: `docs/ARCHITECTURE.md` section 3.19), and Kea's own reference does not list that
+    argument for this command, so (Q270) it is not sent: a page of source 0 is left out here (the file's reservations are read from
+    `config-get`), and a page that holds reservations and does not say its source is an answer Jen cannot read. The caller has read
+    that Kea names a hosts database."""
     from jen.services import kea as _kea
 
     server = _server()
     command = "reservation-get-page"
-    arguments = {"limit": HOST_PAGE_LIMIT, "operation-target": DATABASE}
+    arguments = {"limit": HOST_PAGE_LIMIT}
     out = []
     for _ in range(MAX_PAGES):
         reply = _kea.kea_command(command, "dhcp4", dict(arguments), server=server)

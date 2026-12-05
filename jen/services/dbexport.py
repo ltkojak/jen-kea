@@ -101,6 +101,32 @@ JEN_TABLES = {
 # left out of the export (never an empty stand-in).
 KEA_BACKUP_GROUP = "reservations_all"
 KEA_BACKUP_LABEL = "Kea reservations (IPv4 and IPv6)"
+#: (Q270, BS28) What the Kea part is called where it is a `kea-api` file: asked of Kea, IPv4 only, and there is no database of Jen's to name.
+KEA_API_BACKUP_LABEL = "Kea reservations (IPv4, asked of Kea)"
+BACKUP_STATUS_MAX = 255  # backup_schedule.last_status is VARCHAR(255)
+
+
+def kea_backup_label() -> str:
+    """(Q270, BS28) The one source of the Kea part's name on the Backups and Schedule tabs, the flash and the schedule's status."""
+    from jen.services import kea_store
+
+    try:
+        if kea_store.export_kind() == kea_store.EXPORT_API:
+            return KEA_API_BACKUP_LABEL
+    except (
+        Exception
+    ) as e:  # a name is never worth a failed backup status: Kea cannot be asked, the page says so elsewhere
+        logger.info("the Kea backup's name was not looked up: %s", type(e).__name__)
+    return KEA_BACKUP_LABEL
+
+
+def _cut_status(status: str) -> str:
+    """(Q270, BS27) `status` as the schedule's status column can hold it: at most 255 characters, ending in an ellipsis when it was cut."""
+    if len(status) <= BACKUP_STATUS_MAX:
+        return status
+    return status[: BACKUP_STATUS_MAX - 1] + "…"
+
+
 KEA_EXPORT_GROUPS = {
     "reservations_all": {
         "label": KEA_BACKUP_LABEL,
@@ -2036,12 +2062,35 @@ _KEA_API_NOT_ADDABLE = ("host-id",)
 KEA_API_FAILURES_SHOWN = 10
 
 
+KEA_API_UNKNOWN = "Kea did not answer, so Jen cannot tell whether this reservation was written. Restore the file again: a reservation that is already there is skipped."
+
+
+class RestoreLines(list):
+    """The result lines of `import_kea_api`, which also carry the restore's own counts (`counts`: added, skipped, failed, unknown) so a caller
+    never reads them back out of a sentence (Q270, BS26)."""
+
+    counts: dict
+
+    def __init__(self, lines, counts):
+        super().__init__(lines)
+        self.counts = dict(counts)
+
+
 def _restore_kea_api_rows(reservations, duplicate_mode):
-    """Add each reservation through Kea's own `reservation-add` (`host_writes`), one at a time, NOT atomically. Returns one dict per reservation:
-    `{"n": position, "status": "added" | "skipped" | "failed", "text": Kea's sentence or ""}`. A client Kea already has (asked with `reservation-get`)
-    is skipped, never failed; with "overwrite" the database's reservation is deleted and the file's added, and if that add fails the original is put back."""
+    """Add each reservation through Kea's own host commands (`host_writes`, every one of them in the hosts DATABASE: FACTS.md K1, K2), one at a time,
+    NOT atomically. Returns one dict per reservation: `{"n": position, "status": "added" | "skipped" | "failed" | "unknown", "text": ...}`. A client the
+    DATABASE already has (asked with `reservation-get`, database target) is skipped, never failed; a copy of it in Kea's configuration file is not that
+    client's database row and is never read, deleted or put back. With "overwrite" the database's reservation is deleted and the file's added, and if that
+    add fails the original is put back as it was read. An answer that never came (a transport failure at the get, the delete, the add or the put-back)
+    is "unknown": the command may have been applied."""
     from jen.services.kea_store import host_writes
     from jen.services.kea_store.model import IDENTIFIER_TYPES
+
+    def answered(reply):
+        return not reply.get("transport")
+
+    def unknown(n):
+        return {"n": n, "status": "unknown", "text": KEA_API_UNKNOWN}
 
     rows = []
     for n, raw in enumerate(reservations, 1):
@@ -2063,26 +2112,41 @@ def _restore_kea_api_rows(reservations, duplicate_mode):
             continue
         add = {k: v for k, v in raw.items() if k not in _KEA_API_NOT_ADDABLE}
         found = host_writes.kea_get(subnet, id_name, raw[id_name])
+        if not answered(found):
+            rows.append(unknown(n))
+            continue
         if found.get("result") not in (0, 3):
             rows.append({"n": n, "status": "failed", "text": str(found.get("text") or "Kea gave no reason")[:200]})
             continue
         exists = found.get("result") == 0 and bool(found.get("arguments"))
-        original = found.get("arguments") if exists else None
+        original = {k: v for k, v in found["arguments"].items() if k not in _KEA_API_NOT_ADDABLE} if exists else None
         if exists and duplicate_mode != "overwrite":
             rows.append({"n": n, "status": "skipped", "text": ""})
             continue
         if exists:
             gone = host_writes.kea_delete(subnet, id_name, raw[id_name])
-            if gone.get("result") != 0:
+            if not answered(gone):
+                rows.append(unknown(n))
+                continue
+            if gone.get("result") not in (
+                0,
+                3,
+            ):  # 3: the row went away between the get and the delete, which is what was wanted
                 rows.append({"n": n, "status": "failed", "text": str(gone.get("text") or "Kea gave no reason")[:200]})
                 continue
         reply = host_writes.kea_add(add)
+        if not answered(reply):
+            rows.append(unknown(n))
+            continue
         if reply.get("result") == 0:
             rows.append({"n": n, "status": "added", "text": ""})
             continue
         text = str(reply.get("text") or "Kea gave no reason")[:200]
         if original:
             back = host_writes.kea_add(dict(original, **{"subnet-id": subnet}))
+            if not answered(back):
+                rows.append(unknown(n))
+                continue
             text += (
                 " The reservation Kea had was put back."
                 if back.get("result") == 0
@@ -2093,9 +2157,10 @@ def _restore_kea_api_rows(reservations, duplicate_mode):
 
 
 def import_kea_api(file_bytes, duplicate_mode="skip"):
-    """(Q269, R38) Restore a `kea-api` export: `reservation-add` per host, not atomic. Returns result lines in the shape of `import_kea`'s: one summary
-    line (`ERR_MARK` when any row failed) and the first failures' sentences. Raises `ValueError` for a file that is not this kind, `StoreMismatch` before
-    anything is touched when this install cannot restore it, `kea_store.StoreUnavailable` when Kea cannot be asked."""
+    """(Q269, R38) Restore a `kea-api` export: one host command per reservation, not atomic. Returns result lines in the shape of `import_kea`'s: one
+    summary line (`ERR_MARK` when any row failed or is not known) and the sentences of the failures and the unknowns; the list also carries `.counts`
+    (Q270, BS26). Raises `ValueError` for a file that is not this kind, `StoreMismatch` before anything is touched when this install cannot restore it,
+    `kea_store.StoreUnavailable` when Kea cannot be asked."""
     meta, data, err = parse_import_file(file_bytes)
     if err:
         raise ValueError(err)
@@ -2114,12 +2179,19 @@ def import_kea_api(file_bytes, duplicate_mode="skip"):
     added = sum(1 for r in rows if r["status"] == "added")
     skipped = sum(1 for r in rows if r["status"] == "skipped")
     failed = [r for r in rows if r["status"] == "failed"]
-    line = f"Kea reservations: {added} added, {skipped} skipped, {len(failed)} failed (each reservation is its own command: this restore is not saved whole or not at all)"
-    lines = [(ERR_MARK if failed else "\u2705") + " " + line]
-    lines += [f"{ERR_MARK} reservation {r['n']}: {r['text']}" for r in failed[:KEA_API_FAILURES_SHOWN]]
-    if len(failed) > KEA_API_FAILURES_SHOWN:
-        lines.append(f"{ERR_MARK} {len(failed) - KEA_API_FAILURES_SHOWN} more reservations failed")
-    return lines
+    unknown = [r for r in rows if r["status"] == "unknown"]
+    counts = {"added": added, "skipped": skipped, "failed": len(failed), "unknown": len(unknown)}
+    line = (
+        f"Kea reservations: {added} added, {skipped} skipped, {len(failed)} failed, {len(unknown)} not known "
+        "(each reservation is its own command: this restore is not saved whole or not at all)"
+    )
+    lines = [(ERR_MARK if failed or unknown else "\u2705") + " " + line]
+    bad = failed + unknown
+    bad.sort(key=lambda r: r["n"])
+    lines += [f"{ERR_MARK} reservation {r['n']}: {r['text']}" for r in bad[:KEA_API_FAILURES_SHOWN]]
+    if len(bad) > KEA_API_FAILURES_SHOWN:
+        lines.append(f"{ERR_MARK} {len(bad) - KEA_API_FAILURES_SHOWN} more reservations failed or are not known")
+    return RestoreLines(lines, counts)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -2786,14 +2858,14 @@ def run_scheduled_backup():
             path = os.path.join(BACKUP_DIR, f"kea-scheduled-{ts}.json.gz")
             meta = publish_backup(path, write_kea_backup)
             _write_meta_sidecar(path, meta)
-            results.append(f"{KEA_BACKUP_LABEL}: {path}")
+            results.append(f"{kea_backup_label()}: {path}")
             _prune_backups(keep, "kea")
         except KeaExportNotApplicable as e:
             # (Q269, R37) not an error and not a failed backup: ONE line in the log and in the result
             logger.info("scheduled backup: the Kea part was skipped: %s", e.public)
-            results.append(f"{KEA_BACKUP_LABEL}: skipped - {e.public}")
+            results.append(f"{kea_backup_label()}: skipped - {e.public}")
         except Exception as e:
-            results.append(f"{KEA_BACKUP_LABEL}: FAILED — {e}")
+            results.append(f"{kea_backup_label()}: FAILED — {e}")
 
     # Update last_run
     from jen.models.db import jen_db
@@ -2801,7 +2873,7 @@ def run_scheduled_backup():
     status = "; ".join(results)
     with jen_db() as db:
         with db.cursor() as cur:
-            cur.execute("UPDATE backup_schedule SET last_run=NOW(), last_status=%s WHERE id=1", (status,))
+            cur.execute("UPDATE backup_schedule SET last_run=NOW(), last_status=%s WHERE id=1", (_cut_status(status),))
         db.commit()
 
 

@@ -176,7 +176,9 @@ class TestMixedTargets:
             {"ok": True, "sha256": "new-b", "helper_version": 2},
         )[1]
         helper.responses["service"] = lambda s, o, p: (
-            order.append("restart"),
+            order.append("restart")
+            if p["action"] == "restart"
+            else None,  # (Q270, BS1) the status after a restart is not one
             {"ok": True, "unit": "kea-dhcp4-server", "state": "active"},
         )[1]
         daemon.hooks["config-set"] = lambda f: order.append("api-set")

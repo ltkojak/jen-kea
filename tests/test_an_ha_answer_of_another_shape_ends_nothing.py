@@ -125,5 +125,7 @@ class TestNoReaderOfAHeartbeatTakesItsArgumentsUnread:
 
     def test_the_sweep_finds_the_three_it_was_written_for(self):
         text = (ROOT / "jen" / "services" / "kea.py").read_text(encoding="utf-8")
-        assert text.count('ha_arguments(kea_command("ha-heartbeat", server=server))') == 2
+        # (Q270, BS4) get_active_kea_server is one probe round and its heartbeat carries the probe timeout; the other reader is the one that lists every server
+        assert text.count('ha_arguments(kea_command("ha-heartbeat", server=server))') == 1
+        assert text.count('ha_arguments(kea_command("ha-heartbeat", server=server, timeout=_PROBE_TIMEOUT_S))') == 1
         assert "__kea.ha_arguments(" in (ROOT / "jen" / "routes" / "dashboard.py").read_text(encoding="utf-8")

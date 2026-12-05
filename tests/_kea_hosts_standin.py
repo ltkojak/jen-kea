@@ -231,15 +231,33 @@ class KeaWithHosts:
             return self.fail[command]
         if command == "config-get":
             return self._config_get(*args, **kwargs)
-        if command in ("reservation-get-page", "reservation-add", "reservation-del", "reservation-get") and (
-            self.mode == "config"
-        ):
+        if command in (
+            "reservation-get-page",
+            "reservation-add",
+            "reservation-del",
+            "reservation-get",
+            "reservation-update",
+        ) and (self.mode == "config"):
             self.refused.append((command, arguments))
             return {"result": 2, "text": f"'{command}' command not supported."}
         if command == "reservation-get-page":
             return self._page(arguments)
-        if command in ("reservation-add", "reservation-del", "reservation-get"):
+        if command in ("reservation-add", "reservation-del", "reservation-get", "reservation-update"):
             self.fallback(command, *args, **kwargs)  # the record's own list of what Kea was sent
+            if command == "reservation-update":
+                # (Q270, FACTS.md K3) the whole reservation replaces the row: Kea does a delete and an add
+                res = arguments["reservation"]
+                name = next((n for n in IDENTIFIER_TYPES if n in res), None)
+                if (
+                    name is None
+                    or self._delete({"subnet-id": res["subnet-id"], "identifier-type": name, "identifier": res[name]})[
+                        "result"
+                    ]
+                    != 0
+                ):
+                    return {"result": 1, "text": "Host not updated (not found)."}
+                reply = self._add(arguments)
+                return reply if reply["result"] != 0 else {"result": 0, "text": "Host updated."}
             if command == "reservation-add":
                 return self._add(arguments)
             if command == "reservation-del":

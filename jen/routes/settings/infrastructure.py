@@ -2679,6 +2679,8 @@ def _tls_after_unapplied_change(server: dict, service: str, snapshot, result, pr
             _record_incident(server, service, operation, "tls-local-stale")
         if result.status in ("rolled_back", "rollback_failed"):
             again = __host.service_action(server, service, "restart")
+            if again.get("waited"):
+                flash(__host.waited_sentence(name, daemon, again["waited"]), "warning")
             if not again.get("ok"):
                 flash(
                     f"PARTIAL STATE on {name}: the previous certificate is back but {daemon} did not restart on it. Restart {daemon} there by hand.",
@@ -3538,6 +3540,8 @@ def rotate_kea_ca():
                     break
                 confirmed.add((server.get("id"), service))
                 restarted = __host.service_action(server, service, "restart")
+                if restarted.get("waited"):
+                    flash(__host.waited_sentence(sname, daemon, restarted["waited"]), "warning")
                 if not restarted.get("ok"):
                     failure = f"{sname}: {daemon} did NOT restart ({restarted.get('detail')})"
                     break
@@ -3674,7 +3678,10 @@ def rotate_kea_ca():
                         (server, service, label)
                     )  # (the daemon is still restarted and probed below)
                 try:
-                    if not __host.service_action(server, service, "restart").get("ok"):
+                    rolled = __host.service_action(server, service, "restart")
+                    if rolled.get("waited"):
+                        flash(__host.waited_sentence(label, _DAEMON_NAME[service], rolled["waited"]), "warning")
+                    if not rolled.get("ok"):
                         outcome["restart_stuck"].append((server, service, label))
                         continue
                     creds = _daemon_creds(server, service)

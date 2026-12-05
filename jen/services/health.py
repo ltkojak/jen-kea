@@ -275,7 +275,7 @@ def _kea_pair(ctx) -> Check:
     down = [n for n, st in states.items() if st == "partner-down"]
     if len(down) > 1:
         problems.append(
-            "both servers say the other is down and both answer DHCP; the lease list Jen shows is one server's"
+            "every server that is in partner-down says the others are down and answers DHCP; the lease list Jen shows is one server's"
         )
     elif down:
         problems.append(f"{down[0]} is in partner-down: its partner is not answering the pair")
@@ -294,7 +294,7 @@ def _kea_pair(ctx) -> Check:
             for sid, row in kea_ha.count_differences(per_server)[:3]:
                 shown = ", ".join(f"{n} {v}" for n, v in row.items())
                 problems.append(
-                    f"subnet {sid} holds different numbers of leases ({shown}); more than {kea_ha.COUNT_TOLERANCE} addresses or 1% apart is more than a few seconds of DHCP explain"
+                    f"subnet {sid} holds different numbers of leases ({shown}); a gap of more than {kea_ha.COUNT_TOLERANCE} addresses or 1% is more than a few seconds of DHCP traffic can explain"
                 )
             if not problems:
                 counts_note = "; assigned counts agree"

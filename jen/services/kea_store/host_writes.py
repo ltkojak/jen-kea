@@ -5,9 +5,15 @@ Q268 (7.3.0-beta.4) - adding, changing and removing a reservation, wherever Kea 
 
 A reservation is written where Kea reads it from:
 
-  - in a hosts DATABASE: Kea's own host commands (`reservation-add`, `reservation-del`, `reservation-get`; the `host_cmds` hook library),
-    as Jen has always written one. `kea_add`, `kea_delete` and `kea_get` send them, with their default target (the database), and they are
-    the only functions in Jen that do
+  - in a hosts DATABASE: Kea's own host commands (`reservation-add`, `reservation-del`, `reservation-get`, `reservation-update`; the
+    `host_cmds` hook library), as Jen has always written one. `kea_add`, `kea_delete`, `kea_get` and `kea_update` send them, and they are
+    the only functions in Jen that do. EVERY ONE names its store, `"operation-target": "database"` (Q270, `pass/q270/k/FACTS.md` K1, K2,
+    K3): with no target `reservation-get` answers the CONFIGURATION FILE's copy when a client is in both stores, with `database` it
+    answers the database's copy (result 3 for a file-only client), and `reservation-del`, `reservation-add` and `reservation-update`
+    accept the argument on kea-dhcp4 3.0.5, 3.2.1 and 3.3.4. The argument sits beside the others, not inside `reservation`. A write of a
+    database reservation reads, changes, checks and puts back in the DATABASE only: the file's copy is never taken for the database's.
+    `reservation-update` replaces the WHOLE reservation (what is not sent is dropped), and when Kea refuses its add half the row is gone
+    (FACTS.md K3 f): a caller that sends one reads again afterward.
   - in Kea's CONFIGURATION FILE: Jen's own change set (`kea_changeset.apply_change`), which plans, tests, writes, verifies, records a
     revision in Config history and puts back, on every server and on either transport. ONE change set per thing a person did, however
     many reservations it carries (KEASTORE-016). Never `reservation-add` with `operation-target: memory`: that changes the running
@@ -29,11 +35,13 @@ logger = logging.getLogger(__name__)
 
 CONFIG = _hosts.CONFIG
 DATABASE = _hosts.DATABASE
+#: The value of Kea's `operation-target` argument that names the hosts database.
+DATABASE_TARGET = "database"
 
 #: What a page says, before a save, about a reservation that is kept in the configuration file.
 APPLIES_WHOLE_CONFIG = (
     "This reservation is kept in Kea's configuration file. Saving applies Kea's whole configuration, and Kea answers no DHCP "
-    "request while it does: a moment on most networks, a second or two with many thousands of leases."
+    "request while it does: a moment on most networks, about half a second with 50,000 leases and up to two seconds with 200,000."
 )
 RESTARTS_KEA = (
     "This reservation is kept in Kea's configuration file, and Jen changes that file on the Kea server and restarts Kea: clients "
@@ -89,21 +97,41 @@ def _send(command: str, arguments: dict) -> dict:
 
 
 def kea_add(reservation: dict) -> dict:
-    """`reservation-add` of one reservation (with its `subnet-id`). Kea's reply, as `kea_command` gives it."""
-    return _send("reservation-add", {"reservation": reservation})
+    """`reservation-add` of one reservation (with its `subnet-id`) to the database. Kea's reply, as `kea_command` gives it."""
+    return _send("reservation-add", {"reservation": reservation, "operation-target": DATABASE_TARGET})
+
+
+def kea_update(reservation: dict) -> dict:
+    """`reservation-update` of one database reservation with the WHOLE reservation (FACTS.md K3). Kea's reply."""
+    return _send("reservation-update", {"reservation": reservation, "operation-target": DATABASE_TARGET})
 
 
 def kea_delete(subnet_id: int, id_type: str, identifier: str) -> dict:
     """`reservation-del` of one client in one subnet. Kea's reply."""
-    return _send("reservation-del", {"subnet-id": subnet_id, "identifier-type": id_type, "identifier": identifier})
+    return _send(
+        "reservation-del",
+        {
+            "subnet-id": subnet_id,
+            "identifier-type": id_type,
+            "identifier": identifier,
+            "operation-target": DATABASE_TARGET,
+        },
+    )
 
 
 def kea_get(subnet_id: int, id_type: str, identifier: str) -> dict:
-    """`reservation-get` of one client in one subnet: Kea's reply, whose `arguments` is the reservation as Kea holds it."""
+    """`reservation-get` of one client in one subnet, in the DATABASE: Kea's reply, whose `arguments` is the database's reservation
+    (result 3 for a client only the file holds)."""
     from jen.services import kea as _kea
 
     return _kea.kea_command(
-        "reservation-get", arguments={"subnet-id": subnet_id, "identifier-type": id_type, "identifier": identifier}
+        "reservation-get",
+        arguments={
+            "subnet-id": subnet_id,
+            "identifier-type": id_type,
+            "identifier": identifier,
+            "operation-target": DATABASE_TARGET,
+        },
     )
 
 

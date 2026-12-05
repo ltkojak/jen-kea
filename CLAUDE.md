@@ -274,8 +274,9 @@ warning and recording a null status. Config mutation is pure (`jen/services/kea_
   `kea_authoring.py::render_install_helper_script` (deploys the helper once). No route
   shells out to `ssh` (except ddns.py's non-sudo `dig`/`host` lookup). A source-guard
   test in `tests/test_kea_host.py` enforces both.
-- Kea's systemd unit is `kea-dhcpX-server` on ISC packages and `isc-kea-dhcpX-server` on
-  older Debian/Ubuntu packages — the helper (`_resolve_unit`) and the legacy fallback
+- Kea's systemd unit is `isc-kea-dhcpX-server` on ISC packages (what Kea 3 comes from: the dpkg and unit files of the
+  3.0.5, 3.2.1 and 3.3.4 images, pass on 7.3.0-beta.5, reader E) and `kea-dhcpX-server` on the distribution's own, older
+  Debian/Ubuntu packages — the helper (`_resolve_unit`) and the legacy fallback
   both try both.
 - **The Kea host owns the restore of investigation logging (v5.68.0-beta.29, Q165).** `jen-kea-helper` build 15 arms a root-owned systemd timer (`investigation-arm`;
   `--self-restore [--now]`; state in `/var/lib/jen-kea-helper/`) when logging goes on and puts the `kea-dhcp4` logger back at the deadline with Jen stopped, its database down or

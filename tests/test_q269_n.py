@@ -389,6 +389,15 @@ class TestTheAlertLoopKeepsTheLeaseHalf:
 
         monkeypatch.setattr(extensions, "KEA_DB_HOLDS_HOSTS", False)
         yes_world.lease(mac="AABBCC680099", ip=f"{EAST_NET}.98")
+        with (
+            db.cursor() as cur
+        ):  # (Q270, BS8) a device Jen already knows is kept current; one it has never seen waits for a cycle that can tell
+            cur.execute(
+                "INSERT INTO devices (mac, last_ip, last_subnet_id, first_seen, last_seen) "
+                "VALUES ('aa:bb:cc:68:00:99', %s, %s, DATE_SUB(NOW(), INTERVAL 90 DAY), DATE_SUB(NOW(), INTERVAL 60 DAY))",
+                (f"{EAST_NET}.98", EAST),
+            )
+        db.commit()
         yes_world.go_down()
         clock = {"now": datetime(2026, 1, 1, tzinfo=timezone.utc)}
         monkeypatch.setattr(alerts, "_utcnow", lambda: clock["now"])
@@ -413,11 +422,63 @@ class TestTheAlertLoopKeepsTheLeaseHalf:
             alerts.check_alerts()
         db.commit()
         with db.cursor() as cur:
-            cur.execute("SELECT COUNT(*) AS n FROM devices WHERE mac='aa:bb:cc:68:00:99'")
-            assert cur.fetchone()["n"] == 1, "the device inventory (the lease half) ran"
+            cur.execute(
+                "SELECT last_seen > DATE_SUB(NOW(), INTERVAL 1 DAY) AS fresh FROM devices WHERE mac='aa:bb:cc:68:00:99'"
+            )
+            assert cur.fetchone()["fresh"] == 1, "the device inventory (the lease half) ran"
         db.commit()
         assert any("reservations could not be read" in r.getMessage() for r in caplog.records)
         assert not any("Alert thread error" in r.getMessage() for r in caplog.records)
+
+    def test_a_lease_that_arrived_in_an_unreadable_cycle_is_announced_by_the_next_readable_one(
+        self, db, yes_world, monkeypatch
+    ):
+        """(Q270, BS31 b; KEASTORE-018, reader E's mutation K018: `if reservations_read:` -> `if True:` before `last_seen_leases = current_leases`.) Three cycles: the first is readable and
+        has no lease (the baseline); a lease arrives and Kea goes silent for the second (reservations unreadable); Kea answers again for the third. The lease is announced ONCE, by the third:
+        a cycle that could not tell reserved from not leaves what it remembered as it was."""
+        from datetime import datetime, timedelta, timezone
+
+        from jen.services import alerts
+
+        monkeypatch.setattr(extensions, "KEA_DB_HOLDS_HOSTS", False)
+        arrived = f"{EAST_NET}.97"
+        clock = {"now": datetime(2026, 1, 1, tzinfo=timezone.utc)}
+        monkeypatch.setattr(alerts, "_utcnow", lambda: clock["now"])
+        monkeypatch.setattr(alerts, "run_snapshot_pass", lambda: None)
+        monkeypatch.setattr(alerts, "send_daily_summary", lambda: None)
+        monkeypatch.setitem(alerts.__dict__, "__kea_is_up", lambda **k: True)
+        monkeypatch.setitem(alerts.__dict__, "__kea_command", lambda *a, **k: {"result": 1})
+        monkeypatch.setitem(alerts.__dict__, "__get_active_kea_server", lambda: None)
+        monkeypatch.setitem(alerts.__dict__, "__check_config_drift", list)
+        sent = []  # (cycle, kind, ip)
+        cycle = {"n": 0}
+        monkeypatch.setattr(alerts, "send_alert", lambda kind, **k: sent.append((cycle["n"], kind, k.get("ip"))))
+        import time as _time
+
+        class Stop(BaseException):
+            pass
+
+        sleeps = {"n": 0}
+
+        def fake_sleep(seconds):
+            # six sleeps precede the body of a cycle: the world for body k is set at sleep 6k
+            clock["now"] += timedelta(seconds=seconds)
+            sleeps["n"] += 1
+            if sleeps["n"] % 6 == 0:
+                cycle["n"] = sleeps["n"] // 6
+                if cycle["n"] == 2:
+                    yes_world.lease(ip=arrived, mac="AABBCC680097")
+                    yes_world.go_down()
+                elif cycle["n"] == 3:
+                    yes_world.come_back()
+                elif cycle["n"] == 4:
+                    raise Stop
+
+        monkeypatch.setattr(_time, "sleep", fake_sleep)
+        with pytest.raises(Stop):
+            alerts.check_alerts()
+        announced = [row for row in sent if row[1] in ("new_lease", "new_reserved_lease") and row[2] == arrived]
+        assert announced == [(3, "new_lease", arrived)], sent
 
 
 # ── BR17 ─────────────────────────────────────────────────────────────────────

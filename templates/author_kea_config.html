@@ -6,7 +6,7 @@
     <p>For a Kea install with no config yet on <strong>{{ target_server.name or target_server.ssh_host }}</strong>. This is not for editing an existing subnet — use Subnets → Edit for that. Replacing a Windows DHCP or ISC dhcpd server? Author the starting config here first, then bring its scopes across with <a href="{{ url_for('subnets.import_windows') }}">Import from Windows DHCP</a> or <a href="{{ url_for('subnets.import_isc') }}">Import from ISC DHCP</a>.</p>
 </div>
 
-<div class="alert alert-warning">{{ icon("triangle-alert") }} This writes a whole new Kea config file — a bigger change than a normal subnet edit. It will not touch HA peer setup, and only includes the <code>host_cmds</code> and <code>lease_cmds</code> hooks Jen itself relies on. Review the generated config in the preview step before applying.</div>
+<div class="alert alert-warning">{{ icon("triangle-alert") }} This writes a whole new Kea config file — a bigger change than a normal subnet edit. It will not touch HA peer setup, and only includes the hooks Jen itself relies on: <code>host_cmds</code>, <code>lease_cmds</code>, and Kea's MySQL backend where a MySQL database is named. Review the generated config in the preview step before applying.</div>
 
 {% for s in api_servers %}<div class="alert alert-warning" data-author-api-server>{{ s.name }}: {{ s.sentence }}.</div>{% endfor %}
 {% if direct_mode %}
@@ -138,6 +138,7 @@ Each server is authored from its <em>own</em> API settings and binds its <em>own
         <div class="u-d77151">Generated config &amp; validation result</div>
         <div id="preview-json" style="font-size:11px;background:var(--surface);border-radius:var(--radius);padding:10px;max-height:300px;overflow:auto;white-space:pre-wrap;font-family:monospace;margin-bottom:10px;"></div>
         <div id="preview-servers" class="u-2e04ad"></div>
+        <p id="preview-start-note" class="u-5872de">A passed test does not start Kea: after applying, check that the service is running.</p>
         <div class="u-a76d59">
             <button type="button" class="btn btn-danger" id="apply-btn" disabled>{{ icon("circle-check") }} Write this config</button>
             <button type="button" class="btn btn-secondary" id="preview-cancel-btn">✕ Cancel</button>

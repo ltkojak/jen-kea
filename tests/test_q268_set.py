@@ -146,7 +146,9 @@ class TestRow:
     def test_what_has_no_identifier_type_is_no_row(self, raw):
         assert host_set.row_of(raw, 1, "config") is None
 
-    @pytest.mark.parametrize("bad", ["zz", "abc", "", "'", "''", None, 12])
+    @pytest.mark.parametrize(
+        "bad", ["zz", "", "'", "''", "1::2", None, 12]
+    )  # (Q270) "abc" is `0ABC` to the daemon: see test_q270_r
     def test_an_identifier_jen_cannot_read_is_a_row_with_no_key(self, bad):
         row = host_set.row_of({"hw-address": bad, "ip-address": "10.0.0.8"}, 1, "config")
         assert row is not None and row["mac_hex"] == "" and row["key"] is None
@@ -525,9 +527,8 @@ class TestDatabaseRowsFromKea:
         assert len(kea.calls) == 4
         for command, arguments in kea.calls:
             assert command == "reservation-get-page"
-            assert (
-                arguments["operation-target"] == "database" and arguments["limit"] == host_set.HOST_PAGE_LIMIT == 1000
-            )
+            # (Q270, outside review finding 3) Kea reads no `operation-target` for a page (FACTS.md K4): only the one limit is sent
+            assert "operation-target" not in arguments and arguments["limit"] == host_set.HOST_PAGE_LIMIT == 1000
 
     def test_result_2_names_the_hook(self, kea):
         kea.fail["reservation-get-page"] = {"result": 2, "text": "'reservation-get-page' command not supported."}

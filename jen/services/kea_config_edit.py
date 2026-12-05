@@ -31,6 +31,7 @@ silent no-op on edit). Adds create/delete shared network and move-subnet.
 from __future__ import annotations
 
 import copy
+import re
 
 from jen.services import dhcp_options as _opts_catalog
 from jen.services import kea_classes as _classes
@@ -1175,15 +1176,44 @@ def restore_logger_output(cfg: dict, snapshot: dict):
 RESERVATION_IDENTIFIERS = ("hw-address", "duid", "circuit-id", "client-id", "flex-id")
 
 
-def reservation_identifier_hex(value) -> str | None:
-    """An identifier as Kea writes one in a reservation, as hex in capitals: bytes with or without colons, `0x...`, or text in single
-    quotes. None for anything else. The same reading as `kea_store.host_set._hex_of` (`tests/vectors/reservation_identifiers.json`
-    holds the two equal): this module imports nothing that opens a connection."""
+_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
+
+
+def identifier_bytes(value: object) -> str | None:
+    """THE one reading of a reservation identifier (Q270, BS9): its bytes as hex in capitals, the way KEA reads one, or None for a value Kea would not read. Taken from what the daemon
+    answered (kea-dhcp4 3.0.5, 3.2.1 and 3.3.4: `kea-dhcp4 -t` and `config-get`, the pass on v7.3.0-beta.5, readers D and F): text in single quotes is its UTF-8 bytes; a `0x` prefix and case are
+    ignored; WITH a separator (`:` or a space) each group is one byte and a one-digit group gets a leading zero (`1:2:3:4:5:6` runs as `01:02:03:04:05:06`, `1:2:3` as `01:02:03`); WITHOUT a
+    separator an odd count of digits gets ONE leading zero (`abc` runs as `0ABC`, `aabbccddeef` as `0a:ab:bc:cd:de:ef`). The record differs from the brief on ONE point: `-` is NOT a separator
+    (`aa-bb-cc-dd-ee-02` is refused by `kea-dhcp4 -t`: "invalid host identifier value"), so a value with a dash is no identifier and is only ever equal to itself. A group of more than two digits
+    or an empty group is not read either."""
     if not isinstance(value, str):
         return None
     text = value.strip()
     if len(text) >= 2 and text[0] == "'" and text[-1] == "'":
         return text[1:-1].encode("utf-8").hex().upper() or None
+    if text[:2] in ("0x", "0X"):
+        text = text[2:]
+    if ":" in text or " " in text:
+        groups = re.split(r"[: ]", text)
+        if any(not 1 <= len(g) <= 2 or not set(g) <= _HEX_DIGITS for g in groups):
+            return None
+        return "".join(g.zfill(2) for g in groups).upper()
+    if not text or not set(text) <= _HEX_DIGITS:
+        return None
+    return text.zfill(len(text) + len(text) % 2).upper()
+
+
+def reservation_identifier_hex(value) -> str | None:
+    """An identifier as Jen reads one out of a reservation, as hex in capitals: `identifier_bytes` (the way Kea reads it). (Q270) One spelling Kea
+    refuses is still read, with the same bytes it always was, because a PERSON may type it into a file or a form and Jen has always accepted it:
+    an unquoted value with a dash (`aa-bb-cc-dd-ee-ff`), its dashes, colons and spaces dropped and an even count of digits left. None for anything
+    else. `kea_store.host_set._hex_of` is this function (`tests/vectors/reservation_identifiers.json` holds the readings)."""
+    found = identifier_bytes(value)
+    if found is not None or not isinstance(value, str):
+        return found
+    text = value.strip()
+    if "-" not in text or text[:1] == "'":
+        return None
     if text[:2] in ("0x", "0X"):
         text = text[2:]
     text = text.replace(":", "").replace("-", "").replace(" ", "")
@@ -1228,8 +1258,14 @@ def add_reservations4(cfg, items):
     """Add reservations to the configuration file. `items` is a list of `(subnet_id, reservation)`, each reservation as Kea writes one
     in a subnet (no `subnet-id` of its own). Returns (cfg, code): "ok"; "nosubnet" when a subnet is not in this configuration;
     "exists" when the file already reserves that client or that address in that subnet; "invalid" for a reservation with no identifier
-    Kea knows. Any code but "ok" leaves the configuration as it was: a change set never adds a part of what was asked."""
+    Kea knows. Any code but "ok" leaves the configuration as it was: a change set never adds a part of what was asked.
+
+    (Q270) The address half of "exists" is Kea's own rule, read from the configuration being changed: where it says
+    `ip-reservations-unique: false` a second CLIENT may be reserved an address another client has, and is added. A second reservation of
+    one client in one subnet is refused whatever the switch says, as Kea refuses it."""
     cfg = copy.deepcopy(cfg)
+    section = cfg.get("Dhcp4") if isinstance(cfg, dict) else None
+    addresses_are_unique = not (isinstance(section, dict) and section.get("ip-reservations-unique") is False)
     for subnet_id, reservation in items:
         holder = _reservation_holder4(cfg, subnet_id)
         if holder is None:
@@ -1245,7 +1281,7 @@ def add_reservations4(cfg, items):
         for held in existing:
             if _is_reservation_of(held, id_name, hexed):
                 return cfg, "exists"
-            if address and isinstance(held, dict) and held.get("ip-address") == address:
+            if addresses_are_unique and address and isinstance(held, dict) and held.get("ip-address") == address:
                 return cfg, "exists"
         added = copy.deepcopy(reservation)
         added.pop("subnet-id", None)

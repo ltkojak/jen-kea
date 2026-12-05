@@ -172,9 +172,14 @@ def _is_reservation_identifier(path: str) -> bool:
     return key in RESERVATION_IDENTIFIER_KEYS and holder.endswith("[]") and _is_reservation_list(holder[:-2])
 
 
+#: THE one reading of a reservation identifier lives in the pure module `kea_config_edit` (Q270, lane T's rule moved so that the file's
+#: reservations are keyed by it too); this is the same function under the name this module has always had.
+identifier_bytes = _edit.identifier_bytes
+
+
 def _same_identifier(running: str, candidate: str) -> bool:
-    """Two spellings of one identifier: the same bytes. A value that is not an identifier Kea would read (odd digits, not hex) is only ever equal to itself."""
-    a, b = _edit.reservation_identifier_hex(running), _edit.reservation_identifier_hex(candidate)
+    """Two spellings of one identifier: the same bytes by `identifier_bytes`. A value that is not an identifier Kea would read is only ever equal to itself."""
+    a, b = identifier_bytes(running), identifier_bytes(candidate)
     return running == candidate if a is None or b is None else a == b
 
 
@@ -185,7 +190,7 @@ def _reservation_identity(entry: object):
     found = []
     for key in RESERVATION_IDENTIFIER_KEYS:
         if key in entry:
-            hexed = _edit.reservation_identifier_hex(entry[key])
+            hexed = identifier_bytes(entry[key])
             if hexed is None:
                 return None
             found.append((key, hexed))

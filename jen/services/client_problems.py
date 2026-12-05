@@ -1042,8 +1042,20 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
                 # never be inserted - is counted, or Health would stay green for a server whose sweep never completes (the second pass, Q172, finding 4)
                 if not (log_read and isinstance(e, (pymysql.err.OperationalError, pymysql.err.InterfaceError))):
                     _note_server(sid, False, type(e).__name__, now)
+        held_kinds = DB_KINDS
         try:
-            state = from_declined(_declined_rows()) + from_held(_held_rows())
+            # (Q270, BS22) a pass that could not read the reservations opens nothing from them and resolves nothing whose evidence is one: the
+            # "held by another client" problem keeps its first_seen until a pass that can tell
+            try:
+                __store.require_config_rows()
+                held = from_held(_held_rows())
+            except __store.StoreUnavailable as e:
+                held = []
+                held_kinds = tuple(k for k in DB_KINDS if k != "reservation-held")
+                logger.warning(
+                    f"client_problems: reservations could not be read, so held-by-another is left as it was: {e.sentence}"
+                )
+            state = from_declined(_declined_rows()) + held
             with __db.jen_db() as db, db.cursor() as cur:
                 for p in state:
                     subnet_id = p["subnet_id"] or event_subnet(p["ip"], None)
@@ -1052,11 +1064,11 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
                         (DB_SERVER_ID, p["kind"], p["mac"], p["ip"], subnet_id, subnet_id, now, now, p["detail"][:255]),
                     )
                 # a state that is no longer there is resolved at once - it is a fact about now, not an event that may recur
-                marks = ",".join(["%s"] * len(DB_KINDS))
+                marks = ",".join(["%s"] * len(held_kinds))
                 cur.execute(
                     f"UPDATE client_problems SET resolved_at=%s WHERE server_id=%s AND generation=0 AND kind IN ({marks}) "  # nosec B608 - %s placeholders only
                     "AND resolved_at IS NULL AND last_seen < %s",
-                    (now, DB_SERVER_ID, *DB_KINDS, now),
+                    (now, DB_SERVER_ID, *held_kinds, now),
                 )
             summary["state_rows"] = len(state)
         except Exception as e:
@@ -1064,8 +1076,11 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
             summary["errors"].append(f"lease database: {type(e).__name__}")
         try:
             with __db.jen_db() as db, db.cursor() as cur:
+                # (Q270, BS22) the age rule does not close a held-by-another problem on a sweep that could not read the reservations either
+                keep_open = "" if "reservation-held" in held_kinds else " AND kind <> 'reservation-held'"
                 cur.execute(
-                    "UPDATE client_problems SET resolved_at=%s WHERE resolved_at IS NULL AND last_seen < %s",
+                    "UPDATE client_problems SET resolved_at=%s WHERE resolved_at IS NULL AND last_seen < %s"
+                    + keep_open,  # nosec B608 - fixed text
                     (now, now - RESOLVE_AFTER),
                 )
                 summary["resolved"] = cur.rowcount

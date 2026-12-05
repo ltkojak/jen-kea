@@ -365,6 +365,29 @@ class TestEditReservation:
             # Simulate what a real Kea server does to the hosts table on
             # reservation-del/reservation-add: delete-then-reinsert, which
             # assigns a brand new AUTO_INCREMENT host_id.
+            if "reservation-update" in cmd:  # (Q270) the edit is one update, which Kea does as a delete and an add
+                with db.cursor() as cur:
+                    cur.execute("DELETE FROM hosts WHERE host_id=%s", (old_host_id,))
+                    cur.execute(
+                        "INSERT INTO hosts (dhcp_identifier, dhcp_identifier_type, "
+                        "dhcp4_subnet_id, ipv4_address, hostname) "
+                        "VALUES (UNHEX('aabbccddee99'), 0, 1, INET_ATON('10.99.0.50'), 'churn-test-renamed')"
+                    )
+                db.commit()
+                return {"result": 0, "text": "updated", "arguments": {}}
+            if (
+                "reservation-get" in cmd
+            ):  # (Q270) the edit reads the reservation from Kea's database first, and refuses when it cannot
+                return {
+                    "result": 0,
+                    "text": "Host found.",
+                    "arguments": {
+                        "subnet-id": 1,
+                        "hw-address": "aa:bb:cc:dd:ee:99",
+                        "ip-address": "10.99.0.50",
+                        "hostname": "churn-test",
+                    },
+                }
             if "reservation-del" in cmd:
                 with db.cursor() as cur:
                     cur.execute("DELETE FROM hosts WHERE host_id=%s", (old_host_id,))
@@ -415,9 +438,9 @@ class TestEditReservation:
 
 
 class TestARefusedEditLeavesTheReservationAlone:
-    """v5.69.0-beta.3 (Q172, item 8): the edit is Kea's reservation-del followed by reservation-add. The hostname and the DNS override were validated only by Kea, AFTER the
-    delete, so a typo in either removed the reservation and the client lost its address. Now they are checked first, with the add route's own validators, and an add Kea refuses
-    anyway puts the ORIGINAL back."""
+    """v5.69.0-beta.3 (Q172, item 8): the hostname and the DNS override were validated only by Kea, AFTER the delete, so a typo in either removed the reservation and the client lost
+    its address. Now they are checked first, with the add route's own validators. (Q270, BS2) The edit is ONE `reservation-update`, which Kea does as a delete and an add: an update Kea
+    refuses after its delete leaves the row gone, and Jen puts the ORIGINAL back."""
 
     MAC_HEX = "aabbccddee77"
     IP = "10.99.0.77"
@@ -455,37 +478,53 @@ class TestARefusedEditLeavesTheReservationAlone:
 
         state = {
             "calls": [],
-            "refuse_hostnames": set(),
+            "refuse_hostnames": set(),  # an update to one of these names is refused AFTER Kea's delete: the row is gone (FACTS.md K3 f)
             "refuse_restore": False,
-            "delete_result": 0,
-            "delete_applies_but_errors": False,  # a lost reply: Kea removed the row, `kea_command` says result 1
-            "add_applies_but_errors": False,  # likewise for the new reservation
-            "held": None,  # what `reservation-get` answers (the reservation as Kea holds it)
+            "update_result": 0,  # not 0: the update is refused BEFORE it touches the row
+            "update_applies_but_errors": False,  # a lost reply: Kea applied the update, `kea_command` says it did not answer
+            "held": None,  # what `reservation-get` answers (the reservation as Kea holds it); None: what the `hosts` table holds
         }
 
         def command(cmd, *a, **kw):
             args = kw.get("arguments") or {}
             state["calls"].append((cmd, args))
             if cmd == "reservation-get":
-                if state["held"] is None:
-                    return {"result": 3, "text": "not found"}
-                return {"result": 0, "arguments": state["held"]}
-            if cmd == "reservation-del":
-                if state["delete_result"] == 0 or state["delete_applies_but_errors"]:
-                    with db.cursor() as cur:
-                        cur.execute("DELETE FROM hosts WHERE HEX(dhcp_identifier)=%s", (self.MAC_HEX.upper(),))
-                    db.commit()
-                return {
-                    "result": state["delete_result"],
-                    "text": "deleted" if state["delete_result"] == 0 else "not deleted",
+                with db.cursor() as cur:
+                    cur.execute(
+                        "SELECT hostname, host_id FROM hosts WHERE HEX(dhcp_identifier)=%s", (self.MAC_HEX.upper(),)
+                    )
+                    row = cur.fetchone()
+                    options = []
+                    if row:
+                        cur.execute(
+                            "SELECT formatted_value FROM dhcp4_options WHERE host_id=%s AND code=6", (row["host_id"],)
+                        )
+                        options = [
+                            {"name": "domain-name-servers", "data": o["formatted_value"]} for o in cur.fetchall()
+                        ]
+                db.commit()
+                if not row:
+                    return {"result": 3, "text": "Host not found."}
+                if state["held"] is not None:  # the reservation as the test says Kea holds it, while its row is there
+                    return {"result": 0, "arguments": state["held"]}
+                found = {
+                    "subnet-id": 1,
+                    "hw-address": "aa:bb:cc:dd:ee:77",
+                    "ip-address": self.IP,
+                    "hostname": row["hostname"],
                 }
-            if cmd == "reservation-add":
+                if options:
+                    found["option-data"] = options
+                return {"result": 0, "arguments": found}
+            if cmd == "reservation-update":
                 res = args["reservation"]
-                if res.get("hostname") in state["refuse_hostnames"] or (
-                    state["refuse_restore"] and res.get("hostname") == "original-host"
-                ):
+                if state["update_result"] != 0:
+                    return {"result": 1, "text": "not updated"}
+                with db.cursor() as cur:
+                    cur.execute("DELETE FROM hosts WHERE HEX(dhcp_identifier)=%s", (self.MAC_HEX.upper(),))
+                db.commit()
+                if res.get("hostname") in state["refuse_hostnames"]:
                     return {"result": 1, "text": "Kea refused the reservation"}
-                lost = state["add_applies_but_errors"] and res.get("hostname") == "renamed"
                 with db.cursor() as cur:
                     cur.execute(
                         "INSERT INTO hosts (dhcp_identifier, dhcp_identifier_type, dhcp4_subnet_id, ipv4_address, hostname) "
@@ -493,7 +532,23 @@ class TestARefusedEditLeavesTheReservationAlone:
                         (self.MAC_HEX, self.IP, res.get("hostname", "")),
                     )
                 db.commit()
-                return {"result": 1, "text": "timed out"} if lost else {"result": 0, "text": "added"}
+                if state["update_applies_but_errors"]:
+                    return {"result": 1, "text": "timed out", "transport": "timeout"}
+                return {"result": 0, "text": "updated"}
+            if cmd == "reservation-add":
+                res = args["reservation"]
+                if res.get("hostname") in state["refuse_hostnames"] or (
+                    state["refuse_restore"] and res.get("hostname") == "original-host"
+                ):
+                    return {"result": 1, "text": "Kea refused the reservation"}
+                with db.cursor() as cur:
+                    cur.execute(
+                        "INSERT INTO hosts (dhcp_identifier, dhcp_identifier_type, dhcp4_subnet_id, ipv4_address, hostname) "
+                        "VALUES (UNHEX(%s), 0, 1, INET_ATON(%s), %s)",
+                        (self.MAC_HEX, self.IP, res.get("hostname", "")),
+                    )
+                db.commit()
+                return {"result": 0, "text": "added"}
             return {"result": 0, "arguments": {}}
 
         monkeypatch.setattr(kea_svc, "kea_command", command)
@@ -517,7 +572,9 @@ class TestARefusedEditLeavesTheReservationAlone:
             follow_redirects=True,
         )
         assert b"Invalid DNS: not-an-ip" in r.data
-        assert [c for c, _a in kea["calls"] if c in ("reservation-del", "reservation-add")] == [], "Kea was never asked"
+        assert [
+            c for c, _a in kea["calls"] if c in ("reservation-update", "reservation-del", "reservation-add")
+        ] == [], "Kea was never asked"
         rows = self._hosts(db)
         assert [(x["host_id"], x["hostname"]) for x in rows] == [(reservation, "original-host")]
 
@@ -531,7 +588,7 @@ class TestARefusedEditLeavesTheReservationAlone:
         assert not kea["calls"]
         assert [x["hostname"] for x in self._hosts(db)] == ["original-host"]
 
-    def test_an_add_that_kea_refuses_after_the_delete_puts_the_original_back(
+    def test_an_update_that_kea_refuses_after_its_delete_puts_the_original_back(
         self, logged_in_client, db, reservation, kea
     ):
         kea["refuse_hostnames"] = {"renamed"}
@@ -541,15 +598,17 @@ class TestARefusedEditLeavesTheReservationAlone:
             follow_redirects=True,
         )
         assert b"put back with its address, hostname and options" in r.data
+        assert [a["reservation"]["hostname"] for c, a in kea["calls"] if c == "reservation-update"] == ["renamed"]
         adds = [a["reservation"] for c, a in kea["calls"] if c == "reservation-add"]
-        assert len(adds) == 2 and adds[0]["hostname"] == "renamed"
-        assert adds[1] == {
-            "subnet-id": 1,
-            "hw-address": "AA:BB:CC:DD:EE:77",  # as the route formats it (Kea reads the identifier case-insensitively)
-            "ip-address": self.IP,
-            "hostname": "original-host",
-            "option-data": [{"name": "domain-name-servers", "data": "10.99.0.1"}],
-        }, "the original, including the DNS override it had"
+        assert adds == [
+            {
+                "subnet-id": 1,
+                "hw-address": "aa:bb:cc:dd:ee:77",  # as Kea gave it when the reservation was read
+                "ip-address": self.IP,
+                "hostname": "original-host",
+                "option-data": [{"name": "domain-name-servers", "data": "10.99.0.1"}],
+            }
+        ], "the original, including the DNS override it had"
         rows = self._hosts(db)
         assert [x["hostname"] for x in rows] == ["original-host"]
         # (Q267) the note is where it was: it is held by the reservation's key, and the reservation put back has the key it had
@@ -570,46 +629,32 @@ class TestARefusedEditLeavesTheReservationAlone:
         assert b"could NOT be put back" in r.data and self.IP.encode() in r.data
         assert list(self._hosts(db)) == []
 
-    def test_a_delete_kea_refuses_adds_nothing(self, logged_in_client, db, reservation, kea):
-        kea["delete_result"] = 1
+    def test_an_update_kea_refuses_before_it_touches_the_row_changes_nothing(
+        self, logged_in_client, db, reservation, kea
+    ):
+        kea["update_result"] = 1
         r = logged_in_client.post(
             f"/reservations/edit/{reservation}", data={"hostname": "renamed", "dns_override": ""}, follow_redirects=True
         )
         assert b"the reservation was not changed" in r.data
-        assert [c for c, _a in kea["calls"]] == ["reservation-get", "reservation-del"]
+        assert [c for c, _a in kea["calls"] if c != "config-get"] == [
+            "reservation-get",
+            "reservation-update",
+            "reservation-get",
+        ]
         assert [x["hostname"] for x in self._hosts(db)] == ["original-host"]
 
-    def test_a_lost_reply_on_the_delete_does_not_strand_the_client_without_an_address(
-        self, logged_in_client, db, reservation, kea
-    ):
-        """The second pass (finding 1): Kea APPLIED the delete and the reply was lost - `kea_command` says result 1. The row is gone, so the edit goes on and adds."""
-        kea["delete_applies_but_errors"] = True
-        kea["delete_result"] = 1
+    def test_a_lost_reply_on_the_update_is_told_and_nothing_more_is_sent(self, logged_in_client, db, reservation, kea):
+        """(Q270, BS2) Kea APPLIED the update and the reply was lost. The edit says so and sends no delete and no add, so a Kea that answers late cannot be answered with a second change."""
+        kea["update_applies_but_errors"] = True
         r = logged_in_client.post(
             f"/reservations/edit/{reservation}",
             data={"hostname": "renamed", "dns_override": "", "notes": "edited note"},
             follow_redirects=True,
         )
-        assert b"not changed" not in r.data and b"Reservation updated" in r.data
+        assert b"Kea did not answer in time" in r.data and b"Reservation updated" not in r.data
+        assert [c for c, _a in kea["calls"] if c != "config-get"] == ["reservation-get", "reservation-update"]
         assert [x["hostname"] for x in self._hosts(db)] == ["renamed"], "the reservation exists, edited"
-
-    def test_a_lost_reply_on_the_add_is_a_success_not_a_put_back(self, logged_in_client, db, reservation, kea):
-        """The second pass (finding 2): Kea applied the NEW reservation and the reply was lost. It exists; the original is not put back on top of it."""
-        kea["add_applies_but_errors"] = True
-        r = logged_in_client.post(
-            f"/reservations/edit/{reservation}",
-            data={"hostname": "renamed", "dns_override": "", "notes": "edited note"},
-            follow_redirects=True,
-        )
-        assert b"could NOT be put back" not in r.data and b"Reservation updated" in r.data
-        adds = [a["reservation"] for c, a in kea["calls"] if c == "reservation-add"]
-        assert len(adds) == 1, "the original was not added on top of the new one"
-        rows = self._hosts(db)
-        assert [x["hostname"] for x in rows] == ["renamed"]
-        with db.cursor() as cur:
-            cur.execute("SELECT notes FROM reservation_notes WHERE host_id=%s", (rows[0]["host_id"],))
-            assert cur.fetchone()["notes"] == "edited note"
-        db.commit()
 
     def test_what_the_form_does_not_show_travels_with_the_edit_and_with_a_restore(
         self, logged_in_client, db, reservation, kea
@@ -631,7 +676,7 @@ class TestARefusedEditLeavesTheReservationAlone:
             data={"hostname": "renamed", "dns_override": "10.99.0.2", "notes": ""},
             follow_redirects=True,
         )
-        (new,) = [a["reservation"] for c, a in kea["calls"] if c == "reservation-add"]
+        (new,) = [a["reservation"] for c, a in kea["calls"] if c == "reservation-update"]
         assert new["client-classes"] == ["voip"] and new["boot-file-name"] == "pxelinux.0"
         assert {"name": "ntp-servers", "data": "10.99.0.9"} in new["option-data"]
         assert [o["data"] for o in new["option-data"] if o["name"] == "domain-name-servers"] == ["10.99.0.2"]

@@ -76,7 +76,8 @@ class KeaHost:
         self.build = 22
 
     def ops(self):
-        return [op for op, _payload in self.calls]
+        """Every op sent, in order - except the `status` that follows each restart (Q270, BS1), which `calls` still holds."""
+        return [op for op, payload in self.calls if not (op == "service" and (payload or {}).get("action") == "status")]
 
     def _options(self):
         """The outputs of the running `kea-dhcp4` logger; a daemon with no such logger writes to stdout."""
@@ -209,6 +210,8 @@ class KeaHost:
             self.daemon.file = copy.deepcopy(payload["config"]["Dhcp4"])
             return {"ok": True, "sha256": _sha(payload["config"]), **envelope}
         if op == "service":
+            if (payload or {}).get("action") == "status":
+                return {"ok": True, "unit": "kea-dhcp4-server", "state": "active", **envelope}
             self.daemon.restart()
             if self.daemon.expand is not None:
                 self.daemon.running = self.daemon.expand(self.daemon.running)

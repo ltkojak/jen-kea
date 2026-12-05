@@ -341,7 +341,7 @@ class TestKeaCommands:
         self._warm(kea)
         reservation = {"subnet-id": 1, **HW1}
         reply = host_writes.kea_add(reservation)
-        assert kea.calls[-1] == ("reservation-add", {"reservation": reservation})
+        assert kea.calls[-1] == ("reservation-add", {"reservation": reservation, "operation-target": "database"})
         assert reply["result"] == 2, "Kea's reply is handed back as it came"
         assert not host_set._config_cache
 
@@ -350,7 +350,7 @@ class TestKeaCommands:
         host_writes.kea_delete(4, "client-id", "010203")
         assert kea.calls[-1] == (
             "reservation-del",
-            {"subnet-id": 4, "identifier-type": "client-id", "identifier": "010203"},
+            {"subnet-id": 4, "identifier-type": "client-id", "identifier": "010203", "operation-target": "database"},
         )
         assert not host_set._config_cache
 
@@ -359,21 +359,25 @@ class TestKeaCommands:
         host_writes.kea_get(4, "hw-address", "aabbcc")
         assert kea.calls[-1] == (
             "reservation-get",
-            {"subnet-id": 4, "identifier-type": "hw-address", "identifier": "aabbcc"},
+            {"subnet-id": 4, "identifier-type": "hw-address", "identifier": "aabbcc", "operation-target": "database"},
         )
         assert host_set._config_cache, "a read leaves what was read"
 
-    def test_no_command_names_a_target(self, kea):
+    def test_every_command_names_the_database_and_none_names_memory(self, kea):
+        # (Q270, FACTS.md K1 to K3) a host command names its store: with no target `reservation-get` answers the configuration file's copy
         host_writes.kea_add({"subnet-id": 1, **HW1})
+        host_writes.kea_update({"subnet-id": 1, **HW1})
         host_writes.kea_delete(1, "hw-address", "AA")
         host_writes.kea_get(1, "hw-address", "AA")
-        assert all("operation-target" not in (arguments or {}) for _c, arguments in kea.calls)
+        assert len(kea.calls) == 4
+        assert all((arguments or {}).get("operation-target") == "database" for _c, arguments in kea.calls)
+        assert all("memory" not in str(arguments.get("operation-target")) for _c, arguments in kea.calls)
 
     def test_the_commands_are_the_only_senders_in_the_module(self):
         import pathlib
 
         source = pathlib.Path(host_writes.__file__).read_text(encoding="utf-8")
-        for command in ("reservation-add", "reservation-del", "reservation-get"):
+        for command in ("reservation-add", "reservation-del", "reservation-get", "reservation-update"):
             assert source.count(f'"{command}"') == 1
 
 

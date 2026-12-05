@@ -165,7 +165,9 @@ class TestEveryReservationReaderAnswersTheSameWithKeasDatabaseAskedThroughKea:
         answer = on_kea.answer_of(record, "reservations list (rows 26, 62)", "all", client, db)
         assert kea.page_calls, "no reservation-get-page was sent: the list was not read from Kea"
         assert kea.config_gets
-        assert {call["operation-target"] for call in kea.page_calls} == {"database"}
+        assert all(
+            "operation-target" not in call for call in kea.page_calls
+        )  # (Q270) Kea reads none for a page: FACTS.md K4
         assert len(answer["rows"]) == len(recorded["reservations list (rows 26, 62)"]["all"]["rows"])
         assert database_world.refused == []
 

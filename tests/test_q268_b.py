@@ -167,6 +167,19 @@ class World:
                 return {"result": 1, "text": self.refuse_add}
             self.db_rows.append(copy.deepcopy(res))
             return {"result": 0, "text": "Host added."}
+        if command == "reservation-update":
+            # (Q270, FACTS.md K3) the whole reservation replaces the row; one that is not there is "not found"
+            res = arguments["reservation"]
+            id_type = next(name for name in ("hw-address", "duid", "circuit-id", "client-id", "flex-id") if name in res)
+            wanted = re.sub(r"[^0-9a-f]", "", str(res[id_type]).lower())
+            for i, r in enumerate(self.db_rows):
+                if (
+                    r["subnet-id"] == res["subnet-id"]
+                    and re.sub(r"[^0-9a-f]", "", str(r.get(id_type, "")).lower()) == wanted
+                ):
+                    self.db_rows[i] = copy.deepcopy(res)
+                    return {"result": 0, "text": "Host updated."}
+            return {"result": 1, "text": "Host not updated (not found)."}
         if command == "reservation-del":
             before = len(self.db_rows)
             wanted = re.sub(r"[^0-9a-f]", "", arguments["identifier"].lower())
@@ -479,7 +492,8 @@ class TestAdd:
                     "hw-address": "aa:bb:cc:68:00:20",
                     "ip-address": f"{EAST_NET}.120",
                     "hostname": "added-one",
-                }
+                },
+                "operation-target": "database",  # (Q270) every host command names its store
             }
         ]
         assert _notes(db) == [(f"{EAST}~hw-address~aabbcc680020", None, "db note")]
@@ -639,7 +653,7 @@ class TestEdit:
         assert r.status_code == 302
         assert config_world.in_file(EAST)[0]["hostname"] == "scripted"
 
-    def test_a_database_row_is_still_deleted_and_added_with_its_extras_carried(self, logged_in_client, database_world):
+    def test_a_database_row_is_one_update_with_its_extras_carried(self, logged_in_client, database_world):
         database_world.db_rows = [
             {
                 "subnet-id": EAST,
@@ -652,19 +666,17 @@ class TestEdit:
         key = f"{EAST}~hw-address~aabbcc680040"
         logged_in_client.post(f"/reservations/edit/{key}", data={"hostname": "db-renamed", "dns_override": ""})
         assert [
-            c for c, _ in database_world.commands if c in ("reservation-get", "reservation-del", "reservation-add")
-        ] == [
-            "reservation-get",
-            "reservation-del",
-            "reservation-add",
-        ]
+            c
+            for c, _ in database_world.commands
+            if c in ("reservation-get", "reservation-update", "reservation-del", "reservation-add")
+        ] == ["reservation-get", "reservation-update"], "(Q270, BS2) ONE command: no delete, no add"
         assert database_world.applied() == []
         assert database_world.db_rows[0]["hostname"] == "db-renamed" and database_world.db_rows[0][
             "client-classes"
         ] == ["x"]
 
-    def test_a_lost_reply_to_the_delete_is_told_by_the_key(self, logged_in_client, database_world):
-        """A delete that was applied and whose reply was lost: the reservation is not there by its key, so the edit goes on."""
+    def test_a_lost_reply_to_the_update_is_told_so_and_nothing_more_is_sent(self, logged_in_client, database_world):
+        """(Q270, BS2) An update that was applied and whose reply was lost: Jen says so, and sends no delete and no add."""
         database_world.db_rows = [
             {"subnet-id": EAST, "hw-address": "aa:bb:cc:68:00:41", "ip-address": f"{EAST_NET}.71", "hostname": "lost"}
         ]
@@ -673,29 +685,30 @@ class TestEdit:
 
         def lost(command, *a, **kw):
             answer = inner(command, *a, **kw)
-            return {"result": 1, "text": "timeout"} if command == "reservation-del" else answer
+            return (
+                {"result": 1, "text": "timeout", "transport": "timeout"} if command == "reservation-update" else answer
+            )
 
         database_world.kea.fallback = lost
         logged_in_client.post(f"/reservations/edit/{key}", data={"hostname": "after-lost", "dns_override": ""})
-        assert "Reservation updated." in _flashes(logged_in_client)
+        assert any("Kea did not answer in time" in text for text in _flashes(logged_in_client))
         assert database_world.db_rows[0]["hostname"] == "after-lost"
+        assert database_world.sent("reservation-del") == [] and database_world.sent("reservation-add") == []
 
-    def test_a_refused_add_puts_the_original_back(self, logged_in_client, database_world):
+    def test_an_update_that_took_the_row_out_puts_the_original_back(self, logged_in_client, database_world):
         database_world.db_rows = [
             {"subnet-id": EAST, "hw-address": "aa:bb:cc:68:00:42", "ip-address": f"{EAST_NET}.72", "hostname": "keep"}
         ]
         key = f"{EAST}~hw-address~aabbcc680042"
         inner = database_world.command
-        calls = {"adds": 0}
 
-        def refuse_the_first_add(command, *a, **kw):
-            if command == "reservation-add":
-                calls["adds"] += 1
-                if calls["adds"] == 1:
-                    return {"result": 1, "text": "Kea says no"}
+        def refuse_the_update(command, *a, **kw):
+            if command == "reservation-update":
+                database_world.db_rows.clear()  # Kea's update is a delete and an add: a refused add leaves the row gone (FACTS.md K3 f)
+                return {"result": 1, "text": "Kea says no"}
             return inner(command, *a, **kw)
 
-        database_world.kea.fallback = refuse_the_first_add
+        database_world.kea.fallback = refuse_the_update
         logged_in_client.post(f"/reservations/edit/{key}", data={"hostname": "new-name", "dns_override": ""})
         assert any("was put back" in text for text in _flashes(logged_in_client))
         assert [r["hostname"] for r in database_world.db_rows] == ["keep"]

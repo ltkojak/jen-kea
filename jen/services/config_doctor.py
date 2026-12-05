@@ -324,8 +324,11 @@ def _check_duplicate_reservations(dhcp4_cfg, hosts) -> list[Finding]:
                     "will actually be in effect; the rest are dead entries or a failed earlier write.",
                 )
             )
+    # (Q270, BS20) with `ip-reservations-unique: false` Kea accepts two clients at one address (pass/q270/k/FACTS.md K5): the finding is for a
+    # configuration that says anything else (true, or no word: Kea's default is true). The identifier finding above is unchanged.
+    addresses_may_repeat = isinstance(dhcp4_cfg, dict) and dhcp4_cfg.get("ip-reservations-unique") is False
     for (sid, ip), rows in by_address.items():
-        if len(rows) > 1:
+        if len(rows) > 1 and not addresses_may_repeat:
             out.append(
                 _finding(
                     "duplicate_reservation_address",

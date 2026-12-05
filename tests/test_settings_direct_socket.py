@@ -1088,7 +1088,8 @@ class TestRotateKeaCa:
         old_serial = tls.load_cert(ca_crt).serial_number
         r = logged_in_client.post("/settings/infrastructure/kea-ca/rotate", follow_redirects=True)
         assert r.status_code == 200
-        ops = [(sid, op) for (sid, op, _p) in fake.calls if op != "read-config"]
+        # (Q270, BS1) the three status asks after each restart are the hold check, not a step of the rotation
+        ops = [(sid, op) for (sid, op, p) in fake.calls if op != "read-config" and (p or {}).get("action") != "status"]
         assert ops == [(1, "install-tls"), (1, "service"), (2, "install-tls"), (2, "service")]
         new_pem = pathlib.Path(ca_crt).read_text(encoding="utf-8")
         assert tls.load_cert(ca_crt).serial_number != old_serial
@@ -1121,7 +1122,8 @@ class TestRotateKeaCa:
             else {"ok": False, "error": "write-failed", "detail": "read-only fs"}
         )
         r = logged_in_client.post("/settings/infrastructure/kea-ca/rotate", follow_redirects=True)
-        ops = [(sid, op) for (sid, op, _p) in fake.calls if op != "read-config"]
+        # (Q270, BS1) the three status asks after each restart are the hold check, not a step of the rotation
+        ops = [(sid, op) for (sid, op, p) in fake.calls if op != "read-config" and (p or {}).get("action") != "status"]
         # (Q187, second pass: the target whose install was refused is re-asserted too - a refusal can be a lost reply after the helper applied it)
         assert ops == [
             (1, "install-tls"),

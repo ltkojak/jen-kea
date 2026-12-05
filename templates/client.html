@@ -276,6 +276,9 @@
 {% elif tab == "dns" %}
 <div class="card">
     <div class="card-header"><span class="card-title">DNS reconciliation</span></div>
+    {% if view.reservations_unread %}
+    <p class="u-5872de" id="client-dns-reservations-unread" role="status">Reservations could not be read, so their DNS records are not checked here: {{ view.reservations_unread }}</p>
+    {% endif %}
     {% if dns_error %}
     <p class="u-5872de">{{ dns_error }}</p>
     {% elif dns_results %}

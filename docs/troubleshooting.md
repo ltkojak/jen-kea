@@ -689,7 +689,21 @@ On an install with no Kea database the Reservations pages read and write reserva
 
 Reservations live in two places Jen reads: Kea's configuration file (asked of Kea with `config-get`, kept ten seconds) and its database. When Kea does not answer for the file, Jen no longer acts as if the file held none. Lists show what they have and say the file's reservations are missing. A delete, an Add, an import, a subnet delete, a lease release and the alerts' stale-reservation pass refuse or skip with the same sentence. The CSV export and DDNS Reconcile refuse when Jen last saw reservations in the file. Investigation says "Reservations could not be read" and the Configuration Doctor skips its four reservation checks. Nothing needs fixing in Jen: make Kea answer (Health, "Kea servers reachable"), and the next read, at most ten seconds later, clears it.
 
+On the usual install, reservations in Kea's MySQL table, with Kea stopped, a release of a lease, one or in bulk, is refused with "Jen could not tell whether this client has a reservation: ..." where 7.3.0-beta.4 deleted the lease in SQL. The refusal is the rule above applied to the release: Jen cannot tell a file-reserved client from another while Kea is silent. Start Kea (or wait for it to answer) and release again; a lease Kea no longer serves expires on its own.
+
 An Add that says "already reserved in subnet" means the address or the client has a reservation in the same subnet in the table, the configuration file or a hosts database. Kea refuses two clients at one address unless its configuration says `ip-reservations-unique: false`; with that set, Jen accepts the second client too. Open the Reservations list: a reservation Kea does not use (the same client in both places) is marked "not used by Kea".
+
+## "Kea holds two reservations for <address> in this subnet" on an Edit (7.3.0-beta.6)
+
+Kea's hosts table has no unique index on the address, so two reservations of different clients at one address can be in it (an SQL insert leaves such a pair, and Kea accepts one where `ip-reservations-unique` is `false`). With the switch `true` or absent, Kea's `reservation-update` of one of them answers "Database duplicate entry error" and, measured on kea-dhcp4 3.0.5, 3.2.1 and 3.3.4 with MySQL and PostgreSQL, deletes the row it was asked to change. Jen cannot make Kea refuse first, so it refuses first itself and sends nothing. Open the Reservations list for that subnet, delete the one of the two that should not be there, and then edit the other. If both should stay, set `ip-reservations-unique` to `false` in Kea's `Dhcp4` (Jen then edits either row).
+
+## A restore of a `kea-api` file says "not known" (7.3.0-beta.6)
+
+The line "Kea did not answer, so Jen cannot tell whether this reservation was written" means Kea stopped answering during that reservation's delete, add or put-back. Nothing more was sent for it, the restore went on with the next one, and the summary counts it as "not known". Make Kea answer and restore the same file again: a reservation that is already there is skipped. The restore acts only on Kea's hosts database; a client that is also reserved in Kea's configuration file keeps that file entry, and the database row is restored beside it.
+
+## The Reservations list is slow when reservations are in both places (7.3.0-beta.6)
+
+With Kea's reservations in its MySQL table and at least one in its configuration file, every list statement reads the whole table: about 125 ms for a page at 10,000 reservations, 1.7 s at 100,000 and 18 s at 1,000,000, and four people at once at 100,000 each wait about 7 seconds. Nothing is wrong and nothing is lost. Keep the reservations in one place above about 10,000: move the file's reservations into the table (or the table's into the file). With none in the file the list is the table's own SQL, 15 ms at 100,000.
 
 ## "This file holds Kea's MySQL tables" and other export refusals (7.3.0-beta.5)
 
@@ -783,16 +797,28 @@ disk and the daemon stopped.)
 
 ### Kea is `failed` with `start-limit-hit` after saving reservations in File mode (fixed in 7.3.0-beta.5)
 
-On a server in File mode, a save of a reservation kept in Kea's configuration file restarts Kea. systemd refuses to start a unit more than five times in ten seconds (`StartLimitBurst=5`, its default, which ISC's unit uses) and leaves it `failed`: `systemctl status kea-dhcp4-server` says `start-limit-hit` and the journal says "Start request repeated too quickly". 7.3.0-beta.4 could do this to a server with six quick saves, and its rollback restart was refused the same way. Since 7.3.0-beta.5 Jen sends at most four restarts to one daemon of one server in eleven seconds, and a fifth waits; the change says "waited N s before restarting Kea". Jen cannot see a start it did not send (yours, or a second Jen's).
+On a server in File mode, a save of a reservation kept in Kea's configuration file restarts Kea. systemd refuses to start a unit more than five times in ten seconds (`StartLimitBurst=5`, its default, which ISC's unit uses) and leaves it `failed`: `systemctl status isc-kea-dhcp4-server` says `start-limit-hit` and the journal says "Start request repeated too quickly". 7.3.0-beta.4 could do this to a server with six quick saves, and its rollback restart was refused the same way. Since 7.3.0-beta.5 Jen sends at most four restarts to one daemon of one server in eleven seconds, and a fifth waits; the change says "waited N s before restarting Kea". Jen cannot see a start it did not send (yours, or a second Jen's).
 
 To bring Kea back, on the Kea host:
 
 ```bash
-sudo systemctl reset-failed kea-dhcp4-server
-sudo systemctl start kea-dhcp4-server
+sudo systemctl reset-failed isc-kea-dhcp4-server
+sudo systemctl start isc-kea-dhcp4-server
 ```
 
-(`isc-kea-dhcp4-server` on older Ubuntu packages.) Then check Servers, Config history, for the last revision.
+(`isc-kea-dhcp4-server` is the unit of ISC's packages, which is what Kea 3 comes from; `kea-dhcp4-server` is the unit of the distribution's own, older Kea package.) Then check Servers, Config history, for the last revision.
+
+### "Kea did not stay running after the restart" (7.3.0-beta.6)
+
+The change was written and validated, and Kea started, and then it was no longer running when Jen asked again at 1, 2 and 3 seconds. A start that works for a moment is something `kea-dhcp4 -t` cannot see: a control socket on an address the host does not have, a MySQL database with no `libdhcp_mysql.so` in `hooks-libraries`, a hook that refuses to load. Jen treated it as a failed restart: every server is back on the configuration it had and was restarted on it, and the lines say so ("rolled back ... the change was NOT applied"). Nothing needs undoing. To see why Kea stopped, on the Kea host:
+
+```bash
+sudo journalctl -u isc-kea-dhcp4-server --since "10 minutes ago"
+```
+
+(`kea-dhcp4-server` on the distribution's own Kea package.) Fix what the journal names and repeat the change. The rollback's restart waits about eleven seconds first, and says "waited N s before restarting Kea", because a unit that fell over has used up systemd's start limit by itself. If Kea is `failed` with `start-limit-hit` after that, bring it back as in the entry above. Every restart in File mode takes about three seconds longer since this check was added. If instead you see "Jen could not ask whether Kea stayed running after the restart", the check could not be made (SSH or the helper did not answer) and the restart was counted as done: run `systemctl is-active` for the unit on the Kea host.
+
+A Jen that has just started waits too: it keeps no count across its own restarts, so a restart within the first eleven seconds of the process waits for that window to pass, and says so.
 
 ### Kea answers no DHCP after "unable to load leases from files while the lease file cleanup is in progress" (Kea 3.0)
 
@@ -1239,7 +1265,7 @@ Go to **Settings → Infrastructure → High Availability** and set the HA mode 
 
 1. `dhcp-ddns.enable-updates` must be `true` on the Naming tab first — D2 status is skipped entirely while it's off.
 2. In `direct` connection mode, confirm **Settings → Kea → DDNS → D2 Control Socket** (`[d2] api_url`) is set and points at D2's real control socket (conventionally port 53001) — without it, D2 has no endpoint to answer on.
-3. Confirm `kea-dhcp-ddns` is actually running: `sudo systemctl status kea-dhcp-ddns-server` (or `isc-kea-dhcp-ddns-server` on older Debian/Ubuntu packages).
+3. Confirm `kea-dhcp-ddns` is actually running: `sudo systemctl status isc-kea-dhcp-ddns-server` (or `kea-dhcp-ddns-server` on the distribution's own, older Kea package).
 
 ### D2 Configuration tab says "Could not read kea-dhcp-ddns.conf"
 

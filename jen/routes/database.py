@@ -721,15 +721,15 @@ def backup_now():
             path = os.path.join(dbexport.BACKUP_DIR, f"kea-manual-{ts}.json.gz")
             meta = dbexport.publish_backup(path, dbexport.write_kea_backup)
             dbexport._write_meta_sidecar(path, meta)
-            results.append((True, f"{dbexport.KEA_BACKUP_LABEL} backup saved: {os.path.basename(path)}"))
+            results.append((True, f"{dbexport.kea_backup_label()} backup saved: {os.path.basename(path)}"))
             __user.audit("DB_BACKUP_MANUAL", "kea", path)
         except dbexport.KeaExportNotApplicable as e:
             results.append((None, e.public))
         except __store.SAID_WHY as e:
-            results.append((False, f"{dbexport.KEA_BACKUP_LABEL} backup failed - {e.sentence}"))
+            results.append((False, f"{dbexport.kea_backup_label()} backup failed - {e.sentence}"))
         except Exception:
             logger.exception("manual Kea backup failed")
-            results.append((False, f"{dbexport.KEA_BACKUP_LABEL} backup failed - the reason is in the Jen log."))
+            results.append((False, f"{dbexport.kea_backup_label()} backup failed - the reason is in the Jen log."))
     for ok, msg in results:
         flash(msg, "info" if ok is None else ("success" if ok else "error"))
     return redirect(url_for("database.database", tab="backups"))
@@ -927,7 +927,12 @@ def import_confirm():
             scope = f"duplicate_mode={dup}"
         elif db == dbexport.KEA_API_KIND:
             results = dbexport.import_kea_api(file_bytes, duplicate_mode=dup)
-            scope = f"duplicate_mode={dup}"
+            # (Q270, BS26) the audit carries the restore's own counts: one reservation is one command, and a result LINE is not a reservation
+            counts = results.counts
+            scope = (
+                f"duplicate_mode={dup} added={counts['added']} skipped={counts['skipped']} "
+                f"failed={counts['failed']} unknown={counts['unknown']}"
+            )
         else:
             flash(f"Unknown database type '{db}' in export file.", "error")
             return redirect(url_for("database.database", tab="import"))
@@ -942,8 +947,13 @@ def import_confirm():
                 "DB_IMPORT_FAILED", db, f"{scope}; a plugin's commit was not confirmed; the outcome is not known"
             )
         else:
-            failed = sum(1 for r in results if r.startswith(dbexport.ERR_MARK))
-            __user.audit("DB_IMPORT_FAILED", db, f"{scope}; {_plural(failed, 'part')} failed and the rest was imported")
+            if db == dbexport.KEA_API_KIND:
+                __user.audit("DB_IMPORT_FAILED", db, f"{scope}; the rest was imported")
+            else:
+                failed = sum(1 for r in results if r.startswith(dbexport.ERR_MARK))
+                __user.audit(
+                    "DB_IMPORT_FAILED", db, f"{scope}; {_plural(failed, 'part')} failed and the rest was imported"
+                )
         for r in results:
             ok, msg = _split_mark(r)
             flash(msg, "success" if ok else ("error" if r.startswith(dbexport.ERR_MARK) else "warning"))

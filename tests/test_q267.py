@@ -102,7 +102,7 @@ def kea(db, monkeypatch):
                 port=int(extensions.KEA_DB_PORT),
                 autocommit=True,
             ) as own,
-            own.cursor() as cur,
+            own.cursor(pymysql.cursors.DictCursor) as cur,  # the get below reads its row by column name
         ):
             if cmd == "reservation-del":
                 cur.execute(
@@ -117,6 +117,51 @@ def kea(db, monkeypatch):
                     "result": 0 if cur.rowcount else 3,
                     "text": "deleted" if cur.rowcount else "Host not deleted (not found).",
                 }
+            if cmd == "reservation-get":
+                cur.execute(
+                    "SELECT HEX(dhcp_identifier) AS h, INET_NTOA(ipv4_address) AS ip, hostname FROM hosts "
+                    "WHERE dhcp4_subnet_id=%s AND dhcp_identifier_type=%s AND dhcp_identifier=UNHEX(%s)",
+                    (
+                        arguments["subnet-id"],
+                        types[arguments["identifier-type"]],
+                        re.sub(r"[^0-9A-Fa-f]", "", arguments["identifier"]),
+                    ),
+                )
+                found = cur.fetchone()
+                if not found:
+                    return {"result": 3, "text": "Host not found."}
+                return {
+                    "result": 0,
+                    "text": "Host found.",
+                    "arguments": {
+                        "subnet-id": arguments["subnet-id"],
+                        arguments["identifier-type"]: arguments["identifier"],
+                        "ip-address": found["ip"],
+                        "hostname": found["hostname"],
+                    },
+                }
+            if cmd == "reservation-update":
+                # (Q270) Kea's update is a delete and an add of the whole reservation: the row id is new
+                res = arguments["reservation"]
+                id_type = next(name for name in types if name in res)
+                cur.execute(
+                    "DELETE FROM hosts WHERE dhcp4_subnet_id=%s AND dhcp_identifier_type=%s AND dhcp_identifier=UNHEX(%s)",
+                    (res["subnet-id"], types[id_type], re.sub(r"[^0-9A-Fa-f]", "", res[id_type])),
+                )
+                if not cur.rowcount:
+                    return {"result": 1, "text": "Host not updated (not found)."}
+                cur.execute(
+                    "INSERT INTO hosts (dhcp_identifier, dhcp_identifier_type, dhcp4_subnet_id, ipv4_address, hostname) "
+                    "VALUES (UNHEX(%s), %s, %s, INET_ATON(%s), %s)",
+                    (
+                        re.sub(r"[^0-9A-Fa-f]", "", res[id_type]),
+                        types[id_type],
+                        res["subnet-id"],
+                        res["ip-address"],
+                        res.get("hostname") or "q267-added",
+                    ),
+                )
+                return {"result": 0, "text": "Host updated."}
             if cmd == "reservation-add":
                 res = arguments["reservation"]
                 id_type = next(name for name in types if name in res)
@@ -459,7 +504,8 @@ class TestAUrlByRowIdIsRedirected:
             f"/reservations/edit/{one}", data={"hostname": "q267-renamed", "notes": "kept"}, follow_redirects=True
         )
         assert b"Reservation updated." in r.data
-        assert [c for c, _a in kea] == ["reservation-get", "reservation-del", "reservation-add"]
+        # (Q270) one command, no delete; the edit now reads where the reservation is kept first (`config-get`, BS23)
+        assert [c for c, _a in kea if c != "config-get"] == ["reservation-get", "reservation-update"]
         (row,) = _note_rows(world)
         assert row[1:] == (KEY, "kept") and row[0] not in (None, one), "the new row id is kept beside the key"
 
@@ -532,12 +578,11 @@ class TestEditAndDeleteByKey:
         r = logged_in_client.post(f"/reservations/edit/{KEY}", data={"hostname": "q267-renamed", "notes": "new"})
         assert r.status_code == 302
         sent = dict(kea)
-        assert sent["reservation-del"] == {
-            "subnet-id": 1,
-            "identifier-type": "hw-address",
-            "identifier": "AA:BB:CC:26:7A:01",
-        }
-        assert sent["reservation-add"]["reservation"] == {
+        assert (
+            "reservation-del" not in sent and "reservation-add" not in sent
+        )  # (Q270, BS2) an edit is ONE `reservation-update`
+        assert sent["reservation-update"]["operation-target"] == "database"
+        assert sent["reservation-update"]["reservation"] == {
             "subnet-id": 1,
             "hw-address": "AA:BB:CC:26:7A:01",
             "ip-address": "10.99.0.201",
@@ -555,9 +600,14 @@ class TestEditAndDeleteByKey:
         )
         assert r.status_code == 302 and _flashes(logged_in_client)[-1] == ("success", "Reservation updated.")
         sent = dict(kea)
-        assert sent["reservation-get"] == {"subnet-id": 1, "identifier-type": "client-id", "identifier": CLIENT_ID}
-        assert sent["reservation-del"] == {"subnet-id": 1, "identifier-type": "client-id", "identifier": CLIENT_ID}
-        assert sent["reservation-add"]["reservation"] == {
+        assert sent["reservation-get"] == {
+            "subnet-id": 1,
+            "identifier-type": "client-id",
+            "identifier": CLIENT_ID,
+            "operation-target": "database",
+        }
+        assert "reservation-del" not in sent and "reservation-add" not in sent  # (Q270, BS2)
+        assert sent["reservation-update"]["reservation"] == {
             "subnet-id": 1,
             "client-id": CLIENT_ID,
             "ip-address": "10.99.0.202",
@@ -578,7 +628,17 @@ class TestEditAndDeleteByKey:
             jdb.commit()
         r = logged_in_client.post(f"/reservations/delete/{KEY_BY_CLIENT_ID}", headers={"HX-Request": "true"})
         assert (r.status_code, r.data) == (200, b"")
-        assert kea == [("reservation-del", {"subnet-id": 1, "identifier-type": "client-id", "identifier": CLIENT_ID})]
+        assert kea == [
+            (
+                "reservation-del",
+                {
+                    "subnet-id": 1,
+                    "identifier-type": "client-id",
+                    "identifier": CLIENT_ID,
+                    "operation-target": "database",
+                },
+            )
+        ]
         assert _note_rows(world) == [] and _hosts_named(world, "q267-two") == []
         with world.cursor() as cur:
             cur.execute("SELECT details FROM audit_log WHERE action='DELETE_RESERVATION'")
@@ -615,8 +675,24 @@ class TestTheBulkFormsPostKeys:
         )
         assert b"Deleted 2 reservations." in r.data
         assert kea == [
-            ("reservation-del", {"subnet-id": 1, "identifier-type": "hw-address", "identifier": "aa:bb:cc:26:7a:01"}),
-            ("reservation-del", {"subnet-id": 1, "identifier-type": "client-id", "identifier": CLIENT_ID}),
+            (
+                "reservation-del",
+                {
+                    "subnet-id": 1,
+                    "identifier-type": "hw-address",
+                    "identifier": "aa:bb:cc:26:7a:01",
+                    "operation-target": "database",
+                },
+            ),
+            (
+                "reservation-del",
+                {
+                    "subnet-id": 1,
+                    "identifier-type": "client-id",
+                    "identifier": CLIENT_ID,
+                    "operation-target": "database",
+                },
+            ),
         ]
         assert _note_rows(world) == []
 
@@ -723,7 +799,17 @@ class TestRestCarriesTheKey:
             "mac": "",
             "subnet_id": 1,
         }
-        assert kea == [("reservation-del", {"subnet-id": 1, "identifier-type": "client-id", "identifier": CLIENT_ID})]
+        assert kea == [
+            (
+                "reservation-del",
+                {
+                    "subnet-id": 1,
+                    "identifier-type": "client-id",
+                    "identifier": CLIENT_ID,
+                    "operation-target": "database",
+                },
+            )
+        ]
         assert _note_rows(world) == []
         with world.cursor() as cur:
             cur.execute("SELECT details FROM audit_log WHERE action='DELETE_RESERVATION'")
@@ -743,7 +829,15 @@ class TestRestCarriesTheKey:
             "subnet_id": 1,
         }
         assert kea == [
-            ("reservation-del", {"subnet-id": 1, "identifier-type": "hw-address", "identifier": "aa:bb:cc:26:7a:01"})
+            (
+                "reservation-del",
+                {
+                    "subnet-id": 1,
+                    "identifier-type": "hw-address",
+                    "identifier": "aa:bb:cc:26:7a:01",
+                    "operation-target": "database",
+                },
+            )
         ]
         assert _note_rows(world) == []
         with world.cursor() as cur:

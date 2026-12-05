@@ -35,6 +35,10 @@ def paced(monkeypatch):
     monkeypatch.setattr(kea_host, "_clock", lambda: clock[0])
     monkeypatch.setattr(kea_host, "_sleep", sleep)
     monkeypatch.setattr(kea_host, "_service_action", act)
+    monkeypatch.setattr(
+        kea_host, "RESTART_HOLD_CHECKS", ()
+    )  # (Q270, BS1) these tests are about pacing; the hold checks have their own in test_q270_s.py
+    monkeypatch.setattr(kea_host, "_process_started", -1.0e9)  # (Q270, BS17)
     kea_host._restart_times.clear()
     yield clock, sleeps, sent
     kea_host._restart_times.clear()
@@ -394,7 +398,11 @@ class TestAReservationListIsComparedByIdentifier:
             ("aa:bb:cc:99:00:01", "aa:bb:cc:99:00:02", False),
             ("not hex", "not hex", True),
             ("not hex", "NOT HEX", False),
-            ("abc", "0ABC", False),
+            (
+                "abc",
+                "0ABC",
+                True,
+            ),  # (Q270, BS9) Kea runs an odd count of digits with ONE leading zero (reader F, 3.0.5)
         ],
     )
     def test_an_identifier_is_its_bytes(self, a, b, same):

@@ -2629,6 +2629,8 @@ def import_windows_apply(source):
 
     report = entry["report"]
     restart = __host.service_action(primary, "dhcp4", "restart")
+    if restart.get("waited"):
+        flash(__host.waited_sentence(_import_target_name(primary), "kea-dhcp4", restart["waited"]), "warning")
     if not restart["ok"]:
         # Config is live on disk but Kea hasn't picked it up — don't add
         # reservations against a server that may still be serving the OLD

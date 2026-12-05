@@ -536,6 +536,8 @@ def restart_kea_server(server_id):
         # v5.11.0 — via jen.services.kea_host (helper op `service`, or the
         # legacy dual-name systemctl). Both unit names are tried inside it.
         res = __host.service_action(server, "dhcp4", "restart")
+        if res.get("waited"):
+            flash(__host.waited_sentence(server["name"], "kea-dhcp4", res["waited"]), "warning")
         if res["ok"]:
             flash(f"Kea restarted on {server['name']}.", "success")
             __changeset.resolve_attention(server_id, "dhcp4", categories=("config-restart-failed",))
@@ -1166,6 +1168,8 @@ def config_history_restore(server_id, rev_id):
                 return back
 
             restart = __host.service_action(server, service, "restart")
+            if restart.get("waited"):
+                flash(__host.waited_sentence(server["name"], f"kea-{service}", restart["waited"]), "warning")
             if restart["ok"]:
                 flash(f"Restored revision #{rev_id} to {server['name']} and restarted Kea.", "success")
                 # Q203 AS2: a restart that worked ends an earlier restore's unproved restart of THIS daemon

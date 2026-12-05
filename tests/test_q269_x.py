@@ -188,6 +188,33 @@ class TestKeaApiExport:
             dbexport.publish_backup(final, dbexport.write_kea_api_export)
         assert os.listdir(tmp_path) == []
 
+    def test_a_kea_that_stops_answering_after_the_first_page_leaves_no_file_and_never_a_shorter_one(
+        self, api_install, tmp_path, monkeypatch
+    ):
+        """(Q270, BS31 c; KEASTORE-020, reader E's mutation K020: `if out: return out` on a transport failure.) Kea serves the first page, then goes silent: the export that was being written
+        is not published as the reservations of the pages read so far."""
+        pages = []
+
+        def dies_on_the_second_page(command, service="dhcp4", arguments=None, *a, **k):
+            if command == "reservation-get-page":
+                pages.append(dict(arguments or {}))
+                if "from" not in (arguments or {}):
+                    return {
+                        "result": 0,
+                        "arguments": {"hosts": [H1], "count": 1, "next": {"from": 1, "source-index": 1}},
+                    }
+                return {"result": 1, "transport": "timeout", "text": "timed out"}
+            return api_install(command, service, arguments, *a, **k)
+
+        monkeypatch.setattr(kea_svc, "kea_command", dies_on_the_second_page)
+        final = str(tmp_path / "kea-scheduled.json.gz")
+        with pytest.raises(kea_store.StoreUnavailable):
+            dbexport.publish_backup(final, dbexport.write_kea_api_export)
+        assert len(pages) == 2, "the first page was read and the second was asked for"
+        assert os.listdir(tmp_path) == []
+        with pytest.raises(kea_store.StoreUnavailable):
+            host_set.database_hosts_from_kea()
+
     def test_a_malformed_kea_object_in_the_file_is_refused_by_the_envelope(self):
         bad = json.dumps(
             {"data": {"reservations": [1]}, "_meta": {"database": "kea-api", "kea": {"version": 3}}}
@@ -533,6 +560,9 @@ class TestStarterConfig:
         assert cfg["Dhcp4"]["hooks-libraries"] == [
             {"library": os.path.join("/usr/lib/kea/hooks", "libdhcp_host_cmds.so")},
             {"library": os.path.join("/usr/lib/kea/hooks", "libdhcp_lease_cmds.so")},
+            {
+                "library": "libdhcp_mysql.so"
+            },  # (Q270, BS5) Kea 3.0 and later load the MySQL backend as a hook: without it the daemon never started
         ]
         assert "hosts-database" not in cfg["Dhcp4"]
 

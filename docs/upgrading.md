@@ -11,11 +11,29 @@ item below. The previous page, covering everything since 7.1.0 through
 the 7.2.0 baseline, is archived at
 [`docs/release-history/upgrading-7.1.0-to-7.2.0.md`](release-history/upgrading-7.1.0-to-7.2.0.md).
 
+## 7.3.0-beta.6: a restart Kea did not survive is rolled back, an Edit of a database reservation is one command, and the restore acts on the hosts database only
+
+One step (7.3.0-beta.6). No migration, no helper build, no sudoers line. An install whose every reservation and lease is in Kea's MySQL database and that keeps none in Kea's configuration file has nothing to do, and sees item 1 below (and item 3, which 7.3.0-beta.5 already did).
+
+**1. Every restart in File mode takes about three seconds longer.** After a restart Jen asks the unit's state at 1, 2 and 3 seconds, and a restart is a success only when the unit is active at all three. A Kea that starts and then falls over (a configuration that `kea-dhcp4 -t` accepts and the daemon refuses, such as a MySQL database with no backend hook) is now a failed change: every server is put back on the configuration it had and restarted, with "did not stay running after the restart". Before, Jen said "Kea restarted" and kept the change. The rollback's restart waits about eleven seconds, because the unit has used systemd's start limit. A Jen that has just started also waits before its first restart, for the first eleven seconds of its life. The wait is shown on Restart Kea, a Config history restore, the Windows import and a certificate rotation, as it is on a change. If the unit cannot be asked, the change says "Jen could not ask whether Kea stayed running after the restart" and goes on.
+
+**2. An Edit of a reservation in Kea's hosts database is refused when Kea holds two reservations at that address in the subnet.** The Edit is now one `reservation-update`, and Kea's own update removes a row it then refuses to write; the page says "Kea holds two reservations for <address> in this subnet. Kea would refuse to write this one back, and it would be lost: remove one of the two first." Delete one of the two on the Reservations list and edit the other. With `ip-reservations-unique: false` there is no refusal. A script that edits a reservation through the form sees this answer instead of the old delete and add.
+
+**3. On the usual install with Kea stopped, a release of a lease is refused** ("Jen could not tell whether this client has a reservation: ..."). 7.3.0-beta.4 deleted the lease by SQL, and the notes of 7.3.0-beta.5 did not say that this changed. Start Kea and release again.
+
+**4. The restore of a `kea-api` file acts on Kea's hosts database only, and says "not known".** A client that is also reserved in Kea's configuration file keeps that file entry and the database row is restored beside it. A reservation for which Kea stopped answering is counted as "not known" in the result and its line says to restore the file again: a reservation that is already there is skipped. The audit entry carries the restore's counts.
+
+**5. A starter `kea-dhcp4.conf` that names a MySQL database lists Kea's MySQL backend** (`libdhcp_mysql.so`). On Kea 3.2 and later the starter still cannot be used with the direct control socket (Kea refuses its clear-text password at the test); the page shows the refusal and keeps "Write this config" disabled.
+
+**6. Smaller.** A second client at one address can be added to the configuration file where Kea's `ip-reservations-unique` is `false`, and the Configuration Doctor and Health stop failing it. The Reservations list is slow where reservations are in both Kea's MySQL table and its file (125 ms a page at 10,000 reservations, 1.7 s at 100,000): keep them in one place above about 10,000. A recovery bundle holds no Kea reservations of a hosts database; back those up separately. If Kea is `failed` with `start-limit-hit`, the unit to reset on ISC's packages is `isc-kea-dhcp4-server`: the commands in the notes of 7.3.0-beta.5 had the two names the wrong way round.
+
+**Scripts.** The REST timeline carries `"incomplete": true` and `"warning"` when the reservation could not be read; the changed words are listed in the CHANGELOG entry under "Words a script may match".
+
 ## 7.3.0-beta.5: Kea is not restarted too often, an HA pair is handled as a pair, and no Kea database means an export
 
 One step (7.3.0-beta.5). No migration, no helper build, no sudoers line. An install whose every reservation and lease is in Kea's MySQL database has nothing to do, and sees one difference: item 2 below.
 
-**1. A server in File mode no longer stops Kea with a run of reservation saves.** If you run 7.3.0-beta.4 with a server in File mode and keep reservations in Kea's configuration file, six saves in ten seconds could leave Kea `failed` with no DHCP. Jen now sends at most four restarts to one daemon of one server in eleven seconds; a fifth waits and the change says so. If Kea is already `failed` with `start-limit-hit`, run `sudo systemctl reset-failed kea-dhcp4-server` and then `sudo systemctl start kea-dhcp4-server` on the Kea host (the unit is `isc-kea-dhcp4-server` on older Ubuntu packages).
+**1. A server in File mode no longer stops Kea with a run of reservation saves.** If you run 7.3.0-beta.4 with a server in File mode and keep reservations in Kea's configuration file, six saves in ten seconds could leave Kea `failed` with no DHCP. Jen now sends at most four restarts to one daemon of one server in eleven seconds; a fifth waits and the change says so. If Kea is already `failed` with `start-limit-hit`, run `sudo systemctl reset-failed isc-kea-dhcp4-server` and then `sudo systemctl start isc-kea-dhcp4-server` on the Kea host (that is the unit of ISC's packages; the distribution's own, older Kea package calls it `kea-dhcp4-server`).
 
 **2. An Add that repeats an address or a client is refused.** The Add form and the REST create now refuse an address, or a client, that already has a reservation in the same subnet, whichever store holds it. The form shows a field error and REST answers 409. A script that relied on Kea being asked, and on Kea's answer, sees this answer first. The CSV import already did this.
 

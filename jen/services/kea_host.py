@@ -1360,6 +1360,12 @@ _restart_times: dict = {}
 _restart_lock = threading.Lock()
 _clock = time.monotonic
 _sleep = time.sleep
+# (Q270, BS17) Jen keeps no count across its own restarts, and the unit's limit is the host's: a record that is EMPTY is read as holding RESTART_BURST starts made the moment this process began, so a
+# restart in the first RESTART_WINDOW seconds of a process waits for that window to pass, and one after it does not wait.
+_process_started = _clock()
+# (Q270, BS1) `systemctl restart` exits 0 when the unit was STARTED, and a configuration `kea-dhcp4 -t` accepts can still be refused by the daemon a moment later; systemd then restarts the unit until
+# its start limit and leaves it `failed`. So a restart is `ok` only when the unit is still active this many seconds after the restart returned (the seconds counted from the return of the restart).
+RESTART_HOLD_CHECKS = (1.0, 2.0, 3.0)
 
 
 def _wait_for_a_start(server: dict, service: str) -> float:
@@ -1369,7 +1375,8 @@ def _wait_for_a_start(server: dict, service: str) -> float:
     while True:
         with _restart_lock:
             now = _clock()
-            times = [at for at in _restart_times.get(key, ()) if now - at < RESTART_WINDOW]
+            recorded = _restart_times.get(key) or [_process_started] * RESTART_BURST
+            times = [at for at in recorded if now - at < RESTART_WINDOW]
             if len(times) < RESTART_BURST:
                 _restart_times[key] = times + [now]
                 return round(waited, 1)
@@ -1381,6 +1388,55 @@ def _wait_for_a_start(server: dict, service: str) -> float:
         waited += pause
 
 
+def waited_sentence(name: str, daemon_label: str, waited) -> str:
+    """(Q270, BS18) The line that says a restart waited, shown by the change set and by every route that restarts a daemon by itself."""
+    return f"⏳ {name}: waited {waited:g} s before restarting {daemon_label}. Restarting it more than a few times in ten seconds makes systemd refuse to start it."
+
+
+def _hold_the_restart(server: dict, service: str, result: dict) -> dict:
+    """(Q270, BS1) Ask the same server's `status` after a restart that answered ok, at each of `RESTART_HOLD_CHECKS` seconds after it returned. A unit that is not active at a check did not stay
+    running: the answer is a failure, and the unit has used its start limit by itself, so the next restart of it waits a whole `RESTART_WINDOW`. A check that could not be asked leaves the restart
+    ok and says `hold_unknown`.
+
+    A restart sent on the LEGACY path (no helper on that host) is not checked at all: the legacy sudoers line Jen documents grants `systemctl restart` and no
+    `status`, so the question would be refused there, and a refusal read as "not active" would roll back every good change on such a host."""
+    if result.get("via") == "legacy":
+        return result
+    label = result.get("unit") or service
+    gone = 0.0
+    for at in RESTART_HOLD_CHECKS:
+        _sleep(at - gone)
+        gone = at
+        try:
+            seen = _service_action(server, service, "status")
+        except Exception as e:
+            logger.warning(
+                f"restart hold check on {server.get('name') or server.get('ssh_host')}: {type(e).__name__}: {e}"
+            )
+            seen = None
+        state = seen.get("state", "") if seen is not None and seen.get("ok") and seen.get("via") != "legacy" else ""
+        if not state:
+            # not asked, refused, answered by the legacy path (the helper went away between the two calls) or answered with no state: not known
+            logger.warning(
+                f"could not ask whether {label} stayed running after the restart on {server.get('name') or server.get('ssh_host')}"
+            )
+            result["hold_unknown"] = True
+            return result
+        if state == "active":
+            continue
+        key = (server.get("id") if server.get("id") is not None else server.get("ssh_host"), service)
+        with _restart_lock:
+            _restart_times[key] = [_clock()] * RESTART_BURST
+        return {
+            "ok": False,
+            "code": "error",
+            "detail": f"{label} did not stay running after the restart (systemd says: {state or 'unknown'})",
+            "via": result.get("via", "helper"),
+            "not_held": True,
+        }
+    return result
+
+
 def service_action(server: dict, service: str, action: str) -> dict:
     """action ∈ restart | enable | disable | status. A restart is paced (`_wait_for_a_start`); `waited` in the answer is the seconds it waited, when it did.
 
@@ -1390,6 +1446,8 @@ def service_action(server: dict, service: str, action: str) -> dict:
     waited = _wait_for_a_start(server, service) if action == "restart" else 0.0
     try:
         result = _service_action(server, service, action)
+        if action == "restart" and result.get("ok"):
+            result = _hold_the_restart(server, service, result)
         if waited:
             result["waited"] = waited
         return result
@@ -1444,6 +1502,8 @@ def _service_action(server: dict, service: str, action: str) -> dict:
         # status — `cmd1 || cmd2` exits 0 iff at least one of the two
         # systemctl attempts succeeded.
         fam = _SERVICE_UNIT_FAM.get(service, service)
+        # (Q270) a status stays `systemctl status`, whose exit is 0 only for an active unit: the legacy grant an operator wrote may
+        # name that command and no other, and a refused `is-active` would read as "Kea did not stay running" after every restart
         act = "enable --now" if action == "enable" else "disable --now" if action == "disable" else action
         out, err, rc = _legacy_ssh(
             server,

@@ -70,7 +70,28 @@ def _kea_reply(command, *args, **kwargs):
     if arguments is None and args and isinstance(args[0], dict):
         arguments = args[0]
     KEA_CALLS.append([command, json.loads(json.dumps(arguments, sort_keys=True, default=str)) if arguments else None])
+    if command == "reservation-get":
+        # (Q270, BS2) an Edit reads the reservation from Kea before its one update, and refuses when it cannot: answer from the table Kea would read
+        return _the_reservation_kea_holds(arguments or {})
     return base._kea_reply()
+
+
+def _the_reservation_kea_holds(arguments):
+    """The data set's own row for this client: no table is read here, since one world of these captures refuses any read of the reservation tables."""
+    wanted = str(arguments.get("identifier", "")).replace(":", "").upper()
+    for ident, _kind, subnet, ip, name in list(base.HOSTS) + MORE_HOSTS:
+        if ident.upper() == wanted and subnet == arguments.get("subnet-id"):
+            return {
+                "result": 0,
+                "text": "Host found.",
+                "arguments": {
+                    "subnet-id": subnet,
+                    arguments.get("identifier-type", "hw-address"): arguments.get("identifier"),
+                    "ip-address": ip,
+                    "hostname": name or "",
+                },
+            }
+    return {"result": 3, "text": "Host not found."}
 
 
 def _host_id(db, hostname):

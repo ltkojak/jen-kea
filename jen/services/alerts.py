@@ -898,9 +898,20 @@ def _send_discord_channel(message, config):
     return True
 
 
+class _SnapshotSkipped(Exception):
+    """(Q270, BS21) the v4 lease snapshot was not taken this pass because the reservations could not be read; not an error."""
+
+
 def take_lease_snapshot():
     """Record current lease counts for all subnets."""
     try:
+        # (Q270, BS21) a snapshot whose reservation half cannot be read is not stored: the reserved and dynamic counts of an unread file would be
+        # 1 and 2 for a true 3 and 1. The next pass that can read stores.
+        try:
+            __store.require_config_rows()
+        except __store.StoreUnavailable as e:
+            logger.warning(f"lease snapshot skipped: the reservations could not be read: {e.sentence}")
+            raise _SnapshotSkipped() from e
         with __kea_db_ctx() as kdb, __jen_db_ctx() as jdb:
             # Get pool sizes from Kea config
             pool_sizes = {}
@@ -937,6 +948,8 @@ def take_lease_snapshot():
                     )
 
             jdb.commit()
+    except _SnapshotSkipped:
+        pass
     except Exception as e:
         logger.error(f"Snapshot error: {e}")
     # v5.68.0-beta.17 (Q152): the IPv6 counts are recorded by the same pass, and only when IPv6 is on - a v4-only install does not
@@ -2360,8 +2373,15 @@ def check_alerts():
                     )
 
                     # ── Device inventory update ──
+                    # (Q270, BS8) a cycle that could not read the reservations does not mark a device as already seen - not in `known_macs`, not in the
+                    # devices table the seed reads - so the first cycle that can tell announces a new device, once. A device already known is still kept
+                    # current (its last_seen, its address): that is the lease half.
                     all_leases = __store.lease_rows_on(cur, "alerts_check_alerts_1")
-                    update_device_inventory(all_leases)
+                    update_device_inventory(
+                        all_leases
+                        if reservations_read
+                        else [row for row in all_leases if __format_mac(row["hwaddr"]) in known_macs]
+                    )
 
                     # ── Event stream + new-lease alerts (Q43) ──
                     # diff_leases() (pure, factored out) does the actual
@@ -2454,8 +2474,9 @@ def check_alerts():
                             known_macs.add(mac)  # unseeded: remembered, not announced
 
                     # Update known MACs from all current leases
-                    for row in all_leases:
-                        known_macs.add(__format_mac(row["hwaddr"]))
+                    if reservations_read:
+                        for row in all_leases:
+                            known_macs.add(__format_mac(row["hwaddr"]))
 
                     if reservations_read:
                         # (Q269, BR8) a cycle that could not tell reserved from not leaves the last reading as it was: the lease that came in meanwhile

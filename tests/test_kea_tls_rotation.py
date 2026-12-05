@@ -599,6 +599,10 @@ def lab_world(monkeypatch, tmp_path, caplog):
     def helper_call(server, op, payload=None, timeout=60):
         sid = server["id"]
         host = lab.machine_for(server)  # (Q201 AQ6 a: by MACHINE - the SSH address the record names now)
+        if (
+            op == "service" and payload["action"] == "status"
+        ):  # (Q270, BS1) the question Jen asks after a restart: not a restart, not counted, and the unit is up
+            return {"ok": True, "unit": "kea-dhcp4-server", "state": "active"}
         n = host["calls"][op] = host["calls"].get(op, 0) + 1
         if (sid, op, n) in lab.raise_at:
             raise lab.raise_at[(sid, op, n)]

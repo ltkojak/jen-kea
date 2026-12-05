@@ -622,9 +622,14 @@ def _reset_restart_pacing():
     remembered, so the restarts one test sent to its stub never make the next test wait."""
     from jen.services import kea_host
 
+    # (Q270, BS1, BS17) the hold checks after a restart sleep through `_sleep`: the unit suite never waits for them; and a process that started "just now" is not what a test runs in
+    was = (kea_host._sleep, kea_host._process_started)
     kea_host._restart_times.clear()
+    kea_host._sleep = lambda _seconds: None
+    kea_host._process_started = -1.0e9
     yield
     kea_host._restart_times.clear()
+    kea_host._sleep, kea_host._process_started = was
 
 
 @pytest.fixture(autouse=True)

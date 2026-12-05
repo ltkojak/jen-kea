@@ -501,6 +501,7 @@ def server_clock_offset(server: dict = None) -> float | None:
 # running under its normal entrypoint; /api/v1/health answers from it instead of a live call
 # (see cached_kea_health) so it can never block on a Kea that is down.
 _HEALTH_CACHE: dict = {}
+_PROBE_TIMEOUT_S = 10  # (Q270, BS4) what one probe of a server may take; the name a test shortens
 _HEALTH_MAX_AGE_S = 120
 
 
@@ -522,7 +523,7 @@ def probe_kea_health(server: dict = None) -> dict:
     the public health endpoint reads all go through this, so a probe is one call: it used to be a
     version-get inside kea_is_up and then a second version-get beside it (two calls at the 10 s
     timeout on a dead server, and `up` true with an empty version when only the second one failed)."""
-    reply = kea_command("version-get", server=server)
+    reply = kea_command("version-get", server=server, timeout=_PROBE_TIMEOUT_S)
     up = reply.get("result") == 0
     entry = {"up": up, "version": _version_line(reply) if up else None, "at": time.time()}
     _HEALTH_CACHE[_health_key(server)] = entry
@@ -629,27 +630,29 @@ def get_active_kea_server() -> dict | None:
     if cache["server"] and (now - cache["ts"]) < 10:
         return cache["server"]
 
+    # (Q270, BS4) ONE probe round per call: each server is asked once (a server that does not answer costs one timeout, and the answer - it is not answering - is what the choice below
+    # and the cache hold), and the cache is stamped when the answer ARRIVED, not when the call began: after a 20 s round a stamp from before it was already stale.
     active_states = ("hot-standby", "load-balancing", "partner-down")
+    chosen = None
+    first_up = None
     for server in extensions.KEA_SERVERS:
         if not kea_is_up(server=server):
             continue
-        args = ha_arguments(kea_command("ha-heartbeat", server=server))
+        if first_up is None:
+            first_up = server
+        args = ha_arguments(kea_command("ha-heartbeat", server=server, timeout=_PROBE_TIMEOUT_S))
         if args is not None:
             state = ha_text(args, "state", "")
             role = server.get("role", "primary")
             if state in active_states and role == "primary":
-                cache["server"] = server
-                cache["ts"] = now
-                return server
+                chosen = server
+                break
 
-    # Fallback: first reachable
-    for server in extensions.KEA_SERVERS:
-        if kea_is_up(server=server):
-            cache["server"] = server
-            cache["ts"] = now
-            return server
-
-    return extensions.KEA_SERVERS[0]
+    # Fallback: first reachable, and with none reachable the first configured one - remembered too, so a pair that is down is not probed again by every call for ten seconds
+    chosen = chosen or first_up or extensions.KEA_SERVERS[0]
+    cache["server"] = chosen
+    cache["ts"] = time.time()
+    return chosen
 
 
 def format_mac(raw_bytes) -> str:

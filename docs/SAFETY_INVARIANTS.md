@@ -635,13 +635,35 @@ v7.2.0-beta.2 emptied every such table whole, which deleted the API keys, MFA me
 to each daemon of each server and never sends a fifth inside eleven seconds: it waits for the oldest to leave the window and then sends, and says how long it waited. It never refuses, because the
 caller may be a rollback that must restart. systemd refuses a sixth start in ten seconds and leaves the unit `failed`, with no DHCP, until a person starts it. A restart that failed counts, a status or
 an enable does not, and a start Jen did not send is not seen. Between one target's commit and the next target's, a change set on a server that reports an HA state waits for that server's `ha-heartbeat`
-to report a state it rests in (`hot-standby`, `load-balancing`, `partner-down`), for at most 15 seconds, and continues with one warning on a timeout: a `config-set` or a restart puts a server in WAITING for
+to report a state it rests in (`hot-standby`, `load-balancing`, `partner-down`, and from Q270 `passive-backup` and `backup`), for at most 15 seconds, and continues with one warning on a timeout: a `config-set` or a restart puts a server in WAITING for
 about two seconds and two at once left a pair with no DHCP (`docs/ARCHITECTURE.md` sections 3.3 and 3.20).
 **Established.** Q269 (BR1 of the pass on v7.3.0-beta.4; plan R36).
 **Enforced at.** `jen/services/kea_host.py` (`service_action`, `_wait_for_a_start`); `jen/services/kea_changeset.py` (`_restart`, `_wait_for_ha`).
 **Tests.**
 - `tests/test_q269_a.py::TestARestartIsPaced`
 - `tests/test_q269_h.py::TestTheChangeWaitsForTheServer`
+- `tests/test_q270_t.py::TestAChangeSetsRestartGoesThroughThePacing`
+- `tests/test_q270_s.py::TestTheNextRestartWaits`
+- `tests/test_q270_s.py::TestAProcessThatJustStarted`
+- `tests/test_q270_s.py::TestTheWaitedSentence`
+- `tests/test_q270_s.py::TestPassiveBackupRests`
+
+### TXN-005 - A restart is a success only when the unit stayed active
+**Rule.** `systemctl restart` exits 0 when the unit was started, and a configuration that `kea-dhcp4 -t` accepts can be one the daemon refuses a moment later; systemd then restarts the unit until its start
+limit and leaves it `failed`. So `kea_host.service_action` asks the same server's `status` (the helper's `service` op) at 1, 2 and 3 seconds after a restart that answered
+`ok` (`RESTART_HOLD_CHECKS`), and the restart is `ok` only when every check says `active`: a state that is not `active` makes the answer a failure with `not_held` set, which the change set treats as any
+failed restart (every target is put back and restarted). A check that could not be asked, was refused, or was answered by the legacy path leaves the restart `ok` with `hold_unknown` and one warning, never a
+failure; a restart the legacy path sent is not checked at all, since the documented legacy grant has no status command and a refusal read as "not
+active" would roll back every good change on such a host. A restart that did not hold fills that
+server's and daemon's pacing record, so the rollback's restart waits a whole window; an empty record is read as `RESTART_BURST` starts made when the process began, so a restarted Jen does not send a sixth
+start. No helper op was added: the check is the existing `status` (`docs/ARCHITECTURE.md` section 3.3).
+**Established.** Q270 (BS1, BS17, BS18 of the pass on v7.3.0-beta.5).
+**Enforced at.** `jen/services/kea_host.py` (`service_action`, `_hold_the_restart`, `_wait_for_a_start`, `waited_sentence`); `jen/services/kea_changeset.py` (`_restart`).
+**Tests.**
+- `tests/test_q270_s.py::TestARestartIsHeld`
+- `tests/test_q270_s.py::TestTheNextRestartWaits`
+- `tests/test_q270_s.py::TestAChangeSetThatDidNotHold`
+- `tests/test_q270_s.py::TestAProcessThatJustStarted`
 
 ### BG-001 - Health reports what is proven, never what was once attempted
 **Rule.** A background worker's health is its liveness, the age of its last dispatch and its job outcomes - never the fact that it was once started or once attempted.
@@ -1618,7 +1640,7 @@ no stored alert state and sends nothing), the Configuration Doctor's reservation
 that the file's reservations are missing (`kea_store.CONFIG_NOT_SHOWN`, REST `"incomplete": true` and `"warning"`). What leaves Jen whole (the CSV export, the DDNS reconcile) refuses through
 `kea_store.refuse_if_file_may_hold()` when this process last saw a reservation in the file or has not read it yet. "Is this address or client taken" is one function over every source
 (`kea_store.taken_by_another`), used by the Add form, the REST create and the import. Nothing is cleared, deleted, released or announced on an unreadable answer.
-**Established.** Q269 (BR8, BR9, BR10, BR11, BR12, BR17, BR18, BR21, BR22 of the pass on v7.3.0-beta.4).
+**Established.** Q269 (BR8, BR9, BR10, BR11, BR12, BR17, BR18, BR21, BR22 of the pass on v7.3.0-beta.4); Q270 (BS8, BS21, BS22, BS7: an unreadable cycle marks no new device as seen, stores no lease snapshot, resolves no held-by-another problem, and the REST timeline says so).
 **Enforced at.** `jen/services/kea_store/__init__.py` (`require_config_rows`, `refuse_if_file_may_hold`, `config_reservations_unread`, `taken_by_another`); `jen/services/kea_store/host_set.py` (`file_may_hold_reservations`); `jen/routes/reservations.py`; `jen/routes/api.py`; `jen/routes/subnets.py`; `jen/routes/leases.py`; `jen/services/alerts.py`; `jen/services/client_subject.py`; `jen/services/health.py` (`_doctor_hosts`).
 **Tests.**
 - `tests/test_q269_n.py::TestDeleteIsRefused`
@@ -1629,6 +1651,10 @@ that the file's reservations are missing (`kea_store.CONFIG_NOT_SHOWN`, REST `"i
 - `tests/test_q269_n.py::TestInvestigationSaysSo`
 - `tests/test_q269_n.py::TestDoctorAndHealthSaySo`
 - `tests/test_q269_n.py::TestWhatLeavesJenWhole`
+- `tests/test_q270_a.py::TestAnUnreadableCycleDoesNotMarkADeviceSeen`
+- `tests/test_q270_a.py::TestTheSnapshotIsNotStoredHalfRead`
+- `tests/test_q270_a.py::TestTheProblemsSweepKeepsWhatItCannotJudge`
+- `tests/test_q270_a.py::TestRestAndTheDnsTabSaySo`
 
 ### KEASTORE-019 - A lease delete reaches every server of a pair, and a server that did not answer is named
 **Rule.** Where more than one Kea server is configured and leases are read from Kea, `lease4-del` is sent to every server, the active one first (`api_engine._delete_on_every_server`), because Kea's HA never
@@ -1658,6 +1684,34 @@ could not ask in full raises and leaves no file (`publish_backup`); the schedule
 - `tests/test_q269_x.py::TestBackupPart`
 - `tests/test_q269_x.py::TestRestoreOfKeaApi`
 - `tests/test_q269_x.py::TestSqlOnlyFeatures`
+
+### KEASTORE-021 - A host command names the database store
+**Rule.** Every host command Jen sends (`reservation-get`, `-add`, `-del` and `-update`) carries `"operation-target": "database"` beside the reservation, from `jen/services/kea_store/host_writes.py` and
+nowhere else, and none carries `memory` (KEASTORE-016). Without it `reservation-get` of a client that is in both Kea's configuration file and its hosts database answers the FILE's copy (measured on kea-dhcp4
+3.0.5, 3.2.1 and 3.3.4, MySQL and PostgreSQL: `docs/ARCHITECTURE.md` section 3.19), so a read, a delete, an add or a put-back that took it for the database's wrote one store with the other's contents. The
+restore of a `kea-api` file (`dbexport._restore_kea_api_rows`) reads, deletes, adds and puts back in the database only, strips what `reservation-add` refuses from the put-back as from the add, and says an
+outcome it cannot know (a transport failure) as "not known", never as written or failed. `reservation-get-page` is sent no target: Kea ignores it there, and the page's own source index is what Jen trusts.
+**Established.** Q270 (finding 1 of an outside review on v7.3.0-beta.5, BS25, BS26, BS23).
+**Enforced at.** `jen/services/kea_store/host_writes.py` (`_send`, `kea_get`, `kea_add`, `kea_delete`, `kea_update`); `jen/services/dbexport.py` (`_restore_kea_api_rows`, `import_kea_api`); `jen/services/kea_store/host_set.py` (`database_hosts_from_kea`).
+**Tests.**
+- `tests/test_q268_writes.py::TestKeaCommands`
+- `tests/test_q270_r.py::TestEveryHostCommandNamesItsStore`
+- `tests/test_q270_r.py::TestTheRestoreOfAKeaApiFile`
+- `tests/test_q270_r.py::TestTheRestoreCounts`
+
+### KEASTORE-022 - An Edit of a database reservation deletes nothing first
+**Rule.** The Edit of a reservation kept in a hosts database (`jen/routes/reservations.py::_edit_in_database`) is ONE `reservation-update` of the whole reservation, and Jen never sends a `reservation-del` for
+an Edit. Before anything is sent, where addresses are unique, another client's reservation of the same address in the same subnet in the DATABASE refuses the Edit: kea-dhcp4 answers such an update "Database
+duplicate entry error" and has already removed the row (Kea's own defect, measured on 3.0.5, 3.2.1 and 3.3.4; `docs/ARCHITECTURE.md` section 3.19). A transport failure of the update is "may still be applied" and
+nothing more is sent, since a second command on a reply that may yet arrive is how a late `reservation-del` removed a reservation the page called unchanged. A row that is gone after a refused update is
+put back from the original, and the page says so. A reservation Jen could not read from Kea first is not edited: an update replaces the whole
+reservation, and what the form does not show would be lost. The Edit POST asks `require_config_rows()` first, as the Delete does.
+**Established.** Q270 (BS2, BS3, BS23, BS11 of the pass on v7.3.0-beta.5).
+**Enforced at.** `jen/routes/reservations.py` (`_edit_in_database`); `jen/services/kea_store/host_writes.py` (`kea_update`).
+**Tests.**
+- `tests/test_q270_r.py::TestTheEditIsOneCommand`
+- `tests/test_q270_r.py::TestTheEditReadsTheFileFirst`
+- `tests/test_q270_r.py::TestTheEditOfAGlobalReservation`
 
 ## Retired ids
 

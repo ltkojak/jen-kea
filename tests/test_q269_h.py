@@ -234,6 +234,8 @@ class TestADeleteGoesToEveryServer:
         assert deleted == 0
         assert deleted.warning.count("kea-two did not answer") == 1
         assert "Nothing was deleted." in deleted.warning
+        # (Q270, BS31 d; reader F's mutation `h_stale_servers_all_zero`: every server reported 0) the per-server answers are what the audit row is written from: the silent server is None
+        assert deleted.servers == [{"name": "kea-one", "result": 0}, {"name": "kea-two", "result": None}]
 
     def test_stale_leases_deleted_on_both(self, pair):
         pair.stale = ["10.50.200.10", "10.50.200.11"]
@@ -406,7 +408,7 @@ class TestKeaPairHealth:
         c = health._kea_pair(_ctx_for([S1, S2]))
         assert c.status == "warn"
         assert (
-            "both servers say the other is down and both answer DHCP; the lease list Jen shows is one server's"
+            "every server that is in partner-down says the others are down and answers DHCP; the lease list Jen shows is one server's"
             in c.detail
         )
 

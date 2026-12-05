@@ -134,7 +134,7 @@ Full detail, with the version each capability shipped in, is in [`docs/features.
 | Area | What Jen does | What it needs |
 |---|---|---|
 | Dashboard & monitoring | Live subnet utilization, recent leases, HA state, alerts, 7 built-in themes | — |
-| Leases & reservations | Browse/release/export leases; convert a dynamic lease to a reservation; bulk CSV import | `host_cmds` hook for adding, editing and deleting reservations; leases and reservations are read from Kea's MySQL database or from Kea itself (a Kea with a lease file or PostgreSQL needs no MySQL) |
+| Leases & reservations | Browse and release leases (export them where Jen reads Kea's MySQL tables); convert a dynamic lease to a reservation; bulk CSV import | `host_cmds` hook for adding, editing and deleting reservations; leases and reservations are read from Kea's MySQL database or from Kea itself (a Kea with a lease file or PostgreSQL needs no MySQL) |
 | Subnets, pools & options | Edit pools, lease times, gateway/DNS, shared networks, DHCP options at every level, client classes, config history with restore | SSH + the [Kea host helper](#glossary) |
 | Import | From a Windows DHCP export or an ISC `dhcpd.conf`, reviewed and previewed before applying | SSH + the Kea host helper |
 | Diagnose | **Investigate a client** — a MAC, IPv4/IPv6 address, DUID or hostname resolved once, with Explain, Trace, Timeline, DNS, Config and a Changes tab (the config revisions that touched this client), one click from every row that names a client; Configuration Doctor; DNS↔DHCP reconcile | Trace needs the Kea host helper; IPv6 and DUID subjects need IPv6 turned on |

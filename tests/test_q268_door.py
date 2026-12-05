@@ -160,7 +160,8 @@ class TestTheDecisionTable:
         assert [(row["source"], row["subnet_id"]) for row in db.fetchall()] == [("config", 61), ("database", 62)]
         assert kea.count("reservation-get-page") == 2  # the page, and the result 3 that ends the read
         command, arguments = next(call for call in kea.calls if call[0] == "reservation-get-page")
-        assert arguments["operation-target"] == "database" and arguments["limit"] == host_set.HOST_PAGE_LIMIT
+        # (Q270, outside review finding 3) Kea reads no `operation-target` for a page (FACTS.md K4): it is not sent, and the one limit is
+        assert "operation-target" not in arguments and arguments["limit"] == host_set.HOST_PAGE_LIMIT
 
     def test_kea_names_no_hosts_database_so_it_is_not_asked_for_one(self, kea, monkeypatch, real_config_reservations):
         configure(monkeypatch, leases=False, hosts=False, host="")

@@ -1035,17 +1035,19 @@ def api_v1_timeline(mac):
         }
     if lease:
         lease = {**lease, "expire": lease["expire"].isoformat()}
-    return api_ok(
-        {
-            "mac": result["mac"],
-            "ip": result["ip"],
-            "subnet_id": result["subnet_id"],
-            "device": device,
-            "lease": lease,
-            "reservation": result["reservation"],
-            "rows": [{**r, "ts": r["ts"].isoformat() if r["ts"] else None} for r in result["rows"]],
-        }
-    )
+    body = {
+        "mac": result["mac"],
+        "ip": result["ip"],
+        "subnet_id": result["subnet_id"],
+        "device": device,
+        "lease": lease,
+        "reservation": result["reservation"],
+        "rows": [{**r, "ts": r["ts"].isoformat() if r["ts"] else None} for r in result["rows"]],
+    }
+    # (Q270, BS7) "reservation": null is "none" only when the reservations were read; else the answer says it is incomplete, with the store's sentence
+    if result.get("reservations_unread"):
+        body = {**body, "incomplete": True, "warning": result["reservations_unread"]}
+    return api_ok(body)
 
 
 @bp.route("/api/v1/health/checks")

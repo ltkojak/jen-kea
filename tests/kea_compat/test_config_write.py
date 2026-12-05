@@ -869,6 +869,9 @@ def _added_by_the_daemon(sent, running, path="", populated=None, scalars=None):
             if k not in matched:
                 out |= _all_paths(v, f"{path}.{k}" if path else k, populated, scalars)
     elif isinstance(sent, list) and isinstance(running, list) and len(sent) == len(running):
+        # (Q270, BS46) a reservation list is paired by IDENTIFIER, the way the product pairs it: Kea lists the entries in the order of the identifier's bytes, so by position the file's first entry
+        # was recorded against the daemon's second and the identifiers themselves were recorded as written-out defaults. `_in_the_daemons_order` is the product's function (BS9's reading of an identifier)
+        sent = api._in_the_daemons_order(running, sent, path)
         for s_item, r_item in zip(sent, running, strict=True):
             out |= _added_by_the_daemon(s_item, r_item, path + "[]", populated, scalars)
     return out
