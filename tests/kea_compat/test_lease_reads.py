@@ -421,8 +421,9 @@ class TestTheApiEngineAloneOnAnyStore:
         current = _answer(False, "active_leases_of_mac", ("026500000099",), {"scope": EVERY})
         assert [row["ip"] for row in current] == [f"{NET}.37"]
         newest = _answer(False, "newest_lease_of_mac", ("026500000099",), {"scope": EVERY})
-        # the roamer's earlier lease (.38) was renewed LATER than its current one (.37): newest by renewal, not by end
-        assert newest is not None and newest["ip"] == f"{NET}.38"
+        # "newest" is the lease that ends last (`ORDER BY expire DESC` in the table's SQL, `api_engine._newest_first`): the roamer's current lease (.37), not
+        # its earlier one (.38), which was renewed later and has ended. Both engines answer .37 (`TestBothEnginesAnswerAlikeOnARealKea`).
+        assert newest is not None and newest["ip"] == f"{NET}.37"
         assert _answer(False, "active_lease_at", (f"{NET}.36",), {"scope": EVERY}) is None, (
             "a reclaimed lease is not current"
         )
