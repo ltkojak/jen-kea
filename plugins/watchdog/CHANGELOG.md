@@ -1,5 +1,11 @@
 # Host Watchdog Plugin — Changelog
 
+## [1.2.0] - 2026-12-05
+
+Watchdog reads Kea's reservations through Jen. From this version the Add Target picker no longer reads Kea's MySQL `hosts` table itself; it asks Jen (7.3.0) for the reservations, so it works where Kea keeps them in PostgreSQL, in a lease file setup or in its configuration file. On a MySQL install the picker also offers reservations that are kept in Kea's configuration file. `requires_jen` is now 7.3.0, because the plugin needs the reservation reader that Jen 7.3.0 adds, and the manifest says which Kea stores the plugin works with (`kea_stores`). `plugin_api` (3) is unchanged and there is no migration.
+
+Nothing a probe does, stores or sends changes. The picker still offers a reservation only when it has an address, still leaves out another subnet's hosts for a scoped admin, and still offers a global reservation to an unrestricted admin only. When Jen cannot read the reservations, the picker still goes on without them, as before, and Jen's log says so.
+
 ## [1.1.5] - 2026-11-22
 
 Page polish from the look over the pages of Jen 7.2.0-beta.5. Nothing a probe does, stores or sends changes. `requires_jen` (5.68.0) and `plugin_api` (3) are unchanged, and there is no migration.

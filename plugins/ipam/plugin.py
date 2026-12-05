@@ -132,17 +132,16 @@ def _jen_db():
     return get_jen_db()
 
 
-def _kea_db():
-    from jen.plugin_api import get_kea_db
+def _leases4_of_subnet(subnet_id):
+    from jen.plugin_api import leases4_of_subnet
 
-    return get_kea_db()
+    return leases4_of_subnet(subnet_id)
 
 
-def _active_lease4():
-    """Jen's one definition of a CURRENT lease (state 0 AND not past its expiry) - never spelled here (Jen 5.68.0, Q153)."""
-    from jen.plugin_api import ACTIVE_LEASE4
+def _reservations4():
+    from jen.plugin_api import reservations4
 
-    return ACTIVE_LEASE4
+    return reservations4()
 
 
 def _accessible_subnets():
@@ -385,60 +384,32 @@ def _load_kea_sets(subnet_id, cidr=None, strict=False):
             network = ipaddress.IPv4Network(cidr, strict=False)
         except ValueError:
             network = None
-    db = None
     try:
-        db = _kea_db()
-        with db.cursor() as cur:
-            cur.execute(
-                f"""
-                SELECT inet_ntoa(l.address) AS ip,
-                       l.hostname,
-                       HEX(l.hwaddr) AS mac_hex
-                FROM lease4 l
-                WHERE {_active_lease4()} AND l.subnet_id=%s
-            """,  # nosec B608 - a fixed constant, the value is bound
-                (subnet_id,),
-            )
-            for row in cur.fetchall():
-                if not row["ip"]:
-                    continue
-                active_leases[row["ip"]] = {
-                    "hostname": row["hostname"] or "",
-                    "mac": _format_identifier(row["mac_hex"], 0),
-                }
-            cur.execute(
-                """
-                SELECT inet_ntoa(h.ipv4_address) AS ip,
-                       h.hostname,
-                       HEX(h.dhcp_identifier) AS ident_hex,
-                       h.dhcp_identifier_type AS ident_type,
-                       h.host_id,
-                       h.dhcp4_subnet_id AS host_subnet_id
-                FROM hosts h
-                WHERE (h.dhcp4_subnet_id=%s OR h.dhcp4_subnet_id IS NULL OR h.dhcp4_subnet_id=0)
-                  AND h.ipv4_address IS NOT NULL
-                  AND h.ipv4_address > 0
-            """,
-                (subnet_id,),
-            )
-            for row in cur.fetchall():
-                if not row["ip"]:
-                    continue
-                is_global = not row.get("host_subnet_id")  # a global reservation counts only where its address falls
-                if is_global and (network is None or ipaddress.IPv4Address(row["ip"]) not in network):
-                    continue
-                reservations[row["ip"]] = {
-                    "hostname": row["hostname"] or "",
-                    "mac": _format_identifier(row["ident_hex"], row["ident_type"]),
-                    "host_id": row["host_id"],
-                }
+        for row in _leases4_of_subnet(subnet_id):
+            if not row["ip"]:
+                continue
+            active_leases[row["ip"]] = {
+                "hostname": row["hostname"] or "",
+                "mac": _format_identifier(row["mac_hex"], 0),
+            }
+        for row in _reservations4():
+            if not row["ip"]:
+                continue
+            is_global = row["subnet_id"] is None  # a global reservation counts only where its address falls
+            if not is_global and str(row["subnet_id"]) != str(subnet_id):
+                continue
+            if is_global and (network is None or ipaddress.IPv4Address(row["ip"]) not in network):
+                continue
+            # Kea's row id (host_id) exists only where reservations are in MySQL: the key stays, its value is None.
+            reservations[row["ip"]] = {
+                "hostname": row["hostname"] or "",
+                "mac": _format_identifier(row["ident_hex"], row["ident_type"]),
+                "host_id": None,
+            }
     except Exception as e:
         logger.error(f"IPAM: Kea DB error for subnet {subnet_id}: {e}")
         if strict:
             raise _LookupFailed("Kea's leases and reservations", "kea") from e
-    finally:
-        if db:
-            db.close()
     return active_leases, reservations
 
 

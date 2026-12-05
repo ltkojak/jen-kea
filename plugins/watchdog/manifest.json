@@ -1,10 +1,11 @@
 {
   "id": "watchdog",
   "name": "Host Watchdog",
-  "version": "1.1.5",
+  "version": "1.2.0",
   "description": "Probes chosen hosts on a schedule and alerts when one stops answering, and again when it comes back — the gap Network Discovery leaves, since it only alerts on a new unknown host appearing. Ping (unprivileged ICMP) or TCP connect, added from a Kea reservation, an IPAM Lite entry, or any IP. 7-day uptime, per-target history, a JSON API.",
   "author": "Matthew Thibodeau",
-  "requires_jen": "5.68.0",
+  "requires_jen": "7.3.0",
+  "kea_stores": ["sql", "api"],
   "plugin_api": 3,
   "tags": [
     "monitoring",

@@ -110,6 +110,13 @@ from jen.services.plugin_helpers import (  # noqa: E402
     subnet_or_404,
 )
 
+# ── Kea's leases and reservations, whichever store Kea keeps them in (v7.3.0-beta.7, Q271) ──
+# The four reads a plugin makes of Kea's data. They answer the same where Kea keeps its leases and reservations in MySQL tables, in a database
+# it reaches itself, in a lease file or in its configuration file; a store that cannot be read raises, it is never an empty list. A plugin that
+# uses them (and no longer `get_kea_db`) says so in its manifest: `"kea_stores": ["sql", "api"]`. `get_kea_db`, `kea_db`, `kea6_db` and
+# `ACTIVE_LEASE4` stay exported for a plugin written before this release: they reach Kea's MySQL tables only.
+from jen.services.plugin_store import leases4, leases4_of_mac, leases4_of_subnet, reservations4  # noqa: E402
+
 # ── Plugin system introspection ──────────────────────────────────────────────
 from jen.services.plugins import discover_plugins as installed_plugins  # noqa: E402
 from jen.services.plugins import is_systemd_host  # noqa: E402
@@ -215,6 +222,9 @@ __all__ = [
     "json_object_body",
     "kea6_db",
     "kea_db",
+    "leases4",
+    "leases4_of_mac",
+    "leases4_of_subnet",
     "like_pattern",
     "normalize_mac",
     "periodic_jobs",
@@ -224,6 +234,7 @@ __all__ = [
     "register_row_action",
     "register_search_provider",
     "require_write",
+    "reservations4",
     "safe_cell",
     "safe_row",
     "safe_text",

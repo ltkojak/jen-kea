@@ -331,23 +331,7 @@ _HOSTS_READS = {
     "jen/services/health.py": (1, 0, "a fleet-wide check, skipped for an account that does not see every subnet"),
     "jen/services/kea6.py": (2, 0, "IPv6 reservations (dhcp6_subnet_id)"),
     "jen/services/kea_identifiers.py": (3, 0, "the superadmin's identifier repair page"),
-    "plugins/dns-sync/plugin.py": (1, 0, "a bundled plugin (not edited here): names to publish"),
-    "plugins/ipam/plugin.py": (1, 0, "a bundled plugin (not edited here): one subnet's address map"),
-    "plugins/network-discovery/plugin.py": (
-        1,
-        0,
-        "a bundled plugin (not edited here): REPORTED - it reads a row with no IPv4 subnet as a reservation in every subnet it scans (reader D9)",
-    ),
-    "plugins/watchdog/plugin.py": (
-        1,
-        0,
-        "a bundled plugin (not edited here): hosts to offer, a global one to unrestricted callers only",
-    ),
-    "plugins/wol/plugin.py": (
-        1,
-        0,
-        "a bundled plugin (not edited here): hosts to offer, a global one to unrestricted callers only",
-    ),
+    # (Q271) the five bundled plugins that were here read reservations through `plugin_api.reservations4` now and query no table
     "jen/services/kea_store/sql_engine.py": (
         10,
         0,
@@ -393,7 +377,7 @@ class TestEveryReadOfHostsIsPlaced:
             "a query of the hosts table was added or removed: read it, and if its answer says a client has a reservation on a list or a card, "
             "hold it to access.sees_reservation_in before placing it on _HOSTS_READS"
         )
-        assert sum(found.values()) == 60 and sum(j for _n, j, _w in _HOSTS_READS.values()) == 7
+        assert sum(found.values()) == 55 and sum(j for _n, j, _w in _HOSTS_READS.values()) == 7
 
     def test_each_file_that_judges_asks_the_one_rule(self):
         for rel, (_n, judges, why) in _HOSTS_READS.items():

@@ -1040,6 +1040,13 @@ anything beyond what is listed below. Adding, removing and acting on things is a
 viewers are read-only. What a plugin needs from the Jen host is checked by the plugin, not assumed: if the
 program is missing the page says so.
 
+**Kea's leases and reservations (7.3.0-beta.7).** The plugins ask Jen for them, so they show the same leases and
+reservations as Jen's own pages wherever Kea keeps them: its MySQL database, a database only Kea reaches, a lease file,
+its configuration file. When Kea cannot be read, no plugin acts on an empty answer: DNS sync stops the sync and says so on
+the server's row, Presence changes no client's state, and the pickers of Watchdog and Wake-on-LAN show no reservations. A plugin that is not one of the seven and reads Kea's MySQL tables itself is shown with the chip
+"reads Kea's MySQL tables" under **Settings → Plugins** on an install where Jen reads a half of Kea's data from Kea, and
+Health names it in "Plugins read Kea's data through Jen". It still runs; ask its author for a release that reads through Jen.
+
 **Network Discovery** — finds devices on a subnet that Kea does not know about. *Needs* `nmap` on the Jen host
 (Settings → Plugins offers an Install button on a systemd host). *Stores* scan results (the last three per
 subnet), the hosts you marked known, and its schedule in its own `nd_*` tables. *Sends* probes to the addresses of

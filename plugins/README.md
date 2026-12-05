@@ -131,7 +131,8 @@ nothing new lives behind it, and importing it does no work:
 
 | Area | Names |
 |---|---|
-| Database | `jen_db()`, `kea_db()`, `kea6_db()` (context managers, preferred); `get_jen_db()`, `get_kea_db()` (raw connections — close what you open). **`kea_db()` is Kea's MySQL database and exists only where the install has one** (7.3.0): on an install whose Kea keeps its data in a lease file or PostgreSQL, or where Jen has no account on it, there is no `[kea_db]` host and a connection to it fails. The bundled plugins that read Kea's `hosts` table (ipam, network-discovery, watchdog, wol, dns-sync) need it until their own release, and do not see a reservation kept in Kea's configuration file |
+| Database | `jen_db()`, `kea_db()`, `kea6_db()` (context managers, preferred); `get_jen_db()`, `get_kea_db()` (raw connections — close what you open). **`kea_db()` is Kea's MySQL database and exists only where the install has one** (7.3.0): on an install whose Kea keeps its data in a lease file or PostgreSQL, or where Jen has no account on it, there is no `[kea_db]` host and a connection to it fails. **A plugin reads Kea's leases and reservations with the four reads of the next row, not with these** (7.3.0-beta.7): the bundled plugins no longer open Kea's database |
+| Kea's leases and reservations (7.3.0-beta.7) | `leases4()`, `leases4_of_subnet(subnet_id)`, `leases4_of_mac(mac)`, `reservations4()`: the same answer wherever Kea keeps them (see below) |
 | Audit & settings | `audit(action, entity, details)`, `get_global_setting(key, default)`, `set_global_setting(key, value)` |
 | Access control | `assert_subnet_access(subnet_id)`, `get_accessible_subnet_map()`, `is_admin_or_above()`, `is_superadmin()`, decorators `admin_required`, `superadmin_required`, `viewer_or_above`; `can_access_subnet(subnet_id, *, allow_unattributed=False)` and `api_key_can_access_subnet(key, subnet_id, *, allow_unattributed=False)` (v5.65.2) |
 | Diagnostic surface (v5.65.2) | decorator `diagnostic_surface(subject="client")` — mark a route that looks up one client (see below) |
@@ -214,6 +215,49 @@ surface should set `requires_jen` to `5.34.0` or later.
 the surface (a short transitional list of internals is tolerated until
 the plugins' own releases move over), and that every name they use is
 offered by it.
+
+### Kea's leases and reservations — `leases4()`, `leases4_of_subnet()`, `leases4_of_mac()`, `reservations4()` (7.3.0-beta.7)
+
+Kea keeps its leases in MySQL tables, in a database it reaches itself, or in a lease file, and its reservations in
+MySQL tables, in a database it reaches itself, or in its configuration file. A plugin that writes `SELECT ... FROM lease4`
+or `FROM hosts` works on the first of each only. These four reads answer the same on all of them:
+
+```python
+from jen.plugin_api import leases4, leases4_of_mac, leases4_of_subnet, reservations4
+
+for lease in leases4_of_subnet(subnet_id):  # every current IPv4 lease of one subnet
+    lease["ip"], lease["hostname"], lease["mac_hex"], lease["subnet_id"]
+for lease in leases4_of_mac("aa:bb:cc:dd:ee:ff"):  # one client's, the one that ends last first; any spelling of the MAC
+    ...
+for res in reservations4():  # every IPv4 reservation Kea would use
+    res["ip"], res["hostname"], res["ident_hex"], res["ident_type"], res["subnet_id"]
+```
+
+| | Keys, exactly |
+|---|---|
+| A lease | `ip` (text), `hostname` (`""` when none), `mac_hex` (capital hex, no separators, `""` when none), `subnet_id` (int) |
+| A reservation | `ip` (`""` when it reserves no address), `hostname` (`""` when none), `ident_hex` (capital hex), `ident_type` (Kea's number: `0` hardware address, `1` DUID, `2` circuit id, `3` client id, `4` flex id), `subnet_id` (int, or `None` for a global reservation) |
+
+- **"Current" is Jen's one definition** of a lease that is in force. Do not test `state` or `expire` yourself.
+- **A store that cannot be read raises.** It is never an empty list. Let the error reach your route's own error handling or
+  your periodic job's log. Code that DECIDES from the read (removes what is no longer there, marks a client away) must stop
+  on the failure; an `except` that returns `[]` there is how DNS Sync could empty a DNS server before its 1.2.0.
+- **They return everything**, with no account's subnet restriction: a periodic job has no account. Apply
+  `can_access_subnet` to what a page shows, as with your own stored rows.
+- **Filter in Python** what you filtered in SQL: a hardware-address reservation is `res["ident_type"] == 0`, one with an
+  address is `res["ip"]`. `reservations4()` includes a reservation kept in Kea's configuration file, on every install.
+- They are IPv4. A plugin that uses them sets `requires_jen` to `7.3.0`; `PLUGIN_API_VERSION` stays 3.
+
+**Say so in the manifest:**
+
+```json
+"kea_stores": ["sql", "api"]
+```
+
+`"api"` means "I read Kea's data through Jen", `"sql"` means "I read Kea's MySQL tables with my own statements". A manifest
+without the key is read as `["sql"]`. On an install where Jen reads Kea's leases or reservations from Kea itself, a plugin
+that does not name `"api"` is shown with the chip "reads Kea's MySQL tables" on the Plugins page and named by Health
+("Plugins read Kea's data through Jen"). It is still loaded. A plugin that reads nothing of Kea's names both, as Switchport does.
 
 ### Emitting events — `emit(kind, **fields)` (v5.57.0)
 

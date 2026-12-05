@@ -271,6 +271,36 @@ def plugin_api_ok(manifest: dict) -> bool:
         return True
 
 
+#: (v7.3.0-beta.7, Q271, R43) The stores of Kea's data a plugin can read, as its manifest names them in `"kea_stores"`: `"sql"` is Kea's MySQL
+#: tables read by the plugin's own statements (`plugin_api.get_kea_db`), `"api"` is "through Jen" (`plugin_api.leases4`, `reservations4`),
+#: which answers on every store. A manifest that does not say is a plugin written before this release: `("sql",)`.
+KEA_STORES = ("sql", "api")
+KEA_STORE_CHIP = "reads Kea's MySQL tables"
+KEA_STORE_WHY = (
+    "This plugin reads Kea's MySQL tables itself, and this install reads Kea's leases or reservations from Kea. "
+    "What the plugin shows of them can be empty or out of date. Update the plugin."
+)
+
+
+def kea_stores_of(manifest: dict) -> tuple:
+    """The stores a manifest names, in the order of `KEA_STORES`. Absent, not a list, or naming none of them: `("sql",)`."""
+    raw = manifest.get("kea_stores") if isinstance(manifest, dict) else None
+    named = tuple(store for store in KEA_STORES if isinstance(raw, list) and store in raw)
+    return named or ("sql",)
+
+
+def kea_store_ok(manifest: dict) -> bool:
+    """False only when this install reads a half of Kea's data from Kea itself (`kea_store.engine()`) and the plugin does not say it reads
+    through Jen. The plugin is still loaded: its pages that do not read Kea's data work as they did. The Plugins page shows a chip and Health
+    names it (`health._plugin_stores`)."""
+    from jen.services import kea_store
+
+    info = kea_store.engine()
+    if info.leases == kea_store.SQL and info.hosts == kea_store.SQL:
+        return True
+    return "api" in kea_stores_of(manifest)
+
+
 def jen_version_meets(required: str) -> bool:
     """Return True if the running Jen version satisfies required minimum."""
     from jen import JEN_VERSION
@@ -336,6 +366,8 @@ def discover_plugins() -> list[dict]:
                 # against a newer surface than this Jen offers is refused
                 # with a chip, not an ImportError at boot.
                 manifest["api_ok"] = plugin_api_ok(manifest)
+                # v7.3.0-beta.7 (Q271) - a plugin that reads Kea's MySQL tables itself, on an install that reads from Kea: a chip, never a refusal
+                manifest["store_ok"] = kea_store_ok(manifest)
                 # the Plugins page, the cards and the screenshot job read THESE manifests, not the
                 # loaded set _load_plugin sanitized: a registry plugin with a bad icon name would have
                 # printed the word on its card (v5.65.8, Q97 j)

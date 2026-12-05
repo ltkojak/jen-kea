@@ -11,6 +11,24 @@ item below. The previous page, covering everything since 7.1.0 through
 the 7.2.0 baseline, is archived at
 [`docs/release-history/upgrading-7.1.0-to-7.2.0.md`](release-history/upgrading-7.1.0-to-7.2.0.md).
 
+## 7.3.0-beta.7: the plugins read Kea's leases and reservations through Jen
+
+One step (7.3.0-beta.7). No migration, no helper build, no sudoers line.
+
+**1. Update the plugins you installed from the registry.** All seven bundled plugins have a new release: dns-sync 1.2.0, ipam 1.9.0, network-discovery 1.4.0, presence 1.3.0, switchport 1.1.7, watchdog 1.2.0, wol 1.3.0. The copies inside Jen are these releases. A copy installed from the registry is updated under Settings, Plugins. Update Jen first: the six that read Kea's data need this beta, and on an earlier beta of 7.3.0 they install and then log an import error on each read.
+
+**2. Where Jen reads Kea's leases or reservations from Kea itself, the plugins now show them.** IPAM, Network discovery, Watchdog, Wake-on-LAN, DNS sync and Presence asked Kea's MySQL tables and found nothing there. They ask Jen now.
+
+**3. Where everything is in Kea's MySQL database, the plugins also see a reservation kept in Kea's configuration file.** DNS sync sends a record for it; IPAM shows it as reserved; Watchdog and Wake-on-LAN list it. If you keep reservations in the file and did not want them in DNS, look at DNS sync's preview before the next push.
+
+**4. DNS sync stops a sync it could not read the leases or reservations for.** Before 1.2.0 a failed read was taken as "no records wanted", and the sync removed every record it had put on the DNS server. The server's row now says "Jen could not read Kea's leases or reservations, so nothing was changed", and the failure alert is sent. Presence, IPAM and Network discovery already refused to decide from a failed lookup; the pickers of Watchdog and Wake-on-LAN show no reservations and log a warning.
+
+**5. A plugin that still reads Kea's MySQL tables itself is marked.** The Plugins page shows "reads Kea's MySQL tables" beside it, and Health has a new row, "Plugins read Kea's data through Jen". Both appear only where Jen reads a half of Kea's data from Kea. The plugin still runs; what it shows of leases and reservations can be empty there. This is about a plugin that is not one of the seven.
+
+**6. A reservation in Kea's configuration file with an option of its own** (a DNS server or a boot option for one host) no longer makes Jen read the file as edited by hand.
+
+Scripts: `/health-center/data` has one more row, id `plugin_stores`.
+
 ## 7.3.0-beta.6: a restart Kea did not survive is rolled back, an Edit of a database reservation is one command, and the restore acts on the hosts database only
 
 One step (7.3.0-beta.6). No migration, no helper build, no sudoers line. An install whose every reservation and lease is in Kea's MySQL database and that keeps none in Kea's configuration file has nothing to do, and sees item 1 below (and item 3, which 7.3.0-beta.5 already did).

@@ -86,6 +86,8 @@ def plugins_page():
         registry=registry,
         fetch_error=fetch_error,
         is_systemd_host=__plugins.is_systemd_host(),
+        kea_store_chip=__plugins.KEA_STORE_CHIP,
+        kea_store_why=__plugins.KEA_STORE_WHY,
     )
 
 

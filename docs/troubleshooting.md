@@ -1003,6 +1003,22 @@ itself is fine, this is NOT the v4.4.19 "load anyway" carve-out — that
 only ever applies automatically to a version that has already migrated
 cleanly once before; it can't be forced from the UI, by design.
 
+### A plugin shows "reads Kea's MySQL tables", or Health warns "Plugins read Kea's data through Jen" (7.3.0-beta.7)
+
+The plugin reads Kea's leases or reservations with its own SQL, and this install reads at least one of them from Kea itself
+(a lease file, a database only Kea reaches, reservations in Kea's configuration file). The plugin's tables of leases and
+reservations can be empty or out of date. Update the plugin under Settings → Plugins. All seven bundled plugins read
+through Jen from their 7.3.0-beta.7 releases on. For a plugin from elsewhere, its author adds `"kea_stores": ["sql", "api"]`
+to the manifest once it uses Jen's four reads (`plugins/README.md`). Disabling the plugin clears the Health row.
+
+### DNS sync says "Jen could not read Kea's leases or reservations, so nothing was changed", or a plugin's picker is empty (7.3.0-beta.7)
+
+A bundled plugin asks Jen for Kea's leases and reservations, and Jen could not read them: Kea is stopped, its API is not
+reachable, or its database is away. The plugin does not act on an empty answer: DNS sync stops that sync, and the pickers
+of Watchdog and Wake-on-LAN show no reservations with a warning in Jen's log. Fix what Network → Health shows for Kea;
+the plugin's next cycle reads again. An `ImportError` naming `leases4` or `reservations4` in the log means the plugin's
+release is newer than Jen: update Jen to 7.3.0-beta.7 or later.
+
 ### "Could not start the plugin install service" / a plugin install/remove flashes an error after being queued (v5.28.0/v5.27.0)
 
 Installing or removing a plugin on a systemd host is a two-step

@@ -2029,6 +2029,32 @@ def _privileged_triggers(ctx) -> Check:
     return c
 
 
+def _plugin_stores(ctx) -> Check:
+    """v7.3.0-beta.7 (Q271, R43) - an enabled plugin that reads Kea's MySQL tables itself, on an install that reads Kea's leases or its
+    reservations from Kea: what it shows of them is empty or out of date. `skip` where both are read from Kea's database (every install
+    before 7.3.0): no plugin can be wrong there."""
+    from jen.services import kea_store
+    from jen.services import plugins as _plugins
+
+    info = kea_store.engine()
+    c = Check("plugin_stores", "Plugins read Kea's data through Jen", "jen", fix_url="/settings/plugins")
+    if info.leases == kea_store.SQL and info.hosts == kea_store.SQL:
+        c.status, c.detail = "skip", "Jen reads Kea's leases and reservations from Kea's database"
+        return c
+    behind = sorted(
+        str(p.get("name") or p["id"])
+        for p in _plugins.discover_plugins()
+        if p.get("enabled") and not p.get("store_ok", True)
+    )
+    if behind:
+        c.status = "warn"
+        c.detail = f"{', '.join(behind)}: {_plugins.KEA_STORE_WHY}"
+        c.fix_hint = "Update the plugin on the Plugins page, or disable it."
+    else:
+        c.status, c.detail = "ok", "every enabled plugin reads Kea's leases and reservations through Jen"
+    return c
+
+
 # ── helpers ────────────────────────────────────────────────────────────────
 
 _STATUS_RANK = {"ok": 0, "skip": 1, "warn": 2, "fail": 3}
@@ -2325,6 +2351,7 @@ _CHECKS = [
     _update_available,
     _layout_trusted,
     _privileged_triggers,
+    _plugin_stores,
     _kea32_control_transport,
     _kea32_helper_version,
     _kea32_removed_keys,
@@ -2370,6 +2397,7 @@ _CHECK_META = {
     "update_available": ("Jen up to date", "jen"),
     "layout_trusted": ("Install path is trusted", "jen"),
     "privileged_triggers": ("Update and plugin triggers", "jen"),
+    "plugin_stores": ("Plugins read Kea's data through Jen", "jen"),
     "kea32_control_transport": ("Control transport ready for 3.2", "readiness"),
     "kea32_helper_version": ("Kea host helper current for 3.2", "readiness"),
     "kea32_removed_keys": ("No removed config keys", "readiness"),

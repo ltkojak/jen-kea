@@ -232,10 +232,10 @@ def _get_db():
     return get_jen_db()
 
 
-def _get_kea_db():
-    from jen.plugin_api import get_kea_db
+def _reservations4():
+    from jen.plugin_api import reservations4
 
-    return get_kea_db()
+    return reservations4()
 
 
 def _subnet_map():
@@ -307,41 +307,30 @@ def _audit(action, target, detail):
 
 
 def _candidate_hosts():
-    """Reservations (Kea's hosts table, incl. global ones) plus IPAM
+    """Reservations (Kea's, incl. global ones) plus IPAM
     Lite static/planned entries, across the caller's subnets only. A global
     reservation belongs to no subnet, so it is offered to unrestricted callers
     alone — a scoped admin would otherwise be handed hosts from every subnet."""
     out = []
-    kdb = None
     try:
-        kdb = _get_kea_db()
-        with kdb.cursor() as cur:
-            cur.execute(
-                "SELECT inet_ntoa(ipv4_address) AS ip, hostname, HEX(dhcp_identifier) AS ident_hex, "
-                "dhcp_identifier_type AS ident_type, dhcp4_subnet_id AS subnet_id FROM hosts "
-                "WHERE ipv4_address IS NOT NULL AND ipv4_address > 0"
+        for row in _reservations4():
+            if not row["ip"]:
+                continue
+            sid = row["subnet_id"]
+            if not _can(sid):
+                continue
+            mac = _format_identifier(row.get("ident_hex"), row.get("ident_type"))
+            out.append(
+                {
+                    "ip": row["ip"],
+                    "mac": mac if not mac.startswith("id:") else "",
+                    "label": row.get("hostname") or "",
+                    "subnet_id": sid,
+                    "source": "reservation",
+                }
             )
-            for row in cur.fetchall():
-                if not row["ip"]:
-                    continue
-                sid = row.get("subnet_id") or None
-                if not _can(sid):
-                    continue
-                mac = _format_identifier(row.get("ident_hex"), row.get("ident_type"))
-                out.append(
-                    {
-                        "ip": row["ip"],
-                        "mac": mac if not mac.startswith("id:") else "",
-                        "label": row.get("hostname") or "",
-                        "subnet_id": sid,
-                        "source": "reservation",
-                    }
-                )
     except Exception as e:
         logger.warning(f"Watchdog: reservation candidates failed: {e}")
-    finally:
-        if kdb:
-            kdb.close()
     db = None
     try:
         db = _get_db()

@@ -88,6 +88,9 @@
                 {% else %}
                 <span class="u-2bb516">○ Disabled</span>
                 {% endif %}
+                {% if p.get('store_ok', True) == false %}
+                <div class="u-15f77e" title="{{ kea_store_why }}">{{ icon("triangle-alert") }} {{ kea_store_chip }}</div>
+                {% endif %}
                 {% if p.migration_failed %}
                 <div style="margin-top:4px;font-size:10px;color:var(--danger-ink);">migration failed — not enabled: {{ p.migration_failed[:120] }}</div>
                 {% endif %}

@@ -2,6 +2,70 @@
 
 *Detailed per-series notes for the 3.x line live in [docs/release-history/](docs/release-history/).*
 
+## [7.3.0-beta.7] - 2026-12-05
+
+**The seventh beta of 7.3.0: the plugins read Kea's leases and reservations through Jen. Six of the seven bundled plugins read Kea's MySQL tables with their own statements, so on an install whose Kea keeps its leases in a lease file, or its reservations in its configuration file or a database Jen has no account on, they showed nothing or failed. A plugin now asks Jen, which answers the same on every store, and a plugin that still reads the tables itself is marked on the Plugins page and named by Health. With it, one debt of 7.3.0-beta.6: the record of the keys Kea writes into a reservation's options. This is a beta: it is offered to installs on the beta channel only.**
+
+**What an operator does or notices.**
+
+1. **Update the bundled plugins you use.** All seven have a new release (dns-sync 1.2.0, ipam 1.9.0, network-discovery 1.4.0, presence 1.3.0, switchport 1.1.7, watchdog 1.2.0, wol 1.3.0). The copies that ship inside Jen are these releases already. A copy you installed from the registry is updated on Settings, Plugins as before.
+2. **On an install that reads Kea's leases or reservations from Kea itself, the six plugins work.** IPAM's map shows leases and reservations, Network discovery knows which addresses are reserved, Watchdog and Wake-on-LAN list reserved devices, DNS sync sends leases and reservations, Presence resolves a client's address. Before, these read tables that were empty or not reachable.
+3. **On an install whose Kea keeps everything in its MySQL database, the plugins also see a reservation kept in Kea's configuration file.** They did not before. Nothing else changes there.
+4. **A plugin that reads Kea's MySQL tables itself gets a chip, "reads Kea's MySQL tables",** on the Plugins page, on an install where Jen reads a half of Kea's data from Kea. Health has a new row, "Plugins read Kea's data through Jen", which warns and names the enabled plugins that do so. The plugin is still loaded. On an install that reads both halves from Kea's database the row is `skip` and no chip is shown.
+5. **No plugin acts on a read that failed, and DNS sync is corrected (1.2.0).** Jen's read raises; it never answers an empty list. DNS sync took a source it could not read for an empty one, and a sync removes its own records that are no longer wanted: one failed read could remove every record it had put on the DNS server. A failed read now stops that sync, and the server's row and Preview say "Jen could not read Kea's leases or reservations, so nothing was changed". Presence, IPAM and Network discovery already refused to decide from a failed lookup. The pickers of Watchdog and Wake-on-LAN show no reservations and log a warning.
+6. **A reservation in Kea's configuration file that carries an option no longer makes Jen read the file as changed by hand.** See "The keys Kea writes into a reservation's options" below.
+
+### Four reads for a plugin (R41)
+
+`jen.plugin_api` has four new names. `leases4()` is every current IPv4 lease. `leases4_of_subnet(subnet_id)` is those of one subnet. `leases4_of_mac(mac)` is those of one client, the one that ends last first; it takes the MAC in any spelling. `reservations4()` is every IPv4 reservation Kea would use. A lease is a dict with exactly `ip`, `hostname` (empty when none), `mac_hex` (twelve capital hex digits, empty when none) and `subnet_id`. A reservation is a dict with exactly `ip` (empty when it reserves none), `hostname`, `ident_hex` (capital hex), `ident_type` (Kea's number: 0 is a hardware address, 3 a client id) and `subnet_id` (`None` for a global reservation).
+
+They add no new way into Kea's data. Each calls the door Jen's own pages use (`jen/services/kea_store/`), with the scope `ALL`: a plugin runs in jobs with no signed-in account, and applies the subnet rules itself to what it shows, as it did to its own statements. "Current" is the door's one definition (`leases_sql.ACTIVE_LEASE4` and its twin for a lease Kea itself answered). A store that cannot be read raises `StoreUnavailable`, or the error of the database; the functions catch nothing. `PLUGIN_API_VERSION` stays 3: adding a name does not move it. `get_kea_db`, `kea_db`, `kea6_db` and `ACTIVE_LEASE4` stay exported for a plugin written before this release, and reach Kea's MySQL tables only.
+
+The module is `jen/services/plugin_store.py`. It is not part of the door and names no table of Kea's.
+
+### Seven plugin releases (R42)
+
+Twelve statements in six plugins named `lease4` or `hosts`: Presence four, DNS sync two, IPAM two, Network discovery two, Watchdog one, Wake-on-LAN one. Each is now one of the four reads, and what the statement filtered in SQL the plugin filters in Python: a hardware-address reservation is `ident_type == 0`, a reservation with an address is a non-empty `ip`. No bundled `plugin.py` names `lease4`, `hosts`, `get_kea_db`, `kea_db` or `ACTIVE_LEASE4` any more, and a test holds that for every plugin directory. The three reviewed lists in `tests/test_kea_store.py` that excused the plugins lost their plugin entries, but for two files whose text says "hosts" about something that is not Kea's table (Pi-hole's own path, a scan's own result key).
+
+The six that read are MINOR releases and need Jen 7.3.0 (`requires_jen`), since they import names an earlier Jen does not have. Switchport reads nothing of Kea's: its release is 1.1.7, it adds the manifest key only, and it still runs on Jen 5.68.0. Each plugin's own harness passed, and each was run with the old `plugin.py` under the new tests, which failed.
+
+Two things are different on purpose and one is a cost. DNS sync stops a sync whose leases or reservations could not be read (`_SourceFailed`, caught in `_plan_for_target`, which plans nothing and gives the sentence the sync stops on), and no longer reads a source the server is not set to use; the fault is older than this release (a Kea database that was away did the same), and reading through Jen makes a failed read more likely, since Kea itself must answer. On a MySQL install the reads include reservations of Kea's configuration file. And Presence's lookup of several clients' addresses is one read per client where it was one statement for all of them: it asks for the clients it tracks, a handful, each cycle.
+
+**A plugin release installed on a 7.3.0 beta before this one** passes the version check, since any beta of 7.3.0 satisfies `requires_jen: 7.3.0`, and then fails each read with a logged import error. Update Jen first on such a box. No stable release is affected: 7.2.2 is refused the update by the version check.
+
+### A plugin says which stores it reads (R43)
+
+A manifest may carry `"kea_stores": ["sql", "api"]`. `"sql"` is "I read Kea's MySQL tables with my own statements", `"api"` is "I read through Jen". A manifest without the key is a plugin written before this release, and is read as `["sql"]`. `plugins.kea_store_ok(manifest)` is false only when this install reads a half of Kea's data from Kea itself (`kea_store.engine()`) and the manifest does not name `"api"`. `discover_plugins` puts the answer on each plugin as `store_ok`; the Plugins page shows the chip from it and `health._plugin_stores` the row. It is a chip and a warning, never a refusal to load: a plugin's pages that do not read Kea's data work as they did, and a refusal would take away a third-party plugin on the day an operator moves Kea's leases to a file.
+
+### The keys Kea writes into a reservation's options (a debt of 7.3.0-beta.6, BS46)
+
+When Jen asks whether Kea's configuration file is the configuration the daemon runs, it ignores the keys Kea adds by itself. Those are recorded per Kea version in `jen/data/kea_defaults_<major.minor>.json`, from real daemons. The recorder of 7.3.0-beta.6 paired reservations by identifier and so reached five keys the earlier one never compared: in every option of a reservation Kea writes `always-send`, `code`, `csv-format`, `never-send` and `space`. The recorded files did not name them, and the weekly compatibility run was red on that one test on every leg since. The effect in the product: a configuration file with a reservation that carries an option (a per-host DNS server, a boot file option) was read as not the daemon's configuration, so Jen treated the file as edited by hand.
+
+The three files now carry the five paths (158 to 163 each), written from what compatibility run 47543580005 recorded on kea-dhcp4 3.0.5, 3.2.1 and 3.3.3, the MySQL and the PostgreSQL leg alike. Nothing else in them changed. A test holds the five for each version, and that a key Kea does not add (a `user-context`) is still a difference.
+
+### The definition changed, and its uses
+
+"How a plugin reads Kea's leases and reservations" is now a definition: the four names of `jen.plugin_api`. Its uses are the twelve places in six plugins, all moved; the count of statements naming `lease4` or `hosts` under `plugins/` is zero, held over every plugin directory by `tests/test_q271.py::TestTheBundledPlugins` and by the whole-tree guards of `tests/test_kea_store.py`, whose reviewed lists no longer excuse a plugin's statement. Safety invariant KEASTORE-023.
+
+The six layers. Live: a plugin's page and its job read through the door (`TestTheFourReadsOnMySQL`, `TestTheFourReadsFromKea`). Persisted: a plugin's own tables are unchanged, and no migration is added. Derived: `store_ok`, the chip and the Health row are computed from the manifest and `kea_store.engine()` on every read and stored nowhere (`TestTheManifestKey`, `TestTheChipAndHealth`). Delivered: the seven releases, the registry's version, URL and checksum for each, and the bundled copies equal to them (`TestTheBundledPlugins`, `tests/test_plugin_registry.py`). Restored and exported: nothing of this is in a backup, a recovery bundle or an export; a plugin's manifest is part of the plugin, not of Jen's data.
+
+### Words a script may match
+
+- **Plugins page:** the chip "reads Kea's MySQL tables".
+- **DNS sync:** a server's last result and Preview can read "Jen could not read Kea's leases or reservations, so nothing was changed; the details are in Jen's log."
+- **Health:** a new check, id `plugin_stores`, title "Plugins read Kea's data through Jen", in the group "Jen". `/health-center/data` carries one more row.
+- **Manifest:** the key `kea_stores`.
+- **Plugin API:** `leases4`, `leases4_of_subnet`, `leases4_of_mac`, `reservations4`.
+
+### Registered, not fixed here
+
+- **The plugin queue waits.** The rows of the plugin audit on 7.2.0 that were planned beside this work are not in this beta: SP-1 to SP-6 (Switchport), DS-2 to DS-6 (DNS sync), PR-2 to PR-5 (Presence), WOL-5 to WOL-21 (Wake-on-LAN) and the P3 rows. SP-1 and SP-2 are P1 rows of that audit. They are older than 7.3.0 and are in 7.2.2 as they are here; this beta does not make them worse.
+- **A third-party plugin that reads Kea's tables** keeps doing so, with the chip. Jen cannot move its statements.
+- **IPv6.** The four reads are IPv4, as every bundled plugin is.
+- **7.3.0-beta.6 had no executing pass**, by the maintainer's decision; the pass on this beta covers both. What that beta's notes registered stands as written there: the cost of the reservations list where reservations are in both places, the starter configuration on Kea 3.2 and later, a start limit used up by starts Jen did not send, a Kea host on the legacy path having no hold check, and BS6 to BS60 as listed.
+
+**Verified.** Before filing, on the test machine (Ubuntu 24.04, Python 3.12, MariaDB). The whole unit suite, `10 failed, 22530 passed, 197 skipped`: eight are that machine's own and fail on every tree there (it is no CI runner: `test_install_database` 2, `test_jen_update_root` 4, `test_kea_helper_investigation` 1, `test_no_shipped_symlinks` 1), and two were reviewed lists that still named the plugins' statements (`tests/test_q250_b.py`, 60 queries of the `hosts` table to 55; `tests/test_q266_store.py`, the new module's two callers), brought to the new state and run again. That run was on the tree before DNS sync's correction; on the last tree the fifteen files that touch what changed after it ran again, `1049 passed`. bandit: no new finding. The e2e job's three steps: `649 passed, 9 skipped`, `16 passed, 1 skipped`, `1 passed`. Under Python 3.10.12 (an Ubuntu 22.04 container): eight files, `1127 passed`. Each plugin's own harness: `all plugin checks passed` (dns-sync 191 checks, ipam 361, network-discovery 212, presence 336, switchport 191, watchdog 167, wol 223), and each plugin's old `plugin.py` under its new harness failed. The bundled copies equal the plugin branches and the registry pins their zips (`check_bundle.py`). The defaults data: `kea_api_config.file_in_daemon` on a file whose reservation carries an option answered False with the old file and True with the new. **Not run:** the four reads against a real Kea (the unit tests answer for Kea with the recorded world of `tests/test_q268_b.py`; the compatibility and system workflows run real daemons after the tag, and no scenario of theirs calls a plugin); a plugin's page in a browser on an install that reads from Kea; the whole suite on MySQL 8 and on the last tree; both model walks at 500 seeds (no investigation code changed); the compatibility run on this tree, so `test_12` green is expected, not seen.
+
 ## [7.3.0-beta.6] - 2026-12-05
 
 **The sixth beta of 7.3.0: a restart Kea did not survive is a failed change that is rolled back, an Edit of a database reservation is one command that deletes nothing first, the restore of a Kea API export acts on the hosts database only, and a device first seen while Jen could not read the reservations is announced when it can. With it, the rows of the pass on 7.3.0-beta.5 (BS1 to BS60) that sit in this code, and four findings of an outside review.** One step (Q270). No migration, no helper build, no sudoers line. Fixes only: the plugins are the beta after this.

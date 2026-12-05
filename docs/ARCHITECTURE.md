@@ -2449,6 +2449,30 @@ Section 3.18 left an HA pair unproven: which server to ask, and whether both hol
 
 **The export of Kea's reservations (Q269, R37).** Section 3.19's three sources have three exports. `kea_store.export_kind` says which an install writes: Kea's MySQL tables where reservations are read from them (the export of 7.3.0-beta.4, unchanged and held by a test on its record), the `kea-api` export where they are asked of Kea and Kea's own configuration names a hosts database, and none where Kea keeps its reservations in its configuration file only (Config history holds them). `kea-api` version 1 is the envelope of every export with `data.reservations` as the objects `reservation-get-page` returned, `_meta.kea` and `not_included`; Kea is asked before anything is written and a Kea that did not answer in full leaves no file (`dbexport.write_kea_api_export`, through `publish_backup`). Its restore sends `reservation-add` through `host_writes`, not atomically, with Kea's own checks; a file of the other kind is a `StoreMismatch` before anything is touched. Everything that works only on Kea's MySQL tables is behind `kea_store.supports`: migrate, identifier repair, restoring a table export, the lease-table export and the database ping.
 
+### 3.21 Plugins read Kea's data through the door (7.3.0-beta.7, Q271)
+
+Sections 3.18 to 3.20 moved Jen's own reads of Kea's leases and reservations behind `jen/services/kea_store/`. Six bundled
+plugins still wrote `SELECT ... FROM lease4` and `FROM hosts` on `plugin_api.get_kea_db()`, twelve statements, and so read
+tables that are empty or unreachable on every install the three sections made possible. `jen/services/plugin_store.py` is
+the plugin-facing read: `leases4`, `leases4_of_subnet`, `leases4_of_mac`, `reservations4`, exported by `jen.plugin_api`.
+
+- **No new way in.** Each read calls a function the door already had (`active_leases_of_subnet`, `active_leases_of_mac`,
+  the statements connection's `alerts_check_alerts_1` and `health_doctor_hosts_1`). The module names no table of Kea's and
+  is not on the door's reviewed lists.
+- **Scope `ALL`.** A plugin's job has no account. The plugin applies the subnet rules to what it shows, as it did to its own
+  statements; the read cannot, since it does not know what the plugin will show to whom.
+- **A failure is a failure.** The functions catch nothing: `StoreUnavailable`, or the database's own error, reaches the
+  plugin. A plugin that decides from the read stops on a failure: DNS Sync plans nothing (before its 1.2.0 a failed read was
+  an empty source and its planner removed every record of its own), Presence, IPAM and Network discovery raise their own
+  strict failure; the pickers of Watchdog and Wake-on-LAN show nothing and log (KEASTORE-023).
+- **A fixed shape.** A lease is `ip`, `hostname`, `mac_hex`, `subnet_id`; a reservation is `ip`, `hostname`, `ident_hex`,
+  `ident_type`, `subnet_id`. The rows of the door carry more and differ by engine; a plugin is given what both engines have.
+- **The manifest key `kea_stores`.** `plugins.kea_store_ok` compares it with `kea_store.engine()`. The result is a chip on
+  the Plugins page and a Health row (`plugin_stores`), never a refusal to load: a third-party plugin's pages that read
+  nothing of Kea's must not disappear on the day an operator moves Kea's leases to a file.
+
+Threat model: nothing new. A plugin already ran in Jen's process with Jen's database accounts; it now reads less directly.
+
 ## 4. CI/CD verification
 
 As of the process work following the v4.4.10 audit series:

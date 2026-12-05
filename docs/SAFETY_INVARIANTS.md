@@ -1713,6 +1713,21 @@ reservation, and what the form does not show would be lost. The Edit POST asks `
 - `tests/test_q270_r.py::TestTheEditReadsTheFileFirst`
 - `tests/test_q270_r.py::TestTheEditOfAGlobalReservation`
 
+### KEASTORE-023 - A plugin reads Kea's leases and reservations through Jen, and a failed read is never an empty list
+**Rule.** No bundled plugin names a table of Kea's or opens Kea's database: its reads of leases and reservations are the four of `jen.plugin_api` (`leases4`, `leases4_of_subnet`, `leases4_of_mac`,
+`reservations4`), which call the door (`jen/services/kea_store/`) and answer the same on every store. The four catch nothing: a store that cannot be read raises, so a plugin cannot take "Kea did not
+answer" for "Kea has none" without writing the `except` that does it. A plugin that DECIDES from a read stops on a failed one: DNS Sync plans nothing (`_SourceFailed`; its
+planner removes every record of its own that is not wanted), Presence, IPAM and Network discovery raise their own strict failure. Every bundled manifest says `"kea_stores": ["sql", "api"]`; a plugin that does not name `"api"`, on an install
+that reads a half of Kea's data from Kea itself, is marked on the Plugins page and named by Health, and is still loaded.
+**Established.** Q271 (R41, R42, R43 of the 7.3.0 plan).
+**Enforced at.** `jen/services/plugin_store.py` (`leases4`, `leases4_of_subnet`, `leases4_of_mac`, `reservations4`); `jen/services/plugins.py` (`kea_stores_of`, `kea_store_ok`); `jen/services/health.py` (`_plugin_stores`).
+**Tests.**
+- `tests/test_q271.py::TestTheBundledPlugins`
+- `tests/test_q271.py::TestAStoreThatCannotBeRead`
+- `tests/test_q271.py::TestTheFourReadsFromKea`
+- `tests/test_q271.py::TestTheChipAndHealth`
+- `tests/test_kea_store.py::TestTheDoorIsTheOnlyWayToKeasDatabase`
+
 ## Retired ids
 
 An id that is retired stays here, with the reason, so it is never given to a different rule. (None yet.)

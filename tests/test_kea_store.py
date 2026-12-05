@@ -937,12 +937,6 @@ SQL_OUTSIDE_THE_DOOR = {
         1,
         "`consumption`: the statement of pool use, run on a cursor it is handed - the door's (`pool_use`, `Statements.pool_use`) in the product",
     ),
-    "plugins/dns-sync/plugin.py": (2, "a plugin: it reads through `jen.plugin_api` until the plugins move to the door"),
-    "plugins/ipam/plugin.py": (2, "a plugin"),
-    "plugins/network-discovery/plugin.py": (2, "a plugin"),
-    "plugins/presence/plugin.py": (4, "a plugin"),
-    "plugins/watchdog/plugin.py": (1, "a plugin"),
-    "plugins/wol/plugin.py": (1, "a plugin"),
 }
 
 #: Files that import or reach for a function that opens Kea's database (`kea_db`, `kea6_db`, `get_kea_db`, `get_kea6_db`), outside the engine:
@@ -952,12 +946,6 @@ OPENERS_OUTSIDE_THE_DOOR = {
     "jen/plugin_api.py": (3, "the names a plugin imports; they stay exported (a MINOR cannot remove them)"),
     "jen/routes/database.py": (2, "the identifier repair's two routes: SQL-only by decision"),
     "jen/services/health.py": (2, 'the "Kea database" round trip and the identifier check: SQL-only by decision'),
-    "plugins/dns-sync/plugin.py": (1, "a plugin"),
-    "plugins/ipam/plugin.py": (1, "a plugin"),
-    "plugins/network-discovery/plugin.py": (1, "a plugin"),
-    "plugins/presence/plugin.py": (1, "a plugin"),
-    "plugins/watchdog/plugin.py": (1, "a plugin"),
-    "plugins/wol/plugin.py": (1, "a plugin"),
 }
 
 
@@ -1038,15 +1026,14 @@ TABLE_TEXT_OUTSIDE_THE_DOOR = {
     ),
     "jen/services/kea_identifiers.py": (8, "the identifier repair: SQL-only by decision"),
     "jen/services/pools.py": (1, "`consumption` (see SQL_OUTSIDE_THE_DOOR)"),
-    "plugins/dns-sync/plugin.py": (3, "a plugin: it reads through `jen.plugin_api` until the plugins move to the door"),
-    "plugins/ipam/plugin.py": (2, "a plugin"),
-    "plugins/network-discovery/plugin.py": (
-        5,
-        "a plugin: two statements, the word as a key of its own scan result twice, and a log line about its list of known hosts",
+    "plugins/dns-sync/plugin.py": (
+        1,
+        "the path `dns/hosts` of Pi-hole's own API, not a table of Kea's (Q271: its two statements are gone)",
     ),
-    "plugins/presence/plugin.py": (4, "a plugin"),
-    "plugins/watchdog/plugin.py": (1, "a plugin"),
-    "plugins/wol/plugin.py": (1, "a plugin"),
+    "plugins/network-discovery/plugin.py": (
+        3,
+        "the word as a key of its own scan result twice, and a log line about its list of known hosts (Q271: its two statements are gone)",
+    ),
 }
 
 #: Calls of the driver's own `connect`, in the whole program: file -> (how many, why). Every other connection comes from a pool of `jen/models/db.py`.

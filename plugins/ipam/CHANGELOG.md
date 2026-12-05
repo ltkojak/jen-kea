@@ -1,5 +1,13 @@
 # IPAM Lite Plugin — Changelog
 
+## [1.9.0] - 2026-12-05
+
+IPAM Lite reads Kea's leases and reservations through Jen (7.3.0) and no longer from Kea's MySQL tables itself. It asks Jen for the current leases of a subnet and for Kea's reservations, and Jen answers the same wherever Kea keeps them, so the plugin now works where Kea keeps them in PostgreSQL, in a lease file or in its configuration file. On an install whose Kea uses MySQL it also sees reservations kept in Kea's configuration file, which it could not see before. What counts as a current lease is Jen's one definition, as before; the plugin no longer spells it.
+
+A read that fails still fails the way it did: a page shows no leases and no reservations, and the API and the actions that must not guess still refuse with their message. A reservation no longer carries Kea's own row number, which exists only in MySQL; nothing in the plugin's pages used it.
+
+The plugin needs Jen 7.3.0 (`requires_jen`), and its manifest now says it works with the SQL and API stores of Kea (`kea_stores`). Its own tables and every migration are as they were. The harness stands in for the two reads Jen answers, and a new check holds that the plugin's source names none of Kea's tables.
+
 ## [1.8.6] - 2026-11-23
 
 Three changes to the subnet page, from the executing pass on Jen 7.2.0-beta.6 (BI12) and the reading of that release's notes against its pages (C5, C7). Only the template changed: `plugin.py`, `requires_jen` (5.68.0), `plugin_api` (3) and every migration are as they were.

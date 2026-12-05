@@ -415,6 +415,8 @@ class TestWhichStatementsACallerGets:
             "jen/services/client_problems.py": 1,
             "jen/services/client_subject.py": 3,
             "jen/services/health.py": 1,
+            # (Q271) the plugins' reads: every current lease, and every reservation Kea would use, each beside the leases
+            "jen/services/plugin_store.py": 2,
         }
         # the three REST reservation routes and the Reservations blueprint: refused with the sentence where reservations are not read
         # (Q267) and the notes' own module, which reads the keys of row ids only after it asked that reservations are read from the database
