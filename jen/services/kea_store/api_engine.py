@@ -321,6 +321,17 @@ def active_leases_of_mac(mac_hex: str) -> list:
     return [_mac_row(lease) for lease in _newest_first(lease for lease in _of_mac(mac_hex) if is_active(lease, now))]
 
 
+def active_leases_of_macs(mac_hexes) -> dict:
+    """(Q272) The same for several hardware addresses (hex in capitals), from ONE read of Kea's leases: `{hex: [rows, newest first]}`."""
+    now = _now()
+    wanted = frozenset(mac_hexes)
+    found: dict = {}
+    for lease in _all().rows:
+        if is_active(lease, now) and _hex(lease) in wanted:
+            found.setdefault(_hex(lease), []).append(lease)
+    return {mac_hex: [_mac_row(lease) for lease in _newest_first(leases)] for mac_hex, leases in found.items()}
+
+
 def active_leases_at(ip: str) -> list:
     lease = _at(ip)
     return [_mac_row(lease)] if lease is not None and is_active(lease, _now()) else []

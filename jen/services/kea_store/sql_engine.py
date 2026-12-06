@@ -53,6 +53,29 @@ def active_leases_of_mac(mac_hex: str) -> list:
         return list(cur.fetchall())
 
 
+#: (Q272) how many hardware addresses one statement of `active_leases_of_macs` names
+MACS_PER_STATEMENT = 500
+
+
+def active_leases_of_macs(mac_hexes) -> dict:
+    """(Q272) `active_leases_of_mac` for several hardware addresses (hex in capitals), one statement for every `MACS_PER_STATEMENT` of them:
+    `{hex: [rows, newest first]}`. A plugin that follows hundreds of clients asked once for each, and each was a scan of the table."""
+    out: dict = {}
+    with _db.kea_db() as db, db.cursor() as cur:
+        for start in range(0, len(mac_hexes), MACS_PER_STATEMENT):
+            part = list(mac_hexes[start : start + MACS_PER_STATEMENT])
+            marks = ",".join(["%s"] * len(part))
+            cur.execute(
+                "SELECT HEX(hwaddr) AS mac_hex, inet_ntoa(address) AS ip, subnet_id, IFNULL(hostname,'') AS hostname, expire, "
+                "valid_lifetime, HEX(client_id) AS client_id, user_context "
+                f"FROM lease4 WHERE HEX(hwaddr) IN ({marks}) AND {ACTIVE_LEASE4} ORDER BY expire DESC",  # nosec B608 - a fixed constant and %s placeholders
+                part,
+            )
+            for row in cur.fetchall():
+                out.setdefault(row.pop("mac_hex"), []).append(row)
+    return out
+
+
 def active_leases_at(ip: str) -> list:
     """From `client_subject.load_leases4`, the address form: the current lease at this address."""
     with _db.kea_db() as db, db.cursor() as cur:

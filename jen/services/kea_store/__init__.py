@@ -72,6 +72,7 @@ __all__ = [
     "active_leases_at",
     "active_leases_named",
     "active_leases_of_mac",
+    "active_leases_of_macs",
     "active_leases_of_subnet",
     "addresses_are_unique",
     "active_named_leases",
@@ -318,6 +319,16 @@ def active_subnet_of_mac(mac_hex: str, *, scope):
 def active_leases_of_mac(mac_hex: str, *, scope) -> list:
     """Every current lease of a hardware address (hex), newest first: ip, subnet_id, hostname, expire, valid_lifetime, client_id, user_context."""
     return _leases_of_every_subnet(scope).active_leases_of_mac(mac_hex)
+
+
+def active_leases_of_macs(mac_hexes, *, scope) -> dict:
+    """(Q272) The current leases of several hardware addresses in ONE read: `{hex in capitals: [rows, newest first]}`, the rows as
+    `active_leases_of_mac` gives them. An address with no current lease is not in the answer."""
+    wanted = sorted({str(mac_hex).upper() for mac_hex in mac_hexes if mac_hex})
+    if not wanted:
+        _leases_of_every_subnet(scope)
+        return {}
+    return _leases_of_every_subnet(scope).active_leases_of_macs(wanted)
 
 
 def active_leases_at(ip: str, *, scope) -> list:

@@ -2,6 +2,89 @@
 
 *Detailed per-series notes for the 3.x line live in [docs/release-history/](docs/release-history/).*
 
+## [7.3.0-beta.8] - 2026-12-06
+
+**The eighth beta of 7.3.0: the five findings of an outside review of 7.3.0-beta.7. What a plugin is told about Kea's reservations is all of them or an error, never a part; DNS sync and Presence never follow a redirect with a credential; DNS sync stops on an IPAM source or a saved subnet selection it could not read; and Presence asks once for all the clients it follows. With them, corrections of the notes of 7.3.0-beta.7. This is a beta: it is offered to installs on the beta channel only.**
+
+**What an operator does or notices.**
+
+1. **Update DNS sync and Presence if you installed them from the registry** (dns-sync 1.2.1, presence 1.3.1). The copies that ship inside Jen are these releases already. The five remaining bundled plugins are unchanged.
+2. **A DNS server or a Presence endpoint that answers with a redirect is now a failure.** DNS sync says "The DNS server answered with a redirect (HTTP 302). Jen does not follow a redirect: check the server's address." and Presence says the same of "the endpoint" and "the sink's address". If the address you saved is `http://` and the server sends every request on to `https://`, save the `https://` address. Before, the request was sent again to wherever the answer pointed, with its sign-in.
+3. **On an install that keeps reservations in Kea's MySQL database AND in Kea's configuration file, a plugin's list of reservations fails while Kea does not answer.** In 7.3.0-beta.7 it showed the database's reservations alone, and DNS sync then removed the DNS records of the file's reservations. Now DNS sync stops that sync and changes nothing; IPAM, Network discovery, Watchdog and Wake-on-LAN show what they show for a read that failed. The same holds after a restart of Jen until Kea has answered once. An install whose configuration file holds no reservation is not affected: Kea's database is the whole answer there, with Kea stopped too.
+4. **DNS sync stops a sync whose IPAM entries could not be read.** A database error on IPAM Lite's table was taken for "IPAM has no entries", and the sync removed every record that came from IPAM. The server's row now says "Jen could not read Kea's leases or reservations or IPAM's entries, so nothing was changed; the details are in Jen's log." IPAM Lite not being installed is still "no entries".
+5. **DNS sync stops a sync whose saved subnet selection is damaged.** "This server's saved subnet selection could not be read. Open the server, choose its subnets again and save." The settings form cannot save such a value; a row changed by hand or by a restore could hold one, and it was read as "no subnets", which removes every record.
+6. **Presence follows hundreds of clients at the cost of one read.** 7.3.0-beta.7 asked once for each followed client, each a scan of Kea's lease table. See "One read for several clients" below for the measured times.
+7. **Presence marks nobody away while Kea's leases cannot be read.** A lease-expired event that arrived while the lease store was unreadable marked the client away.
+
+### A redirect is never followed with a credential (the review's finding 1)
+
+DNS sync's requests to AdGuard Home carry `Authorization: Basic`, its requests to Pi-hole a session id, and Presence's HTTP sinks an optional `Authorization: Bearer`. All went through `urllib.request.urlopen`, which follows a redirect and sends the request's headers to the new address. A DNS server or endpoint that answered 301, 302, 303, 307 or 308 was therefore sent the credential's request at an address the operator never entered. Each plugin now opens every request with an opener of its own whose redirect handler refuses (`_NoRedirect`, `_open_no_redirect`); nothing process-wide is installed. A 3xx answer is a failed call with the sentence of item 2, and the `Location` value is put in no message and no log line. No bundled `plugin.py` calls `urlopen` any more, and each plugin's own tests hold that.
+
+This is older than 7.3.0: dns-sync 1.0.0 to 1.2.0 and presence 1.0.0 to 1.3.0 behave so, on 7.2.2 as well. It needs the configured server itself, or something on the path to it over plain `http://`, to answer with the redirect. During a sync whose every write is redirected, DNS sync still tries each record once and each is refused at the redirect; no credential leaves for the second address and the ledger records only what succeeded.
+
+Jen's own outbound requests were read for the same fault and none changed. Alert deliveries are sent with redirects off (`alerts.py`). The restore tool refuses them (`jen/tools/restore.py`). The helper-signature fetch, the plugin registry and a plugin's download carry no credential. Jen's requests to Kea itself (`jen/services/kea.py`) do follow a redirect; that is registered below.
+
+### Every reservation, or an error (the review's finding 2, new in 7.3.0-beta.7)
+
+`plugin_api.reservations4()` promised every IPv4 reservation Kea has. On an install that reads reservations from Kea's MySQL tables it reads the configuration file's reservations beside them, by asking Kea. When Kea did not answer, the store fell back to the table's own statements, which is right for a page (the Reservations list says "Kea did not answer, so reservations in its configuration file are not shown") and wrong for a caller that is told "these are all". `reservations4()` now calls the store's `refuse_if_file_may_hold()` before the read and after it: `StoreUnavailable` when the file's reservations cannot be read and this process last saw one or more in the file, or has not read the file yet. The second call catches a Kea that stopped answering between the check and the read. Where the file was last read with none in it, nothing changes.
+
+The fallback was read while 7.3.0-beta.7 was built and judged safe, and the executing pass on that release did not find it; an outside review did. No release before 7.3.0-beta.7 has `reservations4()`.
+
+### DNS sync: a source or a scope that could not be read stops the sync (findings 3 and 4)
+
+`_ipam_for_subnets` caught every exception and answered an empty list, so that an install without IPAM Lite works. It now answers empty only for the database's "table does not exist" (error 1146); any other failure raises the plugin's `_SourceFailed`, which `_plan_for_target` already turns into a plan of nothing and the sentence a sync stops on. It is also no longer read for a server whose sources do not include IPAM. This fault is older than 7.3.0 (the pass on 7.3.0-beta.7 registered it as BT1).
+
+`_desired_for_target` reads the saved subnet selection with the new `_target_subnets_strict`: a JSON list of whole numbers (an empty list is valid and means no subnet), or `_ScopeInvalid`. Anything else, a NULL included, plans nothing and gives the sentence of item 5. The pages that only show a server keep the tolerant reader. An empty selection saved by the operator still removes the server's records, as it did: that is what deselecting every subnet asks for.
+
+### One read for several clients (finding 5)
+
+`jen.plugin_api` has one new name, `leases4_of_macs(macs)`: the current IPv4 leases of several hardware addresses from one read of the store, as `{mac_hex: [lease, ...]}`, each list the newest first, an address with no current lease absent. On Kea's MySQL tables it is one statement for every 500 addresses (`sql_engine.active_leases_of_macs`); where the leases are read from Kea it is one pass over the leases Kea gave (`api_engine.active_leases_of_macs`). It raises as the four reads of 7.3.0-beta.7 do. `PLUGIN_API_VERSION` stays 3.
+
+Presence 1.3.1 uses it for the addresses of the clients it follows, behind every render of its list and every neighbor pass. Measured on the test machine (MariaDB, 10,000 current leases, 1,000 followed clients of which 100 hold a lease): one `leases4_of_macs` took 0.012 s; the 1,000 reads of `leases4_of_mac` that Presence 1.3.0 made took 2.86 s. The executing pass on 7.3.0-beta.7 measured 62.7 s for that case on its own machine, against 0.16 s for the one statement of 7.3.0-beta.6. Where the leases are read from Kea it was not timed; the unit test holds that it is one read of the leases and no command for each client.
+
+Presence's `_has_active_lease` answered "no lease" for a lease store that could not be read; it answers "yes" now, which at its one caller means "leave the recorded state as it is" (BT2 of the pass on 7.3.0-beta.7).
+
+### A plugin release on an earlier beta of 7.3.0
+
+Any beta of 7.3.0 satisfies `requires_jen: 7.3.0`, so a plugin release can be installed on a beta that lacks a name it imports. Presence 1.3.1 on 7.3.0-beta.7 finds no `leases4_of_macs` and reads once for each client, as 1.3.0 did. DNS sync 1.2.1 imports nothing new. On 7.3.0-beta.1 to beta.6 both fail each read with a logged import error, as their 7.3.0-beta.7 releases do. Update Jen first. A check of a plugin's needed names when it is loaded was considered and is not in this beta. No stable release is affected.
+
+### A manifest can say it reads nothing of Kea's
+
+`"kea_stores": []` in a plugin's manifest says "this plugin reads no lease and no reservation". It gets no chip and Health does not name it, on every install. A manifest without the key is still read as `["sql"]` (BT13).
+
+### Corrections of the notes of 7.3.0-beta.7
+
+- **Item 6 and the section "The keys Kea writes into a reservation's options" named an effect the product did not have.** Jen did not read a configuration file as changed by hand because a reservation carried an option: both places that decide whether the file is the daemon's configuration compare without the recorded defaults. The five recorded paths change one thing only, the wording of the sentence that names a difference, and they turned the weekly compatibility test green. The recorded `code` is the value 6, so a reservation option with a code that is not 6 is still named in that sentence. (BT4)
+- **Item 3 named one effect of file reservations reaching the plugins on the usual install.** There are more: where a client is reserved in both Kea's database and its configuration file, DNS sync replaces the database row's record with the file's hostname, since the file's is the reservation Kea uses; and reservations in the file, global ones included, also reach Network discovery, Watchdog and Wake-on-LAN. (BT12)
+- **`leases4_of_mac` does not take "any spelling" of a MAC.** It takes hex with `:` or `-` between the bytes, or with nothing between them, in either case of letters. Dotted groups, a leading space or `0x` answer an empty list. The docstring and `plugins/README.md` say so now. (BT15)
+- **The cost of Presence's lookup was understated**: it was a scan of the lease table for each client, not "a handful" of reads. (BT3)
+
+### The definition changed, and its uses
+
+"What `reservations4()` answers" changed from "what could be read" to "every reservation or an error". Its uses are the five bundled plugins that call it (DNS sync, IPAM, Network discovery, Watchdog, Wake-on-LAN), each of which already catches a failed read; no caller in Jen's core. Safety invariant KEASTORE-024.
+
+The six layers. Live: a plugin's page and job get the whole set or the error (`tests/test_q272.py::TestEveryReservationOrARaise`, `tests/test_q272_plugins.py`). Persisted: DNS sync's ledger is not written by a sync that stopped (`tests/test_q272_plugins.py`). Derived: nothing is stored from the read. Delivered: the two releases, the registry's version, URL and checksum for each, and the bundled copies equal to them (`tests/test_plugin_registry.py`). Restored and exported: nothing of this is in a backup, a recovery bundle or an export.
+
+### Words a script may match
+
+- **DNS sync:** "The DNS server answered with a redirect (HTTP <code>). Jen does not follow a redirect: check the server's address."; "This server's saved subnet selection could not be read. Open the server, choose its subnets again and save."; the sentence of 7.3.0-beta.7 is now "Jen could not read Kea's leases or reservations or IPAM's entries, so nothing was changed; the details are in Jen's log."
+- **Presence:** "The endpoint answered with a redirect (HTTP <code>). Jen does not follow a redirect: check the sink's address."
+- **Plugin API:** `leases4_of_macs`. **Manifest:** `"kea_stores": []`.
+
+### Registered, not fixed here
+
+- **The plugin queue still waits** (SP-1 to SP-6, DS-2 to DS-6, PR-2 to PR-5, WOL-5 to WOL-21 and the P3 rows of the plugin audit on 7.2.0). SP-1 and SP-2 are P1 rows of that audit, older than 7.3.0.
+- **Of the pass on 7.3.0-beta.7:** BT5 (keys Kea adds that the recorded defaults still miss), BT6 to BT10, BT18 and BT19 (7.3.0-beta.6's rows: a daemon that dies later than three seconds after a restart, the legacy path, a hung status, a restore with two faults), BT14's wording, BT26 (the support bundle's `plugins.json` carries neither `kea_stores` nor `store_ok`), the nits BT20 to BT27.
+- **Jen's own requests to Kea follow a redirect.** `kea.py` posts each command with the `requests` library's defaults. By that library's documented behavior the sign-in header is dropped when a redirect leads to a different host or port, and a 307 or 308 sends the command's body again to the new address. This was read, not run, and is not changed in this beta: the Kea server is the machine Jen manages, and an install whose Kea address answers with a 307 or 308 works today and would stop working.
+- **A check of a plugin's needed names at load time** (the review's compatibility concern), as said above.
+- **The helper.** No helper build is in this beta and none is needed for it. Three things only a build would close are unchanged: `reset-failed` for a start limit used up by starts Jen did not send, the control-socket password file on the Kea host, and a host-side check after a restart.
+
+### Verified
+
+Before filing, on the test machine (Ubuntu 24.04, Python 3.12, MariaDB). The whole unit suite: `10 failed, 22630 passed, 198 skipped`. Eight of the ten are that machine's own and fail on every tree there (it is no CI runner: `test_install_database` 2, `test_jen_update_root` 4, `test_kea_helper_investigation` 1, `test_no_shipped_symlinks` 1). Two were this release's: a count of the store's lease reads that the new read moved, and a British spelling in a new test; both were corrected, and fourteen files around them ran again on the last tree, `906 passed, 1 skipped`. The new tests: 28 in `tests/test_q272.py` and 63 in `tests/test_q272_plugins.py`, the second against real local HTTP and HTTPS servers and the real database driver. With the plugin files and the plugin reads of 7.3.0-beta.7 put back, 49 of those 63 failed: every test of a redirect, of a sync while Kea does not answer, of a failed IPAM read, of a damaged saved selection and of the one lease read. bandit: no new finding. The e2e job's three steps: `649 passed, 9 skipped`, `16 passed, 1 skipped`, `1 passed`. Each plugin's own harness: `all plugin checks passed` (dns-sync 262 checks, presence 372), and each plugin's old `plugin.py` under its new harness failed (26 and 25 checks, then a missing name). The bundled copies equal the plugin branches and the registry pins their zips.
+
+**Not run:** a real Kea under any of this (the unit tests answer for Kea with the recorded worlds of `tests/test_q268_b.py` and `tests/test_q269_n.py`; the compatibility and system workflows run real daemons after the tag, and no scenario of theirs calls a plugin); a real AdGuard Home or Pi-hole (the tests' DNS server is a local stand-in that speaks the endpoints the plugin calls); the whole suite on MySQL 8 and under Python 3.10 (CI's legs do; the plugins' own harnesses ran under Python 3.10); the bulk read's timing where leases are read from Kea; a plugin's page in a browser; both model walks at 500 seeds (no investigation code changed).
+
 ## [7.3.0-beta.7] - 2026-12-05
 
 **The seventh beta of 7.3.0: the plugins read Kea's leases and reservations through Jen. Six of the seven bundled plugins read Kea's MySQL tables with their own statements, so on an install whose Kea keeps its leases in a lease file, or its reservations in its configuration file or a database Jen has no account on, they showed nothing or failed. A plugin now asks Jen, which answers the same on every store, and a plugin that still reads the tables itself is marked on the Plugins page and named by Health. With it, one debt of 7.3.0-beta.6: the record of the keys Kea writes into a reservation's options. This is a beta: it is offered to installs on the beta channel only.**

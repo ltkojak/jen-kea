@@ -132,7 +132,7 @@ nothing new lives behind it, and importing it does no work:
 | Area | Names |
 |---|---|
 | Database | `jen_db()`, `kea_db()`, `kea6_db()` (context managers, preferred); `get_jen_db()`, `get_kea_db()` (raw connections — close what you open). **`kea_db()` is Kea's MySQL database and exists only where the install has one** (7.3.0): on an install whose Kea keeps its data in a lease file or PostgreSQL, or where Jen has no account on it, there is no `[kea_db]` host and a connection to it fails. **A plugin reads Kea's leases and reservations with the four reads of the next row, not with these** (7.3.0-beta.7): the bundled plugins no longer open Kea's database |
-| Kea's leases and reservations (7.3.0-beta.7) | `leases4()`, `leases4_of_subnet(subnet_id)`, `leases4_of_mac(mac)`, `reservations4()`: the same answer wherever Kea keeps them (see below) |
+| Kea's leases and reservations (7.3.0-beta.7) | `leases4()`, `leases4_of_subnet(subnet_id)`, `leases4_of_mac(mac)`, `leases4_of_macs(macs)` (7.3.0-beta.8), `reservations4()`: the same answer wherever Kea keeps them (see below) |
 | Audit & settings | `audit(action, entity, details)`, `get_global_setting(key, default)`, `set_global_setting(key, value)` |
 | Access control | `assert_subnet_access(subnet_id)`, `get_accessible_subnet_map()`, `is_admin_or_above()`, `is_superadmin()`, decorators `admin_required`, `superadmin_required`, `viewer_or_above`; `can_access_subnet(subnet_id, *, allow_unattributed=False)` and `api_key_can_access_subnet(key, subnet_id, *, allow_unattributed=False)` (v5.65.2) |
 | Diagnostic surface (v5.65.2) | decorator `diagnostic_surface(subject="client")` — mark a route that looks up one client (see below) |
@@ -227,8 +227,10 @@ from jen.plugin_api import leases4, leases4_of_mac, leases4_of_subnet, reservati
 
 for lease in leases4_of_subnet(subnet_id):  # every current IPv4 lease of one subnet
     lease["ip"], lease["hostname"], lease["mac_hex"], lease["subnet_id"]
-for lease in leases4_of_mac("aa:bb:cc:dd:ee:ff"):  # one client's, the one that ends last first; any spelling of the MAC
+for lease in leases4_of_mac("aa:bb:cc:dd:ee:ff"):  # one client's, the one that ends last first
     ...
+by_mac = leases4_of_macs(["aa:bb:cc:dd:ee:ff", "AABBCC000002"])  # 7.3.0-beta.8: several clients in ONE read
+by_mac.get("AABBCCDDEEFF", [])  # keys are capital hex; a client with no current lease is absent
 for res in reservations4():  # every IPv4 reservation Kea would use
     res["ip"], res["hostname"], res["ident_hex"], res["ident_type"], res["subnet_id"]
 ```
@@ -238,6 +240,13 @@ for res in reservations4():  # every IPv4 reservation Kea would use
 | A lease | `ip` (text), `hostname` (`""` when none), `mac_hex` (capital hex, no separators, `""` when none), `subnet_id` (int) |
 | A reservation | `ip` (`""` when it reserves no address), `hostname` (`""` when none), `ident_hex` (capital hex), `ident_type` (Kea's number: `0` hardware address, `1` DUID, `2` circuit id, `3` client id, `4` flex id), `subnet_id` (int, or `None` for a global reservation) |
 
+- **A MAC is hex** with `:` or `-` between the bytes, or with nothing between them, in either case of letters. Any other
+  spelling (dotted groups, a leading space, `0x`) answers an empty list.
+- **Use `leases4_of_macs` for more than a few clients.** `leases4_of_mac` reads the store once for each call; on Kea's MySQL
+  tables that is a scan of the lease table. A plugin that must also run on 7.3.0-beta.7 imports it inside a `try` and falls
+  back to the loop on `ImportError`, as Presence does.
+- **`reservations4()` is every reservation or an error (7.3.0-beta.8).** Where reservations are in Kea's database and in its
+  configuration file and Kea does not answer for the file, it raises; it never answers the database's alone.
 - **"Current" is Jen's one definition** of a lease that is in force. Do not test `state` or `expire` yourself.
 - **A store that cannot be read raises.** It is never an empty list. Let the error reach your route's own error handling or
   your periodic job's log. Code that DECIDES from the read (removes what is no longer there, marks a client away) must stop
@@ -257,7 +266,12 @@ for res in reservations4():  # every IPv4 reservation Kea would use
 `"api"` means "I read Kea's data through Jen", `"sql"` means "I read Kea's MySQL tables with my own statements". A manifest
 without the key is read as `["sql"]`. On an install where Jen reads Kea's leases or reservations from Kea itself, a plugin
 that does not name `"api"` is shown with the chip "reads Kea's MySQL tables" on the Plugins page and named by Health
-("Plugins read Kea's data through Jen"). It is still loaded. A plugin that reads nothing of Kea's names both, as Switchport does.
+("Plugins read Kea's data through Jen"). It is still loaded. A plugin that reads nothing of Kea's says `"kea_stores": []` (7.3.0-beta.8; on 7.3.0-beta.7 an empty
+list was read as `["sql"]`, which is why Switchport names both).
+
+**A request that carries a credential follows no redirect.** `urllib.request.urlopen` and `requests` with its defaults send
+the request again to wherever a 3xx answer points. Open such a request with a redirect handler that refuses
+(`plugins/dns-sync/plugin.py::_open_no_redirect`), or `allow_redirects=False`, and treat the 3xx as a failure.
 
 ### Emitting events — `emit(kind, **fields)` (v5.57.0)
 

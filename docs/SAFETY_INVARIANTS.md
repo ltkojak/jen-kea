@@ -1728,6 +1728,24 @@ that reads a half of Kea's data from Kea itself, is marked on the Plugins page a
 - `tests/test_q271.py::TestTheChipAndHealth`
 - `tests/test_kea_store.py::TestTheDoorIsTheOnlyWayToKeasDatabase`
 
+### KEASTORE-024 - What a plugin is told is the whole of it or an error, and a plugin's credential follows no redirect
+**Rule.** `plugin_api.reservations4()` answers every reservation Kea has or raises. On an install that reads reservations from Kea's tables while Kea's configuration file may hold some
+too, a Kea that does not answer for the file is `StoreUnavailable`, never the table's rows alone: the read asks `kea_store.refuse_if_file_may_hold()` before it and after it. A plugin
+that REMOVES what is no longer in its sources stops on every source and every setting it could not read: DNS Sync plans nothing for an IPAM source that failed (only "the table does not
+exist" is an empty source) and for a saved subnet selection that is not a list of whole numbers. A lookup that could not be made changes no state: Presence marks nobody away from a lease
+store it could not read. A request of a bundled plugin that carries a credential is opened with a redirect handler that refuses (`_open_no_redirect`); a 3xx answer is a failure and no
+second request is made. No bundled `plugin.py` calls `urlopen`.
+**Established.** Q272 (the five findings of the outside review of 7.3.0-beta.7; BT1, BT2 of the pass on it).
+**Enforced at.** `jen/services/plugin_store.py` (`reservations4`); `plugins/dns-sync/plugin.py` (`_ipam_for_subnets`, `_target_subnets_strict`, `_plan_for_target`, `_open_no_redirect`); `plugins/presence/plugin.py` (`_has_active_lease`, `_open_no_redirect`).
+**Tests.**
+- `tests/test_q272.py::TestEveryReservationOrARaise`
+- `tests/test_q272_plugins.py::TestSyncWhileKeaDoesNotAnswer`
+- `tests/test_q272_plugins.py::TestTheIpamSourceOnTheRealDriver`
+- `tests/test_q272_plugins.py::TestAMalformedSavedScope`
+- `tests/test_q272_plugins.py::TestDnsSyncNeverFollowsARedirect`
+- `tests/test_q272_plugins.py::TestPresenceNeverFollowsARedirect`
+- `tests/test_q272_plugins.py::TestPresenceReadsLeasesOnce`
+
 ## Retired ids
 
 An id that is retired stays here, with the reason, so it is never given to a different rule. (None yet.)

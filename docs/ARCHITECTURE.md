@@ -2456,8 +2456,9 @@ plugins still wrote `SELECT ... FROM lease4` and `FROM hosts` on `plugin_api.get
 tables that are empty or unreachable on every install the three sections made possible. `jen/services/plugin_store.py` is
 the plugin-facing read: `leases4`, `leases4_of_subnet`, `leases4_of_mac`, `reservations4`, exported by `jen.plugin_api`.
 
-- **No new way in.** Each read calls a function the door already had (`active_leases_of_subnet`, `active_leases_of_mac`,
-  the statements connection's `alerts_check_alerts_1` and `health_doctor_hosts_1`). The module names no table of Kea's and
+- **No new way in.** Each read calls a function of the door (`active_leases_of_subnet`, `active_leases_of_mac`,
+  the statements connection's `alerts_check_alerts_1` and `health_doctor_hosts_1`; from 7.3.0-beta.8 `active_leases_of_macs`,
+  the one lease read the door gained for a plugin: `leases4_of_macs`, several clients in one read). The module names no table of Kea's and
   is not on the door's reviewed lists.
 - **Scope `ALL`.** A plugin's job has no account. The plugin applies the subnet rules to what it shows, as it did to its own
   statements; the read cannot, since it does not know what the plugin will show to whom.
@@ -2465,11 +2466,20 @@ the plugin-facing read: `leases4`, `leases4_of_subnet`, `leases4_of_mac`, `reser
   plugin. A plugin that decides from the read stops on a failure: DNS Sync plans nothing (before its 1.2.0 a failed read was
   an empty source and its planner removed every record of its own), Presence, IPAM and Network discovery raise their own
   strict failure; the pickers of Watchdog and Wake-on-LAN show nothing and log (KEASTORE-023).
+- **Whole, or a failure (7.3.0-beta.8, Q272, KEASTORE-024).** On an install that reads reservations from Kea's tables, the
+  reservations of Kea's configuration file are read beside them by asking Kea. For a page a Kea that does not answer means
+  "the file's are not shown", and the page says so. A plugin is told "these are all", so `reservations4()` asks
+  `refuse_if_file_may_hold()` before the read and after it and raises: 7.3.0-beta.7 answered the table's rows alone, and DNS
+  Sync removed the records of the file's reservations. The same rule inside DNS Sync: an IPAM source or a saved subnet
+  selection that could not be read plans nothing.
+- **A plugin's credential goes to the configured address only (7.3.0-beta.8).** DNS Sync and Presence open each outbound
+  request with an opener of their own that refuses a redirect; `urlopen` followed one and re-sent the request's headers.
 - **A fixed shape.** A lease is `ip`, `hostname`, `mac_hex`, `subnet_id`; a reservation is `ip`, `hostname`, `ident_hex`,
   `ident_type`, `subnet_id`. The rows of the door carry more and differ by engine; a plugin is given what both engines have.
 - **The manifest key `kea_stores`.** `plugins.kea_store_ok` compares it with `kea_store.engine()`. The result is a chip on
   the Plugins page and a Health row (`plugin_stores`), never a refusal to load: a third-party plugin's pages that read
-  nothing of Kea's must not disappear on the day an operator moves Kea's leases to a file.
+  nothing of Kea's must not disappear on the day an operator moves Kea's leases to a file. An empty list says "reads nothing
+  of Kea's" and gets no chip (7.3.0-beta.8).
 
 Threat model: nothing new. A plugin already ran in Jen's process with Jen's database accounts; it now reads less directly.
 

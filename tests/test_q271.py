@@ -304,7 +304,7 @@ class TestTheManifestKey:
             ({"kea_stores": ["api", "sql"]}, ("sql", "api")),
             ({"kea_stores": ["api"]}, ("api",)),
             ({"kea_stores": "api"}, ("sql",)),
-            ({"kea_stores": []}, ("sql",)),
+            ({"kea_stores": []}, ()),  # (Q272) an empty list says "none"
             ({"kea_stores": ["postgresql"]}, ("sql",)),
             ({"kea_stores": None}, ("sql",)),
             ({"kea_stores": [["api"]]}, ("sql",)),

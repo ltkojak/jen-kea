@@ -663,6 +663,7 @@ LEASE_READS = (
     "active_leases_at",
     "active_leases_named",
     "active_leases_of_mac",
+    "active_leases_of_macs",  # (Q272) the same for several clients in one read
     "active_subnet_of_mac",
     "declined_leases",
     "lease_expiries",
@@ -695,6 +696,7 @@ _ARGS = {
     "active_leases_at": ("10.73.0.1",),
     "active_leases_named": ("q260-1",),
     "active_leases_of_mac": ("AABBCC730001",),
+    "active_leases_of_macs": (["AABBCC730001"],),
     "active_subnet_of_mac": ("AABBCC730001",),
     "declined_leases": (50,),
     "lease_expiries": ((_ip(1), _ip(3)),),
@@ -762,10 +764,10 @@ class TestEveryLeaseReadOfTheDoor:
                 )
             )
         )
-        assert len(LEASE_READS) == 26 and len(set(LEASE_READS)) == 26
+        assert len(LEASE_READS) == 27 and len(set(LEASE_READS)) == 27  # (Q272) 27: `active_leases_of_macs`
         assert set(LEASE_READS + LEASE6_READS) <= set(kea_store.__all__)
         assert set(_ARGS) == set(LEASE_READS + LEASE6_READS)
-        assert len(EVERY_SUBNET_ONLY) == 16
+        assert len(EVERY_SUBNET_ONLY) == 17  # (Q272) 17: `active_leases_of_macs`
 
     @pytest.mark.parametrize("name", LEASE_READS)
     def test_scope_is_keyword_only_and_has_no_default(self, name):
@@ -1118,7 +1120,8 @@ class TestTheDoorIsTheOnlyWayToKeasDatabase:
         # tables (`hosts_whole`, `host_options_whole`: what an install on Kea's MySQL database that also has configuration-file reservations is
         # read from), and the lease half of the joined reads that `sql_engine` now answers by itself (`active_count`/`dynamic_count`,
         # `active_lease_rows`, `active_holders`)
-        assert _tree_counts(kea_sql_statements).pop(ENGINE) == 102
+        # (Q272) 103: the current leases of several hardware addresses in one statement (`active_leases_of_macs`)
+        assert _tree_counts(kea_sql_statements).pop(ENGINE) == 103
 
     def test_no_file_gained_a_statement_over_keas_tables(self):
         found = _tree_counts(kea_sql_statements)

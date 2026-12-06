@@ -55,10 +55,11 @@ class TestTheSourceHasOneSpelling:
 
     def test_every_current_lease_query_names_the_constant(self):
         text = (ROOT / "jen/services/kea_store/sql_engine.py").read_text(encoding="utf-8")
-        assert text.count("{ACTIVE_LEASE4}") == 15, (
+        assert text.count("{ACTIVE_LEASE4}") == 16, (
             "Q261 moved here: client_subnet_for_mac, load_leases4 x2, mac_from_ip, macs_for_hostname, pool_used, holder_of, client_hostname; "
             "Q262: the per-subnet count, the lease a release reads, the IP map; Q263: the history snapshot's and the daily summary's count; "
-            "Q268: dynamic_count (a subnet's current leases that no reservation holds) and active_holders (who holds each address, for the reservation pages)"
+            "Q268: dynamic_count (a subnet's current leases that no reservation holds) and active_holders (who holds each address, for the reservation pages); "
+            "Q272: active_leases_of_macs (the current leases of several clients in one statement)"
         )
         for moved_from in (
             "jen/services/client_subject.py",

@@ -10,6 +10,9 @@ The rules of these four:
 
 - A row is a plain dict with a fixed set of keys (below). Nothing of the engine shows: no row id, no bytes, no driver type.
 - A store that could not be read RAISES (the door's `StoreUnavailable`, or the database driver's own error). An empty list means "asked, none".
+  (v7.3.0-beta.8, Q272) That holds for a PART of a store too: `reservations4()` raises where Kea's configuration file may hold reservations
+  and Kea did not answer for it. In beta.7 it answered the database's rows alone, and a plugin that removes what is no longer reserved
+  (DNS sync) removed the records of the file's reservations.
 - They answer for every subnet (`Scope.ALL`): a plugin judges each row's subnet with `plugin_api.can_access_subnet`, as it did the rows of its
   own statements. That is the plugin contract since v5.65.2, and `tests/test_authz_matrix_plugins.py` holds each plugin to it.
 
@@ -56,7 +59,8 @@ def leases4_of_subnet(subnet_id) -> list:
 
 
 def leases4_of_mac(mac) -> list:
-    """The current IPv4 leases of one hardware address (any spelling), the newest first."""
+    """The current IPv4 leases of one hardware address, the newest first. `mac` is hex with `:` or `-` between the bytes or with nothing
+    between them, in either case of letters; any other spelling answers `[]`."""
     mac_hex = _hex(mac)
     if not mac_hex:
         return []
@@ -65,11 +69,25 @@ def leases4_of_mac(mac) -> list:
     return [_lease(row, mac_hex=mac_hex) for row in rows if row.get("ip")]
 
 
+def leases4_of_macs(macs) -> dict:
+    """(v7.3.0-beta.8, Q272) The current IPv4 leases of several hardware addresses in ONE read of the store: `{mac_hex: [lease, ...]}`, each
+    list the newest first. `macs` is spelled as for `leases4_of_mac`; a key is hex in capitals; an address with no current lease is absent."""
+    # Scope.ALL: a plugin judges the subnet itself (the module's docstring)
+    found = _store.active_leases_of_macs([_hex(mac) for mac in macs], scope=_store.Scope.ALL)
+    return {mac_hex: [_lease(row, mac_hex=mac_hex) for row in rows if row.get("ip")] for mac_hex, rows in found.items()}
+
+
 def reservations4() -> list:
-    """Every IPv4 reservation Kea has: the rows of its database and the ones in its configuration file (the one Kea uses, where both hold it)."""
+    """Every IPv4 reservation Kea has: the rows of its database and the ones in its configuration file (the one Kea uses, where both hold it).
+
+    (Q272) It is every one or it raises: `refuse_if_file_may_hold()` is asked before the read and after it, so a Kea that stopped answering
+    between the two is caught as well. Where the file was last read with no reservation in it, Kea's database alone is the whole answer and
+    a stopped Kea changes nothing."""
+    _store.refuse_if_file_may_hold()
     with _store.statements(beside_leases=True) as db:
         db.health_doctor_hosts_1()
         rows = list(db.fetchall())
+    _store.refuse_if_file_may_hold()
     out = []
     for row in rows:
         ip = row.get("ip") or ""

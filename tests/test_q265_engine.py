@@ -551,7 +551,7 @@ class TestBothEnginesHaveEveryFunction:
     def test_every_lease_function_of_the_sql_engine_has_a_twin_with_the_same_arguments(self):
         ours = self._functions(api_engine)
         theirs = {name: found for name, found in self._functions(sql_engine).items() if name not in _NOT_LEASE_READS}
-        assert len(theirs) == 31
+        assert len(theirs) == 32  # (Q272) 32: `active_leases_of_macs`
         for name, found in theirs.items():
             assert name in ours, f"api_engine has no {name}"
             assert list(inspect.signature(ours[name]).parameters) == list(inspect.signature(found).parameters), name

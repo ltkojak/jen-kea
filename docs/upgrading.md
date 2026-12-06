@@ -11,6 +11,22 @@ item below. The previous page, covering everything since 7.1.0 through
 the 7.2.0 baseline, is archived at
 [`docs/release-history/upgrading-7.1.0-to-7.2.0.md`](release-history/upgrading-7.1.0-to-7.2.0.md).
 
+## 7.3.0-beta.8: a plugin is told every reservation or gets an error, and DNS sync and Presence follow no redirect
+
+One step (7.3.0-beta.8). No migration, no helper build, no sudoers line.
+
+**1. Update DNS sync and Presence if you installed them from the registry** (dns-sync 1.2.1, presence 1.3.1). The copies inside Jen are these releases. Update Jen first.
+
+**2. A DNS server or a Presence endpoint that answers with a redirect is now a failure.** "The DNS server answered with a redirect (HTTP 302). Jen does not follow a redirect: check the server's address." If the address you saved is `http://` and the server sends every request on to `https://`, save the `https://` address under the plugin's settings. Before, the request was sent again to wherever the answer pointed, with its sign-in. This is in every earlier release of the two plugins too, on 7.2.2 as well.
+
+**3. Where reservations are in Kea's MySQL database AND in Kea's configuration file, a plugin's reservations fail while Kea does not answer.** 7.3.0-beta.7 gave the plugins the database's reservations alone, and DNS sync removed the DNS records of the file's reservations. DNS sync now stops that sync and changes nothing until Kea answers; the same holds after a restart of Jen until Kea has answered once. Where the configuration file holds no reservation, nothing changes.
+
+**4. DNS sync stops on IPAM entries or a saved subnet selection it could not read.** A database error on IPAM Lite's table was read as "no entries", and a damaged saved selection as "no subnets"; each removed records. The server's row says "Jen could not read Kea's leases or reservations or IPAM's entries, so nothing was changed", or "This server's saved subnet selection could not be read. Open the server, choose its subnets again and save."
+
+**5. Presence asks once for all the clients it follows,** and marks nobody away while Kea's leases cannot be read.
+
+Scripts: the DNS sync sentence of 7.3.0-beta.7 gained "or IPAM's entries". Plugin authors: `leases4_of_macs`, and `"kea_stores": []` for a plugin that reads nothing of Kea's (`plugins/README.md`).
+
 ## 7.3.0-beta.7: the plugins read Kea's leases and reservations through Jen
 
 One step (7.3.0-beta.7). No migration, no helper build, no sudoers line.
@@ -19,13 +35,13 @@ One step (7.3.0-beta.7). No migration, no helper build, no sudoers line.
 
 **2. Where Jen reads Kea's leases or reservations from Kea itself, the plugins now show them.** IPAM, Network discovery, Watchdog, Wake-on-LAN, DNS sync and Presence asked Kea's MySQL tables and found nothing there. They ask Jen now.
 
-**3. Where everything is in Kea's MySQL database, the plugins also see a reservation kept in Kea's configuration file.** DNS sync sends a record for it; IPAM shows it as reserved; Watchdog and Wake-on-LAN list it. If you keep reservations in the file and did not want them in DNS, look at DNS sync's preview before the next push.
+**3. Where everything is in Kea's MySQL database, the plugins also see a reservation kept in Kea's configuration file.** DNS sync sends a record for it; IPAM and Network discovery show it as reserved; Watchdog and Wake-on-LAN list it, a global one included. Where one client is reserved in both, the file's reservation is the one Kea uses, and DNS sync replaces the database row's record with the file's hostname. If you keep reservations in the file and did not want them in DNS, look at DNS sync's preview before the next push.
 
 **4. DNS sync stops a sync it could not read the leases or reservations for.** Before 1.2.0 a failed read was taken as "no records wanted", and the sync removed every record it had put on the DNS server. The server's row now says "Jen could not read Kea's leases or reservations, so nothing was changed", and the failure alert is sent. Presence, IPAM and Network discovery already refused to decide from a failed lookup; the pickers of Watchdog and Wake-on-LAN show no reservations and log a warning.
 
 **5. A plugin that still reads Kea's MySQL tables itself is marked.** The Plugins page shows "reads Kea's MySQL tables" beside it, and Health has a new row, "Plugins read Kea's data through Jen". Both appear only where Jen reads a half of Kea's data from Kea. The plugin still runs; what it shows of leases and reservations can be empty there. This is about a plugin that is not one of the seven.
 
-**6. A reservation in Kea's configuration file with an option of its own** (a DNS server or a boot option for one host) no longer makes Jen read the file as edited by hand.
+**6. Corrected in 7.3.0-beta.8:** this item said that a reservation in Kea's configuration file with an option of its own no longer makes Jen read the file as edited by hand. Jen never did that. The change of 7.3.0-beta.7 only shortens the sentence that names a difference between the file and the running configuration.
 
 Scripts: `/health-center/data` has one more row, id `plugin_stores`.
 

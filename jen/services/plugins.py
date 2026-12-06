@@ -274,6 +274,7 @@ def plugin_api_ok(manifest: dict) -> bool:
 #: (v7.3.0-beta.7, Q271, R43) The stores of Kea's data a plugin can read, as its manifest names them in `"kea_stores"`: `"sql"` is Kea's MySQL
 #: tables read by the plugin's own statements (`plugin_api.get_kea_db`), `"api"` is "through Jen" (`plugin_api.leases4`, `reservations4`),
 #: which answers on every store. A manifest that does not say is a plugin written before this release: `("sql",)`.
+#: (v7.3.0-beta.8, Q272) An EMPTY list says "this plugin reads nothing of Kea's leases or reservations": `()`, and no chip anywhere.
 KEA_STORES = ("sql", "api")
 KEA_STORE_CHIP = "reads Kea's MySQL tables"
 KEA_STORE_WHY = (
@@ -283,8 +284,11 @@ KEA_STORE_WHY = (
 
 
 def kea_stores_of(manifest: dict) -> tuple:
-    """The stores a manifest names, in the order of `KEA_STORES`. Absent, not a list, or naming none of them: `("sql",)`."""
+    """The stores a manifest names, in the order of `KEA_STORES`. An empty list: `()`, the plugin reads none. Absent, not a list, or a
+    list that names none of them: `("sql",)`."""
     raw = manifest.get("kea_stores") if isinstance(manifest, dict) else None
+    if isinstance(raw, list) and not raw:
+        return ()
     named = tuple(store for store in KEA_STORES if isinstance(raw, list) and store in raw)
     return named or ("sql",)
 
@@ -298,7 +302,7 @@ def kea_store_ok(manifest: dict) -> bool:
     info = kea_store.engine()
     if info.leases == kea_store.SQL and info.hosts == kea_store.SQL:
         return True
-    return "api" in kea_stores_of(manifest)
+    return "sql" not in kea_stores_of(manifest) or "api" in kea_stores_of(manifest)
 
 
 def jen_version_meets(required: str) -> bool:

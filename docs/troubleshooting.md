@@ -1009,9 +1009,24 @@ The plugin reads Kea's leases or reservations with its own SQL, and this install
 (a lease file, a database only Kea reaches, reservations in Kea's configuration file). The plugin's tables of leases and
 reservations can be empty or out of date. Update the plugin under Settings → Plugins. All seven bundled plugins read
 through Jen from their 7.3.0-beta.7 releases on. For a plugin from elsewhere, its author adds `"kea_stores": ["sql", "api"]`
-to the manifest once it uses Jen's four reads (`plugins/README.md`). Disabling the plugin clears the Health row.
+to the manifest once it uses Jen's reads (`plugins/README.md`), or `"kea_stores": []` if it reads nothing of Kea's (7.3.0-beta.8). Disabling the plugin clears the Health row.
 
-### DNS sync says "Jen could not read Kea's leases or reservations, so nothing was changed", or a plugin's picker is empty (7.3.0-beta.7)
+### DNS sync or Presence says "answered with a redirect ... Jen does not follow a redirect" (7.3.0-beta.8)
+
+The address saved for the DNS server (or for a Presence HTTP sink) answers by sending the request somewhere else, most often
+`http://` to `https://`, or a name to a different name. Jen sends a sign-in with these requests and sends it only to the address
+you entered. Open the plugin's settings and save the address the server really answers on.
+
+### DNS sync says "This server's saved subnet selection could not be read" (7.3.0-beta.8)
+
+The stored list of subnets for that DNS server is not a list (a row changed by hand, or a restore of a damaged one). Jen changes
+nothing on the DNS server while it is so. Open the server under DNS sync, choose its subnets again and save.
+
+### DNS sync says "Jen could not read Kea's leases or reservations or IPAM's entries, so nothing was changed", or a plugin's picker is empty (7.3.0-beta.7; "or IPAM's entries" from 7.3.0-beta.8)
+
+From 7.3.0-beta.8 this also appears, for reservations, on an install that keeps reservations in Kea's MySQL database AND in
+Kea's configuration file while Kea does not answer (or has not answered since Jen started): Jen cannot read the file's
+reservations then, and does not hand a plugin the database's alone. It clears when Kea answers.
 
 A bundled plugin asks Jen for Kea's leases and reservations, and Jen could not read them: Kea is stopped, its API is not
 reachable, or its database is away. The plugin does not act on an empty answer: DNS sync stops that sync, and the pickers

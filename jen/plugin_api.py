@@ -115,7 +115,13 @@ from jen.services.plugin_helpers import (  # noqa: E402
 # it reaches itself, in a lease file or in its configuration file; a store that cannot be read raises, it is never an empty list. A plugin that
 # uses them (and no longer `get_kea_db`) says so in its manifest: `"kea_stores": ["sql", "api"]`. `get_kea_db`, `kea_db`, `kea6_db` and
 # `ACTIVE_LEASE4` stay exported for a plugin written before this release: they reach Kea's MySQL tables only.
-from jen.services.plugin_store import leases4, leases4_of_mac, leases4_of_subnet, reservations4  # noqa: E402
+from jen.services.plugin_store import (  # noqa: E402
+    leases4,
+    leases4_of_mac,
+    leases4_of_macs,
+    leases4_of_subnet,
+    reservations4,
+)
 
 # ── Plugin system introspection ──────────────────────────────────────────────
 from jen.services.plugins import discover_plugins as installed_plugins  # noqa: E402
@@ -224,6 +230,7 @@ __all__ = [
     "kea_db",
     "leases4",
     "leases4_of_mac",
+    "leases4_of_macs",
     "leases4_of_subnet",
     "like_pattern",
     "normalize_mac",
