@@ -226,6 +226,12 @@ def _n(last):
 CALLS = {
     "active_subnet_of_mac": [(("026500000099",), {"scope": EVERY}), (("0265000000FF",), {"scope": EVERY})],
     "active_leases_of_mac": [(("026500000099",), {"scope": EVERY}), (("026500000036",), {"scope": EVERY})],
+    # (Q272) several hardware addresses in one read: `{hex: [rows, newest first]}`; one with two leases, one with one, one with none
+    "active_leases_of_macs": [
+        ((["026500000099", "026500000036", "0265000000FF"],), {"scope": EVERY}),
+        ((["026500000031"],), {"scope": EVERY}),
+        (([],), {"scope": EVERY}),
+    ],
     "active_leases_at": [
         ((f"{NET}.37",), {"scope": EVERY}),
         ((f"{NET}.38",), {"scope": EVERY}),
@@ -370,6 +376,8 @@ class TestBothEnginesAnswerAlikeOnARealKea:
         assert [row["is_reserved"] for row in reserved if row["ip"] == f"{NET}.32"] == [0]
         holders = _both("active_holders", (), {})[1]
         assert holders[f"{NET}.31"][1] == "026500000031" and f"{NET}.36" not in holders
+        several = _both("active_leases_of_macs", (["026500000031", "0265000000FF"],), {"scope": EVERY})[1]
+        assert list(several) == ["026500000031"] and several["026500000031"][0]["ip"] == f"{NET}.31"
         expiries = _both("lease_expiries", ((_n(31), _n(36), _n(38), _n(250)),), {"scope": EVERY})[1]
         assert [row["ip"] for row in expiries] == [f"{NET}.31", f"{NET}.36", f"{NET}.38"]
 
