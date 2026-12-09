@@ -624,6 +624,8 @@ def lab_world(monkeypatch, tmp_path, caplog):
     monkeypatch.setattr(kea_host, "_known_version", lambda *a, **k: 4)
 
     class _Reply:
+        status_code = 200  # (Q273) the real answer has one, and `kea._post` reads it
+
         def __init__(self, body):
             self._body = body
 
@@ -633,7 +635,7 @@ def lab_world(monkeypatch, tmp_path, caplog):
         def json(self):
             return self._body
 
-    def fake_post(url, json=None, auth=None, timeout=None, verify=None, cert=None):
+    def fake_post(url, json=None, auth=None, timeout=None, verify=None, cert=None, allow_redirects=True):
         """The control socket, at the transport: Jen's REAL probe, identify and scrubbing code run over this. Every failure raises a `requests` exception whose TEXT carries the address as it was
         configured - user-info and all (Q190, AF2: that is what a real one can do)."""
         import requests as _rq

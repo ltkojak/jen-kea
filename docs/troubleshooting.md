@@ -687,7 +687,7 @@ On an install with no Kea database the Reservations pages read and write reserva
 
 ## "Kea did not answer, so reservations in its configuration file are not shown", or "could not be read" (7.3.0-beta.5)
 
-Reservations live in two places Jen reads: Kea's configuration file (asked of Kea with `config-get`, kept ten seconds) and its database. When Kea does not answer for the file, Jen no longer acts as if the file held none. Lists show what they have and say the file's reservations are missing. A delete, an Add, an import, a subnet delete, a lease release and the alerts' stale-reservation pass refuse or skip with the same sentence. The CSV export and DDNS Reconcile refuse when Jen last saw reservations in the file. Investigation says "Reservations could not be read" and the Configuration Doctor skips its four reservation checks. Nothing needs fixing in Jen: make Kea answer (Health, "Kea servers reachable"), and the next read, at most ten seconds later, clears it.
+Reservations live in two places Jen reads: Kea's configuration file (asked of Kea with `config-get`, kept ten seconds) and its database. When Kea does not answer for the file, Jen no longer acts as if the file held none. Lists show what they have and say the file's reservations are missing. A delete, an Add, an import, a subnet delete, a lease release and the alerts' stale-reservation pass refuse or skip with the same sentence. The CSV exports, DDNS Reconcile and the plugins' read of reservations refuse as well (from 7.3.1 whatever the last read of the file showed). Investigation says "Reservations could not be read" and the Configuration Doctor skips its four reservation checks. Nothing needs fixing in Jen: make Kea answer (Health, "Kea servers reachable"), and the next read, at most ten seconds later, clears it.
 
 On the usual install, reservations in Kea's MySQL table, with Kea stopped, a release of a lease, one or in bulk, is refused with "Jen could not tell whether this client has a reservation: ..." where 7.3.0-beta.4 deleted the lease in SQL. The refusal is the rule above applied to the release: Jen cannot tell a file-reserved client from another while Kea is silent. Start Kea (or wait for it to answer) and release again; a lease Kea no longer serves expires on its own.
 
@@ -1016,6 +1016,14 @@ to the manifest once it uses Jen's reads (`plugins/README.md`), or `"kea_stores"
 The address saved for the DNS server (or for a Presence HTTP sink) answers by sending the request somewhere else, most often
 `http://` to `https://`, or a name to a different name. Jen sends a sign-in with these requests and sends it only to the address
 you entered. Open the plugin's settings and save the address the server really answers on.
+
+### A page says "Kea's address answered with a redirect ... Jen does not follow one" (7.3.1)
+
+The address saved for the Kea server answers a command by sending it somewhere else. Kea never does that with its own API,
+so there is a reverse proxy in front of it, most often one that sends `http://` on to `https://`. A command to Kea can carry
+Kea's database password, and Jen presents its client certificate with it, so Jen sends it only to the address you entered.
+Open Settings → Kea and save the address that answers the command itself. The DDNS page's lookup says "Lookup failed: the
+DNS server answered with a redirect" for the same reason about the provider's address (Settings → Kea → DDNS).
 
 ### DNS sync says "This server's saved subnet selection could not be read" (7.3.0-beta.8)
 

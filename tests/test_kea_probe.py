@@ -36,6 +36,8 @@ class TestParseKeaVersion:
 
 
 class _Resp:
+    status_code = 200  # (Q273) the real answer has one, and `kea._post` reads it
+
     def __init__(self, body):
         self._body = body
 
@@ -66,7 +68,7 @@ class _FakeHTTP:
         self.config_replies = config_replies or {}
         self.calls = []
 
-    def post(self, url, json=None, auth=None, timeout=None, verify=None, cert=None):
+    def post(self, url, json=None, auth=None, timeout=None, verify=None, cert=None, allow_redirects=True):
         self.calls.append({"url": url, "json": json, "cert": cert, "auth": auth})
         table = self.config_replies if (json or {}).get("command") == "config-get" else {}
         for frag, body in table.items():

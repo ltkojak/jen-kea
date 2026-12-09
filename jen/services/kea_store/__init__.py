@@ -564,12 +564,11 @@ def require_config_rows() -> None:
 
 
 def refuse_if_file_may_hold() -> None:
-    """(Q269, BR12) For what leaves Jen whole (the CSV export, the DDNS reconcile): `StoreUnavailable` with the store's sentence when the file's
-    reservations cannot be read AND this process last saw at least one in the file (or has not read it yet). A file last seen empty
-    changes nothing: the usual MySQL install keeps exporting with Kea stopped."""
-    sentence = _config_unreadable()
-    if sentence and _hosts.file_may_hold_reservations():
-        raise StoreUnavailable(sentence)
+    """(Q269, BR12; Q273, BU10) For what leaves Jen whole (the CSV exports, the DDNS reconcile, what a plugin is told): `StoreUnavailable` with
+    the store's sentence whenever the file's reservations cannot be read. A file that cannot be read may hold a reservation, whatever an
+    earlier read of it showed. Until Q273 a file last read with none in it let the answer go out, and a reservation moved into the file
+    after that read was left out of it: DNS Sync removed its record while Kea was stopped (BU10 of the pass on v7.3.0-beta.8)."""
+    require_config_rows()
 
 
 def config_reservations_unread():

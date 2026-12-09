@@ -2,6 +2,44 @@
 
 *Detailed per-series notes for the 3.x line live in [docs/release-history/](docs/release-history/).*
 
+## [7.3.1] - 2026-12-09
+
+*A PATCH to 7.3.0 on the **stable** channel (both channels are offered it). It closes the two older faults and the one new one that 7.3.0 listed under "Known at release", all found by the executing pass on 7.3.0-beta.8. It adds no migration, changes no helper build and no sudoers line, and it ships no plugin update. One thing may need a step: if the address you saved for Kea or for a DDNS provider answers with a redirect, save the address it redirects to.*
+
+**What an operator does or notices.**
+
+1. **Jen follows no redirect when it talks to Kea.** A Kea address that answers a command with a redirect (HTTP 301, 302, 303, 307 or 308) is now a failed call, with the sentence "Kea's address answered with a redirect (HTTP 307). Jen does not follow one, because the command and Jen's client certificate would go with it: save the address Kea itself answers on (Settings → Kea)." Kea never answers its own API with a redirect. A reverse proxy in front of it can, most often from `http://` to `https://`: save the `https://` address.
+2. **The DDNS page's lookup follows no redirect.** With Technitium, Pi-hole or AdGuard Home as the provider, an address that answers with a redirect gives "Lookup failed: the DNS server answered with a redirect (HTTP 307). Jen does not follow one, because the provider's password or token would go with it: save the address the server itself answers on (Settings → Kea → DDNS)."
+3. **With Kea stopped, the reservation CSV exports, DDNS Reconcile and the plugins' read of reservations refuse on every install that reads reservations from Kea's database**, with the sentence that Kea did not answer. Until now an install whose configuration file held no reservation at the last read went on, and that is the usual install. Start Kea and they answer again; nothing needs fixing in Jen.
+
+### Jen's requests to Kea follow no redirect (BU5, P2)
+
+`requests` follows a redirect by default, and Jen's Kea client used the default. The pass measured what that meant on a real TLS server: on a 307 or a 308 from the configured Kea address the whole command went to the address the answer named (a `config-set` carries Kea's database password in its body), Jen presented its client certificate there, and that server's answer was returned as Kea's, so a `config-set` could be reported as done by a server that is not Kea. Only the configured Kea address can send the redirect, which is why this was a P2 and not a P1. It is older than 7.3.0 and is in 7.2.2 as well.
+
+Every request to Kea now goes through one function, `kea._post`, which sends with `allow_redirects=False` and raises `KeaRedirect` on a 3xx. `kea_command` answers it as it answers a Kea that did not answer: `result` 1, the sentence above, and `"transport": "error"`, so a change over the API is not reported as refused by Kea and a reservation read says it could not be made. The probe of an address that is not saved yet (Settings → Kea → Probe, the setup wizard's Connect step) returns the same sentence, and the clock check reads no `Date` header from a redirect. The sentence names the code and no address.
+
+### The DDNS page's lookup follows no redirect (BU20, P2)
+
+The lookup on the DDNS page asked the provider with `requests`' defaults too. With Pi-hole, a 307 or a 308 on the sign-in sent the Pi-hole password to the address the answer named, and a redirect after the sign-in sent the session id. This is the fault 7.3.0-beta.8 closed in DNS sync and Presence, in Jen's own code. It is older than 7.3.0 and is in 7.2.2 as well.
+
+All five requests of the lookup (Technitium, Pi-hole's sign-in, its records, its older API, AdGuard Home) are sent with `allow_redirects=False` and pass through `_no_redirect`. A redirect on the Pi-hole sign-in ends the lookup: the older Pi-hole API, which carries the password in its query, is no longer tried after one.
+
+### A file that cannot be read may hold a reservation (BU10, P3, new in 7.3.0-beta.8)
+
+On an install that reads reservations from Kea's database, Jen also asks Kea whether its configuration file holds reservations. When Kea did not answer, the CSV exports, DDNS Reconcile and the plugins' `reservations4()` refused only if the last good read had shown at least one reservation in the file. The pass ran the sequence that count cannot see: a file read with none in it, a reservation moved from Kea's database into the file, and Kea stopped before Jen read the file again. DNS sync then removed that reservation's record on both DNS servers until Kea answered.
+
+The count is gone. `kea_store.refuse_if_file_may_hold()` refuses whenever the file's reservations cannot be read, which is what it already did after a restart of Jen and on every install with a reservation in the file. This takes back one sentence of 7.3.0-beta.5, "a MySQL install keeps exporting with Kea stopped": an export or a sync that cannot know it is whole is not made.
+
+### The notes of 7.3.0-beta.8 corrected (BU21)
+
+Two statements of the 7.3.0-beta.8 notes were incomplete or wrong, and 7.3.0's "Known at release" already says so for the second. Of Jen's requests to Kea the notes said the sign-in header is dropped on a different host and a 307 or 308 sends the body again; they left out that Jen's client certificate is presented to the second address and that its answer is taken as Kea's. And "Jen's own outbound requests were read for the same fault and none changed" did not cover the DDNS lookup. This time the reading is a test: `tests/test_q273.py` walks the product tree and fails on a `requests` call that does not say `allow_redirects=False`, and on any `urlopen` or `build_opener`, unless it is on a reviewed list with the reason. Three calls are on the first list (the plugin registry, a plugin's download and the update check), and none of them sends a credential.
+
+**Tests.** `tests/test_q273.py` (71 tests, no database) runs the Kea client and the lookup against real local servers: server A answers each of the five redirect codes to another host, another port and another path, and server B records what reaches it, which must be nothing. Against 7.3.0's code 67 of them fail. The tests that pinned the count were changed with it (`tests/test_q269_n.py`, `tests/test_q272.py`), and its line is gone from `tests/test_cache_resets.py`. Registry: KEASTORE-025 is new and KEASTORE-018 is amended.
+
+**A scenario of the weekly system run was wrong, not Jen.** Lease-file scenario 31 asked the Leases page within a second of stopping Kea, and a reading of the leases may be ten seconds old by design (`snapshot.MAX_AGE_S`), so the page could rightly show the reading it had. It was red on the weekly run of 2026-12-08 and on a second run of the same commit. It now waits twelve seconds before it asks. Tests only.
+
+**Registered, not in this release.** From the same pass: on a pair of Kea servers whose configuration files hold different reservations, a failover reads the surviving server's file as every reservation (BU11, read from the source, not run); DNS sync reads a 200 answer that is not the DNS server's JSON as an empty server and adds every record again (BU17); Switch Port Locator treats a walk that was cut short as a whole one (BU18, not reproduced); DNS sync's row names three sources when one failed (BU2); Watchdog counts an exception of its own as "no answer" (BU19). The four plugin rows need plugin releases. Not run for this release: a real Kea behind a redirecting proxy, a real Pi-hole, Technitium or AdGuard Home, and a TLS server that asks for a client certificate (the pass's own cell for that is the control).
+
 ## [7.3.0] - 2026-12-06
 
 *Stable. Everything below shipped beta-first between 2026-12-01 and 2026-12-06.*

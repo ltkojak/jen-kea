@@ -100,7 +100,7 @@ class _RefusesThenAnswers(_FakeHTTP):
         super().__init__(replies, config_replies)
         self.frag, self.refuse = frag, refuse
 
-    def post(self, url, json=None, auth=None, timeout=None, verify=None, cert=None):
+    def post(self, url, json=None, auth=None, timeout=None, verify=None, cert=None, allow_redirects=True):
         if self.frag in url and self.refuse > 0:
             self.refuse -= 1
             self.calls.append({"url": url, "json": json, "cert": cert, "auth": auth})
@@ -840,7 +840,7 @@ class _FakeHTTPV(_FakeHTTP):
     """_FakeHTTP plus the `verify` kwarg on each recorded call — the
     https flow must probe with the CA it hasn't adopted yet."""
 
-    def post(self, url, json=None, auth=None, timeout=None, verify=None, cert=None):
+    def post(self, url, json=None, auth=None, timeout=None, verify=None, cert=None, allow_redirects=True):
         try:
             return super().post(url, json=json, auth=auth, timeout=timeout, verify=verify, cert=cert)
         finally:

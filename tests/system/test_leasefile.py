@@ -274,6 +274,10 @@ def test_31_kea_stopped_the_pages_say_unavailable_there_is_no_alert_storm_and_no
     try:
         st.dexec(st.KEA_A, "/usr/local/bin/keactl", "stop")
         st.wait_for(lambda: not st.kea_answers("kea-a"), timeout=30, what="kea-a stopped")
+        # (Q273) a reading of Kea's leases may be ten seconds old (`snapshot.MAX_AGE_S`), and so may what was read of its configuration
+        # (`host_set.CONFIG_TTL`): a page asked within a second of the stop rightly shows the reading it has. The invariant is about a
+        # read that FAILED, so the pages are asked once no reading from before the stop can serve them
+        time.sleep(12)
         leases = web.get("/leases")
         reservations = web.get("/reservations")
         for name, r in (("Leases", leases), ("Reservations", reservations)):

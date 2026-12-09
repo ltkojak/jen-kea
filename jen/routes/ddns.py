@@ -47,6 +47,24 @@ bp = Blueprint("ddns", __name__)
 
 TABS = ("status", "naming", "d2config", "verify")
 LOOKUP_FAILED = "Lookup failed (the provider did not answer)."
+#: (Q273, BU20) the lookup's answer when the provider's address answers with a redirect. It names no address
+LOOKUP_REDIRECTED = (
+    "Lookup failed: the DNS server answered with a redirect (HTTP {code}). Jen does not follow one, because the provider's password or "
+    "token would go with it: save the address the server itself answers on (Settings → Kea → DDNS)."
+)
+
+
+class _Redirected(Exception):
+    """A provider's address answered 3xx; `args[0]` is the code."""
+
+
+def _no_redirect(resp):
+    """(Q273, BU20 of the pass on v7.3.0-beta.8) Every request of the lookup is sent with `allow_redirects=False` and its answer passes through
+    here. `requests` follows a redirect by default: on a 307 or a 308 the Pi-hole sign-in's body, the password, went to the address the answer
+    named, and the session id went with any redirect after it. A 3xx is a failed lookup with its own sentence (`tests/test_q273.py`)."""
+    if 300 <= resp.status_code < 400:
+        raise _Redirected(resp.status_code)
+    return resp
 
 
 def _stat_value(args: dict, key: str) -> int:
@@ -229,10 +247,13 @@ def _provider_lookup(lookup_host: str):
             if dns_url and dns_token:
                 import requests as req
 
-                r = req.get(
-                    f"{dns_url}/api/zones/records/get",
-                    params={"token": dns_token, "domain": lookup_host, "zone": forward_zone},
-                    timeout=5,
+                r = _no_redirect(
+                    req.get(
+                        f"{dns_url}/api/zones/records/get",
+                        params={"token": dns_token, "domain": lookup_host, "zone": forward_zone},
+                        timeout=5,
+                        allow_redirects=False,
+                    )
                 )
                 data = r.json()
                 records = data.get("response", {}).get("records", [])
@@ -246,24 +267,35 @@ def _provider_lookup(lookup_host: str):
                 import requests as req
 
                 try:
-                    auth = req.post(f"{dns_url}/api/auth", json={"password": dns_pass}, timeout=5)
+                    auth = _no_redirect(
+                        req.post(f"{dns_url}/api/auth", json={"password": dns_pass}, timeout=5, allow_redirects=False)
+                    )
                     if auth.status_code == 200 and auth.json().get("session", {}).get("valid"):
                         sid = auth.json()["session"]["sid"]
-                        r = req.get(
-                            f"{dns_url}/api/dns/records",
-                            params={"domain": lookup_host},
-                            headers={"X-FTL-SID": sid},
-                            timeout=5,
+                        r = _no_redirect(
+                            req.get(
+                                f"{dns_url}/api/dns/records",
+                                params={"domain": lookup_host},
+                                headers={"X-FTL-SID": sid},
+                                timeout=5,
+                                allow_redirects=False,
+                            )
                         )
                         data = r.json()
                         records = data.get("records", [])
                         return records if records else f"No DNS records found for {lookup_host}"
                     raise Exception("Auth failed")
+                except _Redirected:
+                    # (Q273, BU20) a redirect is the lookup's answer, never a reason to try the older API with the password in its query
+                    raise
                 except Exception:
-                    r = req.get(
-                        f"{dns_url}/admin/api.php",
-                        params={"customdns": "", "action": "get", "auth": dns_pass},
-                        timeout=5,
+                    r = _no_redirect(
+                        req.get(
+                            f"{dns_url}/admin/api.php",
+                            params={"customdns": "", "action": "get", "auth": dns_pass},
+                            timeout=5,
+                            allow_redirects=False,
+                        )
                     )
                     data = r.json()
                     matches = [e for e in data.get("data", []) if lookup_host in str(e)]
@@ -277,7 +309,11 @@ def _provider_lookup(lookup_host: str):
             if dns_url and dns_pass:
                 import requests as req
 
-                r = req.get(f"{dns_url}/control/rewrite/list", auth=(dns_user, dns_pass), timeout=5)
+                r = _no_redirect(
+                    req.get(
+                        f"{dns_url}/control/rewrite/list", auth=(dns_user, dns_pass), timeout=5, allow_redirects=False
+                    )
+                )
                 data = r.json()
                 matches = [e for e in data if lookup_host in str(e.get("domain", ""))]
                 return matches if matches else f"No rewrite rules found for {lookup_host}"
@@ -307,6 +343,9 @@ def _provider_lookup(lookup_host: str):
             return socket.gethostbyname(lookup_host)
 
         return "DNS lookup not configured."
+    except _Redirected as e:
+        logger.warning("DDNS lookup failed (the provider answered with a redirect, HTTP %s)", e.args[0])
+        return LOOKUP_REDIRECTED.format(code=e.args[0])
     except Exception as e:
         # v5.69.0-beta.2 (Q171): requests puts the URL, query string included, in a ConnectionError's text, and Technitium's token and Pi-hole's auth ride in the
         # query. The page gets one sentence for every failure; the log gets the class only.

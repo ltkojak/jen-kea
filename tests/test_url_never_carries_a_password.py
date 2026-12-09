@@ -204,6 +204,8 @@ class TestTheKeaClientNeverPrintsALegacyPassword:
         kea, world = kea_world
 
         class Reply:
+            status_code = 200  # (Q273) the real answer has one, and `kea._post` reads it
+
             def raise_for_status(self):
                 return None
 

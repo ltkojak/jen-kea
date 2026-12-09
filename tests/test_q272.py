@@ -71,7 +71,6 @@ class TestEveryReservationOrARaise:
 
     def test_a_kea_that_has_never_answered_this_process_is_a_raise(self, both):
         both.go_down()
-        host_set._last_file_count.clear()
         with pytest.raises(kea_store.StoreUnavailable):
             plugin_api.reservations4()
 
@@ -86,14 +85,16 @@ class TestEveryReservationOrARaise:
         with pytest.raises(kea_store.StoreUnavailable):
             plugin_api.reservations4()
 
-    def test_a_file_last_read_with_none_in_it_leaves_the_database_the_whole_answer(self, both):
+    def test_a_file_last_read_with_none_in_it_is_a_raise_too_when_kea_stops(self, both):
+        """(Q273, BU10 of the pass on v7.3.0-beta.8) Until 7.3.1 Kea's database alone was the answer here, and a reservation moved into
+        the file after that read was left out of it: DNS Sync removed its record."""
         for subnet in both.dhcp4["subnet4"]:
             subnet["reservations"] = []
         host_set.drop()
         assert DB_ONLY_HEX in _idents(plugin_api.reservations4())  # a read that shows the file holds none
         both.go_down()
-        found = _idents(plugin_api.reservations4())
-        assert DB_ONLY_HEX in found and CFG_MAC.replace(":", "").upper() not in found
+        with pytest.raises(kea_store.StoreUnavailable):
+            plugin_api.reservations4()
 
     def test_the_whole_answer_is_back_when_kea_answers_again(self, both):
         both.go_down()

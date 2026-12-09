@@ -162,6 +162,8 @@ def sends(text: str, name: str):
             calls.append((url, kw.get("auth")))
 
             class _R:
+                status_code = 200  # (Q273) the real answer has one, and `kea._post` reads it
+
                 def raise_for_status(self):
                     pass
 

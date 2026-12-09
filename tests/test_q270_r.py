@@ -608,7 +608,6 @@ class TestTheBulkExport:
     ):
         from tests import test_q269_n as n
 
-        host_set._last_file_count.clear()
         yes = n.YesWorld(monkeypatch, db)
         yes.twin()
         yes.go_down()

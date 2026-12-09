@@ -1637,11 +1637,11 @@ configuration names a hosts database. Nothing of a `config-get` reply is kept bu
 **Rule.** A function that needs the reservations of Kea's configuration file to decide or to change something calls `kea_store.require_config_rows()` first and refuses with the store's own sentence when
 they cannot be read (Kea did not answer `config-get`): a delete, a bulk delete, an Add, an import and its dry run, a subnet delete, a lease release, the alerts' stale-reservation pass (which changes
 no stored alert state and sends nothing), the Configuration Doctor's reservation checks and Investigation's "is this client reserved". What only shows a list may show what it has and says in the same answer
-that the file's reservations are missing (`kea_store.CONFIG_NOT_SHOWN`, REST `"incomplete": true` and `"warning"`). What leaves Jen whole (the CSV export, the DDNS reconcile) refuses through
-`kea_store.refuse_if_file_may_hold()` when this process last saw a reservation in the file or has not read it yet. "Is this address or client taken" is one function over every source
+that the file's reservations are missing (`kea_store.CONFIG_NOT_SHOWN`, REST `"incomplete": true` and `"warning"`). What leaves Jen whole (the CSV exports, the DDNS reconcile, what a plugin is told) refuses through
+`kea_store.refuse_if_file_may_hold()` whenever the file cannot be read: no earlier read of it answers for a file that cannot be read now (Q273; until then a file last read with none in it let the answer go out). "Is this address or client taken" is one function over every source
 (`kea_store.taken_by_another`), used by the Add form, the REST create and the import. Nothing is cleared, deleted, released or announced on an unreadable answer.
-**Established.** Q269 (BR8, BR9, BR10, BR11, BR12, BR17, BR18, BR21, BR22 of the pass on v7.3.0-beta.4); Q270 (BS8, BS21, BS22, BS7: an unreadable cycle marks no new device as seen, stores no lease snapshot, resolves no held-by-another problem, and the REST timeline says so).
-**Enforced at.** `jen/services/kea_store/__init__.py` (`require_config_rows`, `refuse_if_file_may_hold`, `config_reservations_unread`, `taken_by_another`); `jen/services/kea_store/host_set.py` (`file_may_hold_reservations`); `jen/routes/reservations.py`; `jen/routes/api.py`; `jen/routes/subnets.py`; `jen/routes/leases.py`; `jen/services/alerts.py`; `jen/services/client_subject.py`; `jen/services/health.py` (`_doctor_hosts`).
+**Established.** Q269 (BR8, BR9, BR10, BR11, BR12, BR17, BR18, BR21, BR22 of the pass on v7.3.0-beta.4); Q270 (BS8, BS21, BS22, BS7: an unreadable cycle marks no new device as seen, stores no lease snapshot, resolves no held-by-another problem, and the REST timeline says so). Q273 (BU10 of the pass on v7.3.0-beta.8: the count of the last good read is gone).
+**Enforced at.** `jen/services/kea_store/__init__.py` (`require_config_rows`, `refuse_if_file_may_hold`, `config_reservations_unread`, `taken_by_another`); `jen/routes/reservations.py`; `jen/routes/api.py`; `jen/routes/subnets.py`; `jen/routes/leases.py`; `jen/services/alerts.py`; `jen/services/client_subject.py`; `jen/services/health.py` (`_doctor_hosts`).
 **Tests.**
 - `tests/test_q269_n.py::TestDeleteIsRefused`
 - `tests/test_q269_n.py::TestAddAndImportAskEverySource`
@@ -1745,6 +1745,19 @@ second request is made. No bundled `plugin.py` calls `urlopen`.
 - `tests/test_q272_plugins.py::TestDnsSyncNeverFollowsARedirect`
 - `tests/test_q272_plugins.py::TestPresenceNeverFollowsARedirect`
 - `tests/test_q272_plugins.py::TestPresenceReadsLeasesOnce`
+
+### KEASTORE-025 - A request of Jen's own that carries a credential follows no redirect
+**Rule.** A request Jen sends with a credential goes to the address that was saved and to no second one. Every request to Kea's API is made by `kea._post` (`allow_redirects=False`; a 3xx raises
+`KeaRedirect`, and `kea_command` answers it as a call Kea did not answer: `result` 1, `transport` "error", a sentence that names the code and no address). Every request of the DDNS page's lookup is
+sent with `allow_redirects=False` and passes through `_no_redirect`; a redirect on the Pi-hole sign-in ends the lookup, and the older API is not tried after one. In the whole product tree a `requests`
+call says `allow_redirects=False` or is on the reviewed list of `tests/test_q273.py` with why it may follow one, and every `urlopen` and `build_opener` is on its second list. An alert's senders are
+CRED-002's `alerts._post`; a bundled plugin's are KEASTORE-024's `_open_no_redirect`.
+**Established.** Q273 (BU5, BU20, BU21 of the pass on v7.3.0-beta.8).
+**Enforced at.** `jen/services/kea.py` (`_post`, `kea_command`); `jen/routes/ddns.py` (`_no_redirect`, `_provider_lookup`).
+**Tests.**
+- `tests/test_q273.py::TestTheKeaClientFollowsNoRedirect`
+- `tests/test_q273.py::TestTheDdnsLookupFollowsNoRedirect`
+- `tests/test_q273.py::TestEveryOutboundRequestOfTheTree`
 
 ## Retired ids
 

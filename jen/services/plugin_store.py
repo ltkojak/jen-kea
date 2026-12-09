@@ -81,8 +81,8 @@ def reservations4() -> list:
     """Every IPv4 reservation Kea has: the rows of its database and the ones in its configuration file (the one Kea uses, where both hold it).
 
     (Q272) It is every one or it raises: `refuse_if_file_may_hold()` is asked before the read and after it, so a Kea that stopped answering
-    between the two is caught as well. Where the file was last read with no reservation in it, Kea's database alone is the whole answer and
-    a stopped Kea changes nothing."""
+    between the two is caught as well. (Q273, BU10) An earlier read that showed no reservation in the file answers nothing: a file that
+    cannot be read now may hold one, so Kea's database alone is never given as the whole answer."""
     _store.refuse_if_file_may_hold()
     with _store.statements(beside_leases=True) as db:
         db.health_doctor_hosts_1()

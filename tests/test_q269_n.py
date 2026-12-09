@@ -138,7 +138,6 @@ def yes_world(db, monkeypatch, real_config_reservations, world):
         cur.execute("DELETE FROM hosts WHERE hostname LIKE 'q269n-%%'")
         cur.execute("DELETE FROM lease4 WHERE address BETWEEN INET_ATON('10.98.7.0') AND INET_ATON('10.98.8.255')")
     db.commit()
-    host_set._last_file_count.clear()
     found = YesWorld(monkeypatch, db)
     yield found
     with db.cursor() as cur:
@@ -625,15 +624,19 @@ class TestWhatLeavesJenWhole:
         r = logged_in_client.get("/reservations/export")
         assert r.status_code == 302 and "did not answer" in _said(logged_in_client)
 
-    def test_the_export_goes_on_when_the_last_read_showed_none_in_the_file(self, logged_in_client, yes_world):
+    def test_the_export_is_refused_when_the_last_read_showed_none_in_the_file(self, logged_in_client, yes_world):
+        """(Q273, BU10) Until 7.3.1 this export went on. What an earlier read showed says nothing about a file that cannot be read now."""
         for subnet in yes_world.dhcp4["subnet4"]:
             subnet["reservations"] = []
         host_set.drop()
         yes_world.twin()
-        logged_in_client.get("/reservations")
+        logged_in_client.get("/reservations")  # a successful read: the file holds none
+        assert (
+            logged_in_client.get("/reservations/export").status_code == 200
+        )  # the control: Kea answers, and it is exported
         yes_world.go_down()
         r = logged_in_client.get("/reservations/export")
-        assert r.status_code == 200 and TWIN in r.get_data(as_text=True)
+        assert r.status_code == 302 and "did not answer" in _said(logged_in_client)
 
     def test_the_ddns_reconcile_is_refused_when_the_file_may_hold_reservations(self, logged_in_client, yes_world):
         yes_world.go_down()

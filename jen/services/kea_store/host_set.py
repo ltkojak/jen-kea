@@ -254,10 +254,6 @@ class ConfigPart:
 _lock = threading.Lock()
 #: {server key: (monotonic time, ConfigPart or the StoreUnavailable that was the answer)}. `tests/test_cache_resets.py` knows it.
 _config_cache: dict = {}
-#: (Q269, BR12) {server key: how many reservations the configuration file held at the last SUCCESSFUL read of this process}. Kept without a time
-#: limit and forgotten by nothing but a restart (`drop` does not clear it): it answers one question, whether a file that cannot be read now
-#: may hold reservations. `tests/test_cache_resets.py` knows it.
-_last_file_count: dict = {}
 
 
 def drop() -> None:
@@ -268,14 +264,6 @@ def drop() -> None:
 
 def _server_key(server: dict):
     return server.get("id") if server.get("id") is not None else _name(server)
-
-
-def file_may_hold_reservations() -> bool:
-    """(Q269, BR12) Whether the configuration file of the active server may hold a reservation, as far as this process knows: False only when
-    its last successful read showed none; True when it showed one or more, and True when there has been no successful read yet."""
-    with _lock:
-        count = _last_file_count.get(_server_key(_server()))
-    return count is None or count > 0
 
 
 def _ask_config(server: dict) -> ConfigPart:
@@ -315,8 +303,6 @@ def config_part(fresh: bool = False) -> ConfigPart:
         held = (time.monotonic(), answer)
         with _lock:
             _config_cache[key] = held
-            if isinstance(answer, ConfigPart):
-                _last_file_count[key] = len(answer.rows)
     if isinstance(held[1], StoreUnavailable):
         raise StoreUnavailable(held[1].sentence)
     return held[1]

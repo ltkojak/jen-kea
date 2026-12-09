@@ -144,6 +144,33 @@ def _resolve_cert(cert):
     return cert if cert is not None else _tls_client_cert()
 
 
+#: (Q273, BU5) what a call gets when the configured Kea address answers with a redirect. It names no address: this text reaches a page and Jen's log
+REDIRECT_REFUSED = (
+    "Kea's address answered with a redirect (HTTP {code}). Jen does not follow one, because the command and Jen's client certificate "
+    "would go with it: save the address Kea itself answers on (Settings → Kea)."
+)
+
+
+class KeaRedirect(Exception):
+    """The configured Kea address answered 3xx. `sentence` (and `str()`) is `REDIRECT_REFUSED` with the code: Jen's own words, no address
+    and nothing the far end said, so it is shown as it is."""
+
+    def __init__(self, code: int):
+        self.sentence = REDIRECT_REFUSED.format(code=code)
+        super().__init__(self.sentence)
+
+
+def _post(url, *, timeout, **kwargs):
+    """THE one outbound request to Kea's API (Q273, BU5 of the pass on v7.3.0-beta.8). `requests` follows a redirect by default: on a 307 or a
+    308 the command's body went to the address the answer named (a `config-set` carries Kea's database password), Jen's client certificate
+    was presented there, and that server's answer was returned as Kea's. No Kea answers its own API with a redirect, so one is a failed call
+    with its own sentence, and nothing is sent to a second address. Every request of this module goes through here (`tests/test_q273.py`)."""
+    resp = http.post(url, timeout=timeout, allow_redirects=False, **kwargs)
+    if 300 <= resp.status_code < 400:
+        raise KeaRedirect(resp.status_code)
+    return resp
+
+
 def test_connection(
     url: str,
     user: str,
@@ -213,7 +240,7 @@ def probe_command(
     if arguments:
         payload["arguments"] = arguments
     try:
-        resp = http.post(
+        resp = _post(
             url,
             json=payload,
             auth=_auth(user, password),
@@ -399,7 +426,7 @@ def kea_command(
     if arguments:
         payload["arguments"] = arguments
     try:
-        resp = http.post(
+        resp = _post(
             url, json=payload, auth=_auth(user, pwd), timeout=timeout, verify=_tls_verify(), cert=_tls_client_cert()
         )
         resp.raise_for_status()
@@ -434,6 +461,11 @@ def kea_command(
                     ),
                 }
         return reply
+    except KeaRedirect as e:
+        # (Q273, BU5) not Kea's answer: the address Kea is configured on sent Jen elsewhere, and Jen did not go. A reply Jen fabricates, like the
+        # three below, so it carries `transport`
+        logger.error(f"kea_command({command!r}) against {_shown(url)}: {e}")
+        return {"result": 1, "text": e.sentence, "transport": "error"}
     except http.exceptions.ConnectionError:
         return {"result": 1, "text": f"Cannot connect to Kea API at {_shown(url)}", "transport": "connect"}
     except http.exceptions.Timeout:
@@ -477,7 +509,7 @@ def server_clock_offset(server: dict = None) -> float | None:
         payload = {"command": "version-get", "service": ["dhcp4"]}
     try:
         t0 = datetime.now(timezone.utc)
-        resp = http.post(
+        resp = _post(
             url, json=payload, auth=_auth(user, pwd), timeout=10, verify=_tls_verify(), cert=_tls_client_cert()
         )
         t1 = datetime.now(timezone.utc)

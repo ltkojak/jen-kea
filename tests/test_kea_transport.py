@@ -45,7 +45,7 @@ class _FakeRequests:
         self.calls = []
         self.reply = [{"result": 0, "arguments": {"extended": "3.2.0"}}]
 
-    def post(self, url, json=None, auth=None, timeout=None, verify=None, cert=None):
+    def post(self, url, json=None, auth=None, timeout=None, verify=None, cert=None, allow_redirects=True):
         self.calls.append({"url": url, "json": json, "auth": auth, "timeout": timeout, "verify": verify, "cert": cert})
         return _Resp(self.reply)
 
@@ -489,7 +489,7 @@ class _RaisingRequests(_FakeRequests):
         super().__init__()
         self._exc = exc
 
-    def post(self, url, json=None, auth=None, timeout=None, verify=None, cert=None):
+    def post(self, url, json=None, auth=None, timeout=None, verify=None, cert=None, allow_redirects=True):
         self.calls.append({"url": url})
         raise self._exc
 
@@ -570,6 +570,8 @@ class TestTransportKey:
 
     def test_a_refusal_from_kea_never_carries_it(self, monkeypatch):
         class _Resp:
+            status_code = 200  # (Q273) the real answer has one, and `kea._post` reads it
+
             def raise_for_status(self):
                 pass
 
