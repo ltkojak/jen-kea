@@ -1,0 +1,520 @@
+# ruff: noqa: F811 - the fixtures `both`, `yes_world` and `world` are imported from earlier tests and asked for by name
+"""
+tests/test_q274.py
+──────────────────
+Q274 (7.3.2): the rows of the pass on v7.3.1 (BV3, BV13, BV16, BV24, BV35, BV36, BV37 and reader B's row about the selected export), and the
+MFA picture drawn without Pillow.
+
+  TestWhatLeavesJenWholeAsksKeaNow                BV13, BV37  KEASTORE-018, KEASTORE-026
+  TestAServerThatIsNotAnHaPartnerNeverStandsIn    BV24        KEASTORE-027
+  TestARedirectIsNotAWordOnACertificate           BV35, BV16
+  TestAFailedCallIsNotKeasRefusal                 BV36
+  TestTheSelectedExportDropsNoRow                 reader B, B8 item 5
+  TestTheQrCodeNeedsNoImagingLibrary              the picture, the requirement and the whole tree
+  TestSsoIsOnTheReviewedList                      BV3
+
+STAND-INS, named where used. BV13 runs over `tests/test_q269_n.YesWorld` (Kea's commands answered from a dictionary the test holds, Kea's
+tables in the test database): the hand move is made in both, and nothing of Jen's own is replaced. BV24 runs against REAL HTTP servers on
+127.0.0.1 through Jen's own `kea_command`; each answers as a Kea with or without the HA hook answers. The probe's advice (BV16) is asked of
+the real route with only `requests` replaced.
+"""
+
+import ast
+import base64
+import io
+import pathlib
+import subprocess
+import sys
+import xml.etree.ElementTree as ElementTree
+
+import pytest
+
+from jen import extensions, plugin_api
+from jen.services import kea, kea_store
+from jen.services.kea_store import host_set
+from tests.test_q267 import world  # noqa: F401
+from tests.test_q268_b import EAST, EAST_NET, _flashes
+from tests.test_q269_n import yes_world  # noqa: F401
+from tests.test_q272 import DB_ONLY, DB_ONLY_HEX, both  # noqa: F401
+from tests.test_q273 import _server, direct  # noqa: F401
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+MOVED_MAC = "aa:bb:cc:68:00:d1"  # DB_ONLY_HEX, as Kea's configuration file spells a hardware address
+IN_CSV = "aabbcc6800d1"  # and as the last column of both exports spells it
+
+
+def _idents(rows):
+    return {row["ident_hex"] for row in rows}
+
+
+def _move_by_hand(world):
+    """What an operator does with Kea's own tools: the reservation leaves Kea's database and is written into Kea's configuration file.
+    Jen is told nothing: nothing of Jen's is called, and what Jen read of the file earlier is NOT dropped."""
+    with world.db.cursor() as cur:
+        cur.execute("DELETE FROM hosts WHERE hostname=%s", (DB_ONLY,))
+    world.db.commit()
+    east = next(subnet for subnet in world.dhcp4["subnet4"] if subnet["id"] == EAST)
+    east["reservations"].append({"hw-address": MOVED_MAC, "ip-address": f"{EAST_NET}.151", "hostname": DB_ONLY})
+
+
+# ── BV13, BV37: no reading of the file that was kept answers for what leaves Jen whole ───────────────
+
+
+class TestWhatLeavesJenWholeAsksKeaNow:
+    """BV13 of the pass on v7.3.1: DNS sync removed the record of a reservation moved into Kea's file by hand, with Kea running, because the
+    file's half of the answer was a reading up to ten seconds old and the database's half was read now."""
+
+    def test_a_reservation_moved_into_the_file_by_hand_is_in_what_a_plugin_is_told(self, both):
+        assert DB_ONLY_HEX in _idents(plugin_api.reservations4())  # the file is read here, and kept
+        _move_by_hand(both)
+        assert DB_ONLY_HEX in _idents(plugin_api.reservations4()), (
+            "the reservation is in neither half of the answer: the file's half is a reading from before the move"
+        )
+
+    def test_it_is_in_the_csv_export(self, logged_in_client, both):
+        assert IN_CSV in logged_in_client.get("/reservations/export").get_data(as_text=True)
+        _move_by_hand(both)
+        page = logged_in_client.get("/reservations/export")
+        assert page.status_code == 200 and IN_CSV in page.get_data(as_text=True)
+
+    def test_it_is_in_the_selected_export(self, logged_in_client, both):
+        key = f"{EAST}~hw-address~{DB_ONLY_HEX.lower()}"
+        plugin_api.reservations4()
+        _move_by_hand(both)
+        page = logged_in_client.post("/reservations/bulk-export", data={"res_keys[]": [key]})
+        assert page.status_code == 200 and IN_CSV in page.get_data(as_text=True)
+
+    def test_the_gate_asks_kea_each_time_and_the_read_after_it_does_not_ask_again(self, both):
+        plugin_api.reservations4()
+        before = len(both.sent("config-get"))
+        plugin_api.reservations4()
+        # once before the read and once after it (`plugin_store.reservations4`); the read between them takes the file from the first asking
+        assert len(both.sent("config-get")) - before == 2
+
+    def test_a_form_that_decides_on_one_reservation_may_use_the_reading_that_was_kept(self, both):
+        kea_store.require_config_rows()
+        before = len(both.sent("config-get"))
+        kea_store.require_config_rows()
+        assert len(both.sent("config-get")) == before
+
+    def test_a_kea_that_is_down_is_not_waited_for_once_per_caller(self, both):
+        both.go_down()
+        asked = []
+        real = host_set._ask_config
+
+        def counted(server):
+            asked.append(server)
+            return real(server)
+
+        host_set._ask_config = counted
+        try:
+            for _ in range(3):
+                with pytest.raises(kea_store.StoreUnavailable):
+                    kea_store.refuse_if_file_may_hold()
+        finally:
+            host_set._ask_config = real
+        assert len(asked) == 1, (
+            "a refusal that was kept answers the next caller; only a reading that says 'whole' is never kept"
+        )
+
+    def test_on_an_install_that_reads_reservations_from_kea_itself_the_gate_asks_now_as_well(
+        self, monkeypatch, real_config_reservations
+    ):
+        asked = []
+        monkeypatch.setattr(extensions, "KEA_SERVERS", [{"id": 1, "name": "one"}])
+        monkeypatch.setattr(kea_store, "engine", lambda: type("E", (), {"hosts": "api", "leases": "api"})())
+        monkeypatch.setattr(host_set, "config_part", lambda fresh=False, whole=False: asked.append(whole))
+        assert kea_store._config_unreadable() is None and asked == [], (
+            "a reading for a page is not asked for here, as before"
+        )
+        assert kea_store._config_unreadable(whole=True) is None and asked == [True]
+
+    def test_config_part_whole_never_answers_from_a_reading_that_was_kept(self, monkeypatch):
+        parts = [host_set.ConfigPart((), False, True), host_set.ConfigPart(({"ip": "10.0.0.1"},), False, True)]
+        monkeypatch.setattr(host_set, "_server", lambda: {"id": 274, "name": "q274"})
+        monkeypatch.setattr(host_set, "_ask_config", lambda server: parts.pop(0))
+        host_set.drop()
+        first = host_set.config_part()
+        assert host_set.config_part() is first, "the control: a page's reading is kept"
+        second = host_set.config_part(whole=True)
+        assert second is not first and second.rows
+        assert host_set.config_part() is second, "the read that follows the gate takes the file from the gate's asking"
+        host_set.drop()
+
+
+# ── BV24: a second server answers for the first only when it says it runs HA ─────────────────────────
+
+VERSION = [{"result": 0, "arguments": {"extended": "3.0.5"}, "text": "3.0.5"}]
+NO_HA = [{"result": 2, "text": "'ha-heartbeat' command not supported."}]
+
+
+def _kea_rule(heartbeat):
+    """A server that answers `version-get` as Kea does and `ha-heartbeat` with `heartbeat` (the list Kea's API answers)."""
+    import json
+
+    def rule(handler):
+        seen = handler.server.seen[-1]
+        command = (json.loads(seen["body"]) if seen["body"] else {}).get("command")
+        return 200, None, heartbeat if command == "ha-heartbeat" else VERSION
+
+    return rule
+
+
+def _heartbeat(state):
+    return [{"result": 0, "arguments": {"state": state, "date-time": "Wed, 09 Dec 2026 12:00:00 GMT"}}]
+
+
+def _closed_port():
+    """An address nothing listens on: a server that was started and stopped."""
+    with _server(lambda h: (200, None, VERSION)) as gone:
+        port = gone.server_port
+    return port
+
+
+def _servers(first_port, second_port, second_role="standby"):
+    return [
+        {
+            "id": 1,
+            "name": "first",
+            "role": "primary",
+            "api_url": f"http://127.0.0.1:{first_port}/",
+            "api_user": "",
+            "api_pass": "",
+        },
+        {
+            "id": 2,
+            "name": "second",
+            "role": second_role,
+            "api_url": f"http://127.0.0.1:{second_port}/",
+            "api_user": "",
+            "api_pass": "",
+        },
+    ]
+
+
+@pytest.fixture
+def two(monkeypatch, direct):
+    def install(servers):
+        monkeypatch.setattr(extensions, "KEA_SERVERS", servers)
+        monkeypatch.setattr(extensions, "_active_server_cache", {"server": None, "ts": 0})
+        monkeypatch.setattr(kea, "_HEALTH_CACHE", {})
+        return servers
+
+    return install
+
+
+class TestAServerThatIsNotAnHaPartnerNeverStandsIn:
+    """BV24 of the pass on v7.3.1 (lease-file scenario 31 of the system run, red since it first ran): two servers that are not an HA pair,
+    the first stopped; the Leases page read the second and showed its empty list as the answer."""
+
+    def test_the_control_both_up_and_no_ha_is_the_first(self, two):
+        with _server(_kea_rule(NO_HA)) as a, _server(_kea_rule(NO_HA)) as b:
+            servers = two(_servers(a.server_port, b.server_port))
+            assert kea.get_active_kea_server() is servers[0]
+
+    def test_the_first_stopped_and_a_second_without_ha_is_still_the_first(self, two):
+        with _server(_kea_rule(NO_HA)) as b:
+            servers = two(_servers(_closed_port(), b.server_port))
+            chosen = kea.get_active_kea_server()
+            assert chosen is servers[0], (
+                f"a Kea that is not the first one's HA partner answered for it: {chosen['name']}"
+            )
+            assert kea.kea_command("version-get", server=chosen).get("transport"), (
+                "and the first one is 'did not answer'"
+            )
+
+    def test_the_first_stopped_and_a_partner_that_answers_ha_heartbeat_stands_in(self, two):
+        with _server(_kea_rule(_heartbeat("partner-down"))) as b:
+            servers = two(_servers(_closed_port(), b.server_port))
+            assert kea.get_active_kea_server() is servers[1]
+
+    def test_a_primary_in_an_active_state_is_chosen_as_before(self, two):
+        with _server(_kea_rule(NO_HA)) as a, _server(_kea_rule(_heartbeat("hot-standby"))) as b:
+            servers = two(_servers(a.server_port, b.server_port, second_role="primary"))
+            assert kea.get_active_kea_server() is servers[1]
+
+    def test_with_nothing_reachable_it_is_the_first(self, two):
+        servers = two(_servers(_closed_port(), _closed_port()))
+        assert kea.get_active_kea_server() is servers[0]
+
+    def test_the_stores_ask_the_same_function(self):
+        for name in ("api_engine.py", "host_set.py"):
+            text = (ROOT / "jen" / "services" / "kea_store" / name).read_text(encoding="utf-8")
+            assert "_kea.get_active_kea_server()" in text, name
+
+
+# ── BV35, BV16: the redirect sentence is not read for what it says of a certificate ──────────────────
+
+
+class _Answer:
+    def __init__(self, status_code):
+        self.status_code = status_code
+        self.headers = {}
+
+    def json(self):
+        return []
+
+    def raise_for_status(self):
+        return None
+
+
+class _Requests:
+    """`requests`, with a far end that answers every POST with one status code."""
+
+    import requests as _real
+
+    exceptions = _real.exceptions
+
+    def __init__(self, status_code):
+        self.status_code = status_code
+        self.sent = []
+
+    def post(self, url, **kwargs):
+        self.sent.append((url, kwargs.get("allow_redirects")))
+        return _Answer(self.status_code)
+
+
+class TestARedirectIsNotAWordOnACertificate:
+    @pytest.mark.parametrize("code", [301, 302, 303, 307, 308])
+    def test_the_rotation_does_not_read_a_redirect_as_a_rejected_client_certificate(self, code):
+        from jen.routes.settings import infrastructure
+
+        sentence = kea.REDIRECT_REFUSED.format(code=code)
+        assert "client certificate" in sentence, "the control: the sentence still names it, which is why it was misread"
+        assert kea.is_redirect_refusal(sentence)
+        assert infrastructure._rejects_the_client_certificate(sentence) is False
+        assert infrastructure._probe_fault_class(sentence) == "a redirect"
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "[SSL: TLSV13_ALERT_CERTIFICATE_REQUIRED] tlsv13 alert certificate required",
+            "the daemon rejects this client certificate",
+            "EOF occurred in violation of protocol",
+        ],
+    )
+    def test_a_real_rejection_is_still_read_as_one(self, text):
+        from jen.routes.settings import infrastructure
+
+        assert not kea.is_redirect_refusal(text)
+        assert infrastructure._rejects_the_client_certificate(text) is True
+        # the second classifier reads a closed connection as a transport fault, by its own design (Q193); a named certificate is ""
+        assert infrastructure._probe_fault_class(text) == ("" if "certificate" in text.lower() else "a lost connection")
+
+    @pytest.mark.parametrize("text", [None, "", 7, "Cannot connect to Kea API", "a redirect"])
+    def test_other_text_is_not_the_redirect_sentence(self, text):
+        assert kea.is_redirect_refusal(text) is False
+
+    def test_the_probes_advice_under_a_redirect_is_the_address(self, logged_in_client, monkeypatch):
+        from jen.routes.settings import infrastructure
+
+        far_end = _Requests(308)
+        monkeypatch.setattr(kea, "http", far_end)
+        monkeypatch.setattr(extensions, "KEA_CONNECTION_MODE", "direct")
+        data = logged_in_client.post("/settings/infrastructure/probe-kea").get_json()
+        assert data["ok"] is False and far_end.sent and all(allowed is False for _url, allowed in far_end.sent)
+        assert kea.is_redirect_refusal(data["attempts"][0]["error"])
+        assert data["recommendation"] == {"text": infrastructure.PROBE_REDIRECTED, "level": "bad"}
+
+    def test_the_probes_advice_when_nothing_answered_is_unchanged(self, logged_in_client, monkeypatch):
+        class Nothing(_Requests):
+            def post(self, url, **kwargs):
+                raise self.exceptions.ConnectionError("refused")
+
+        monkeypatch.setattr(kea, "http", Nothing(0))
+        monkeypatch.setattr(extensions, "KEA_CONNECTION_MODE", "direct")
+        data = logged_in_client.post("/settings/infrastructure/probe-kea").get_json()
+        assert data["ok"] is False and data["recommendation"]["text"].startswith("Nothing answered a version-get.")
+
+
+# ── BV36: a call Kea never answered is not printed as Kea's refusal ──────────────────────────────────
+
+
+class TestAFailedCallIsNotKeasRefusal:
+    def test_keas_own_refusal_is_named_as_keas(self):
+        assert kea.failed_call_text({"result": 1, "text": "no such subnet"}, "Kea refused the deletion") == (
+            "Kea refused the deletion: no such subnet"
+        )
+
+    @pytest.mark.parametrize("code", [301, 307, 308])
+    def test_a_redirect_is_jens_own_sentence_alone(self, code):
+        sentence = kea.REDIRECT_REFUSED.format(code=code)
+        reply = {"result": 1, "text": sentence, "transport": "error"}
+        assert kea.failed_call_text(reply, "Kea refused the deletion") == sentence
+
+    def test_a_timeout_is_jens_own_sentence_alone(self):
+        assert (
+            kea.failed_call_text({"result": 1, "text": "Kea API timeout", "transport": "timeout"}, "Kea error")
+            == "Kea API timeout"
+        )
+
+    def test_a_reply_with_no_text_says_the_default(self):
+        assert kea.failed_call_text({"result": 1}, "Kea error", "Unknown error") == "Kea error: Unknown error"
+        assert kea.failed_call_text(None, "Kea error") == "Kea error: no reason given"
+
+    def test_the_real_client_s_redirect_reply_goes_through_it_without_the_verb(self, direct):
+        with _server(lambda h: (307, "/moved", None)) as a:
+            server = {
+                "id": 274,
+                "name": "q274",
+                "api_url": f"http://127.0.0.1:{a.server_port}/",
+                "api_user": "",
+                "api_pass": "",
+            }
+            reply = kea.kea_command("reservation-del", "dhcp4", arguments={}, server=server)
+        said = kea.failed_call_text(reply, "Kea refused the deletion")
+        assert (
+            said.startswith("Kea's address answered with a redirect (HTTP 307)") and "refused the deletion" not in said
+        )
+
+    def test_the_eleven_places_use_it_and_none_prints_a_reply_s_text_after_kea_s_name(self):
+        found = {}
+        for name in ("api.py", "reservations.py"):
+            tree = ast.parse((ROOT / "jen" / "routes" / name).read_text(encoding="utf-8"))
+            found[name] = sum(
+                1
+                for node in ast.walk(tree)
+                if isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "failed_call_text"
+            )
+        assert found == {"api.py": 2, "reservations.py": 6}
+        for path in sorted((ROOT / "jen" / "routes").rglob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            for spelling in (
+                '"Kea error: {',
+                '"Kea refused the reservation: {',
+                '"Kea refused the deletion: {',
+                '"Kea refused it: {',
+            ):
+                assert spelling not in text, f"{path.name} prints a reply's text after Kea's name: {spelling}"
+
+
+# ── reader B, B8 item 5: the selected export is every row asked for, or it is not made ───────────────
+
+
+class TestTheSelectedExportDropsNoRow:
+    def test_a_row_that_raises_ends_the_export_and_no_file_goes_out_without_it(
+        self, logged_in_client, both, monkeypatch
+    ):
+        from jen.routes import reservations
+
+        key = f"{EAST}~hw-address~{DB_ONLY_HEX.lower()}"
+        cfg = f"{EAST}~hw-address~aabbcc680001"
+        real = reservations._dns_of
+
+        def one_row_raises(cur, row):
+            if row["mac_hex"].lower() == DB_ONLY_HEX.lower():
+                raise RuntimeError("stand-in: this row's read failed")
+            return real(cur, row)
+
+        monkeypatch.setattr(reservations, "_dns_of", one_row_raises)
+        page = logged_in_client.post("/reservations/bulk-export", data={"res_keys[]": [cfg, key]})
+        assert page.status_code == 302, "a file went out with a row missing and no word about it"
+        assert "Export failed. Check server logs for details." in _flashes(logged_in_client)
+
+    def test_the_control_both_rows_are_in_the_file(self, logged_in_client, both):
+        key = f"{EAST}~hw-address~{DB_ONLY_HEX.lower()}"
+        cfg = f"{EAST}~hw-address~aabbcc680001"
+        page = logged_in_client.post("/reservations/bulk-export", data={"res_keys[]": [cfg, key]})
+        text = page.get_data(as_text=True)
+        assert page.status_code == 200 and IN_CSV in text and "aabbcc680001" in text
+
+
+# ── the MFA picture needs no imaging library ─────────────────────────────────────────────────────────
+
+_DRAW_WITHOUT_PIL = """
+import io, sys
+sys.modules["PIL"] = None  # any `import PIL` or `from PIL import ...` raises ImportError from here on
+import qrcode, qrcode.image.svg
+picture = qrcode.make(sys.argv[1], image_factory=qrcode.image.svg.SvgPathFillImage)
+out = io.BytesIO()
+picture.save(out)
+sys.stdout.write(out.getvalue().decode("utf-8"))
+"""
+
+
+def _imports_of(path):
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            names.add(node.module.split(".")[0])
+    return names
+
+
+def _product_python():
+    files = [p for sub in ("jen", "plugins", "tools") for p in sorted((ROOT / sub).rglob("*.py"))]
+    return files + [ROOT / "run.py", ROOT / "jen-update-root.py", ROOT / "jen-kea-helper"]
+
+
+class TestTheQrCodeNeedsNoImagingLibrary:
+    def test_the_picture_is_drawn_in_a_process_where_pil_cannot_be_imported(self):
+        uri = "otpauth://totp/Jen%20DHCP:admin?secret=JBSWY3DPEHPK3PXP&issuer=Jen%20DHCP"
+        done = subprocess.run(
+            [sys.executable, "-c", _DRAW_WITHOUT_PIL, uri], capture_output=True, text=True, timeout=120
+        )
+        assert done.returncode == 0, done.stderr[-600:]
+        root = ElementTree.fromstring(done.stdout.encode("utf-8"))
+        assert root.tag == "{http://www.w3.org/2000/svg}svg"
+        tags = [child.tag.rsplit("}", 1)[-1] for child in root]
+        assert tags == ["rect", "path"], tags
+        assert root[0].get("fill") == "white", "no ground of its own: the code would not scan on a dark theme"
+        assert len(root[1].get("d")) > 1000, "the path that is the code is all but empty"
+
+    def test_the_route_asks_for_that_factory_and_names_no_format(self):
+        text = (ROOT / "jen" / "routes" / "mfa_routes.py").read_text(encoding="utf-8")
+        assert "qrcode.make(uri, image_factory=qrcode.image.svg.SvgPathFillImage)" in text
+        assert 'format="PNG"' not in text and "qrcode.make(uri)" not in text
+
+    def test_the_page_says_what_kind_of_picture_it_carries(self):
+        page = (ROOT / "templates" / "mfa_enroll.html").read_text(encoding="utf-8")
+        assert 'src="data:image/svg+xml;base64,{{ qr_b64 }}"' in page and "data:image/png" not in page
+
+    def test_an_svg_data_url_round_trips(self):
+        svg = b"<?xml version='1.0' encoding='UTF-8'?><svg xmlns='http://www.w3.org/2000/svg'/>"
+        assert ElementTree.parse(io.BytesIO(base64.b64decode(base64.b64encode(svg)))).getroot().tag.endswith("svg")
+
+    def test_nothing_jen_ships_imports_pil(self):
+        offenders = [str(p.relative_to(ROOT)) for p in _product_python() if "PIL" in _imports_of(p)]
+        assert offenders == []
+
+    def test_no_test_needs_it_either(self):
+        offenders = [
+            str(p.relative_to(ROOT)) for p in sorted((ROOT / "tests").rglob("*.py")) if "PIL" in _imports_of(p)
+        ]
+        assert offenders == [], (
+            "Pillow is in no requirements file: a test that imports it fails wherever it is not installed by chance"
+        )
+
+    def test_the_requirements_name_no_pillow_and_qrcode_without_its_pil_extra(self):
+        for name in ("requirements.txt", "requirements-dev.txt"):
+            lines = [line.strip().lower() for line in (ROOT / name).read_text(encoding="utf-8").splitlines()]
+            assert not [line for line in lines if line.startswith("pillow")], name
+            assert not [line for line in lines if line.startswith("qrcode[")], name
+        assert "qrcode>=8.2" in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
+
+
+# ── BV3: the one outbound client the whole-tree test of Q273 cannot see ──────────────────────────────
+
+#: (BV3 of the pass on v7.3.1) Jen's SSO goes through authlib, whose client is a `requests` session that follows redirects, and
+#: `tests/test_q273.py::TestEveryOutboundRequestOfTheTree` reads `requests` calls by name in Jen's own files, so it does not see it.
+#: Reviewed, executed by the pass against an identity provider answering 302, 307 and 308: the client secret is dropped on another host,
+#: and every address the client posts to is named by the provider's own discovery document, so a redirect gives the provider nothing it
+#: did not already choose. Left following, on purpose: providers do redirect these addresses, and a refusal would end sign-in.
+LIBRARY_CLIENTS_THAT_FOLLOW = {"jen/services/oidc.py": "authlib"}
+
+
+class TestSsoIsOnTheReviewedList:
+    def test_authlib_is_imported_in_the_one_reviewed_file(self):
+        found = {p.relative_to(ROOT).as_posix(): "authlib" for p in _product_python() if "authlib" in _imports_of(p)}
+        assert found == LIBRARY_CLIENTS_THAT_FOLLOW
+
+    def test_no_other_http_client_library_is_imported_by_what_jen_ships(self):
+        clients = {"httpx", "aiohttp", "urllib3", "pycurl", "httplib2"}
+        found = {p.relative_to(ROOT).as_posix(): sorted(clients & _imports_of(p)) for p in _product_python()}
+        # no request is made through either: `urllib3.util.parse_url` reads an address, `urllib3.disable_warnings` quiets one warning
+        allowed = {"jen/services/auth.py": ["urllib3"], "jen/services/kea.py": ["urllib3"]}
+        assert {path: names for path, names in found.items() if names} == allowed

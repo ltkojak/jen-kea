@@ -684,7 +684,7 @@ def api_v1_reservation_create():
     if target == __writes.DATABASE:
         result = __writes.kea_add(res)
         if result.get("result") != 0:
-            return api_error(f"Kea refused the reservation: {result.get('text', 'unknown error')}", 502)
+            return api_error(__kea.failed_call_text(result, "Kea refused the reservation", "unknown error"), 502)
     else:
         # Kea's configuration file reads a hardware address with colons: the form typed is made one spelling
         in_file = {k: v for k, v in res.items() if k != "subnet-id"}
@@ -749,7 +749,7 @@ def _api_delete_reservation(key, host, res_key, said, audit_as, deleted):
     else:
         result = __writes.kea_delete(subnet_id, id_type, sent)
         if result.get("result") != 0:
-            return api_error(f"Kea refused the deletion: {result.get('text', 'unknown error')}", 502)
+            return api_error(__kea.failed_call_text(result, "Kea refused the deletion", "unknown error"), 502)
     try:
         with jen_db() as jdb:
             __notes.forget(jdb, res_key)

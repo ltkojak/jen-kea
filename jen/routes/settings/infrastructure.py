@@ -1233,12 +1233,21 @@ def _probe_once(url, user, pwd, omit_service, service="dhcp4", verify=None, cert
 _PROBE_ATTEMPTS = 8
 _PROBE_DELAY_S = 2.0
 
+#: (Q274, BV16) the probe's advice when the address it was given answered with a redirect
+PROBE_REDIRECTED = (
+    "The address answered with a redirect, and Jen does not follow one. Save the address Kea itself answers on, "
+    "with the API password typed again, then restart Jen."
+)
+
 
 def _probe_fault_class(err: str) -> str:
     """Q193 (AI4 b): "" when the text of a failed probe is the daemon REJECTING the certificate (a TLS/certificate refusal - the evidence the new client certificate is not accepted); else the CLASS of a
     transport fault that proves nothing about trust (a timeout, a lost connection, a refused connection, anything else). `probe_command` folds the exception into its text, so the text is what there is."""
     import re as _re
 
+    if __kea.is_redirect_refusal(err):
+        # (Q274, BV35) Jen's own sentence for a redirect names "Jen's client certificate"; it says nothing about what the daemon trusts
+        return "a redirect"
     low = _re.sub(
         r"https?://\S+|host='[^']*'|host=\"[^\"]*\"", " ", (err or "").lower()
     )  # (second pass, finding 8: a host NAME such as tls-kea.lan or kea-alerts.lan is not evidence)
@@ -1290,6 +1299,8 @@ def _rejects_the_client_certificate(err: str) -> bool:
     ambiguous by nature (a daemon that died mid-handshake reads the same), which is why the sentence it earns says "usually because" and why acceptance of the REPLACEMENT is what lets a recovery go on."""
     import re as _re
 
+    if __kea.is_redirect_refusal(err):
+        return False  # (Q274, BV35) a redirect is not the daemon's word on any certificate
     low = _re.sub(r"https?://\S+|host='[^']*'|host=\"[^\"]*\"", " ", (err or "").lower())
     if any(w in low for w in _NOT_ABOUT_THE_CLIENT_CERTIFICATE):
         return False
@@ -1514,6 +1525,13 @@ def probe_kea():
                     attempts.append({"url": alt, "mode": "direct", "error": err2})
 
     if not version_text:
+        # (Q274, BV16) an address that answered with a redirect DID answer: the advice is the address, not the credentials or the daemon
+        advice = (
+            PROBE_REDIRECTED
+            if attempts and __kea.is_redirect_refusal(attempts[0].get("error"))
+            else "Nothing answered a version-get. Check the URL, credentials, and that a Kea "
+            "control socket (or Control Agent) is actually listening."
+        )
         return jsonify(
             {
                 "ok": False,
@@ -1522,11 +1540,7 @@ def probe_kea():
                 "server": server_name,
                 "service": service,
                 "attempts": attempts,
-                "recommendation": {
-                    "text": "Nothing answered a version-get. Check the URL, credentials, and that a Kea "
-                    "control socket (or Control Agent) is actually listening.",
-                    "level": "bad",
-                },
+                "recommendation": {"text": advice, "level": "bad"},
             }
         )
 

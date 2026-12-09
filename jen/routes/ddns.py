@@ -234,8 +234,9 @@ def _status_tab_context():
 
 
 def _provider_lookup(lookup_host: str):
-    """The existing dns_provider-backed hostname lookup — unchanged
-    behavior/return shape from before v5.23.0 (see tests/test_ddns.py's
+    """The existing dns_provider-backed hostname lookup — the
+    return shape from before v5.23.0; since 7.3.1 a redirect is
+    answered with `LOOKUP_REDIRECTED` (see tests/test_ddns.py's
     TestDdnsSshLookupProvider, which still calls this with no ?tab= and
     expects it to run)."""
     try:

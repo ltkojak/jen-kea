@@ -1022,8 +1022,18 @@ you entered. Open the plugin's settings and save the address the server really a
 The address saved for the Kea server answers a command by sending it somewhere else. Kea never does that with its own API,
 so there is a reverse proxy in front of it, most often one that sends `http://` on to `https://`. A command to Kea can carry
 Kea's database password, and Jen presents its client certificate with it, so Jen sends it only to the address you entered.
-Open Settings → Kea and save the address that answers the command itself. The DDNS page's lookup says "Lookup failed: the
+Open Settings → Kea and save the address that answers the command itself. The form asks for the API password again (a saved
+password is never sent to an address it was not typed for), the save needs a superadmin who signed in recently, and Jen is
+restarted afterward. The DDNS page's lookup says "Lookup failed: the
 DNS server answered with a redirect" for the same reason about the provider's address (Settings → Kea → DDNS).
+
+### With two Kea servers, a stopped first server is "did not answer" and the second is not read (7.3.2)
+
+Jen reads another server in place of the first only when that server answers `ha-heartbeat`, which is Kea's own word that it
+runs HA and so holds the pair's leases. Two servers with no HA between them have their own leases and their own
+configuration, so the second one's answer is never shown as the first one's. Until 7.3.2 it was: the Leases page of an
+install that reads leases from Kea itself said "0 active leases" while the first server was down. Start the first server,
+or configure HA in Kea if the two are meant to be a pair.
 
 ### DNS sync says "This server's saved subnet selection could not be read" (7.3.0-beta.8)
 

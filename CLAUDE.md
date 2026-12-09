@@ -485,6 +485,9 @@ carry that exact suffix (the box would re-install itself forever).
 3. **Hold tags until CI is confirmed green.** A push to `main` triggers CI only; the
    release workflow triggers on tag push. Never tag before the user confirms CI passed
    (a builder session started under rule 1's delegation confirms it itself, from `gh run view` on the pushed commit).
+   A plain `vX.Y.Z` tag (a promotion or a PATCH) is also held until the Kea compatibility workflow and the System boundaries workflow,
+   dispatched on the release commit, are green; their run ids go in the SHIPPED paragraph (`docs/RELEASE_AUDIT.md`, "The same-commit
+   runs", from 7.3.2).
 4. **Never reuse a version number once it's been described as deployed**, even to fix
    something found immediately afterward — bump to a new version instead.
 5. **Batch related work into meaningful releases.** Don't bump the version after every

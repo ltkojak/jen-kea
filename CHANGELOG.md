@@ -2,6 +2,57 @@
 
 *Detailed per-series notes for the 3.x line live in [docs/release-history/](docs/release-history/).*
 
+## [7.3.2] - 2026-12-09
+
+*A PATCH to 7.3.1 on the **stable** channel (both channels are offered it). It takes the rows of the executing pass on 7.3.1 and the open rows of an outside QA ledger: Pillow is no longer installed, a second Kea server answers for the first only when it is its HA partner, and what leaves Jen as every reservation is read from Kea at that moment. It adds no migration, changes no helper build and no sudoers line, and it ships no plugin update. Nothing needs a step.*
+
+**What an operator does or notices.**
+
+1. **Pillow is no longer a requirement.** Its one use was the picture on the MFA enrollment page, which is now drawn as an SVG by the `qrcode` package itself. A new install does not install Pillow. An install that is updated keeps the copy it has, and nothing of Jen's imports it; `pip uninstall pillow` in Jen's virtualenv removes it if you want it gone.
+2. **With two Kea servers that are not an HA pair, Jen reads the first one and no other.** When the first stops, pages say that Kea did not answer. Until now they read the second server and showed its answer as the answer: on an install that reads leases from Kea itself, the Leases page said "0 active leases". An HA pair is unchanged: a partner that answers `ha-heartbeat` stands in as before.
+3. **A reservation moved from Kea's database into its configuration file by hand is in the next export and the next sync.** For up to ten seconds after such a move the CSV exports, DDNS Reconcile and what a plugin is told could leave it out, and DNS sync removed its record until the next run.
+4. **A failed Kea call is no longer printed as Kea's own refusal.** A redirect, a timeout or a refused connection met while adding, deleting or importing a reservation said "Kea refused the deletion: ..." or "Kea error: ...". It now says what happened alone.
+
+### Pillow is gone (JEN-QA-010 of the outside ledger)
+
+`requirements.txt` allowed Pillow 12.3.0, which two upstream advisories cover (GHSA-78g4-xqwv-q3g8 and GHSA-xvh5-g6gv-559v, both fixed in 13.0.0), and Pillow 13 needs Python 3.11, which Ubuntu 22.04 does not ship: pip offers a Python 3.10 install nothing newer than 12.3.0. Jen never decoded an image with it, so neither advisory was reachable through Jen. The one use in everything Jen ships was `qrcode.make()` for the enrollment page, and `qrcode` draws an SVG with no imaging library (`qrcode.image.svg.SvgPathFillImage`, which paints its own white ground, so the code scans on the dark theme too). The page carries it as `data:image/svg+xml;base64,...` in the same `<img>`; the content security policy already allowed `data:` for images and nothing else. `requirements.txt` loses its `pillow` line and `qrcode[pil]` becomes `qrcode`. One test read a PNG's size through Pillow; it reads the PNG's own header now. A test over the whole tree refuses an `import PIL` in anything Jen ships and in any test.
+
+### A second server answers only as an HA partner (BV24, P3, older)
+
+`get_active_kea_server()` fell back to "the first reachable server" whatever that server was. Two servers with no HA between them have their own leases and their own files, so the second one's answer is not the first one's. The pass reproduced it on two real kea-dhcp4 3.0.5 daemons: with the first stopped, the Leases page showed the second server's empty list for as long as the first was down, with no word that it had changed servers. The fallback is now the first reachable server that may answer for the first: the first configured server itself, or a server that answers `ha-heartbeat`, which is Kea's own word that it runs HA. Anything that reads through the active server follows: the lease and reservation stores, the dashboard, Subnets, DDNS, the alert loop.
+
+**The 7.3.1 notes were wrong about this, and this is the correction.** They said of lease-file scenario 31 of the system run "A scenario of the weekly system run was wrong, not Jen", and gave the age of a lease reading as the cause. The scenario had never passed, the twelve-second wait 7.3.1 added changed nothing, and the cause was this fallback: Jen was wrong and the scenario was right.
+
+### What leaves Jen whole asks Kea at that moment (BV13 and BV37, P3, older; the rest of JEN-QA-006)
+
+7.3.1 removed the count that let an answer go out while Kea was stopped. One kept fact remained: what Kea's configuration file holds is read once and kept for ten seconds. The database's half of an export is read at the moment of the export, so the two halves could be of different moments. The pass ran it with Kea up the whole time: a reservation deleted from Kea's database and written into its file, Kea restarted, and a DNS sync inside the ten seconds removed the record on both DNS servers; the next sync put it back. `refuse_if_file_may_hold()` now asks Kea each time (`host_set.config_part(whole=True)`: a reading that was kept is never the answer, a refusal that was kept still is, so a stopped Kea is not waited for once per caller), and the read that follows takes the file from that asking. This also closes the row about an export whose check and read straddled the end of the ten seconds (BV37). A form that decides on one reservation (Add, Edit, delete) still uses the reading that was kept, as before.
+
+### A redirect is read for what it is (BV35, BV36, BV16)
+
+Three readers of 7.3.1's new redirect sentence took it for something else. The CA rotation classified a failed probe by its words, and the sentence names "Jen's client certificate": in a recovery rotation against an address that redirects, the refusal told the operator to install the new CA on an endpoint whose only fault was its address. Both classifiers now ask `kea.is_redirect_refusal()` first. Eleven messages printed any reply that was not 0 after "Kea refused" or "Kea error"; they go through `kea.failed_call_text()`, which names Kea only when Kea answered. And the probe's advice under a redirect was "Nothing answered a version-get. Check the URL, credentials ..."; it now says the address answered with a redirect and what to save.
+
+### The selected export is every row or no file (reader B of the pass)
+
+`/reservations/bulk-export` caught any exception per row and went on, so a row whose read failed was left out of the file without a word. The export now ends with "Export failed. Check server logs for details." and no file.
+
+### The notes of 7.3.1, completed (BV17, BV18)
+
+Saving the address Kea itself answers on needs the API password typed again (a saved password is never sent to an address it was not typed for), a superadmin with a recent sign-in, and a restart of Jen; the 7.3.1 notes said only "save the address". And not "every page that asks Kea" carries the redirect sentence: the dashboard, Settings → Kea, Leases, Reservations and Subnets do; Kea Servers says "Offline", Health "no Kea server is reachable" and the DDNS page "Kea's config could not be read". `docs/upgrading.md` and `docs/troubleshooting.md` say both now.
+
+### The README says which way a change goes (JEN-QA-009)
+
+The feature table said subnet edits and Import go by "SSH + the Kea host helper", and the comparison table further down said over Kea's own API. Both are true of different servers: it is each server's Write mode. The feature table and the channel table now say so.
+
+### A stable tag waits for the Kea and system runs on its own commit (JEN-QA-008)
+
+The Kea compatibility workflow and the System boundaries workflow run weekly and on `-beta.` and `-rc.` tags, by design, so a slow scenario cannot redden a push. Nothing ran them on a stable release's own commit. From this release the builder dispatches both on the release commit and holds a plain `vX.Y.Z` tag until both are green, and the run ids are recorded with the release (`docs/RELEASE_AUDIT.md`, "The same-commit runs"; `CLAUDE.md` rule 3). Neither workflow is changed.
+
+**Tests.** `tests/test_q274.py` (48 tests). The hand move is made in the stand-in Kea and in Kea's tables of the test database, and what a plugin is told, the CSV export and the selected export must hold the reservation. The server choice runs Jen's own client against real HTTP servers on 127.0.0.1 that answer as a Kea with and without the HA hook, one of them stopped. Against 7.3.1's code 34 of the 48 fail. `tests/test_csp.py` decodes the SVG the enrollment page carries.
+
+**The SSO client is recorded as reviewed (BV3).** Jen's single sign-on goes through authlib, whose client follows redirects, and the whole-tree test of 7.3.1 reads only Jen's own `requests` calls. The pass ran it: the client secret is dropped on another host, and every address the client posts to is named by the identity provider's own discovery document. It is left following, on purpose, and `tests/test_q274.py` holds the list of such clients equal to what the tree imports.
+
+**Registered, not in this release.** From the pass on 7.3.1: Watchdog's and Wake-on-LAN's pickers are empty with no sentence while Kea is stopped (BV12; the plugins' repositories); the Pi-hole branch of the DDNS lookup falls back to the older API, with the password in its query, on any failure that is not a redirect (older; no real Pi-hole was at hand to change it against); Health's time row says "Kea did not send a Date header" and an Edit says "Kea did not answer in time" for a redirect; a redirect that meets only `config-write` says "the file may not carry this change" without the reason; when an HA partner stands in, no page says which server answered. Still registered from earlier passes: BU11, BU2, BU17, BU18 and BU19. Not run for this release: a real Pi-hole, Technitium or AdGuard Home.
+
 ## [7.3.1] - 2026-12-09
 
 *A PATCH to 7.3.0 on the **stable** channel (both channels are offered it). It closes the two older faults and the one new one that 7.3.0 listed under "Known at release", all found by the executing pass on 7.3.0-beta.8. It adds no migration, changes no helper build and no sudoers line, and it ships no plugin update. One thing may need a step: if the address you saved for Kea or for a DDNS provider answers with a redirect, save the address it redirects to.*

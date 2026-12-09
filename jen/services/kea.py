@@ -160,6 +160,21 @@ class KeaRedirect(Exception):
         super().__init__(self.sentence)
 
 
+def is_redirect_refusal(text) -> bool:
+    """(Q274, BV35 and BV16 of the pass on v7.3.1) Whether `text` is this module's own redirect sentence (`REDIRECT_REFUSED` with any code).
+    A reader that classifies a failed call by its words asks this FIRST: the sentence names "Jen's client certificate", and the CA rotation
+    read it as the daemon turning that certificate down."""
+    return isinstance(text, str) and text.startswith(REDIRECT_REFUSED.split(" (HTTP", 1)[0])
+
+
+def failed_call_text(reply, said_by_kea: str, unknown: str = "no reason given") -> str:
+    """(Q274, BV36) The words for a call that did not answer 0. Kea's own refusal is `"<said_by_kea>: <Kea's text>"`. A call Kea never
+    answered (`transport`: a timeout, a refused connection, a redirect) is Jen's own sentence alone: eleven places printed it after "Kea
+    refused" or "Kea error", so a redirect read "Kea refused the deletion: Kea's address answered with a redirect"."""
+    text = str((reply or {}).get("text") or unknown)
+    return text if (reply or {}).get("transport") else f"{said_by_kea}: {text}"
+
+
 def _post(url, *, timeout, **kwargs):
     """THE one outbound request to Kea's API (Q273, BU5 of the pass on v7.3.0-beta.8). `requests` follows a redirect by default: on a 307 or a
     308 the command's body went to the address the answer named (a `config-set` carries Kea's database password), Jen's client certificate
@@ -649,8 +664,15 @@ def get_active_kea_server() -> dict | None:
     - No server configured: None (it used to raise IndexError).
     - Single server: always returns server 1.
     - HA: returns the primary in hot-standby/load-balancing/partner-down state.
-    - Falls back to first reachable server.
+    - Falls back to the first reachable server that may answer for the first one: the first configured server itself, or a server that
+      answers `ha-heartbeat` (it says itself that it runs HA, so it holds the pair's leases).
     Result is cached for 10 seconds to avoid hammering ha-heartbeat.
+
+    (Q274, BV24 of the pass on v7.3.1) Until 7.3.2 the fallback was the first reachable server whatever it was. With two servers that are
+    not an HA pair and the first one stopped, every read went to the second, and its answer was shown as the answer: the Leases page of a
+    lease-file install said "0 active leases" for as long as the first server was down. A server that does not answer `ha-heartbeat` is
+    another Kea with its own leases and its own file, so it never stands in: the first server is the answer, and a first server that is
+    down is "did not answer".
     """
     if not extensions.KEA_SERVERS:
         return None
@@ -670,9 +692,9 @@ def get_active_kea_server() -> dict | None:
     for server in extensions.KEA_SERVERS:
         if not kea_is_up(server=server):
             continue
-        if first_up is None:
-            first_up = server
         args = ha_arguments(kea_command("ha-heartbeat", server=server, timeout=_PROBE_TIMEOUT_S))
+        if first_up is None and (server is extensions.KEA_SERVERS[0] or args is not None):
+            first_up = server
         if args is not None:
             state = ha_text(args, "state", "")
             role = server.get("role", "primary")
@@ -680,7 +702,7 @@ def get_active_kea_server() -> dict | None:
                 chosen = server
                 break
 
-    # Fallback: first reachable, and with none reachable the first configured one - remembered too, so a pair that is down is not probed again by every call for ten seconds
+    # Fallback: the first reachable server that may answer for the first, and with none the first configured one - remembered too, so a pair that is down is not probed again by every call for ten seconds
     chosen = chosen or first_up or extensions.KEA_SERVERS[0]
     cache["server"] = chosen
     cache["ts"] = time.time()

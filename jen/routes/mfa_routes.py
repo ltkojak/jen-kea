@@ -265,6 +265,7 @@ def mfa_enroll():
 
     import pyotp
     import qrcode
+    import qrcode.image.svg
 
     # Either a logged-in user managing their MFA, or a user held in the
     # forced-enrollment pending state (password verified, not yet a
@@ -378,9 +379,11 @@ def mfa_enroll():
     secret = pyotp.random_base32()
     totp = pyotp.TOTP(secret)
     uri = totp.provisioning_uri(name=uname, issuer_name="Jen DHCP")
-    qr = qrcode.make(uri)
+    # (Q274, 7.3.2) the code is drawn as an SVG by qrcode's own factory, which needs no imaging library: Pillow was installed for this one
+    # picture. `SvgPathFillImage` paints its own white ground, so the code scans on a dark theme too.
+    qr = qrcode.make(uri, image_factory=qrcode.image.svg.SvgPathFillImage)
     buf = _io.BytesIO()
-    qr.save(buf, format="PNG")
+    qr.save(buf)
     qr_b64 = base64.b64encode(buf.getvalue()).decode()
     try:
         with __db.jen_db() as db, db.cursor() as cur:

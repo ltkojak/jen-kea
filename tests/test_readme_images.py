@@ -110,10 +110,13 @@ class TestNoJpgsAndNoOrphans:
         assert (IMAGES_DIR / LOGO).is_file()
 
     def test_the_social_preview_image_exists_and_is_the_right_size(self):
-        from PIL import Image
+        import struct
 
         p = IMAGES_DIR / SOCIAL_PREVIEW
         assert p.is_file(), f"{SOCIAL_PREVIEW} is missing — GitHub's social-preview upload needs it"
         assert p.stat().st_size <= MAX_BYTES
-        with Image.open(p) as img:
-            assert img.size == (1280, 640), f"GitHub's social preview must be 1280x640, got {img.size}"
+        # (Q274) a PNG says its size in its first chunk (IHDR: width and height, big-endian, at bytes 16 to 24), so no imaging library is needed
+        head = p.read_bytes()[:24]
+        assert head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR", f"{SOCIAL_PREVIEW} is not a PNG"
+        size = struct.unpack(">II", head[16:24])
+        assert size == (1280, 640), f"GitHub's social preview must be 1280x640, got {size}"

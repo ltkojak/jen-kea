@@ -310,11 +310,18 @@ class TestSecurityHeaders:
             m = re.search(directive + r" ([^;]+)", csp)
             assert m and "data:" not in m.group(1), directive
 
-    def test_mfa_enrollment_page_embeds_a_real_png_qr(self, logged_in_client):
-        """The image the policy now permits must actually be there: the
-        route renders a base64 PNG (iVBOR… is the PNG magic) inline."""
+    def test_mfa_enrollment_page_embeds_a_real_svg_qr(self, logged_in_client):
+        """The image the policy permits must actually be there: the route renders a base64 SVG inline (7.3.2, Q274: drawn by qrcode's own
+        SVG factory, so no imaging library is installed for it; it was a PNG drawn through Pillow until then)."""
+        import base64
+
         page = logged_in_client.get("/mfa/enroll").get_data(as_text=True)
-        assert 'src="data:image/png;base64,iVBOR' in page
+        found = re.search(r'src="data:image/svg\+xml;base64,([A-Za-z0-9+/=]+)"', page)
+        assert found, "the enrollment page carries no SVG data URL"
+        svg = base64.b64decode(found.group(1)).decode("utf-8")
+        assert svg.lstrip().startswith("<?xml") and "<svg" in svg and "<path" in svg
+        assert 'fill="white"' in svg, "the code has no ground of its own: it would not scan on a dark theme"
+        assert "<script" not in svg.lower()
 
     def test_two_requests_get_different_nonces(self, logged_in_client):
         first = logged_in_client.get("/").headers.get("Content-Security-Policy")

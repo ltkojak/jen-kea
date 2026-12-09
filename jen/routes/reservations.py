@@ -796,7 +796,7 @@ def add_reservation_post():
         __events.emit("reservation.added", mac=mac, ip=ip, subnet_id=subnet_id, hostname=hostname or None)
         return redirect(url_for("reservations.reservations"))
     else:
-        return _refuse(f"Kea error: {result.get('text', 'Unknown error')}")
+        return _refuse(__kea.failed_call_text(result, "Kea error", "Unknown error"))
 
 
 def _old_url(host_id, endpoint, code):
@@ -1122,14 +1122,16 @@ def _edit_in_database(host, res_key, id_type, identifier, hostname, dns_override
         )
         return again
     now, _args = _read_in_database(host, id_type, identifier)
+    # (Q274, BV36) Kea's own refusal is named as Kea's; a call Kea never answered is Jen's sentence alone
+    why = __kea.failed_call_text(result, "Kea error", "None")
     if now is None:
         flash(
-            f"Kea error: {result.get('text')} - Jen could not tell whether the reservation for {ip} was removed. Check the reservations list.",
+            f"{why} - Jen could not tell whether the reservation for {ip} was removed. Check the reservations list.",
             "error",
         )
         return again
     if now:
-        flash(f"Kea error: {result.get('text')} - the reservation was not changed.", "error")
+        flash(f"{why} - the reservation was not changed.", "error")
         return again
     if state is False:
         # (Q269, BR39) Kea had none when the edit began: another admin deleted it. It is not put back
@@ -1140,13 +1142,13 @@ def _edit_in_database(host, res_key, id_type, identifier, hostname, dns_override
     if restored.get("result") == 0:
         # (Q267) the note stays where it is: it is held by the key, and the reservation put back has the key it had
         flash(
-            f"Kea error: {result.get('text')} - the reservation for {ip} was put back with its address, hostname and options.",
+            f"{why} - the reservation for {ip} was put back with its address, hostname and options.",
             "error",
         )
     else:
         logger.error(f"Reservation {ip} / {identifier} was removed by an edit and could not be put back")
         flash(
-            f"Kea error: {result.get('text')} - and the reservation for {ip} could NOT be put back "
+            f"{why} - and the reservation for {ip} could NOT be put back "
             f"({restored.get('text')}). It no longer exists: add {ip} for {identifier} again by hand.",
             "error",
         )
@@ -1200,7 +1202,7 @@ def delete_reservation(res_key):
                 done, why = applied, " ".join(text for _style, text in lines) or "Kea's configuration was not changed."
             else:
                 result = __writes.kea_delete(host["subnet_id"], id_type, identifier)
-                done, why = result.get("result") == 0, f"Kea error: {result.get('text')}"
+                done, why = result.get("result") == 0, __kea.failed_call_text(result, "Kea error", "None")
             if done:
                 with __db.jen_db() as jdb:
                     __notes.forget(jdb, res_key)
@@ -1351,7 +1353,7 @@ def add_reservation6_post():
         __user.audit("ADD_RESERVATION6", duid_norm, f"subnet={subnet_id} hostname={hostname}")
         return redirect(url_for("reservations.reservations", view="v6"))
     else:
-        return _refuse(f"Kea error: {result.get('text', 'Unknown error')}")
+        return _refuse(__kea.failed_call_text(result, "Kea error", "Unknown error"))
 
 
 @bp.route("/reservations/delete6", methods=["POST"])
@@ -1384,7 +1386,7 @@ def delete_reservation6():
         flash(f"IPv6 reservation deleted for DUID {duid_norm}.", "success")
         __user.audit("DELETE_RESERVATION6", duid_norm, f"subnet={subnet_id}")
     else:
-        flash(f"Kea error: {result.get('text', 'Unknown error')}", "error")
+        flash(__kea.failed_call_text(result, "Kea error", "Unknown error"), "error")
     return redirect(url_for("reservations.reservations", view="v6"))
 
 
@@ -1594,7 +1596,10 @@ def import_reservations():
                     else:
                         failed += 1
                         results["errors"].append(
-                            f"line {line}: Kea refused it: {str(reply.get('text') or 'no reason given')[:200]}"
+                            f"line {line}: "
+                            + __kea.failed_call_text(
+                                {**reply, "text": str(reply.get("text") or "no reason given")[:200]}, "Kea refused it"
+                            )
                         )
         if dry_run:
             flash(
@@ -1728,35 +1733,32 @@ def bulk_export_reservations():
             writer = csv.writer(output)
             writer.writerow(EXPORT_COLUMNS)
             with db.cursor() as cur:
+                # (Q274; reader B of the pass on v7.3.1) a row that raises ends the export with the route's own refusal below. Until 7.3.2 a
+                # row that raised anything but the store's own refusal was left out of the file without a word.
                 for res_key in res_keys:
-                    try:
-                        row = _host_of_key(cur, res_key)
-                        if row and not current_user.can_access_subnet(row["subnet_id"]):
-                            continue
-                        if row:
-                            # the whole identifier with colons, as this export has always written it
-                            mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, len(row["mac_hex"]), 2)).lower()
-                            dns = _dns_of(cur, row)
-                            subnet_name = extensions.SUBNET_MAP.get(row["subnet_id"], {}).get("name", "")
-                            writer.writerow(
-                                _safe_row(
-                                    [
-                                        row["ip"],
-                                        mac,
-                                        row["hostname"] or "",
-                                        row["subnet_id"],
-                                        subnet_name,
-                                        dns,
-                                        __notes.of(jdb, res_key),
-                                        *_identity_columns(row),
-                                    ]
-                                )
+                    row = _host_of_key(cur, res_key)
+                    if row and not current_user.can_access_subnet(row["subnet_id"]):
+                        continue
+                    if row:
+                        # the whole identifier with colons, as this export has always written it
+                        mac = ":".join(row["mac_hex"][i : i + 2] for i in range(0, len(row["mac_hex"]), 2)).lower()
+                        dns = _dns_of(cur, row)
+                        subnet_name = extensions.SUBNET_MAP.get(row["subnet_id"], {}).get("name", "")
+                        writer.writerow(
+                            _safe_row(
+                                [
+                                    row["ip"],
+                                    mac,
+                                    row["hostname"] or "",
+                                    row["subnet_id"],
+                                    subnet_name,
+                                    dns,
+                                    __notes.of(jdb, res_key),
+                                    *_identity_columns(row),
+                                ]
                             )
-                            written += 1
-                    except __store.SAID_WHY:
-                        raise
-                    except Exception:
-                        pass
+                        )
+                        written += 1
         output.seek(0)
         # (Q268, BQ18) the rows written, not the keys posted: a key of no reservation, or of one this account may not see, is not a row
         __user.audit("BULK_EXPORT_RESERVATIONS", "reservations", f"Exported {written} selected")

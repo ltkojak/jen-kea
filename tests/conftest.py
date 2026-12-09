@@ -539,7 +539,7 @@ def _config_reservations_are_inert(request, monkeypatch):
     if "real_config_reservations" not in request.fixturenames:
         monkeypatch.setattr(kea_store, "_config_rows_beside_the_table", lambda: None)
         # (Q269) and no guard asks whether the file's reservations could be read: they are "read", and there are none
-        monkeypatch.setattr(kea_store, "_config_unreadable", lambda: None)
+        monkeypatch.setattr(kea_store, "_config_unreadable", lambda whole=False: None)
     yield
     host_set.drop()
 

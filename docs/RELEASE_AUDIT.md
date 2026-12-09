@@ -219,6 +219,20 @@ the tag reads the SHIPPED paragraph's deviations against the entry: one the entr
 have hand-corrupted Jen's own identity or state files is a P2 in this model - registered, shipped as a stable PATCH if it proves to matter, never another beta. A finding after promotion
 ships as `X.Y.Z+1` on the stable channel. The maintainer says "promote"; nothing about a promotion is written before that word.
 
+## The same-commit runs (a plain `vX.Y.Z` tag, from 7.3.2)
+
+The Kea compatibility workflow (`kea-compat.yml`) and the System boundaries workflow (`system-tests.yml`) run weekly and on `-beta.` and `-rc.` tags, by design: a slow scenario or a new Kea patch must
+not redden a push. That left a stable release with no run of either on its own commit: 7.3.0 and 7.3.1 were tagged while lease-file scenario 31 was red on the weekly run, and nobody had to look.
+So, for a plain `vX.Y.Z` tag (a promotion or a PATCH), after CI is green on the release commit and BEFORE the tag:
+
+1. `gh workflow run kea-compat.yml --ref main` and `gh workflow run system-tests.yml --ref main`, with the release commit at the head of `main`.
+2. Both runs are read from `gh run view`, and their `headSha` is the release commit. Every job green; in the Kea compatibility run the two development legs (`continue-on-error`) are reported, not required.
+3. A red job is read from its RAW log. No assertion failed (an image download, a service container): that job is re-run once. An assertion failed: the tag is held and the scenario comes back to the
+   author of the Q with the assertion's own value.
+4. The two run ids, with their attempt numbers, are written in the SHIPPED paragraph beside the CI and release run ids.
+
+Neither workflow is called from `release.yml`, and that stays so: this is a step of the release, not a gate inside the release workflow. A `-beta.` tag keeps its critical subset on the tag.
+
 ## What the reviewer does (folded in 2026-10-24)
 
 The external reviewer wrote down its own method after 5.69.0-beta.26. Compared against this document section by section, most of it was already here (the delta, the whole-archive read,

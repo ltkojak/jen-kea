@@ -304,11 +304,16 @@ class TestNoEarlierReadAnswersForAFileThatCannotBeRead:
             text = path.read_text(encoding="utf-8")
             assert "_last_file_count" not in text and "file_may_hold_reservations" not in text, path
 
-    def test_the_gate_is_the_refusal_of_everything_that_decides(self):
+    def test_the_gate_refuses_on_what_kea_says_now_and_reads_no_count(self):
+        """(Q274) Until 7.3.2 the gate's body was `require_config_rows()`, which may answer from a reading kept ten seconds. It asks Kea now
+        (`tests/test_q274.py::TestWhatLeavesJenWholeAsksKeaNow` runs it); what Q273 fixed still holds: its body reads no count."""
         tree = ast.parse((ROOT / "jen" / "services" / "kea_store" / "__init__.py").read_text(encoding="utf-8"))
         gate = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "refuse_if_file_may_hold")
         body = [node for node in gate.body if not (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant))]
-        assert [ast.unparse(node) for node in body] == ["require_config_rows()"]
+        assert [ast.unparse(node) for node in body] == [
+            "sentence = _config_unreadable(whole=True)",
+            "if sentence:\n    raise StoreUnavailable(sentence)",
+        ]
 
 
 # ── the whole tree ──────────────────────────────────────────────────────────────────────────────────

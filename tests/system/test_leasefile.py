@@ -274,9 +274,11 @@ def test_31_kea_stopped_the_pages_say_unavailable_there_is_no_alert_storm_and_no
     try:
         st.dexec(st.KEA_A, "/usr/local/bin/keactl", "stop")
         st.wait_for(lambda: not st.kea_answers("kea-a"), timeout=30, what="kea-a stopped")
-        # (Q273) a reading of Kea's leases may be ten seconds old (`snapshot.MAX_AGE_S`), and so may what was read of its configuration
-        # (`host_set.CONFIG_TTL`): a page asked within a second of the stop rightly shows the reading it has. The invariant is about a
-        # read that FAILED, so the pages are asked once no reading from before the stop can serve them
+        # A reading of Kea's leases may be ten seconds old (`snapshot.MAX_AGE_S`), and so may what was read of its configuration
+        # (`host_set.CONFIG_TTL`) and which server Jen chose: the pages are asked once no reading from before the stop can serve them.
+        # (Q274) This wait was added by Q273 as the fix and was not one: the scenario was red since it first ran because Jen read
+        # kea-b in kea-a's place and showed kea-b's empty list (BV24 of the pass on v7.3.1). kea-b runs no HA here, so from 7.3.2
+        # it is not read in kea-a's place (`kea.get_active_kea_server`, KEASTORE-027)
         time.sleep(12)
         leases = web.get("/leases")
         reservations = web.get("/reservations")

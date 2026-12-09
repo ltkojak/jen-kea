@@ -538,17 +538,20 @@ def _config_rows_beside_the_table():
 CONFIG_NOT_SHOWN = "Kea did not answer, so reservations in its configuration file are not shown."
 
 
-def _config_unreadable():
+def _config_unreadable(whole: bool = False):
     """(Q269) The store's own sentence when this install reads reservations from Kea's database AND Kea's configuration file may hold some
     that cannot be read now (Kea did not answer for it), else None. On an install that reads reservations from Kea itself the read raises
     its own `StoreUnavailable`, so there is nothing to add there. One function, so that the unit suite can make it inert
-    (`tests/conftest.py`, beside `_config_rows_beside_the_table`)."""
+    (`tests/conftest.py`, beside `_config_rows_beside_the_table`).
+
+    (Q274, BV13) `whole`: Kea is asked NOW and no kept reading answers (`host_set.config_part(whole=True)`), on every install that has a Kea
+    to ask: the read that follows takes the file's reservations from this asking, on an install that reads them from Kea itself as well."""
     from jen import extensions
 
-    if engine().hosts != SQL or not extensions.KEA_SERVERS:
+    if not extensions.KEA_SERVERS or (engine().hosts != SQL and not whole):
         return None
     try:
-        _hosts.config_part()
+        _hosts.config_part(whole=whole)
     except StoreUnavailable as error:
         return error.sentence
     return None
@@ -567,8 +570,15 @@ def refuse_if_file_may_hold() -> None:
     """(Q269, BR12; Q273, BU10) For what leaves Jen whole (the CSV exports, the DDNS reconcile, what a plugin is told): `StoreUnavailable` with
     the store's sentence whenever the file's reservations cannot be read. A file that cannot be read may hold a reservation, whatever an
     earlier read of it showed. Until Q273 a file last read with none in it let the answer go out, and a reservation moved into the file
-    after that read was left out of it: DNS Sync removed its record while Kea was stopped (BU10 of the pass on v7.3.0-beta.8)."""
-    require_config_rows()
+    after that read was left out of it: DNS Sync removed its record while Kea was stopped (BU10 of the pass on v7.3.0-beta.8).
+
+    (Q274, BV13 and BV37 of the pass on v7.3.1) It asks Kea NOW: a reading of the file kept from up to ten seconds earlier answered here, and
+    a reservation moved into the file by hand in those seconds was left out with Kea running. The caller's read comes next and takes the
+    file's reservations from this asking, so the check and the read are one reading of the file. `require_config_rows()` is unchanged: a
+    form that decides on one reservation may still use the reading that was kept."""
+    sentence = _config_unreadable(whole=True)
+    if sentence:
+        raise StoreUnavailable(sentence)
 
 
 def config_reservations_unread():

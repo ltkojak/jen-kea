@@ -285,14 +285,22 @@ def _ask_config(server: dict) -> ConfigPart:
     )
 
 
-def config_part(fresh: bool = False) -> ConfigPart:
+def config_part(fresh: bool = False, whole: bool = False) -> ConfigPart:
     """`ConfigPart` of the active server, at most `CONFIG_TTL` seconds old (`fresh`: asked now). A Kea that did not answer is remembered
-    for as long, so a page does not wait for it once per statement. Raises `StoreUnavailable`."""
+    for as long, so a page does not wait for it once per statement. Raises `StoreUnavailable`.
+
+    (Q274, BV13 of the pass on v7.3.1) `whole`: for an answer that leaves Jen as every reservation Kea has (an export, a reconcile, what a
+    plugin is told). A reading that was kept is never the answer there: Kea is asked now, so the file's half is of the same moment as the
+    database's half, which is always read now. A reservation moved from Kea's database into its file by hand was missing from both halves for
+    up to `CONFIG_TTL` seconds, and DNS sync removed its record with Kea running. A kept REFUSAL still answers (it refuses, and a Kea that
+    is stopped is not waited for once per caller)."""
     server = _server()
     key = _server_key(server)
     now = time.monotonic()
     with _lock:
         held = _config_cache.get(key)
+    if whole and held is not None and not isinstance(held[1], StoreUnavailable):
+        held = None
     if held is None or fresh or now - held[0] > CONFIG_TTL:
         try:
             answer = _ask_config(server)

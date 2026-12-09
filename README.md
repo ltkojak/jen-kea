@@ -135,8 +135,8 @@ Full detail, with the version each capability shipped in, is in [`docs/features.
 |---|---|---|
 | Dashboard & monitoring | Live subnet utilization, recent leases, HA state, alerts, 7 built-in themes | — |
 | Leases & reservations | Browse and release leases (export them where Jen reads Kea's MySQL tables); convert a dynamic lease to a reservation; bulk CSV import | `host_cmds` hook for adding, editing and deleting reservations; leases and reservations are read from Kea's MySQL database or from Kea itself (a Kea with a lease file or PostgreSQL needs no MySQL) |
-| Subnets, pools & options | Edit pools, lease times, gateway/DNS, shared networks, DHCP options at every level, client classes, config history with restore | SSH + the [Kea host helper](#glossary) |
-| Import | From a Windows DHCP export or an ISC `dhcpd.conf`, reviewed and previewed before applying | SSH + the Kea host helper |
+| Subnets, pools & options | Edit pools, lease times, gateway/DNS, shared networks, DHCP options at every level, client classes, config history with restore | The server's Write mode: Kea's own API (`config-set` / `config-write`, no restart), or SSH + the [Kea host helper](#glossary) for a server whose file Jen writes |
+| Import | From a Windows DHCP export or an ISC `dhcpd.conf`, reviewed and previewed before applying | The server's Write mode, as above |
 | Diagnose | **Investigate a client** — a MAC, IPv4/IPv6 address, DUID or hostname resolved once, with Explain, Trace, Timeline, DNS, Config and a Changes tab (the config revisions that touched this client), one click from every row that names a client; Configuration Doctor; DNS↔DHCP reconcile | Trace needs the Kea host helper; IPv6 and DUID subjects need IPv6 turned on |
 | Plan | Pool exhaustion forecast; Kea 3.2 readiness check | — |
 | High availability | Live HA state, a per-subnet lease comparison across the pair, and a guided maintenance stepper | the `libdhcp_ha` hook |
@@ -160,9 +160,9 @@ Jen invokes it over SSH (a server changed over the daemon's own API needs no SSH
 
 | Channel | Used for | Direction |
 |---------|----------|-----------|
-| **Kea command HTTP API** | Live status, config reads, HA state, lease statistics — via the Control Agent (`ca` mode) or straight to each daemon's own control socket (`direct` mode, for Kea 3.2+ which removed the Control Agent) | Jen → Kea, read-mostly |
+| **Kea command HTTP API** | Live status, config reads, HA state, lease statistics — via the Control Agent (`ca` mode) or straight to each daemon's own control socket (`direct` mode, for Kea 3.2+ which removed the Control Agent); configuration changes on a server whose Write mode is Live API | Jen → Kea |
 | **Kea database (optional: MySQL/MariaDB)** | Lease and reservation data, when Kea keeps it in MySQL or MariaDB and Jen has an account on it, written only through the same tables/commands Kea's own tooling uses (mostly the `host_cmds` hook, never raw schema changes). Where Kea keeps leases in a file or in PostgreSQL, or Jen has no account, Jen reads them through Kea's own API instead | Jen ↔ Kea DB |
-| **SSH** | Applying subnet/pool edits to `kea-dhcp*.conf`, validating the new config, restarting the service, reading logs | Jen → Kea host |
+| **SSH** | On a server whose Write mode is the file over SSH: applying subnet/pool edits to `kea-dhcp*.conf`, validating the new config, restarting the service. On any server: reading logs | Jen → Kea host |
 
 Every config change is validated against Kea before it is written,
 backed up on the host, and recorded in Jen's config history (Servers →
