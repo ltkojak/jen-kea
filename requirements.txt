@@ -18,7 +18,7 @@
 
 apscheduler>=3.11.3,<4
 authlib>=1.9.5
-cryptography>=50.0.1
+cryptography>=51.0.1
 dbutils>=3.2.0
 defusedxml>=0.7.1
 flask>=3.1.3
