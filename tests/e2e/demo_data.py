@@ -236,6 +236,10 @@ def reservations(rng: random.Random | None = None, count: int = 30) -> list[dict
     total_weight = sum(weights)
     rows = []
     notes_left = 12
+    # every third reservation is of a client that holds its reserved address right now (the featured client's own
+    # reservation is added by seed()), so the dashboard's "Reserved" (active leases held by a reservation) is not 2 of 31
+    featured_mac = featured_client()["mac"]
+    holders = [lease for lease in active_leases(rng=random.Random(20260921)) if lease["mac"] != featured_mac]
     for i in range(count):
         # proportional-to-lease-count subnet pick, deterministic under the seeded rng
         pick = rng.uniform(0, total_weight)
@@ -254,10 +258,25 @@ def reservations(rng: random.Random | None = None, count: int = 30) -> list[dict
         has_notes = notes_left > 0 and rng.random() < 0.5
         if has_notes:
             notes_left -= 1
+        mac = _mac(
+            rng, vendor
+        )  # drawn for every row, held or not: the sequence the other rows' addresses come from stays as it was
+        if i % 3 == 0:
+            held = holders[(i * 4) % len(holders)]
+            rows.append(
+                {
+                    "ip": held["ip"],
+                    "mac": held["mac"],
+                    "hostname": held["hostname"],
+                    "subnet_id": held["subnet_id"],
+                    "notes": RESERVATION_NOTES[i % len(RESERVATION_NOTES)] if has_notes else "",
+                }
+            )
+            continue
         rows.append(
             {
                 "ip": f"{base}.{max(lo, min(offset, 253))}",
-                "mac": _mac(rng, vendor),
+                "mac": mac,
                 "hostname": hostname,
                 "subnet_id": sid,
                 "notes": RESERVATION_NOTES[i % len(RESERVATION_NOTES)] if has_notes else "",
@@ -405,12 +424,32 @@ def server_stats_rows() -> list[dict]:
         "pkt4-receive-drop": 0,
         "pkt4-parse-failed": 0,
     }
-    later = {k: v + int(v * 0.02) + 5 for k, v in early.items()}
+    # a counter at zero stays at zero: "+ 5" on the two drop counters read as 11% of packets dropped
+    later = {k: v + int(v * 0.02) + (5 if v else 0) for k, v in early.items()}
     later["pkt4-nak-sent"] = early["pkt4-nak-sent"] + 1
     return [
         {"snapshot_time": now - timedelta(minutes=5), "stats": early},
         {"snapshot_time": now, "stats": later},
     ]
+
+
+#: What the demo Kea answers to `version-get`: a version Jen supports (the README says 3.0 and later).
+KEA_VERSION = "3.0.5"
+
+
+def kea_stores() -> dict:
+    """Where the demo Kea says it keeps its data, and the hook libraries it loads: what a Kea on MySQL with the
+    reservation commands says, which is the install the demo database stands for. Without these the fake Kea reads as
+    one with a lease file and no hooks, and Health puts two red rows at the top of the dashboard capture. No password:
+    Jen keeps none of these sections (`kea_store.facts.detect`)."""
+    return {
+        "lease-database": {"type": "mysql", "name": "kea", "host": "127.0.0.1"},
+        "hosts-database": {"type": "mysql", "name": "kea", "host": "127.0.0.1"},
+        "hooks-libraries": [
+            {"library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_host_cmds.so"},
+            {"library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_lease_cmds.so"},
+        ],
+    }
 
 
 def dashboard_prefs_v2() -> dict:

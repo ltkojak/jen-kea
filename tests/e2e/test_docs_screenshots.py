@@ -26,7 +26,9 @@ from tests.e2e.conftest import ADMIN_PASSWORD, ADMIN_USERNAME, DATASET, login
 if DATASET != "demo":
     pytest.skip("only runs with JEN_E2E_DATASET=demo", allow_module_level=True)
 
-pytestmark = pytest.mark.e2e
+# `real_config_reservations`: the unit suite's autouse fixture (tests/conftest.py) makes the read of Kea's configuration-file
+# reservations inert, and the Reservations page then says "Kea did not answer" above the list. The demo Kea does answer.
+pytestmark = [pytest.mark.e2e, pytest.mark.usefixtures("real_config_reservations")]
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DOCS_DIR = os.path.join(ROOT, "artifacts", "docs")

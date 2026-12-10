@@ -150,7 +150,14 @@ def fake_kea():
             valid_lifetime=demo_data.SUBNET_VALID_LIFETIME,
             client_classes=demo_data.client_classes(),
         )
+        dhcp4_config.update(demo_data.kea_stores())
     server = FakeKeaServer(dhcp4_config=dhcp4_config)
+    if DATASET == "demo":
+        server.responses["version-get"] = {
+            "result": 0,
+            "text": demo_data.KEA_VERSION,
+            "arguments": {"extended": demo_data.KEA_VERSION},
+        }
     server.start()
     yield server
     server.stop()
