@@ -153,7 +153,13 @@ class TestDesktopScreenshots:
         _leak_guard(desktop, "reservations")
         _save(desktop, "reservations")
 
-    def test_subnets(self, desktop, base_url):
+    def test_subnets(self, desktop, base_url, monkeypatch, tmp_path):
+        # The README's network is one whose subnets can be edited: without a key and a Kea host the page opens on "Subnet editing requires
+        # SSH to be configured". Only this page's two reads are set, and only for this capture; the host is a reserved name that resolves nowhere.
+        key = tmp_path / "id_ed25519"
+        key.write_text("")
+        monkeypatch.setattr("jen.extensions.SSH_KEY_PATH", str(key))
+        monkeypatch.setattr("jen.extensions.KEA_SSH_HOST", "kea1.home.example")
         desktop.goto(f"{base_url}/subnets", wait_until="load")
         _wait_rendered(
             desktop,
