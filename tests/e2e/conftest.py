@@ -200,6 +200,10 @@ def live_server(fake_kea):
     # extensions.* assignment here would just get overwritten the moment
     # create_app() -> app_config.reload() re-reads the file from disk.
     app_config.write_value("kea", "api_url", f"http://127.0.0.1:{fake_kea.port}", reload=False, typed={"kea"})
+    if DATASET == "demo":
+        # The README's network talks to each daemon on its own control socket, as Kea 3.2 needs: in Control Agent mode against a Kea 3.x the
+        # dashboard's "Needs attention" card says to switch, and it is the first thing in the dashboard capture. The fake answers both alike.
+        app_config.write_value("kea", "connection_mode", "direct", reload=False, typed={"kea"})
     app_config.write_subnets(_current_subnets(), reload=False)
 
     import jen as jen_pkg
