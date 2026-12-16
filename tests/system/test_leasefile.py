@@ -335,11 +335,20 @@ def test_32_a_kea_without_the_lease_commands_hook_is_named_by_the_page_health_an
     _restart(st.KEA_A)
     web = st.Web().login()
 
-    leases = web.get("/leases")
-    text = re.sub(r"<[^>]+>", " ", leases.text)
-    assert leases.status_code == 200 and LEASE_HOOK in text, (
-        f"INVARIANT: the Leases page names the missing hook: {leases.status_code} {text[-700:]}"
-    )
+    seen = {}
+
+    def leases_page_names_the_hook():
+        # the page may serve a reading up to 10 s old (snapshot.MAX_AGE_S), taken while the hook was still loaded (run 49742501479)
+        r = web.get("/leases")
+        seen["status"], seen["text"] = r.status_code, re.sub(r"<[^>]+>", " ", r.text)
+        return r.status_code == 200 and LEASE_HOOK in seen["text"]
+
+    try:
+        st.wait_for(leases_page_names_the_hook, timeout=45, interval=3, what="the Leases page naming the missing hook")
+    except AssertionError:
+        raise AssertionError(
+            f"INVARIANT: the Leases page names the missing hook: {seen.get('status')} {seen.get('text', '')[-700:]}"
+        ) from None
 
     def health_row():
         r = web.get("/health-center/data")
