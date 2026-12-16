@@ -630,6 +630,9 @@ def test_jens_ipv6_readers_return_addresses_from_iscs_binary_columns(kea, monkey
 
     monkeypatch.setattr(db_mod, "get_kea6_db", lambda: kea)
     monkeypatch.setattr(kea, "close", lambda: None)
+    # (Q275) the door asks whether a database is configured for IPv6 before it connects; this job has no jen.config, and the connection is the one above
+    monkeypatch.setattr("jen.extensions.KEA6_DB_HOST", "127.0.0.1")
+    monkeypatch.setattr("jen.extensions.KEA6_DB_WITHHELD", "")
     h = add_host(kea, 61, itype=1, sub4=None, sub6=71, hostname="q130-v6")
     with kea.cursor() as cur:
         cur.execute(

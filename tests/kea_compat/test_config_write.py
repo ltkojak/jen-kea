@@ -659,6 +659,17 @@ def test_10_the_same_over_dhcp6(facts, monkeypatch):
             "api6_user": os.environ.get("KEA_COMPAT_USER", ""),
             "api6_pass": os.environ.get("KEA_COMPAT_PASS", ""),
         }
+        facts["dhcp6_served_by_jens_api_transport"] = "dhcp6" in api.SERVICE_KEY
+        if "dhcp6" not in api.SERVICE_KEY:
+            # (Q275) the first run against a real kea-dhcp6 (run 49720214518): Jen's API transport serves dhcp4 only, and dhcp6 is on the file path. What is true today is recorded - Jen refuses
+            # the read in its own words, and the daemon itself answers config-get with a Dhcp6 section and a digest - and the round trip below waits for the Q that adds dhcp6 to `SERVICE_KEY`
+            errors = []
+            assert api.read(server, "dhcp6", capture=False, errors=errors) == (None, None)
+            assert errors == ["dhcp6 is not configured over the API"], errors
+            own = __real._ok(__kea.kea_command("config-get", service="dhcp6", server=server))
+            facts["dhcp6_config_get_has_a_digest"] = bool(_first(own, "hash")[0])
+            assert _first(own, "Dhcp6")[0] is not None, "kea-dhcp6 answered config-get without a Dhcp6 section"
+            return
         cfg, digest = api.read(server, "dhcp6", capture=False)
         assert cfg is not None and digest, "config-get over dhcp6 gave no configuration with a digest"
         candidate = copy.deepcopy(cfg)

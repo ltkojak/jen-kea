@@ -4164,6 +4164,8 @@ def _s33_kea6(command, arguments=None):
 
 
 def _s33_kea6_up():
+    # kea-dhcp6 shuts itself down when its database goes away (no reconnect retries), and scenarios before this one stop MariaDB on purpose; a no-op when it is running
+    st.sh(st.KEA_A, "/usr/local/bin/keactl6 start", check=False)
     try:
         st.wait_for(
             lambda: st.kea_answers("kea-a", st.KEA6_PORT),
