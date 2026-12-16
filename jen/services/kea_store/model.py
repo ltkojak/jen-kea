@@ -5,7 +5,7 @@ Q260 (a step toward 7.3.0-beta.1) - what a lease and a reservation ARE to Jen, w
 
 No Flask, no database, no Kea: every name here is a value or a pure function, importable from anywhere and testable with nothing running.
 
-  Lease, Reservation       one row of each, with the same fields from every engine
+  Lease, Lease6, Reservation   one row of each, with the same fields from every engine
   Scope                    which subnets a caller may be answered about: `Scope.ALL`, or `Scope.of(ids)`. A caller of the door passes one; there is no default
   StoreInfo, resolve()     where Jen reads leases and reservations, worked out from `jen.config` alone
   StoreUnavailable         the store could not be asked. Never an empty answer: `None` is "asked, not there" and `[]` is "asked, none"
@@ -108,8 +108,39 @@ class Lease:
         return self.cltt + self.valid_lft
 
 
-def is_active(lease: Lease, now) -> bool:
-    """Whether `lease` is current at `now` (epoch seconds on Jen's clock). The ONE Python spelling of "current lease"; the SQL one is
+@dataclass(frozen=True)
+class Lease6:
+    """(Q276) One IPv6 lease, the same from every engine. Kea names a lease by its ADDRESS: one client (a DUID and an IAID) may hold several."""
+
+    address: str  # canonical compressed text; for a delegated prefix, the prefix's address
+    lease_type: int  # 0 IA_NA, 1 IA_TA, 2 IA_PD
+    prefix_len: int  # 128 for an address
+    duid: str  # lowercase hex, no separators, "" when there is none
+    iaid: int
+    mac: str  # "aa:bb:cc:dd:ee:ff" when KEA captured a hardware address for the lease, else ""
+    hostname: str  # as stored
+    subnet_id: int
+    state: int  # 0 default, 1 declined, 2 expired-reclaimed, 3 released
+    cltt: int  # epoch seconds, UTC: when the client last renewed
+    valid_lft: int  # seconds; INFINITE_LIFETIME for a lease that never expires
+    preferred_lft: int
+    user_context: dict | None = None
+
+    @property
+    def ip(self) -> str:
+        """The address, under the name the reading of every lease indexes by (`snapshot.Reading`)."""
+        return self.address
+
+    @property
+    def expire(self) -> int | None:
+        """Epoch seconds at which the lease ends, None for a lease that never does."""
+        if self.valid_lft == INFINITE_LIFETIME:
+            return None
+        return self.cltt + self.valid_lft
+
+
+def is_active(lease, now) -> bool:
+    """Whether `lease` (a `Lease` or a `Lease6`) is current at `now` (epoch seconds on Jen's clock). The ONE Python spelling of "current lease"; the SQL one is
     `leases_sql.ACTIVE_LEASE4`, and `tests/vectors/kea_store_active.json` holds the two equal on every case but the one it names: a lease that never
     expires is current here, and Kea's database row for it carries `expire` = the moment it was renewed, so the SQL predicate calls it not current."""
     if lease.state != 0:
@@ -238,3 +269,26 @@ class LeasePage:
     rows: list
     total: int
     expiring_soon: int
+
+
+#: (Q276) The sort keys of the IPv6 Leases list.
+LEASE6_SORTS = ("type", "address", "hostname", "duid", "iaid", "subnet", "obtained", "expires")
+
+
+@dataclass(frozen=True)
+class Lease6Query:
+    """(Q276) What a caller asks of the IPv6 leases. `subnet_id` is one subnet the caller was checked for, or None for the scope's subnets.
+    `duid_hex` and `address` are exact: the leases of one DUID (colons ignored), the lease at one address (any spelling of it; text that is not
+    an IPv6 address selects nothing). `expiring` keeps the leases that end within the hour and is ignored with `show_expired`."""
+
+    subnet_id: int | None = None
+    lease_type: int | None = None
+    search: str = ""
+    show_expired: bool = False
+    expiring: bool = False
+    duid_hex: str = ""
+    address: str = ""
+    sort: str = "address"
+    desc: bool = False
+    per_page: int | None = None
+    page: int = 1

@@ -17,6 +17,10 @@ import os
 from tests.kea_compat.kea_config import DB_KINDS, HOOKS_DIR, db_kind
 
 SERVER_ID = "02aa00000001"
+#: (Q276) The second kea-dhcp6 of a leg keeps its leases in a file: `KEA6_BACKEND=memfile KEA6_HTTP_PORT=8016 KEA6_SERVER_ID=02aa00000002 python -m tests.kea_compat.kea6_config`.
+#: Another port and another server-id than the first daemon's.
+SERVER_ID_LEASE_FILE = "02aa00000002"
+HTTP_PORT_LEASE_FILE = 8016
 
 #: The two reservations the configuration FILE holds in subnet 2 (the measurement's own, FINDINGS6 section 6): one by duid, one by hw-address with two
 #: addresses, a prefix, an option and a user-context.
@@ -44,6 +48,7 @@ def build(
     auth_dir="/etc/kea",
     socket_dir="/var/run/kea",
     hooks_dir=HOOKS_DIR,
+    server_id=SERVER_ID,
 ) -> dict:
     """`backend` None means the leg's database (`KEA_COMPAT_DB_KIND`); `memfile` keeps the leases in the daemon's own file and has no hosts database and no
     database hook. `auth_dir` is where `jen-api.user` and `jen-api.pw` are (the dhcp4 daemon's own files are shared)."""
@@ -52,7 +57,7 @@ def build(
     cfg = {
         "Dhcp6": {
             "interfaces-config": {"interfaces": []},
-            "server-id": {"type": "LL", "htype": 1, "identifier": SERVER_ID, "persist": False},
+            "server-id": {"type": "LL", "htype": 1, "identifier": server_id, "persist": False},
             "control-sockets": [
                 {"socket-type": "unix", "socket-name": f"{socket_dir}/kea6-ctrl.sock"},
                 {
@@ -115,6 +120,8 @@ if __name__ == "__main__":
                 db_host=os.environ.get("KEA_DB_HOST", "127.0.0.1"),
                 db_pass=os.environ.get("KEA_DB_PASS", "kea_pw"),
                 backend=os.environ.get("KEA6_BACKEND") or None,
+                http_port=int(os.environ.get("KEA6_HTTP_PORT", "8006")),
+                server_id=os.environ.get("KEA6_SERVER_ID", SERVER_ID),
                 auth_dir=os.environ.get("KEA6_AUTH_DIR", "/etc/kea"),
                 socket_dir=os.environ.get("KEA6_SOCKET_DIR", "/var/run/kea"),
                 hooks_dir=os.environ.get("KEA6_HOOKS_DIR", HOOKS_DIR),

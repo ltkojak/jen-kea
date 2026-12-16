@@ -445,6 +445,7 @@ def save_store_switches(stores) -> None:
 
     app_config.write_values(facts.switches(stores))
     kea_store.drop_lease_snapshot()
+    kea_store.drop_lease6_snapshot()
 
 
 # ── step 2: what Jen found ──────────────────────────────────────────────────

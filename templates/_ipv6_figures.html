@@ -1,0 +1,10 @@
+{# (Q276) The figures of an IPv6 subnet card. A count that could not be read is None: "Not read", with the store's sentence as its title (never a 0). Reserved is None where the install cannot read IPv6 reservations: an em dash with the sentence as its title. The dashboard script that redraws the cards from /api/stats writes the same two things. #}
+{% macro active_figure(s6) -%}
+{% if s6.active is none %}<span data-ipv6-not-read{% if s6.active_why %} title="{{ s6.active_why }}"{% endif %}>Not read</span>{% else %}{{ s6.active|number }}{% endif %}
+{%- endmacro %}
+{% macro reserved_figure(s6) -%}
+{% if s6.reserved is none %}<span data-ipv6-reserved-unread{% if s6.reserved_why %} title="{{ s6.reserved_why }}"{% endif %}>—</span>{% else %}{{ s6.reserved|number }}{% endif %}
+{%- endmacro %}
+{% macro meta_line(s6) -%}
+<span data-v6-active{% if s6.active is none and s6.active_why %} title="{{ s6.active_why }}"{% endif %}>{% if s6.active is none %}Not read{% else %}{{ s6.active|number }} active{% endif %}</span> &nbsp;·&nbsp; <span data-v6-reserved{% if s6.reserved is none and s6.reserved_why %} title="{{ s6.reserved_why }}"{% endif %}>{% if s6.reserved is none %}— reservations{% else %}{{ s6.reserved|plural('reservation') }}{% endif %}</span>
+{%- endmacro %}

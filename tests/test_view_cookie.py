@@ -15,7 +15,7 @@ from flask import Flask, make_response, request
 
 from jen.services import view_prefs
 
-PAGES = ["leases", "devices", "reservations"]
+PAGES = ["leases", "leases6", "devices", "reservations"]  # (Q276) the IPv6 Leases list remembers its own rows per page
 
 
 class TestTheParser:
@@ -233,14 +233,21 @@ class TestTheRoutesUseIt:
     """Source checks: the three list routes read and set the cookie through view_prefs and nothing else touches it."""
 
     @pytest.mark.parametrize(
-        "name,page", [("leases", "leases"), ("devices", "devices"), ("reservations", "reservations")]
+        "name,page,remembers",
+        [
+            ("leases", "leases", 4),
+            ("leases", "leases6", 4),
+            ("devices", "devices", 2),
+            ("reservations", "reservations", 2),
+        ],
     )
-    def test_the_route_resolves_and_remembers(self, name, page):
+    def test_the_route_resolves_and_remembers(self, name, page, remembers):
         import pathlib
 
         text = pathlib.Path("jen/routes", f"{name}.py").read_text(encoding="utf-8")
         assert f'__view_prefs.resolve("{page}", request.args, request.cookies)' in text
-        assert text.count("__view_prefs.remember(") == 2  # the swap and the full page
+        # the swap and the full page; (Q276) and the same two of the IPv6 Leases list, which lives in leases.py
+        assert text.count("__view_prefs.remember(") == remembers
 
     def test_no_route_reads_the_cookie_by_hand(self):
         import pathlib

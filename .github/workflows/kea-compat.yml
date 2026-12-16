@@ -18,6 +18,7 @@ name: Kea compatibility
 # no driver for PostgreSQL: that leg proves it by running the rows that need no database of Jen's own (what Kea itself answers, the API engine alone, the
 # reservations through Kea's host commands and the configuration file) against a Kea whose lease-database and hosts-database are of type postgresql. If the image
 # lacks libdhcp_pgsql.so the leg builds its own from the same base with that one package added and says so; a leg that cannot start fails in its first step.
+# Q276: and a second kea-dhcp6 on a LEASE FILE with no database (step "Start kea-dhcp6 on a lease file", container kea6f, :8016, KEA_COMPAT_URL6F).
 # Q275: every leg also runs a kea-dhcp6 of the same version and database beside the kea-dhcp4 (step "Start kea-dhcp6"; tests/kea_compat/test_lease6_facts.py and row 10 of test_config_write.py).
 on:
   schedule:
@@ -299,6 +300,40 @@ jobs:
           docker logs kea6
           exit 1
 
+      # (Q276) a SECOND kea-dhcp6 per leg, on a lease file: the same image as the first (the one "Start kea-dhcp6" exported as KEA_COMPAT_IMAGE6, built with the hook libraries
+      # when ISC's lacked them), `memfile` leases, no hosts database and no database hook, the same four hooks and the same basic-auth files, an HTTP control socket on :8016,
+      # its own directories. It is what an install with no Kea database runs, and tests/kea_compat/test_lease6_facts.py asks it the facts Jen's IPv6 lease reader leans on.
+      # Allowed to fail like the first, and failed by the step "kea-dhcp6 on a lease file started" at the end, so a missing daemon is never a green run.
+      - name: Start kea-dhcp6 on a lease file
+        id: kea6f
+        continue-on-error: true
+        run: |
+          if [ -z "${KEA_COMPAT_IMAGE6:-}" ]; then
+            echo "::error::No kea-dhcp6 image: the step 'Start kea-dhcp6' did not export KEA_COMPAT_IMAGE6, and this daemon runs the same image."
+            exit 1
+          fi
+          mkdir -p kea6f-conf kea6f-run
+          chmod 750 kea6f-run  # Kea refuses a socket directory more relaxed than 750
+          KEA6_BACKEND=memfile KEA6_HTTP_PORT=8016 KEA6_SERVER_ID=02aa00000002 python -m tests.kea_compat.kea6_config > kea6f-conf/kea-dhcp6.conf
+          cp kea-conf/jen-api.user kea-conf/jen-api.pw kea6f-conf/
+          chmod 644 kea6f-conf/kea-dhcp6.conf kea6f-conf/jen-api.user kea6f-conf/jen-api.pw
+          docker run -d --name kea6f --network host \
+            -v "$PWD/kea6f-run:/var/run/kea" \
+            -v "$PWD/kea6f-conf:/etc/kea:ro" \
+            --entrypoint kea-dhcp6 "$KEA_COMPAT_IMAGE6" -c /etc/kea/kea-dhcp6.conf
+          for i in $(seq 1 30); do
+            if curl -sf -m 2 -H 'Content-Type: application/json' \
+                 -u jen:jen_api_pw -d '{"command":"version-get"}' http://127.0.0.1:8016/ >/dev/null; then
+              echo "kea-dhcp6 on a lease file answered after ${i}s, image $KEA_COMPAT_IMAGE6"
+              echo "KEA_COMPAT_URL6F=http://127.0.0.1:8016/" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::kea-dhcp6 on a lease file ${{ matrix.kea }} never answered on :8016"
+          docker logs kea6f
+          exit 1
+
       - name: Run the compatibility suite
         env:
           KEA_COMPAT_URL: http://127.0.0.1:8004/
@@ -323,6 +358,7 @@ jobs:
           # (tests/kea_compat/test_binary_facts.py): the helper's two-tier trust rule is written against it
           KEA_COMPAT_BINARY_OUT: ${{ github.workspace }}/results/binary-${{ matrix.tag }}.json
         # (Q275) `tests/kea_compat` includes test_lease6_facts.py, which reads KEA_COMPAT_URL6 and KEA_COMPAT_USER/PASS: the step above put the first in the environment
+        # (Q276) and KEA_COMPAT_URL6F, the second daemon on a lease file, the one step "Start kea-dhcp6 on a lease file" exported
         run: python -m pytest tests/kea_compat -m kea_compat -v
 
       # Q211 - Jen's own mutation over the daemon's API on real Kea: config-get is not redacted, config-set applies live and moves the digest, config-write persists
@@ -388,6 +424,7 @@ jobs:
         run: |
           docker logs kea > results/kea-${{ matrix.tag }}.log 2>&1 || true
           docker logs kea6 > results/kea6-${{ matrix.tag }}.log 2>&1 || true
+          docker logs kea6f > results/kea6f-${{ matrix.tag }}.log 2>&1 || true
 
       - name: Upload results
         if: always()
@@ -402,6 +439,13 @@ jobs:
         if: always() && steps.kea6.outcome == 'failure'
         run: |
           echo "::error::kea-dhcp6 ${{ matrix.kea }} did not start in this leg (step 'Start kea-dhcp6'): the IPv6 rows were skipped, not proven."
+          exit 1
+
+      # (Q276) the same for the second daemon, the one on a lease file
+      - name: kea-dhcp6 on a lease file started
+        if: always() && steps.kea6f.outcome == 'failure'
+        run: |
+          echo "::error::kea-dhcp6 on a lease file ${{ matrix.kea }} did not start in this leg (step 'Start kea-dhcp6 on a lease file'): the rows of a Kea with no database were skipped, not proven."
           exit 1
 
   summary:

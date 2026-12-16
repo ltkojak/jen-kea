@@ -356,6 +356,13 @@ class TestAServerThatIsNotAnHaPartnerNeverStandsIn:
             assert extensions._active_server_cache["first_runs_ha"] is None
 
     def test_a_changed_configuration_forgets_what_the_first_server_said(self, two, isolated_config):
+        # (Q276, BX19) `isolated_config`'s reload derived the globals of its temporary file, the servers among them. `two` records what it replaces
+        # when it is CALLED and puts that back when `monkeypatch` is undone, which is after `isolated_config`'s own restore (an autouse fixture asked
+        # for `monkeypatch` first): so it put the temporary file's servers back, and `tests/test_kea_probe.py` run after this file failed nine tests.
+        # The conftest's values go back BEFORE `two` records them.
+        from tests.conftest import _patch_extensions
+
+        _patch_extensions()
         from jen.config import app_config
 
         with _server(_kea_rule(NO_HA)) as a, _server(_kea_rule(NO_HA)) as b:
@@ -369,6 +376,53 @@ class TestAServerThatIsNotAnHaPartnerNeverStandsIn:
         for name in ("api_engine.py", "host_set.py"):
             text = (ROOT / "jen" / "services" / "kea_store" / name).read_text(encoding="utf-8")
             assert "_kea.get_active_kea_server()" in text, name
+
+
+class TestASilentFirstServerIsNotRememberedAsHavingNoHa:
+    """(Q276, BX2) What the first server said of its HA hook is forgotten when it does not answer `ha-heartbeat`: a silence says nothing either way."""
+
+    def test_a_first_server_that_said_no_ha_and_then_went_silent_is_asked_about_again(self, two, monkeypatch):
+        monkeypatch.setattr(kea, "_PROBE_TIMEOUT_S", 0.5)
+        done = threading.Event()
+        said = {"silent": False}
+
+        def answers_then_hangs_on_the_heartbeat(handler):
+            import json
+
+            seen = handler.server.seen[-1]
+            command = (json.loads(seen["body"]) if seen["body"] else {}).get("command")
+            if command == "ha-heartbeat":
+                if said["silent"]:
+                    done.wait(3)
+                return 200, None, NO_HA
+            return 200, None, VERSION
+
+        try:
+            with _server(_kea_rule(_heartbeat("partner-down"))) as b:
+                with _server(answers_then_hangs_on_the_heartbeat) as a:
+                    servers = two(_servers(a.server_port, b.server_port))
+                    assert kea.get_active_kea_server() is servers[0]
+                    assert extensions._active_server_cache["first_runs_ha"] is False
+                    said["silent"] = True
+                    _next_round()
+                    assert kea.get_active_kea_server() is servers[0], "the first server still answers version-get"
+                    assert extensions._active_server_cache["first_runs_ha"] is None, (
+                        "the first server went silent on the heartbeat: what it said before is no longer known"
+                    )
+                    done.set()
+                _next_round()  # and now the first server is stopped
+                assert kea.get_active_kea_server() is servers[1]
+        finally:
+            done.set()
+
+    def test_a_first_server_that_still_answers_no_ha_is_still_never_stood_in_for(self, two):
+        # the control of BW6: Kea's own result 2, asked again and again, keeps the first server the answer
+        with _server(_kea_rule(_heartbeat("partner-down"))) as b, _server(_kea_rule(NO_HA)) as a:
+            servers = two(_servers(a.server_port, b.server_port))
+            for _ in range(3):
+                assert kea.get_active_kea_server() is servers[0]
+                assert extensions._active_server_cache["first_runs_ha"] is False
+                _next_round()
 
 
 # ── BV35, BV16: the redirect sentence is not read for what it says of a certificate ──────────────────
@@ -580,6 +634,24 @@ class TestAFailedCallIsNotKeasRefusal:
 
     def test_a_refusal_of_keas_own_with_said_by_jen_unset_is_still_named_as_keas(self):
         assert kea.failed_call_text({"result": 1, "text": "x", "said_by_jen": False}, "Kea error") == "Kea error: x"
+
+    def test_an_ipv6_reservation_add_with_no_kea6_address_is_jens_own_sentence_alone(
+        self, logged_in_client, ipv6_flag_on, monkeypatch
+    ):
+        # (Q276, BX8) the reply `_endpoint_for` makes up for an endpoint with no address is Jen's sentence: "Kea error:" is not printed before it
+        monkeypatch.setattr(
+            extensions, "SUBNET6_MAP", {1: {"name": "V6LAN", "cidr": "2001:db8::/64", "paired_subnet4_id": None}}
+        )
+        monkeypatch.setattr(extensions, "KEA6_API_URL", "")
+        monkeypatch.setattr(extensions, "KEA6_API_WITHHELD", "")
+        monkeypatch.setattr(extensions, "KEA_CONNECTION_MODE", "direct")
+        page = logged_in_client.post(
+            "/reservations/add6",
+            data={"subnet_id": "1", "duid": "00030001aabbccddeeff", "hostname": "h", "address": "2001:db8::10"},
+        )
+        text = page.get_data(as_text=True)
+        assert "IPv6 direct mode needs a kea-dhcp6 control-socket URL" in text, (page.status_code, text[-600:])
+        assert "Kea error: IPv6 direct mode" not in text
 
 
 # ── (Q275, BW15 R5) a REST create or delete that never reached Kea says which kind of failure it was ──────

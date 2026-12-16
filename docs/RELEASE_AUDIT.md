@@ -231,7 +231,7 @@ So, for a plain `vX.Y.Z` tag (a promotion or a PATCH), after CI is green on the 
    author of the Q with the assertion's own value.
 4. The two run ids, with their attempt numbers, are written in the SHIPPED paragraph beside the CI and release run ids.
 
-Neither workflow is called from `release.yml`, and that stays so: this is a step of the release, not a gate inside the release workflow. A `-beta.` tag keeps its critical subset on the tag.
+Neither workflow is called from `release.yml`, and that stays so: this is a step of the release, not a gate inside the release workflow. A `-beta.` tag keeps its critical subset on the tag (since Q276 that includes scenario 33 of the default job and scenario 34 of the lease-file job).
 
 ## What the reviewer does (folded in 2026-10-24)
 

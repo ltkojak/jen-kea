@@ -13,6 +13,7 @@ from jen import extensions
 from jen.models.db import jen_db
 from jen.models.user import _invalidate_settings_cache, set_global_setting
 from jen.services import alerts, kea6
+from jen.services.kea_store import Scope
 
 V6 = {501: {"name": "V6LAN", "cidr": "2001:db8:501::/64", "paired_subnet4_id": 1}}
 V6_UNPAIRED = {502: {"name": "V6UNPAIRED", "cidr": "2001:db8:502::/64", "paired_subnet4_id": None}}
@@ -175,7 +176,7 @@ class TestTheAggregateCountsMatchTheReaders:
     def test_active_leases_by_type(self, seeded):
         counted = kea6.count_lease6_by_subnet()
         listed = {}
-        for lease in kea6.list_lease6(subnet_id=771):
+        for lease in kea6.list_lease6(subnet_id=771, scope=Scope.ALL):
             listed[lease["lease_type_name"]] = listed.get(lease["lease_type_name"], 0) + 1
         assert counted == {771: {"IA_NA": 2, "IA_TA": 1, "IA_PD": 1}}
         assert {k: v for k, v in counted[771].items() if v} == listed

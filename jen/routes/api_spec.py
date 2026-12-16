@@ -63,7 +63,7 @@ def build_spec(version: str, base_url: str = "") -> dict:
                         "transport": {
                             "type": "string",
                             "enum": ["timeout", "connect", "error"],
-                            "description": "On a 502 of a reservation create or delete: present when Jen could not get an answer from Kea. `timeout`: Kea may have applied the change, so read the reservation again before sending it a second time. `connect`: it was not sent. `error`: Kea's reply could not be read. Absent when Kea itself refused",
+                            "description": "On a 502 of a reservation create or delete: present when Jen could not get an answer from Kea. `timeout`: Kea may have applied the change, so read the reservation again before sending it a second time. `connect`: no answer came. A connection that was lost after the request was sent may have reached Kea. `error`: Kea's reply could not be read. Absent when Kea itself refused",
                         },
                     },
                     "required": ["error"],

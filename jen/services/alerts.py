@@ -975,14 +975,25 @@ def take_lease6_snapshot():
     # v5.68.0-beta.18 (Q153): two aggregate queries for the whole map (it was `list_lease6` + `get_ipv6_reservations` per subnet,
     # materializing every lease with a MAC lookup each), and no DELETE here: the retention of every history table is one
     # unconditional pass (`take_lease_snapshot`), so turning IPv6 off no longer leaves months of rows behind forever.
-    leases = _kea6.count_lease6_by_subnet()
-    reservations = _kea6.count_reservations6_by_subnet()
+    # (Q276) a lease count that could not be read writes NO row (never a row of zeros): one line in the log. Where the install cannot read
+    # IPv6 reservations the row is written with the lease counts and NULL for the two reserved columns (they are nullable, DEFAULT 0, in
+    # migration 11), which the Reports chart draws as a gap; never a 0 for a count that was not read.
+    try:
+        leases = _kea6.count_lease6_by_subnet()
+    except __store.SAID_WHY as e:
+        logger.warning(f"IPv6 snapshot skipped, the leases could not be read: {e.sentence}")
+        return
+    reservations = _kea6.count_reservations6_by_subnet() if __store.supports("ipv6")[0] else None
     with __jen_db_ctx() as jdb, jdb.cursor() as jcur:
         for subnet_id in list(extensions.SUBNET6_MAP):
             active = leases.get(subnet_id, {})
-            reserved = reservations.get(subnet_id, {})
+            reserved = (reservations or {}).get(subnet_id, {})
             active = {"IA_NA": active.get("IA_NA", 0), "IA_TA": active.get("IA_TA", 0), "IA_PD": active.get("IA_PD", 0)}
-            reserved = {"IA_NA": reserved.get("IA_NA", 0), "IA_PD": reserved.get("IA_PD", 0)}
+            reserved = (
+                {"IA_NA": None, "IA_PD": None}
+                if reservations is None
+                else {"IA_NA": reserved.get("IA_NA", 0), "IA_PD": reserved.get("IA_PD", 0)}
+            )
             jcur.execute(
                 "INSERT INTO lease6_history (subnet_id, active_na, active_ta, active_pd, reserved_na, reserved_pd) "
                 "VALUES (%s, %s, %s, %s, %s, %s)",

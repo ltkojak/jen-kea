@@ -328,7 +328,9 @@ class TestTheFiltersStayInsideTheCallersSubnets:
         # one definition of "expires within the hour": the count, the mark and the filter read the constant. (Q262) The page's statements are the door's, so
         # the one text is in its SQL engine, and the route has none of its own.
         src = (ROOT / "jen" / "services" / "kea_store" / "sql_engine.py").read_text(encoding="utf-8")
-        assert src.count("INTERVAL 1 HOUR") == 1
+        # (Q276) two: the IPv4 constant and `EXPIRING_SOON6`, its IPv6 twin (the IPv6 statement has no table alias), each defined once
+        assert src.count("INTERVAL 1 HOUR") == 2
+        assert src.count('EXPIRING_SOON = "') == 1 and src.count('EXPIRING_SOON6 = "') == 1
         assert (ROOT / "jen" / "routes" / "leases.py").read_text(encoding="utf-8").count("INTERVAL 1 HOUR") == 0
 
 

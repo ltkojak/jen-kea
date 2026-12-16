@@ -13,7 +13,7 @@ name: System boundaries
 # beta tag (`vX.Y.Z-beta.N`), where it runs the CRITICAL subset only (Docker boot,
 # restore, the change-set partial failure and both rollback scenarios, and
 # /api/v1/health with Kea frozen: the ones an operator's data or a self-update
-# depends on); the full set stays weekly / rc / dispatch. Deliberately NOT called from
+# depends on; and, since Q276, scenario 33, the IPv6 pages against a real kea-dhcp6); the full set stays weekly / rc / dispatch. Deliberately NOT called from
 # ci.yml or release.yml — like kea-compat.yml, a slow or flaky boundary
 # test must never turn a push or a tagged release red. A red run is read
 # in the job summary; it does not open an issue.
@@ -75,7 +75,8 @@ jobs:
           # 14 the helper's signed update needs no sudoers grant at all, 19 the Kea host restores investigation logging by itself,
           # 24 and 25 the proof is the daemon's own clock: a hand edit nobody loaded is kept, one the daemon reloaded is rendered (Q219)
           # 26 turning investigation logging on never takes a change out of a daemon whose transport is the API (Q214)
-          CRITICAL: 'test_00 or test_01 or test_02 or test_03 or test_11 or test_12 or test_14 or test_16 or test_17 or test_19 or test_21 or test_22 or test_23 or test_24 or test_25 or test_26'
+          # 33 (Q276) the IPv6 pages read what a real kea-dhcp6 holds: the one scenario of the IPv6 work that rides on a beta tag
+          CRITICAL: 'test_00 or test_01 or test_02 or test_03 or test_11 or test_12 or test_14 or test_16 or test_17 or test_19 or test_21 or test_22 or test_23 or test_24 or test_25 or test_26 or test_33'
         run: |
           mkdir -p system-results
           if [ -z "$SELECT" ] && [ "$EVENT" = "push" ] && [[ "$REF_NAME" == *-beta.* ]]; then
@@ -114,7 +115,7 @@ jobs:
   # Q269 (R51) - the same harness on the LEASE-FILE stack: two Kea hosts with a persisted memfile and no database at all, Jen with `[kea_db]` host blank
   # (tests/system/compose/docker-compose.leasefile.yml laid over the first file; SYS_VARIANT=leasefile makes conftest.py run tests/system/test_leasefile.py and
   # nothing else). Its own job: two stacks are never up together (same container names and ports). On a beta tag it runs the critical subset (27 first run to a
-  # Leases page, 28 a lease released, 29 a reservation added, 30 BR1's eight saves a second apart); the rest weekly, on rc tags and on dispatch. `select` applies to
+  # Leases page, 28 a lease released, 29 a reservation added, 30 BR1's eight saves a second apart, and from Q276 34 the IPv6 leases read from the kea-dhcp6 each host runs on a lease file and released there); the rest weekly, on rc tags and on dispatch. `select` applies to
   # this job too, and a `select` that names no scenario of it ends this job with pytest's "no tests" code, which is not a failure here.
   leasefile:
     name: Lease-file scenarios
@@ -144,7 +145,8 @@ jobs:
           SELECT: ${{ github.event.inputs.select }}
           EVENT: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
-          CRITICAL: 'test_27 or test_28 or test_29 or test_30'
+          # 34 (Q276) IPv6 leases read from kea-dhcp6 itself and released there
+          CRITICAL: 'test_27 or test_28 or test_29 or test_30 or test_34'
         run: |
           mkdir -p system-results
           if [ -z "$SELECT" ] && [ "$EVENT" = "push" ] && [[ "$REF_NAME" == *-beta.* ]]; then

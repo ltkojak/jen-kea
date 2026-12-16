@@ -418,6 +418,7 @@ def _reservations_v6():
             assert_subnet6_access(subnet_id)
 
     hosts6 = []
+    not_read = False
     try:
         hosts6 = [h for h in __kea6.get_ipv6_reservations(subnet_id=subnet_id) if h["subnet_id"] in visible6]
         if search:
@@ -435,12 +436,15 @@ def _reservations_v6():
         # (Q275) no database is configured for IPv6: the store's own sentence, where the page said "Check server logs"
         logger.error(f"Could not load IPv6 reservations: {e}")
         flash(e.sentence, "error")
+        not_read = True
     except Exception as e:
         logger.error(f"Could not load IPv6 reservations: {e}")
         flash("Could not load IPv6 reservations. Check server logs for details.", "error")
+        not_read = True
 
     template_vars = {
         "hosts6": hosts6,
+        "not_read": not_read,  # (Q276, BX4) a refused read is "Not read.", never "No IPv6 reservations found."
         "total": len(hosts6),
         "subnet_filter": subnet_filter,
         "search": search,

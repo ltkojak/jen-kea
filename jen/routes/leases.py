@@ -7,7 +7,7 @@ Lease management routes.
 import ipaddress
 import logging
 
-from flask import Blueprint, flash, make_response, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, make_response, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 import jen.models.user as __user
@@ -18,7 +18,13 @@ import jen.services.kea6 as __kea6
 import jen.services.kea_store as __store
 import jen.services.view_prefs as __view_prefs
 from jen import extensions
-from jen.services.access import accessible_subnet6_map, assert_subnet6_access, scope_for_user, sees_reservation_in
+from jen.services.access import (
+    accessible_subnet6_map,
+    assert_subnet6_access,
+    scope6_for_user,
+    scope_for_user,
+    sees_reservation_in,
+)
 from jen.services.access import admin_required as _admin_required
 from jen.services.pools import parse_pool
 from jen.services.reltime import plural as _plural
@@ -265,17 +271,12 @@ def leases():
 
 def _leases_v6():
     """
-    v5.0 Phase 2 — read-only IPv6 leases view. Deliberately a separate
-    function from the v4 branch above rather than threading v6 through
-    the same code path: the columns (DUID/IAID/lease-type instead of
-    MAC/client-id), the query layer (list_lease6() from jen/services/
-    kea6.py, not raw SQL against lease4), and the sort semantics are
-    different enough that merging them would make both harder to follow.
-    The well-tested v4 path above is completely untouched by this.
+    The IPv6 Leases list (`?view=v6`). A separate function from the v4 branch above: the columns (DUID, IAID and lease type in place of MAC and
+    client id) and the read are different, and the v4 path is untouched by it.
 
-    No column-header sorting or numeric pagination yet — Phase 2 is
-    explicitly read-only/basic per the plan; that polish is deferred
-    rather than adding untested complexity here.
+    (Q276) ONE read, `kea_store.lease6_page`: the filtering, the sort, the cut and the counts are the store's, with the caller's IPv6 subnets as
+    the scope of the read, so a lease of a subnet the caller may not see is never read, listed or counted. The route only turns the query string
+    into a `Lease6Query` and hands the answer to the template.
     """
     visible6 = accessible_subnet6_map()
     if not visible6:
@@ -288,6 +289,29 @@ def _leases_v6():
     subnet_filter = request.args.get("subnet", "all")
     search = __auth.sanitize_search(request.args.get("search", "").strip())
     show_expired = request.args.get("expired", "0") == "1"
+    # (Q276) the lease type: "na" is an address (0), "pd" a delegated prefix (2); anything else is every type
+    type_filter = request.args.get("type", "")
+    lease_type = {"na": 0, "pd": 2}.get(type_filter)
+    if lease_type is None:
+        type_filter = ""
+    # the history has no "ends within the hour" mark, so the filter is the live list's only (as on the v4 list)
+    expiring_only = request.args.get("expiring") == "1" and not show_expired
+    sort = request.args.get("sort", "address")
+    sort = sort if sort in __store.LEASE6_SORTS else "address"  # the EFFECTIVE sort reaches the template
+    direction = request.args.get("dir", "asc")
+    if direction not in ("asc", "desc"):
+        direction = "asc"
+    per_page_param, remembered = __view_prefs.resolve("leases6", request.args, request.cookies)
+    try:
+        per_page = int(per_page_param) if per_page_param != "all" else None
+    except ValueError:
+        per_page = None
+    try:
+        page = max(1, int(request.args.get("page", 1)))
+    except ValueError:
+        page = 1
+    if per_page is None:
+        page = 1  # no pagination = always page 1
 
     subnet_id = None
     if subnet_filter != "all":
@@ -301,32 +325,63 @@ def _leases_v6():
             assert_subnet6_access(subnet_id)
 
     leases_list = []
+    total = 0
+    expiring_soon = 0
+    not_read = False
     try:
-        leases_list = __kea6.list_lease6(subnet_id=subnet_id, search=search or None, show_expired=show_expired)
-        # the "all" view reads every v6 subnet; keep only the ones this caller may see
-        leases_list = [lease for lease in leases_list if lease["subnet_id"] in visible6]
+        found = __store.lease6_page(
+            __store.Lease6Query(
+                subnet_id=subnet_id,
+                lease_type=lease_type,
+                search=search,
+                show_expired=show_expired,
+                expiring=expiring_only,
+                sort=sort,
+                desc=direction == "desc",
+                per_page=per_page,
+                page=page,
+            ),
+            scope=scope6_for_user(),
+        )
+        leases_list = found.rows
+        total, expiring_soon = found.total, found.expiring_soon
         for lease in leases_list:
             lease["subnet_name"] = extensions.SUBNET6_MAP.get(lease["subnet_id"], {}).get("name", "")
     except __store.SAID_WHY as e:
-        # (Q275) no database is configured for IPv6: the store's own sentence, where the page said "Check server logs"
+        # (Q275) the store's own sentence (no database is configured for IPv6, kea-dhcp6 did not answer)
         logger.error(f"Could not load IPv6 leases: {e}")
         flash(e.sentence, "error")
+        leases_list, total, expiring_soon, not_read = [], 0, 0, True
     except Exception as e:
         logger.error(f"Could not load IPv6 leases: {e}")
         flash("Could not load IPv6 leases. Check server logs for details.", "error")
+        leases_list, total, expiring_soon, not_read = [], 0, 0, True
 
+    pages = max(1, (total + per_page - 1) // per_page) if per_page else 1
     template_vars = {
         "leases6": leases_list,
-        "total": len(leases_list),
+        "total": total,
+        "page": page,
+        "pages": pages,
+        "per_page": per_page_param,
+        "sort": sort,
+        "direction": direction,
+        "type_filter": type_filter,
+        "expiring_only": expiring_only,
+        "expiring_soon": expiring_soon,
         "subnet_filter": subnet_filter,
         "search": search,
         "show_expired": show_expired,
         "subnet6_map": visible6,
         "view_mode": "v6",
+        # (Q276, BX4) the read could not be made: the page does not print a count or a pager, and its one row says so
+        "not_read": not_read,
     }
     if request.headers.get("HX-Request") == "true" and request.headers.get("HX-History-Restore-Request") != "true":
-        return render_template("_leases6_results.html", **template_vars), 200
-    return render_template("leases.html", **template_vars)
+        return __view_prefs.remember(
+            make_response(render_template("_leases6_results.html", **template_vars), 200), request, remembered
+        )
+    return __view_prefs.remember(make_response(render_template("leases.html", **template_vars)), request, remembered)
 
 
 @bp.route("/leases/delete-stale", methods=["POST"])
@@ -542,6 +597,148 @@ def bulk_release_leases():
         f"Released={released} Errors={errors}{audit_servers} by {current_user.username}",
     )
     return redirect(url_for("leases.leases"))
+
+
+# ─────────────────────────────────────────
+# IPv6 release (Q276)
+# ─────────────────────────────────────────
+
+
+def _require_ipv6():
+    """(Q276) A v6 write answers 404 while IPv6 is off, whatever `[subnets6]` says (the lines of `reservations._require_ipv6`)."""
+    if not __kea6.is_ipv6_enabled():
+        abort(404)
+
+
+def _lease6_label(row) -> str:
+    """The address of an IPv6 lease as the page prints it: a delegated prefix with its length."""
+    return f"{row['address']}/{row['prefix_len']}" if row["lease_type"] == 2 else row["address"]
+
+
+def _lease6_to_release_of_mine(address):
+    """(Q276) The current IPv6 lease at `address` when its subnet is one the signed-in account may see, else None. The read is of every subnet
+    (the door's `lease6_to_release` answers for `Scope.ALL` only) and the row's subnet is judged HERE, before anything is sent to Kea."""
+    row = __store.lease6_to_release(address, scope=__store.Scope.ALL)
+    mine = accessible_subnet6_map()
+    if not row or row["subnet_id"] not in mine:
+        return None
+    row["subnet_name"] = (
+        mine[row["subnet_id"]].get("name") or row["subnet_id"]
+    )  # the caller's own map: the name of a subnet it may see
+    return row
+
+
+@bp.route("/leases/release6", methods=["POST"])
+@login_required
+@_admin_required
+def release_lease6():
+    _require_ipv6()
+    address = request.form.get("address", "").strip()
+    back = url_for("leases.leases", view="v6")
+    if not address:
+        flash("No IPv6 address specified.", "error")
+        return redirect(back)
+    try:
+        # (every subnet: the row's subnet is judged just below) the same sentence for an address with no lease and for one in a subnet the
+        # caller may not see: a different one would tell a restricted admin which hidden addresses are leased (Q171)
+        row = _lease6_to_release_of_mine(address)
+        if not row:
+            flash(f"No active lease found for {address}.", "warning")
+            return redirect(back)
+        label = _lease6_label(row)
+        affected = __store.release_lease6(row["address"], scope=__store.Scope.ALL)
+        if affected:
+            warning = getattr(affected, "warning", "")
+            if warning:
+                # deleted on one Kea server, another did not answer and still holds it: the sentence names it
+                flash(warning, "warning")
+            else:
+                flash(f"Lease for {label} released.", "success")
+            __user.audit(
+                "RELEASE_LEASE6",
+                "leases",
+                f"Released {label} in {row['subnet_name']} (DUID {row['duid_hex'] or 'none'}) by {current_user.username}{_servers_audit(affected)}",
+            )
+        else:
+            flash(f"No active lease found for {address}.", "warning")
+    except __store.SAID_WHY as e:
+        logger.error(f"Error releasing IPv6 lease {address}: {e}")
+        flash(e.sentence, "error")
+    except Exception as e:
+        logger.error(f"Error releasing IPv6 lease {address}: {e}")
+        flash("Error releasing lease. Check server logs for details.", "error")
+    return redirect(back)
+
+
+@bp.route("/leases/bulk-release6", methods=["POST"])
+@login_required
+@_admin_required
+def bulk_release_leases6():
+    """Release several IPv6 leases at once, as `bulk_release_leases` does for IPv4: each address is read, its subnet judged against the caller's
+    own IPv6 subnets one at a time (a bulk action cannot touch a subnet the caller could not touch singly), and one summary flash."""
+    _require_ipv6()
+    addresses = request.form.getlist("addresses")
+    back = url_for("leases.leases", view="v6")
+    if not addresses:
+        flash("No leases selected.", "error")
+        return redirect(back)
+
+    released = 0
+    errors = 0
+    missed: dict = {}  # servers that did not answer a delete -> how many leases they still hold
+    try:
+        for address in addresses:
+            try:
+                row = _lease6_to_release_of_mine(address)
+                if not row:
+                    errors += 1
+                    continue
+                # a server that did not answer one delete is not waited for again in this request
+                result = __store.release_lease6(row["address"], scope=__store.Scope.ALL, skip=tuple(missed))
+                for answer in getattr(result, "servers", None) or []:
+                    if answer["result"] is None:
+                        missed[answer["name"]] = missed.get(answer["name"], 0) + 1
+                if result:
+                    released += 1
+                else:
+                    errors += 1
+            except __store.SAID_WHY:
+                raise  # the store said why it cannot be read or written: the rest would fail the same way
+            except Exception as e:
+                logger.error(f"Bulk release of IPv6 lease {address}: {e}")
+                errors += 1
+    except __store.SAID_WHY as e:
+        logger.error(f"Bulk release IPv6 leases error: {e}")
+        if released:
+            # each lease is released as it is reached, so the ones before the failure stand: the page says so and the audit log has them
+            flash(f"Released {_plural(released, 'lease')}, then it stopped: {e.sentence}", "warning")
+            __user.audit(
+                "BULK_RELEASE_LEASE6",
+                "leases",
+                f"Released={released} Errors={errors} Stopped=1 by {current_user.username}",
+            )
+        else:
+            flash(e.sentence, "error")
+        return redirect(back)
+
+    flash(
+        f"Released {_plural(released, 'lease')}." + (f" {errors} failed or skipped." if errors else ""),
+        "success" if errors == 0 and not missed else "warning",
+    )
+    if missed:
+        names = ", ".join(f"{name} ({_plural(count, 'lease')})" for name, count in missed.items())
+        flash(
+            f"{names} did not answer, and still hold what they held: Kea's servers copy leases to each other, so those leases can come back. "
+            "Release them again when the server answers.",
+            "warning",
+        )
+    audit_servers = f" NotReached={','.join(missed)}" if missed else ""
+    __user.audit(
+        "BULK_RELEASE_LEASE6",
+        "leases",
+        f"Released={released} Errors={errors}{audit_servers} by {current_user.username}",
+    )
+    return redirect(back)
 
 
 MAX_IPMAP_ADDRESSES = 2048  # sanity cap so a misconfigured huge pool can't render tens of thousands of cells

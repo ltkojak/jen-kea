@@ -15,7 +15,7 @@ import jen.services.client_subject as __subject
 import jen.services.kea6 as __kea6
 import jen.services.kea_store as __store
 from jen import extensions
-from jen.services.access import accessible_subnet6_map, diagnostic_surface, scope_for_user
+from jen.services.access import accessible_subnet6_map, diagnostic_surface, scope6_for_user, scope_for_user
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("search", __name__)
@@ -133,15 +133,11 @@ def global_search():
                 # (access.accessible_subnet6_map, v5.68.0-beta.8 / Q143).
                 if __kea6.is_ipv6_enabled() and extensions.SUBNET6_MAP:
                     searchable_v6_ids = list(accessible_subnet6_map())
-                    ipv6_ok, ipv6_why = __store.supports("ipv6")
-                    if not ipv6_ok:
-                        # (Q275) no database is configured for IPv6: the store's sentence once, where the IPv6 half found nothing and said nothing
-                        if searchable_v6_ids:
-                            flash(ipv6_why, "error")
-                        searchable_v6_ids = []
-                    for sid in searchable_v6_ids:
+                    # (Q276) the leases are ONE search over the caller's subnets (in address order), and no longer wait on the reservation half:
+                    # a lease read that is refused flashes the store's sentence once
+                    if searchable_v6_ids:
                         try:
-                            for lease in __kea6.list_lease6(subnet_id=sid, search=q)[:20]:
+                            for lease in __kea6.list_lease6(search=q, scope=scope6_for_user())[:20]:
                                 results["leases6"].append(
                                     {
                                         "address": lease["address"],
@@ -151,8 +147,17 @@ def global_search():
                                         "lease_type_name": lease["lease_type_name"],
                                     }
                                 )
-                        except Exception:
-                            pass
+                        except __store.SAID_WHY as e:
+                            flash(e.sentence, "error")
+                        except Exception as e:
+                            logger.error(f"IPv6 lease search failed: {e}")
+                    # the reservation half is the store's reservation reading (`supports("ipv6")` answers for reservations only)
+                    ipv6_ok, ipv6_why = __store.supports("ipv6")
+                    if not ipv6_ok:
+                        # (Q275) no database is configured for IPv6 reservations: the store's sentence, where the half found nothing and said nothing
+                        if searchable_v6_ids:
+                            flash(ipv6_why, "error")
+                        searchable_v6_ids = []
                     for sid in searchable_v6_ids:
                         try:
                             # filter EVERY reservation of the subnet through the one predicate, THEN cap

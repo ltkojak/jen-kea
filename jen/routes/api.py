@@ -1029,7 +1029,8 @@ def api_v1_timeline(mac):
     from jen.services.timeline import build_timeline
 
     scope = _api_key_subnet_ids(key)
-    result = build_timeline(mac=mac, accessible_v4_ids=scope)
+    # (Q276) the answer carries no IPv6 address, so no IPv6 lease is read for it
+    result = build_timeline(mac=mac, accessible_v4_ids=scope, with_v6=False)
     if scope is not None:
         if result["subnet_id"] is None or result["subnet_id"] not in scope:
             return api_error("This key has no access to that subnet.", 403)

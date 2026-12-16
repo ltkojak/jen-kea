@@ -11,6 +11,7 @@ import ipaddress
 import pytest
 
 from jen import extensions
+from jen.services.kea_store import Scope
 
 
 class TestExtractMacFromDuid:
@@ -115,7 +116,7 @@ class TestListLease6:
             cur.execute("DELETE FROM lease6")
         db.commit()
         self._insert_lease(db, address="2001:db8:1::1")
-        results = list_lease6()
+        results = list_lease6(scope=Scope.ALL)
         assert len(results) == 1
         r = results[0]
         assert r["address"] == "2001:db8:1::1"
@@ -136,9 +137,9 @@ class TestListLease6:
         db.commit()
         self._insert_lease(db, address="2001:db8:1::1", subnet_id=1, lease_type=0)
         self._insert_lease(db, address="2001:db8:2::1", subnet_id=2, lease_type=2, prefix_len=56)
-        assert len(list_lease6(subnet_id=1)) == 1
-        assert len(list_lease6(lease_type=2)) == 1
-        assert list_lease6(lease_type=2)[0]["lease_type_name"] == "IA_PD"
+        assert len(list_lease6(subnet_id=1, scope=Scope.ALL)) == 1
+        assert len(list_lease6(lease_type=2, scope=Scope.ALL)) == 1
+        assert list_lease6(lease_type=2, scope=Scope.ALL)[0]["lease_type_name"] == "IA_PD"
 
     def test_hwaddr_present_wins_over_duid(self, db, monkeypatch):
         import jen.models.db as db_mod
@@ -151,7 +152,7 @@ class TestListLease6:
             cur.execute("DELETE FROM lease6")
         db.commit()
         self._insert_lease(db, address="2001:db8:1::1", hwaddr=bytes.fromhex("aabbccddeeff"))
-        r = list_lease6()[0]
+        r = list_lease6(scope=Scope.ALL)[0]
         assert r["mac"] == "aa:bb:cc:dd:ee:ff"
         assert r["mac_source"] == "hwaddr"
 
@@ -168,7 +169,7 @@ class TestListLease6:
             cur.execute("DELETE FROM lease6")
         db.commit()
         self._insert_lease(db, address="2001:db8:1::1", duid=bytes.fromhex("00020000abcddeadbeef"))
-        r = list_lease6()[0]
+        r = list_lease6(scope=Scope.ALL)[0]
         assert r["mac"] == ""
         assert r["mac_source"] == ""
 
@@ -219,7 +220,7 @@ class TestLease6ByHwaddrMac:
         db.commit()
         self._insert_lease(db, address="2001:db8:1::1", hwaddr=bytes.fromhex("aabbccddeeff"))
         self._insert_lease(db, address="2001:db8:1::2", hwaddr=None)  # DUID-only, must be excluded
-        by_mac = lease6_by_hwaddr_mac()
+        by_mac = lease6_by_hwaddr_mac(scope=Scope.ALL)
         assert list(by_mac.keys()) == ["aa:bb:cc:dd:ee:ff"]
         assert by_mac["aa:bb:cc:dd:ee:ff"][0]["address"] == "2001:db8:1::1"
 
@@ -235,7 +236,7 @@ class TestLease6ByHwaddrMac:
         mac = bytes.fromhex("aabbccddeeff")
         self._insert_lease(db, address="2001:db8:1::1", hwaddr=mac, lease_type=0)
         self._insert_lease(db, address="2001:db8:1::", prefix_len=56, hwaddr=mac, lease_type=2)
-        by_mac = lease6_by_hwaddr_mac()
+        by_mac = lease6_by_hwaddr_mac(scope=Scope.ALL)
         assert len(by_mac["aa:bb:cc:dd:ee:ff"]) == 2
 
 
@@ -281,7 +282,7 @@ class TestLease6DevicesWithoutHwaddr:
             cur.execute("DELETE FROM lease6")
         db.commit()
         self._insert_lease(db, address="2001:db8:1::1", hwaddr=bytes.fromhex("aabbccddeeff"))
-        assert lease6_devices_without_hwaddr() == []
+        assert lease6_devices_without_hwaddr(scope=Scope.ALL) == []
 
     def test_duid_only_lease_grouped_by_duid(self, db, monkeypatch):
         import jen.models.db as db_mod
@@ -293,7 +294,7 @@ class TestLease6DevicesWithoutHwaddr:
             cur.execute("DELETE FROM lease6")
         db.commit()
         self._insert_lease(db, address="2001:db8:1::1", hostname="iot1")
-        devices = lease6_devices_without_hwaddr()
+        devices = lease6_devices_without_hwaddr(scope=Scope.ALL)
         assert len(devices) == 1
         assert devices[0]["hostname"] == "iot1"
         assert devices[0]["addresses"][0]["address"] == "2001:db8:1::1"
@@ -346,7 +347,7 @@ class TestListLease6Devices:
         same_duid = bytes.fromhex("00030001001a2b3c4d5e")
         self._insert_lease(db, address="2001:db8:1::1", duid=same_duid, lease_type=0, iaid=1, hostname="my-laptop")
         self._insert_lease(db, address="2001:db8:1:1000::", duid=same_duid, lease_type=2, iaid=2, prefix_len=56)
-        devices = list_lease6_devices()
+        devices = list_lease6_devices(scope=Scope.ALL)
         assert len(devices) == 1
         assert len(devices[0]["addresses"]) == 2
         assert devices[0]["hostname"] == "my-laptop"
@@ -362,7 +363,7 @@ class TestListLease6Devices:
         db.commit()
         self._insert_lease(db, address="2001:db8:1::1", duid=bytes.fromhex("00030001001a2b3c4d5e"))
         self._insert_lease(db, address="2001:db8:1::2", duid=bytes.fromhex("000300019988776655aa"))
-        devices = list_lease6_devices()
+        devices = list_lease6_devices(scope=Scope.ALL)
         assert len(devices) == 2
 
     def test_mac_extraction_feeds_manufacturer_lookup(self, db, monkeypatch):
@@ -385,7 +386,7 @@ class TestListLease6Devices:
             cur.execute("DELETE FROM lease6")
         db.commit()
         self._insert_lease(db, address="2001:db8:1::1", duid=bytes.fromhex(duid_hex))
-        devices = list_lease6_devices()
+        devices = list_lease6_devices(scope=Scope.ALL)
         assert len(devices) == 1
         assert devices[0]["mac"] == f"{real_oui}:00:11:22"
         assert devices[0]["manufacturer"] == fp.OUI_DB[real_oui][0]
@@ -403,7 +404,7 @@ class TestListLease6Devices:
         db.commit()
         duid_en = bytes.fromhex("0002" + "0000abcd" + "deadbeef")
         self._insert_lease(db, address="2001:db8:1::1", duid=duid_en, hwaddr=None)
-        devices = list_lease6_devices()
+        devices = list_lease6_devices(scope=Scope.ALL)
         assert len(devices) == 1
         assert devices[0]["mac"] == ""
         assert devices[0]["manufacturer"] == ""
@@ -677,7 +678,9 @@ class TestDashboardV6Summary:
         finally:
             set_global_setting("ipv6_enabled", "false")
 
-    def test_returns_none_on_error_rather_than_partial_counts(self, monkeypatch, db):
+    def test_a_count_that_could_not_be_read_is_none_never_a_partial_count(self, monkeypatch, db):
+        """(Q276) it was the whole summary None (no IPv6 figures at all). The active figure is one count now, and a count that could not be
+        read is None, printed "Not read": never a zero and never a partial sum."""
         import jen.routes.dashboard as dashboard_module
         import jen.services.kea6 as kea6_module
         from jen.models.user import _invalidate_settings_cache, set_global_setting
@@ -686,10 +689,13 @@ class TestDashboardV6Summary:
         monkeypatch.setattr(
             extensions, "SUBNET6_MAP", {1: {"name": "V6LAN", "cidr": "2001:db8::/64", "paired_subnet4_id": None}}
         )
-        monkeypatch.setattr(kea6_module, "list_lease6", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("db down")))
+        monkeypatch.setattr(
+            kea6_module, "count_lease6_by_subnet", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("db down"))
+        )
         try:
             _invalidate_settings_cache()
-            assert dashboard_module._get_ipv6_dashboard_summary(extensions.SUBNET6_MAP) is None
+            summary = dashboard_module._get_ipv6_dashboard_summary(extensions.SUBNET6_MAP)
+            assert summary["active"] is None and summary["subnet_count"] == 1
         finally:
             set_global_setting("ipv6_enabled", "false")
 

@@ -217,6 +217,8 @@ def kea6_config(name: str) -> dict:
     (without it kea-dhcp6 on a host with no usable interface stops with "unable to find suitable interface for generating a DUID-LLT": Q74 plan FINDINGS6 section 0), one
     interface-less subnet, MariaDB as the lease and the host store (the backend is a hook library from Kea 3.0, so it is the first hook), and the same two command hooks and
     the same kind of control channel as kea-dhcp4's (http with basic authentication, the same two files)."""
+    if LEASEFILE:
+        return kea6_lease_file_config(name)
     database = {"type": "mysql", "host": "mariadb", "name": KEA6_DB[name], "user": "kea", "password": "kea_pw"}
     return {
         "Dhcp6": {
@@ -261,6 +263,58 @@ def kea6_config(name: str) -> dict:
     }
 
 
+#: (Q276) The lease-file stack's kea-dhcp6 subnet: the one Jen's `[subnets6]` names, a pool, and a delegated-prefix pool of /52 handing out /56s (scenario 34).
+KEA6_LF_SUBNET = "2001:db8:276::/64"
+KEA6_LF_LEASE_FILE = "/var/lib/kea/kea-leases6.csv"
+
+
+def kea6_lease_file_config(name: str) -> dict:
+    """(Q276) The kea-dhcp6 of one LEASE-FILE-stack node: what an install with no Kea database runs. Leases in a persisted memfile, NO hosts database and no database hook (so the
+    hooks are the three command libraries), no interface and a fixed `server-id` as on the default stack (`kea6_config` above), one subnet with a pool and a delegated-prefix pool, and
+    the same kind of control channel as kea-dhcp4's (http with basic authentication, the same two files)."""
+    return {
+        "Dhcp6": {
+            "interfaces-config": {"interfaces": []},
+            "server-id": {"type": "LL", "htype": 1, "identifier": KEA6_SERVER_ID[name], "persist": False},
+            "control-sockets": [
+                {
+                    "socket-type": "http",
+                    "socket-address": "0.0.0.0",
+                    "socket-port": KEA6_PORT,
+                    "authentication": {
+                        "type": "basic",
+                        "realm": "kea-system",
+                        "directory": "/etc/kea",
+                        "clients": [{"user-file": "jen-api.user", "password-file": "jen-api.pw"}],
+                    },
+                }
+            ],
+            "lease-database": {"type": "memfile", "persist": True, "name": KEA6_LF_LEASE_FILE},
+            "hooks-libraries": [
+                {"library": "/usr/lib/kea/hooks/libdhcp_lease_cmds.so"},
+                {"library": "/usr/lib/kea/hooks/libdhcp_host_cmds.so"},
+                {"library": "/usr/lib/kea/hooks/libdhcp_stat_cmds.so"},
+            ],
+            "valid-lifetime": 3600,
+            "subnet6": [
+                {
+                    "id": 1,
+                    "subnet": KEA6_LF_SUBNET,
+                    "pools": [{"pool": "2001:db8:276::1000-2001:db8:276::1fff"}],
+                    "pd-pools": [{"prefix": "2001:db8:276:8000::", "prefix-len": 52, "delegated-len": 56}],
+                }
+            ],
+            "loggers": [
+                {
+                    "name": "kea-dhcp6",
+                    "output-options": [{"output": KEA6_LOG}],
+                    "severity": "INFO",
+                }
+            ],
+        }
+    }
+
+
 def jen_config(*, server2_url="http://kea-b:8004/") -> str:
     # (Q269, R51) on the lease-file stack Kea has no database and Jen is told so: `host` blank is "no account"
     kea_db = (
@@ -270,9 +324,18 @@ def jen_config(*, server2_url="http://kea-b:8004/") -> str:
     )
     # (Q275) what Jen needs to reach kea-dhcp6 on the primary: its control socket, its database (Kea's own schema, a database of its own: `[kea6_db]`, not `[kea_db]`'s
     # trimmed tables) and the v6 subnet map the v6 pages and routes list from. IPv6 itself stays OFF in this stack (the `ipv6_enabled` row); scenario 33 switches it on for
-    # itself. None of it on the lease-file stack, which has no kea-dhcp6.
+    # itself. (Q276) The lease-file stack gets the same `[kea6]` and a `[subnets6]` of its own and NO `[kea6_db]`: its `[kea_db]` has no host, so IPv6 leases are read from
+    # kea-dhcp6 itself; scenario 34 switches IPv6 on.
     kea6 = (
-        ""
+        f"""[kea6]
+api_url = http://kea-a:{KEA6_PORT}/
+api_user = jen
+api_pass = jen_api_pw
+
+[subnets6]
+1 = v6lan, {KEA6_LF_SUBNET}
+
+"""
         if LEASEFILE
         else f"""[kea6]
 api_url = http://kea-a:{KEA6_PORT}/
@@ -372,8 +435,8 @@ def prepare_workdir():
     for node in ("kea-a", "kea-b"):
         d = WORK / node
         (d / "kea-dhcp4.conf").write_text(json.dumps(kea_config(node), indent=2), encoding="utf-8")
-        if not LEASEFILE:  # (Q275) the default stack's nodes also run kea-dhcp6
-            (d / "kea-dhcp6.conf").write_text(json.dumps(kea6_config(node), indent=2), encoding="utf-8")
+        # (Q275) the default stack's nodes also run kea-dhcp6, and (Q276) so do the lease-file stack's, on a lease file
+        (d / "kea-dhcp6.conf").write_text(json.dumps(kea6_config(node), indent=2), encoding="utf-8")
         (d / "jen-api.user").write_text("jen", encoding="utf-8")
         (d / "jen-api.pw").write_text("jen_api_pw", encoding="utf-8")
         for f in d.iterdir():

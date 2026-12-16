@@ -27,6 +27,7 @@ The data set keeps every lease at least 100 seconds from every boundary a reader
 import ast
 import datetime
 import html as html_lib
+import ipaddress
 import json
 import os
 import re
@@ -35,7 +36,7 @@ from pathlib import Path
 import pytest
 
 from jen import extensions
-from jen.services import access, kea6, kea_store, leases_sql
+from jen.services import access, kea6, kea_store
 from jen.services import kea as kea_svc
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -692,54 +693,68 @@ def _keep(rows):
 @capture("list_lease6, each filter alone", who="none")
 def _(ctx):
     return {
-        "none": _keep(kea6.list_lease6()),
-        "subnet": _keep(kea6.list_lease6(subnet_id=SIX_A)),
-        "another subnet": _keep(kea6.list_lease6(subnet_id=SIX_B)),
-        "a subnet that does not exist": _keep(kea6.list_lease6(subnet_id=999)),
-        "subnet 0": _keep(kea6.list_lease6(subnet_id=0)),
-        "type 0": _keep(kea6.list_lease6(lease_type=0)),
-        "type 1": _keep(kea6.list_lease6(lease_type=1)),
-        "type 2": _keep(kea6.list_lease6(lease_type=2)),
-        "expired too": _keep(kea6.list_lease6(show_expired=True)),
-        "duid": _keep(kea6.list_lease6(duid_hex=A_EN1)),
-        "duid, lowercase and colons": _keep(kea6.list_lease6(duid_hex=_colons(A_EN1).lower())),
-        "address": _keep(kea6.list_lease6(address=f"{BLOCK[SIX_A]}:1")),
-        "address, long spelling": _keep(kea6.list_lease6(address="2001:0db8:0275:000a:0000:0000:0000:0001")),
-        "address that is not whole": _keep(kea6.list_lease6(address="2001:db8:275")),
+        "none": _keep(kea6.list_lease6(scope=kea_store.Scope.ALL)),
+        "subnet": _keep(kea6.list_lease6(subnet_id=SIX_A, scope=kea_store.Scope.ALL)),
+        "another subnet": _keep(kea6.list_lease6(subnet_id=SIX_B, scope=kea_store.Scope.ALL)),
+        "a subnet that does not exist": _keep(kea6.list_lease6(subnet_id=999, scope=kea_store.Scope.ALL)),
+        "subnet 0": _keep(kea6.list_lease6(subnet_id=0, scope=kea_store.Scope.ALL)),
+        "type 0": _keep(kea6.list_lease6(lease_type=0, scope=kea_store.Scope.ALL)),
+        "type 1": _keep(kea6.list_lease6(lease_type=1, scope=kea_store.Scope.ALL)),
+        "type 2": _keep(kea6.list_lease6(lease_type=2, scope=kea_store.Scope.ALL)),
+        "expired too": _keep(kea6.list_lease6(show_expired=True, scope=kea_store.Scope.ALL)),
+        "duid": _keep(kea6.list_lease6(duid_hex=A_EN1, scope=kea_store.Scope.ALL)),
+        "duid, lowercase and colons": _keep(
+            kea6.list_lease6(duid_hex=_colons(A_EN1).lower(), scope=kea_store.Scope.ALL)
+        ),
+        "address": _keep(kea6.list_lease6(address=f"{BLOCK[SIX_A]}:1", scope=kea_store.Scope.ALL)),
+        "address, long spelling": _keep(
+            kea6.list_lease6(address="2001:0db8:0275:000a:0000:0000:0000:0001", scope=kea_store.Scope.ALL)
+        ),
+        "address that is not whole": _keep(kea6.list_lease6(address="2001:db8:275", scope=kea_store.Scope.ALL)),
     }
 
 
 @capture("list_lease6, each kind of search", who="none")
 def _(ctx):
     return {
-        "a whole address": _keep(kea6.list_lease6(search=f"{BLOCK[SIX_A]}:1")),
-        "a whole address, long spelling": _keep(kea6.list_lease6(search="2001:0db8:0275:000a:0000:0000:0000:0001")),
-        "a whole address nobody holds": _keep(kea6.list_lease6(search=f"{BLOCK[SIX_A]}:ff")),
-        "a fragment": _keep(kea6.list_lease6(search="275:a:")),
-        "a fragment, long spelling": _keep(kea6.list_lease6(search="0275:000a")),
-        "a hostname": _keep(kea6.list_lease6(search="a-one")),
-        "a hostname, upper case": _keep(kea6.list_lease6(search="A-ONE")),
-        "a fragment of a hostname": _keep(kea6.list_lease6(search="thr")),
-        "a DUID": _keep(kea6.list_lease6(search=A_EN1)),
-        "a DUID, lowercase": _keep(kea6.list_lease6(search=A_EN1.lower())),
-        "a DUID with colons": _keep(kea6.list_lease6(search=_colons(A_EN1))),
-        "a fragment of a DUID": _keep(kea6.list_lease6(search="00000275")),
-        "a fragment of a DUID with colons": _keep(kea6.list_lease6(search="02:75:0a")),
-        "nothing": _keep(kea6.list_lease6(search="zzzz")),
+        "a whole address": _keep(kea6.list_lease6(search=f"{BLOCK[SIX_A]}:1", scope=kea_store.Scope.ALL)),
+        "a whole address, long spelling": _keep(
+            kea6.list_lease6(search="2001:0db8:0275:000a:0000:0000:0000:0001", scope=kea_store.Scope.ALL)
+        ),
+        "a whole address nobody holds": _keep(kea6.list_lease6(search=f"{BLOCK[SIX_A]}:ff", scope=kea_store.Scope.ALL)),
+        "a fragment": _keep(kea6.list_lease6(search="275:a:", scope=kea_store.Scope.ALL)),
+        "a fragment, long spelling": _keep(kea6.list_lease6(search="0275:000a", scope=kea_store.Scope.ALL)),
+        "a hostname": _keep(kea6.list_lease6(search="a-one", scope=kea_store.Scope.ALL)),
+        "a hostname, upper case": _keep(kea6.list_lease6(search="A-ONE", scope=kea_store.Scope.ALL)),
+        "a fragment of a hostname": _keep(kea6.list_lease6(search="thr", scope=kea_store.Scope.ALL)),
+        "a DUID": _keep(kea6.list_lease6(search=A_EN1, scope=kea_store.Scope.ALL)),
+        "a DUID, lowercase": _keep(kea6.list_lease6(search=A_EN1.lower(), scope=kea_store.Scope.ALL)),
+        "a DUID with colons": _keep(kea6.list_lease6(search=_colons(A_EN1), scope=kea_store.Scope.ALL)),
+        "a fragment of a DUID": _keep(kea6.list_lease6(search="00000275", scope=kea_store.Scope.ALL)),
+        "a fragment of a DUID with colons": _keep(kea6.list_lease6(search="02:75:0a", scope=kea_store.Scope.ALL)),
+        "nothing": _keep(kea6.list_lease6(search="zzzz", scope=kea_store.Scope.ALL)),
     }
 
 
 @capture("list_lease6, the combinations the callers use", who="none")
 def _(ctx):
     return {
-        "subnet and search": _keep(kea6.list_lease6(subnet_id=SIX_A, search="one")),
-        "subnet and a whole address of the other": _keep(kea6.list_lease6(subnet_id=SIX_A, search=f"{BLOCK[SIX_B]}:1")),
-        "subnet, expired too and search": _keep(kea6.list_lease6(subnet_id=SIX_B, show_expired=True, search="five")),
-        "subnet and type": _keep(kea6.list_lease6(subnet_id=SIX_A, lease_type=2)),
-        "type and expired too": _keep(kea6.list_lease6(lease_type=0, show_expired=True)),
-        "duid and expired too": _keep(kea6.list_lease6(duid_hex=_duid("en", SIX_A, 5), show_expired=True)),
-        "duid, not expired": _keep(kea6.list_lease6(duid_hex=_duid("en", SIX_A, 5))),
-        "duid and address": _keep(kea6.list_lease6(duid_hex=A_EN1, address=f"{BLOCK[SIX_A]}:4")),
+        "subnet and search": _keep(kea6.list_lease6(subnet_id=SIX_A, search="one", scope=kea_store.Scope.ALL)),
+        "subnet and a whole address of the other": _keep(
+            kea6.list_lease6(subnet_id=SIX_A, search=f"{BLOCK[SIX_B]}:1", scope=kea_store.Scope.ALL)
+        ),
+        "subnet, expired too and search": _keep(
+            kea6.list_lease6(subnet_id=SIX_B, show_expired=True, search="five", scope=kea_store.Scope.ALL)
+        ),
+        "subnet and type": _keep(kea6.list_lease6(subnet_id=SIX_A, lease_type=2, scope=kea_store.Scope.ALL)),
+        "type and expired too": _keep(kea6.list_lease6(lease_type=0, show_expired=True, scope=kea_store.Scope.ALL)),
+        "duid and expired too": _keep(
+            kea6.list_lease6(duid_hex=_duid("en", SIX_A, 5), show_expired=True, scope=kea_store.Scope.ALL)
+        ),
+        "duid, not expired": _keep(kea6.list_lease6(duid_hex=_duid("en", SIX_A, 5), scope=kea_store.Scope.ALL)),
+        "duid and address": _keep(
+            kea6.list_lease6(duid_hex=A_EN1, address=f"{BLOCK[SIX_A]}:4", scope=kea_store.Scope.ALL)
+        ),
     }
 
 
@@ -783,13 +798,13 @@ def _(ctx):
 def _(ctx):
     return _norm(
         {
-            "all": kea6.list_lease6_devices(),
-            "one subnet": kea6.list_lease6_devices(subnet_id=SIX_A),
-            "a search": kea6.list_lease6_devices(search="three"),
-            "a search that is a DUID": kea6.list_lease6_devices(search=A_EN1),
-            "scoped to subnet 275": kea6.list_lease6_devices(allowed_subnet_ids={SIX_A}),
-            "scoped to subnet 276": kea6.list_lease6_devices(allowed_subnet_ids=[SIX_B]),
-            "scoped to nothing": kea6.list_lease6_devices(allowed_subnet_ids=set()),
+            "all": kea6.list_lease6_devices(scope=kea_store.Scope.ALL),
+            "one subnet": kea6.list_lease6_devices(subnet_id=SIX_A, scope=kea_store.Scope.ALL),
+            "a search": kea6.list_lease6_devices(search="three", scope=kea_store.Scope.ALL),
+            "a search that is a DUID": kea6.list_lease6_devices(search=A_EN1, scope=kea_store.Scope.ALL),
+            "scoped to subnet 275": kea6.list_lease6_devices(scope=kea_store.Scope.of({SIX_A})),
+            "scoped to subnet 276": kea6.list_lease6_devices(scope=kea_store.Scope.of([SIX_B])),
+            "scoped to nothing": kea6.list_lease6_devices(scope=kea_store.Scope.of(set())),
         }
     )
 
@@ -798,9 +813,9 @@ def _(ctx):
 def _(ctx):
     return _norm(
         {
-            "by hardware address": kea6.lease6_by_hwaddr_mac(),
-            "without, all": kea6.lease6_devices_without_hwaddr(),
-            "without, one subnet": kea6.lease6_devices_without_hwaddr(subnet_id=SIX_B),
+            "by hardware address": kea6.lease6_by_hwaddr_mac(scope=kea_store.Scope.ALL),
+            "without, all": kea6.lease6_devices_without_hwaddr(scope=kea_store.Scope.ALL),
+            "without, one subnet": kea6.lease6_devices_without_hwaddr(subnet_id=SIX_B, scope=kea_store.Scope.ALL),
         }
     )
 
@@ -837,14 +852,42 @@ def _(ctx):
     )
 
 
+def _raw_of(row):
+    """(Q276) The shape a row of `lease6` had when the door gave it as the database wrote it (`lease6_rows`, removed in Q276), made from the row
+    `lease6_page` gives: the same facts, so the record of Q275 is compared as it was written and is not re-recorded."""
+    return {
+        "address": ipaddress.IPv6Address(row["address"]).packed,
+        "duid_hex": row["duid_hex"],
+        "expire": row["expire"],
+        "hostname": row["hostname"] or None,
+        "hwaddr_hex": row["mac"].replace(":", "").upper() if row["mac_source"] == "hwaddr" else None,
+        "iaid": row["iaid"],
+        "lease_type": row["lease_type"],
+        "obtained": row["obtained"],
+        "past_expiry": 1 if row["expire"] < datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) else 0,
+        "pref_lifetime": row["pref_lifetime"],
+        "prefix_len": row["prefix_len"],
+        "state": row["state"],
+        "subnet_id": row["subnet_id"],
+        "valid_lifetime": row["valid_lifetime"],
+    }
+
+
+def _lease6_rows(**query):
+    """(Q276) What the removed `kea_store.lease6_rows(where, params, scope=...)` read, asked through `lease6_page`: every row of the scope in address order."""
+    page = kea_store.lease6_page(kea_store.Lease6Query(**query), scope=kea_store.Scope.ALL)
+    return [_raw_of(row) for row in page.rows]
+
+
 @capture("the door, lease6_rows and active_lease6_counts", who="none")
 def _(ctx):
     every = kea_store.Scope.ALL
     return _norm(
         {
-            "every row": kea_store.lease6_rows("1=1", [], scope=every),
-            "the current ones": kea_store.lease6_rows(leases_sql.ACTIVE_LEASE6, [], scope=every),
-            "one subnet and a type": kea_store.lease6_rows("subnet_id=%s AND lease_type=%s", [SIX_B, 2], scope=every),
+            # (Q276) the vector's key keeps the name of the Q275 function; these are the same three reads through `lease6_page`
+            "every row": _lease6_rows(show_expired=True),
+            "the current ones": _lease6_rows(),
+            "one subnet and a type": _lease6_rows(show_expired=True, subnet_id=SIX_B, lease_type=2),
             # (Q275) the statement has a GROUP BY and no ORDER BY, so the order of its rows is the database's own: sorted here, as Q259 sorts a read of that kind
             "counts": sorted(
                 kea_store.active_lease6_counts(scope=every), key=lambda r: (r["subnet_id"], r["lease_type"])
@@ -1139,9 +1182,11 @@ class TestTheKnownShapes:
         assert len(hosts) == 4, "and it is one of the four hosts the lists and the dashboard count"
 
     def test_a_second_address_of_one_client_is_two_leases_and_one_device_row(self, db):
-        held = [lease["address"] for lease in kea6.list_lease6(duid_hex=A_EN1)]
+        held = [lease["address"] for lease in kea6.list_lease6(duid_hex=A_EN1, scope=kea_store.Scope.ALL)]
         assert held == ["2001:db8:275:a::1", "2001:db8:275:a::4"]
-        devices = [d for d in kea6.list_lease6_devices(subnet_id=SIX_A) if d["duid_hex"] == A_EN1]
+        devices = [
+            d for d in kea6.list_lease6_devices(subnet_id=SIX_A, scope=kea_store.Scope.ALL) if d["duid_hex"] == A_EN1
+        ]
         assert len(devices) == 1 and [a["address"] for a in devices[0]["addresses"]] == held
         assert kea6.count_lease6_by_subnet()[SIX_A]["IA_NA"] == 5, "the two addresses are counted as two"
 
@@ -1151,6 +1196,10 @@ class TestTheKnownShapes:
         assert kea_store.engine().leases == "sql"
         monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", False)
         assert kea_store.engine().leases == "api", "this install reads its v4 leases from Kea itself"
+        monkeypatch.setattr(
+            extensions, "KEA6_DB_HOLDS_LEASES", True
+        )  # (Q276) as the install that writes `[kea6_db] leases = yes` has it
+        assert kea_store.engine6() == kea_store.SQL
         assert kea_store.supports("ipv6")[0] is True, (
             "the IPv6 gate follows the IPv6 database, not where the IPv4 leases are read"
         )
@@ -1179,12 +1228,26 @@ class TestTheKnownShapes:
         logs" over an empty table. Now the store refuses the read before any connection, with its own sentence, and the views show that sentence (`tests/test_q275_why.py`)."""
         monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
         monkeypatch.setattr(extensions, "KEA6_DB_HOST", "")
-        for name in ("leases v6, every subnet", "reservations v6, every subnet", "devices v6, every subnet"):
+        answer = _live("reservations v6, every subnet", "all", app.test_client(), db)
+        assert answer["status"] == 200 and answer["addresses"] == []
+        assert answer["notes"] == ["this install has none configured for IPv6"]
+        # (Q276) the one answer of this test that moved, on purpose: an install with no database for IPv6 now reads its IPv6 LEASES from kea-dhcp6 (`engine6()`
+        # is `API`), so the Leases and Devices lists no longer say "none configured for IPv6" (that sentence is about reservations only now): with no
+        # real Kea to answer them they say what kea-dhcp6 said (this file's stand-in Kea answers a `lease6-` command with a reply that holds no leases), and
+        # the read raises `StoreUnavailable` where it raised `NotOnThisStore`.
+        for name, path in (
+            ("leases v6, every subnet", "/leases?view=v6"),
+            ("devices v6, every subnet", "/devices?view=v6"),
+        ):
             answer = _live(name, "all", app.test_client(), db)
             assert answer["status"] == 200 and answer["addresses"] == [], name
-            assert answer["notes"] == ["this install has none configured for IPv6"], name
-        with pytest.raises(kea_store.NotOnThisStore):
-            kea6.list_lease6()
+            assert answer["notes"] == [], name
+            page = _sign_in(app.test_client(), db, "all").get(path).get_data(as_text=True)
+            assert "kea-dhcp6 (" in page and "none configured for IPv6" not in page, name
+        assert kea_store.engine6() == kea_store.API
+        with pytest.raises(kea_store.StoreUnavailable) as unanswered:
+            kea6.list_lease6(scope=kea_store.Scope.ALL)
+        assert "kea-dhcp6" in unanswered.value.sentence
         with pytest.raises(kea_store.NotOnThisStore):
             kea6.get_ipv6_reservations()
 
@@ -1268,7 +1331,16 @@ class TestWhatTheRecordShowsThatIsNotRight:
 # ── the places the program reaches Kea's IPv6 tables, over the WHOLE tree ──────────────────
 
 #: Calls of what opens the v6 database or reads the v6 tables, by name (any attribute or plain name).
-_V6_CALLS = {"kea6_db", "get_kea6_db", "statements6", "lease6_rows", "active_lease6_counts"}
+#: (Q276) `lease6_rows` is gone from the door: its successors are the three reads and the release that name an IPv6 lease, so they are the names looked for now.
+_V6_CALLS = {
+    "kea6_db",
+    "get_kea6_db",
+    "statements6",
+    "lease6_page",
+    "lease6_to_release",
+    "release_lease6",
+    "active_lease6_counts",
+}
 _V6_STATEMENT = re.compile(r"^kea6_\w+_\d+$")
 #: Strings that name a v6 table of Kea's, or a column only the v6 side has.
 _V6_TEXT = re.compile(r"(?<![\w-])(?:lease6|ipv6_reservations|dhcp6_subnet_id|dhcp6_client_classes)(?![\w-])", re.I)
@@ -1276,22 +1348,31 @@ _V6_HISTORY = re.compile(r"(?<![\w-])lease6_history(?![\w-])", re.I)
 _DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 #: `file::function` -> why it is there. A new one fails until it is added HERE and the record above holds what it answers. The first block is the calls
-#: (`kea6_db(`, `get_kea6_db(`, `statements6(`, `lease6_rows(`, `active_lease6_counts(`, a `kea6_*_N` statement), the second the SQL text
+#: (`kea6_db(`, `get_kea6_db(`, `statements6(`, `lease6_page(`, `lease6_to_release(`, `release_lease6(`, `active_lease6_counts(`, a `kea6_*_N` statement), the second the SQL text
 #: (a string naming `lease6`, `ipv6_reservations`, `dhcp6_subnet_id` or `dhcp6_client_classes`), the third the text naming Jen's own `lease6_history`.
 V6_CALLS = {
+    "jen/routes/leases.py::_lease6_to_release_of_mine": "(Q276) the lease a release is about, through the door, then held to the caller's subnets",
+    "jen/routes/leases.py::_leases_v6": "(Q276) the IPv6 Leases list: one page of leases through the door, in the caller's scope",
+    "jen/routes/leases.py::bulk_release_leases6": "(Q276) a bulk release of IPv6 leases, each through the door",
+    "jen/routes/leases.py::release_lease6": "(Q276) the release of one IPv6 lease, through the door",
     "jen/services/kea6.py::count_lease6_by_subnet": "the one aggregate of current leases per subnet and type, through the door",
     "jen/services/kea6.py::count_reservations6_by_subnet": "the one aggregate of reservations per subnet and type, on the v6 statements",
     "jen/services/kea6.py::get_ipv6_reservations": "the hosts with a v6 subnet and their address and prefix entries, on the v6 statements",
-    "jen/services/kea6.py::list_lease6": "every v6 lease read of the program, through the door's lease6_rows",
+    "jen/services/kea6.py::list_lease6": "every v6 lease read of the services, through the door's lease6_page",
     "jen/services/kea_store/__init__.py::active_lease6_counts": "the door's function of that name, a call of the engine's",
-    "jen/services/kea_store/__init__.py::lease6_rows": "the door's function of that name, a call of the engine's",
+    "jen/services/kea_store/__init__.py::lease6_page": "(Q276) the door's function of that name, a call of the engine's (it replaced `lease6_rows`)",
+    "jen/services/kea_store/__init__.py::lease6_to_release": "(Q276) the door's read of the lease a release is about, a call of the engine's",
+    "jen/services/kea_store/__init__.py::release_lease6": "(Q276) the door's release of an IPv6 lease, a call of the engine's",
     "jen/services/kea_store/__init__.py::statements6": "the door's function of that name, a call of the engine's",
     "jen/services/kea_store/sql_engine.py::active_lease6_counts": "the SQL engine opens the v6 database for the aggregate",
-    "jen/services/kea_store/sql_engine.py::lease6_rows": "the SQL engine opens the v6 database for the rows",
+    "jen/services/kea_store/sql_engine.py::lease6_page": "(Q276) the SQL engine opens the v6 database for the rows (it replaced `lease6_rows`)",
+    "jen/services/kea_store/sql_engine.py::lease6_to_release": "(Q276) the SQL engine opens the v6 database for the lease a release is about",
+    "jen/services/kea_store/sql_engine.py::release_lease6": "(Q276) the SQL engine opens the v6 database to delete one lease",
     "jen/services/kea_store/sql_engine.py::statements6": "the SQL engine opens the v6 database for the statements session",
 }
 V6_TEXT = {
     "jen/services/dbexport.py::<module>": "the groups of tables the export of Kea's database writes: SQL-only by decision",
+    "jen/services/kea_store/__init__.py::<module>": "(Q276) the door's `__all__` names the row type `Lease6`, which is not a table",
     "jen/services/dbexport.py::import_kea": "the restore of an export puts the v6 tables back: SQL-only by decision",
     "jen/services/kea6.py::get_ipv6_reservations": "the WHERE of the reservation read: `dhcp6_subnet_id IS NOT NULL`",
     "jen/services/kea_store/no_database.py::<module>": "the sentence of an install with no Kea database names the tables",
@@ -1300,7 +1381,9 @@ V6_TEXT = {
     "jen/services/kea_store/sql_engine.py::Statements.kea6_get_ipv6_reservations_2": "the hosts that have a v6 subnet",
     "jen/services/kea_store/sql_engine.py::Statements.reservations_import_reservations_1": "the one raw INSERT INTO hosts, which names the v6 subnet column",
     "jen/services/kea_store/sql_engine.py::active_lease6_counts": "the aggregate over lease6",
-    "jen/services/kea_store/sql_engine.py::lease6_rows": "the rows of lease6",
+    "jen/services/kea_store/sql_engine.py::lease6_page": "(Q276) the rows of lease6 (it replaced `lease6_rows`)",
+    "jen/services/kea_store/sql_engine.py::lease6_to_release": "(Q276) the one current lease6 row a release is about",
+    "jen/services/kea_store/sql_engine.py::release_lease6": "(Q276) the DELETE of one lease6 row",
 }
 V6_HISTORY_TEXT = {
     "jen/models/migrations.py::<module>": "the list of tables the migrations name",

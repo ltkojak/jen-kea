@@ -627,6 +627,7 @@ def test_jens_ipv6_readers_return_addresses_from_iscs_binary_columns(kea, monkey
     `reservation-add` / a real DHCPv6 exchange."""
     import jen.models.db as db_mod
     from jen.services import kea6
+    from jen.services.kea_store import Scope
 
     monkeypatch.setattr(db_mod, "get_kea6_db", lambda: kea)
     monkeypatch.setattr(kea, "close", lambda: None)
@@ -660,12 +661,12 @@ def test_jens_ipv6_readers_return_addresses_from_iscs_binary_columns(kea, monkey
         assert by_type["IA_PD"]["address"] == "2001:db8:71:1000::", by_type
         assert by_type["IA_PD"]["excluded_prefix"] == "2001:db8:71:10ff::", by_type
 
-        found = [r for r in kea6.list_lease6(subnet_id=71) if r["hostname"] == "q130-lease"]
+        found = [r for r in kea6.list_lease6(subnet_id=71, scope=Scope.ALL) if r["hostname"] == "q130-lease"]
         assert [r["address"] for r in found] == ["2001:db8:71::5"], found
         # the exact search (INET6_ATON) and a fragment (filtered in Python) both find it; a neighbor does not
-        assert [r["address"] for r in kea6.list_lease6(search="2001:db8:71::5")] == ["2001:db8:71::5"]
-        assert [r["address"] for r in kea6.list_lease6(search="db8:71")] == ["2001:db8:71::5"]
-        assert kea6.list_lease6(search="2001:db8:71::50") == []
+        assert [r["address"] for r in kea6.list_lease6(search="2001:db8:71::5", scope=Scope.ALL)] == ["2001:db8:71::5"]
+        assert [r["address"] for r in kea6.list_lease6(search="db8:71", scope=Scope.ALL)] == ["2001:db8:71::5"]
+        assert kea6.list_lease6(search="2001:db8:71::50", scope=Scope.ALL) == []
     finally:
         with kea.cursor() as cur:
             cur.execute("DELETE FROM lease6 WHERE hostname LIKE 'q130%'")

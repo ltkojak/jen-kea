@@ -22,6 +22,9 @@ import urllib.request
 import pytest
 
 URL6 = os.environ.get("KEA_COMPAT_URL6", "")
+#: (Q276) the second daemon, on a lease file with no hosts database; `ask` talks to whichever daemon the running test was given (`_target`)
+URL6F = os.environ.get("KEA_COMPAT_URL6F", "")
+TARGET = {"url": URL6}
 USER = os.environ.get("KEA_COMPAT_USER", "")
 PASS = os.environ.get("KEA_COMPAT_PASS", "")
 
@@ -67,7 +70,7 @@ def ask(command, arguments=None):
     if arguments is not None:
         body["arguments"] = arguments
     request = urllib.request.Request(  # nosec B310 - the compat job's own loopback daemon
-        URL6, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}
+        TARGET["url"], data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}
     )
     if USER:
         token = base64.b64encode(f"{USER}:{PASS}".encode()).decode()
@@ -160,7 +163,16 @@ def _put_back_the_file_reservation():
 
 
 @pytest.fixture(autouse=True)
-def clean_up():
+def _target(request):
+    """(Q276) A test that asks for the `kea6f` fixture talks to the daemon on a lease file; every other test to the first daemon. Set up before `clean_up` and torn down after it,
+    so the clean-up goes to the daemon the test used."""
+    TARGET["url"] = URL6F if "kea6f" in request.fixturenames else URL6
+    yield
+    TARGET["url"] = URL6
+
+
+@pytest.fixture(autouse=True)
+def clean_up(_target):
     yield
     for address, lease_type in MINE["leases"]:
         ask("lease6-del", {"ip-address": address, "type": lease_type})
@@ -513,7 +525,9 @@ def test_with_a_hosts_database_all_writes_both_and_get_all_then_returns_it_twice
         assert twice == 2, (target, twice)
 
 
-def test_without_a_hosts_database_no_target_default_and_database_fail_and_memory_and_all_write_the_running_config():
+def test_without_a_hosts_database_no_target_default_and_database_fail_and_memory_and_all_write_the_running_config(
+    kea6f,
+):
     need_no_hosts_database()
     for n, target in ((65, None), (66, "default"), (67, "database")):
         assert add_host(host(n, f"2001:db8:1::50{n:02x}"), target=target)["result"] == 1, target
@@ -528,7 +542,7 @@ def test_without_a_hosts_database_no_target_default_and_database_fail_and_memory
     assert len(in_config) == 2, "memory and all each put one host in the running configuration"
 
 
-def test_without_a_hosts_database_update_and_del_with_no_target_fail():
+def test_without_a_hosts_database_update_and_del_with_no_target_fail(kea6f):
     need_no_hosts_database()
     update = ask("reservation-update", {"reservation": host(70, "2001:db8:1::5020")})
     delete = ask("reservation-del", {"subnet-id": 1, "identifier-type": "duid", "identifier": duid(70)})
@@ -610,3 +624,74 @@ def test_the_daemon_has_neither_expire_nor_a_v4_ip_address_field_anywhere_in_a_r
     for h in get_all_hosts(2):
         assert "ip-address" not in h
         assert "ip-addresses" in h and "prefixes" in h
+
+
+# ------------------------------------------------------------------ (Q276) a kea-dhcp6 on a lease file
+
+
+@pytest.mark.usefixtures("kea6f")
+class TestALeaseFileKeaDhcp6:
+    """(Q276) The lease facts Jen's IPv6 reader leans on when an install keeps no Kea database (`[kea6_db]` blank and `[kea_db] leases = no`): every test asks the SECOND daemon of
+    the leg, the one on a lease file with no hosts database (`KEA_COMPAT_URL6F`, workflow step "Start kea-dhcp6 on a lease file"). The tests add what they need with `lease6-add` and the
+    autouse `clean_up` removes it with `lease6-del` by address and type."""
+
+    def test_the_daemon_has_no_hosts_database(self):
+        need_no_hosts_database()
+        assert dhcp6_section()["lease-database"]["type"] == "memfile"
+
+    def test_get_page_walks_by_from_and_limit_in_ascending_address_order_and_a_short_page_ends_the_walk(self):
+        ours = [f"2001:db8:3::7f{i:02x}" for i in range(5)]
+        for i, address in enumerate(reversed(ours)):  # added out of order on purpose
+            assert lease(address, 200 + i)["result"] == 0
+        seen, start, pages = [], "start", 0
+        while True:
+            reply = ask("lease6-get-page", {"from": start, "limit": 2})
+            pages += 1
+            got = args_of(reply).get("leases", [])
+            if reply["result"] == 3:
+                assert got == []
+                break
+            assert reply["result"] == 0
+            assert args_of(reply)["count"] == len(got) <= 2
+            seen += [x["ip-address"] for x in got]
+            if len(got) < 2:
+                break
+            start = got[-1]["ip-address"]
+            assert pages < 500
+        assert [a for a in seen if a in ours] == ours, "the walk is in ascending address order"
+        assert len(seen) == len(set(seen)), "the walk repeated an address"
+
+    def test_a_delegated_prefix_is_result_3_by_get_without_its_type_and_found_with_it(self):
+        assert lease("2001:db8:8000:700::", 210, subnet=PD_SUBNET, type="IA_PD", **{"prefix-len": 56})["result"] == 0
+        assert get_lease("2001:db8:8000:700::")["result"] == 3
+        found = args_of(get_lease("2001:db8:8000:700::", "IA_PD"))
+        assert found["type"] == "IA_PD" and found["prefix-len"] == 56
+
+    def test_lease6_del_of_a_prefix_needs_the_type_too(self):
+        assert lease("2001:db8:8000:800::", 211, subnet=PD_SUBNET, type="IA_PD", **{"prefix-len": 56})["result"] == 0
+        assert ask("lease6-del", {"ip-address": "2001:db8:8000:800::"})["result"] == 3
+        assert get_lease("2001:db8:8000:800::", "IA_PD")["result"] == 0, "the untyped delete removed nothing"
+        assert ask("lease6-del", {"ip-address": "2001:db8:8000:800::", "type": "IA_PD"})["result"] == 0
+        assert get_lease("2001:db8:8000:800::", "IA_PD")["result"] == 3
+
+    def test_lease6_del_twice_is_0_then_3(self):
+        assert lease("2001:db8:3::7f10", 212)["result"] == 0
+        assert ask("lease6-del", {"ip-address": "2001:db8:3::7f10"})["result"] == 0
+        assert ask("lease6-del", {"ip-address": "2001:db8:3::7f10"})["result"] == 3
+        assert get_lease("2001:db8:3::7f10")["result"] == 3
+
+    def test_lease6_get_by_duid_returns_the_addresses_and_the_prefix_of_the_client(self):
+        assert lease("2001:db8:3::7f20", 213)["result"] == 0
+        assert lease("2001:db8:3::7f21", 213, iaid=214)["result"] == 0
+        assert (
+            lease("2001:db8:8000:900::", 213, subnet=PD_SUBNET, type="IA_PD", iaid=215, **{"prefix-len": 56})["result"]
+            == 0
+        )
+        reply = ask("lease6-get-by-duid", {"duid": duid(213)})
+        assert reply["result"] == 0
+        assert {(x["ip-address"], x["type"]) for x in args_of(reply)["leases"]} == {
+            ("2001:db8:3::7f20", "IA_NA"),
+            ("2001:db8:3::7f21", "IA_NA"),
+            ("2001:db8:8000:900::", "IA_PD"),
+        }
+        assert ask("lease6-get-by-duid", {"duid": duid(99998)})["result"] == 3

@@ -19,6 +19,7 @@ import jen.models.user as __user
 import jen.services.auth as __auth
 import jen.services.capabilities as __caps
 import jen.services.dhcp_options as __opts
+import jen.services.ipv6_cards as __cards
 import jen.services.isc_dhcp_import as __isc
 import jen.services.kea as __kea
 import jen.services.kea6 as __kea6
@@ -37,7 +38,6 @@ from jen.services.access import (
     accessible_subnet6_map,
     assert_subnet6_access,
     can_access_subnet6,
-    paired_v4_id,
     scope_for_user,
 )
 from jen.services.access import admin_required as _admin_required
@@ -314,30 +314,9 @@ def _get_subnets6_data(visible6) -> list:
     """
     if not __kea6.is_ipv6_enabled() or not extensions.SUBNET6_MAP:
         return []
-    supported, why = __store.supports("ipv6")
-    if not supported:
-        # (Q275) no database is configured for IPv6: the sentence, and no card of zeros
-        if visible6:
-            flash(why, "error")
-        return []
-    result = []
-    for subnet_id, info in visible6.items():
-        try:
-            active = len(__kea6.list_lease6(subnet_id=subnet_id))
-            reserved = len(__kea6.get_ipv6_reservations(subnet_id=subnet_id))
-        except Exception:
-            active = reserved = 0
-        result.append(
-            {
-                "id": subnet_id,
-                "name": info["name"],
-                "cidr": info["cidr"],
-                "paired_v4_id": paired_v4_id(subnet_id),
-                "active": active,
-                "reserved": reserved,
-            }
-        )
-    return result
+    # (Q276) the leases are one read over the caller's subnets; where the install cannot read IPv6 reservations the card still shows the leases
+    # and an em dash for Reserved (the sentence as its title), and the page no longer flashes the sentence
+    return __cards.subnet6_cards(dict(visible6))
 
 
 def _get_subnet_kea_data(subnet_id):

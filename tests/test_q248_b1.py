@@ -74,8 +74,10 @@ class TestReservedIsSaidOfLeases:
         assert "totalReserved += reservedLeases;" in src and "totalReservations += reservations;" in src
         assert "(s.reservations || 0).toLocaleString('en-US') + ' reserved'" not in src
         assert "' reserved';" in src and "' reservations')" in src
-        # the IPv6 figures are reservations too
-        assert "s6.reserved|plural('reservation')" in src and "{{ s6.reserved|number }} reserved" not in src
+        # the IPv6 figures are reservations too; (Q276) the dashboard's IPv6 line is written by the one macro of `_ipv6_figures.html`
+        figures = _src("_ipv6_figures.html")
+        assert "{{ meta_line(s6) }}" in src and "s6.reserved|plural('reservation')" in figures
+        assert "{{ s6.reserved|number }} reserved" not in src + figures
 
     def test_the_reports_series_are_named_for_what_they_count(self):
         src = _src("reports.html")

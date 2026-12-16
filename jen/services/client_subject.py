@@ -368,7 +368,10 @@ def load_leases6(mac: str, accessible_v4_ids=None) -> list[dict]:
 
         if not __kea6.is_ipv6_enabled():
             return []
-        addrs = __kea6.lease6_by_hwaddr_mac().get(mac, [])
+        from jen.services import kea_store as __store6
+
+        # every subnet: the caller's subnets are applied to the answer just below (`subnet6_visible`), or by `authorize`
+        addrs = __kea6.lease6_by_hwaddr_mac(scope=__store6.Scope.ALL).get(mac, [])
         if accessible_v4_ids is not None:
             from jen.services.access import subnet6_visible
 
@@ -420,8 +423,12 @@ def load_leases6_for(duid_hex: str = "", address: str = "") -> list[dict]:
         return []
     try:
         from jen.services import kea6 as __kea6
+        from jen.services import kea_store as __store6
 
-        rows = __kea6.list_lease6(show_expired=False, duid_hex=duid_hex or None, address=address or None)
+        # every subnet: `authorize` judges each lease of the answer against the caller's subnets
+        rows = __kea6.list_lease6(
+            show_expired=False, duid_hex=duid_hex or None, address=address or None, scope=__store6.Scope.ALL
+        )
     except Exception as e:
         logger.error(f"client_subject: v6 lease lookup failed for duid={duid_hex!r} address={address!r}: {e}")
         return []

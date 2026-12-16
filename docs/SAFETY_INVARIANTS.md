@@ -1739,6 +1739,7 @@ second request is made. No bundled `plugin.py` calls `urlopen`.
 **Enforced at.** `jen/services/plugin_store.py` (`reservations4`); `jen/services/kea_store/__init__.py` (`refuse_if_kea_stopped`); `plugins/dns-sync/plugin.py` (`_ipam_for_subnets`, `_target_subnets_strict`, `_plan_for_target`, `_open_no_redirect`); `plugins/presence/plugin.py` (`_has_active_lease`, `_open_no_redirect`).
 **Tests.**
 - `tests/test_q272.py::TestEveryReservationOrARaise`
+- `tests/test_q274.py::TestWhatLeavesJenWholeAsksKeaNow`
 - `tests/test_q272_plugins.py::TestSyncWhileKeaDoesNotAnswer`
 - `tests/test_q272_plugins.py::TestTheIpamSourceOnTheRealDriver`
 - `tests/test_q272_plugins.py::TestAMalformedSavedScope`
@@ -1771,23 +1772,44 @@ reservation may use the reading that was kept (`require_config_rows()`, KEASTORE
 
 ### KEASTORE-027 - A second Kea server answers for the first only when it says it runs HA
 **Rule.** `kea.get_active_kea_server()` chooses a server other than the first configured one only when that server answers `ha-heartbeat` (Kea's own word that it runs HA; Jen does not ask whose
-partner it is), and never when the first server itself last answered that it runs no HA (Q275: Kea's own `result` 2, never a timeout; `_active_server_cache["first_runs_ha"]`). Two servers with no HA between them have their own leases and their own configuration: with the first one down the answer is the first one, and every read through it is "did not answer".
+partner it is), and never when the first server itself last answered that it runs no HA (Q275: Kea's own `result` 2, never a timeout; `_active_server_cache["first_runs_ha"]`). Two servers with no HA between them have their own leases and their own configuration: with the first one down the answer is the first one, and every read through it is "did not answer". (Q276, BX2) A first server that is up but does not answer `ha-heartbeat` (a reply with `transport`) is forgotten as "no HA": a silence says nothing either way. (BX9, older, registered) With two HA pairs Jen does not ask whose partner a server is: the other pair's primary may stand in.
 The lease store (`kea_store/api_engine.py`) and the reservation store (`kea_store/host_set.py`) ask that one function.
 **Established.** Q274 (BV24 of the pass on v7.3.1: the Leases page of a lease-file install showed the second server's empty list as the leases while the first was stopped; lease-file scenario 31 of the system run); Q275 (BW6 of the pass on v7.3.2: with three servers, a second one in HA with a third no longer stands in for a stopped first one that said it runs no HA).
 **Enforced at.** `jen/services/kea.py` (`get_active_kea_server`).
 **Tests.**
 - `tests/test_q274.py::TestAServerThatIsNotAnHaPartnerNeverStandsIn`
+- `tests/test_q274.py::TestASilentFirstServerIsNotRememberedAsHavingNoHa`
 
 ### KEASTORE-028 - An IPv6 read with no database configured for IPv6 is refused with the store's own sentence
-**Rule.** `kea_store.lease6_rows`, `kea_store.active_lease6_counts` and `kea_store.statements6` raise `NotOnThisStore` with `NO_IPV6_DATABASE` (or `IPV6_DATABASE_WITHHELD`) before any connection when
-`[kea6_db]` has no host (it is `[kea_db]` when left blank) or its password is withheld, and `kea_store.supports("ipv6")` answers the same question for a page that asks first. A page shows that sentence
-and never "Check server logs", and no page reads `extensions.KEA6_DB_HOST` itself. The gate is the IPv6 database, not where the IPv4 leases or reservations are read.
+**Rule.** `kea_store.statements6` (the IPv6 reservations) raises `NotOnThisStore` with `NO_IPV6_DATABASE` (or `IPV6_DATABASE_WITHHELD`) before any connection when
+`[kea6_db]` has no host (it is `[kea_db]` when it has no host line) or its password is withheld, and `kea_store.supports("ipv6")` answers the same question for a page that asks first. A page shows that sentence
+and never "Check server logs", and no page reads `extensions.KEA6_DB_HOST` itself. The gate is the IPv6 database, not where the IPv4 leases or reservations are read. Since Q276 the gate is about
+RESERVATIONS: the IPv6 leases of an install with no IPv6 database are read from kea-dhcp6 itself (KEASTORE-029), and a lease read is refused here only for a withheld password.
 **Established.** Q275 (the first Q of 7.4.0: on an install with no Kea MySQL database the IPv6 lists said "Could not load IPv6 leases. Check server logs for details." over an empty table and the cards showed zeros).
 **Enforced at.** `jen/services/kea_store/__init__.py` (`_ipv6_database`, `_needs_ipv6_database`).
 **Tests.**
 - `tests/test_q275_why.py::TestTheStoreSaysWhy`
 - `tests/test_q275_why.py::TestTheIpv6PagesSayWhy`
 - `tests/test_q275_why.py::TestWhoAsks`
+
+### KEASTORE-029 - An IPv6 lease is read through the door with the caller's scope, from either engine, and a read that could not be made is an error
+**Rule.** Every reader of Kea's IPv6 leases calls `kea_store.lease6_page`, `active_lease6_counts`, `lease6_to_release` or `release_lease6`, each with a required keyword `scope` of IPv6 subnet ids
+(`access.scope6_for_user()` for an account). `kea_store.engine6()` chooses the engine from `jen.config` alone: `lease6` in `[kea6_db]` where that section names a host and does not say `leases = no`
+(`[kea_db] leases` when it is not written), else kea-dhcp6 itself (`api_engine6`, the only module that sends a `lease6-` command; `lease6-get-all` is never sent). Both engines answer rows of one shape
+(`kea_store/lease6.py`) with the same rows, counts, order and pages for the same query and scope; the scope is in the SQL statement and in the walk of the reading, so a lease of a subnet outside it is never
+returned or counted. A read that could not be made raises `StoreUnavailable` with a sentence a page may show, never an empty list or a zero. A release reads the lease first, sends kea-dhcp6 the lease's own type
+(a delegated prefix is not found without it), goes to every configured server with the active one first, and forgets the reading. Named differences: a lease that never expires is current from kea-dhcp6 and
+not in Kea's database row (as KEASTORE-010 says for IPv4); the server asked is the one IPv4 is read from, and kea-dhcp6's own HA state is not asked (registered for the HA step of 7.4.0).
+**Established.** Q276 (the second Q of 7.4.0: IPv6 leases were read by one SQL statement with the scope applied in Python by each caller, and an install with no Kea database had no IPv6 leases at all).
+**Enforced at.** `jen/services/kea_store/__init__.py` (`engine6`, `_leases6`, `_leases6_of_every_subnet`, `lease6_page`), `jen/services/kea_store/api_engine6.py` (`_reply`, `_lease`, `_walk_every_lease`, `release_lease6`), `jen/services/kea_store/sql_engine.py` (`lease6_page`, `active_lease6_counts`).
+**Tests.**
+- `tests/test_q276_engine.py::TestTheDoor`
+- `tests/test_q276_engine.py::TestWhichEngine`
+- `tests/test_q276_engine.py::TestFromKeaDhcp6`
+- `tests/test_q276_engine.py::TestAReadThatCouldNotBeMade`
+- `tests/test_q276_engine.py::TestOneModuleSendsLease6`
+- `tests/test_q276_engine.py::TestBothEnginesAnswerTheSame`
+- `tests/test_q276_engine.py::TestTheStandInAnswersAsKeaDoes`
 
 ## Retired ids
 

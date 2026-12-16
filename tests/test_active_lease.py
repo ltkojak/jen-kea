@@ -17,6 +17,7 @@ import pytest
 from jen import extensions
 from jen.services import client_subject as cs
 from jen.services import kea6
+from jen.services.kea_store import Scope
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GHOST_MAC = "aa:bb:cc:dd:ee:71"
@@ -67,7 +68,9 @@ class TestTheSourceHasOneSpelling:
             "jen/services/fingerprint.py",
         ):
             assert "FROM lease4" not in (ROOT / moved_from).read_text(encoding="utf-8"), moved_from
-        assert "where.append(ACTIVE_LEASE6)" in (ROOT / "jen/services/kea6.py").read_text(encoding="utf-8")
+        # (Q276) the IPv6 list's WHERE moved with `list_lease6`'s body to the engine's `lease6_page`
+        assert "where.append(ACTIVE_LEASE6)" in text
+        assert "where.append(ACTIVE_LEASE6)" not in (ROOT / "jen/services/kea6.py").read_text(encoding="utf-8")
 
 
 # ── v5.68.0-beta.18 (Q153): the guard is the WHOLE tree, not a file list ───────────────────────────────────────────────────────────
@@ -282,17 +285,17 @@ class TestTheV6Twin:
         _wipe(db)
 
     def test_the_default_read_is_the_active_rows_only(self, v6):
-        got = {r["address"]: r for r in kea6.list_lease6(subnet_id=771)}
+        got = {r["address"]: r for r in kea6.list_lease6(subnet_id=771, scope=Scope.ALL)}
         assert set(got) == {"2001:db8:71::2"} and got["2001:db8:71::2"]["expired"] is False
 
     def test_the_historical_read_keeps_every_row_and_flags_the_expired_ones(self, v6):
-        got = {r["address"]: r["expired"] for r in kea6.list_lease6(subnet_id=771, show_expired=True)}
+        got = {r["address"]: r["expired"] for r in kea6.list_lease6(subnet_id=771, show_expired=True, scope=Scope.ALL)}
         assert got == {"2001:db8:71::1": True, "2001:db8:71::2": False, "2001:db8:71::3": True}
 
     def test_the_devices_and_the_counts_built_on_it_follow(self, v6):
-        assert [a["address"] for d in kea6.list_lease6_devices(subnet_id=771) for a in d["addresses"]] == [
-            "2001:db8:71::2"
-        ]
+        assert [
+            a["address"] for d in kea6.list_lease6_devices(subnet_id=771, scope=Scope.ALL) for a in d["addresses"]
+        ] == ["2001:db8:71::2"]
 
 
 @pytest.fixture

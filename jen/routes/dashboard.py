@@ -19,6 +19,7 @@ import jen.services.dashboard_catalog as __dcatalog
 import jen.services.dashboard_prefs as __dprefs
 import jen.services.fingerprint as __fp
 import jen.services.health as __health
+import jen.services.ipv6_cards as __cards
 import jen.services.kea as __kea
 import jen.services.kea6 as __kea6
 import jen.services.kea_config_view as __view
@@ -28,7 +29,6 @@ from jen import extensions
 from jen.services.access import (
     accessible_subnet6_map,
     diagnostic_surface,
-    paired_v4_id,
     scope_for_user,
     sees_reservation_in,
     subnet6_visible,
@@ -68,14 +68,9 @@ def _get_ipv6_dashboard_summary(visible6):
     # subnets they cannot see.
     if not __kea6.is_ipv6_enabled() or not visible6:
         return None
-    active = reserved = 0
-    try:
-        for subnet_id in visible6:
-            active += len(__kea6.list_lease6(subnet_id=subnet_id))
-            reserved += len(__kea6.get_ipv6_reservations(subnet_id=subnet_id))
-    except Exception:
-        return None
-    return {"active": active, "reserved": reserved, "subnet_count": len(visible6)}
+    # (Q276) the active figure is ONE count over exactly those subnets (`ipv6_cards`); a count that could not be read is `None` with the
+    # store's sentence, printed "Not read": it was no card at all (the whole summary None) or a zero.
+    return __cards.totals(__cards.subnet6_cards(visible6))
 
 
 def _get_subnets6_data(accessible_v4_ids) -> list:
@@ -91,37 +86,17 @@ def _get_subnets6_data(accessible_v4_ids) -> list:
     accessible v4 subnet, or - when unpaired - visible only to an all_subnets user. The card's `paired_v4_id` is for
     NESTING it in its v4 card, never a decision.
 
-    Per-subnet exceptions are swallowed to a 0/0 row rather than
-    aborting the whole list (unlike _get_ipv6_dashboard_summary()
-    above, which deliberately returns None on ANY error rather than a
-    partial total) — a live per-card number is expected to occasionally
-    read as 0 mid-scrape the same way a v4 card already can.
+    (Q276) `active` is ONE read over the caller's subnets and is None, with `active_why`, where it could not be read (never a zero);
+    `reserved` is None, with `reserved_why`, where the install cannot read IPv6 reservations.
     """
     if not __kea6.is_ipv6_enabled() or not extensions.SUBNET6_MAP:
         return []
-    if not __store.supports("ipv6")[0]:
-        # (Q275) no database is configured for IPv6: no card, where there was a card of zeros. The IPv6 lists and the Subnets page say why.
-        return []
-    result = []
-    for subnet_id, info in extensions.SUBNET6_MAP.items():
-        if not subnet6_visible(subnet_id, accessible_v4_ids, all_subnets=current_user.all_subnets):
-            continue
-        try:
-            active = len(__kea6.list_lease6(subnet_id=subnet_id))
-            reserved = len(__kea6.get_ipv6_reservations(subnet_id=subnet_id))
-        except Exception:
-            active = reserved = 0
-        result.append(
-            {
-                "id": subnet_id,
-                "name": info["name"],
-                "cidr": info["cidr"],
-                "paired_v4_id": paired_v4_id(subnet_id),
-                "active": active,
-                "reserved": reserved,
-            }
-        )
-    return result
+    visible = {
+        subnet_id: info
+        for subnet_id, info in extensions.SUBNET6_MAP.items()
+        if subnet6_visible(subnet_id, accessible_v4_ids, all_subnets=current_user.all_subnets)
+    }
+    return __cards.subnet6_cards(visible)
 
 
 @bp.route("/")
@@ -395,8 +370,9 @@ def api_stats():
         # the same way as the v4 stats above, for the merged dashboard
         # grid's live poll. jsonify stringifies int dict keys anyway, so
         # this matches "subnets"'s own str(subnet_id) keying.
+        # (Q276) `null` is "not read" (the sentence beside it), never a zero
         subnets6 = {
-            s["id"]: {"active": s["active"], "reserved": s["reserved"]}
+            s["id"]: {key: s[key] for key in ("active", "active_why", "reserved", "reserved_why") if key in s}
             for s in _get_subnets6_data(set(accessible.keys()))
         }
         # Get pool sizes from Kea config
@@ -1024,22 +1000,21 @@ def prometheus_metrics():
             "# HELP jen_subnet6_active_leases Number of active IPv6 leases per subnet, by lease type (IA_NA address vs IA_PD delegated prefix)"
         )
         lines.append("# TYPE jen_subnet6_active_leases gauge")
-        try:
+        # (Q276) ONE count over every configured subnet; a count that could not be read prints no line, never a 0
+        counts, _why = __cards.read_lease_counts(extensions.SUBNET6_MAP)
+        if counts is not None:
             for subnet_id, info in extensions.SUBNET6_MAP.items():
-                by_type = {}
-                for lease in __kea6.list_lease6(subnet_id=subnet_id):
-                    by_type[lease["lease_type_name"]] = by_type.get(lease["lease_type_name"], 0) + 1
-                for type_name, cnt in by_type.items():
-                    lines.append(
-                        f'jen_subnet6_active_leases{{subnet="{_prom_label(info["name"])}",cidr="{_prom_label(info["cidr"])}",type="{_prom_label(type_name)}"}} {cnt}'
-                    )
-        except Exception:
-            pass
+                for type_name, cnt in counts.get(subnet_id, {}).items():
+                    if cnt:
+                        lines.append(
+                            f'jen_subnet6_active_leases{{subnet="{_prom_label(info["name"])}",cidr="{_prom_label(info["cidr"])}",type="{_prom_label(type_name)}"}} {cnt}'
+                        )
 
         lines.append("# HELP jen_subnet6_reserved_hosts Number of static IPv6 host reservations per subnet")
         lines.append("# TYPE jen_subnet6_reserved_hosts gauge")
         try:
-            for subnet_id, info in extensions.SUBNET6_MAP.items():
+            # (Q276) the reservation half asks whether reservations are readable first; no line where they are not
+            for subnet_id, info in extensions.SUBNET6_MAP.items() if __store.supports("ipv6")[0] else ():
                 cnt = len(__kea6.get_ipv6_reservations(subnet_id=subnet_id))
                 lines.append(
                     f'jen_subnet6_reserved_hosts{{subnet="{_prom_label(info["name"])}",cidr="{_prom_label(info["cidr"])}"}} {cnt}'

@@ -720,20 +720,21 @@ _KEEP6 = (
 @capture("ipv6 leases (row 64)", who="none")
 def _(ctx):
     from jen.services import kea6
+    from jen.services.kea_store import Scope
 
     def keep(rows):
         return _norm([{k: row.get(k) for k in _KEEP6} for row in rows])
 
     return {
-        "active": keep(kea6.list_lease6()),
-        "with the expired": keep(kea6.list_lease6(show_expired=True)),
-        "one subnet": keep(kea6.list_lease6(subnet_id=61)),
-        "another subnet": keep(kea6.list_lease6(subnet_id=62)),
-        "prefixes": keep(kea6.list_lease6(lease_type=2)),
-        "by duid": keep(kea6.list_lease6(duid_hex="000100012A00000061AA00000010")),
-        "by address": keep(kea6.list_lease6(address="2001:db8:259::10")),
-        "search a hostname": keep(kea6.list_lease6(search="six")),
-        "search an address": keep(kea6.list_lease6(search="2001:db8:259::10")),
+        "active": keep(kea6.list_lease6(scope=Scope.ALL)),
+        "with the expired": keep(kea6.list_lease6(show_expired=True, scope=Scope.ALL)),
+        "one subnet": keep(kea6.list_lease6(subnet_id=61, scope=Scope.ALL)),
+        "another subnet": keep(kea6.list_lease6(subnet_id=62, scope=Scope.ALL)),
+        "prefixes": keep(kea6.list_lease6(lease_type=2, scope=Scope.ALL)),
+        "by duid": keep(kea6.list_lease6(duid_hex="000100012A00000061AA00000010", scope=Scope.ALL)),
+        "by address": keep(kea6.list_lease6(address="2001:db8:259::10", scope=Scope.ALL)),
+        "search a hostname": keep(kea6.list_lease6(search="six", scope=Scope.ALL)),
+        "search an address": keep(kea6.list_lease6(search="2001:db8:259::10", scope=Scope.ALL)),
     }
 
 

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from '_subnet_badge.html' import subnet_badge %}
+{% from '_ipv6_figures.html' import active_figure, reserved_figure %}
 {% block title %}Subnets{% endblock %}
 {% block scripts %}
 // v5.70.0-beta.1 (Q205, AU1 d) - the badge tone picker on the card. Delegated (one listener serves every card), no inline handler. A choice POSTs /subnets/save-badge-color and repaints
@@ -447,11 +448,11 @@ document.addEventListener('click', function(e) {
         <div class="u-b62e37">
             <div>
                 <div class="stat-label">Active Leases</div>
-                <div class="subnet-stat">{{ s6.active|number }}</div>
+                <div class="subnet-stat">{{ active_figure(s6) }}</div>
             </div>
             <div>
                 <div class="stat-label">Reservations</div>
-                <div class="subnet-stat">{{ s6.reserved|number }}</div>
+                <div class="subnet-stat">{{ reserved_figure(s6) }}</div>
             </div>
         </div>
     </div>
@@ -510,11 +511,11 @@ document.addEventListener('click', function(e) {
     <div class="u-b62e37">
         <div>
             <div class="stat-label">Active Leases</div>
-            <div class="u-9aa3cd">{{ s6.active|number }}</div>
+            <div class="u-9aa3cd">{{ active_figure(s6) }}</div>
         </div>
         <div>
             <div class="stat-label">Reservations</div>
-            <div class="u-9aa3cd">{{ s6.reserved|number }}</div>
+            <div class="u-9aa3cd">{{ reserved_figure(s6) }}</div>
         </div>
     </div>
 </div>

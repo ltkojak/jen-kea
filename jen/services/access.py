@@ -559,6 +559,15 @@ def scope_for_user():
     return Scope.of(current_user.accessible_subnet_ids(extensions.SUBNET_MAP))
 
 
+def scope6_for_user():
+    """(Q276) The signed-in account's IPv6 subnets as the `Scope` an IPv6 function of the door takes: exactly the ids of
+    `accessible_subnet6_map()` (none for an account that may see no IPv6 subnet). IPv6 subnet ids are a numbering of their own, so this is
+    never `scope_for_user()`."""
+    from jen.services.kea_store import Scope
+
+    return Scope.of(accessible_subnet6_map())
+
+
 def scope_for_key(key_row):
     """An API key's subnets as a `Scope`: every subnet for an unrestricted key, else `api_auth.key_subnet_ids` (a stored value that cannot be read is no
     subnet, as there)."""

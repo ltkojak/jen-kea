@@ -52,7 +52,8 @@ RUN printf '%s\n' \
 # (Q275) kea-dhcp6 of the SAME version as the kea-dhcp4 above, from the same ISC repository, plus kea-admin (the node's entrypoint makes Kea's own MySQL schema with
 # `kea-admin db-init mysql`) and the MySQL backend hook if the image does not carry it. ISC's image removes its apk repository after building, so it is added back exactly the way
 # .github/workflows/kea-compat.yml adds it: an even minor version is the kea-X-Y repository, an odd one is kea-dev. Best effort ON PURPOSE: a failure here is one echoed line and the
-# image still builds, so no scenario but the one that needs kea-dhcp6 (33) can go red because of it; the entrypoint starts the daemon only if it is there.
+# image still builds, so no scenario but the ones that need kea-dhcp6 (33, and 34 of the lease-file stack) can go red because of it; the entrypoint starts the daemon only if it is there.
+# (Q276) `isc-kea-hooks` is added best effort too: the lease-file stack's kea-dhcp6 loads `libdhcp_stat_cmds.so`, which ISC's kea-dhcp4 image may not carry.
 RUN v="$(kea-dhcp4 -v | head -n 1 | tr -d '[:space:]')"; \
     minor="$(echo "$v" | cut -d . -f 2)"; \
     if [ $((minor % 2)) = 0 ]; then repo="kea-$(echo "$v" | cut -d . -f 1)-$minor"; else repo=kea-dev; fi; \
@@ -61,9 +62,10 @@ RUN v="$(kea-dhcp4 -v | head -n 1 | tr -d '[:space:]')"; \
       && apk update >/dev/null \
       && apk add --no-cache "isc-kea-dhcp6~=$v" "isc-kea-admin~=$v" >/dev/null \
       && { apk add --no-cache "isc-kea-mysql~=$v" >/dev/null 2>&1 || true; } \
+      && { apk add --no-cache "isc-kea-hooks~=$v" >/dev/null 2>&1 || true; } \
       && mkdir -p /etc/my.cnf.d \
       && printf '[client]\nskip-ssl\n' > /etc/my.cnf.d/nossl.cnf ; } \
-    || echo "kea-node: kea-dhcp6 could not be installed for Kea $v from $repo (scenario 33 will say so)"; \
+    || echo "kea-node: kea-dhcp6 could not be installed for Kea $v from $repo (scenarios 33 and 34 will say so)"; \
     command -v kea-dhcp6 >/dev/null 2>&1 && kea-dhcp6 -v || true
 
 COPY systemctl /usr/local/bin/systemctl

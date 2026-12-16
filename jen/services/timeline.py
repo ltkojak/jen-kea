@@ -56,7 +56,7 @@ def _address_only(subject_is_mac: bool, mac: str, text: str):
     return None
 
 
-def build_timeline(mac: str = "", ip: str = "", limit: int = 300, accessible_v4_ids=None) -> dict:
+def build_timeline(mac: str = "", ip: str = "", limit: int = 300, accessible_v4_ids=None, with_v6: bool = True) -> dict:
     """`mac`/`ip` are already validated/normalized by the caller (lowercase
     mac, no colons stripped). At least one must be given. Returns
     `{"mac", "ip", "device", "lease", "reservation", "subnet_id", "rows"}`
@@ -66,7 +66,9 @@ def build_timeline(mac: str = "", ip: str = "", limit: int = 300, accessible_v4_
     `accessible_v4_ids` is `None` for an unrestricted caller, else the set of
     v4 subnet ids the caller may see: a v6 address is then kept only when its
     v6 subnet is paired to one of them (access.subnet6_visible) — the Devices
-    page's rule. The service stays Flask-free; the caller passes the set in."""
+    page's rule. The service stays Flask-free; the caller passes the set in.
+
+    (Q276) `with_v6=False`: the IPv6 addresses are not read (`v6_addresses` is `[]`): the API route does not return them, so it reads no IPv6 lease."""
     mac = (mac or "").strip().lower()
     ip = (ip or "").strip()
     supplied_ip = ip
@@ -190,7 +192,7 @@ def build_timeline(mac: str = "", ip: str = "", limit: int = 300, accessible_v4_
     # accessible_v4_ids for a restricted caller (the v6-pairing rule now
     # lives in client_subject.load_leases6).
     v6_addresses = []
-    if mac:
+    if mac and with_v6:
         try:
             v6_addresses = __subject.load_leases6(mac, accessible_v4_ids)
         except Exception as e:

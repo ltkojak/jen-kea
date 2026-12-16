@@ -396,7 +396,7 @@ def _endpoint_for(server: dict, service: str):
                     if direct
                     else f"{who} has no address to send to (set one under Settings → Kea)."
                 )
-            return {"result": 1, "text": text}
+            return {"result": 1, "said_by_jen": True, "text": text}  # (Q276, BX8) Jen's sentence, Kea was not asked
         if withheld:
             return _no_credential(who, url, withheld)
         return url, user, pwd
@@ -686,6 +686,11 @@ def get_active_kea_server() -> dict | None:
     command (a reply with no `transport` and `result` 2), never on a timeout or a refused connection. While it is False no other server is asked
     and none stands in. A config write forgets it. What it leaves open: a Jen started while the first server is already stopped has not heard
     its answer and behaves as before, and so does one whose first server was stopped before it ever answered this process.
+
+    (Q276, BX2) A first server that answers `version-get` and then does not answer `ha-heartbeat` (a reply with `transport`) is forgotten as
+    "no HA": a silence says nothing either way. A first server that is stopped is not asked at all, so what it said last stays: that is
+    BW6 itself, and a server that said "no HA", was restarted WITH HA and stopped before Jen asked again is not told from it (it stays open).
+    (BX9, older) With two HA pairs Jen does not ask whose partner a server is: the other pair's primary may stand in.
     """
     if not extensions.KEA_SERVERS:
         return None
@@ -717,6 +722,9 @@ def get_active_kea_server() -> dict | None:
             elif isinstance(reply, dict) and not reply.get("transport") and reply.get("result") == 2:
                 # Kea's own answer that it has no such command: the HA hook is not loaded. A timeout or a refused connection says nothing.
                 cache["first_runs_ha"] = False
+            elif isinstance(reply, dict) and reply.get("transport"):
+                # (Q276, BX2) no answer came: a silence says nothing either way, so what was remembered is forgotten
+                cache["first_runs_ha"] = None
         if first_up is None and (server is first or args is not None):
             first_up = server
         if args is not None:

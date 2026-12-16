@@ -261,6 +261,7 @@ class TestNoBareCountInATemplate:
             "_leases6_results.html",
             "badge-reserved",
         ): "a CSS class name (`badge-dynamic` / `badge-reserved`), not a count",
+        ("_leases6_results.html", "'Not read.' if not_read"): "(Q276) a sentence: the empty list's own words",
     }
 
     def _hits(self):
@@ -307,7 +308,9 @@ class TestTheDashboardScriptGroups:
         text = pathlib.Path("templates/dashboard.html").read_text(encoding="utf-8")
         for needle in (
             "activeEl.textContent = Number(s.active || 0).toLocaleString('en-US')",
-            "active6El.textContent = Number(s6.active || 0).toLocaleString('en-US')",
+            # (Q276) an IPv6 count that was not read is "Not read", never a zero: the number is grouped where there is one
+            "var activeNum = activeRead ? Number(s6.active).toLocaleString('en-US') : 'Not read';",
+            "mReserved.textContent = reservedRead ? Number(s6.reserved).toLocaleString('en-US') +",
             "ta.textContent = Number(totalActive).toLocaleString('en-US')",
             "td.textContent = Number(totalDynamic).toLocaleString('en-US')",
             "tr.textContent = Number(totalReserved).toLocaleString('en-US')",

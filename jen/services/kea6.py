@@ -23,7 +23,6 @@ Settings -> Infrastructure toggle.
 """
 
 import contextlib
-import ipaddress
 import logging
 import shlex
 
@@ -31,6 +30,7 @@ from jen import extensions
 from jen.services import kea_store as __store
 from jen.services import leases_sql as _leases_sql
 from jen.services.kea import kea_command
+from jen.services.kea_store import lease6 as _lease6
 
 logger = logging.getLogger(__name__)
 
@@ -226,78 +226,14 @@ LEASE6_TYPE_NAMES = {0: "IA_NA", 1: "IA_TA", 2: "IA_PD"}
 IPV6_RESERVATION_TYPE_NAMES = {0: "IA_NA", 2: "IA_PD"}
 
 
-def _addr_text(value):
-    """The text of an IPv6 address column (v5.67.0-beta.16, Q130): Kea 3.x stores lease6.address and
-    ipv6_reservations.address/excluded_prefix as BINARY(16), which the driver hands back as sixteen raw bytes —
-    and the IPv6 pages printed that blob where an address belongs. 16 bytes become the canonical compressed text
-    (`2001:db8::10`); a str is returned unchanged (a text-era schema, or a driver that already decoded it);
-    None stays None. Done here in Python, not with INET6_NTOA in the query, so ONE code path serves MariaDB
-    10.11/11.4, MySQL 8.0 and a text column alike."""
-    if value is None:
-        return None
-    if isinstance(value, (bytes, bytearray, memoryview)):
-        raw = bytes(value)
-        if len(raw) == 16:
-            return str(ipaddress.IPv6Address(raw))
-        return raw.decode("ascii", "replace")  # not an address's width: somebody's text in a byte column
-    return value
-
-
-def _hex_to_colon_mac(hex_str: str) -> str:
-    """Same formatting jen/services/kea.py's format_mac() produces, for a
-    HEX()-selected column rather than raw bytes."""
-    if not hex_str:
-        return ""
-    return ":".join(hex_str[i : i + 2] for i in range(0, len(hex_str), 2)).lower()
-
-
-def extract_mac_from_duid(duid_hex: str):
-    """
-    Extract an embedded MAC from a DUID-LL or DUID-LLT hex string, per
-    RFC 8415 section 11. Returns None for DUID-EN/DUID-UUID (no embedded
-    link-layer address) or malformed input — never raises.
-
-    DUID layout (first 2 bytes = DUID type, big-endian):
-      1 = DUID-LLT: type(2) + hw-type(2) + time(4) + link-layer-address
-      2 = DUID-EN:  type(2) + enterprise-number(4) + identifier  (no MAC)
-      3 = DUID-LL:  type(2) + hw-type(2) + link-layer-address
-      4 = DUID-UUID: type(2) + 128-bit UUID                      (no MAC)
-
-    Confirmed against the real lease6.hwaddr Phase 0 finding: Kea itself
-    already does this extraction (among other sources) when populating
-    hwaddr, so this is only the fallback for rows where hwaddr is NULL —
-    callers should prefer lease6.hwaddr when present (see get_lease6_mac).
-    """
-    if not duid_hex or len(duid_hex) < 4:
-        return None
-    try:
-        duid_type = int(duid_hex[0:4], 16)
-    except ValueError:
-        return None
-    if duid_type == 1:  # DUID-LLT
-        ll = duid_hex[16:]  # skip type(4) + hwtype(4) + time(8) hex chars
-    elif duid_type == 3:  # DUID-LL
-        ll = duid_hex[8:]  # skip type(4) + hwtype(4) hex chars
-    else:
-        return None
-    if len(ll) != 12:  # not a 6-byte (48-bit) link-layer address — don't guess
-        return None
-    return _hex_to_colon_mac(ll)
-
-
-def get_lease6_mac(hwaddr_hex: str, duid_hex: str):
-    """
-    Prefer lease6.hwaddr when Kea populated it (raw socket capture, EUI-64
-    from the link-local address, extraction from DUID-LL/DUID-LLT, or a
-    relay-agent option — Kea already does this work more thoroughly than
-    Jen could from the DUID alone). Fall back to manual DUID inspection
-    only when hwaddr is NULL. Returns None (not a guess) when neither
-    source yields a usable MAC — callers should label the device plainly
-    as IPv6-only rather than show a wrong vendor guess.
-    """
-    if hwaddr_hex:
-        return _hex_to_colon_mac(hwaddr_hex)
-    return extract_mac_from_duid(duid_hex)
+# (Q276) The pure helpers that turn Kea's IPv6 columns into text live in `kea_store/lease6.py` now, where both engines of the door use them. The
+# names below are the ones this module's callers and tests have always used.
+_addr_text = _lease6.addr_text
+_hex_to_colon_mac = _lease6.colon_mac
+extract_mac_from_duid = _lease6.mac_from_duid
+get_lease6_mac = _lease6.mac_of
+_complete_v6_address = _lease6.whole_address
+_address_spellings = _lease6.spellings
 
 
 #: v5.68.0-beta.10 (Q145) - the v6 twin of client_subject.ACTIVE_LEASE4: a lease6 row is ACTIVE when its state is 0 and it has
@@ -313,135 +249,47 @@ def list_lease6(
     show_expired: bool = False,
     duid_hex: str = None,
     address: str = None,
+    *,
+    scope,
 ) -> list:
     """
-    Read lease6 rows, optionally filtered by subnet/type/search. Mirrors
-    the shape jen/routes/leases.py's lease4 query builds, adapted for v6's
-    real columns — IA_NA/IA_TA/IA_PD via lease_type, DUID instead of MAC,
-    IAID as an extra identity dimension. `address` is returned as text (_addr_text:
-    the column is BINARY(16)).
+    The IPv6 leases, optionally filtered by subnet, type, search, DUID or address, in address order. (Q276) They are read through the door
+    (`kea_store.lease6_page`): from `lease6` in `[kea6_db]`, or from kea-dhcp6 itself where no database holds them. `scope` (a
+    `kea_store.Scope` of IPv6 subnet ids, required) is the subnets the caller may be answered about: a lease outside it is not returned.
 
-    Search (v5.67.0-beta.16, Q130): the address column is binary, so `address LIKE` matched nothing. A search that
-    is a COMPLETE IPv6 address is an exact `address = INET6_ATON(...)` (alongside the hostname and DUID matches, still
-    in SQL); any other search — a fragment like `2001:db8` — is applied in Python to the converted text, the
-    hostname and the DUID hex, over the rows the other filters (subnet, type, state) leave. IPv6 tables at Jen's scale
-    are small (a lease table of a few thousand rows at most), so the full read is cheap and one code path serves
-    every supported database; a fragment matches the compressed and the expanded spelling of an address.
+    Search (v5.67.0-beta.16, Q130): a search that is a COMPLETE IPv6 address finds the lease at that address (and a hostname or DUID that
+    holds the text); any other search, a fragment like `2001:db8`, is matched against the address in its compressed and its expanded
+    spelling, the hostname and the DUID hex.
 
-    `duid_hex` and `address` (v5.68.0-beta.1, Q134) are EXACT filters, for the Investigation page: the leases of one DUID
-    (`HEX(duid) = ...`, colons ignored) or of one address (`address = INET6_ATON(...)`, any spelling of it). An
-    `address` that is not a whole IPv6 address matches nothing rather than everything.
+    `duid_hex` and `address` (v5.68.0-beta.1, Q134) are EXACT filters, for the Investigation page: the leases of one DUID (colons ignored)
+    or of one address (any spelling of it). An `address` that is not a whole IPv6 address matches nothing rather than everything.
 
-    Each dict: address, duid_hex, mac (best-effort, see get_lease6_mac),
-    valid_lifetime, expire, obtained, subnet_id, pref_lifetime,
-    lease_type, lease_type_name, iaid, prefix_len, hostname, state,
-    expired (`state != 0 OR expire <= NOW()`: the negation of ACTIVE_LEASE6).
+    Each dict: address, duid_hex, mac (best-effort, see get_lease6_mac), mac_source, valid_lifetime, expire, obtained, subnet_id,
+    pref_lifetime, lease_type, lease_type_name, iaid, prefix_len, hostname, state, expired (not current), expires_soon.
 
-    Without `show_expired` only ACTIVE rows are read: a state-0 row past its expiry is no longer "the lease".
+    Without `show_expired` only CURRENT leases are read: a state-0 lease past its expiry is no longer "the lease".
+
+    `mac_source` (v5.45.0, Q46) says where `mac` came from: "hwaddr" means Kea itself captured it (raw socket, EUI-64, a relay-agent
+    option), "duid" means Jen read it out of a DUID-LL or DUID-LLT, which is Jen's own inference. See lease6_by_hwaddr_mac().
     """
-
-    where = []
-    params = []
-    if not show_expired:
-        where.append(ACTIVE_LEASE6)
-    if subnet_id is not None:
-        where.append("subnet_id=%s")
-        params.append(subnet_id)
-    if lease_type is not None:
-        where.append("lease_type=%s")
-        params.append(lease_type)
-    if duid_hex:
-        where.append("HEX(duid) = %s")
-        params.append(duid_hex.replace(":", "").strip().upper())
-    if address:
-        canonical = _complete_v6_address(address)
-        if canonical is None:
-            return []
-        where.append("address = INET6_ATON(%s)")
-        params.append(canonical)
-    python_filter = None
-    if search:
-        exact = _complete_v6_address(search)
-        if exact is not None:
-            where.append("(address = INET6_ATON(%s) OR hostname LIKE %s OR HEX(duid) LIKE %s)")
-            s = f"%{search}%"
-            params += [exact, s, s.replace(":", "")]
-        else:
-            python_filter = _lease6_search_filter(search)
-    where_str = " AND ".join(where) if where else "1=1"
-
-    results = []
     from jen.services import kea_store
 
-    # every subnet: the callers of this function scope its rows themselves (a subnet id they pass, `accessible_subnet6_map`)
-    for row in kea_store.lease6_rows(where_str, params, scope=kea_store.Scope.ALL):
-        if python_filter is not None and not python_filter(row):
-            continue
-        mac = get_lease6_mac(row["hwaddr_hex"], row["duid_hex"]) or ""
-        # v5.45.0 (Q46) — which of the two sources actually produced
-        # `mac` matters to callers deciding whether it's safe to join
-        # onto a v4 device by MAC: "hwaddr" means Kea itself captured
-        # it (raw socket, EUI-64, a relay-agent option), "duid" means
-        # Jen guessed it from the DUID (extract_mac_from_duid — only
-        # works for DUID-LL/DUID-LLT, and is Jen's own inference, not
-        # something Kea observed). See lease6_by_hwaddr_mac().
-        mac_source = "hwaddr" if row["hwaddr_hex"] else ("duid" if mac else "")
-        results.append(
-            {
-                "address": _addr_text(row["address"]),
-                "duid_hex": row["duid_hex"] or "",
-                "mac": mac,
-                "mac_source": mac_source,
-                "valid_lifetime": row["valid_lifetime"],
-                "expire": row["expire"],
-                "obtained": row["obtained"],
-                "subnet_id": row["subnet_id"],
-                "pref_lifetime": row["pref_lifetime"],
-                "lease_type": row["lease_type"],
-                "lease_type_name": LEASE6_TYPE_NAMES.get(row["lease_type"], "?"),
-                "iaid": row["iaid"],
-                "prefix_len": row["prefix_len"],
-                "hostname": row["hostname"] or "",
-                "state": row["state"],
-                "expired": (row["state"] or 0) != 0 or bool(row["past_expiry"]),
-            }
-        )
-    return results
-
-
-def _complete_v6_address(text: str):
-    """The canonical text of `text` when it is a whole IPv6 address (the exact-search path), else None."""
-    try:
-        return str(ipaddress.IPv6Address(text.strip()))
-    except ValueError:
-        return None
-
-
-def _address_spellings(text) -> list[str]:
-    """The compressed and the expanded (`2001:0db8:0000:…`) lowercase spelling of an IPv6 address given as text — what a
-    fragment search is matched against. Python's `exploded` is lowercase already."""
-    text = text or ""
-    spellings = [text.lower()]
-    with contextlib.suppress(ValueError):
-        spellings.append(ipaddress.IPv6Address(text).exploded)
-    return spellings
+    query = kea_store.Lease6Query(
+        subnet_id=subnet_id,
+        lease_type=lease_type,
+        search=search or "",
+        show_expired=show_expired,
+        duid_hex=duid_hex or "",
+        address=address or "",
+    )
+    if address and _complete_v6_address(address) is None:
+        return []
+    return kea_store.lease6_page(query, scope=scope).rows
 
 
 def _lease6_search_filter(search: str):
-    """A predicate over a lease6 row (as selected by list_lease6) for a search that is not a whole address: a
-    case-insensitive substring of the address text (compressed or expanded), the hostname, or the DUID hex (a
-    typed colon is ignored there, as before)."""
-    needle = search.strip().lower()
-    duid_needle = needle.replace(":", "")
-
-    def match(row) -> bool:
-        return (
-            any(needle in s for s in _address_spellings(_addr_text(row["address"])))
-            or needle in (row["hostname"] or "").lower()
-            or (bool(duid_needle) and duid_needle in (row["duid_hex"] or "").lower())
-        )
-
-    return match
+    """The search predicate of the IPv6 leases over a finished row (`kea_store/lease6.py`)."""
+    return _lease6.search_predicate(search)
 
 
 def _reservation6_matches(host: dict, needle: str) -> bool:
@@ -461,17 +309,15 @@ def _reservation6_matches(host: dict, needle: str) -> bool:
 
 
 def count_lease6_by_subnet(subnet_ids=None) -> dict:
-    """v5.68.0-beta.18 (Q153) - ACTIVE leases per IPv6 subnet and type from ONE aggregate query (`state = 0 AND expire > NOW()`, the
-    same predicate `list_lease6` uses): {subnet_id: {"IA_NA": n, "IA_TA": n, "IA_PD": n}}. The snapshot job used to materialize every
-    lease of every subnet through `list_lease6` (a MAC lookup per row) to count them in Python. `subnet_ids` (default
-    `extensions.SUBNET6_MAP`) scopes the result: a subnet outside it is never returned."""
+    """v5.68.0-beta.18 (Q153) - CURRENT leases per IPv6 subnet and type from ONE read (the same rule `list_lease6` uses):
+    {subnet_id: {"IA_NA": n, "IA_TA": n, "IA_PD": n}}. `subnet_ids` (default `extensions.SUBNET6_MAP`) scopes the result: a subnet outside
+    it is never read (Q276: it is the scope of the read) and never returned."""
 
-    wanted = set(extensions.SUBNET6_MAP if subnet_ids is None else subnet_ids)
+    wanted = {sid for sid in (extensions.SUBNET6_MAP if subnet_ids is None else subnet_ids) if isinstance(sid, int)}
     out = {sid: {"IA_NA": 0, "IA_TA": 0, "IA_PD": 0} for sid in wanted}
     from jen.services import kea_store
 
-    # every subnet: `wanted` above is the scope of this count, and a subnet outside it is never returned
-    for row in kea_store.active_lease6_counts(scope=kea_store.Scope.ALL):
+    for row in kea_store.active_lease6_counts(scope=kea_store.Scope.of(wanted)):
         name = LEASE6_TYPE_NAMES.get(row["lease_type"])
         if row["subnet_id"] in out and name in out[row["subnet_id"]]:
             out[row["subnet_id"]][name] = int(row["cnt"])
@@ -554,7 +400,7 @@ def get_ipv6_reservations(subnet_id: int = None) -> list:
     return [hosts_by_id[hid] for hid in order]
 
 
-def list_lease6_devices(subnet_id: int = None, search: str = None, allowed_subnet_ids=None) -> list:
+def list_lease6_devices(subnet_id: int = None, search: str = None, *, scope) -> list:
     """
     v5.0 Phase 2 — Devices page IPv6 view. Groups list_lease6() rows by
     DUID into one device row each — a single device commonly holds both
@@ -575,12 +421,10 @@ def list_lease6_devices(subnet_id: int = None, search: str = None, allowed_subne
     """
     from jen.services import fingerprint as __fp
 
-    leases = list_lease6(subnet_id=subnet_id, search=search, show_expired=False)
-    if allowed_subnet_ids is not None:
-        # v5.68.0-beta.8 (Q143) — a caller's scope is applied to the LEASES, before they are grouped: one DUID commonly holds leases in
-        # several subnets, and filtering the grouped rows afterward would still print a hidden subnet's addresses inside a visible row.
-        allowed = set(allowed_subnet_ids)
-        leases = [lease for lease in leases if lease["subnet_id"] in allowed]
+    # v5.68.0-beta.8 (Q143) — a caller's scope is applied to the LEASES, before they are grouped: one DUID commonly holds leases in
+    # several subnets, and filtering the grouped rows afterward would still print a hidden subnet's addresses inside a visible row.
+    # (Q276) it is the scope of the read itself.
+    leases = list_lease6(subnet_id=subnet_id, search=search, show_expired=False, scope=scope)
     by_duid = {}
     order = []
     for lease in leases:
@@ -614,7 +458,7 @@ def list_lease6_devices(subnet_id: int = None, search: str = None, allowed_subne
     return [by_duid[k] for k in order]
 
 
-def lease6_by_hwaddr_mac() -> dict:
+def lease6_by_hwaddr_mac(*, scope) -> dict:
     """
     v5.45.0 (Q46) — v6 leases whose MAC is known because Kea itself
     captured a real hwaddr (raw socket capture, EUI-64, a relay-agent
@@ -630,7 +474,7 @@ def lease6_by_hwaddr_mac() -> dict:
     and an IA_PD simultaneously) — each MAC key maps to a list.
     """
     by_mac: dict[str, list] = {}
-    for lease in list_lease6(show_expired=False):
+    for lease in list_lease6(show_expired=False, scope=scope):
         if lease["mac_source"] != "hwaddr":
             continue
         by_mac.setdefault(lease["mac"], []).append(
@@ -644,7 +488,7 @@ def lease6_by_hwaddr_mac() -> dict:
     return by_mac
 
 
-def lease6_devices_without_hwaddr(subnet_id: int = None) -> list:
+def lease6_devices_without_hwaddr(subnet_id: int = None, *, scope) -> list:
     """
     v5.45.0 (Q46) — the Devices page's "DUID only" rows: v6 leases with
     no captured hwaddr, grouped by DUID the same way
@@ -653,7 +497,7 @@ def lease6_devices_without_hwaddr(subnet_id: int = None) -> list:
     because Jen can't safely say which v4 device, if any, they belong
     to (see lease6_by_hwaddr_mac()).
     """
-    leases = list_lease6(subnet_id=subnet_id, show_expired=False)
+    leases = list_lease6(subnet_id=subnet_id, show_expired=False, scope=scope)
     by_duid = {}
     order = []
     for lease in leases:

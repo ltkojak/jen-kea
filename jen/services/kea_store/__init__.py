@@ -25,8 +25,11 @@ from jen.services.kea_store.model import (
     API,
     IDENTIFIER_TYPES,
     INFINITE_LIFETIME,
+    LEASE6_SORTS,
     SQL,
     Lease,
+    Lease6,
+    Lease6Query,
     LeasePage,
     LeaseQuery,
     NotOnThisStore,
@@ -52,8 +55,11 @@ __all__ = [
     "IPV6_DATABASE_WITHHELD",
     "INFINITE_LIFETIME",
     "LEASES",
+    "LEASE6_SORTS",
     "LEASE_SORTS",
     "Lease",
+    "Lease6",
+    "Lease6Query",
     "LeasePage",
     "LeaseQuery",
     "NO_IPV6_DATABASE",
@@ -69,6 +75,8 @@ __all__ = [
     "active_holder_hex",
     "active_hostname_at",
     "active_lease6_counts",
+    "drop_lease6_snapshot",
+    "engine6",
     "active_lease_at",
     "active_lease_to_release",
     "active_leases_at",
@@ -92,7 +100,9 @@ __all__ = [
     "export_reservations",
     "held_rows_on",
     "is_active",
-    "lease6_rows",
+    "lease6_page",
+    "lease6_snapshot_facts",
+    "lease6_to_release",
     "lease_count_on",
     "lease_expiries",
     "lease_page",
@@ -110,6 +120,7 @@ __all__ = [
     "recent_active_leases",
     "recent_active_leases_since",
     "release_lease",
+    "release_lease6",
     "required_hooks",
     "reservation_key",
     "refuse_if_file_may_hold",
@@ -138,8 +149,9 @@ FEATURES = {
     "raw_export_restore": ("hosts", "Restoring an export of Kea's database tables"),
     "migrate": ("hosts", "Migrating Kea's database"),
     "identifier_repair": ("hosts", "The repair of reservation identifiers"),
-    # (Q275) its own half: IPv6 is read from `[kea6_db]`, which may be a database of its own, so neither half of the IPv4 store answers for it
-    "ipv6": ("ipv6", "IPv6 leases and reservations"),
+    # (Q275) its own half: IPv6 is read from `[kea6_db]`, which may be a database of its own, so neither half of the IPv4 store answers for it.
+    # (Q276) IPv6 RESERVATIONS: the leases are read from kea-dhcp6 itself where no database holds them, and ask nothing here
+    "ipv6": ("ipv6", "IPv6 reservations"),
     "atomic_import": ("hosts", "An import that is saved whole or not at all"),
     "host_id": ("hosts", "A reservation addressed by its row id"),
     # (Q269) "either": the ping of Kea's database applies when Jen reads ANY half from it
@@ -153,10 +165,12 @@ _NOT_YET = {
 
 
 #: (Q275) What an IPv6 page says in place of its table on an install with no database for IPv6. Until 7.4.0 the page said "Could not load IPv6
-#: leases. Check server logs for details." over an empty table, and the log held the driver's refusal.
+#: leases. Check server logs for details." over an empty table, and the log held the driver's refusal. (Q276) It is about RESERVATIONS now: the
+#: leases of such an install are read from kea-dhcp6 itself. A `[kea6_db] host =` line that is present and blank is "no IPv6 database"; the
+#: section inherits `[kea_db]` only when it has no host line (BX5 of the pass on Q275).
 NO_IPV6_DATABASE = (
-    "IPv6 leases and reservations need Kea's MySQL database in this release, and this install has none configured for IPv6 "
-    "([kea6_db], or [kea_db] when that section is left blank)."
+    "IPv6 reservations need Kea's MySQL database in this release, and this install has none configured for IPv6 "
+    "([kea6_db], or [kea_db] when [kea6_db] has no host line)."
 )
 IPV6_DATABASE_WITHHELD = (
     "IPv6 leases and reservations are read from a database on a different host from Kea's own, and it has no password of its own: "
@@ -180,6 +194,17 @@ def _needs_ipv6_database() -> None:
     ok, sentence = _ipv6_database()
     if not ok:
         raise NotOnThisStore(sentence)
+
+
+def engine6() -> str:
+    """(Q276) Which engine reads Kea's IPv6 LEASES on this install: `SQL` (the table `lease6` in `[kea6_db]`) when that section names a host and
+    does not say `leases = no`, else `API` (kea-dhcp6 itself). `[kea6_db] leases` is `[kea_db] leases` when it is not written. A function of
+    `jen.config` alone, as `engine()` is."""
+    from jen import extensions
+
+    if (extensions.KEA6_DB_HOST or "").strip() and extensions.KEA6_DB_HOLDS_LEASES:
+        return SQL
+    return API
 
 
 def engine() -> StoreInfo:
@@ -522,32 +547,88 @@ def search_leases(text: str, *, scope):
     return _leases(scope).search_leases(text, scope)
 
 
-# IPv6. Its leases are read from `[kea6_db]`, which may be a database of its own, so the gate of the IPv4 store (`needs_sql`) is not theirs. (Q275) A
-# missing IPv6 database is refused HERE with a sentence a page shows (`NO_IPV6_DATABASE`), before `get_kea6_db` would refuse it with the driver's
-# error. IPv6 subnet ids are a numbering of their own; both reads answer for every subnet.
+# IPv6 (Q276). The leases are read from `[kea6_db]` (`sql_engine`) or from kea-dhcp6 itself (`api_engine6`): `engine6()` says which. IPv6 subnet
+# ids are a numbering of their own, so a scope passed here is a scope of IPv6 subnet ids. The rows are `lease6.py`'s, the same from both engines.
 
 
-def _every_subnet6(scope) -> None:
+def _lease6_engine():
+    """The engine that reads IPv6 leases on this install. Where it is Kea's database and Jen was not given its password, the read is refused
+    with the sentence a page shows (`IPV6_DATABASE_WITHHELD`), before a connection is tried."""
+    if engine6() == SQL:
+        from jen import extensions
+
+        if extensions.KEA6_DB_WITHHELD:
+            raise NotOnThisStore(IPV6_DATABASE_WITHHELD)
+        return _sql
+    from jen.services.kea_store import api_engine6
+
+    return api_engine6
+
+
+def _leases6(scope):
+    if not isinstance(scope, Scope):
+        raise TypeError("a function of the door takes scope=Scope.ALL or a Scope of subnet ids")
+    return _lease6_engine()
+
+
+def _leases6_of_every_subnet(scope):
     if not isinstance(scope, Scope):
         raise TypeError("a function of the door takes scope=Scope.ALL or a Scope of subnet ids")
     if not scope.every_subnet:
         raise ValueError(
             "this read answers for every subnet: pass Scope.ALL and judge the row's subnet where it is used"
         )
+    return _lease6_engine()
 
 
-def lease6_rows(where_str: str, params: list, *, scope):
-    """The lease6 rows `kea6.list_lease6`'s filters select, by address."""
-    _every_subnet6(scope)
-    _needs_ipv6_database()
-    return _sql.lease6_rows(where_str, params)
+def lease6_page(query, *, scope):
+    """(Q276) The IPv6 leases a `Lease6Query` selects: `LeasePage(rows, total, expiring_soon)`, the rows as `lease6.py` describes them. With
+    `query.subnet_id` it is that one subnet (refused outside the scope); without, the scope's subnets. A row outside the scope is not
+    returned and not counted."""
+    found = _leases6(scope)
+    if not isinstance(query, Lease6Query):
+        raise TypeError("lease6_page takes a Lease6Query")
+    if query.sort not in LEASE6_SORTS:
+        raise ValueError(f"unknown sort key: {query.sort!r}")
+    if query.lease_type not in (None, 0, 1, 2):
+        raise ValueError(f"unknown lease type: {query.lease_type!r}")
+    if query.subnet_id is not None:
+        _named_subnet(query.subnet_id, scope)
+    return found.lease6_page(query, scope)
 
 
 def active_lease6_counts(*, scope):
-    """The rows (`subnet_id`, `lease_type`, `cnt`) of current IPv6 leases per subnet and type."""
-    _every_subnet6(scope)
-    _needs_ipv6_database()
-    return _sql.active_lease6_counts()
+    """The rows (`subnet_id`, `lease_type`, `cnt`) of current IPv6 leases per subnet and type, of the scope's subnets."""
+    return _leases6(scope).active_lease6_counts(scope)
+
+
+def lease6_to_release(address: str, *, scope):
+    """(Q276) The row (`address`, `subnet_id`, `lease_type`, `prefix_len`, `duid_hex`, `hostname`) of the current lease at an IPv6 address
+    (a delegated prefix by its own address), or None: what a release reads before it decides. The caller judges the row's subnet."""
+    return _leases6_of_every_subnet(scope).lease6_to_release(address)
+
+
+def release_lease6(address: str, *, scope, skip=()) -> int:
+    """(Q276) Deletes the IPv6 lease at an address. 1 when a lease was deleted, 0 when there was none. The caller has read `lease6_to_release`
+    and judged its subnet. `skip` is as `release_lease` takes it."""
+    return _leases6_of_every_subnet(scope).release_lease6(address, skip)
+
+
+def lease6_snapshot_facts():
+    """(Q276) As `snapshot_facts()`, for Jen's reading of kea-dhcp6's leases: None where IPv6 leases are read from Kea's database, or none is
+    held now."""
+    if engine6() == SQL:
+        return None
+    from jen.services.kea_store import api_engine6
+
+    return api_engine6.SNAPSHOT6.facts()
+
+
+def drop_lease6_snapshot() -> None:
+    """(Q276) Forget Jen's reading of kea-dhcp6's leases (a configuration write that may change which server is asked)."""
+    from jen.services.kea_store import api_engine6
+
+    api_engine6.SNAPSHOT6.drop()
 
 
 # ── the reservation half, and the statements that read both tables (Q263) ────────────────────────────────────────────────────────────────────

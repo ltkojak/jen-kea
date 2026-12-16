@@ -518,11 +518,13 @@ def _pool_depth_is_watched():
 def _reset_lease_snapshot():
     """(Q265) Jen's one reading of Kea's leases (`api_engine.SNAPSHOT`, where leases are read from Kea itself) is forgotten before and after every
     test: one test's stand-in Kea never answers for the next."""
-    from jen.services.kea_store import api_engine
+    from jen.services.kea_store import api_engine, api_engine6
 
     api_engine.SNAPSHOT.drop()
+    api_engine6.SNAPSHOT6.drop()
     yield
     api_engine.SNAPSHOT.drop()
+    api_engine6.SNAPSHOT6.drop()
 
 
 @pytest.fixture(autouse=True)

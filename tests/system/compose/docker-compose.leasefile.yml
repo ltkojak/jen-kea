@@ -5,8 +5,8 @@
 # variant creates that database only - there is no `kea` database, user or table for anything to read by mistake.
 name: jensys
 
-# (Q275) kea-dhcp6 is NOT started on this stack: the nodes' entrypoint starts it only when KEA_VARIANT is unset (the variable below), and stack.py writes no
-# kea-dhcp6.conf and no [kea6] section for this variant. Only the default stack has a kea-dhcp6 (scenario 33).
+# (Q276) Each node also runs a kea-dhcp6 here, on a persisted lease file with no database: the nodes' entrypoint sees KEA_VARIANT (the variable below) and starts it
+# without the schema step the default stack's one needs, and stack.py writes its kea-dhcp6.conf and a `[kea6]` and `[subnets6]` section for Jen, and NO `[kea6_db]` (scenario 34).
 services:
   mariadb:
     volumes:

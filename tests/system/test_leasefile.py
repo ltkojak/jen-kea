@@ -7,7 +7,7 @@ operator with no database runs it. Real processes throughout: Jen under gunicorn
 `install_helper`, Jen's own MariaDB. Driven with `docker compose` (the default file with `compose/docker-compose.leasefile.yml` over it) and `docker exec`.
 
 This module runs ONLY with SYS_VARIANT=leasefile (conftest.py skips it otherwise, and skips every other module then): the workflow's job "Lease-file
-scenarios" sets it. Scenarios 27 to 30 are the critical subset of a beta tag; 31 and 32 run weekly, on rc tags and on dispatch.
+scenarios" sets it. Scenarios 27 to 30 and 34 (Q276) are the critical subset of a beta tag; 31 and 32 run weekly, on rc tags and on dispatch.
 
 Stand-ins, named where they matter: there is no systemd in a container (`compose/kea-node/systemctl` is a stand-in that restarts the daemon), so scenario 30
 cannot show systemd's start limit; it asserts what the stack can show and says what it cannot.
@@ -366,3 +366,149 @@ def test_32_a_kea_without_the_lease_commands_hook_is_named_by_the_page_health_an
     note = f"the Doctor page {'names' if named else 'does not name'} {LEASE_HOOK}"
     request.node.user_properties.append(("note", note))  # the summary prints it (conftest.pytest_runtest_logreport)
     assert "Traceback" not in doctor.text
+
+
+# ── 34. IPv6 leases from a kea-dhcp6 that keeps them in a file (Q276) ─────────────────────────────────────────────────
+
+S34_SUBNET = 1
+S34_ADDRESS = "2001:db8:276::1010"
+S34_PREFIX = "2001:db8:276:8100::"
+S34_DUID = "00:03:00:01:02:76:00:00:00:10"
+S34_HOSTNAME = "six-a"
+
+S34_SWITCH_SCRIPT = """
+from jen.models import user
+with app.app_context():
+    emit({"stored": user.set_global_setting("ipv6_enabled", VALUE)})
+"""
+
+
+def _s34_kea6(command, arguments=None):
+    """One command to kea-a's kea-dhcp6, over its own http control socket (the twin of the :8004 one, which is what `[kea6] api_url` names)."""
+    return st.kea_command("kea-a", command, st.KEA6_PORT, arguments)
+
+
+def _s34_up():
+    """kea-dhcp6 of kea-a answers: start it (a no-op when it runs) and wait. Its leases are in a file, so a restart loses none."""
+    st.sh(st.KEA_A, "/usr/local/bin/keactl6 start", check=False)
+    try:
+        st.wait_for(
+            lambda: st.kea_answers("kea-a", st.KEA6_PORT),
+            timeout=120,
+            interval=3,
+            what="kea-dhcp6 on kea-a answering on its control socket",
+        )
+    except AssertionError as e:
+        p = st.sh(
+            st.KEA_A,
+            "ls -l /usr/sbin/kea-dhcp6 /usr/local/bin/keactl6 /etc/kea 2>&1; "
+            "for f in /var/log/kea/kea-dhcp6.stdout /var/log/kea/kea-dhcp6.log; do "
+            'echo "--- $f"; tail -n 25 "$f" 2>&1; done; echo "--- ps"; ps',
+            check=False,
+        )
+        raise AssertionError(e.args[0] + "\n" + p.stdout + p.stderr) from None
+
+
+def _s34_clean():
+    """What the scenario adds, taken away by the daemon's own commands (a result of 3 when it was never there is fine)."""
+    _s34_kea6("lease6-del", {"ip-address": S34_ADDRESS, "type": "IA_NA"})
+    _s34_kea6("lease6-del", {"ip-address": S34_PREFIX, "type": "IA_PD"})
+
+
+def _s34_switch(on):
+    """Jen's IPv6 switch is the `ipv6_enabled` row of its settings table, written from a second process (see scenario 33 of the default stack). It reaches the running Jen
+    through that process's 30 s settings cache; the page poll below waits for it."""
+    out, proc = st.jen_py("VALUE = " + repr("true" if on else "false") + "\n" + S34_SWITCH_SCRIPT, check=False)
+    assert emitted(out) == {"stored": True}, (
+        f"the IPv6 switch was not written:\n{proc.stdout[-800:]}\n{proc.stderr[-800:]}"
+    )
+
+
+def test_34_ipv6_leases_are_read_from_kea_dhcp6_and_released_there(stack):
+    """INVARIANT (Q276): with no Kea database in Jen's config ([kea_db] host blank, no [kea6_db]) the IPv6 Leases page lists what kea-dhcp6 itself holds (an address with its
+    hostname and a delegated prefix with its length); Release on a row is the daemon's own `lease6-del` of THAT lease only (the prefix goes, the address beside it stays); and
+    with kea-dhcp6 stopped the page says Not read. with a sentence naming kea-dhcp6, never an empty list.
+    STAND-INS: there is no DHCPv6 client and the daemon has no interface to hear one on (`interfaces: []`, a fixed `server-id`), so the leases are added with the daemon's own
+    `lease6-add`; there is no systemd in a container (`compose/kea-node/keactl6` starts and stops the daemon). The daemon, its lease file and Jen's reads and writes are real.
+    Checked against the other scenarios of this stack: IPv6 is OFF for 27 to 32 (the `ipv6_enabled` row is written off again here), and Health's and the alert loop's IPv6 branches
+    run only when it is on, so a kea-dhcp6 on the hosts changes nothing they see."""
+    web = st.Web().login()
+    _s34_up()
+    _s34_clean()
+    seen = {}
+    try:
+        _s34_switch(True)
+        for arguments in (
+            {
+                "subnet-id": S34_SUBNET,
+                "ip-address": S34_ADDRESS,
+                "duid": S34_DUID,
+                "iaid": 1,
+                "valid-lft": 3600,
+                "hostname": S34_HOSTNAME,
+            },
+            {
+                "subnet-id": S34_SUBNET,
+                "ip-address": S34_PREFIX,
+                "type": "IA_PD",
+                "prefix-len": 56,
+                "duid": S34_DUID,
+                "iaid": 2,
+                "valid-lft": 3600,
+            },
+        ):
+            added = _s34_kea6("lease6-add", arguments)
+            assert added and added.get("result") == 0, f"lease6-add on kea-dhcp6: {added}"
+
+        # 2. the page lists both
+        def page_lists_both():
+            r = web.get("/leases", params={"view": "v6"})
+            seen["status"], seen["text"] = r.status_code, re.sub(r"<[^>]+>", " ", r.text)
+            text = seen["text"]
+            return (
+                r.status_code == 200
+                and S34_ADDRESS in text
+                and S34_HOSTNAME in text
+                and f"{S34_PREFIX}/56" in text
+                and "Not read." not in text
+            )
+
+        try:
+            # a list may serve a reading up to 10 s old (snapshot.MAX_AGE_S) and Jen reads the switch through a 30 s cache
+            st.wait_for(page_lists_both, timeout=90, interval=3, what="the IPv6 Leases page listing both leases")
+        except AssertionError:
+            raise AssertionError(
+                f"INVARIANT: the IPv6 Leases page lists what kea-dhcp6 holds: {seen.get('status')} {seen.get('text', '')[-900:]}"
+            ) from None
+
+        # 3. a release is the daemon's own delete of that one lease
+        r = web.post("/leases/release6", data={"address": S34_PREFIX}, page="/leases?view=v6")
+        assert r.status_code == 200, f"the release answered: {r.status_code} {re.sub(r'<[^>]+>', ' ', r.text)[-600:]}"
+        gone = _s34_kea6("lease6-get", {"ip-address": S34_PREFIX, "type": "IA_PD"})
+        assert gone and gone.get("result") == 3, f"INVARIANT: the prefix is gone from kea-dhcp6 itself: {gone}"
+        still = _s34_kea6("lease6-get", {"ip-address": S34_ADDRESS})
+        assert still and still.get("result") == 0, f"INVARIANT: the release deleted no other lease: {still}"
+
+        # 4. kea-dhcp6 stopped: the page says it was not read
+        st.dexec(st.KEA_A, "/usr/local/bin/keactl6", "stop")
+        st.wait_for(lambda: not st.kea_answers("kea-a", st.KEA6_PORT), timeout=30, what="kea-dhcp6 stopped")
+
+        def page_says_not_read():
+            r = web.get("/leases", params={"view": "v6"})
+            seen["status"], seen["text"] = r.status_code, re.sub(r"<[^>]+>", " ", r.text)
+            return r.status_code == 200 and "Not read." in seen["text"]
+
+        try:
+            st.wait_for(page_says_not_read, timeout=45, interval=3, what="the IPv6 Leases page saying Not read.")
+        except AssertionError:
+            raise AssertionError(
+                f"INVARIANT: with kea-dhcp6 stopped the page says Not read.: {seen.get('status')} {seen.get('text', '')[-900:]}"
+            ) from None
+        text = seen["text"]
+        assert "kea-dhcp6" in text, f"INVARIANT: the page names kea-dhcp6: {text[-900:]}"
+        assert "No IPv6 leases found" not in text, "INVARIANT: a list that could not be read is not an empty one"
+        assert "Traceback" not in text and "Internal Server Error" not in text
+    finally:
+        _s34_up()  # leave the stack as it was found: the daemon running, the leases it was given taken away, IPv6 off again
+        _s34_clean()
+        _s34_switch(False)

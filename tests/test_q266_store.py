@@ -726,7 +726,9 @@ class TestARouteShowsOnlyTheStoresOwnSentence:
         # (Q268) the Windows import: the place reservations are written is asked of the store, and its own sentence is a line of the import's results
         # (Q269, BR22) a release and a bulk release say the store's sentence when whether a client is reserved cannot be told: six in leases
         # (Q275) the IPv6 Leases and Devices lists say the store's sentence where no database is configured for IPv6: seven in leases, two in devices
-        assert counts == {"leases": 7, "subnets": 3, "devices": 2, "search": 1, "dashboard": 1}
+        # (Q276) releasing an IPv6 lease and a bulk release of them say the store's sentence: nine in leases; the search page says it for the
+        # IPv6 leases it could not read as it does for the IPv4 ones: two in search
+        assert counts == {"leases": 9, "subnets": 3, "devices": 2, "search": 2, "dashboard": 1}
 
 
 class TestAnUpgradeKeepsKeaDb:

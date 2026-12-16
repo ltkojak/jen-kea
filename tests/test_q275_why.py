@@ -12,6 +12,7 @@ half of the IPv4 store.
 import pytest
 
 from jen import extensions
+from jen.services import kea as kea_service
 from jen.services import kea_store
 from jen.services.kea_store import sql_engine
 from jen.services.kea_store.model import Scope
@@ -21,6 +22,16 @@ SAID = b"this install has none configured for IPv6"
 OLD = b"Check server logs"
 
 V6_MAP = {1: {"name": "V6LAN", "cidr": "2001:db8:275::/64"}}
+
+
+@pytest.fixture(autouse=True)
+def a_kea_dhcp6_that_does_not_answer(monkeypatch):
+    """(Q276) The IPv6 leases of an install with no database for IPv6 are asked of kea-dhcp6. The suite's server has no IPv6 endpoint set, and
+    what another test left behind decided which sentence these tests read. Here the endpoint is an address nothing listens on, so the answer is
+    always "did not answer"."""
+    server = dict(extensions.KEA_SERVERS[0], api6_url="http://127.0.0.1:1")
+    monkeypatch.setattr(extensions, "KEA_SERVERS", [server])
+    monkeypatch.setattr(kea_service, "get_active_kea_server", lambda: server)
 
 
 class TestTheStoreSaysWhy:
@@ -35,7 +46,7 @@ class TestTheStoreSaysWhy:
 
     @pytest.mark.parametrize("leases,hosts", [(True, True), (False, True), (True, False), (False, False)])
     def test_a_host_for_ipv6_is_yes_whatever_the_ipv4_store_reads(self, leases, hosts, monkeypatch):
-        """(Q275) recorded as it is, not settled: with `leases = no` the IPv6 lists still read whatever `lease6` holds. Q-b gives IPv6 an engine."""
+        """(Q275, Q276) `supports("ipv6")` speaks for IPv6 reservations: a host for IPv6 is yes whatever the IPv4 store reads. Where IPv6 LEASES are read is `engine6()`."""
         monkeypatch.setattr(extensions, "KEA6_DB_HOST", "db6.example")
         monkeypatch.setattr(extensions, "KEA6_DB_WITHHELD", "")
         monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
@@ -45,14 +56,17 @@ class TestTheStoreSaysWhy:
 
     @pytest.mark.parametrize(
         "name,args",
-        [("lease6_rows", ("1=1", [])), ("active_lease6_counts", ())],
+        [("lease6_page", (kea_store.Lease6Query(),)), ("active_lease6_counts", ())],
     )
-    def test_a_lease_read_is_refused_before_the_engine(self, name, args, monkeypatch):
+    def test_a_lease_read_is_not_answered_from_a_database_there_is_not(self, name, args, monkeypatch):
+        """(Q276) Was `test_a_lease_read_is_refused_before_the_engine`: with no host for IPv6 the read was refused with `NO_IPV6_DATABASE`. It is now asked of
+        kea-dhcp6 (`engine6()` is `API`), so the SQL engine is still never reached, and with no Kea to answer the read raises `StoreUnavailable` with a sentence that names kea-dhcp6."""
         monkeypatch.setattr(extensions, "KEA6_DB_HOST", "")
         monkeypatch.setattr(sql_engine, name, lambda *a, **kw: pytest.fail("the engine was reached"))
-        with pytest.raises(kea_store.NotOnThisStore) as refused:
+        assert kea_store.engine6() == kea_store.API
+        with pytest.raises(kea_store.StoreUnavailable) as refused:
             getattr(kea_store, name)(*args, scope=Scope.ALL)
-        assert refused.value.sentence == kea_store.NO_IPV6_DATABASE
+        assert "kea-dhcp6" in refused.value.sentence
 
     def test_the_reservation_statements_are_refused_before_the_engine(self, monkeypatch):
         monkeypatch.setattr(extensions, "KEA6_DB_HOST", "")
@@ -82,11 +96,22 @@ def an_ipv6_database(monkeypatch, ipv6_flag_on):
 
 
 class TestTheIpv6PagesSayWhy:
-    @pytest.mark.parametrize("url", ["/leases?view=v6", "/reservations?view=v6", "/devices?view=v6"])
-    def test_a_list_says_the_sentence_and_not_check_the_logs(self, url, logged_in_client, no_ipv6_database):
-        resp = logged_in_client.get(url)
+    def test_the_reservations_list_says_the_sentence_and_not_check_the_logs(self, logged_in_client, no_ipv6_database):
+        resp = logged_in_client.get("/reservations?view=v6")
         assert resp.status_code == 200
         assert SAID in resp.data
+        assert OLD not in resp.data
+
+    @pytest.mark.parametrize("url", ["/leases?view=v6", "/devices?view=v6"])
+    def test_a_lease_list_asks_kea_dhcp6_and_says_so_and_not_check_the_logs(
+        self, url, logged_in_client, no_ipv6_database
+    ):
+        """(Q276) Was one test with the reservations list: the sentence of an install with no database for IPv6 is about reservations only now,
+        because the leases are read from kea-dhcp6 there. With no Kea to answer, the list says that kea-dhcp6 did not."""
+        resp = logged_in_client.get(url)
+        assert resp.status_code == 200
+        assert SAID not in resp.data
+        assert b"kea-dhcp6" in resp.data and b"did not answer" in resp.data
         assert OLD not in resp.data
 
     @pytest.mark.parametrize("url", ["/leases?view=v6", "/reservations?view=v6", "/devices?view=v6"])
@@ -97,10 +122,13 @@ class TestTheIpv6PagesSayWhy:
         assert OLD not in resp.data
 
     def test_the_subnets_page_says_it_once_and_shows_no_card_of_zeros(self, logged_in_client, no_ipv6_database):
+        """(Q276) the card is shown, since its leases are kea-dhcp6's to answer; a figure that was not read is said so, never a zero. The
+        sentence about reservations is still said once."""
         resp = logged_in_client.get("/subnets")
         assert resp.status_code == 200
         assert resp.data.count(SAID) == 1
-        assert b"2001:db8:275::/64" not in resp.data
+        assert b"2001:db8:275::/64" in resp.data
+        assert b"data-ipv6-not-read" in resp.data and b"data-ipv6-reserved-unread" in resp.data
 
     def test_the_subnets_page_with_a_database_shows_the_card(self, logged_in_client, an_ipv6_database):
         resp = logged_in_client.get("/subnets")
@@ -108,8 +136,15 @@ class TestTheIpv6PagesSayWhy:
         assert SAID not in resp.data
         assert b"2001:db8:275::/64" in resp.data
 
-    def test_the_dashboards_poll_has_no_ipv6_card(self, logged_in_client, no_ipv6_database):
-        assert logged_in_client.get("/api/stats").get_json()["subnets6"] == {}
+    def test_the_dashboards_poll_has_a_card_of_figures_not_read(self, logged_in_client, no_ipv6_database):
+        """(Q276) it was no card at all. The leases are kea-dhcp6's to answer (no Kea answers in this file) and the reservations need the
+        database: both figures are null with the reason, never a zero."""
+        cards = logged_in_client.get("/api/stats").get_json()["subnets6"]
+        assert list(cards) == ["1"]
+        card = cards["1"]
+        assert card["active"] is None and card["reserved"] is None
+        assert "kea-dhcp6" in card["active_why"]
+        assert card["reserved_why"] == kea_store.NO_IPV6_DATABASE
 
     def test_the_dashboards_poll_with_a_database_has_the_card(self, logged_in_client, an_ipv6_database):
         assert list(logged_in_client.get("/api/stats").get_json()["subnets6"]) == ["1"]

@@ -115,6 +115,10 @@ capability shipped in. What Jen is for, in five sentences, is the README's
 - Off by default; enable per-deployment from Settings → Kea
 - Leases, Devices, Reservations, Subnets, Dashboard, and global Search
   all support an IPv4/IPv6 view
+- IPv6 leases read from Kea's MySQL database or, where kea-dhcp6 keeps them
+  in a lease file or PostgreSQL, from kea-dhcp6 itself; the list sorts on
+  every column, pages, filters by type, and releases a lease or a delegated
+  prefix (one or many)
 - Add and delete IPv6 reservations (address, delegated prefix, or both),
   and edit a subnet's pools and timers from the UI, with the same
   validate-before-apply safety as IPv4 subnet edits

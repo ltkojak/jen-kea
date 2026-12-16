@@ -38,7 +38,7 @@ services:
       NODE: kea-a
       # (Q275) kea-dhcp6 on this node: its database (made by the entrypoint with kea-admin, see mariadb-init.sql), and the MariaDB 11.4 client's TLS
       # with no peer verification, as kea-compat.yml starts its daemon (a throwaway database with a self-generated certificate). The lease-file stack sets
-      # KEA_VARIANT, and there the entrypoint starts no kea-dhcp6 at all.
+      # KEA_VARIANT, and there (Q276) the entrypoint starts a kea-dhcp6 on a lease file instead, with no database.
       KEA6_DB: kea6a
       MARIADB_TLS_DISABLE_PEER_VERIFICATION: "1"
     volumes:

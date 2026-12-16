@@ -100,3 +100,13 @@ def pytest_runtest_logreport(report):
     data[report.nodeid.split("::")[-1]] = outcome
     with open(RESULTS, "w") as fh:
         json.dump(data, fh)
+
+
+@pytest.fixture
+def kea6f():
+    """(Q276) The URL of the second kea-dhcp6 of the leg, the one on a LEASE FILE with no hosts database (workflow step "Start kea-dhcp6 on a lease file", container
+    `kea6f`, :8016). Skips when `KEA_COMPAT_URL6F` is not set: a leg that did not start it fails in its own last step, and a plain `pytest` never notices."""
+    url = os.environ.get("KEA_COMPAT_URL6F", "")
+    if not url:
+        pytest.skip("KEA_COMPAT_URL6F not set - the kea-dhcp6 on a lease file is started by kea-compat.yml")
+    return url

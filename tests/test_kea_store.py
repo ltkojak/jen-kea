@@ -690,8 +690,11 @@ LEASE_READS = (
     "release_lease",
     "search_leases",
 )
-#: Q262: the two reads of IPv6 leases. They are read from `[kea6_db]`, so the gate of the IPv4 store is not theirs.
-LEASE6_READS = ("active_lease6_counts", "lease6_rows")
+#: Q262: the reads of IPv6 leases (Q276: `lease6_rows` is gone, `lease6_page` and the release pair replace it). They are read from `[kea6_db]` or
+#: from kea-dhcp6 (`engine6()`), so the gate of the IPv4 store is not theirs.
+LEASE6_READS = ("active_lease6_counts", "lease6_page", "lease6_to_release", "release_lease6")
+#: (Q276) The two that answer for every subnet and take Scope.ALL only; the other two apply the scope they are given.
+LEASE6_EVERY_SUBNET_ONLY = ("lease6_to_release", "release_lease6")
 #: What each is called with in these tests (the arguments before `scope`).
 _ARGS = {
     "active_count_in_range": (73, _ip(1), _ip(200)),
@@ -722,7 +725,9 @@ _ARGS = {
     "release_lease": ("10.73.0.250",),
     "search_leases": ("q260",),
     "active_lease6_counts": (),
-    "lease6_rows": ("1=1", []),
+    "lease6_page": (kea_store.Lease6Query(),),
+    "lease6_to_release": ("2001:db8::1",),
+    "release_lease6": ("2001:db8::1",),
 }
 #: The reads whose statement carries the scope: the engine writes the restriction.
 RESTRICTED_IN_SQL = (
@@ -1126,7 +1131,9 @@ class TestTheDoorIsTheOnlyWayToKeasDatabase:
         # read from), and the lease half of the joined reads that `sql_engine` now answers by itself (`active_count`/`dynamic_count`,
         # `active_lease_rows`, `active_holders`)
         # (Q272) 103: the current leases of several hardware addresses in one statement (`active_leases_of_macs`)
-        assert _tree_counts(kea_sql_statements).pop(ENGINE) == 103
+        # (Q276) 108: `lease6_rows` (one) went; `lease6_page` came with four (the fragment read, the count, the expiring-soon count and the page),
+        # `lease6_to_release` with one and `release_lease6` with one
+        assert _tree_counts(kea_sql_statements).pop(ENGINE) == 108
 
     def test_no_file_gained_a_statement_over_keas_tables(self):
         found = _tree_counts(kea_sql_statements)
@@ -1259,12 +1266,16 @@ class TestTheDoorIsTheOnlyWayToKeasDatabase:
 
 class TestTheIpv6ReadsOfTheDoor:
     @pytest.mark.parametrize("name", LEASE6_READS)
-    def test_scope_is_keyword_only_and_every_subnet_only(self, name, monkeypatch):
+    def test_scope_is_keyword_only_and_has_no_default(self, name, monkeypatch):
         scope = inspect.signature(getattr(kea_store, name)).parameters["scope"]
         assert scope.kind is inspect.Parameter.KEYWORD_ONLY and scope.default is inspect.Parameter.empty
         monkeypatch.setattr(sql_engine, name, lambda *a, **kw: pytest.fail("the engine was reached"))
         with pytest.raises(TypeError):
             getattr(kea_store, name)(*_ARGS[name], scope=None)
+
+    @pytest.mark.parametrize("name", LEASE6_EVERY_SUBNET_ONLY)
+    def test_a_read_that_answers_for_every_subnet_refuses_a_narrower_scope(self, name, monkeypatch):
+        monkeypatch.setattr(sql_engine, name, lambda *a, **kw: pytest.fail("the engine was reached"))
         with pytest.raises(ValueError):
             getattr(kea_store, name)(*_ARGS[name], scope=Scope.of([1]))
 
@@ -1272,6 +1283,9 @@ class TestTheIpv6ReadsOfTheDoor:
     def test_the_gate_of_the_ipv4_store_is_not_theirs(self, name, monkeypatch):
         """IPv6 leases are read from `[kea6_db]`, which may be a database of its own: a blank `[kea_db] host` does not refuse them here."""
         monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
+        monkeypatch.setattr(extensions, "KEA6_DB_HOST", "db6.example")
+        monkeypatch.setattr(extensions, "KEA6_DB_HOLDS_LEASES", True)
+        monkeypatch.setattr(extensions, "KEA6_DB_WITHHELD", False)
         monkeypatch.setattr(sql_engine, name, lambda *a, **kw: ["reached"])
         assert getattr(kea_store, name)(*_ARGS[name], scope=Scope.ALL) == ["reached"]
 

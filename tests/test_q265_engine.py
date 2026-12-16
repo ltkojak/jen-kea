@@ -240,14 +240,18 @@ class TestThePageLimit:
             if value.startswith(("lease4-", "lease6-")) and " " not in value:
                 commands.setdefault(value, set()).add(rel)
         # (Q266) and the one command that changes Kea's leases
-        assert set(commands) == {
+        v4 = {
             "lease4-get-page",
             "lease4-get",
             "lease4-get-by-hw-address",
             "lease4-get-by-hostname",
             "lease4-del",
         }
-        assert all(where == {"jen/services/kea_store/api_engine.py"} for where in commands.values())
+        # (Q276) kea-dhcp6's three, all in `api_engine6` (the only module that sends a `lease6-` command): `lease6-get-all` is sent from nowhere
+        v6 = {"lease6-get-page", "lease6-get", "lease6-del"}
+        assert set(commands) == v4 | v6
+        assert all(where == {"jen/services/kea_store/api_engine.py"} for name, where in commands.items() if name in v4)
+        assert all(where == {"jen/services/kea_store/api_engine6.py"} for name, where in commands.items() if name in v6)
 
 
 class TestCurrent:
@@ -531,8 +535,10 @@ _NOT_LEASE_READS = {
     "restrict",
     "statements",
     "statements6",
-    "lease6_rows",
+    "lease6_page",  # (Q276) the IPv6 leases have their own twin, `api_engine6`
     "active_lease6_counts",
+    "lease6_to_release",
+    "release_lease6",
     "reservation_status_condition",
     "lease_table_rows",  # (Q266) the database's own row count, asked only when the database is what is being changed to
     "lease_rows_without_hwaddr",  # (Q267) the database's own answer, asked before Kea is asked for a lease
@@ -574,8 +580,10 @@ class TestBothEnginesHaveEveryFunction:
                 "Statements",
                 "statements",
                 "statements6",
-                "lease6_rows",
+                "lease6_page",
                 "active_lease6_counts",
+                "lease6_to_release",
+                "release_lease6",
                 "reservation_status_condition",
             }
             assert named <= allowed, f"{node.name} reads leases from the SQL engine by name: {sorted(named - allowed)}"

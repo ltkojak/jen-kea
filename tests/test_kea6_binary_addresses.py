@@ -14,6 +14,7 @@ import ipaddress
 import pytest
 
 from jen.services import kea6
+from jen.services.kea_store import Scope, sql_engine
 
 
 def packed(text):
@@ -68,7 +69,7 @@ class TestSearchHelpers:
         assert kea6._complete_v6_address(text) == expected
 
     def test_a_fragment_matches_the_text_the_hostname_and_the_duid(self):
-        row = {"address": packed("2001:db8:1::ab"), "hostname": "Printer-One", "duid_hex": "00030001AABBCCDDEEFF"}
+        row = {"address": "2001:db8:1::ab", "hostname": "Printer-One", "duid_hex": "00030001AABBCCDDEEFF"}
 
         def match(s):
             return kea6._lease6_search_filter(s)(row)
@@ -113,14 +114,14 @@ def _lease(db, address, duid="00030001001a2b3c4d5e", hostname="", subnet_id=1, l
 class TestLeasesComeBackAsAddresses:
     def test_the_address_is_text_not_sixteen_bytes(self, v6db):
         _lease(v6db, "2001:db8::10", hostname="h")
-        rows = kea6.list_lease6()
+        rows = kea6.list_lease6(scope=Scope.ALL)
         assert [r["address"] for r in rows] == ["2001:db8::10"]
         assert isinstance(rows[0]["address"], str)
 
     def test_rows_are_in_numeric_address_order(self, v6db):
         for a in ("2001:db8::100", "2001:db8::2", "2001:db8::10", "2001:db8::1"):
             _lease(v6db, a, duid="0003000100" + a.replace(":", "")[-2:].rjust(2, "0") + "00000000")
-        assert [r["address"] for r in kea6.list_lease6()] == [
+        assert [r["address"] for r in kea6.list_lease6(scope=Scope.ALL)] == [
             "2001:db8::1",
             "2001:db8::2",
             "2001:db8::10",
@@ -129,15 +130,15 @@ class TestLeasesComeBackAsAddresses:
 
     def test_a_delegated_prefix_reads_back_too(self, v6db):
         _lease(v6db, "2001:db8:1000::", lease_type=2, prefix_len=56)
-        assert [(r["address"], r["lease_type_name"], r["prefix_len"]) for r in kea6.list_lease6()] == [
+        assert [(r["address"], r["lease_type_name"], r["prefix_len"]) for r in kea6.list_lease6(scope=Scope.ALL)] == [
             ("2001:db8:1000::", "IA_PD", 56)
         ]
 
     def test_the_derived_views_carry_text_addresses(self, v6db):
         _lease(v6db, "2001:db8::10", duid="00030001001a2b3c4d5e")
-        devices = kea6.list_lease6_devices()
+        devices = kea6.list_lease6_devices(scope=Scope.ALL)
         assert devices[0]["addresses"][0]["address"] == "2001:db8::10"
-        assert kea6.lease6_devices_without_hwaddr()[0]["addresses"][0]["address"] == "2001:db8::10"
+        assert kea6.lease6_devices_without_hwaddr(scope=Scope.ALL)[0]["addresses"][0]["address"] == "2001:db8::10"
 
 
 class TestSearchingABinaryColumn:
@@ -148,7 +149,7 @@ class TestSearchingABinaryColumn:
         _lease(db, "fd00::1", duid="00030001dddddddddddd", hostname="delta")
 
     def _addresses(self, **kw):
-        return [r["address"] for r in kea6.list_lease6(**kw)]
+        return [r["address"] for r in kea6.list_lease6(**kw, scope=Scope.ALL)]
 
     def test_a_whole_address_is_an_exact_match_not_a_prefix_of_its_neighbors(self, v6db):
         self._seed(v6db)
@@ -201,7 +202,8 @@ class TestSearchingABinaryColumn:
     def test_the_exact_path_uses_inet6_aton_and_no_like_on_the_address(self):
         import inspect
 
-        src = inspect.getsource(kea6.list_lease6)
+        # (Q276) the statement moved behind the door: `kea6.list_lease6` is `kea_store.lease6_page`, and `sql_engine.lease6_page` writes it
+        src = inspect.getsource(sql_engine.lease6_page)
         assert "address = INET6_ATON(%s)" in src
         assert "address LIKE %s" not in src, "the SQL must never LIKE-match the binary column"
 

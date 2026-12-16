@@ -539,32 +539,152 @@ def search_leases(text: str, scope) -> list:
         return cur.fetchall()
 
 
-def lease6_rows(where_str: str, params: list) -> list:
-    """From `kea6.list_lease6`: the lease6 rows its filters select, by address. `where_str` is the clause that function builds from its own fixed
-    fragments (the current-lease predicate, a subnet, a type, a DUID, an address, a search) and `params` their values."""
+#: (Q276) The moment an IPv6 lease was obtained or last renewed. For a lease that never expires (`valid_lifetime` 4294967295) Kea's row keeps
+#: that moment in `expire` itself, as `model.cltt_of_row` says for IPv4: found on a real kea-dhcp6 on MariaDB by the compatibility tests.
+OBTAINED6 = "(CASE WHEN valid_lifetime = 4294967295 THEN expire ELSE expire - INTERVAL valid_lifetime SECOND END)"
+
+#: (Q276) The sort keys of the IPv6 Leases list and the expression each orders by. Rows of one key come in address order.
+LEASE6_SORTS = {
+    "type": "lease_type",
+    "address": "address",
+    "hostname": "COALESCE(hostname, '')",
+    "duid": "duid",
+    "iaid": "iaid",
+    "subnet": "subnet_id",
+    "obtained": OBTAINED6,
+    "expires": "expire",
+}
+EXPIRING_SOON6 = "expire <= NOW() + INTERVAL 1 HOUR"
+
+_LEASE6_COLUMNS = f"""address, HEX(duid) AS duid_hex, HEX(hwaddr) AS hwaddr_hex,
+                       valid_lifetime, expire,
+                       {OBTAINED6} AS obtained,
+                       subnet_id, pref_lifetime, lease_type, iaid, prefix_len,
+                       hostname, state, (expire <= NOW()) AS past_expiry,
+                       ({EXPIRING_SOON6}) AS soon"""
+
+
+def lease6_page(query, scope):
+    """(Q276) The IPv6 leases a `model.Lease6Query` selects, from `lease6` in `[kea6_db]`: the conditions `kea6.list_lease6` built until Q276
+    (the current-lease predicate, a subnet, a type, a DUID, an address, a search that is a whole address), with the caller's scope in the
+    statement. The sort and the cut are in the statement too, except for a search that is a fragment: the address column is binary, so a
+    fragment is matched in Python against the text of every row the other conditions leave, and that answer is sorted and cut there."""
+    from jen.services.kea_store import lease6 as _rows
+    from jen.services.kea_store.model import LeasePage
+
+    where, params = [], []
+    if not query.show_expired:
+        where.append(ACTIVE_LEASE6)
+    if query.subnet_id is not None:
+        where.append("subnet_id=%s")
+        params.append(query.subnet_id)
+    else:
+        where, params = restrict(where, params, scope, "lease6", "subnet_id")
+    if query.lease_type is not None:
+        where.append("lease_type=%s")
+        params.append(query.lease_type)
+    if query.duid_hex:
+        where.append("HEX(duid) = %s")
+        params.append(query.duid_hex.replace(":", "").strip().upper())
+    if query.address:
+        canonical = _rows.whole_address(query.address)
+        if canonical is None:
+            return LeasePage([], 0, 0)
+        where.append("address = INET6_ATON(%s)")
+        params.append(canonical)
+    fragment = False
+    if query.search:
+        exact = _rows.whole_address(query.search)
+        if exact is not None:
+            where.append("(address = INET6_ATON(%s) OR hostname LIKE %s OR HEX(duid) LIKE %s)")
+            s = f"%{query.search}%"
+            params += [exact, s, s.replace(":", "")]
+        else:
+            fragment = True
+    if query.expiring and not query.show_expired:
+        where.append(EXPIRING_SOON6)
+    where_str = " AND ".join(where) if where else "1=1"
+    with _db.kea6_db() as db, db.cursor() as cur:
+        if fragment:
+            cur.execute(
+                f"SELECT {_LEASE6_COLUMNS} FROM lease6 WHERE {where_str} ORDER BY address",  # nosec B608 - fixed fragments, `restrict`'s clause and %s placeholders
+                params,
+            )
+            return _rows.page_of([_rows.row_of_sql(row) for row in cur.fetchall()], query, searched=False)
+        cur.execute(f"SELECT COUNT(*) AS cnt FROM lease6 WHERE {where_str}", params)  # nosec B608 - fixed fragments, `restrict`'s clause and %s placeholders
+        total = cur.fetchone()["cnt"]
+        expiring_soon = 0
+        if not query.show_expired and total:
+            cur.execute(
+                f"SELECT COUNT(*) AS cnt FROM lease6 WHERE {where_str} AND {EXPIRING_SOON6}",  # nosec B608 - fixed fragments, `restrict`'s clause and %s placeholders
+                params,
+            )
+            expiring_soon = cur.fetchone()["cnt"]
+        limit_clause = ""
+        if query.per_page:
+            offset = (max(1, query.page) - 1) * query.per_page
+            limit_clause = f"LIMIT {int(query.per_page)} OFFSET {int(offset)}"
+        order = f"{LEASE6_SORTS[query.sort]} {'DESC' if query.desc else 'ASC'}"
+        if query.sort != "address":
+            order += ", address ASC"
+        cur.execute(
+            f"SELECT {_LEASE6_COLUMNS} FROM lease6 WHERE {where_str} ORDER BY {order} {limit_clause}",  # nosec B608 - fixed fragments, a key of LEASE6_SORTS, two whole numbers and %s placeholders
+            params,
+        )
+        return LeasePage([_rows.row_of_sql(row) for row in cur.fetchall()], total, expiring_soon)
+
+
+def active_lease6_counts(scope) -> list:
+    """From `kea6.count_lease6_by_subnet`: the count of current lease6 rows per subnet and lease type, (Q276) of the scope's subnets."""
+    where, params = restrict([ACTIVE_LEASE6], [], scope, "lease6", "subnet_id")
     with _db.kea6_db() as db, db.cursor() as cur:
         cur.execute(
-            f"""
-                SELECT address, HEX(duid) AS duid_hex, HEX(hwaddr) AS hwaddr_hex,
-                       valid_lifetime, expire,
-                       (expire - INTERVAL valid_lifetime SECOND) AS obtained,
-                       subnet_id, pref_lifetime, lease_type, iaid, prefix_len,
-                       hostname, state, (expire <= NOW()) AS past_expiry
-                FROM lease6 WHERE {where_str}
-                ORDER BY address
-            """,  # nosec B608 - `kea6.list_lease6`'s fixed fragments and %s placeholders
+            f"SELECT subnet_id, lease_type, COUNT(*) AS cnt FROM lease6 WHERE {' AND '.join(where)} GROUP BY subnet_id, lease_type",  # nosec B608 - a fixed constant, `restrict`'s clause and %s placeholders
             params,
         )
         return cur.fetchall()
 
 
-def active_lease6_counts() -> list:
-    """From `kea6.count_lease6_by_subnet`: the count of current lease6 rows per subnet and lease type."""
+def lease6_to_release(address: str):
+    """(Q276) The current lease at an IPv6 address (any spelling of it), or None: what a release reads before it decides."""
+    from jen.services.kea_store import lease6 as _rows
+
+    canonical = _rows.whole_address(address)
+    if canonical is None:
+        return None
     with _db.kea6_db() as db, db.cursor() as cur:
         cur.execute(
-            f"SELECT subnet_id, lease_type, COUNT(*) AS cnt FROM lease6 WHERE {ACTIVE_LEASE6} GROUP BY subnet_id, lease_type"  # nosec B608 - a fixed constant
+            f"SELECT address, subnet_id, lease_type, prefix_len, HEX(duid) AS duid_hex, hostname FROM lease6 WHERE address = INET6_ATON(%s) AND {ACTIVE_LEASE6}",  # nosec B608 - a fixed constant
+            (canonical,),
         )
-        return cur.fetchall()
+        row = cur.fetchone()
+    if not row:
+        return None
+    return {
+        "address": _rows.addr_text(row["address"]),
+        "subnet_id": row["subnet_id"],
+        "lease_type": row["lease_type"],
+        "prefix_len": row["prefix_len"],
+        "duid_hex": row["duid_hex"] or "",
+        "hostname": row["hostname"] or "",
+    }
+
+
+def release_lease6(
+    address: str, skip=()
+) -> int:  # `skip` is the API engine's (servers of a pair); one database has none
+    """(Q276) Deletes the lease6 row at an address, and commits. How many rows: a released lease is a lease that is gone, as for IPv4."""
+    from jen.services.kea_store import lease6 as _rows
+
+    canonical = _rows.whole_address(address)
+    if canonical is None:
+        return 0
+    with _db.kea6_db() as db:
+        with db.cursor() as cur:
+            cur.execute("DELETE FROM lease6 WHERE address = INET6_ATON(%s)", (canonical,))
+            affected = cur.rowcount
+        db.commit()
+    return affected
 
 
 # ── Q263: the reservation half, the alert loop's reads, and what was left of the lease tables ────────────────────────────────────────────────

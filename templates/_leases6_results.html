@@ -1,33 +1,94 @@
 {% from '_hostname.html' import hostname_clip %}
-{# Q206 (AV4): the count lives in the swap, so a filter change updates it #}
-<p class="results-summary">{{ total|plural('lease') }}</p>
-<div class="card u-41d7d7">
+{% from '_investigate.html' import investigate_link %}
+{% from '_icons.html' import icon_trash, icon_dots %}
+{# (Q276) The IPv6 list, as the IPv4 one is written: the count and its "expires within the hour" link, the sortable header, the pager, and for an admin the
+   boxes of the bulk release and each row's action menu. `lease_keep` is every filter in force as a query string: every sort and page link carries it. #}
+{% set is_admin = current_user.role in ('superadmin','admin') %}
+{% set lease_keep = 'view=v6&subnet=' ~ (subnet_filter|urlencode) ~ '&type=' ~ (type_filter|urlencode) ~ '&search=' ~ (search|urlencode) ~ '&expired=' ~ ('1' if show_expired else '0') ~ '&per_page=' ~ (per_page|urlencode) ~ ('&expiring=1' if expiring_only else '') %}
+{% macro sort_th(key, label, keep, cls='') -%}
+{%- set next_dir = ('desc' if direction == 'asc' else 'asc') if sort == key else ('desc' if key in ('expires', 'obtained') else 'asc') -%}
+{%- set href = '?' ~ keep ~ '&sort=' ~ key ~ '&dir=' ~ next_dir -%}
+<th{% if cls %} class="{{ cls }}"{% endif %}{% if sort == key %} aria-sort="{{ 'ascending' if direction == 'asc' else 'descending' }}"{% endif %}><a href="{{ href }}" hx-get="{{ href }}" hx-target="#leases-results" hx-push-url="true" class="th-link">{{ label }}{% if sort == key %} {{ '↑' if direction == 'asc' else '↓' }}{% endif %}</a></th>
+{%- endmacro %}
+{# Q206 (AV4): the count lives in the swap, so a filter change updates it. (BX4) A list that was not read has no count: the one row says so. #}
+{% if not not_read %}
+<p class="results-summary" id="leases-summary">{{ total|plural('lease') }}
+    {%- if not show_expired and expiring_only %} · <a class="filter-chip" href="?{{ lease_keep|replace('&expiring=1', '') }}" title="Remove this filter">Expiring within the hour ({{ expiring_soon|number }}) {{ icon("x") }}</a>
+    {%- elif not show_expired and expiring_soon %} · <a class="summary-filter" href="?{{ lease_keep }}&amp;expiring=1" title="Show only these leases">Expiring within the hour ({{ expiring_soon|number }})</a>{% endif %}</p>
+{% endif %}
+{% if is_admin and not not_read %}
+<form id="bulk-form" method="POST" action="/leases/bulk-release6">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="action-bar bulk-bar" id="leases-bulk-bar">
+        <span id="selectedCount" class="muted md">0 selected</span>
+        <button type="button" id="leases-bulk-release-btn" class="btn btn-sm btn-danger-outline">{{ icon("lock-open") }} Release Selected</button>
+    </div>
+{# the form ends here, after its bar: each row's checkbox names it (form="bulk-form"), because a row's own Release form may not sit inside another form #}
+</form>
+{% endif %}
+<div class="card flush">
 <div class="table-wrap">
 <table class="sortable rowlist">
     <thead><tr>
-        <th>Type</th>
-        <th>Address / Prefix</th>
-        <th>Hostname</th>
-        <th class="hide-mobile">DUID</th>
-        <th class="hide-mobile">IAID</th>
-        <th>Subnet</th>
-        <th class="hide-tablet">{{ 'Expired At' if show_expired else 'Expires' }}</th>
+        {% if is_admin %}<th class="col-check"><input type="checkbox" id="selectAll" aria-label="Select all rows"></th>{% endif %}
+        {{ sort_th('type', 'Type', lease_keep) }}
+        {{ sort_th('address', 'Address / Prefix', lease_keep) }}
+        {{ sort_th('hostname', 'Hostname', lease_keep) }}
+        {{ sort_th('duid', 'DUID', lease_keep, 'hide-mobile') }}
+        {{ sort_th('iaid', 'IAID', lease_keep, 'hide-mobile') }}
+        {{ sort_th('subnet', 'Subnet', lease_keep) }}
+        {{ sort_th('expires', 'Expired At' if show_expired else 'Expires', lease_keep, 'hide-tablet') }}
+        {% if is_admin %}<th></th>{% endif %}
     </tr></thead>
-    <tbody>
+    <tbody id="leases-table-body">
     {% for l in leases6 %}
+    {% set shown = l.address ~ ('/' ~ l.prefix_len if l.lease_type == 2 else '') %}
     <tr>
+        {% if is_admin %}
+        <td data-m="hide">{% if not l.expired %}<input type="checkbox" class="row-checkbox" name="addresses" value="{{ l.address }}" form="bulk-form" aria-label="Select {{ shown }}">{% endif %}</td>
+        {% endif %}
         <td data-m="badge"><span class="badge {{ 'badge-dynamic' if l.lease_type == 0 else 'badge-reserved' }}">{{ l.lease_type_name }}</span></td>
-        <td class="u-72126d" data-m="primary">{{ l.address }}{% if l.lease_type == 2 %}/{{ l.prefix_len }}{% endif %}</td>
-        <td data-m="secondary">{{ hostname_clip(l.hostname) }}</td>
+        <td class="u-72126d" data-m="primary">{{ shown }}</td>
+        <td data-m="secondary"><div class="clip-row">{{ hostname_clip(l.hostname) }}{% if not is_admin %}{{ investigate_link(l.address, "icon") }}{% endif %}</div></td>
         <td class="hide-mobile u-bca09b"  data-m="hide">{{ l.duid_hex or '—' }}</td>
         <td class="hide-mobile" data-m="hide">{{ l.iaid }}</td>
         <td data-m="secondary">{{ l.subnet_name or l.subnet_id }}</td>
-        <td class="hide-tablet" data-m="secondary">{{ l.expire|utcfmt }}</td>
+        <td class="hide-tablet" data-m="secondary">{{ l.expire|utcfmt }}{% if not show_expired and l.get('expires_soon') %} <span class="badge badge-stale row-mark">Expires soon</span>{% endif %}</td>
+        {% if is_admin %}
+        <td data-m="trailing">
+            <div class="action-menu">
+                <input type="checkbox" id="am-lease6-{{ loop.index }}" class="action-menu-toggle" role="button" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for {{ (l.hostname | hostname) or shown }}">
+                <label for="am-lease6-{{ loop.index }}" class="action-menu-btn" aria-label="Actions">{{ icon_dots() }}</label>
+                <div class="action-menu-dropdown" role="menu">
+                    {{ investigate_link(l.address) }}
+                    {% if not l.expired %}
+                    <div class="action-menu-divider"></div>
+                    <form method="POST" action="/leases/release6" data-confirm="{{ ('Release the delegated prefix ' ~ shown ~ '?') if l.lease_type == 2 else ('Release the lease for ' ~ l.address ~ '?') }}" data-confirm-label="Release"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="address" value="{{ l.address }}">
+                        <button type="submit" class="action-menu-item danger" role="menuitem">{{ icon_trash() }}Release lease</button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+        </td>
+        {% endif %}
     </tr>
     {% else %}
-    <tr><td colspan="7" data-m="full" class="u-f23e59">No IPv6 leases found.</td></tr>
+    <tr><td colspan="{{ 9 if is_admin else 7 }}" data-m="full" class="u-f23e59">{{ 'Not read.' if not_read else 'No IPv6 leases found.' }}</td></tr>
     {% endfor %}
     </tbody>
 </table>
 </div>
 </div>
+{% if pages > 1 and not not_read %}
+<div class="pagination">
+    {% set base = '&' ~ lease_keep ~ '&sort=' ~ (sort|urlencode) ~ '&dir=' ~ (direction|urlencode) %}
+    {% if page > 1 %}<a href="?page={{ page-1 }}{{ base }}" hx-get="?page={{ page-1 }}{{ base }}" hx-target="#leases-results" hx-swap="innerHTML show:top" hx-push-url="true">‹ Prev</a>{% endif %}
+    {% for p in range(1, pages+1) %}
+    {% if p == page %}<span class="current">{{ p }}</span>
+    {% elif p <= 2 or p >= pages-1 or (p >= page-2 and p <= page+2) %}<a href="?page={{ p }}{{ base }}" hx-get="?page={{ p }}{{ base }}" hx-target="#leases-results" hx-swap="innerHTML show:top" hx-push-url="true">{{ p }}</a>
+    {% elif p == 3 or p == pages-2 %}<span>…</span>{% endif %}
+    {% endfor %}
+    {% if page < pages %}<a href="?page={{ page+1 }}{{ base }}" hx-get="?page={{ page+1 }}{{ base }}" hx-target="#leases-results" hx-swap="innerHTML show:top" hx-push-url="true">Next ›</a>{% endif %}
+</div>
+{% endif %}

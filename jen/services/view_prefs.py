@@ -29,6 +29,7 @@ _WHOLE_NUMBER = re.compile(r"[0-9]{1,6}")
 _PER_PAGE_VALUES = ("all", "50", "100", "250")
 PER_PAGE_TABLE = {
     "leases": _PER_PAGE_VALUES,
+    "leases6": _PER_PAGE_VALUES,  # (Q276) the IPv6 Leases list has a page size of its own
     "devices": _PER_PAGE_VALUES,
     "reservations": _PER_PAGE_VALUES,
 }

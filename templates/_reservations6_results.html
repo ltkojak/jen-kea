@@ -1,6 +1,6 @@
 {% from '_hostname.html' import hostname_clip %}
 {# Q206 (AV4): the count lives in the swap, so a filter change updates it #}
-<p class="results-summary">{{ total|plural('reservation') }}</p>
+{% if not not_read %}<p class="results-summary">{{ total|plural('reservation') }}</p>{% endif %}
 <div class="card u-41d7d7">
 <div class="table-wrap">
 <table class="sortable rowlist">
@@ -40,7 +40,7 @@
         {% endif %}
     </tr>
     {% else %}
-    <tr><td colspan="{{ 5 if current_user.role in ('superadmin','admin') else 4 }}" data-m="full" class="u-f23e59">No IPv6 reservations found.</td></tr>
+    <tr><td colspan="{{ 5 if current_user.role in ('superadmin','admin') else 4 }}" data-m="full" class="u-f23e59">{% if not_read %}Not read.{% else %}No IPv6 reservations found.{% endif %}</td></tr>
     {% endfor %}
     </tbody>
 </table>

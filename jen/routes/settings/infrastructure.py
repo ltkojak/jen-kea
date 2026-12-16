@@ -656,6 +656,12 @@ def settings_kea():
         ipv6_enabled=ipv6_enabled,
         # (Q275) said beside the IPv6 switch, before it is turned on: what the IPv6 lists will say on this install
         ipv6_store_note=__store.supports("ipv6")[1],
+        # (Q276) where the leases are read from kea-dhcp6 itself, the hook library that needs
+        ipv6_lease_note=(
+            ""
+            if __store.engine6() == __store.SQL
+            else "IPv6 leases are read from kea-dhcp6 itself here; that needs the lease_cmds hook library in kea-dhcp6's configuration."
+        ),
         kea_version=kea_version,
         ca_deprecation_warning=ca_deprecation_warning,
         ca_removed=ca_removed,
@@ -4764,6 +4770,7 @@ def add_lease_hook():
     ):  # (Q268, BP5) only a change that was made
         __user.audit("ADD_KEA_HOOK", "kea", __facts.LEASE_HOOK)
         __store.drop_lease_snapshot()
+        __store.drop_lease6_snapshot()
     return redirect(url_for("settings.settings_kea") + "#kea-store")
 
 

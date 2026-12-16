@@ -48,13 +48,17 @@ class TestHooksTheCodeActuallyNeeds:
         """(Q265) Through 7.3.0-beta.1 no lease command was sent anywhere. One module sends them now, and only on an install told by hand that its
         leases are not in Kea's database (`[kea_db] leases = no`): an install the installer or the wizard made never reaches it, so the wizard,
         Health and the README still claim no dependency on `lease_cmds`. They are revisited together in the step that lets an install be set up
-        to read its leases from Kea."""
+        to read its leases from Kea. (Q276) A second module sends the IPv6 ones (`lease6-*`, to kea-dhcp6), on an install with no database for
+        IPv6 leases: the IPv6 Leases page itself names the missing hook (`api_engine6.NO_HOOK`), and the Health row and the wizard's claim for
+        kea-dhcp6's hooks belong to the step of 7.4.0 that gives kea-dhcp6 its Health rows."""
         sent = set()
         for path in sorted((ROOT / "jen").rglob("*.py")) + sorted((ROOT / "plugins").rglob("*.py")):
             text = path.read_text(encoding="utf-8")
             if re.search(r"""["']lease[46]-[a-z-]+["']""", text):
                 sent.add(path.relative_to(ROOT).as_posix())
-        assert sent == {"jen/services/kea_store/api_engine.py"}, (
+        # (Q276) and `api_engine6.py`: kea-dhcp6's own leases are read through it, on an install with no IPv6 database. Whether the wizard and Health
+        # then name `lease_cmds` for kea-dhcp6 is the plan's Q-d (`required_hooks()` for kea-dhcp6), so the claims below stand until it.
+        assert sent == {"jen/services/kea_store/api_engine.py", "jen/services/kea_store/api_engine6.py"}, (
             f"a lease4-*/lease6-* command is sent from somewhere new ({sorted(sent)}): setup_wizard.HOOK_LOSS, "
             "health._REQUIRED_HOOKS and the README row must be revisited together"
         )

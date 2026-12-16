@@ -23,6 +23,7 @@ from jen.services.access import (
     accessible_subnet6_map,
     assert_subnet6_access,
     diagnostic_surface,
+    scope6_for_user,
     sees_reservation_in,
 )
 from jen.services.access import admin_required as _admin_required
@@ -204,15 +205,14 @@ def devices():
     visible6 = accessible_subnet6_map()
     if __kea6.is_ipv6_enabled() and visible6:
         try:
-            for mac, addrs in __kea6.lease6_by_hwaddr_mac().items():
-                allowed_addrs = [a for a in addrs if a["subnet_id"] in visible6]
-                if allowed_addrs:
-                    v6_by_mac[mac] = allowed_addrs
-            for dev in __kea6.lease6_devices_without_hwaddr():
-                info = visible6.get(dev["subnet_id"])
-                if info:
-                    dev["subnet_name"] = info.get("name", "")
-                    v6_duid_only.append(dev)
+            # (Q276) both reads are of the caller's scope: a lease outside it is not returned, so the Python filters that judged the
+            # row's subnet again are gone (the door's scope is the one check)
+            for mac, addrs in __kea6.lease6_by_hwaddr_mac(scope=scope6_for_user()).items():
+                if addrs:
+                    v6_by_mac[mac] = addrs
+            for dev in __kea6.lease6_devices_without_hwaddr(scope=scope6_for_user()):
+                dev["subnet_name"] = visible6[dev["subnet_id"]].get("name", "")
+                v6_duid_only.append(dev)
         except Exception as e:
             logger.error(f"Could not load IPv6 device correlation: {e}")
     for row in devices_list:
@@ -297,22 +297,24 @@ def _devices_v6():
             assert_subnet6_access(subnet_id)
 
     devices_list = []
+    not_read = False
     try:
-        devices_list = __kea6.list_lease6_devices(
-            subnet_id=subnet_id, search=search or None, allowed_subnet_ids=set(visible6)
-        )
+        devices_list = __kea6.list_lease6_devices(subnet_id=subnet_id, search=search or None, scope=scope6_for_user())
         for d in devices_list:
             d["subnet_name"] = extensions.SUBNET6_MAP.get(d["subnet_id"], {}).get("name", "")
     except __store.SAID_WHY as e:
         # (Q275) no database is configured for IPv6: the store's own sentence, where the page said "Check server logs"
         logger.error(f"Could not load IPv6 devices: {e}")
         flash(e.sentence, "error")
+        not_read = True
     except Exception as e:
         logger.error(f"Could not load IPv6 devices: {e}")
         flash("Could not load IPv6 devices. Check server logs for details.", "error")
+        not_read = True
 
     template_vars = {
         "devices6": devices_list,
+        "not_read": not_read,  # (Q276, BX4) a refused read is "Not read.", never "No IPv6 devices found."
         "total": len(devices_list),
         "subnet_filter": subnet_filter,
         "search": search,

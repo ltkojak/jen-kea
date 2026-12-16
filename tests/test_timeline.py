@@ -9,6 +9,7 @@ events/audit_log/alert_log/lease4/hosts/devices rows.
 
 import hashlib
 
+from jen.services.kea_store import Scope
 from tests.test_api_key_authorization import _insert_api_key
 
 
@@ -154,7 +155,9 @@ class TestBuildTimeline:
 
         set_global_setting("ipv6_enabled", "false")
         monkeypatch.setattr(
-            kea6_module, "lease6_by_hwaddr_mac", lambda: (_ for _ in ()).throw(AssertionError("must not be called"))
+            kea6_module,
+            "lease6_by_hwaddr_mac",
+            lambda **kw: (_ for _ in ()).throw(AssertionError("must not be called")),
         )
         _clean(db)
         result = build_timeline(mac="aa:bb:cc:dd:ee:01")
@@ -180,7 +183,7 @@ class TestBuildTimeline:
                     (bytes.fromhex("00030001001a2b3c4d5e"), bytes.fromhex("aabbccddee01")),
                 )
             db.commit()
-            _clean_lease6 = kea6_module.list_lease6()  # sanity: hwaddr present
+            _clean_lease6 = kea6_module.list_lease6(scope=Scope.ALL)  # sanity: hwaddr present
             assert _clean_lease6[0]["mac_source"] == "hwaddr"
             result = build_timeline(mac="aa:bb:cc:dd:ee:01")
             assert result["v6_addresses"] == [
@@ -307,7 +310,7 @@ class TestRestrictedTimelineSeams:
         from jen import extensions
 
         monkeypatch.setattr(kea6_module, "is_ipv6_enabled", lambda: True)
-        monkeypatch.setattr(kea6_module, "lease6_by_hwaddr_mac", lambda: {self.MAC: addrs})
+        monkeypatch.setattr(kea6_module, "lease6_by_hwaddr_mac", lambda **kw: {self.MAC: addrs})
         monkeypatch.setattr(extensions, "SUBNET6_MAP", smap)
 
     def test_v6_paired_allowed_shown_paired_denied_and_unpaired_hidden(self, db, monkeypatch):
@@ -545,7 +548,7 @@ class TestRecycledAddressIdentity:
                     (bytes.fromhex("00030001001a2b3c4d99"),),
                 )
             db.commit()
-            assert kea6_module.list_lease6()[0]["mac_source"] != "hwaddr"  # DUID guess, not a real MAC
+            assert kea6_module.list_lease6(scope=Scope.ALL)[0]["mac_source"] != "hwaddr"  # DUID guess, not a real MAC
             assert build_timeline(mac=self.NEW)["v6_addresses"] == []
         finally:
             set_global_setting("ipv6_enabled", "false")
