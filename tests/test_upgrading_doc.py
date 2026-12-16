@@ -149,6 +149,18 @@ class TestUpgradingDocNeverTalksChannelsOrPromotion:
         assert not found, f"docs/upgrading.md uses channel/promotion language: {found}"
 
 
+class TestAStepIsOneMeaning:
+    """(Q275, BW22) A section that opens "One step (X.Y.Z)." means a release step from the baseline. The same paragraph never uses the
+    word again for "nothing for the operator to do" (7.3.2's did: "Nothing needs a step.")."""
+
+    def test_a_section_that_opens_one_step_uses_the_word_once(self):
+        text = _UPGRADING.read_text(encoding="utf-8").replace("\r\n", "\n")
+        opening = [p for p in text.split("\n\n") if p.startswith("One step (")]
+        assert opening, "no paragraph of docs/upgrading.md opens with 'One step ('"
+        twice = [p[:60] for p in opening if len(re.findall(r"\bstep\b", p, re.I)) != 1]
+        assert not twice, f"a paragraph that opens 'One step (' uses the word again: {twice}"
+
+
 class TestRunbooksDocExistsAndIsLinked:
     def test_file_exists(self):
         assert _RUNBOOKS.is_file()

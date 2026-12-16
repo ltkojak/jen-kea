@@ -235,6 +235,21 @@ def _server() -> dict:
     return server
 
 
+def unanswering() -> str | None:
+    """(Q275, BW7) The store's sentence when the server this store reads from does not answer a `version-get` now, else None. No server
+    configured: None. The one asking `kea_store.refuse_if_kea_stopped()` makes after a read; it asks for Kea's liveness, not its configuration."""
+    from jen import extensions
+    from jen.services import kea as _kea
+
+    if not extensions.KEA_SERVERS:
+        return None
+    server = _server()
+    reply = _kea.kea_command("version-get", server=server, timeout=_kea._PROBE_TIMEOUT_S)
+    if reply.get("result") == 0:
+        return None
+    return NO_ANSWER.format(server=_name(server), text=str(reply.get("text") or "it did not answer a version-get"))
+
+
 def _name(server: dict) -> str:
     return str(server.get("name") or "the Kea server")
 

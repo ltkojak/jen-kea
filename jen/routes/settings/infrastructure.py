@@ -654,6 +654,8 @@ def settings_kea():
         ssh_configured=bool(ssh_pub_key),
         restart_pending=restart_pending,
         ipv6_enabled=ipv6_enabled,
+        # (Q275) said beside the IPv6 switch, before it is turned on: what the IPv6 lists will say on this install
+        ipv6_store_note=__store.supports("ipv6")[1],
         kea_version=kea_version,
         ca_deprecation_warning=ca_deprecation_warning,
         ca_removed=ca_removed,
@@ -1526,9 +1528,10 @@ def probe_kea():
 
     if not version_text:
         # (Q274, BV16) an address that answered with a redirect DID answer: the advice is the address, not the credentials or the daemon
+        # (Q275, BW15 R6) ANY attempt: the saved address may refuse the connection while the alternative port Jen tries next answers with the redirect
         advice = (
             PROBE_REDIRECTED
-            if attempts and __kea.is_redirect_refusal(attempts[0].get("error"))
+            if any(__kea.is_redirect_refusal(a.get("error")) for a in attempts)
             else "Nothing answered a version-get. Check the URL, credentials, and that a Kea "
             "control socket (or Control Agent) is actually listening."
         )

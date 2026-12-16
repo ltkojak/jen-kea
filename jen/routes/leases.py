@@ -307,6 +307,10 @@ def _leases_v6():
         leases_list = [lease for lease in leases_list if lease["subnet_id"] in visible6]
         for lease in leases_list:
             lease["subnet_name"] = extensions.SUBNET6_MAP.get(lease["subnet_id"], {}).get("name", "")
+    except __store.SAID_WHY as e:
+        # (Q275) no database is configured for IPv6: the store's own sentence, where the page said "Check server logs"
+        logger.error(f"Could not load IPv6 leases: {e}")
+        flash(e.sentence, "error")
     except Exception as e:
         logger.error(f"Could not load IPv6 leases: {e}")
         flash("Could not load IPv6 leases. Check server logs for details.", "error")

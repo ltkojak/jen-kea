@@ -540,6 +540,8 @@ def _config_reservations_are_inert(request, monkeypatch):
         monkeypatch.setattr(kea_store, "_config_rows_beside_the_table", lambda: None)
         # (Q269) and no guard asks whether the file's reservations could be read: they are "read", and there are none
         monkeypatch.setattr(kea_store, "_config_unreadable", lambda whole=False: None)
+        # (Q275, BW7) nor does the cheap second asking that follows a plugin's read ask whether Kea still answers
+        monkeypatch.setattr(kea_store, "_kea_unanswering", lambda: None)
     yield
     host_set.drop()
 

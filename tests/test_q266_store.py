@@ -725,7 +725,8 @@ class TestARouteShowsOnlyTheStoresOwnSentence:
             )
         # (Q268) the Windows import: the place reservations are written is asked of the store, and its own sentence is a line of the import's results
         # (Q269, BR22) a release and a bulk release say the store's sentence when whether a client is reserved cannot be told: six in leases
-        assert counts == {"leases": 6, "subnets": 3, "devices": 1, "search": 1, "dashboard": 1}
+        # (Q275) the IPv6 Leases and Devices lists say the store's sentence where no database is configured for IPv6: seven in leases, two in devices
+        assert counts == {"leases": 7, "subnets": 3, "devices": 2, "search": 1, "dashboard": 1}
 
 
 class TestAnUpgradeKeepsKeaDb:

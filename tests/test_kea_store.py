@@ -280,8 +280,13 @@ class TestWhatAStoreSupports:
     @pytest.mark.parametrize("feature", sorted(kea_store.FEATURES))
     def test_no_database_supports_none_and_says_why(self, feature, monkeypatch):
         monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
+        # (Q275) IPv6 follows `[kea6_db]`, which is `[kea_db]` when it is left blank: an install with no database has neither
+        monkeypatch.setattr(extensions, "KEA6_DB_HOST", "")
         ok, sentence = kea_store.supports(feature)
         assert ok is False
+        if feature == "ipv6":
+            assert sentence == kea_store.NO_IPV6_DATABASE
+            return
         assert "needs Kea's MySQL database" in sentence and sentence.endswith("from Kea itself.")
 
     def test_a_feature_follows_its_own_half(self, monkeypatch):

@@ -49,10 +49,28 @@ RUN printf '%s\n' \
       'PermitRootLogin no' \
       'AllowUsers keaadmin' >> /etc/ssh/sshd_config
 
+# (Q275) kea-dhcp6 of the SAME version as the kea-dhcp4 above, from the same ISC repository, plus kea-admin (the node's entrypoint makes Kea's own MySQL schema with
+# `kea-admin db-init mysql`) and the MySQL backend hook if the image does not carry it. ISC's image removes its apk repository after building, so it is added back exactly the way
+# .github/workflows/kea-compat.yml adds it: an even minor version is the kea-X-Y repository, an odd one is kea-dev. Best effort ON PURPOSE: a failure here is one echoed line and the
+# image still builds, so no scenario but the one that needs kea-dhcp6 (33) can go red because of it; the entrypoint starts the daemon only if it is there.
+RUN v="$(kea-dhcp4 -v | head -n 1 | tr -d '[:space:]')"; \
+    minor="$(echo "$v" | cut -d . -f 2)"; \
+    if [ $((minor % 2)) = 0 ]; then repo="kea-$(echo "$v" | cut -d . -f 1)-$minor"; else repo=kea-dev; fi; \
+    { apk add --no-cache curl mariadb-client >/dev/null \
+      && curl -1sLf "https://dl.cloudsmith.io/public/isc/$repo/setup.alpine.sh" | bash >/dev/null \
+      && apk update >/dev/null \
+      && apk add --no-cache "isc-kea-dhcp6~=$v" "isc-kea-admin~=$v" >/dev/null \
+      && { apk add --no-cache "isc-kea-mysql~=$v" >/dev/null 2>&1 || true; } \
+      && mkdir -p /etc/my.cnf.d \
+      && printf '[client]\nskip-ssl\n' > /etc/my.cnf.d/nossl.cnf ; } \
+    || echo "kea-node: kea-dhcp6 could not be installed for Kea $v from $repo (scenario 33 will say so)"; \
+    command -v kea-dhcp6 >/dev/null 2>&1 && kea-dhcp6 -v || true
+
 COPY systemctl /usr/local/bin/systemctl
 COPY keactl /usr/local/bin/keactl
+COPY keactl6 /usr/local/bin/keactl6
 COPY entrypoint.sh /entrypoint.sh
-RUN chmod 755 /usr/local/bin/systemctl /usr/local/bin/keactl /entrypoint.sh
+RUN chmod 755 /usr/local/bin/systemctl /usr/local/bin/keactl /usr/local/bin/keactl6 /entrypoint.sh
 
-EXPOSE 22 8004
+EXPOSE 22 8004 8006
 ENTRYPOINT ["/entrypoint.sh"]

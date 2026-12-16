@@ -1641,7 +1641,7 @@ that the file's reservations are missing (`kea_store.CONFIG_NOT_SHOWN`, REST `"i
 `kea_store.refuse_if_file_may_hold()` whenever the file cannot be read: no earlier read of it answers for a file that cannot be read now (Q273; until then a file last read with none in it let the answer go out), and it asks Kea each time (Q274, KEASTORE-026). "Is this address or client taken" is one function over every source
 (`kea_store.taken_by_another`), used by the Add form, the REST create and the import. Nothing is cleared, deleted, released or announced on an unreadable answer.
 **Established.** Q269 (BR8, BR9, BR10, BR11, BR12, BR17, BR18, BR21, BR22 of the pass on v7.3.0-beta.4); Q270 (BS8, BS21, BS22, BS7: an unreadable cycle marks no new device as seen, stores no lease snapshot, resolves no held-by-another problem, and the REST timeline says so). Q273 (BU10 of the pass on v7.3.0-beta.8: the count of the last good read is gone).
-**Enforced at.** `jen/services/kea_store/__init__.py` (`require_config_rows`, `refuse_if_file_may_hold`, `config_reservations_unread`, `taken_by_another`); `jen/routes/reservations.py`; `jen/routes/api.py`; `jen/routes/subnets.py`; `jen/routes/leases.py`; `jen/services/alerts.py`; `jen/services/client_subject.py`; `jen/services/health.py` (`_doctor_hosts`).
+**Enforced at.** `jen/services/kea_store/__init__.py` (`require_config_rows`, `refuse_if_file_may_hold`, `refuse_if_kea_stopped`, `config_reservations_unread`, `taken_by_another`); `jen/routes/reservations.py`; `jen/routes/api.py`; `jen/routes/subnets.py`; `jen/routes/leases.py`; `jen/services/alerts.py`; `jen/services/client_subject.py`; `jen/services/health.py` (`_doctor_hosts`).
 **Tests.**
 - `tests/test_q269_n.py::TestDeleteIsRefused`
 - `tests/test_q269_n.py::TestAddAndImportAskEverySource`
@@ -1730,13 +1730,13 @@ that reads a half of Kea's data from Kea itself, is marked on the Plugins page a
 
 ### KEASTORE-024 - What a plugin is told is the whole of it or an error, and a plugin's credential follows no redirect
 **Rule.** `plugin_api.reservations4()` answers every reservation Kea has or raises. On an install that reads reservations from Kea's tables while Kea's configuration file may hold some
-too, a Kea that does not answer for the file is `StoreUnavailable`, never the table's rows alone: the read asks `kea_store.refuse_if_file_may_hold()` before it and after it. A plugin
+too, a Kea that does not answer for the file is `StoreUnavailable`, never the table's rows alone: the read asks `kea_store.refuse_if_file_may_hold()` for Kea's file before it, and `kea_store.refuse_if_kea_stopped()` asks that Kea still answers after it (Q275). A plugin
 that REMOVES what is no longer in its sources stops on every source and every setting it could not read: DNS Sync plans nothing for an IPAM source that failed (only "the table does not
 exist" is an empty source) and for a saved subnet selection that is not a list of whole numbers. A lookup that could not be made changes no state: Presence marks nobody away from a lease
 store it could not read. A request of a bundled plugin that carries a credential is opened with a redirect handler that refuses (`_open_no_redirect`); a 3xx answer is a failure and no
 second request is made. No bundled `plugin.py` calls `urlopen`.
-**Established.** Q272 (the five findings of the outside review of 7.3.0-beta.7; BT1, BT2 of the pass on it).
-**Enforced at.** `jen/services/plugin_store.py` (`reservations4`); `plugins/dns-sync/plugin.py` (`_ipam_for_subnets`, `_target_subnets_strict`, `_plan_for_target`, `_open_no_redirect`); `plugins/presence/plugin.py` (`_has_active_lease`, `_open_no_redirect`).
+**Established.** Q272 (the five findings of the outside review of 7.3.0-beta.7; BT1, BT2 of the pass on it); Q275 (BW7 of the pass on v7.3.2: the second asking is a `version-get`, not a second `config-get`).
+**Enforced at.** `jen/services/plugin_store.py` (`reservations4`); `jen/services/kea_store/__init__.py` (`refuse_if_kea_stopped`); `plugins/dns-sync/plugin.py` (`_ipam_for_subnets`, `_target_subnets_strict`, `_plan_for_target`, `_open_no_redirect`); `plugins/presence/plugin.py` (`_has_active_lease`, `_open_no_redirect`).
 **Tests.**
 - `tests/test_q272.py::TestEveryReservationOrARaise`
 - `tests/test_q272_plugins.py::TestSyncWhileKeaDoesNotAnswer`
@@ -1770,13 +1770,24 @@ reservation may use the reading that was kept (`require_config_rows()`, KEASTORE
 - `tests/test_q274.py::TestWhatLeavesJenWholeAsksKeaNow`
 
 ### KEASTORE-027 - A second Kea server answers for the first only when it says it runs HA
-**Rule.** `kea.get_active_kea_server()` chooses a server other than the first configured one only when that server answers `ha-heartbeat` (Kea's own word that it runs HA, so it holds the pair's
-leases). Two servers with no HA between them have their own leases and their own configuration: with the first one down the answer is the first one, and every read through it is "did not answer".
+**Rule.** `kea.get_active_kea_server()` chooses a server other than the first configured one only when that server answers `ha-heartbeat` (Kea's own word that it runs HA; Jen does not ask whose
+partner it is), and never when the first server itself last answered that it runs no HA (Q275: Kea's own `result` 2, never a timeout; `_active_server_cache["first_runs_ha"]`). Two servers with no HA between them have their own leases and their own configuration: with the first one down the answer is the first one, and every read through it is "did not answer".
 The lease store (`kea_store/api_engine.py`) and the reservation store (`kea_store/host_set.py`) ask that one function.
-**Established.** Q274 (BV24 of the pass on v7.3.1: the Leases page of a lease-file install showed the second server's empty list as the leases while the first was stopped; lease-file scenario 31 of the system run).
+**Established.** Q274 (BV24 of the pass on v7.3.1: the Leases page of a lease-file install showed the second server's empty list as the leases while the first was stopped; lease-file scenario 31 of the system run); Q275 (BW6 of the pass on v7.3.2: with three servers, a second one in HA with a third no longer stands in for a stopped first one that said it runs no HA).
 **Enforced at.** `jen/services/kea.py` (`get_active_kea_server`).
 **Tests.**
 - `tests/test_q274.py::TestAServerThatIsNotAnHaPartnerNeverStandsIn`
+
+### KEASTORE-028 - An IPv6 read with no database configured for IPv6 is refused with the store's own sentence
+**Rule.** `kea_store.lease6_rows`, `kea_store.active_lease6_counts` and `kea_store.statements6` raise `NotOnThisStore` with `NO_IPV6_DATABASE` (or `IPV6_DATABASE_WITHHELD`) before any connection when
+`[kea6_db]` has no host (it is `[kea_db]` when left blank) or its password is withheld, and `kea_store.supports("ipv6")` answers the same question for a page that asks first. A page shows that sentence
+and never "Check server logs", and no page reads `extensions.KEA6_DB_HOST` itself. The gate is the IPv6 database, not where the IPv4 leases or reservations are read.
+**Established.** Q275 (the first Q of 7.4.0: on an install with no Kea MySQL database the IPv6 lists said "Could not load IPv6 leases. Check server logs for details." over an empty table and the cards showed zeros).
+**Enforced at.** `jen/services/kea_store/__init__.py` (`_ipv6_database`, `_needs_ipv6_database`).
+**Tests.**
+- `tests/test_q275_why.py::TestTheStoreSaysWhy`
+- `tests/test_q275_why.py::TestTheIpv6PagesSayWhy`
+- `tests/test_q275_why.py::TestWhoAsks`
 
 ## Retired ids
 

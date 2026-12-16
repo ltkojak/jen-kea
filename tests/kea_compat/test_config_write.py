@@ -481,6 +481,8 @@ def test_08_what_config_get_adds_and_accepts(facts):
 
 DHCP6_NAME = "kea6-compat"
 DHCP6_PORT = 8016
+#: (Q275) The kea-dhcp6 image the workflow's "Start kea-dhcp6" step ran (ISC's, or the local one it built with the hooks added). Set: row 10 runs against it and no longer skips.
+IMAGE6 = os.environ.get("KEA_COMPAT_IMAGE6", "")
 
 
 def _jens_modules(monkeypatch):
@@ -594,7 +596,9 @@ def _dhcp6_config():
     base = kea_config.build(http_port=DHCP6_PORT)["Dhcp4"]
     return {
         "Dhcp6": {
-            "interfaces-config": {"interfaces": ["*"], "service-sockets-require-all": False},
+            # (Q275) no interface and a fixed server-id: a daemon that opens no socket cannot collide with the first dhcp6 daemon of the job, and needs no interface to make its identifier
+            "interfaces-config": {"interfaces": []},
+            "server-id": {"type": "LL", "htype": 1, "identifier": "02aa00000002", "persist": False},
             "control-sockets": copy.deepcopy(base["control-sockets"]),
             "lease-database": {"type": "memfile", "persist": False},
             "valid-lifetime": 4000,
@@ -609,8 +613,10 @@ def _dhcp6_config():
 def test_10_the_same_over_dhcp6(facts, monkeypatch):
     """Q212 (BB1 f): the same sequence for the v6 daemon the ISC image carries. A daemon that cannot be started here is a recorded fact and a skip - dhcp6 then joins D2 on the file path in this beta."""
     api, store = _jens_modules(monkeypatch)
+    image = IMAGE6 or __levels.IMAGE
+    facts["dhcp6_image"] = image
     probe_binary = __levels._sh(
-        "docker", "run", "--rm", "--entrypoint", "sh", __levels.IMAGE, "-c", "command -v kea-dhcp6", check=False
+        "docker", "run", "--rm", "--entrypoint", "sh", image, "-c", "command -v kea-dhcp6", check=False
     )
     facts["dhcp6_binary_in_image"] = probe_binary.returncode == 0
     if probe_binary.returncode != 0:
@@ -630,7 +636,7 @@ def test_10_the_same_over_dhcp6(facts, monkeypatch):
         __levels._sh("docker", "rm", "-f", DHCP6_NAME, check=False)
         started = __levels._sh(
             "docker", "run", "-d", "--name", DHCP6_NAME, "--network", "host", "--tmpfs", "/var/run/kea:rw,mode=750",
-            "-v", f"{scratch}:/etc/kea", "--entrypoint", "kea-dhcp6", __levels.IMAGE, "-c", "/etc/kea/kea-dhcp6.conf",
+            "-v", f"{scratch}:/etc/kea", "--entrypoint", "kea-dhcp6", image, "-c", "/etc/kea/kea-dhcp6.conf",
             check=False,
         )  # fmt: skip
         facts["dhcp6_container_started"] = started.returncode == 0

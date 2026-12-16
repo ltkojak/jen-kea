@@ -25,13 +25,17 @@ import io
 import pathlib
 import subprocess
 import sys
+import threading
 import xml.etree.ElementTree as ElementTree
 
 import pytest
 
 from jen import extensions, plugin_api
+from jen.models.db import kea_db
 from jen.services import kea, kea_store
 from jen.services.kea_store import host_set
+from tests.test_api_writes import RAW_RW, _h, _post, keys  # noqa: F401
+from tests.test_appconfig import isolated_config  # noqa: F401
 from tests.test_q267 import world  # noqa: F401
 from tests.test_q268_b import EAST, EAST_NET, _flashes
 from tests.test_q269_n import yes_world  # noqa: F401
@@ -87,9 +91,31 @@ class TestWhatLeavesJenWholeAsksKeaNow:
     def test_the_gate_asks_kea_each_time_and_the_read_after_it_does_not_ask_again(self, both):
         plugin_api.reservations4()
         before = len(both.sent("config-get"))
+        versions = len(both.sent("version-get"))
         plugin_api.reservations4()
-        # once before the read and once after it (`plugin_store.reservations4`); the read between them takes the file from the first asking
-        assert len(both.sent("config-get")) - before == 2
+        # (Q275, BW7) one `config-get` before the read (`plugin_store.reservations4`; the read between them takes the file from that asking) and
+        # one `version-get` after it, which asks that Kea still answers and not for its whole configuration
+        assert len(both.sent("config-get")) - before == 1
+        assert len(both.sent("version-get")) - versions == 1
+
+    def test_a_kea_that_answers_no_version_get_after_the_read_is_a_raise(self, both, monkeypatch):
+        # (Q275, BW7) the second asking is a `version-get`: a Kea that stops answering it during the read is refused, with the store's sentence
+        inner = kea.kea_command
+
+        def silent_on_version_get(command, *args, **kwargs):
+            if command == "version-get":
+                return {"result": 1, "text": "Cannot connect to Kea API at http://k:8000", "transport": "connect"}
+            return inner(command, *args, **kwargs)
+
+        monkeypatch.setattr(kea, "kea_command", silent_on_version_get)
+        with pytest.raises(kea_store.StoreUnavailable) as refused:
+            plugin_api.reservations4()
+        assert "did not answer" in refused.value.sentence
+
+    def test_the_cheap_asking_is_nothing_where_there_is_no_server(self, both, monkeypatch):
+        monkeypatch.setattr(extensions, "KEA_SERVERS", [])
+        assert kea_store.refuse_if_kea_stopped() is None
+        assert "refuse_if_kea_stopped" in kea_store.__all__
 
     def test_a_form_that_decides_on_one_reservation_may_use_the_reading_that_was_kept(self, both):
         kea_store.require_config_rows()
@@ -196,11 +222,30 @@ def _servers(first_port, second_port, second_role="standby"):
 def two(monkeypatch, direct):
     def install(servers):
         monkeypatch.setattr(extensions, "KEA_SERVERS", servers)
-        monkeypatch.setattr(extensions, "_active_server_cache", {"server": None, "ts": 0})
+        monkeypatch.setattr(extensions, "_active_server_cache", {"server": None, "ts": 0, "first_runs_ha": None})
         monkeypatch.setattr(kea, "_HEALTH_CACHE", {})
         return servers
 
     return install
+
+
+def _three(first_port, second_port, third_port):
+    """The first standalone, the second and the third a pair: the second is the primary."""
+    first, second = _servers(first_port, second_port, second_role="primary")
+    third = {
+        "id": 3,
+        "name": "third",
+        "role": "standby",
+        "api_url": f"http://127.0.0.1:{third_port}/",
+        "api_user": "",
+        "api_pass": "",
+    }
+    return [first, second, third]
+
+
+def _next_round():
+    """The 10 s cache of the chosen server has run out; what the first server said of itself is NOT forgotten by time."""
+    extensions._active_server_cache["ts"] = 0
 
 
 class TestAServerThatIsNotAnHaPartnerNeverStandsIn:
@@ -229,13 +274,96 @@ class TestAServerThatIsNotAnHaPartnerNeverStandsIn:
             assert kea.get_active_kea_server() is servers[1]
 
     def test_a_primary_in_an_active_state_is_chosen_as_before(self, two):
-        with _server(_kea_rule(NO_HA)) as a, _server(_kea_rule(_heartbeat("hot-standby"))) as b:
+        # (Q275, BW6) the first server runs HA too here (it answers `ha-heartbeat`): with a first that said it has none, nothing is chosen from the others
+        with _server(_kea_rule(_heartbeat("waiting"))) as a, _server(_kea_rule(_heartbeat("hot-standby"))) as b:
             servers = two(_servers(a.server_port, b.server_port, second_role="primary"))
             assert kea.get_active_kea_server() is servers[1]
 
     def test_with_nothing_reachable_it_is_the_first(self, two):
         servers = two(_servers(_closed_port(), _closed_port()))
         assert kea.get_active_kea_server() is servers[0]
+
+    # (Q275, BW6 of the pass on v7.3.2) the first server's own answer is remembered: real HTTP servers on 127.0.0.1 answer as Kea does
+
+    def test_a_first_server_that_said_it_has_no_ha_is_never_stood_in_for(self, two):
+        with _server(_kea_rule(_heartbeat("partner-down"))) as b:
+            with _server(_kea_rule(NO_HA)) as a:
+                servers = two(_servers(a.server_port, b.server_port))
+                assert kea.get_active_kea_server() is servers[0]
+                assert extensions._active_server_cache["first_runs_ha"] is False
+            _next_round()  # the first server is stopped now
+            chosen = kea.get_active_kea_server()
+            assert chosen is servers[0], (
+                f"a server that answers ha-heartbeat stood in for a first that runs no HA: {chosen['name']}"
+            )
+
+    def test_a_first_server_that_said_it_has_no_ha_is_the_answer_while_a_pair_beside_it_is_active(self, two):
+        with (
+            _server(_kea_rule(NO_HA)) as a,
+            _server(_kea_rule(_heartbeat("hot-standby"))) as b,
+            _server(_kea_rule(_heartbeat("hot-standby"))) as c,
+        ):
+            servers = two(_three(a.server_port, b.server_port, c.server_port))
+            assert kea.get_active_kea_server() is servers[0], (
+                "the pair's primary was shown as the first server's answer"
+            )
+            _next_round()
+            assert kea.get_active_kea_server() is servers[0]
+
+    def test_a_first_server_whose_heartbeat_timed_out_keeps_its_partner(self, two, monkeypatch):
+        # the control against the regression: a timeout says nothing about the hook, so the partner may still stand in
+        monkeypatch.setattr(kea, "_PROBE_TIMEOUT_S", 0.5)
+        done = threading.Event()
+
+        def hangs_on_the_heartbeat(handler):
+            import json
+
+            seen = handler.server.seen[-1]
+            if (json.loads(seen["body"]) if seen["body"] else {}).get("command") == "ha-heartbeat":
+                done.wait(3)
+            return 200, None, VERSION
+
+        try:
+            with _server(_kea_rule(_heartbeat("partner-down"))) as b:
+                with _server(hangs_on_the_heartbeat) as a:
+                    servers = two(_servers(a.server_port, b.server_port))
+                    assert kea.get_active_kea_server() is servers[0]
+                    assert extensions._active_server_cache["first_runs_ha"] is None
+                    done.set()
+                _next_round()
+                assert kea.get_active_kea_server() is servers[1]
+        finally:
+            done.set()
+
+    def test_a_first_server_that_joins_ha_later_is_believed(self, two):
+        said = {"heartbeat": NO_HA}
+        with _server(_kea_rule(_heartbeat("partner-down"))) as b:
+            with _server(lambda h: _kea_rule(said["heartbeat"])(h)) as a:
+                servers = two(_servers(a.server_port, b.server_port))
+                kea.get_active_kea_server()
+                assert extensions._active_server_cache["first_runs_ha"] is False
+                said["heartbeat"] = _heartbeat("waiting")
+                _next_round()
+                assert kea.get_active_kea_server() is servers[0]
+                assert extensions._active_server_cache["first_runs_ha"] is True
+            _next_round()
+            assert kea.get_active_kea_server() is servers[1], "True again: the partner stands in for the stopped first"
+
+    def test_a_jen_that_never_saw_the_first_server_behaves_as_before(self, two):
+        with _server(_kea_rule(_heartbeat("partner-down"))) as b:
+            servers = two(_servers(_closed_port(), b.server_port))
+            assert kea.get_active_kea_server() is servers[1]
+            assert extensions._active_server_cache["first_runs_ha"] is None
+
+    def test_a_changed_configuration_forgets_what_the_first_server_said(self, two, isolated_config):
+        from jen.config import app_config
+
+        with _server(_kea_rule(NO_HA)) as a, _server(_kea_rule(NO_HA)) as b:
+            two(_servers(a.server_port, b.server_port))
+            kea.get_active_kea_server()
+            assert extensions._active_server_cache["first_runs_ha"] is False
+            app_config.write_value("kea", "api_url", "http://5.6.7.8:8000", typed={"kea"})
+            assert extensions._active_server_cache["first_runs_ha"] is None
 
     def test_the_stores_ask_the_same_function(self):
         for name in ("api_engine.py", "host_set.py"):
@@ -316,6 +444,25 @@ class TestARedirectIsNotAWordOnACertificate:
         assert kea.is_redirect_refusal(data["attempts"][0]["error"])
         assert data["recommendation"] == {"text": infrastructure.PROBE_REDIRECTED, "level": "bad"}
 
+    def test_a_redirect_met_only_on_the_second_attempt_gets_the_same_advice(self, logged_in_client, monkeypatch):
+        from jen.routes.settings import infrastructure
+
+        class RefusedThenRedirected(_Requests):
+            def post(self, url, **kwargs):
+                if not self.sent:
+                    self.sent.append((url, kwargs.get("allow_redirects")))
+                    raise self.exceptions.ConnectionError("refused")
+                return super().post(url, **kwargs)
+
+        far_end = RefusedThenRedirected(308)
+        monkeypatch.setattr(kea, "http", far_end)
+        monkeypatch.setattr(extensions, "KEA_CONNECTION_MODE", "ca")
+        data = logged_in_client.post("/settings/infrastructure/probe-kea").get_json()
+        assert data["ok"] is False and len(data["attempts"]) == 2
+        assert not kea.is_redirect_refusal(data["attempts"][0]["error"])
+        assert kea.is_redirect_refusal(data["attempts"][1]["error"])
+        assert data["recommendation"] == {"text": infrastructure.PROBE_REDIRECTED, "level": "bad"}
+
     def test_the_probes_advice_when_nothing_answered_is_unchanged(self, logged_in_client, monkeypatch):
         class Nothing(_Requests):
             def post(self, url, **kwargs):
@@ -378,7 +525,10 @@ class TestAFailedCallIsNotKeasRefusal:
                 and isinstance(node.func, ast.Attribute)
                 and node.func.attr == "failed_call_text"
             )
-        assert found == {"api.py": 2, "reservations.py": 6}
+        # (Q275, BW15 R5) the two REST sites go through `api_error_from_kea`, which makes the one call in api.py
+        assert found == {"api.py": 1, "reservations.py": 6}
+        api = (ROOT / "jen" / "routes" / "api.py").read_text(encoding="utf-8")
+        assert api.count("return api_error_from_kea(result,") == 2
         for path in sorted((ROOT / "jen" / "routes").rglob("*.py")):
             text = path.read_text(encoding="utf-8")
             for spelling in (
@@ -388,6 +538,158 @@ class TestAFailedCallIsNotKeasRefusal:
                 '"Kea refused it: {',
             ):
                 assert spelling not in text, f"{path.name} prints a reply's text after Kea's name: {spelling}"
+
+    # (Q275, BW15 R3) the two replies Jen makes itself that carry no `transport`
+
+    def test_a_server_with_no_credential_is_jens_own_sentence_alone(self, direct):
+        server = {"id": 275, "name": "Kea Server 2", "api_url": "http://k:8000/", "api_withheld": "kea"}
+        reply = kea.kea_command("config-get", "dhcp4", server=server)
+        assert reply["result"] == 1 and "has no credential" in reply["text"]
+        said = kea.failed_call_text(reply, "Kea error")
+        assert said == reply["text"] and not said.startswith("Kea error")
+
+    def test_a_wrong_daemon_s_answer_is_jens_own_sentence_alone(self, direct):
+        payload = [{"result": 0, "arguments": {"Control-agent": {}}}]
+        with _server(lambda h: (200, None, payload)) as a:
+            server = {
+                "id": 275,
+                "name": "q275",
+                "api_url": f"http://127.0.0.1:{a.server_port}/",
+                "api_user": "",
+                "api_pass": "",
+            }
+            reply = kea.kea_command("config-get", "dhcp4", server=server)
+        assert reply["result"] == 1 and "answered config-get as the Control Agent" in reply["text"]
+        said = kea.failed_call_text(reply, "Kea error")
+        assert said == reply["text"] and not said.startswith("Kea error")
+
+    def test_neither_carries_transport(self, direct):
+        # `transport` means "Kea may have received this" to the readers that act on it; for these two it is not so
+        server = {"id": 275, "name": "Kea Server 2", "api_url": "http://k:8000/", "api_withheld": "kea"}
+        assert "transport" not in kea.kea_command("config-get", "dhcp4", server=server)
+        payload = [{"result": 0, "arguments": {"Control-agent": {}}}]
+        with _server(lambda h: (200, None, payload)) as a:
+            ok = {
+                "id": 275,
+                "name": "q275",
+                "api_url": f"http://127.0.0.1:{a.server_port}/",
+                "api_user": "",
+                "api_pass": "",
+            }
+            assert "transport" not in kea.kea_command("config-get", "dhcp4", server=ok)
+
+    def test_a_refusal_of_keas_own_with_said_by_jen_unset_is_still_named_as_keas(self):
+        assert kea.failed_call_text({"result": 1, "text": "x", "said_by_jen": False}, "Kea error") == "Kea error: x"
+
+
+# ── (Q275, BW15 R5) a REST create or delete that never reached Kea says which kind of failure it was ──────
+
+
+def _real_on_the_wire(monkeypatch, url, only=("reservation-add", "reservation-del")):
+    """`kea_command` for the two writes goes to the REAL client against `url` with a one-second timeout; every other command keeps the answer
+    `mock_kea` gives. The thing under test is the transport and the route's body, so nothing between them is replaced."""
+    mocked = kea.kea_command  # `mock_kea` has already replaced it: this is the stand-in
+
+    def wrapper(command, *a, **kw):
+        if command in only:
+            return _REAL_KEA_COMMAND(command, *a, **{**kw, "timeout": 1})
+        return mocked(command, *a, **kw)
+
+    monkeypatch.setattr(extensions, "KEA_API_URL", url)
+    monkeypatch.setattr(extensions, "KEA_API_USER", "")
+    monkeypatch.setattr(extensions, "KEA_API_PASS", "")
+    monkeypatch.setattr(kea, "kea_command", wrapper)
+
+
+_REAL_KEA_COMMAND = kea.kea_command
+
+
+class TestAFailedRestCallSaysWhichKindItWas:
+    def _hung(self):
+        done = threading.Event()
+
+        def rule(handler):
+            done.wait(3)
+            return 200, None, [{"result": 0}]
+
+        return _server(rule), done
+
+    def _a_host(self):
+        with kea_db() as kdb, kdb.cursor() as cur:
+            cur.execute(
+                "INSERT INTO hosts (dhcp_identifier, dhcp_identifier_type, dhcp4_subnet_id, ipv4_address, hostname) "
+                "VALUES (UNHEX('AABBCCDDEE75'), 0, 1, INET_ATON('192.168.1.75'), '_probe_q275')"
+            )
+            host_id = cur.lastrowid
+            kdb.commit()
+        return host_id
+
+    def _forget(self, host_id):
+        with kea_db() as kdb, kdb.cursor() as cur:
+            cur.execute("DELETE FROM hosts WHERE host_id=%s", (host_id,))
+            kdb.commit()
+
+    def test_a_timed_out_rest_delete_says_which_kind_of_failure_it_was(
+        self, client, keys, mock_kea, direct, monkeypatch
+    ):
+        server, done = self._hung()
+        host_id = self._a_host()
+        try:
+            with server as a:
+                _real_on_the_wire(monkeypatch, f"http://127.0.0.1:{a.server_port}/")
+                r = client.delete(f"/api/v1/reservations/{host_id}", headers=_h(RAW_RW))
+                done.set()
+            assert r.status_code == 502, r.data
+            assert r.get_json() == {"error": "Kea API request timed out.", "transport": "timeout"}
+        finally:
+            done.set()
+            self._forget(host_id)
+
+    def test_a_timed_out_rest_create_says_which_kind_of_failure_it_was(
+        self, client, keys, mock_kea, direct, monkeypatch
+    ):
+        server, done = self._hung()
+        try:
+            with server as a:
+                _real_on_the_wire(monkeypatch, f"http://127.0.0.1:{a.server_port}/")
+                r = _post(
+                    client,
+                    "/api/v1/reservations",
+                    RAW_RW,
+                    {"subnet_id": 1, "ip": "10.99.0.5", "mac": "aa:bb:cc:dd:ee:75"},
+                )
+                done.set()
+            assert r.status_code == 502, r.data
+            assert r.get_json() == {"error": "Kea API request timed out.", "transport": "timeout"}
+        finally:
+            done.set()
+
+    def test_a_refused_connection_says_connect(self, client, keys, mock_kea, direct, monkeypatch):
+        host_id = self._a_host()
+        try:
+            with _server(lambda h: (200, None, [{"result": 0}])) as a:
+                url = f"http://127.0.0.1:{a.server_port}/"
+            _real_on_the_wire(monkeypatch, url)  # the server is closed: nothing listens on that port
+            r = client.delete(f"/api/v1/reservations/{host_id}", headers=_h(RAW_RW))
+            assert r.status_code == 502, r.data
+            body = r.get_json()
+            assert body["transport"] == "connect" and body["error"].startswith("Cannot connect to Kea API")
+        finally:
+            self._forget(host_id)
+
+    def test_a_refusal_by_kea_carries_no_transport_field(self, client, keys, mock_kea, monkeypatch):
+        monkeypatch.setattr(kea, "kea_command", lambda *a, **k: {"result": 1, "text": "Duplicate host"})
+        r = _post(
+            client, "/api/v1/reservations", RAW_RW, {"subnet_id": 1, "ip": "10.99.0.5", "mac": "aa:bb:cc:dd:ee:75"}
+        )
+        assert r.status_code == 502
+        assert r.get_json() == {"error": "Kea refused the reservation: Duplicate host"}
+
+    def test_the_spec_describes_the_field(self):
+        from jen.routes.api_spec import build_spec
+
+        error = build_spec("7.4.0")["components"]["schemas"]["Error"]
+        assert error["required"] == ["error"] and "transport" in error["properties"]
 
 
 # ── reader B, B8 item 5: the selected export is every row asked for, or it is not made ───────────────
@@ -446,7 +748,7 @@ def _imports_of(path):
 
 
 def _product_python():
-    files = [p for sub in ("jen", "plugins", "tools") for p in sorted((ROOT / sub).rglob("*.py"))]
+    files = [p for sub in ("jen", "plugins", "tools", "scripts") for p in sorted((ROOT / sub).rglob("*.py"))]
     return files + [ROOT / "run.py", ROOT / "jen-update-root.py", ROOT / "jen-kea-helper"]
 
 
@@ -480,6 +782,25 @@ class TestTheQrCodeNeedsNoImagingLibrary:
     def test_nothing_jen_ships_imports_pil(self):
         offenders = [str(p.relative_to(ROOT)) for p in _product_python() if "PIL" in _imports_of(p)]
         assert offenders == []
+
+    def test_the_list_holds_every_python_file_the_archive_ships(self):
+        # (Q275, BW3) `scripts/oui_to_json.py` shipped and was never read. The files the archive carries are the tracked ones minus
+        # `tests/` and the folders `.gitattributes` marks export-ignore. Skipped where there is no `.git` (a run on the archive).
+        if not (ROOT / ".git").exists():
+            pytest.skip("no .git here: the checkout's run reads this")
+        tracked = subprocess.run(
+            ["git", "ls-files", "*.py"], cwd=ROOT, capture_output=True, text=True, timeout=60, check=True
+        ).stdout.split()
+        ignored = [
+            line.split()[0]
+            for line in (ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+            if line.strip().endswith("export-ignore") and line.split()[0].endswith("/")
+        ]
+        shipped = {
+            f for f in tracked if not f.startswith("tests/") and not any(f.startswith(folder) for folder in ignored)
+        }
+        listed = {p.relative_to(ROOT).as_posix() for p in _product_python()}
+        assert shipped - listed == set(), "the archive ships Python the imports test never reads"
 
     def test_no_test_needs_it_either(self):
         offenders = [

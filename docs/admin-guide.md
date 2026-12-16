@@ -878,7 +878,7 @@ Full documentation with examples is available at **Settings → Access & Securit
 
 ### Writing through the API (v5.34.0)
 
-Write access is **per key and off by default**: tick *Allow writes* when creating the key. A read-only key gets `403` on every write endpoint; every key created before v5.34.0 is read-only. Writes honor the key's subnet scope exactly as reads do, are audited with the key's name as the actor (`[api-key:Home Assistant] …`), and are limited to 60 per minute per key. Reservations go through Kea's `host_cmds` hook like the Reservations page — never a config-file change — so a Kea refusal (duplicate address, unknown subnet) comes back as `502` with Kea's own message. Nothing that edits a Kea configuration file (subnets, pools, options, classes) is exposed through the API; those need the preview-and-apply flow in the UI.
+Write access is **per key and off by default**: tick *Allow writes* when creating the key. A read-only key gets `403` on every write endpoint; every key created before v5.34.0 is read-only. Writes honor the key's subnet scope exactly as reads do, are audited with the key's name as the actor (`[api-key:Home Assistant] …`), and are limited to 60 per minute per key. Reservations go through Kea's `host_cmds` hook like the Reservations page — never a config-file change — so a Kea refusal (duplicate address, unknown subnet) comes back as `502` with Kea's own message. A 502 whose body carries `transport` was a failure to reach Kea, not Kea's refusal: with `timeout` Kea may have applied the change, so read the reservation again before sending it a second time; with `connect` it was not sent. Nothing that edits a Kea configuration file (subnets, pools, options, classes) is exposed through the API; those need the preview-and-apply flow in the UI.
 
 ### Home Assistant Quick Start
 
@@ -2441,7 +2441,7 @@ sections by hand.
 
 ### How Active Node Routing Works
 
-When HA is configured, Jen automatically routes `config-get` and subnet editing commands to the active node. Jen queries `ha-heartbeat` on each server and selects the primary in `hot-standby`, `load-balancing`, or `partner-down` state. Falls back to the first reachable server if no active node is identified.
+When HA is configured, Jen automatically routes `config-get` and subnet editing commands to the active node. Jen queries `ha-heartbeat` on each server and selects the primary in `hot-standby`, `load-balancing`, or `partner-down` state. With no active node identified it reads the first configured server, or a server that answers `ha-heartbeat` when the first does not answer.
 
 ### A pair of Kea servers whose leases Jen reads from Kea (7.3.0-beta.5)
 

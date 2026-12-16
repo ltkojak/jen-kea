@@ -314,6 +314,12 @@ def _get_subnets6_data(visible6) -> list:
     """
     if not __kea6.is_ipv6_enabled() or not extensions.SUBNET6_MAP:
         return []
+    supported, why = __store.supports("ipv6")
+    if not supported:
+        # (Q275) no database is configured for IPv6: the sentence, and no card of zeros
+        if visible6:
+            flash(why, "error")
+        return []
     result = []
     for subnet_id, info in visible6.items():
         try:

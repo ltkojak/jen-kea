@@ -18,6 +18,7 @@ name: Kea compatibility
 # no driver for PostgreSQL: that leg proves it by running the rows that need no database of Jen's own (what Kea itself answers, the API engine alone, the
 # reservations through Kea's host commands and the configuration file) against a Kea whose lease-database and hosts-database are of type postgresql. If the image
 # lacks libdhcp_pgsql.so the leg builds its own from the same base with that one package added and says so; a leg that cannot start fails in its first step.
+# Q275: every leg also runs a kea-dhcp6 of the same version and database beside the kea-dhcp4 (step "Start kea-dhcp6"; tests/kea_compat/test_lease6_facts.py and row 10 of test_config_write.py).
 on:
   schedule:
     - cron: '17 5 * * 1' # Mondays 05:17 UTC
@@ -55,10 +56,10 @@ jobs:
             dev: false
             db: mysql
             tag: 3.2.1
-          - kea: 3.3.3
+          - kea: 3.3.4
             dev: true
             db: mysql
-            tag: 3.3.3
+            tag: 3.3.4
           - kea: 3.0.5
             dev: false
             db: pgsql
@@ -67,10 +68,10 @@ jobs:
             dev: false
             db: pgsql
             tag: 3.2.1-pgsql
-          - kea: 3.3.3
+          - kea: 3.3.4
             dev: true
             db: pgsql
-            tag: 3.3.3-pgsql
+            tag: 3.3.4-pgsql
 
     env:
       JEN_ROOT: ${{ github.workspace }}
@@ -224,6 +225,80 @@ jobs:
           docker logs kea
           exit 1
 
+      # (Q275) kea-dhcp6 beside kea-dhcp4, the same version and the same database, for tests/kea_compat/test_lease6_facts.py and row 10 of test_config_write.py. ISC's kea-dhcp6
+      # image may or may not carry the hook libraries the config names (the database hook of the leg, lease_cmds, host_cmds, stat_cmds): the step asks the image for each one by
+      # file name, builds a local image from the same base with ISC's packages when one is missing (the way the PostgreSQL step above does), and fails here with one sentence when
+      # it still cannot. The daemon opens no DHCP socket (`interfaces: []`) and answers over HTTP on 127.0.0.1:8006 with the dhcp4 daemon's own basic-auth files.
+      # A leg whose kea-dhcp6 does not start still runs every kea-dhcp4 row: this step is allowed to fail, the IPv6 rows then skip, and the LAST step of the job
+      # ("kea-dhcp6 started") fails the leg, so a missing kea-dhcp6 is never a green run.
+      - name: Start kea-dhcp6
+        id: kea6
+        continue-on-error: true
+        run: |
+          mkdir -p kea6-conf kea6-run
+          chmod 750 kea6-run  # Kea refuses a socket directory more relaxed than 750
+          v="${{ matrix.kea }}"; minor=$(echo "$v" | cut -d . -f 2)
+          if [ $((minor % 2)) = 0 ]; then repo="kea-$(echo "$v" | cut -d . -f 1)-$minor"; else repo=kea-dev; fi
+          IMAGE6="docker.cloudsmith.io/isc/docker/kea-dhcp6:$v"
+          if ! docker pull "$IMAGE6"; then
+            echo "::error::Could not pull $IMAGE6 - the tag may have been removed or renamed (tags are exact patch versions; check https://cloudsmith.io/~isc/repos/docker/ and update the matrix)."
+            exit 1
+          fi
+          if [ "${{ matrix.db }}" = pgsql ]; then dblib=libdhcp_pgsql.so; dbpkg=isc-kea-pgsql; else dblib=libdhcp_mysql.so; dbpkg=isc-kea-mysql; fi
+          missing=""
+          for lib in "$dblib" libdhcp_lease_cmds.so libdhcp_host_cmds.so libdhcp_stat_cmds.so; do
+            if ! docker run --rm --entrypoint ash "$IMAGE6" -c "test -e /usr/lib/kea/hooks/$lib"; then missing="$missing $lib"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "The image $IMAGE6 lacks:$missing - building kea6-local:$v from it with ISC's packages added"
+            mkdir -p kea6-image
+            cat > kea6-image/Dockerfile <<'DOCKERFILE'
+          ARG BASE_IMAGE
+          FROM ${BASE_IMAGE}
+          ARG KEA_VERSION
+          ARG KEA_REPO
+          ARG KEA_DB_PACKAGE
+          RUN set -e; \
+              apk add --no-cache curl bash >/dev/null; \
+              curl -1sLf "https://dl.cloudsmith.io/public/isc/${KEA_REPO}/setup.alpine.sh" | bash >/dev/null; \
+              apk update >/dev/null; \
+              apk search -v "isc-kea*"; \
+              apk add --no-cache "isc-kea-hooks~=${KEA_VERSION}" "${KEA_DB_PACKAGE}~=${KEA_VERSION}" >/dev/null
+          DOCKERFILE
+            if ! docker build --build-arg "BASE_IMAGE=$IMAGE6" --build-arg "KEA_VERSION=$v" --build-arg "KEA_REPO=$repo" --build-arg "KEA_DB_PACKAGE=$dbpkg" -t "kea6-local:$v" kea6-image; then
+              echo "::error::Could not build a kea-dhcp6 image with the hook libraries for Kea $v: ISC's kea-dhcp6 image lacks$missing and its repository's packages isc-kea-hooks and $dbpkg did not install at that version (the build log above lists the isc-kea packages it has)."
+              exit 1
+            fi
+            IMAGE6="kea6-local:$v"
+            for lib in "$dblib" libdhcp_lease_cmds.so libdhcp_host_cmds.so libdhcp_stat_cmds.so; do
+              if ! docker run --rm --entrypoint ash "$IMAGE6" -c "test -e /usr/lib/kea/hooks/$lib"; then
+                echo "::error::Even after adding ISC's packages the kea-dhcp6 image has no /usr/lib/kea/hooks/$lib"
+                exit 1
+              fi
+            done
+          fi
+          python -m tests.kea_compat.kea6_config > kea6-conf/kea-dhcp6.conf
+          cp kea-conf/jen-api.user kea-conf/jen-api.pw kea6-conf/
+          chmod 644 kea6-conf/kea-dhcp6.conf kea6-conf/jen-api.user kea6-conf/jen-api.pw
+          docker run -d --name kea6 --network host \
+            -e MARIADB_TLS_DISABLE_PEER_VERIFICATION=1 \
+            -v "$PWD/kea6-run:/var/run/kea" \
+            -v "$PWD/kea6-conf:/etc/kea:ro" \
+            --entrypoint kea-dhcp6 "$IMAGE6" -c /etc/kea/kea-dhcp6.conf
+          for i in $(seq 1 30); do
+            if curl -sf -m 2 -H 'Content-Type: application/json' \
+                 -u jen:jen_api_pw -d '{"command":"version-get"}' http://127.0.0.1:8006/ >/dev/null; then
+              echo "kea-dhcp6 answered after ${i}s, image $IMAGE6"
+              echo "KEA_COMPAT_URL6=http://127.0.0.1:8006/" >> "$GITHUB_ENV"
+              echo "KEA_COMPAT_IMAGE6=$IMAGE6" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::kea-dhcp6 ${{ matrix.kea }} never answered on :8006"
+          docker logs kea6
+          exit 1
+
       - name: Run the compatibility suite
         env:
           KEA_COMPAT_URL: http://127.0.0.1:8004/
@@ -247,6 +322,7 @@ jobs:
           # v5.68.0-beta.6 (Q141) - who owns ISC's kea-dhcp4 and who the daemon runs as on this image
           # (tests/kea_compat/test_binary_facts.py): the helper's two-tier trust rule is written against it
           KEA_COMPAT_BINARY_OUT: ${{ github.workspace }}/results/binary-${{ matrix.tag }}.json
+        # (Q275) `tests/kea_compat` includes test_lease6_facts.py, which reads KEA_COMPAT_URL6 and KEA_COMPAT_USER/PASS: the step above put the first in the environment
         run: python -m pytest tests/kea_compat -m kea_compat -v
 
       # Q211 - Jen's own mutation over the daemon's API on real Kea: config-get is not redacted, config-set applies live and moves the digest, config-write persists
@@ -309,7 +385,9 @@ jobs:
 
       - name: Kea log
         if: always()
-        run: docker logs kea > results/kea-${{ matrix.tag }}.log 2>&1 || true
+        run: |
+          docker logs kea > results/kea-${{ matrix.tag }}.log 2>&1 || true
+          docker logs kea6 > results/kea6-${{ matrix.tag }}.log 2>&1 || true
 
       - name: Upload results
         if: always()
@@ -318,6 +396,13 @@ jobs:
           name: kea-compat-${{ matrix.tag }}
           path: results/
           if-no-files-found: ignore
+
+      # (Q275) the step "Start kea-dhcp6" may fail without stopping the kea-dhcp4 rows; this is where that failure fails the leg
+      - name: kea-dhcp6 started
+        if: always() && steps.kea6.outcome == 'failure'
+        run: |
+          echo "::error::kea-dhcp6 ${{ matrix.kea }} did not start in this leg (step 'Start kea-dhcp6'): the IPv6 rows were skipped, not proven."
+          exit 1
 
   summary:
     name: Version x check table

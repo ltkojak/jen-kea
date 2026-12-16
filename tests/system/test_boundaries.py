@@ -4140,3 +4140,160 @@ def test_26_turning_logging_on_never_takes_a_change_out_of_a_daemon_whose_transp
         _s26("off")
         _s26(was if was in ("true", "false") else "false")
         st.dexec(st.KEA_A, "rm", "-f", S19_STATE)
+
+
+# ── 33. a real kea-dhcp6 behind the IPv6 pages (Q275) ─────────────────────────────────────────────────────────────────
+
+S33_SUBNET = 1
+S33_LEASE_ADDRESS = "2001:db8:1::150"
+S33_LEASE_DUID = "00:03:00:01:02:aa:33:00:00:01"
+S33_RESERVATION_ADDRESS = "2001:db8:1::160"
+S33_RESERVATION_DUID = "00:03:00:01:02:aa:33:00:00:02"
+S33_RESERVATION_HOSTNAME = "sys33-res"
+
+S33_SWITCH_SCRIPT = """
+from jen.models import user
+with app.app_context():
+    emit({"stored": user.set_global_setting("ipv6_enabled", VALUE)})
+"""
+
+
+def _s33_kea6(command, arguments=None):
+    """One command to kea-a's kea-dhcp6, over its own http control socket (`[kea6] api_url`'s twin of the :8004 one)."""
+    return st.kea_command("kea-a", command, st.KEA6_PORT, arguments)
+
+
+def _s33_kea6_up():
+    try:
+        st.wait_for(
+            lambda: st.kea_answers("kea-a", st.KEA6_PORT),
+            timeout=180,
+            interval=3,
+            what="kea-dhcp6 on kea-a answering on its control socket",
+        )
+    except AssertionError as e:
+        p = st.sh(
+            st.KEA_A,
+            "ls -l /usr/sbin/kea-dhcp6 /usr/local/bin/keactl6 /etc/kea 2>&1; "
+            "for f in /var/log/kea/kea-dhcp6.stdout /var/log/kea/kea-admin6.stdout /var/log/kea/kea-dhcp6.log; do "
+            'echo "--- $f"; tail -n 25 "$f" 2>&1; done; echo "--- ps"; ps',
+            check=False,
+        )
+        raise AssertionError(e.args[0] + "\n" + p.stdout + p.stderr) from None
+
+
+def _s33_clean():
+    """What the scenario adds, taken away by the daemon's own commands (a result of 3 when it was never there is fine)."""
+    _s33_kea6("lease6-del", {"ip-address": S33_LEASE_ADDRESS})
+    _s33_kea6(
+        "reservation-del",
+        {"subnet-id": S33_SUBNET, "identifier-type": "duid", "identifier": S33_RESERVATION_DUID},
+    )
+
+
+def _s33_reservation():
+    return _s33_kea6(
+        "reservation-get",
+        {"subnet-id": S33_SUBNET, "identifier-type": "duid", "identifier": S33_RESERVATION_DUID},
+    )
+
+
+def _s33_switch(web, on):
+    """Jen's IPv6 switch is the `ipv6_enabled` row of its settings table (the toggle route starts and stops daemons over SSH and asks for a recent login: not what this
+    scenario is about). Written from a second process, it reaches the running Jen through that process's 30 s settings cache, so the proof it took is Jen's own gate:
+    `/reservations/add6` answers 404 while IPv6 is off and the form while it is on."""
+    out, proc = st.jen_py("VALUE = " + repr("true" if on else "false") + "\n" + S33_SWITCH_SCRIPT, check=False)
+    assert emitted(out) == {"stored": True}, (
+        f"the IPv6 switch was not written:\n{proc.stdout[-800:]}\n{proc.stderr[-800:]}"
+    )
+    st.wait_for(
+        lambda: (web.get("/reservations/add6", allow_redirects=False).status_code == 200) == on,
+        timeout=90,
+        interval=2,
+        what=f"Jen's IPv6 gate {'open' if on else 'closed'}",
+    )
+
+
+def test_33_the_ipv6_pages_show_what_a_real_kea_dhcp6_holds_and_a_reservation_added_and_deleted_in_jen_is_the_daemons(
+    stack,
+):
+    """INVARIANT (Q275, the behavior of today): with IPv6 on, (a) a lease kea-dhcp6 holds in MariaDB is a row of Jen's IPv6 Leases page, with its address and its DUID; (b) a
+    reservation added through Jen's own form is the host kea-dhcp6 itself then answers `reservation-get` with, by subnet and DUID, holding the address that was typed; (c) deleting it
+    through Jen makes the daemon answer `reservation-get` with result 3 (not found), and the lease beside it is untouched.
+    STAND-INS: there is no DHCPv6 client, and the daemon has no interface to hear one on (`interfaces: []`, a fixed `server-id`), so the lease is added with the daemon's own
+    `lease6-add`; there is no systemd in a container (`compose/kea-node/keactl6` starts the daemon). The daemon, its MariaDB database (Kea's own schema from `kea-admin db-init`)
+    and Jen's reads and writes are real. It is a record of today's pages, not a defense of a rule: a release that changes what these pages read changes this scenario with them."""
+    web = st.Web().login()
+    _s33_kea6_up()
+    _s33_clean()
+    before = _s33_reservation()
+    assert before and before.get("result") == 3, f"the scenario's premise: no reservation for that DUID yet: {before}"
+    try:
+        _s33_switch(web, True)
+
+        # (a) a lease in the daemon is a row of the page
+        added = _s33_kea6(
+            "lease6-add",
+            {
+                "subnet-id": S33_SUBNET,
+                "ip-address": S33_LEASE_ADDRESS,
+                "duid": S33_LEASE_DUID,
+                "iaid": 1,
+                "valid-lft": 3600,
+                "hostname": "sys33-lease",
+            },
+        )
+        assert added and added.get("result") == 0, f"lease6-add on kea-dhcp6: {added}"
+        held = _s33_kea6("lease6-get", {"ip-address": S33_LEASE_ADDRESS})
+        assert held and held.get("result") == 0, f"INVARIANT: the daemon holds the lease it was given: {held}"
+        page = web.get("/leases", params={"view": "v6"})
+        text = re.sub(r"<[^>]+>", " ", page.text)
+        assert page.status_code == 200, f"the IPv6 Leases page answers: {page.status_code}"
+        assert "Could not load IPv6 leases" not in page.text, f"INVARIANT: Jen read the lease table: {text[-600:]}"
+        assert S33_LEASE_ADDRESS in page.text, (
+            f"INVARIANT: the lease kea-dhcp6 holds is on the IPv6 Leases page: {text[-800:]}"
+        )
+        assert S33_LEASE_DUID.replace(":", "").upper() in page.text, (
+            "INVARIANT: the page shows the lease's DUID (as hex, the way the table keeps it)"
+        )
+
+        # (b) a reservation added in Jen's form is the daemon's
+        r = web.post(
+            "/reservations/add6",
+            data={
+                "subnet_id": str(S33_SUBNET),
+                "duid": S33_RESERVATION_DUID,
+                "hostname": S33_RESERVATION_HOSTNAME,
+                "address": S33_RESERVATION_ADDRESS,
+                "prefix": "",
+                "prefix_len": "",
+            },
+            page="/reservations/add6",
+            allow_redirects=False,
+        )
+        assert r.status_code == 302, (
+            f"INVARIANT: Jen accepted the reservation (a refusal is a 400 that names Kea's answer): {r.status_code} {re.sub(r'<[^>]+>', ' ', r.text)[-800:]}"
+        )
+        got = _s33_reservation()
+        assert got and got.get("result") == 0, f"INVARIANT: kea-dhcp6 answers reservation-get for it: {got}"
+        host = (got.get("arguments") or {}).get("host") or got.get("arguments") or {}
+        assert host.get("ip-addresses") == [S33_RESERVATION_ADDRESS], (
+            f"INVARIANT: the daemon's host holds the address that was typed: {got}"
+        )
+        assert host.get("hostname") == S33_RESERVATION_HOSTNAME, f"INVARIANT: and its hostname: {got}"
+
+        # (c) deleted in Jen, gone from the daemon
+        r = web.post(
+            "/reservations/delete6",
+            data={"subnet_id": str(S33_SUBNET), "duid": S33_RESERVATION_DUID},
+            page="/reservations/add6",
+            allow_redirects=False,
+        )
+        assert r.status_code == 302, f"Jen answered the delete with a redirect: {r.status_code}"
+        gone = _s33_reservation()
+        assert gone and gone.get("result") == 3, f"INVARIANT: the reservation is gone from kea-dhcp6 itself: {gone}"
+        still = _s33_kea6("lease6-get", {"ip-address": S33_LEASE_ADDRESS})
+        assert still and still.get("result") == 0, f"INVARIANT: the delete touched no lease: {still}"
+    finally:
+        _s33_clean()
+        _s33_switch(web, False)

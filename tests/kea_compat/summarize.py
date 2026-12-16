@@ -142,12 +142,21 @@ WRITE_FACTS = [
         "Jen's transport: a change interrupted between set and write was finished",
         lambda d: _yn(d.get("transport_pending_finished_the_write")),
     ),
+    ("kea-dhcp6 image row 10 ran on (Q275)", lambda d: str(d.get("dhcp6_image") or "—")),
     (
         "Jen's transport over dhcp6: apply",
         lambda d: str(
             (d.get("dhcp6_apply") or {}).get("code")
             or ("kea-dhcp6 did not start" if d.get("dhcp6_started") is False else "—")
         ),
+    ),
+    (
+        "Jen's transport over dhcp6: the digest it returned is the daemon's",
+        lambda d: _yn(d.get("dhcp6_apply_digest_is_the_daemons")),
+    ),
+    (
+        "Jen's transport over dhcp6: the file carries the change",
+        lambda d: _yn(d.get("dhcp6_file_carries_the_change")),
     ),
     ("original file restored byte for byte", lambda d: _yn(d.get("original_file_restored_byte_for_byte"))),
     (

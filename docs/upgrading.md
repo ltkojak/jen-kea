@@ -12,9 +12,9 @@ the 7.3.0 baseline, is archived at
 
 ## 7.3.2: Pillow is no longer installed, and a second Kea server answers only as an HA partner
 
-One step (7.3.2). It adds no migration, no helper build and no sudoers line, and it ships no plugin update. Nothing needs a step. What you may notice:
+One step (7.3.2). It adds no migration, no helper build and no sudoers line, and it ships no plugin update, and there is nothing for you to do. What you may notice:
 
-**Pillow is no longer a requirement.** The picture on the MFA enrollment page is drawn without it. An install that is updated keeps the copy it has and nothing of Jen's imports it; `pip uninstall pillow` in Jen's virtualenv removes it if you want it gone.
+**Pillow is no longer a requirement.** The picture on the MFA enrollment page is drawn without it. An install that is updated has no Pillow either: each release gets a new virtualenv. (Corrected after 7.3.2: this paragraph said an updated install keeps its copy and that `pip uninstall pillow` in Jen's virtualenv removes it. It does not keep it, and there is nothing to uninstall.)
 
 **With two Kea servers that are not an HA pair, a stopped first server is "did not answer".** Until now Jen read the second server in its place and showed that server's leases, reservations and configuration as the answer. An HA pair is unchanged: a partner that answers `ha-heartbeat` stands in. If you run two Kea servers that share nothing and relied on Jen moving to the second one, that no longer happens: the second server's own data was never the first one's.
 

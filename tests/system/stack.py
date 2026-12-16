@@ -43,6 +43,13 @@ ADMIN_PASSWORD = os.environ.get("SYS_ADMIN_PASSWORD", "sys-Adm1n-Pass!")
 
 KEA_CONF = "/etc/kea/kea-dhcp4.conf"
 KEA_LOG = "/var/log/kea/kea-dhcp4.log"
+#: (Q275) kea-dhcp6 on each default-stack node: its configuration file (written by prepare_workdir beside kea-dhcp4's), its own http control socket (the twin of the
+#: :8004 one, which is what `[kea6] api_url` names), its log, and the database it keeps leases and reservations in (Kea's own schema, made by the node's entrypoint).
+KEA6_CONF = "/etc/kea/kea-dhcp6.conf"
+KEA6_PORT = 8006
+KEA6_LOG = "/var/log/kea/kea-dhcp6.log"
+KEA6_DB = {"kea-a": "kea6a", "kea-b": "kea6b"}
+KEA6_SERVER_ID = {"kea-a": "02aa00000a01", "kea-b": "02aa00000b01"}
 
 # each Kea host's config as the harness first wrote it (filled by the `stack` fixture)
 BASELINE: dict = {}
@@ -205,12 +212,83 @@ def kea_config(name: str, http_port=8004) -> dict:
     }
 
 
+def kea6_config(name: str) -> dict:
+    """(Q275) The kea-dhcp6 of one default-stack node: no interface at all (nothing to open a DHCPv6 socket on, so nothing ever answers a client), a fixed `server-id`
+    (without it kea-dhcp6 on a host with no usable interface stops with "unable to find suitable interface for generating a DUID-LLT": Q74 plan FINDINGS6 section 0), one
+    interface-less subnet, MariaDB as the lease and the host store (the backend is a hook library from Kea 3.0, so it is the first hook), and the same two command hooks and
+    the same kind of control channel as kea-dhcp4's (http with basic authentication, the same two files)."""
+    database = {"type": "mysql", "host": "mariadb", "name": KEA6_DB[name], "user": "kea", "password": "kea_pw"}
+    return {
+        "Dhcp6": {
+            "interfaces-config": {"interfaces": []},
+            "server-id": {"type": "LL", "htype": 1, "identifier": KEA6_SERVER_ID[name], "persist": False},
+            "control-sockets": [
+                {
+                    "socket-type": "http",
+                    "socket-address": "0.0.0.0",
+                    "socket-port": KEA6_PORT,
+                    "authentication": {
+                        "type": "basic",
+                        "realm": "kea-system",
+                        "directory": "/etc/kea",
+                        "clients": [{"user-file": "jen-api.user", "password-file": "jen-api.pw"}],
+                    },
+                }
+            ],
+            "lease-database": dict(database),
+            "hosts-database": dict(database),
+            "hooks-libraries": [
+                {"library": "/usr/lib/kea/hooks/libdhcp_mysql.so"},
+                {"library": "/usr/lib/kea/hooks/libdhcp_lease_cmds.so"},
+                {"library": "/usr/lib/kea/hooks/libdhcp_host_cmds.so"},
+            ],
+            "valid-lifetime": 3600,
+            "subnet6": [
+                {
+                    "id": 1,
+                    "subnet": "2001:db8:1::/64",
+                    "pools": [{"pool": "2001:db8:1::100 - 2001:db8:1::1ff"}],
+                }
+            ],
+            "loggers": [
+                {
+                    "name": "kea-dhcp6",
+                    "output-options": [{"output": KEA6_LOG}],
+                    "severity": "INFO",
+                }
+            ],
+        }
+    }
+
+
 def jen_config(*, server2_url="http://kea-b:8004/") -> str:
     # (Q269, R51) on the lease-file stack Kea has no database and Jen is told so: `host` blank is "no account"
     kea_db = (
         "[kea_db]\nhost =\n"
         if LEASEFILE
         else "[kea_db]\nhost = mariadb\nuser = kea\npassword = kea_pw\ndatabase = kea\n"
+    )
+    # (Q275) what Jen needs to reach kea-dhcp6 on the primary: its control socket, its database (Kea's own schema, a database of its own: `[kea6_db]`, not `[kea_db]`'s
+    # trimmed tables) and the v6 subnet map the v6 pages and routes list from. IPv6 itself stays OFF in this stack (the `ipv6_enabled` row); scenario 33 switches it on for
+    # itself. None of it on the lease-file stack, which has no kea-dhcp6.
+    kea6 = (
+        ""
+        if LEASEFILE
+        else f"""[kea6]
+api_url = http://kea-a:{KEA6_PORT}/
+api_user = jen
+api_pass = jen_api_pw
+
+[kea6_db]
+host = mariadb
+user = kea
+password = kea_pw
+database = {KEA6_DB["kea-a"]}
+
+[subnets6]
+1 = System6, 2001:db8:1::/64
+
+"""
     )
     return f"""[kea]
 name = kea-a
@@ -252,7 +330,8 @@ http_port = 5050
 
 [subnets]
 1 = System, 10.99.0.0/24
-"""
+
+{kea6}"""
 
 
 def _open(path: Path, mode: int):
@@ -293,6 +372,8 @@ def prepare_workdir():
     for node in ("kea-a", "kea-b"):
         d = WORK / node
         (d / "kea-dhcp4.conf").write_text(json.dumps(kea_config(node), indent=2), encoding="utf-8")
+        if not LEASEFILE:  # (Q275) the default stack's nodes also run kea-dhcp6
+            (d / "kea-dhcp6.conf").write_text(json.dumps(kea6_config(node), indent=2), encoding="utf-8")
         (d / "jen-api.user").write_text("jen", encoding="utf-8")
         (d / "jen-api.pw").write_text("jen_api_pw", encoding="utf-8")
         for f in d.iterdir():

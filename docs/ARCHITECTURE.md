@@ -2469,7 +2469,7 @@ the plugin-facing read: `leases4`, `leases4_of_subnet`, `leases4_of_mac`, `reser
 - **Whole, or a failure (7.3.0-beta.8, Q272, KEASTORE-024).** On an install that reads reservations from Kea's tables, the
   reservations of Kea's configuration file are read beside them by asking Kea. For a page a Kea that does not answer means
   "the file's are not shown", and the page says so. A plugin is told "these are all", so `reservations4()` asks
-  `refuse_if_file_may_hold()` before the read and after it and raises: 7.3.0-beta.7 answered the table's rows alone, and DNS
+  `refuse_if_file_may_hold()` for Kea's file before the read, asks `refuse_if_kea_stopped()` that Kea still answers after it (Q275), and raises: 7.3.0-beta.7 answered the table's rows alone, and DNS
   Sync removed the records of the file's reservations. The same rule inside DNS Sync: an IPAM source or a saved subnet
   selection that could not be read plans nothing.
 - **A plugin's credential goes to the configured address only (7.3.0-beta.8).** DNS Sync and Presence open each outbound
@@ -2536,6 +2536,8 @@ As of the process work following the v4.4.10 audit series:
   or `release.yml`, so a slow or flaky boundary test never reddens a push or a tag.
   `tests/system/` runs Jen under gunicorn against real Kea hosts (kea-dhcp4, sshd
   and the helper Jen installs), MariaDB and two fault injectors, with no mocks.
+  Since Q275 each Kea host of the default stack also runs a real kea-dhcp6 on a MariaDB
+  database of its own, and scenario 33 reads the IPv6 pages against it.
   Since v5.65.6 it also runs on every `vX.Y.Z-beta.N` tag, the CRITICAL subset only
   (Docker boot, restore, the change-set partial failure, both rollback scenarios,
   and `/api/v1/health` with Kea frozen); the full set stays weekly / rc / dispatch.

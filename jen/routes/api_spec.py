@@ -56,7 +56,18 @@ def build_spec(version: str, base_url: str = "") -> dict:
                 }
             },
             "schemas": {
-                "Error": {"type": "object", "properties": {"error": {"type": "string"}}, "required": ["error"]},
+                "Error": {
+                    "type": "object",
+                    "properties": {
+                        "error": {"type": "string"},
+                        "transport": {
+                            "type": "string",
+                            "enum": ["timeout", "connect", "error"],
+                            "description": "On a 502 of a reservation create or delete: present when Jen could not get an answer from Kea. `timeout`: Kea may have applied the change, so read the reservation again before sending it a second time. `connect`: it was not sent. `error`: Kea's reply could not be read. Absent when Kea itself refused",
+                        },
+                    },
+                    "required": ["error"],
+                },
                 "Health": {
                     "type": "object",
                     "description": "Unauthenticated. jen_version only - Kea's state and the "

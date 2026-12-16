@@ -1,0 +1,51 @@
+#!/bin/sh
+# (Q275) the twin of keactl for kea-dhcp6: start/stop it the way a unit would, without systemd.
+#   keactl6 start    launch it (no-op if running); fail if it dies within 3 s
+#   keactl6 stop     stop it
+#   keactl6 restart  stop, then start
+# The daemon's own stdout/stderr go to /var/log/kea/kea-dhcp6.stdout; its
+# configured logger writes /var/log/kea/kea-dhcp6.log.
+CONF=/etc/kea/kea-dhcp6.conf
+
+# a zombie (Z) still shows up in pgrep; only a live process counts
+running() {
+  for p in $(pgrep -x kea-dhcp6 2>/dev/null); do
+    st=$(awk '{print $3}' "/proc/$p/stat" 2>/dev/null)
+    [ -n "$st" ] && [ "$st" != Z ] && return 0
+  done
+  return 1
+}
+
+start() {
+  if running; then return 0; fi
+  setsid nohup kea-dhcp6 -c "$CONF" >>/var/log/kea/kea-dhcp6.stdout 2>&1 &
+  i=0
+  while [ $i -lt 6 ]; do
+    sleep 0.5
+    if ! running; then break; fi
+    i=$((i + 1))
+  done
+  sleep 0.5
+  if running; then return 0; fi
+  echo "kea-dhcp6 exited right after starting: $(tail -n 12 /var/log/kea/kea-dhcp6.stdout 2>/dev/null | tr '\n' ' ')" >&2
+  return 1
+}
+
+stop() {
+  pkill -x kea-dhcp6 >/dev/null 2>&1 || true
+  i=0
+  while running && [ $i -lt 20 ]; do
+    sleep 0.25
+    i=$((i + 1))
+  done
+  pkill -9 -x kea-dhcp6 >/dev/null 2>&1 || true
+  return 0
+}
+
+case "$1" in
+  start) start ;;
+  stop) stop ;;
+  restart) stop; start ;;
+  running) running ;;
+  *) echo "usage: keactl6 start|stop|restart|running" >&2; exit 2 ;;
+esac

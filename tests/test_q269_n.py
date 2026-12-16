@@ -80,7 +80,8 @@ class YesWorld(World):
         inner = kea_svc.kea_command
 
         def gated(command, *args, **kwargs):
-            if self.is_down and command == "config-get":
+            # (Q275, BW7) a Kea that is down does not answer a `version-get` either: the second asking of a plugin's read is one
+            if self.is_down and command in ("config-get", "version-get"):
                 return {"result": 1, "transport": True, "text": "no answer"}
             return inner(command, *args, **kwargs)
 

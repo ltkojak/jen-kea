@@ -20,7 +20,7 @@ DECORATED = re.compile(r"^@(?:functools\.)?(?:lru_cache|cache)\b[^\n]*\n(?:@[^\n
 
 REVIEWED = {
     "jen/__init__.py::_ssl_configured_cache": "not time-based: one process's answer",
-    "jen/extensions.py::_active_server_cache": "UNRESET (registered, Q220): 10 s, the active Kea server",
+    "jen/extensions.py::_active_server_cache": "UNRESET (registered, Q220): 10 s, the active Kea server; (Q275) and what the first server last said of its HA hook, which a config write forgets",
     "jen/models/db.py::_pool_failed_at": "a backoff stamp for a failed pool; nothing is fetched when it expires",
     "jen/models/user.py::_SETTINGS_CACHE_TTL": "a constant: the settings cache's lifetime",
     "jen/models/user.py::_settings_cache": "reset: clean_tables calls _invalidate_settings_cache",

@@ -56,7 +56,7 @@ def pair(monkeypatch):
     """Two configured servers, both up; the test says what `ha-heartbeat` answers."""
     answers = {}
     monkeypatch.setattr(extensions, "KEA_SERVERS", SERVERS)
-    monkeypatch.setattr(extensions, "_active_server_cache", {"server": None, "ts": 0})
+    monkeypatch.setattr(extensions, "_active_server_cache", {"server": None, "ts": 0, "first_runs_ha": None})
     monkeypatch.setattr(kea, "kea_is_up", lambda server=None: True)
     monkeypatch.setattr(kea, "probe_kea_health", lambda server: {"up": True, "version": "3.0.1"})
 
@@ -127,5 +127,11 @@ class TestNoReaderOfAHeartbeatTakesItsArgumentsUnread:
         text = (ROOT / "jen" / "services" / "kea.py").read_text(encoding="utf-8")
         # (Q270, BS4) get_active_kea_server is one probe round and its heartbeat carries the probe timeout; the other reader is the one that lists every server
         assert text.count('ha_arguments(kea_command("ha-heartbeat", server=server))') == 1
-        assert text.count('ha_arguments(kea_command("ha-heartbeat", server=server, timeout=_PROBE_TIMEOUT_S))') == 1
+        # (Q275, BW6) the probe round keeps the reply to read the first server's own answer: the same two statements, one after the other
+        assert (
+            text.count(
+                'reply = kea_command("ha-heartbeat", server=server, timeout=_PROBE_TIMEOUT_S)\n        args = ha_arguments(reply)'
+            )
+            == 1
+        )
         assert "__kea.ha_arguments(" in (ROOT / "jen" / "routes" / "dashboard.py").read_text(encoding="utf-8")

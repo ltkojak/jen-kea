@@ -57,6 +57,16 @@ def api_error(message, code=400):
     return jsonify({"error": message}), code
 
 
+def api_error_from_kea(result, said_by_kea, unknown):
+    """(Q275, BW15 R5) The 502 of a failed reservation create or delete. `error` is `failed_call_text`'s sentence, as before. A reply Kea never
+    answered carries `transport` (`timeout`, `connect` or `error`) and the body repeats it, so a script can tell "Kea refused" from "Jen could not
+    reach Kea" and, with `timeout`, knows Kea may have applied the change. A refusal by Kea carries no such field."""
+    body = {"error": __kea.failed_call_text(result, said_by_kea, unknown)}
+    if (result or {}).get("transport"):
+        body["transport"] = result["transport"]
+    return jsonify(body), 502
+
+
 def api_ok(data):
     return jsonify(data)
 
@@ -684,7 +694,7 @@ def api_v1_reservation_create():
     if target == __writes.DATABASE:
         result = __writes.kea_add(res)
         if result.get("result") != 0:
-            return api_error(__kea.failed_call_text(result, "Kea refused the reservation", "unknown error"), 502)
+            return api_error_from_kea(result, "Kea refused the reservation", "unknown error")
     else:
         # Kea's configuration file reads a hardware address with colons: the form typed is made one spelling
         in_file = {k: v for k, v in res.items() if k != "subnet-id"}
@@ -749,7 +759,7 @@ def _api_delete_reservation(key, host, res_key, said, audit_as, deleted):
     else:
         result = __writes.kea_delete(subnet_id, id_type, sent)
         if result.get("result") != 0:
-            return api_error(__kea.failed_call_text(result, "Kea refused the deletion", "unknown error"), 502)
+            return api_error_from_kea(result, "Kea refused the deletion", "unknown error")
     try:
         with jen_db() as jdb:
             __notes.forget(jdb, res_key)

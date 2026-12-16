@@ -99,6 +99,9 @@ def _get_subnets6_data(accessible_v4_ids) -> list:
     """
     if not __kea6.is_ipv6_enabled() or not extensions.SUBNET6_MAP:
         return []
+    if not __store.supports("ipv6")[0]:
+        # (Q275) no database is configured for IPv6: no card, where there was a card of zeros. The IPv6 lists and the Subnets page say why.
+        return []
     result = []
     for subnet_id, info in extensions.SUBNET6_MAP.items():
         if not subnet6_visible(subnet_id, accessible_v4_ids, all_subnets=current_user.all_subnets):

@@ -920,6 +920,7 @@
                 it does not author a <code>kea-dhcp6.conf</code> for you; that must
                 already exist on each server first. Superadmin only.
             </div>
+            {% if ipv6_store_note %}<div class="form-hint u-7a21c6" data-ipv6-store-note><strong>On this install:</strong> {{ ipv6_store_note }}</div>{% endif %}
         </div>
         <form method="POST" action="/settings/infrastructure/toggle-ipv6" style="flex-shrink:0;margin-left:16px;">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

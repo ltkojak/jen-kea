@@ -431,6 +431,10 @@ def _reservations_v6():
             ]
         for h in hosts6:
             h["subnet_name"] = extensions.SUBNET6_MAP.get(h["subnet_id"], {}).get("name", "")
+    except __store.SAID_WHY as e:
+        # (Q275) no database is configured for IPv6: the store's own sentence, where the page said "Check server logs"
+        logger.error(f"Could not load IPv6 reservations: {e}")
+        flash(e.sentence, "error")
     except Exception as e:
         logger.error(f"Could not load IPv6 reservations: {e}")
         flash("Could not load IPv6 reservations. Check server logs for details.", "error")

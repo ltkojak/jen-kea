@@ -199,7 +199,9 @@ DHCP4_LOG: str = "/var/log/kea/kea-dhcp4.log"
 CLIENT_PROBLEM_THRESHOLD: int = 3
 
 # ── Active server cache (TTL 10s) ────────────────────────────────────────────
-_active_server_cache: dict = {"server": None, "ts": 0}
+# (Q275, BW6) `first_runs_ha`: what the FIRST server last said of itself to `ha-heartbeat` - True (it answered), False (Kea itself said it has no
+# such command), None (not heard, or a timeout).
+_active_server_cache: dict = {"server": None, "ts": 0, "first_runs_ha": None}
 
 # ── File paths ───────────────────────────────────────────────────────────────
 # v5.67.0 (Q114) — CONFIG_DIR is the /etc/jen equivalent, relocatable the

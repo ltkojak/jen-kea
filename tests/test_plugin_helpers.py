@@ -166,9 +166,16 @@ class TestCoreAndMfaRoutesRefuseANonObjectBody:
     def test_a_core_write_answers_400_not_a_misleading_field_error(self, client, db, mock_kea):
         from tests.test_api_writes import RAW_RW, _h, _key_row
 
-        _key_row(db, "q99-body", RAW_RW, 1)
-        r = client.post("/api/v1/reservations", data=json.dumps([1, 2]), headers=_h(RAW_RW))
-        assert r.status_code == 400 and r.get_json()["error"] == "expected a JSON object"
+        key_id = _key_row(db, "q99-body", RAW_RW, 1)
+        try:
+            r = client.post("/api/v1/reservations", data=json.dumps([1, 2]), headers=_h(RAW_RW))
+            assert r.status_code == 400 and r.get_json()["error"] == "expected a JSON object"
+        finally:
+            # (Q275) the row carries the hash of `RAW_RW`, which is unique in `api_keys`: left behind, it broke the `keys` fixture of
+            # `tests/test_api_writes.py` for every test file that sorts after this one (`tests/test_q274.py` was the first to use it there)
+            with db.cursor() as cur:
+                cur.execute("DELETE FROM api_keys WHERE id=%s", (key_id,))
+            db.commit()
 
     def test_the_passkey_reauth_finish_route_is_a_400_not_a_500(self, logged_in_client):
         r = logged_in_client.post("/mfa/passkey/reauth/finish", json=[1, 2])

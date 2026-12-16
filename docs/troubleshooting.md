@@ -632,6 +632,12 @@ These are refusals, not failures: nothing was written, and each message says wha
 
 ---
 
+## "IPv6 leases and reservations need Kea's MySQL database in this release" (7.4.0)
+
+**Symptom.** With IPv6 switched on, the IPv6 views of Leases, Reservations and Devices, the Subnets page and global search show this sentence, the Subnets page and the Dashboard show no IPv6 subnet cards, and the IPv6 switch under Settings, Kea carries the same sentence. Until 7.4.0 the lists said "Could not load IPv6 leases. Check server logs for details." over an empty table and the cards showed zeros. **Cause.** Jen reads IPv6 leases and reservations from Kea's MySQL database, and this install has none configured for IPv6: `[kea6_db]` has no host, and `[kea_db]`, which it falls back to, has none either. That is the normal state of an install whose Kea keeps its leases in a lease file or in PostgreSQL. IPv4 is not affected: it is read from Kea itself on such an install. **What to do.** If your kea-dhcp6 does keep its leases and reservations in a MySQL or MariaDB database, enter it under Settings, Kea (the database fields of the Kea6 Control Plane card). If it does not, the IPv6 lists stay empty in this release; adding and deleting an IPv6 reservation and editing an IPv6 subnet go through Kea and its configuration and are not affected. A second sentence, "IPv6 leases and reservations are read from a database on a different host from Kea's own, and it has no password of its own", means the IPv6 database is on a host of its own and its password was never entered: set it on the same card.
+
+---
+
 ## IPv6 pages show strange characters instead of addresses (fixed in 5.67.0-beta.16)
 
 **Symptom.** With IPv6 management enabled on a Kea 3.x database, the IPv6 leases, reservations, devices and search results showed something like `�� � ...` or a long run of escape characters where an address belongs, and searching leases for an IPv6 address found nothing. **Cause (present in every release that has IPv6 management, stable 5.66.0 included).** Kea 3.x stores `lease6.address` and `ipv6_reservations.address` as sixteen raw bytes (`BINARY(16)`); Jen read them as text. IPv6 is off by default, so an install that only ever used IPv4 was never affected. **Fix.** Upgrade; Jen converts the bytes to the address text everywhere it reads them. Nothing in Kea's database was ever changed. **Searching leases:** type a whole address (`2001:db8::10`, in any spelling) for an exact match, or a fragment (`2001:db8`, `db8:1`) to find everything containing it; a whole address no longer also matches the longer addresses it is the start of (`::10` and `::100`).
@@ -1030,7 +1036,9 @@ DNS server answered with a redirect" for the same reason about the provider's ad
 ### With two Kea servers, a stopped first server is "did not answer" and the second is not read (7.3.2)
 
 Jen reads another server in place of the first only when that server answers `ha-heartbeat`, which is Kea's own word that it
-runs HA and so holds the pair's leases. Two servers with no HA between them have their own leases and their own
+runs HA, unless the first server itself last answered that it runs no HA (7.4.0). With three servers this holds only when the
+pair includes the first one: a second server in HA with a third is not read in the first one's place. A Jen that was started
+while the first server was already stopped has not heard that answer and behaves as before. Two servers with no HA between them have their own leases and their own
 configuration, so the second one's answer is never shown as the first one's. Until 7.3.2 it was: the Leases page of an
 install that reads leases from Kea itself said "0 active leases" while the first server was down. Start the first server,
 or configure HA in Kea if the two are meant to be a pair.
@@ -1288,7 +1296,7 @@ Jen uses `ha-heartbeat` to identify the active node. Check:
 3. The `role` field is set correctly for each server — the active node must have `role = primary`
 4. Kea HA is actually running — check `systemctl status isc-kea-dhcp4-server` on both nodes
 
-If `ha-heartbeat` isn't supported by your Kea version, Jen falls back to the first reachable server.
+A server that does not answer `ha-heartbeat` is never read in place of the first one (7.3.2).
 
 ### HA failover alerts not firing
 

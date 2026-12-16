@@ -115,8 +115,8 @@ capability shipped in. What Jen is for, in five sentences, is the README's
 - Off by default; enable per-deployment from Settings → Kea
 - Leases, Devices, Reservations, Subnets, Dashboard, and global Search
   all support an IPv4/IPv6 view
-- Add, edit, and delete IPv6 reservations (address, delegated prefix,
-  or both) and subnet pools/timers from the UI, with the same
+- Add and delete IPv6 reservations (address, delegated prefix, or both),
+  and edit a subnet's pools and timers from the UI, with the same
   validate-before-apply safety as IPv4 subnet edits
 - Author a starting `kea-dhcp4.conf`/`kea-dhcp6.conf` from Jen when one
   doesn't exist yet — pulls interfaces and database settings from the

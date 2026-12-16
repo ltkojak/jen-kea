@@ -49,12 +49,14 @@ __all__ = [
     "FEATURES",
     "HOSTS",
     "IDENTIFIER_TYPES",
+    "IPV6_DATABASE_WITHHELD",
     "INFINITE_LIFETIME",
     "LEASES",
     "LEASE_SORTS",
     "Lease",
     "LeasePage",
     "LeaseQuery",
+    "NO_IPV6_DATABASE",
     "NotOnThisStore",
     "Reservation",
     "SAID_WHY",
@@ -111,6 +113,7 @@ __all__ = [
     "required_hooks",
     "reservation_key",
     "refuse_if_file_may_hold",
+    "refuse_if_kea_stopped",
     "require_config_rows",
     "reservation_page_on",
     "reservations_from_rows",
@@ -135,7 +138,8 @@ FEATURES = {
     "raw_export_restore": ("hosts", "Restoring an export of Kea's database tables"),
     "migrate": ("hosts", "Migrating Kea's database"),
     "identifier_repair": ("hosts", "The repair of reservation identifiers"),
-    "ipv6": ("leases", "IPv6 leases and reservations"),
+    # (Q275) its own half: IPv6 is read from `[kea6_db]`, which may be a database of its own, so neither half of the IPv4 store answers for it
+    "ipv6": ("ipv6", "IPv6 leases and reservations"),
     "atomic_import": ("hosts", "An import that is saved whole or not at all"),
     "host_id": ("hosts", "A reservation addressed by its row id"),
     # (Q269) "either": the ping of Kea's database applies when Jen reads ANY half from it
@@ -146,6 +150,36 @@ _NOT_YET = {
     "leases": "{reason} This needs Kea's leases in a MySQL database that Jen reads ([kea_db]).",
     "hosts": "{reason} This needs Kea's reservations in a MySQL database that Jen reads ([kea_db]).",
 }
+
+
+#: (Q275) What an IPv6 page says in place of its table on an install with no database for IPv6. Until 7.4.0 the page said "Could not load IPv6
+#: leases. Check server logs for details." over an empty table, and the log held the driver's refusal.
+NO_IPV6_DATABASE = (
+    "IPv6 leases and reservations need Kea's MySQL database in this release, and this install has none configured for IPv6 "
+    "([kea6_db], or [kea_db] when that section is left blank)."
+)
+IPV6_DATABASE_WITHHELD = (
+    "IPv6 leases and reservations are read from a database on a different host from Kea's own, and it has no password of its own: "
+    "set one under Settings, Kea."
+)
+
+
+def _ipv6_database() -> tuple:
+    """`(True, "")` when a database is configured for IPv6 and Jen holds its password, else `(False, sentence)`: the two refusals of
+    `get_kea6_db`, asked before a connection is tried and answered in words a page may show."""
+    from jen import extensions
+
+    if not extensions.KEA6_DB_HOST:
+        return False, NO_IPV6_DATABASE
+    if extensions.KEA6_DB_WITHHELD:
+        return False, IPV6_DATABASE_WITHHELD
+    return True, ""
+
+
+def _needs_ipv6_database() -> None:
+    ok, sentence = _ipv6_database()
+    if not ok:
+        raise NotOnThisStore(sentence)
 
 
 def engine() -> StoreInfo:
@@ -161,6 +195,8 @@ def supports(feature: str) -> tuple:
     if feature not in FEATURES:
         raise ValueError(f"unknown store feature: {feature!r}")
     half, what = FEATURES[feature]
+    if half == "ipv6":
+        return _ipv6_database()
     info = engine()
     if half == "either":
         if SQL in (info.leases, info.hosts):
@@ -486,8 +522,9 @@ def search_leases(text: str, *, scope):
     return _leases(scope).search_leases(text, scope)
 
 
-# IPv6. Its leases are read from `[kea6_db]`, which may be a database of its own, so the gate of the IPv4 store (`needs_sql`) is not theirs: a missing
-# IPv6 database is `get_kea6_db`'s own refusal, as before. IPv6 subnet ids are a numbering of their own; both reads answer for every subnet.
+# IPv6. Its leases are read from `[kea6_db]`, which may be a database of its own, so the gate of the IPv4 store (`needs_sql`) is not theirs. (Q275) A
+# missing IPv6 database is refused HERE with a sentence a page shows (`NO_IPV6_DATABASE`), before `get_kea6_db` would refuse it with the driver's
+# error. IPv6 subnet ids are a numbering of their own; both reads answer for every subnet.
 
 
 def _every_subnet6(scope) -> None:
@@ -502,12 +539,14 @@ def _every_subnet6(scope) -> None:
 def lease6_rows(where_str: str, params: list, *, scope):
     """The lease6 rows `kea6.list_lease6`'s filters select, by address."""
     _every_subnet6(scope)
+    _needs_ipv6_database()
     return _sql.lease6_rows(where_str, params)
 
 
 def active_lease6_counts(*, scope):
     """The rows (`subnet_id`, `lease_type`, `cnt`) of current IPv6 leases per subnet and type."""
     _every_subnet6(scope)
+    _needs_ipv6_database()
     return _sql.active_lease6_counts()
 
 
@@ -577,6 +616,24 @@ def refuse_if_file_may_hold() -> None:
     file's reservations from this asking, so the check and the read are one reading of the file. `require_config_rows()` is unchanged: a
     form that decides on one reservation may still use the reading that was kept."""
     sentence = _config_unreadable(whole=True)
+    if sentence:
+        raise StoreUnavailable(sentence)
+
+
+def _kea_unanswering():
+    """(Q275, BW7) The store's own sentence when the Kea server this store reads from does not answer a `version-get` now, else None. No
+    server configured: None, as for `_config_unreadable`. One function, so that the unit suite can make it inert beside that one
+    (`tests/conftest.py`)."""
+    return _hosts.unanswering()
+
+
+def refuse_if_kea_stopped() -> None:
+    """(Q275, BW7 of the pass on v7.3.2) The cheap second half of `refuse_if_file_may_hold()` for a read that takes the file's reservations
+    from that gate's asking: `StoreUnavailable` with the store's sentence when the Kea server does not answer a `version-get` now. It asks
+    for Kea's liveness, not for its whole configuration, which `refuse_if_file_may_hold()` already read before the read it follows. A Kea
+    that stopped during the read is caught as before; what it no longer notices is a file edited during the read, which the next read
+    sees."""
+    sentence = _kea_unanswering()
     if sentence:
         raise StoreUnavailable(sentence)
 
@@ -665,7 +722,9 @@ def statements(fresh: bool = False, beside_leases: bool = False):
 
 
 def statements6():
-    """The same on the IPv6 database. Not gated by the IPv4 store, as the IPv6 lease reads are not."""
+    """The same on the IPv6 database. Not gated by the IPv4 store, as the IPv6 lease reads are not; (Q275) refused with a sentence when no
+    database is configured for IPv6."""
+    _needs_ipv6_database()
     return _sql.statements6()
 
 

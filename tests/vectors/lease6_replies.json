@@ -1,0 +1,2648 @@
+[
+ {
+  "arguments": {
+   "ip-address": "2001:db8:1::1001"
+  },
+  "backend": "memfile",
+  "command": "lease6-get",
+  "kea": "3.0.5",
+  "note": "An IA_NA lease as lease6-get gives it: no expire, no pool-id, no prefix-len, no hw-address.",
+  "reply": {
+   "arguments": {
+    "cltt": 1797375798,
+    "duid": "00:03:00:01:02:aa:00:00:00:01",
+    "fqdn-fwd": false,
+    "fqdn-rev": false,
+    "hostname": "laptop-one.example.org",
+    "iaid": 1001,
+    "ip-address": "2001:db8:1::1001",
+    "preferred-lft": 3600,
+    "state": 0,
+    "subnet-id": 1,
+    "type": "IA_NA",
+    "valid-lft": 3600
+   },
+   "result": 0,
+   "text": "IPv6 lease found."
+  }
+ },
+ {
+  "arguments": {
+   "ip-address": "2001:db8:8000:100::",
+   "type": "IA_PD"
+  },
+  "backend": "memfile",
+  "command": "lease6-get",
+  "kea": "3.0.5",
+  "note": "An IA_PD lease: prefix-len is present, and the lease is found only because the request said type IA_PD.",
+  "reply": {
+   "arguments": {
+    "cltt": 1797375798,
+    "duid": "00:03:00:01:02:aa:00:00:00:01",
+    "fqdn-fwd": false,
+    "fqdn-rev": false,
+    "hostname": "",
+    "iaid": 3001,
+    "ip-address": "2001:db8:8000:100::",
+    "preferred-lft": 3600,
+    "prefix-len": 56,
+    "state": 0,
+    "subnet-id": 1,
+    "type": "IA_PD",
+    "valid-lft": 3600
+   },
+   "result": 0,
+   "text": "IPv6 lease found."
+  }
+ },
+ {
+  "arguments": {
+   "ip-address": "2001:db8:8000:100::"
+  },
+  "backend": "memfile",
+  "command": "lease6-get",
+  "kea": "3.0.5",
+  "note": "The same prefix asked for without its type is result 3, not found.",
+  "reply": {
+   "result": 3,
+   "text": "Lease not found."
+  }
+ },
+ {
+  "arguments": {},
+  "backend": "memfile",
+  "command": "lease6-get-all",
+  "kea": "3.0.5",
+  "note": "Every lease the probe held at that moment: IA_NA, one with hw-address, one with user-context, an IA_PD, states 0, 1 and 3, an infinite lease.",
+  "reply": {
+   "arguments": {
+    "leases": [
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "laptop-one.example.org",
+      "iaid": 1001,
+      "ip-address": "2001:db8:1::1001",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:02",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1002,
+      "ip-address": "2001:db8:1::1002",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:03",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "hw-address": "02:aa:00:00:00:03",
+      "iaid": 1003,
+      "ip-address": "2001:db8:1::1003",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1001,
+      "ip-address": "2001:db8:1::1008",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 2001,
+      "ip-address": "2001:db8:1::1009",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:08",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1010,
+      "ip-address": "2001:db8:1::100a",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_TA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797375078,
+      "duid": "00:03:00:01:02:aa:00:00:00:09",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1011,
+      "ip-address": "2001:db8:1::100b",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 600
+     },
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:0a",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1012,
+      "ip-address": "2001:db8:1::100c",
+      "preferred-lft": 4294967295,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 4294967295
+     },
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:0b",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1013,
+      "ip-address": "2001:db8:1::100d",
+      "preferred-lft": 3600,
+      "state": 1,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:0c",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1014,
+      "ip-address": "2001:db8:1::100e",
+      "preferred-lft": 3600,
+      "state": 3,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:0d",
+      "fqdn-fwd": true,
+      "fqdn-rev": true,
+      "hostname": "ctx.example.org",
+      "iaid": 1015,
+      "ip-address": "2001:db8:1::100f",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "user-context": {
+       "note": "probe"
+      },
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:0e",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1016,
+      "ip-address": "2001:db8:2::1abc",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 2,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 3001,
+      "ip-address": "2001:db8:8000:100::",
+      "preferred-lft": 3600,
+      "prefix-len": 56,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_PD",
+      "valid-lft": 3600
+     }
+    ]
+   },
+   "result": 0,
+   "text": "13 IPv6 lease(s) found."
+  }
+ },
+ {
+  "arguments": {},
+  "backend": "memfile",
+  "command": "lease6-get-all",
+  "kea": "3.0.5",
+  "note": "No leases: result 3 with an empty list.",
+  "reply": {
+   "arguments": {
+    "leases": []
+   },
+   "result": 3,
+   "text": "0 IPv6 lease(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "from": "start",
+   "limit": 5
+  },
+  "backend": "memfile",
+  "command": "lease6-get-page",
+  "kea": "3.0.5",
+  "note": "A full page: count is the page's size, hw-address appears on the third lease.",
+  "reply": {
+   "arguments": {
+    "count": 5,
+    "leases": [
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "laptop-one.example.org",
+      "iaid": 1001,
+      "ip-address": "2001:db8:1::1001",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:02",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1002,
+      "ip-address": "2001:db8:1::1002",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:03",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "hw-address": "02:aa:00:00:00:03",
+      "iaid": 1003,
+      "ip-address": "2001:db8:1::1003",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1001,
+      "ip-address": "2001:db8:1::1008",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 2001,
+      "ip-address": "2001:db8:1::1009",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     }
+    ]
+   },
+   "result": 0,
+   "text": "5 IPv6 lease(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "from": "start",
+   "limit": 10
+  },
+  "backend": "memfile",
+  "command": "lease6-get-page",
+  "kea": "3.0.5",
+  "note": "A page past the end is result 3 with count 0.",
+  "reply": {
+   "arguments": {
+    "count": 0,
+    "leases": []
+   },
+   "result": 3,
+   "text": "0 IPv6 lease(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "duid": "00:03:00:01:02:aa:00:00:00:01"
+  },
+  "backend": "memfile",
+  "command": "lease6-get-by-duid",
+  "kea": "3.0.5",
+  "note": "Every lease of one DUID across types and iaids.",
+  "reply": {
+   "arguments": {
+    "leases": [
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "laptop-one.example.org",
+      "iaid": 1001,
+      "ip-address": "2001:db8:1::1001",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1001,
+      "ip-address": "2001:db8:1::1008",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 2001,
+      "ip-address": "2001:db8:1::1009",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797375798,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 3001,
+      "ip-address": "2001:db8:8000:100::",
+      "preferred-lft": 3600,
+      "prefix-len": 56,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_PD",
+      "valid-lft": 3600
+     }
+    ]
+   },
+   "result": 0,
+   "text": "4 IPv6 lease(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "hw-address": "02:aa:00:00:00:03"
+  },
+  "backend": "memfile",
+  "command": "lease6-get-by-hw-address",
+  "kea": "3.0.5",
+  "note": "lease6-get-by-hw-address: result 2 on 3.0.5, a list from 3.2.",
+  "reply": {
+   "result": 2,
+   "text": "'lease6-get-by-hw-address' command not supported."
+  }
+ },
+ {
+  "arguments": {
+   "state": 1
+  },
+  "backend": "memfile",
+  "command": "lease6-get-by-state",
+  "kea": "3.0.5",
+  "note": "lease6-get-by-state: result 2 on 3.0.5, a list from 3.2.",
+  "reply": {
+   "result": 2,
+   "text": "'lease6-get-by-state' command not supported."
+  }
+ },
+ {
+  "arguments": {
+   "duid": "00:03:00:01:02:aa:00:00:00:08",
+   "iaid": 1010,
+   "ip-address": "2001:db8:1::100a",
+   "subnet-id": 1,
+   "type": "IA_TA"
+  },
+  "backend": "memfile",
+  "command": "lease6-add",
+  "kea": "3.0.5",
+  "note": "lease6-add of an IA_TA lease: accepted on 3.0.5, refused from 3.2.",
+  "reply": {
+   "result": 0,
+   "text": "Lease for prefix 2001:db8:1::100a/128, subnet-id 1 added."
+  }
+ },
+ {
+  "arguments": {
+   "subnet-id": 1
+  },
+  "backend": "memfile",
+  "command": "stat-lease6-get",
+  "kea": "3.0.5",
+  "note": "stat-lease6-get for one subnet: assigned-nas without the declined address on 3.0.5, with it from 3.2.",
+  "reply": {
+   "arguments": {
+    "result-set": {
+     "columns": [
+      "subnet-id",
+      "total-nas",
+      "cumulative-assigned-nas",
+      "assigned-nas",
+      "declined-addresses",
+      "total-pds",
+      "cumulative-assigned-pds",
+      "assigned-pds"
+     ],
+     "rows": [
+      [
+       1,
+       61440,
+       0,
+       8,
+       1,
+       256,
+       0,
+       1
+      ]
+     ],
+     "timestamp": "2026-12-15 23:03:18.881843"
+    }
+   },
+   "result": 0,
+   "text": "stat-lease6-get[subnet-id=1]: 1 rows found"
+  }
+ },
+ {
+  "arguments": {
+   "iaid": 1004,
+   "ip-address": "2001:db8:1::1004",
+   "subnet-id": 1
+  },
+  "backend": "memfile",
+  "command": "lease6-add",
+  "kea": "3.0.5",
+  "note": "lease6-add without a duid is result 1.",
+  "reply": {
+   "result": 1,
+   "text": "missing parameter 'duid' (<wire>:0:40)"
+  }
+ },
+ {
+  "arguments": {
+   "identifier": "00:03:00:01:02:bb:00:00:00:01",
+   "identifier-type": "duid",
+   "subnet-id": 2
+  },
+  "backend": "memfile",
+  "command": "reservation-get",
+  "kea": "3.0.5",
+  "note": "A reservation of the configuration file with one address and no prefix.",
+  "reply": {
+   "arguments": {
+    "client-classes": [],
+    "duid": "00:03:00:01:02:bb:00:00:00:01",
+    "hostname": "cfg-printer",
+    "ip-addresses": [
+     "2001:db8:2::10"
+    ],
+    "option-data": [],
+    "prefixes": [],
+    "subnet-id": 2
+   },
+   "result": 0,
+   "text": "Host found."
+  }
+ },
+ {
+  "arguments": {
+   "subnet-id": 2
+  },
+  "backend": "memfile",
+  "command": "reservation-get-all",
+  "kea": "3.0.5",
+  "note": "Two reservations of the file: one by duid, one by hw-address with two addresses, a prefix, option-data and user-context.",
+  "reply": {
+   "arguments": {
+    "hosts": [
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:bb:00:00:00:01",
+      "hostname": "cfg-printer",
+      "ip-addresses": [
+       "2001:db8:2::10"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 2
+     },
+     {
+      "client-classes": [],
+      "hostname": "cfg-router",
+      "hw-address": "02:bb:00:00:00:02",
+      "ip-addresses": [
+       "2001:db8:2::11",
+       "2001:db8:2::12"
+      ],
+      "option-data": [
+       {
+        "always-send": false,
+        "code": 23,
+        "csv-format": true,
+        "data": "2001:db8:2::1",
+        "name": "dns-servers",
+        "never-send": false,
+        "space": "dhcp6"
+       }
+      ],
+      "prefixes": [
+       "2001:db8:9000::/56"
+      ],
+      "subnet-id": 2,
+      "user-context": {
+       "comment": "from the file"
+      }
+     }
+    ]
+   },
+   "result": 0,
+   "text": "2 IPv6 host(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "limit": 3,
+   "subnet-id": 1
+  },
+  "backend": "memfile",
+  "command": "reservation-get-page",
+  "kea": "3.0.5",
+  "note": "reservation-get-page: count and next, a source-index of 0.",
+  "reply": {
+   "arguments": {
+    "count": 2,
+    "hosts": [
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:01:06",
+      "hostname": "res-memory",
+      "ip-addresses": [
+       "2001:db8:1::36"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     },
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:01:03",
+      "hostname": "res-all",
+      "ip-addresses": [
+       "2001:db8:1::33"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     }
+    ],
+    "next": {
+     "from": 4,
+     "source-index": 0
+    }
+   },
+   "result": 0,
+   "text": "2 IPv6 host(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "reservation": {
+    "duid": "00:03:00:01:02:cc:00:00:00:78",
+    "hostname": "name-only",
+    "subnet-id": 1
+   }
+  },
+  "backend": "memfile",
+  "command": "reservation-add",
+  "kea": "3.0.5",
+  "note": "reservation-add with no operation-target on a Kea with no hosts database.",
+  "reply": {
+   "result": 1,
+   "text": "Host database not available, cannot add host."
+  }
+ },
+ {
+  "arguments": {
+   "ip-address": "2001:db8:1::1001"
+  },
+  "backend": "memfile",
+  "command": "lease6-get",
+  "kea": "3.2.1",
+  "note": "An IA_NA lease as lease6-get gives it: no expire, no pool-id, no prefix-len, no hw-address.",
+  "reply": {
+   "arguments": {
+    "cltt": 1797376169,
+    "duid": "00:03:00:01:02:aa:00:00:00:01",
+    "fqdn-fwd": false,
+    "fqdn-rev": false,
+    "hostname": "laptop-one.example.org",
+    "iaid": 1001,
+    "ip-address": "2001:db8:1::1001",
+    "preferred-lft": 3600,
+    "state": 0,
+    "subnet-id": 1,
+    "type": "IA_NA",
+    "valid-lft": 3600
+   },
+   "result": 0,
+   "text": "IPv6 lease found."
+  }
+ },
+ {
+  "arguments": {
+   "ip-address": "2001:db8:8000:100::",
+   "type": "IA_PD"
+  },
+  "backend": "memfile",
+  "command": "lease6-get",
+  "kea": "3.2.1",
+  "note": "An IA_PD lease: prefix-len is present, and the lease is found only because the request said type IA_PD.",
+  "reply": {
+   "arguments": {
+    "cltt": 1797376169,
+    "duid": "00:03:00:01:02:aa:00:00:00:01",
+    "fqdn-fwd": false,
+    "fqdn-rev": false,
+    "hostname": "",
+    "iaid": 3001,
+    "ip-address": "2001:db8:8000:100::",
+    "preferred-lft": 3600,
+    "prefix-len": 56,
+    "state": 0,
+    "subnet-id": 1,
+    "type": "IA_PD",
+    "valid-lft": 3600
+   },
+   "result": 0,
+   "text": "IPv6 lease found."
+  }
+ },
+ {
+  "arguments": {
+   "ip-address": "2001:db8:8000:100::"
+  },
+  "backend": "memfile",
+  "command": "lease6-get",
+  "kea": "3.2.1",
+  "note": "The same prefix asked for without its type is result 3, not found.",
+  "reply": {
+   "result": 3,
+   "text": "Lease not found."
+  }
+ },
+ {
+  "arguments": {},
+  "backend": "memfile",
+  "command": "lease6-get-all",
+  "kea": "3.2.1",
+  "note": "Every lease the probe held at that moment: IA_NA, one with hw-address, one with user-context, an IA_PD, states 0, 1 and 3, an infinite lease.",
+  "reply": {
+   "arguments": {
+    "leases": [
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "laptop-one.example.org",
+      "iaid": 1001,
+      "ip-address": "2001:db8:1::1001",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:02",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1002,
+      "ip-address": "2001:db8:1::1002",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:03",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "hw-address": "02:aa:00:00:00:03",
+      "iaid": 1003,
+      "ip-address": "2001:db8:1::1003",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1001,
+      "ip-address": "2001:db8:1::1008",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 2001,
+      "ip-address": "2001:db8:1::1009",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797375449,
+      "duid": "00:03:00:01:02:aa:00:00:00:09",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1011,
+      "ip-address": "2001:db8:1::100b",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 600
+     },
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:0a",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1012,
+      "ip-address": "2001:db8:1::100c",
+      "preferred-lft": 4294967295,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 4294967295
+     },
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:0b",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1013,
+      "ip-address": "2001:db8:1::100d",
+      "preferred-lft": 3600,
+      "state": 1,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:0c",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1014,
+      "ip-address": "2001:db8:1::100e",
+      "preferred-lft": 3600,
+      "state": 3,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:0d",
+      "fqdn-fwd": true,
+      "fqdn-rev": true,
+      "hostname": "ctx.example.org",
+      "iaid": 1015,
+      "ip-address": "2001:db8:1::100f",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "user-context": {
+       "note": "probe"
+      },
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:0e",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1016,
+      "ip-address": "2001:db8:2::1abc",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 2,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 3001,
+      "ip-address": "2001:db8:8000:100::",
+      "preferred-lft": 3600,
+      "prefix-len": 56,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_PD",
+      "valid-lft": 3600
+     }
+    ]
+   },
+   "result": 0,
+   "text": "12 IPv6 lease(s) found."
+  }
+ },
+ {
+  "arguments": {},
+  "backend": "memfile",
+  "command": "lease6-get-all",
+  "kea": "3.2.1",
+  "note": "No leases: result 3 with an empty list.",
+  "reply": {
+   "arguments": {
+    "leases": []
+   },
+   "result": 3,
+   "text": "0 IPv6 lease(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "from": "start",
+   "limit": 5
+  },
+  "backend": "memfile",
+  "command": "lease6-get-page",
+  "kea": "3.2.1",
+  "note": "A full page: count is the page's size, hw-address appears on the third lease.",
+  "reply": {
+   "arguments": {
+    "count": 5,
+    "leases": [
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "laptop-one.example.org",
+      "iaid": 1001,
+      "ip-address": "2001:db8:1::1001",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:02",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1002,
+      "ip-address": "2001:db8:1::1002",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:03",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "hw-address": "02:aa:00:00:00:03",
+      "iaid": 1003,
+      "ip-address": "2001:db8:1::1003",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1001,
+      "ip-address": "2001:db8:1::1008",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 2001,
+      "ip-address": "2001:db8:1::1009",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     }
+    ]
+   },
+   "result": 0,
+   "text": "5 IPv6 lease(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "from": "start",
+   "limit": 10
+  },
+  "backend": "memfile",
+  "command": "lease6-get-page",
+  "kea": "3.2.1",
+  "note": "A page past the end is result 3 with count 0.",
+  "reply": {
+   "arguments": {
+    "count": 0,
+    "leases": []
+   },
+   "result": 3,
+   "text": "0 IPv6 lease(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "duid": "00:03:00:01:02:aa:00:00:00:01"
+  },
+  "backend": "memfile",
+  "command": "lease6-get-by-duid",
+  "kea": "3.2.1",
+  "note": "Every lease of one DUID across types and iaids.",
+  "reply": {
+   "arguments": {
+    "leases": [
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "laptop-one.example.org",
+      "iaid": 1001,
+      "ip-address": "2001:db8:1::1001",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1001,
+      "ip-address": "2001:db8:1::1008",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 2001,
+      "ip-address": "2001:db8:1::1009",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 3001,
+      "ip-address": "2001:db8:8000:100::",
+      "preferred-lft": 3600,
+      "prefix-len": 56,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_PD",
+      "valid-lft": 3600
+     }
+    ]
+   },
+   "result": 0,
+   "text": "4 IPv6 lease(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "hw-address": "02:aa:00:00:00:03"
+  },
+  "backend": "memfile",
+  "command": "lease6-get-by-hw-address",
+  "kea": "3.2.1",
+  "note": "lease6-get-by-hw-address: result 2 on 3.0.5, a list from 3.2.",
+  "reply": {
+   "arguments": {
+    "leases": [
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:03",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "hw-address": "02:aa:00:00:00:03",
+      "iaid": 1003,
+      "ip-address": "2001:db8:1::1003",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     }
+    ]
+   },
+   "result": 0,
+   "text": "1 IPv6 lease(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "state": 1
+  },
+  "backend": "memfile",
+  "command": "lease6-get-by-state",
+  "kea": "3.2.1",
+  "note": "lease6-get-by-state: result 2 on 3.0.5, a list from 3.2.",
+  "reply": {
+   "arguments": {
+    "leases": [
+     {
+      "cltt": 1797376169,
+      "duid": "00:03:00:01:02:aa:00:00:00:0b",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1013,
+      "ip-address": "2001:db8:1::100d",
+      "preferred-lft": 3600,
+      "state": 1,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     }
+    ]
+   },
+   "result": 0,
+   "text": "1 IPv6 lease(s) found with state declined (1)."
+  }
+ },
+ {
+  "arguments": {
+   "duid": "00:03:00:01:02:aa:00:00:00:08",
+   "iaid": 1010,
+   "ip-address": "2001:db8:1::100a",
+   "subnet-id": 1,
+   "type": "IA_TA"
+  },
+  "backend": "memfile",
+  "command": "lease6-add",
+  "kea": "3.2.1",
+  "note": "lease6-add of an IA_TA lease: accepted on 3.0.5, refused from 3.2.",
+  "reply": {
+   "result": 1,
+   "text": "Incorrect lease type: IA_TA, the only supported values are: IA_NA and IA_PD"
+  }
+ },
+ {
+  "arguments": {
+   "subnet-id": 1
+  },
+  "backend": "memfile",
+  "command": "stat-lease6-get",
+  "kea": "3.2.1",
+  "note": "stat-lease6-get for one subnet: assigned-nas without the declined address on 3.0.5, with it from 3.2.",
+  "reply": {
+   "arguments": {
+    "result-set": {
+     "columns": [
+      "subnet-id",
+      "total-nas",
+      "cumulative-assigned-nas",
+      "assigned-nas",
+      "declined-addresses",
+      "total-pds",
+      "cumulative-assigned-pds",
+      "assigned-pds"
+     ],
+     "rows": [
+      [
+       1,
+       61440,
+       0,
+       9,
+       1,
+       256,
+       0,
+       1
+      ]
+     ],
+     "timestamp": "2026-12-15 23:09:29.949263"
+    }
+   },
+   "result": 0,
+   "text": "stat-lease6-get[subnet-id=1]: 1 rows found"
+  }
+ },
+ {
+  "arguments": {
+   "iaid": 1004,
+   "ip-address": "2001:db8:1::1004",
+   "subnet-id": 1
+  },
+  "backend": "memfile",
+  "command": "lease6-add",
+  "kea": "3.2.1",
+  "note": "lease6-add without a duid is result 1.",
+  "reply": {
+   "result": 1,
+   "text": "missing parameter 'duid' (<wire>:0:40)"
+  }
+ },
+ {
+  "arguments": {
+   "identifier": "00:03:00:01:02:bb:00:00:00:01",
+   "identifier-type": "duid",
+   "subnet-id": 2
+  },
+  "backend": "memfile",
+  "command": "reservation-get",
+  "kea": "3.2.1",
+  "note": "A reservation of the configuration file with one address and no prefix.",
+  "reply": {
+   "arguments": {
+    "client-classes": [],
+    "duid": "00:03:00:01:02:bb:00:00:00:01",
+    "hostname": "cfg-printer",
+    "ip-addresses": [
+     "2001:db8:2::10"
+    ],
+    "option-data": [],
+    "prefixes": [],
+    "subnet-id": 2
+   },
+   "result": 0,
+   "text": "Host found."
+  }
+ },
+ {
+  "arguments": {
+   "subnet-id": 2
+  },
+  "backend": "memfile",
+  "command": "reservation-get-all",
+  "kea": "3.2.1",
+  "note": "Two reservations of the file: one by duid, one by hw-address with two addresses, a prefix, option-data and user-context.",
+  "reply": {
+   "arguments": {
+    "hosts": [
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:bb:00:00:00:01",
+      "hostname": "cfg-printer",
+      "ip-addresses": [
+       "2001:db8:2::10"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 2
+     },
+     {
+      "client-classes": [],
+      "hostname": "cfg-router",
+      "hw-address": "02:bb:00:00:00:02",
+      "ip-addresses": [
+       "2001:db8:2::11",
+       "2001:db8:2::12"
+      ],
+      "option-data": [
+       {
+        "always-send": false,
+        "code": 23,
+        "csv-format": true,
+        "data": "2001:db8:2::1",
+        "name": "dns-servers",
+        "never-send": false,
+        "space": "dhcp6"
+       }
+      ],
+      "prefixes": [
+       "2001:db8:9000::/56"
+      ],
+      "subnet-id": 2,
+      "user-context": {
+       "comment": "from the file"
+      }
+     }
+    ]
+   },
+   "result": 0,
+   "text": "2 IPv6 host(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "limit": 3,
+   "subnet-id": 1
+  },
+  "backend": "memfile",
+  "command": "reservation-get-page",
+  "kea": "3.2.1",
+  "note": "reservation-get-page: count and next, a source-index of 0.",
+  "reply": {
+   "arguments": {
+    "count": 2,
+    "hosts": [
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:01:06",
+      "hostname": "res-memory",
+      "ip-addresses": [
+       "2001:db8:1::36"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     },
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:01:03",
+      "hostname": "res-all",
+      "ip-addresses": [
+       "2001:db8:1::33"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     }
+    ],
+    "next": {
+     "from": 4,
+     "source-index": 0
+    }
+   },
+   "result": 0,
+   "text": "2 IPv6 host(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "reservation": {
+    "duid": "00:03:00:01:02:cc:00:00:00:78",
+    "hostname": "name-only",
+    "subnet-id": 1
+   }
+  },
+  "backend": "memfile",
+  "command": "reservation-add",
+  "kea": "3.2.1",
+  "note": "reservation-add with no operation-target on a Kea with no hosts database.",
+  "reply": {
+   "result": 1,
+   "text": "Host database not available, cannot add host."
+  }
+ },
+ {
+  "arguments": {
+   "ip-address": "2001:db8:1::1001"
+  },
+  "backend": "memfile",
+  "command": "lease6-get",
+  "kea": "3.3.4",
+  "note": "An IA_NA lease as lease6-get gives it: no expire, no pool-id, no prefix-len, no hw-address.",
+  "reply": {
+   "arguments": {
+    "cltt": 1797376350,
+    "duid": "00:03:00:01:02:aa:00:00:00:01",
+    "fqdn-fwd": false,
+    "fqdn-rev": false,
+    "hostname": "laptop-one.example.org",
+    "iaid": 1001,
+    "ip-address": "2001:db8:1::1001",
+    "preferred-lft": 3600,
+    "state": 0,
+    "subnet-id": 1,
+    "type": "IA_NA",
+    "valid-lft": 3600
+   },
+   "result": 0,
+   "text": "IPv6 lease found."
+  }
+ },
+ {
+  "arguments": {
+   "ip-address": "2001:db8:8000:100::",
+   "type": "IA_PD"
+  },
+  "backend": "memfile",
+  "command": "lease6-get",
+  "kea": "3.3.4",
+  "note": "An IA_PD lease: prefix-len is present, and the lease is found only because the request said type IA_PD.",
+  "reply": {
+   "arguments": {
+    "cltt": 1797376350,
+    "duid": "00:03:00:01:02:aa:00:00:00:01",
+    "fqdn-fwd": false,
+    "fqdn-rev": false,
+    "hostname": "",
+    "iaid": 3001,
+    "ip-address": "2001:db8:8000:100::",
+    "preferred-lft": 3600,
+    "prefix-len": 56,
+    "state": 0,
+    "subnet-id": 1,
+    "type": "IA_PD",
+    "valid-lft": 3600
+   },
+   "result": 0,
+   "text": "IPv6 lease found."
+  }
+ },
+ {
+  "arguments": {
+   "ip-address": "2001:db8:8000:100::"
+  },
+  "backend": "memfile",
+  "command": "lease6-get",
+  "kea": "3.3.4",
+  "note": "The same prefix asked for without its type is result 3, not found.",
+  "reply": {
+   "result": 3,
+   "text": "Lease not found."
+  }
+ },
+ {
+  "arguments": {},
+  "backend": "memfile",
+  "command": "lease6-get-all",
+  "kea": "3.3.4",
+  "note": "Every lease the probe held at that moment: IA_NA, one with hw-address, one with user-context, an IA_PD, states 0, 1 and 3, an infinite lease.",
+  "reply": {
+   "arguments": {
+    "leases": [
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "laptop-one.example.org",
+      "iaid": 1001,
+      "ip-address": "2001:db8:1::1001",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:02",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1002,
+      "ip-address": "2001:db8:1::1002",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:03",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "hw-address": "02:aa:00:00:00:03",
+      "iaid": 1003,
+      "ip-address": "2001:db8:1::1003",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1001,
+      "ip-address": "2001:db8:1::1008",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 2001,
+      "ip-address": "2001:db8:1::1009",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797375630,
+      "duid": "00:03:00:01:02:aa:00:00:00:09",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1011,
+      "ip-address": "2001:db8:1::100b",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 600
+     },
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:0a",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1012,
+      "ip-address": "2001:db8:1::100c",
+      "preferred-lft": 4294967295,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 4294967295
+     },
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:0b",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1013,
+      "ip-address": "2001:db8:1::100d",
+      "preferred-lft": 3600,
+      "state": 1,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:0c",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1014,
+      "ip-address": "2001:db8:1::100e",
+      "preferred-lft": 3600,
+      "state": 3,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:0d",
+      "fqdn-fwd": true,
+      "fqdn-rev": true,
+      "hostname": "ctx.example.org",
+      "iaid": 1015,
+      "ip-address": "2001:db8:1::100f",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "user-context": {
+       "note": "probe"
+      },
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:0e",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1016,
+      "ip-address": "2001:db8:2::1abc",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 2,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 3001,
+      "ip-address": "2001:db8:8000:100::",
+      "preferred-lft": 3600,
+      "prefix-len": 56,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_PD",
+      "valid-lft": 3600
+     }
+    ]
+   },
+   "result": 0,
+   "text": "12 IPv6 lease(s) found."
+  }
+ },
+ {
+  "arguments": {},
+  "backend": "memfile",
+  "command": "lease6-get-all",
+  "kea": "3.3.4",
+  "note": "No leases: result 3 with an empty list.",
+  "reply": {
+   "arguments": {
+    "leases": []
+   },
+   "result": 3,
+   "text": "0 IPv6 lease(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "from": "start",
+   "limit": 5
+  },
+  "backend": "memfile",
+  "command": "lease6-get-page",
+  "kea": "3.3.4",
+  "note": "A full page: count is the page's size, hw-address appears on the third lease.",
+  "reply": {
+   "arguments": {
+    "count": 5,
+    "leases": [
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "laptop-one.example.org",
+      "iaid": 1001,
+      "ip-address": "2001:db8:1::1001",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:02",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1002,
+      "ip-address": "2001:db8:1::1002",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:03",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "hw-address": "02:aa:00:00:00:03",
+      "iaid": 1003,
+      "ip-address": "2001:db8:1::1003",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1001,
+      "ip-address": "2001:db8:1::1008",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 2001,
+      "ip-address": "2001:db8:1::1009",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     }
+    ]
+   },
+   "result": 0,
+   "text": "5 IPv6 lease(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "from": "start",
+   "limit": 10
+  },
+  "backend": "memfile",
+  "command": "lease6-get-page",
+  "kea": "3.3.4",
+  "note": "A page past the end is result 3 with count 0.",
+  "reply": {
+   "arguments": {
+    "count": 0,
+    "leases": []
+   },
+   "result": 3,
+   "text": "0 IPv6 lease(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "duid": "00:03:00:01:02:aa:00:00:00:01"
+  },
+  "backend": "memfile",
+  "command": "lease6-get-by-duid",
+  "kea": "3.3.4",
+  "note": "Every lease of one DUID across types and iaids.",
+  "reply": {
+   "arguments": {
+    "leases": [
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "laptop-one.example.org",
+      "iaid": 1001,
+      "ip-address": "2001:db8:1::1001",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1001,
+      "ip-address": "2001:db8:1::1008",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 2001,
+      "ip-address": "2001:db8:1::1009",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     },
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:01",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 3001,
+      "ip-address": "2001:db8:8000:100::",
+      "preferred-lft": 3600,
+      "prefix-len": 56,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_PD",
+      "valid-lft": 3600
+     }
+    ]
+   },
+   "result": 0,
+   "text": "4 IPv6 lease(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "hw-address": "02:aa:00:00:00:03"
+  },
+  "backend": "memfile",
+  "command": "lease6-get-by-hw-address",
+  "kea": "3.3.4",
+  "note": "lease6-get-by-hw-address: result 2 on 3.0.5, a list from 3.2.",
+  "reply": {
+   "arguments": {
+    "leases": [
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:03",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "hw-address": "02:aa:00:00:00:03",
+      "iaid": 1003,
+      "ip-address": "2001:db8:1::1003",
+      "preferred-lft": 3600,
+      "state": 0,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     }
+    ]
+   },
+   "result": 0,
+   "text": "1 IPv6 lease(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "state": 1
+  },
+  "backend": "memfile",
+  "command": "lease6-get-by-state",
+  "kea": "3.3.4",
+  "note": "lease6-get-by-state: result 2 on 3.0.5, a list from 3.2.",
+  "reply": {
+   "arguments": {
+    "leases": [
+     {
+      "cltt": 1797376350,
+      "duid": "00:03:00:01:02:aa:00:00:00:0b",
+      "fqdn-fwd": false,
+      "fqdn-rev": false,
+      "hostname": "",
+      "iaid": 1013,
+      "ip-address": "2001:db8:1::100d",
+      "preferred-lft": 3600,
+      "state": 1,
+      "subnet-id": 1,
+      "type": "IA_NA",
+      "valid-lft": 3600
+     }
+    ]
+   },
+   "result": 0,
+   "text": "1 IPv6 lease(s) found with state declined (1)."
+  }
+ },
+ {
+  "arguments": {
+   "duid": "00:03:00:01:02:aa:00:00:00:08",
+   "iaid": 1010,
+   "ip-address": "2001:db8:1::100a",
+   "subnet-id": 1,
+   "type": "IA_TA"
+  },
+  "backend": "memfile",
+  "command": "lease6-add",
+  "kea": "3.3.4",
+  "note": "lease6-add of an IA_TA lease: accepted on 3.0.5, refused from 3.2.",
+  "reply": {
+   "result": 1,
+   "text": "Incorrect lease type: IA_TA, the only supported values are: IA_NA and IA_PD"
+  }
+ },
+ {
+  "arguments": {
+   "subnet-id": 1
+  },
+  "backend": "memfile",
+  "command": "stat-lease6-get",
+  "kea": "3.3.4",
+  "note": "stat-lease6-get for one subnet: assigned-nas without the declined address on 3.0.5, with it from 3.2.",
+  "reply": {
+   "arguments": {
+    "result-set": {
+     "columns": [
+      "subnet-id",
+      "total-nas",
+      "cumulative-assigned-nas",
+      "assigned-nas",
+      "declined-addresses",
+      "total-pds",
+      "cumulative-assigned-pds",
+      "assigned-pds"
+     ],
+     "rows": [
+      [
+       1,
+       61440,
+       0,
+       9,
+       1,
+       256,
+       0,
+       1
+      ]
+     ],
+     "timestamp": "2026-12-15 23:12:30.964287"
+    }
+   },
+   "result": 0,
+   "text": "stat-lease6-get[subnet-id=1]: 1 rows found"
+  }
+ },
+ {
+  "arguments": {
+   "iaid": 1004,
+   "ip-address": "2001:db8:1::1004",
+   "subnet-id": 1
+  },
+  "backend": "memfile",
+  "command": "lease6-add",
+  "kea": "3.3.4",
+  "note": "lease6-add without a duid is result 1.",
+  "reply": {
+   "result": 1,
+   "text": "missing parameter 'duid' (<wire>:0:40)"
+  }
+ },
+ {
+  "arguments": {
+   "identifier": "00:03:00:01:02:bb:00:00:00:01",
+   "identifier-type": "duid",
+   "subnet-id": 2
+  },
+  "backend": "memfile",
+  "command": "reservation-get",
+  "kea": "3.3.4",
+  "note": "A reservation of the configuration file with one address and no prefix.",
+  "reply": {
+   "arguments": {
+    "client-classes": [],
+    "duid": "00:03:00:01:02:bb:00:00:00:01",
+    "hostname": "cfg-printer",
+    "ip-addresses": [
+     "2001:db8:2::10"
+    ],
+    "option-data": [],
+    "prefixes": [],
+    "subnet-id": 2
+   },
+   "result": 0,
+   "text": "Host found."
+  }
+ },
+ {
+  "arguments": {
+   "subnet-id": 2
+  },
+  "backend": "memfile",
+  "command": "reservation-get-all",
+  "kea": "3.3.4",
+  "note": "Two reservations of the file: one by duid, one by hw-address with two addresses, a prefix, option-data and user-context.",
+  "reply": {
+   "arguments": {
+    "hosts": [
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:bb:00:00:00:01",
+      "hostname": "cfg-printer",
+      "ip-addresses": [
+       "2001:db8:2::10"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 2
+     },
+     {
+      "client-classes": [],
+      "hostname": "cfg-router",
+      "hw-address": "02:bb:00:00:00:02",
+      "ip-addresses": [
+       "2001:db8:2::11",
+       "2001:db8:2::12"
+      ],
+      "option-data": [
+       {
+        "always-send": false,
+        "code": 23,
+        "csv-format": true,
+        "data": "2001:db8:2::1",
+        "name": "dns-servers",
+        "never-send": false,
+        "space": "dhcp6"
+       }
+      ],
+      "prefixes": [
+       "2001:db8:9000::/56"
+      ],
+      "subnet-id": 2,
+      "user-context": {
+       "comment": "from the file"
+      }
+     }
+    ]
+   },
+   "result": 0,
+   "text": "2 IPv6 host(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "limit": 3,
+   "subnet-id": 1
+  },
+  "backend": "memfile",
+  "command": "reservation-get-page",
+  "kea": "3.3.4",
+  "note": "reservation-get-page: count and next, a source-index of 0.",
+  "reply": {
+   "arguments": {
+    "count": 2,
+    "hosts": [
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:01:06",
+      "hostname": "res-memory",
+      "ip-addresses": [
+       "2001:db8:1::36"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     },
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:01:03",
+      "hostname": "res-all",
+      "ip-addresses": [
+       "2001:db8:1::33"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     }
+    ],
+    "next": {
+     "from": 4,
+     "source-index": 0
+    }
+   },
+   "result": 0,
+   "text": "2 IPv6 host(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "reservation": {
+    "duid": "00:03:00:01:02:cc:00:00:00:78",
+    "hostname": "name-only",
+    "subnet-id": 1
+   }
+  },
+  "backend": "memfile",
+  "command": "reservation-add",
+  "kea": "3.3.4",
+  "note": "reservation-add with no operation-target on a Kea with no hosts database.",
+  "reply": {
+   "result": 1,
+   "text": "Host database not available, cannot add host."
+  }
+ },
+ {
+  "arguments": {
+   "operation-target": "database",
+   "subnet-id": 1
+  },
+  "backend": "pgsql",
+  "command": "reservation-get-all",
+  "kea": "3.0.5",
+  "note": "A reservation with a name and no address, held in the hosts database. The real answer listed 6; this keeps 1.",
+  "reply": {
+   "arguments": {
+    "hosts": [
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:00:78",
+      "hostname": "name-only",
+      "ip-addresses": [],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     }
+    ]
+   },
+   "result": 0,
+   "text": "6 IPv6 host(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "operation-target": "all",
+   "subnet-id": 1
+  },
+  "backend": "pgsql",
+  "command": "reservation-get-all",
+  "kea": "3.0.5",
+  "note": "operation-target all: the host written to both stores comes back twice.",
+  "reply": {
+   "arguments": {
+    "hosts": [
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:01:06",
+      "hostname": "res-memory",
+      "ip-addresses": [
+       "2001:db8:1::36"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     },
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:01:03",
+      "hostname": "res-all",
+      "ip-addresses": [
+       "2001:db8:1::33"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     },
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:00:01",
+      "hostname": "Res-One.Example.org",
+      "ip-addresses": [
+       "2001:db8:1::20"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     },
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:01:08",
+      "hostname": "res-database",
+      "ip-addresses": [
+       "2001:db8:1::38"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     },
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:01:03",
+      "hostname": "res-all",
+      "ip-addresses": [
+       "2001:db8:1::33"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     },
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:01:07",
+      "hostname": "res-default",
+      "ip-addresses": [
+       "2001:db8:1::37"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     },
+     {
+      "client-classes": [],
+      "hostname": "res-router",
+      "hw-address": "02:cc:00:00:00:09",
+      "ip-addresses": [
+       "2001:db8:1::40",
+       "2001:db8:1::41"
+      ],
+      "option-data": [
+       {
+        "always-send": false,
+        "code": 23,
+        "csv-format": true,
+        "data": "2001:db8:1::1",
+        "name": "dns-servers",
+        "never-send": false,
+        "space": "dhcp6"
+       }
+      ],
+      "prefixes": [
+       "2001:db8:a000::/56"
+      ],
+      "subnet-id": 1,
+      "user-context": {
+       "note": "probe"
+      }
+     },
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:00:78",
+      "hostname": "name-only",
+      "ip-addresses": [],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     }
+    ]
+   },
+   "result": 0,
+   "text": "8 IPv6 host(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "limit": 3
+  },
+  "backend": "pgsql",
+  "command": "reservation-get-page",
+  "kea": "3.0.5",
+  "note": "reservation-get-page across file and database hosts, with next.",
+  "reply": {
+   "arguments": {
+    "count": 3,
+    "hosts": [
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:bb:00:00:00:01",
+      "hostname": "cfg-printer",
+      "ip-addresses": [
+       "2001:db8:2::10"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 2
+     },
+     {
+      "client-classes": [],
+      "hostname": "cfg-router",
+      "hw-address": "02:bb:00:00:00:02",
+      "ip-addresses": [
+       "2001:db8:2::11",
+       "2001:db8:2::12"
+      ],
+      "option-data": [
+       {
+        "always-send": false,
+        "code": 23,
+        "csv-format": true,
+        "data": "2001:db8:2::1",
+        "name": "dns-servers",
+        "never-send": false,
+        "space": "dhcp6"
+       }
+      ],
+      "prefixes": [
+       "2001:db8:9000::/56"
+      ],
+      "subnet-id": 2,
+      "user-context": {
+       "comment": "from the file"
+      }
+     },
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:01:06",
+      "hostname": "res-memory",
+      "ip-addresses": [
+       "2001:db8:1::36"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     }
+    ],
+    "next": {
+     "from": 3,
+     "source-index": 0
+    }
+   },
+   "result": 0,
+   "text": "3 IPv6 host(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "reservation": {
+    "duid": "00:03:00:01:02:cc:00:00:00:01",
+    "hostname": "Res-One.Example.org",
+    "ip-addresses": [
+     "2001:db8:1::20"
+    ],
+    "subnet-id": 1
+   }
+  },
+  "backend": "pgsql",
+  "command": "reservation-add",
+  "kea": "3.0.5",
+  "note": "reservation-add with no operation-target writes the hosts database.",
+  "reply": {
+   "result": 0,
+   "text": "Host added."
+  }
+ },
+ {
+  "arguments": {
+   "operation-target": "database",
+   "subnet-id": 1
+  },
+  "backend": "pgsql",
+  "command": "reservation-get-all",
+  "kea": "3.2.1",
+  "note": "A reservation with a name and no address, held in the hosts database. The real answer listed 6; this keeps 1.",
+  "reply": {
+   "arguments": {
+    "hosts": [
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:00:78",
+      "hostname": "name-only",
+      "ip-addresses": [],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     }
+    ]
+   },
+   "result": 0,
+   "text": "6 IPv6 host(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "operation-target": "all",
+   "subnet-id": 1
+  },
+  "backend": "pgsql",
+  "command": "reservation-get-all",
+  "kea": "3.2.1",
+  "note": "operation-target all: the host written to both stores comes back twice.",
+  "reply": {
+   "arguments": {
+    "hosts": [
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:01:06",
+      "hostname": "res-memory",
+      "ip-addresses": [
+       "2001:db8:1::36"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     },
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:01:03",
+      "hostname": "res-all",
+      "ip-addresses": [
+       "2001:db8:1::33"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     },
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:00:01",
+      "hostname": "Res-One.Example.org",
+      "ip-addresses": [
+       "2001:db8:1::20"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     },
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:01:08",
+      "hostname": "res-database",
+      "ip-addresses": [
+       "2001:db8:1::38"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     },
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:01:03",
+      "hostname": "res-all",
+      "ip-addresses": [
+       "2001:db8:1::33"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     },
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:01:07",
+      "hostname": "res-default",
+      "ip-addresses": [
+       "2001:db8:1::37"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     },
+     {
+      "client-classes": [],
+      "hostname": "res-router",
+      "hw-address": "02:cc:00:00:00:09",
+      "ip-addresses": [
+       "2001:db8:1::40",
+       "2001:db8:1::41"
+      ],
+      "option-data": [
+       {
+        "always-send": false,
+        "code": 23,
+        "csv-format": true,
+        "data": "2001:db8:1::1",
+        "name": "dns-servers",
+        "never-send": false,
+        "space": "dhcp6"
+       }
+      ],
+      "prefixes": [
+       "2001:db8:a000::/56"
+      ],
+      "subnet-id": 1,
+      "user-context": {
+       "note": "probe"
+      }
+     },
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:00:78",
+      "hostname": "name-only",
+      "ip-addresses": [],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     }
+    ]
+   },
+   "result": 0,
+   "text": "8 IPv6 host(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "limit": 3
+  },
+  "backend": "pgsql",
+  "command": "reservation-get-page",
+  "kea": "3.2.1",
+  "note": "reservation-get-page across file and database hosts, with next.",
+  "reply": {
+   "arguments": {
+    "count": 3,
+    "hosts": [
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:bb:00:00:00:01",
+      "hostname": "cfg-printer",
+      "ip-addresses": [
+       "2001:db8:2::10"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 2
+     },
+     {
+      "client-classes": [],
+      "hostname": "cfg-router",
+      "hw-address": "02:bb:00:00:00:02",
+      "ip-addresses": [
+       "2001:db8:2::11",
+       "2001:db8:2::12"
+      ],
+      "option-data": [
+       {
+        "always-send": false,
+        "code": 23,
+        "csv-format": true,
+        "data": "2001:db8:2::1",
+        "name": "dns-servers",
+        "never-send": false,
+        "space": "dhcp6"
+       }
+      ],
+      "prefixes": [
+       "2001:db8:9000::/56"
+      ],
+      "subnet-id": 2,
+      "user-context": {
+       "comment": "from the file"
+      }
+     },
+     {
+      "client-classes": [],
+      "duid": "00:03:00:01:02:cc:00:00:01:06",
+      "hostname": "res-memory",
+      "ip-addresses": [
+       "2001:db8:1::36"
+      ],
+      "option-data": [],
+      "prefixes": [],
+      "subnet-id": 1
+     }
+    ],
+    "next": {
+     "from": 3,
+     "source-index": 0
+    }
+   },
+   "result": 0,
+   "text": "3 IPv6 host(s) found."
+  }
+ },
+ {
+  "arguments": {
+   "reservation": {
+    "duid": "00:03:00:01:02:cc:00:00:00:01",
+    "hostname": "Res-One.Example.org",
+    "ip-addresses": [
+     "2001:db8:1::20"
+    ],
+    "subnet-id": 1
+   }
+  },
+  "backend": "pgsql",
+  "command": "reservation-add",
+  "kea": "3.2.1",
+  "note": "reservation-add with no operation-target writes the hosts database.",
+  "reply": {
+   "result": 0,
+   "text": "Host added."
+  }
+ }
+]

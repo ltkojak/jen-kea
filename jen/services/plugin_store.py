@@ -80,15 +80,16 @@ def leases4_of_macs(macs) -> dict:
 def reservations4() -> list:
     """Every IPv4 reservation Kea has: the rows of its database and the ones in its configuration file (the one Kea uses, where both hold it).
 
-    (Q272) It is every one or it raises: `refuse_if_file_may_hold()` is asked before the read and after it, so a Kea that stopped answering
-    between the two is caught as well. (Q273, BU10) An earlier read that showed no reservation in the file answers nothing: a file that
+    (Q272) It is every one or it raises: `refuse_if_file_may_hold()` asks Kea for its file before the read, and `refuse_if_kea_stopped()` asks
+    that Kea still answers after it (Q275, BW7: one `config-get` and one `version-get` per call, not two `config-get`s), so a Kea that stopped
+    answering between the two is caught as well. (Q273, BU10) An earlier read that showed no reservation in the file answers nothing: a file that
     cannot be read now may hold one, so Kea's database alone is never given as the whole answer. (Q274, BV13) Each asking is of Kea NOW,
     never a reading of the file kept from earlier, so the second one does see a Kea that stopped during the read."""
     _store.refuse_if_file_may_hold()
     with _store.statements(beside_leases=True) as db:
         db.health_doctor_hosts_1()
         rows = list(db.fetchall())
-    _store.refuse_if_file_may_hold()
+    _store.refuse_if_kea_stopped()
     out = []
     for row in rows:
         ip = row.get("ip") or ""

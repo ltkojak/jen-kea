@@ -716,7 +716,7 @@ class AppConfig:
         # v5.69.0-beta.3 (Q172): the same goes for the server Jen last chose to talk to (a 10 s cache in `jen.services.kea.get_active_kea_server`): after a config write it
         # can name a server that has been removed or whose URL has changed, and the next request would be sent there. Reset in place - readers hold the dict - and AFTER
         # the new list is in place, so a reader that chooses in between chooses from the new one (the second pass, finding 9).
-        extensions._active_server_cache.update(server=None, ts=0)
+        extensions._active_server_cache.update(server=None, ts=0, first_runs_ha=None)
         extensions.SUBNET_MAP = self.derive_subnet_map(cfg)
         extensions.SUBNET6_MAP = self.derive_subnet_map(cfg, section="subnets6")
 

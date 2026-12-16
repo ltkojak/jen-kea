@@ -303,6 +303,10 @@ def _devices_v6():
         )
         for d in devices_list:
             d["subnet_name"] = extensions.SUBNET6_MAP.get(d["subnet_id"], {}).get("name", "")
+    except __store.SAID_WHY as e:
+        # (Q275) no database is configured for IPv6: the store's own sentence, where the page said "Check server logs"
+        logger.error(f"Could not load IPv6 devices: {e}")
+        flash(e.sentence, "error")
     except Exception as e:
         logger.error(f"Could not load IPv6 devices: {e}")
         flash("Could not load IPv6 devices. Check server logs for details.", "error")

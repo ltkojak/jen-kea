@@ -171,8 +171,11 @@ def failed_call_text(reply, said_by_kea: str, unknown: str = "no reason given") 
     """(Q274, BV36) The words for a call that did not answer 0. Kea's own refusal is `"<said_by_kea>: <Kea's text>"`. A call Kea never
     answered (`transport`: a timeout, a refused connection, a redirect) is Jen's own sentence alone: eleven places printed it after "Kea
     refused" or "Kea error", so a redirect read "Kea refused the deletion: Kea's address answered with a redirect"."""
-    text = str((reply or {}).get("text") or unknown)
-    return text if (reply or {}).get("transport") else f"{said_by_kea}: {text}"
+    reply = reply or {}
+    text = str(reply.get("text") or unknown)
+    # (Q275, BW15 R3) two replies Jen fabricates carry no `transport` (nothing was sent, or Kea did answer): `said_by_jen` marks them as Jen's
+    # own sentence without saying "Kea may have received this", which is what `transport` means to the ten readers that act on it.
+    return text if reply.get("transport") or reply.get("said_by_jen") else f"{said_by_kea}: {text}"
 
 
 def _post(url, *, timeout, **kwargs):
@@ -353,6 +356,7 @@ def _endpoint_for(server: dict, service: str):
 
         return {
             "result": 1,
+            "said_by_jen": True,  # (Q275, BW15 R3) Jen's sentence, not Kea's refusal: `failed_call_text` prints it alone
             "text": (
                 f"{who} has no credential: {_shown(url)} is on a different host from the one whose password it would inherit ({_cred.label(withheld)}) - "
                 'set its own under Settings → Kea (or tick "No password" there if it has no authentication)'
@@ -468,6 +472,7 @@ def kea_command(
                 found = "the Control Agent" if found_key == "Control-agent" else found_key
                 return {
                     "result": 1,
+                    "said_by_jen": True,  # (Q275, BW15 R3) as above: Kea did answer, but the sentence is Jen's
                     "text": (
                         f"{_shown(url)} answered config-get as {found or 'an unknown daemon'}, not kea-{service} — "
                         "direct mode needs each daemon's own http control socket (conventionally :8004 for "
@@ -665,7 +670,8 @@ def get_active_kea_server() -> dict | None:
     - Single server: always returns server 1.
     - HA: returns the primary in hot-standby/load-balancing/partner-down state.
     - Falls back to the first reachable server that may answer for the first one: the first configured server itself, or a server that
-      answers `ha-heartbeat` (it says itself that it runs HA, so it holds the pair's leases).
+      answers `ha-heartbeat` (it says itself that it runs HA; Jen does not ask whose partner it is), unless the first server itself last
+      answered that it runs no HA (Q275).
     Result is cached for 10 seconds to avoid hammering ha-heartbeat.
 
     (Q274, BV24 of the pass on v7.3.1) Until 7.3.2 the fallback was the first reachable server whatever it was. With two servers that are
@@ -673,6 +679,13 @@ def get_active_kea_server() -> dict | None:
     lease-file install said "0 active leases" for as long as the first server was down. A server that does not answer `ha-heartbeat` is
     another Kea with its own leases and its own file, so it never stands in: the first server is the answer, and a first server that is
     down is "did not answer".
+
+    (Q275, BW6 of the pass on v7.3.2) With three servers, the first standalone and the second in HA with the third, a stopped first server was
+    stood in for by the second, because it answers `ha-heartbeat` and says nothing of whose partner it is. Now the first server's own answer is
+    remembered (`_active_server_cache["first_runs_ha"]`): True when it answered `ha-heartbeat`, False only when Kea itself said it has no such
+    command (a reply with no `transport` and `result` 2), never on a timeout or a refused connection. While it is False no other server is asked
+    and none stands in. A config write forgets it. What it leaves open: a Jen started while the first server is already stopped has not heard
+    its answer and behaves as before, and so does one whose first server was stopped before it ever answered this process.
     """
     if not extensions.KEA_SERVERS:
         return None
@@ -689,11 +702,22 @@ def get_active_kea_server() -> dict | None:
     active_states = ("hot-standby", "load-balancing", "partner-down")
     chosen = None
     first_up = None
+    first = extensions.KEA_SERVERS[0]
     for server in extensions.KEA_SERVERS:
+        if server is not first and cache.get("first_runs_ha") is False:
+            # (Q275, BW6) the first server said itself that it runs no HA: no other server is its partner, so none is asked
+            continue
         if not kea_is_up(server=server):
             continue
-        args = ha_arguments(kea_command("ha-heartbeat", server=server, timeout=_PROBE_TIMEOUT_S))
-        if first_up is None and (server is extensions.KEA_SERVERS[0] or args is not None):
+        reply = kea_command("ha-heartbeat", server=server, timeout=_PROBE_TIMEOUT_S)
+        args = ha_arguments(reply)
+        if server is first:
+            if args is not None:
+                cache["first_runs_ha"] = True
+            elif isinstance(reply, dict) and not reply.get("transport") and reply.get("result") == 2:
+                # Kea's own answer that it has no such command: the HA hook is not loaded. A timeout or a refused connection says nothing.
+                cache["first_runs_ha"] = False
+        if first_up is None and (server is first or args is not None):
             first_up = server
         if args is not None:
             state = ha_text(args, "state", "")

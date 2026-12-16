@@ -137,7 +137,9 @@ fixture, so every test errors without a reachable MariaDB. What works locally:
   tests/e2e -m e2e -v` once `playwright install chromium` has run — CI's `e2e` job
   (`.github/workflows/tests.yml`) is what actually gates every push and release.
 - `tests/kea_compat/` (Q50 — `pytest.mark.kea_compat`) drives Jen's Kea client against
-  REAL kea-dhcp4 3.0 / 3.2 / 3.3 from ISC's Cloudsmith images. It belongs to its own
+  REAL kea-dhcp4 3.0 / 3.2 / 3.3 from ISC's Cloudsmith images, and since Q275 a kea-dhcp6 of the same version and database beside it
+  (step "Start kea-dhcp6", `KEA_COMPAT_URL6`, `tests/kea_compat/test_lease6_facts.py`; the same replies are `tests/vectors/lease6_replies.json`,
+  read by the pure `tests/test_q275_vectors.py`). It belongs to its own
   workflow, `.github/workflows/kea-compat.yml` (weekly + `workflow_dispatch`, NOT called
   from ci.yml/release.yml, so a Kea release can't redden a push or a tag); every test skips
   unless `KEA_COMPAT_URL` is set, so `pytest` here just reports them skipped. Image tags are
@@ -164,7 +166,9 @@ fixture, so every test errors without a reachable MariaDB. What works locally:
   round). The job summary is the per-scenario table (`summarize.py`); a red run is read
   there and does NOT open an issue. A scenario that fails because Jen really has the bug
   it names is marked `known_bug(...)` (xfail, strict) so it reads "known bug" in the
-  table and goes red the day the bug is fixed with the marker still on. Stand-ins are
+  table and goes red the day the bug is fixed with the marker still on. Since Q275 each Kea host of the default stack also runs a real
+  kea-dhcp6 on its own MariaDB database (`kea6a`/`kea6b`, Kea's own schema from `kea-admin db-init`; not on the lease-file stack) and
+  scenario `test_33` is the IPv6 pages against it (weekly, on dispatch and on an `-rc.` tag; not in the beta subset). Stand-ins are
   named in the test that uses them (no systemd in a container; no GitHub for the updater).
   A workflow-only change carries no version bump and no release tag.
 

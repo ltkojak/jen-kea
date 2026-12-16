@@ -133,6 +133,12 @@ def global_search():
                 # (access.accessible_subnet6_map, v5.68.0-beta.8 / Q143).
                 if __kea6.is_ipv6_enabled() and extensions.SUBNET6_MAP:
                     searchable_v6_ids = list(accessible_subnet6_map())
+                    ipv6_ok, ipv6_why = __store.supports("ipv6")
+                    if not ipv6_ok:
+                        # (Q275) no database is configured for IPv6: the store's sentence once, where the IPv6 half found nothing and said nothing
+                        if searchable_v6_ids:
+                            flash(ipv6_why, "error")
+                        searchable_v6_ids = []
                     for sid in searchable_v6_ids:
                         try:
                             for lease in __kea6.list_lease6(subnet_id=sid, search=q)[:20]:

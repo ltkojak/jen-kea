@@ -7,6 +7,13 @@ CREATE USER IF NOT EXISTS 'jen'@'%' IDENTIFIED BY 'jen_pw';
 GRANT ALL PRIVILEGES ON jen.* TO 'jen'@'%';
 CREATE USER IF NOT EXISTS 'kea'@'%' IDENTIFIED BY 'kea_pw';
 GRANT ALL PRIVILEGES ON kea.* TO 'kea'@'%';
+-- (Q275) the two databases the nodes' kea-dhcp6 daemons keep their leases and reservations in. Each node's entrypoint makes Kea's own schema in its
+-- database with `kea-admin db-init mysql`: the trimmed `kea` tables below are not what the daemon needs (it refuses a schema whose version or columns
+-- are not its own). kea-a's is the database Jen's [kea6_db] names (tests/system/stack.py).
+CREATE DATABASE IF NOT EXISTS kea6a;
+CREATE DATABASE IF NOT EXISTS kea6b;
+GRANT ALL PRIVILEGES ON kea6a.* TO 'kea'@'%';
+GRANT ALL PRIVILEGES ON kea6b.* TO 'kea'@'%';
 FLUSH PRIVILEGES;
 
 USE kea;
