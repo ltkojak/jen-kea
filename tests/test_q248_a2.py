@@ -531,7 +531,8 @@ class TestPlaceholders:
 
 # ───────────────────────────── V49: the keyboard a phone shows ─────────────────────────────
 
-MAC_NAMES = {"mac", "duid", "client_id", "user_class_bytes"}
+# (Q277) `identifier`: the IPv6 Add form's field, a DUID or a hardware address (it was `duid`)
+MAC_NAMES = {"mac", "duid", "identifier", "client_id", "user_class_bytes"}
 # the same field name for another thing: single sign-on's client id is a word the identity provider chose, not a DHCP client identifier
 NOT_A_MAC = {("settings_security.html", "client_id")}
 HOST_NAMES = {

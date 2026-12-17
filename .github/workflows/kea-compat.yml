@@ -18,6 +18,7 @@ name: Kea compatibility
 # no driver for PostgreSQL: that leg proves it by running the rows that need no database of Jen's own (what Kea itself answers, the API engine alone, the
 # reservations through Kea's host commands and the configuration file) against a Kea whose lease-database and hosts-database are of type postgresql. If the image
 # lacks libdhcp_pgsql.so the leg builds its own from the same base with that one package added and says so; a leg that cannot start fails in its first step.
+# Q277: tests/kea_compat/test_lease6_reads.py and test_reservations6.py also run a second time per leg against that lease-file daemon (step "Jen's IPv6 engines on the lease-file kea-dhcp6", its own column `<tag>-leasefile` in the table).
 # Q276: and a second kea-dhcp6 on a LEASE FILE with no database (step "Start kea-dhcp6 on a lease file", container kea6f, :8016, KEA_COMPAT_URL6F).
 # Q275: every leg also runs a kea-dhcp6 of the same version and database beside the kea-dhcp4 (step "Start kea-dhcp6"; tests/kea_compat/test_lease6_facts.py and row 10 of test_config_write.py).
 on:
@@ -360,6 +361,24 @@ jobs:
         # (Q275) `tests/kea_compat` includes test_lease6_facts.py, which reads KEA_COMPAT_URL6 and KEA_COMPAT_USER/PASS: the step above put the first in the environment
         # (Q276) and KEA_COMPAT_URL6F, the second daemon on a lease file, the one step "Start kea-dhcp6 on a lease file" exported
         run: python -m pytest tests/kea_compat -m kea_compat -v
+
+      # (Q277) the same two files of Jen's IPv6 engines (leases, and reservations in test_reservations6.py, whose rows that need a hosts database skip here with the lease file as the reason, and whose
+      # last class asks this daemon for the reservations of its configuration file), run a SECOND time against the kea-dhcp6 on a lease file (:8016, no database): the configuration the API engine exists for,
+      # which the run above never reached (it reads the leg's database-backed daemon). It is its own pytest run with KEA_COMPAT_URL6 pointed at KEA_COMPAT_URL6F, not a parametrized
+      # fixture, so its results land in their own file, `<tag>-leasefile.json`, and the version x check table (which makes one column per results file) shows it as its own column
+      # beside the database run. The version is suffixed the same way so `leases6-<version>.json` is a second file and not an overwrite. KEA_COMPAT_DB_HOST is blank: the
+      # both-engines class skips with the reason that a lease file has no table. Skipped when the daemon did not start; the last step of the job fails the leg then.
+      - name: Jen's IPv6 engines on the lease-file kea-dhcp6
+        if: always() && steps.kea6f.outcome == 'success'
+        env:
+          KEA_COMPAT_URL: http://127.0.0.1:8004/
+          KEA_COMPAT_URL6: ${{ env.KEA_COMPAT_URL6F }}
+          KEA_COMPAT_USER: jen
+          KEA_COMPAT_PASS: jen_api_pw
+          KEA_COMPAT_VERSION: ${{ matrix.kea }}-leasefile
+          KEA_COMPAT_RESULTS: ${{ github.workspace }}/results/${{ matrix.tag }}-leasefile.json
+          KEA_COMPAT_DB_HOST: ''
+        run: python -m pytest tests/kea_compat/test_lease6_reads.py tests/kea_compat/test_reservations6.py -m kea_compat -v
 
       # Q211 - Jen's own mutation over the daemon's API on real Kea: config-get is not redacted, config-set applies live and moves the digest, config-write persists
       # across a restart, a bad config-set leaves the old one serving, config-write is confined to the -c file's directory, the digest is the only concurrency guard,

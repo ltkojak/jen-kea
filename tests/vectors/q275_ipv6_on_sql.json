@@ -21,6 +21,7 @@
      "reservation-add",
      "dhcp6",
      {
+      "operation-target": "database",
       "reservation": {
        "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
        "hostname": "q275-new",
@@ -56,6 +57,7 @@
      "reservation-add",
      "dhcp6",
      {
+      "operation-target": "database",
       "reservation": {
        "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
        "hostname": "q275-new",
@@ -107,6 +109,7 @@
      "reservation-add",
      "dhcp6",
      {
+      "operation-target": "database",
       "reservation": {
        "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
        "hostname": "q275-new",
@@ -142,6 +145,7 @@
      "reservation-add",
      "dhcp6",
      {
+      "operation-target": "database",
       "reservation": {
        "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
        "hostname": "q275-new",
@@ -193,6 +197,7 @@
      "reservation-add",
      "dhcp6",
      {
+      "operation-target": "database",
       "reservation": {
        "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
        "hostname": "q275-new",
@@ -231,6 +236,7 @@
      "reservation-add",
      "dhcp6",
      {
+      "operation-target": "database",
       "reservation": {
        "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
        "hostname": "q275-new",
@@ -313,7 +319,13 @@
  },
  "add a reservation, no address": {
   "all": {
-   "audit": [],
+   "audit": [
+    [
+     "ADD_RESERVATION6",
+     "00:03:00:01:aa:bb:cc:dd:ee:ff",
+     "subnet=275 hostname=q275-new"
+    ]
+   ],
    "hosts": [
     "a-res-duid",
     "a-res-hw",
@@ -321,15 +333,32 @@
     "a-res-two",
     "b-res-duid"
    ],
-   "notes": [
-    "Specify an address, a prefix, or both"
+   "notes": [],
+   "sent": [
+    [
+     "reservation-add",
+     "dhcp6",
+     {
+      "operation-target": "database",
+      "reservation": {
+       "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
+       "hostname": "q275-new",
+       "subnet-id": 275
+      }
+     }
+    ]
    ],
-   "sent": [],
-   "status": 400,
-   "where": null
+   "status": 302,
+   "where": "/reservations?view=v6"
   },
   "east": {
-   "audit": [],
+   "audit": [
+    [
+     "ADD_RESERVATION6",
+     "00:03:00:01:aa:bb:cc:dd:ee:ff",
+     "subnet=275 hostname=q275-new"
+    ]
+   ],
    "hosts": [
     "a-res-duid",
     "a-res-hw",
@@ -337,12 +366,23 @@
     "a-res-two",
     "b-res-duid"
    ],
-   "notes": [
-    "Specify an address, a prefix, or both"
+   "notes": [],
+   "sent": [
+    [
+     "reservation-add",
+     "dhcp6",
+     {
+      "operation-target": "database",
+      "reservation": {
+       "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
+       "hostname": "q275-new",
+       "subnet-id": 275
+      }
+     }
+    ]
    ],
-   "sent": [],
-   "status": 400,
-   "where": null
+   "status": 302,
+   "where": "/reservations?view=v6"
   },
   "off": {
    "audit": [],
@@ -381,6 +421,7 @@
      "reservation-add",
      "dhcp6",
      {
+      "operation-target": "database",
       "reservation": {
        "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
        "hostname": "q275-new",
@@ -1247,6 +1288,7 @@
      {
       "identifier": "00:01:00:01:00:00:02:75:02:75:0a:00:00:03",
       "identifier-type": "duid",
+      "operation-target": "database",
       "subnet-id": 275
      }
     ]
@@ -1277,6 +1319,7 @@
      {
       "identifier": "00:01:00:01:00:00:02:75:02:75:0a:00:00:03",
       "identifier-type": "duid",
+      "operation-target": "database",
       "subnet-id": 275
      }
     ]
@@ -1323,6 +1366,7 @@
      {
       "identifier": "00:01:00:01:00:00:02:75:02:75:0a:00:00:03",
       "identifier-type": "duid",
+      "operation-target": "database",
       "subnet-id": 275
      }
     ]
@@ -1353,6 +1397,7 @@
      {
       "identifier": "00:01:00:01:00:00:02:75:02:75:0a:00:00:03",
       "identifier-type": "duid",
+      "operation-target": "database",
       "subnet-id": 275
      }
     ]
@@ -1399,6 +1444,7 @@
      {
       "identifier": "00:02:00:00:02:75:0b:42",
       "identifier-type": "duid",
+      "operation-target": "database",
       "subnet-id": 276
      }
     ]
@@ -1481,13 +1527,7 @@
  },
  "delete the reservation by hardware address": {
   "all": {
-   "audit": [
-    [
-     "DELETE_RESERVATION6",
-     "02:75:0a:00:00:f0",
-     "subnet=275"
-    ]
-   ],
+   "audit": [],
    "hosts": [
     "a-res-duid",
     "a-res-hw",
@@ -1496,28 +1536,12 @@
     "b-res-duid"
    ],
    "notes": [],
-   "sent": [
-    [
-     "reservation-del",
-     "dhcp6",
-     {
-      "identifier": "02:75:0a:00:00:f0",
-      "identifier-type": "duid",
-      "subnet-id": 275
-     }
-    ]
-   ],
-   "status": 302,
-   "where": "/reservations?view=v6"
+   "sent": [],
+   "status": 404,
+   "where": null
   },
   "east": {
-   "audit": [
-    [
-     "DELETE_RESERVATION6",
-     "02:75:0a:00:00:f0",
-     "subnet=275"
-    ]
-   ],
+   "audit": [],
    "hosts": [
     "a-res-duid",
     "a-res-hw",
@@ -1526,19 +1550,9 @@
     "b-res-duid"
    ],
    "notes": [],
-   "sent": [
-    [
-     "reservation-del",
-     "dhcp6",
-     {
-      "identifier": "02:75:0a:00:00:f0",
-      "identifier-type": "duid",
-      "subnet-id": 275
-     }
-    ]
-   ],
-   "status": 302,
-   "where": "/reservations?view=v6"
+   "sent": [],
+   "status": 404,
+   "where": null
   },
   "off": {
    "audit": [],
@@ -10138,7 +10152,9 @@
     "0002000002750B42",
     "02750A0000F0"
    ],
-   "macs": [],
+   "macs": [
+    "02:75:0a:00:00:f0"
+   ],
    "names": [
     "a-res-duid",
     "a-res-hw",
@@ -10168,7 +10184,9 @@
     "0002000002750A41",
     "02750A0000F0"
    ],
-   "macs": [],
+   "macs": [
+    "02:75:0a:00:00:f0"
+   ],
    "names": [
     "a-res-duid",
     "a-res-hw",
@@ -10198,10 +10216,16 @@
  },
  "reservations v6, search a DUID typed with colons": {
   "all": {
-   "addresses": [],
-   "identifiers": [],
+   "addresses": [
+    "2001:db8:275:a::50"
+   ],
+   "identifiers": [
+    "000100010000027502750A000003"
+   ],
    "macs": [],
-   "names": [],
+   "names": [
+    "a-res-duid"
+   ],
    "notes": [],
    "status": 200,
    "subnets": [
@@ -10211,10 +10235,16 @@
    "where": null
   },
   "east": {
-   "addresses": [],
-   "identifiers": [],
+   "addresses": [
+    "2001:db8:275:a::50"
+   ],
+   "identifiers": [
+    "000100010000027502750A000003"
+   ],
    "macs": [],
-   "names": [],
+   "names": [
+    "a-res-duid"
+   ],
    "notes": [],
    "status": 200,
    "subnets": [
@@ -10346,10 +10376,26 @@
  },
  "reservations v6, search an address in its long spelling": {
   "all": {
-   "addresses": [],
-   "identifiers": [],
-   "macs": [],
-   "names": [],
+   "addresses": [
+    "2001:db8:275:a:200::",
+    "2001:db8:275:a::50",
+    "2001:db8:275:a::51",
+    "2001:db8:275:a::52",
+    "2001:db8:275:a::53"
+   ],
+   "identifiers": [
+    "000100010000027502750A000003",
+    "0002000002750A41",
+    "02750A0000F0"
+   ],
+   "macs": [
+    "02:75:0a:00:00:f0"
+   ],
+   "names": [
+    "a-res-duid",
+    "a-res-hw",
+    "a-res-two"
+   ],
    "notes": [],
    "status": 200,
    "subnets": [
@@ -10359,10 +10405,26 @@
    "where": null
   },
   "east": {
-   "addresses": [],
-   "identifiers": [],
-   "macs": [],
-   "names": [],
+   "addresses": [
+    "2001:db8:275:a:200::",
+    "2001:db8:275:a::50",
+    "2001:db8:275:a::51",
+    "2001:db8:275:a::52",
+    "2001:db8:275:a::53"
+   ],
+   "identifiers": [
+    "000100010000027502750A000003",
+    "0002000002750A41",
+    "02750A0000F0"
+   ],
+   "macs": [
+    "02:75:0a:00:00:f0"
+   ],
+   "names": [
+    "a-res-duid",
+    "a-res-hw",
+    "a-res-two"
+   ],
    "notes": [],
    "status": 200,
    "subnets": [
@@ -10393,7 +10455,9 @@
    "identifiers": [
     "02750A0000F0"
    ],
-   "macs": [],
+   "macs": [
+    "02:75:0a:00:00:f0"
+   ],
    "names": [
     "a-res-hw"
    ],
@@ -10413,7 +10477,9 @@
    "identifiers": [
     "02750A0000F0"
    ],
-   "macs": [],
+   "macs": [
+    "02:75:0a:00:00:f0"
+   ],
    "names": [
     "a-res-hw"
    ],
@@ -10455,7 +10521,9 @@
     "0002000002750A41",
     "02750A0000F0"
    ],
-   "macs": [],
+   "macs": [
+    "02:75:0a:00:00:f0"
+   ],
    "names": [
     "a-res-duid",
     "a-res-hw",
@@ -10484,7 +10552,9 @@
     "0002000002750A41",
     "02750A0000F0"
    ],
-   "macs": [],
+   "macs": [
+    "02:75:0a:00:00:f0"
+   ],
    "names": [
     "a-res-duid",
     "a-res-hw",
@@ -10573,7 +10643,9 @@
     "0002000002750B42",
     "02750A0000F0"
    ],
-   "macs": [],
+   "macs": [
+    "02:75:0a:00:00:f0"
+   ],
    "names": [
     "a-res-duid",
     "a-res-hw",
@@ -10603,7 +10675,9 @@
     "0002000002750A41",
     "02750A0000F0"
    ],
-   "macs": [],
+   "macs": [
+    "02:75:0a:00:00:f0"
+   ],
    "names": [
     "a-res-duid",
     "a-res-hw",

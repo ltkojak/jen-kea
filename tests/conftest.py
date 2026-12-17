@@ -535,10 +535,15 @@ def _config_reservations_are_inert(request, monkeypatch):
     Kea was sent counts what it always did. A test of the reservations of Kea's configuration carries `real_config_reservations`. What
     was read of Kea's configuration is forgotten before and after every test, either way."""
     from jen.services import kea_store
-    from jen.services.kea_store import host_set
+    from jen.services.kea_store import host6, host_set
 
     host_set.drop()
+    host6.drop6()
     if "real_config_reservations" not in request.fixturenames:
+        # (Q277) the same for IPv6: kea-dhcp6's configuration file "holds none" unless the test names it
+        monkeypatch.setattr(
+            kea_store, "_config6_beside_the_table", lambda fresh=False, whole=False: host6.ConfigPart6((), False)
+        )
         monkeypatch.setattr(kea_store, "_config_rows_beside_the_table", lambda: None)
         # (Q269) and no guard asks whether the file's reservations could be read: they are "read", and there are none
         monkeypatch.setattr(kea_store, "_config_unreadable", lambda whole=False: None)
@@ -546,6 +551,7 @@ def _config_reservations_are_inert(request, monkeypatch):
         monkeypatch.setattr(kea_store, "_kea_unanswering", lambda: None)
     yield
     host_set.drop()
+    host6.drop6()
 
 
 @pytest.fixture

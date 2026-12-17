@@ -400,14 +400,18 @@ class TestGlobalSearch:
 class TestAddReservation6:
     @pytest.fixture
     def adds(self, monkeypatch):
+        # (Q277) the write is kea-dhcp6's own `reservation-add`: what reaches it is recorded, and Kea says it is done
         calls = []
-        from jen.services import kea6
+        from jen.services import kea
 
-        monkeypatch.setattr(
-            kea6,
-            "add_v6_reservation",
-            lambda subnet_id, duid, **kw: calls.append((subnet_id, duid, kw)) or {"result": 0},
-        )
+        def command(name, service="dhcp4", arguments=None, **kw):
+            if service == "dhcp6" and name == "reservation-add":
+                reservation = arguments["reservation"]
+                calls.append((reservation["subnet-id"], reservation["duid"], reservation))
+                return {"result": 0}
+            return {"result": 2, "text": f"'{name}' command not supported."}
+
+        monkeypatch.setattr(kea, "kea_command", command)
         return calls
 
     def _post(self, c, sid):
@@ -448,12 +452,18 @@ class TestAddReservation6:
 class TestDeleteReservation6:
     @pytest.fixture
     def deletes(self, monkeypatch):
+        # (Q277) the write is kea-dhcp6's own `reservation-del`, aimed at its hosts database
         calls = []
-        from jen.services import kea6
+        from jen.services import kea
 
-        monkeypatch.setattr(
-            kea6, "delete_v6_reservation", lambda subnet_id, duid: calls.append((subnet_id, duid)) or {"result": 0}
-        )
+        def command(name, service="dhcp4", arguments=None, **kw):
+            if service == "dhcp6" and name == "reservation-del":
+                assert arguments["operation-target"] == "database"
+                calls.append((arguments["subnet-id"], arguments["identifier"].replace(":", "")))
+                return {"result": 0}
+            return {"result": 2, "text": f"'{name}' command not supported."}
+
+        monkeypatch.setattr(kea, "kea_command", command)
         return calls
 
     def _post(self, c, sid):

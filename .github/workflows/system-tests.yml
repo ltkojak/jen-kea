@@ -146,7 +146,8 @@ jobs:
           EVENT: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
           # 34 (Q276) IPv6 leases read from kea-dhcp6 itself and released there
-          CRITICAL: 'test_27 or test_28 or test_29 or test_30 or test_34'
+          # 35 (Q277) an IPv6 reservation added, edited and deleted in kea-dhcp6's configuration file on both hosts
+          CRITICAL: 'test_27 or test_28 or test_29 or test_30 or test_34 or test_35'
         run: |
           mkdir -p system-results
           if [ -z "$SELECT" ] && [ "$EVENT" = "push" ] && [[ "$REF_NAME" == *-beta.* ]]; then

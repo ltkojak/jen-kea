@@ -5,6 +5,7 @@
 #   systemctl show -p User --value <unit>        -> nothing (no unit, so no User=)
 #   systemctl restart <unit>                     -> restart the daemon
 #   systemctl is-active <unit>                   -> "active" / "inactive"
+# (Q277) the same four calls for a kea-dhcp6 unit answer for kea-dhcp6 (keactl6); see the block before the first `case`.
 # v5.68.0-beta.29 (Q165) - the investigation-logging timer. The helper's `investigation-arm` writes jen-kea-investigation.service/.timer and then runs
 #   systemctl daemon-reload
 #   systemctl enable --now jen-kea-investigation.timer
@@ -27,6 +28,50 @@ daemon_pid() {
   done
   echo 0
 }
+
+# (Q277) a unit of kea-dhcp6 (`kea-dhcp6-server`, `isc-kea-dhcp6-server`: the unit is the last argument) is answered for the OTHER daemon, kea-dhcp6, through keactl6, so that a
+# change Jen makes to /etc/kea/kea-dhcp6.conf restarts the daemon that reads it. Before this every unit name restarted kea-dhcp4. Every other call falls through to the dhcp4 code
+# below exactly as it was.
+daemon6_pid() {
+  for p in $(pgrep -x kea-dhcp6 2>/dev/null); do
+    st=$(awk '{print $3}' "/proc/$p/stat" 2>/dev/null)
+    if [ -n "$st" ] && [ "$st" != Z ]; then echo "$p"; return 0; fi
+  done
+  echo 0
+}
+UNIT=
+for a in "$@"; do UNIT=$a; done
+case "$UNIT" in
+  *dhcp6*)
+    case "$1" in
+      show)
+        if [ "$3" = "MainPID" ]; then daemon6_pid; exit 0; fi
+        if [ "$3" = "User" ]; then exit 0; fi
+        echo loaded
+        exit 0
+        ;;
+      is-active)
+        if /usr/local/bin/keactl6 running; then echo active; exit 0; fi
+        echo inactive
+        exit 3
+        ;;
+      restart|start)
+        /usr/local/bin/keactl6 restart || {
+          echo "Job for kea-dhcp6-server.service failed. See 'journalctl -xe' for details." >&2
+          exit 1
+        }
+        exit 0
+        ;;
+      stop)
+        /usr/local/bin/keactl6 stop
+        exit 0
+        ;;
+      *)
+        exit 0
+        ;;
+    esac
+    ;;
+esac
 
 case "$1" in
   enable)

@@ -4,17 +4,21 @@
 {# (Q276) The IPv6 list, as the IPv4 one is written: the count and its "expires within the hour" link, the sortable header, the pager, and for an admin the
    boxes of the bulk release and each row's action menu. `lease_keep` is every filter in force as a query string: every sort and page link carries it. #}
 {% set is_admin = current_user.role in ('superadmin','admin') %}
-{% set lease_keep = 'view=v6&subnet=' ~ (subnet_filter|urlencode) ~ '&type=' ~ (type_filter|urlencode) ~ '&search=' ~ (search|urlencode) ~ '&expired=' ~ ('1' if show_expired else '0') ~ '&per_page=' ~ (per_page|urlencode) ~ ('&expiring=1' if expiring_only else '') %}
+{% set lease_keep = 'view=v6&subnet=' ~ (subnet_filter|urlencode) ~ '&type=' ~ (type_filter|urlencode) ~ '&search=' ~ (search|urlencode) ~ '&expired=' ~ ('1' if show_expired else '0') ~ '&per_page=' ~ (per_page|urlencode) ~ ('&expiring=1' if expiring_only else '') ~ ('&reserved=1' if reserved_only else '') %}
 {% macro sort_th(key, label, keep, cls='') -%}
 {%- set next_dir = ('desc' if direction == 'asc' else 'asc') if sort == key else ('desc' if key in ('expires', 'obtained') else 'asc') -%}
 {%- set href = '?' ~ keep ~ '&sort=' ~ key ~ '&dir=' ~ next_dir -%}
 <th{% if cls %} class="{{ cls }}"{% endif %}{% if sort == key %} aria-sort="{{ 'ascending' if direction == 'asc' else 'descending' }}"{% endif %}><a href="{{ href }}" hx-get="{{ href }}" hx-target="#leases-results" hx-push-url="true" class="th-link">{{ label }}{% if sort == key %} {{ '↑' if direction == 'asc' else '↓' }}{% endif %}</a></th>
 {%- endmacro %}
+{# (Q277) The Reserved filter is a chip of the summary line, as Expiring is. A list that could not be read keeps it too, so that it can be taken away. #}
+{% if not_read and reserved_only %}<p class="results-summary" id="leases-reserved-filter"><a class="filter-chip" href="?{{ lease_keep|replace('&reserved=1', '') }}" title="Remove this filter">Reserved clients only {{ icon("x") }}</a></p>{% endif %}
 {# Q206 (AV4): the count lives in the swap, so a filter change updates it. (BX4) A list that was not read has no count: the one row says so. #}
 {% if not not_read %}
 <p class="results-summary" id="leases-summary">{{ total|plural('lease') }}
     {%- if not show_expired and expiring_only %} · <a class="filter-chip" href="?{{ lease_keep|replace('&expiring=1', '') }}" title="Remove this filter">Expiring within the hour ({{ expiring_soon|number }}) {{ icon("x") }}</a>
-    {%- elif not show_expired and expiring_soon %} · <a class="summary-filter" href="?{{ lease_keep }}&amp;expiring=1" title="Show only these leases">Expiring within the hour ({{ expiring_soon|number }})</a>{% endif %}</p>
+    {%- elif not show_expired and expiring_soon %} · <a class="summary-filter" href="?{{ lease_keep }}&amp;expiring=1" title="Show only these leases">Expiring within the hour ({{ expiring_soon|number }})</a>{% endif %}
+    {%- if not show_expired and reserved_only %} · <a class="filter-chip" href="?{{ lease_keep|replace('&reserved=1', '') }}" title="Remove this filter">Reserved clients only {{ icon("x") }}</a>
+    {%- elif not show_expired %} · <a class="summary-filter" href="?{{ lease_keep }}&amp;reserved=1" title="Show only the leases of clients that have a reservation">Reserved clients only</a>{% endif %}</p>
 {% endif %}
 {% if is_admin and not not_read %}
 <form id="bulk-form" method="POST" action="/leases/bulk-release6">
@@ -49,7 +53,7 @@
         {% endif %}
         <td data-m="badge"><span class="badge {{ 'badge-dynamic' if l.lease_type == 0 else 'badge-reserved' }}">{{ l.lease_type_name }}</span></td>
         <td class="u-72126d" data-m="primary">{{ shown }}</td>
-        <td data-m="secondary"><div class="clip-row">{{ hostname_clip(l.hostname) }}{% if not is_admin %}{{ investigate_link(l.address, "icon") }}{% endif %}</div></td>
+        <td data-m="secondary"><div class="clip-row">{{ hostname_clip(l.hostname) }}{% if l.reservation_key %}{% if l.reservation_link %}<a href="/reservations/edit6/{{ l.reservation_key }}" class="badge badge-tone-blue xs" data-reserved title="This client has a reservation in this subnet: edit it">reserved</a>{% else %}<span class="badge badge-tone-blue xs" data-reserved title="This client has a reservation in this subnet">reserved</span>{% endif %}{% endif %}{% if not is_admin %}{{ investigate_link(l.address, "icon") }}{% endif %}</div></td>
         <td class="hide-mobile u-bca09b"  data-m="hide">{{ l.duid_hex or '—' }}</td>
         <td class="hide-mobile" data-m="hide">{{ l.iaid }}</td>
         <td data-m="secondary">{{ l.subnet_name or l.subnet_id }}</td>

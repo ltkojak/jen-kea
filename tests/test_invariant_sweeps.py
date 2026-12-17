@@ -1684,6 +1684,17 @@ S16_REVIEWED = {
     ("jen/routes/reservations.py", "_address_outside_subnet"): (
         "a lookup by the subnet id the write route was given; both callers (`add_reservation_post`, `import_reservations`) assert the caller's access to that id first (shape a)"
     ),
+    ("jen/routes/reservations.py", "_subnet6_name"): (
+        "(Q277) the label of a row of the IPv6 Reservations list or edit page: every caller holds a row the store returned for `_scope6_res()` (the account's own IPv6 subnets, plus subnet 0 for an account with every subnet), so "
+        "the subnet is already the caller's (shape d)"
+    ),
+    ("jen/routes/reservations.py", "_addresses6"): (
+        "(Q277) the CIDR of the subnet id a write route holds after its own scope check: Add takes it from `accessible_subnet6_map()`, Edit from `_row6` and the import from `_import6_rows`, which asks the scope first (shape a)"
+    ),
+    ("jen/routes/reservations.py", "_import6_rows"): (
+        "(Q277) every row of the import file is judged by `scope.allows(subnet_id)` (`_scope6_res()`) before the map is asked whether the subnet exists: a subnet the account may not see and one that does not exist are "
+        "the same error, 'unknown subnet' (shape a)"
+    ),
     ("jen/routes/settings/authoring.py", "_author_kea_subnets_and_db"): (
         "the starter-config builder of Author Kea Config, a superadmin's whole-config surface (`author_kea_config*` carry `_superadmin_required`, shape b)"
     ),

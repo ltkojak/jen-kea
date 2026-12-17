@@ -15,7 +15,13 @@ from flask import Flask, make_response, request
 
 from jen.services import view_prefs
 
-PAGES = ["leases", "leases6", "devices", "reservations"]  # (Q276) the IPv6 Leases list remembers its own rows per page
+PAGES = [
+    "leases",
+    "leases6",
+    "devices",
+    "reservations",
+    "reservations6",
+]  # (Q276, Q277) each IPv6 list remembers its own rows per page
 
 
 class TestTheParser:
@@ -238,7 +244,8 @@ class TestTheRoutesUseIt:
             ("leases", "leases", 4),
             ("leases", "leases6", 4),
             ("devices", "devices", 2),
-            ("reservations", "reservations", 2),
+            ("reservations", "reservations", 4),
+            ("reservations", "reservations6", 4),
         ],
     )
     def test_the_route_resolves_and_remembers(self, name, page, remembers):
@@ -246,7 +253,7 @@ class TestTheRoutesUseIt:
 
         text = pathlib.Path("jen/routes", f"{name}.py").read_text(encoding="utf-8")
         assert f'__view_prefs.resolve("{page}", request.args, request.cookies)' in text
-        # the swap and the full page; (Q276) and the same two of the IPv6 Leases list, which lives in leases.py
+        # the swap and the full page; (Q276, Q277) and the same two of the IPv6 list, which lives in the same file
         assert text.count("__view_prefs.remember(") == remembers
 
     def test_no_route_reads_the_cookie_by_hand(self):

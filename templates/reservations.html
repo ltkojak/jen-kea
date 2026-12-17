@@ -43,13 +43,14 @@ function confirmBulk(action) {
     // mismatch was never actually reachable or noticed until now.
     if (action === 'delete') {
         jenConfirm(`Delete ${n} ${n === 1 ? 'reservation' : 'reservations'}? This cannot be undone.`, function() {
-            form.action = '/reservations/bulk-delete';
+            // (Q277) the IPv6 list's form names its own routes
+            form.action = form.dataset.deleteAction || '/reservations/bulk-delete';
             form.submit();
         }, 'Delete');
         return false;
     }
     if (action === 'export') {
-        form.action = '/reservations/bulk-export';
+        form.action = form.dataset.exportAction || '/reservations/bulk-export';
         form.submit();
         return false;
     }
@@ -67,6 +68,22 @@ function confirmBulk(action) {
 {{ ip_version_control('/reservations') }}
 
 {% if view_mode == 'v6' %}
+{% if current_user.role in ('superadmin','admin') %}
+<div class="action-bar">
+    <a href="/reservations/add6" class="btn btn-primary">+ Add IPv6 Reservation</a>
+    <a href="/reservations/export6?subnet={{ subnet_filter|urlencode }}&search={{ search|urlencode }}" class="btn btn-secondary">{{ icon("download") }} Export CSV</a>
+    <label class="btn btn-secondary pointer">
+        {{ icon("upload") }} Import CSV
+        <form id="import-form" method="POST" action="/reservations/import6" enctype="multipart/form-data" class="hidden"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="file" name="file" accept=".csv" data-submit>
+        </form>
+    </label>
+</div>
+{% else %}
+<div class="action-bar">
+    <a href="/reservations/export6?subnet={{ subnet_filter|urlencode }}&search={{ search|urlencode }}" class="btn btn-secondary">{{ icon("download") }} Export CSV</a>
+</div>
+{% endif %}
 <div class="filter-bar">
     <form method="GET" class="contents"
           hx-get="/reservations"
@@ -81,12 +98,21 @@ function confirmBulk(action) {
             <option value="{{ sid }}" {% if subnet_filter==sid|string %}selected{% endif %}>{{ info.name }}</option>
             {% endfor %}
         </select>
-        <input type="text" name="search" value="{{ search }}" placeholder="Search" title="Search by address, hostname or DUID" aria-label="Search by address, hostname or DUID" class="search-w" data-m="primary">
+        <input type="text" name="search" value="{{ search }}" placeholder="Search" title="Search by address, hostname or identifier" aria-label="Search by address, hostname or identifier" class="search-w" data-m="primary">
+        <select name="status" title="Whether the reserved address or prefix currently has a live lease" aria-label="Status">
+            <option value="all"      {% if status_filter == 'all'      %}selected{% endif %}>All statuses</option>
+            <option value="active"   {% if status_filter == 'active'   %}selected{% endif %}>Active only</option>
+            <option value="inactive" {% if status_filter == 'inactive' %}selected{% endif %}>Inactive only</option>
+        </select>
+        <select name="per_page" title="Rows per page" aria-label="Rows per page">
+            <option value="all" {% if per_page == 'all' %}selected{% endif %}>Show all</option>
+            <option value="50"  {% if per_page == '50'  %}selected{% endif %}>50 per page</option>
+            <option value="100" {% if per_page == '100' %}selected{% endif %}>100 per page</option>
+            <option value="250" {% if per_page == '250' %}selected{% endif %}>250 per page</option>
+        </select>
+        {{ sort_controls([("hostname","Hostname"),("identifier","Identifier"),("address","Address"),("subnet","Subnet")], sort, direction) }}
         <button type="submit" class="btn btn-secondary">Filter</button>
         <a href="/reservations?view=v6" class="btn btn-secondary">Clear</a>
-    {% if current_user.role in ('superadmin','admin') %}
-    <a href="/reservations/add6" class="btn btn-primary">+ Add IPv6 Reservation</a>
-    {% endif %}
     </form>
 </div>
 <div id="reservations-results">

@@ -544,10 +544,12 @@ def search_leases(text: str, scope) -> list:
 OBTAINED6 = "(CASE WHEN valid_lifetime = 4294967295 THEN expire ELSE expire - INTERVAL valid_lifetime SECOND END)"
 
 #: (Q276) The sort keys of the IPv6 Leases list and the expression each orders by. Rows of one key come in address order.
+#: (Q277, BY19) The hostname is ordered by the bytes of its upper-cased text, whatever collation the column has: the API engine's key is
+#: `upper()` in Python, which is code point order, and MySQL 8's default collation (utf8mb4_0900_ai_ci) puts `_` before `-`, `.`, digits and letters.
 LEASE6_SORTS = {
     "type": "lease_type",
     "address": "address",
-    "hostname": "COALESCE(hostname, '')",
+    "hostname": "CAST(UPPER(COALESCE(hostname, '')) AS BINARY)",
     "duid": "duid",
     "iaid": "iaid",
     "subnet": "subnet_id",
@@ -596,9 +598,16 @@ def lease6_page(query, scope):
     if query.search:
         exact = _rows.whole_address(query.search)
         if exact is not None:
-            where.append("(address = INET6_ATON(%s) OR hostname LIKE %s OR HEX(duid) LIKE %s)")
             s = f"%{query.search}%"
-            params += [exact, s, s.replace(":", "")]
+            duid_like = s.replace(":", "")
+            if duid_like.strip("%"):
+                where.append("(address = INET6_ATON(%s) OR hostname LIKE %s OR HEX(duid) LIKE %s)")
+                params += [exact, s, duid_like]
+            else:
+                # (Q277, BY10) `::` is an address and no part of a DUID: with its colons removed nothing is left, and `LIKE '%%'` matches every
+                # lease that has a DUID (the API engine's `search_predicate` has the same guard)
+                where.append("(address = INET6_ATON(%s) OR hostname LIKE %s)")
+                params += [exact, s]
         else:
             fragment = True
     if query.expiring and not query.show_expired:

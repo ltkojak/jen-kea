@@ -57,6 +57,16 @@ WRITE_REFUSED = "kea-dhcp6 ({server}) refused to delete a lease ({command}). The
 _TYPE_NUMBERS = {"IA_NA": 0, "IA_TA": 1, "IA_PD": 2}
 
 
+class _NoAnswer(StoreUnavailable):
+    """(Q277, BY7) kea-dhcp6 did not answer (a reply with `transport`): a release tells a silent server from one that answered."""
+
+
+class _NoAddress(StoreUnavailable):
+    """(Q277, BY7) Jen's own sentence: this server has no kea-dhcp6 address to send to, so nothing was sent and there is nothing there to
+    hold a lease. A server whose kea-dhcp6 has an address and a credential Jen was not given is NOT this: it may hold the lease, and a
+    release names it with Jen's sentence."""
+
+
 def _now() -> float:
     """Jen's clock, read in one place."""
     return time.time()
@@ -77,7 +87,9 @@ def _reply(command: str, arguments: dict, server: dict, refused: str = REFUSED):
     reply = _kea.kea_command(command, "dhcp6", arguments, server=server)
     result = reply.get("result")
     if reply.get("transport"):
-        raise StoreUnavailable(NO_ANSWER.format(server=_name(server), text=str(reply.get("text") or "no answer")))
+        raise _NoAnswer(NO_ANSWER.format(server=_name(server), text=str(reply.get("text") or "no answer")))
+    if reply.get("no_address"):
+        raise _NoAddress(str(reply.get("text") or NO_SERVER))
     if reply.get("said_by_jen"):
         raise StoreUnavailable(str(reply.get("text") or NO_SERVER))
     if result == 2:
@@ -276,6 +288,7 @@ def release_lease6(address: str, skip=()) -> int:
         if type_name not in _rows.COMMAND_TYPES:
             return Released(0, [{"name": _name(active), "result": 3}], "")
         answers = []
+        refused = []  # (name, sentence) of a server that answered with a refusal or with something Jen cannot read
         for server in _every_server(active):
             name = _name(server)
             if server is active or server == active:
@@ -285,11 +298,25 @@ def release_lease6(address: str, skip=()) -> int:
             else:
                 try:
                     answers.append({"name": name, "result": 0 if _delete(canonical, type_name, server) else 3})
-                except StoreUnavailable as error:
+                except _NoAddress as error:
+                    # (Q277, BY7) Jen sent nothing: a server with no kea-dhcp6 address is not asked, not counted and not named
+                    logger.info(f"lease6-del for {canonical} was not sent to {name}: {error.sentence}")
+                except _NoAnswer as error:
                     logger.warning(f"lease6-del for {canonical} did not reach {name}: {error.sentence}")
                     answers.append({"name": name, "result": None})
+                except StoreUnavailable as error:
+                    # (Q277, BY7) it answered, and what it answered is its own sentence, not "did not answer"
+                    logger.warning(f"lease6-del for {canonical} was not done on {name}: {error.sentence}")
+                    answers.append({"name": name, "result": None})
+                    refused.append((name, error.sentence))
     finally:
         SNAPSHOT6.drop()
     deleted_on = [a["name"] for a in answers if a["result"] == 0]
-    missed = [a["name"] for a in answers if a["result"] is None]
-    return Released(1 if deleted_on else 0, answers, _not_reached(deleted_on, missed, many=False))
+    refused_names = [name for name, _ in refused]
+    missed = [a["name"] for a in answers if a["result"] is None and a["name"] not in refused_names]
+    warning = _not_reached(deleted_on, missed, many=False)
+    if refused:
+        done = f"The lease was deleted on {', '.join(deleted_on)}." if deleted_on else "Nothing was deleted."
+        said = " ".join(f"{name}: {sentence}" for name, sentence in refused)
+        warning = f"{warning} {said}" if warning else f"{done} {said}"
+    return Released(1 if deleted_on else 0, answers, warning)

@@ -80,6 +80,7 @@ document.addEventListener('change', function(e) {
         </select>
         {{ sort_controls([("type","Type"),("address","Address"),("hostname","Hostname"),("duid","DUID"),("iaid","IAID"),("subnet","Subnet"),("obtained","Obtained"),("expires","Expires")], sort, direction) }}
         {% if expiring_only %}<input type="hidden" name="expiring" value="1">{% endif %}
+        {% if reserved_only %}<input type="hidden" name="reserved" value="1">{% endif %}
         <button type="submit" class="btn btn-secondary">Filter</button>
         <a href="/leases?view=v6" class="btn btn-secondary">Clear</a>
         <input type="hidden" name="expired" value="{{ '1' if show_expired else '0' }}">

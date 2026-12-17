@@ -1429,7 +1429,7 @@ def _m042_reservation_notes_res_key(db):
     with db.cursor() as cur:
         if _column_missing(cur, "reservation_notes", "res_key"):
             cur.execute(f"ALTER TABLE reservation_notes ADD COLUMN res_key {RES_KEY_COLUMN}")
-        elif _column_type(cur, "reservation_notes", "res_key") not in ("varchar(278)", "varchar(532)"):
+        elif _column_type(cur, "reservation_notes", "res_key") not in ("varchar(278)", "varchar(532)", "varchar(534)"):
             cur.execute(f"ALTER TABLE reservation_notes MODIFY COLUMN res_key {RES_KEY_COLUMN}")
         if not _index_exists(cur, "reservation_notes", "uq_reservation_notes_res_key"):
             cur.execute("ALTER TABLE reservation_notes ADD UNIQUE INDEX uq_reservation_notes_res_key (res_key)")
@@ -1470,11 +1470,32 @@ def _m043_reservation_notes_matched_on(db):
             cur.execute(f"ALTER TABLE reservation_notes ADD COLUMN matched_on {MATCHED_ON_COLUMN}")
         elif _column_type(cur, "reservation_notes", "matched_on") != "varchar(190)":
             cur.execute(f"ALTER TABLE reservation_notes MODIFY COLUMN matched_on {MATCHED_ON_COLUMN}")
-        if _column_type(cur, "reservation_notes", "res_key") != "varchar(532)" or _column_charset(
+        # (Q277) `varchar(534)` is migration 44's width: a rerun of this one after it never narrows the column
+        if _column_type(cur, "reservation_notes", "res_key") not in ("varchar(532)", "varchar(534)") or _column_charset(
             cur, "reservation_notes", "res_key"
         ) != ("ascii", "ascii_bin"):
             cur.execute(f"ALTER TABLE reservation_notes MODIFY COLUMN res_key {RES_KEY_COLUMN_WIDE}")
     logger.info("Migration 43: reservation_notes.matched_on, res_key widened")
+
+
+RES_KEY_COLUMN_IPV6 = "VARCHAR(534) CHARACTER SET ascii COLLATE ascii_bin NULL"
+
+
+def _m044_reservation_notes_res_key_ipv6(db):
+    """
+    (Q277) - `reservation_notes.res_key` is widened to VARCHAR(534): the key of an IPv6 reservation is the key of an IPv4 one with the
+    family in front (`kea_store.reservation_key6`, `"6~<subnet>~<type>~<hex>"`), two characters longer, so the longest key is 534
+    characters. IPv6 subnet ids are a numbering of their own: without the family a note of a reservation by DUID in IPv4 subnet 5 would
+    be shown on the reservation of that DUID in IPv6 subnet 5. ONE DDL statement, with its own guard: re-declared when the column is
+    any other width or has another character set or collation, so a crash before the version was recorded is finished by the next start
+    and a rerun over the final state changes nothing. Its unique index stays. No row is touched.
+    """
+    with db.cursor() as cur:
+        if _column_type(cur, "reservation_notes", "res_key") != "varchar(534)" or _column_charset(
+            cur, "reservation_notes", "res_key"
+        ) != ("ascii", "ascii_bin"):
+            cur.execute(f"ALTER TABLE reservation_notes MODIFY COLUMN res_key {RES_KEY_COLUMN_IPV6}")
+    logger.info("Migration 44: reservation_notes.res_key widened to 534 for the key of an IPv6 reservation")
 
 
 _LEGACY_TELEGRAM_KEYS = ("telegram_token", "telegram_chat_id", "telegram_enabled")
@@ -1651,6 +1672,11 @@ MIGRATIONS = [
         43,
         "reservation_notes.matched_on: the Kea database a note's key was read in; res_key widened to 532 for 255-byte identifiers (Q268)",
         _m043_reservation_notes_matched_on,
+    ),
+    (
+        44,
+        "reservation_notes.res_key widened to 534: the key of an IPv6 reservation carries its family (Q277)",
+        _m044_reservation_notes_res_key_ipv6,
     ),
 ]
 

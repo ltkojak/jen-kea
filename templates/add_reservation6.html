@@ -3,7 +3,8 @@
 {% block content %}
 <div class="page-header">
     <h1>{{ icon("pin", "ico-lg") }} Add IPv6 Reservation</h1>
-    <p>Reserve an address (IA_NA), a delegated prefix (IA_PD), or both for the same DUID.</p>
+    <p>Reserve an address (IA_NA), a delegated prefix (IA_PD), or both for the same client.</p>
+    {% if config_notice %}<p class="form-note" id="config-notice" data-config-notice>{{ config_notice }}</p>{% endif %}
 </div>
 <div class="card u-cd90f7">
     <form method="POST" action="/reservations/add6"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -18,20 +19,26 @@
                 </select>
             </div>
             <div class="form-group">
-                <label for="f-duid">DUID *</label>
-                <input id="f-duid" type="text" name="duid" placeholder="00:03:00:01:aa:bb:cc:dd:ee:ff" value="{{ prefill.duid if prefill else '' }}" required aria-describedby="f-duid-hint" autocapitalize="off" autocomplete="off" spellcheck="false">
-                <div class="form-hint" id="f-duid-hint">Hex, with or without colons — Jen normalizes it.</div>
+                <label for="f-id_type">Identified by</label>
+                <select id="f-id_type" name="id_type">
+                    <option value="duid" {% if prefill.id_type != 'hw-address' %}selected{% endif %}>DUID</option>
+                    <option value="hw-address" {% if prefill.id_type == 'hw-address' %}selected{% endif %}>Hardware address</option>
+                </select>
             </div>
+        </div>
+        <div class="form-group">
+            <label for="f-identifier">Identifier *</label>
+            <input id="f-identifier" type="text" name="identifier" placeholder="00:03:00:01:aa:bb:cc:dd:ee:ff" value="{{ prefill.identifier if prefill else '' }}" required aria-describedby="f-identifier-hint" autocapitalize="off" autocomplete="off" spellcheck="false">
+            <div class="form-hint" id="f-identifier-hint">Hex, with or without colons — Jen normalizes it. A hardware address is 6 bytes.</div>
         </div>
         <div class="form-group">
             <label for="f-hostname">Hostname</label>
             <input id="f-hostname" type="text" name="hostname" placeholder="device-name" value="{{ prefill.hostname if prefill else '' }}" autocapitalize="off" spellcheck="false">
         </div>
-        <div class="form-row">
-            <div class="form-group">
-                <label for="f-address">Address (IA_NA) <span class="u-5d8d64">(optional)</span></label>
-                <input id="f-address" type="text" name="address" placeholder="2001:db8::10" value="{{ prefill.address if prefill else '' }}">
-            </div>
+        <div class="form-group">
+            <label for="f-addresses">Addresses (IA_NA) <span class="u-5d8d64">(optional)</span></label>
+            <textarea id="f-addresses" name="addresses" rows="2" placeholder="2001:db8::10" aria-describedby="f-addresses-hint" autocapitalize="off" spellcheck="false">{{ prefill.addresses if prefill else '' }}</textarea>
+            <div class="form-hint" id="f-addresses-hint">One per line, or separated by commas. Each must be inside the subnet.</div>
         </div>
         <div class="form-row">
             <div class="form-group">
@@ -43,7 +50,11 @@
                 <input id="f-prefix_len" type="number" name="prefix_len" min="1" max="128" placeholder="56" value="{{ prefill.prefix_len if prefill else '' }}">
             </div>
         </div>
-        <div class="form-hint u-2b583d">At least one of address or prefix is required — both can be set for a device that needs both.</div>
+        <div class="form-group">
+            <label for="f-notes">Notes</label>
+            <textarea id="f-notes" name="notes" rows="2">{{ prefill.notes if prefill else '' }}</textarea>
+        </div>
+        <div class="form-hint u-2b583d">At least one of address, prefix or hostname is required — an address and a prefix can both be set for a device that needs both.</div>
         <div class="u-a76d59">
             <button type="submit" class="btn btn-primary">Add Reservation</button>
             <a href="/reservations?view=v6" class="btn btn-secondary">Cancel</a>

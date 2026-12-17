@@ -61,7 +61,9 @@ class TestRowlistTables:
 
     def test_each_table_has_a_primary_cell_in_its_row(self):
         for f in ROWLIST_TABLES:
-            for table in re.findall(r"<table\b[^>]*rowlist[^>]*>.*?</table>", _src(f), re.S):
+            # (Q277) a list whose row is a partial of its own (the IPv6 Reservations list, as the IPv4 one) is read with that row in place
+            src = re.sub(r"\{% include '(_[a-z0-9_]+\.html)' %\}", lambda m: _src(m.group(1)), _src(f))
+            for table in re.findall(r"<table\b[^>]*rowlist[^>]*>.*?</table>", src, re.S):
                 assert 'data-m="primary"' in table or 'data-m="badge"' in table, f
 
     def test_the_audit_log_keeps_its_details_on_a_phone(self):

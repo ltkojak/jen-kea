@@ -24,7 +24,7 @@ import logging
 import re
 from urllib.parse import urlencode
 
-from flask import Blueprint, render_template, request
+from flask import Blueprint, flash, render_template, request
 from flask_login import current_user, login_required
 
 import jen.services.kea6 as __kea6
@@ -297,6 +297,9 @@ def client_page():
             # answer as not-found, so the page is not an existence oracle.
             if not view.candidates and not current_user.all_subnets and not __subject.names_a_subnet(view):
                 view = None
+        if view is None and subject.leases6_not_read:
+            # (Q277, BY6) kea-dhcp6 could not be read: that is not "no client matched"
+            flash(subject.leases6_not_read, "error")
 
     # alert_log rows carry no subnet, so the match is judged on the CLIENT: shown to a caller who may see every
     # subnet, and to a restricted one only when the resolved view names a subnet they may see (an alert about THEIR

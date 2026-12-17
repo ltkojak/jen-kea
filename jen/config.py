@@ -676,11 +676,13 @@ class AppConfig:
         extensions.KEA6_DB_USER = _resolved["kea6_db"].user
         extensions.KEA6_DB_PASS = _resolved["kea6_db"].password
         extensions.KEA6_DB_WITHHELD = _resolved["kea6_db"].withheld
-        # (Q276) `[kea6_db] leases = no`: kea-dhcp6 keeps its leases in a file, and Jen asks kea-dhcp6 for them. Not written, it is what
-        # `[kea_db] leases` says: an install whose kea-dhcp4 keeps leases in a file is taken to keep kea-dhcp6's there too
-        extensions.KEA6_DB_HOLDS_LEASES = _holds(
-            cfg.get("kea6_db", "leases", fallback=cfg.get("kea_db", "leases", fallback="yes"))
-        )
+        # (Q276) `[kea6_db] leases = no`: kea-dhcp6 keeps its leases in a file, and Jen asks kea-dhcp6 for them. (Q277) `reservations = no`
+        # is the same for its reservations, and the host line decides whose switch is read when `[kea6_db]` has none of its own
+        # (`model.holds6`, the maintainer's decision on W9 of the pass on Q276)
+        from jen.services.kea_store.model import holds6 as _holds6
+
+        extensions.KEA6_DB_HOLDS_LEASES = _holds6(cfg, "leases")
+        extensions.KEA6_DB_HOLDS_HOSTS = _holds6(cfg, "reservations")
         extensions.KEA6_DB_NAME = cfg.get("kea6_db", "database", fallback=extensions.KEA_DB_NAME)
         extensions.KEA6_DB_PORT = _db_port(cfg, "kea6_db", extensions.KEA_DB_PORT)
         extensions.KEA6_DB_SSL_CA = cfg.get("kea6_db", "ssl_ca", fallback=extensions.KEA_DB_SSL_CA)

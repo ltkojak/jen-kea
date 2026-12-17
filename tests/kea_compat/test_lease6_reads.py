@@ -61,9 +61,15 @@ needs_hook = pytest.mark.skipif(
     NO_HOOK, reason="this daemon was started without lease_cmds (KEA_COMPAT_NO_LEASE_CMDS=1)"
 )
 needs_no_hook = pytest.mark.skipif(not NO_HOOK, reason="KEA_COMPAT_NO_LEASE_CMDS is not 1: this daemon has the hook")
+# (Q277) True in the workflow's second run of this file, the one pointed at the kea-dhcp6 on a LEASE FILE (`KEA_COMPAT_URL6` is `KEA_COMPAT_URL6F` there)
+LEASE_FILE_RUN = bool(URL6) and os.environ.get("KEA_COMPAT_URL6F", "") == URL6
 needs_mysql = pytest.mark.skipif(
     not DB_HOST,
-    reason="KEA_COMPAT_DB_HOST not set - the MySQL half of the real-Kea suite (the PostgreSQL legs and a lease-file daemon have none)",
+    reason=(
+        "this kea-dhcp6 keeps its leases in a lease file (memfile), not a database: there is no lease6 table for Jen's SQL engine to read"
+        if LEASE_FILE_RUN
+        else "KEA_COMPAT_DB_HOST not set - the MySQL half of the real-Kea suite (the PostgreSQL legs and a lease-file daemon have none)"
+    ),
 )
 
 EVERY = Scope.ALL

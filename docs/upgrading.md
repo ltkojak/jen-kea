@@ -10,6 +10,22 @@ item below. The previous page, covering everything since 7.2.0 through
 the 7.3.0 baseline, is archived at
 [`docs/release-history/upgrading-7.2.0-to-7.3.0.md`](release-history/upgrading-7.2.0-to-7.3.0.md).
 
+## 7.4.0-beta.1: IPv6 leases and reservations wherever kea-dhcp6 keeps them
+
+One step (7.4.0-beta.1). It adds migration 44 (automatic: one column of Jen's own database two characters wider), no helper build and no sudoers line, and it ships no plugin update. There is nothing you must do. What to check, and what you may notice:
+
+**If kea-dhcp6 and kea-dhcp4 keep their data in different places, check `[kea6_db]` in `jen.config`.** Jen decides where to read IPv6 from that section alone. A `[kea6_db]` with a `host` line of its own is read as kea-dhcp6's MySQL database (leases and reservations) unless it says `leases = no` or `reservations = no`. A `[kea6_db]` with no `host` line is `[kea_db]`, and follows `[kea_db] leases` and `[kea_db] reservations`. So: a kea-dhcp6 on a lease file beside a kea-dhcp4 on MySQL needs `leases = no` under `[kea6_db]` (and `reservations = no` if kea-dhcp6 has no hosts database Jen can read), or the IPv6 lists show that database's empty tables. Every other arrangement needs nothing.
+
+**An install with no MySQL database of Kea's now has IPv6.** Leases need the `lease_cmds` hook library in kea-dhcp6's configuration, and reservations in a hosts database need `host_cmds`; each daemon loads its own. The pages say which is missing. Reservations in kea-dhcp6's configuration file need neither to be read; changing them needs an SSH host for the Kea server and restarts kea-dhcp6.
+
+**The IPv6 pages say "Not read." where they said nothing or "0".** A kea-dhcp6 that is stopped or unreachable shows as "Not read." with the reason on the lists, the cards and the Investigation page. There is no Health row for it yet.
+
+**With two Kea servers that are not an HA pair,** a first server that is slow to answer is no longer replaced by an HA pair's primary for a while. With a standalone first server and an HA pair beside it, 7.3.x read the pair's primary; 7.4.0 reads the first server.
+
+**`/metrics`:** the IPv6 series print a `0` for a subnet with no lease or reservation when the count was read, and no line when it was not. Review a rule that used `== 0` or `absent()` on `jen_subnet6_active_leases` or `jen_subnet6_reserved_hosts`.
+
+**If a script reads Jen's output:** the REST 502 for a Kea that was not reached carries `transport`; two of Jen's own sentences no longer begin "Kea refused".
+
 ## 7.3.2: Pillow is no longer installed, and a second Kea server answers only as an HA partner
 
 One step (7.3.2). It adds no migration, no helper build and no sudoers line, and it ships no plugin update, and there is nothing for you to do. What you may notice:

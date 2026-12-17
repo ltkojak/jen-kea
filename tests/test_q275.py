@@ -61,6 +61,24 @@ BYTE = {SIX_A: 0x0A, SIX_B: 0x0B}
 # ── the data set ──────────────────────────────────────────────────────────────
 
 
+#: the names of an IPv6 reservation every caller read until Q277: what this record compares (the door's rows carry more)
+_LEGACY6 = ("host_id", "duid_hex", "dhcp_identifier_type", "subnet_id", "hostname", "client_classes", "reservations")
+
+
+def _legacy6(hosts):
+    return [{name: host[name] for name in _LEGACY6} for host in hosts]
+
+
+def _res6(subnet_id=None):
+    """(Q277) `kea6.get_ipv6_reservations` takes a scope and answers the door's rows, which carry more than the rows of this record did (the key, the
+    identifier's type by name, the source). The record is of the names every caller read until Q277: those are compared, with every subnet in scope."""
+    from jen.services import kea6 as _kea6
+    from jen.services.kea_store.model import Scope as _Scope
+
+    names = ("host_id", "duid_hex", "dhcp_identifier_type", "subnet_id", "hostname", "client_classes", "reservations")
+    return [{name: host[name] for name in names} for host in _kea6.get_ipv6_reservations(subnet_id, scope=_Scope.ALL)]
+
+
 def _mac(subnet, n):
     return f"0275{BYTE[subnet]:02X}00{n:04X}"
 
@@ -189,7 +207,10 @@ def _kea6_reply(command, service=None, arguments=None, server=None, **_kw):
     return {"result": 0, "text": "q275", "arguments": {}}
 
 
-def _kea_reply(*_a, **_kw):
+def _kea_reply(command=None, service=None, arguments=None, *_a, **_kw):
+    if service == "dhcp6" and str(command).startswith("reservation-"):
+        # (Q277) an IPv6 reservation is written by kea-dhcp6's own host commands, sent through `kea.kea_command` (until Q277 through `kea6.kea_command`)
+        return _kea6_reply(command, service, arguments)
     return {
         "result": 0,
         "text": "q275",
@@ -786,10 +807,10 @@ def _(ctx):
 def _(ctx):
     return _norm(
         {
-            "all": kea6.get_ipv6_reservations(),
-            "one subnet": kea6.get_ipv6_reservations(subnet_id=SIX_A),
-            "another subnet": kea6.get_ipv6_reservations(subnet_id=SIX_B),
-            "a subnet that does not exist": kea6.get_ipv6_reservations(subnet_id=999),
+            "all": _res6(),
+            "one subnet": _res6(subnet_id=SIX_A),
+            "another subnet": _res6(subnet_id=SIX_B),
+            "a subnet that does not exist": _res6(subnet_id=999),
         }
     )
 
@@ -840,14 +861,16 @@ def _(ctx):
             "leases by address, long spelling": cs.load_leases6_for(address="2001:0db8:0275:000a:0000:0000:0000:0003"),
             "leases by an expired address": cs.load_leases6_for(address=f"{BLOCK[SIX_A]}:5"),
             "leases by nothing": cs.load_leases6_for(),
-            "reservations by duid": cs.load_reservations6(duid_hex=A_LLT3),
-            "reservations by hardware address": cs.load_reservations6(mac=MAC_A_HW_RES),
-            "reservations by an address": cs.load_reservations6(addresses=(f"{BLOCK[SIX_A]}:53",)),
-            "reservations by an address in its long spelling": cs.load_reservations6(
-                addresses=("2001:0db8:0275:000a:0000:0000:0000:0052",)
+            "reservations by duid": _legacy6(cs.load_reservations6(duid_hex=A_LLT3)),
+            "reservations by hardware address": _legacy6(cs.load_reservations6(mac=MAC_A_HW_RES)),
+            "reservations by an address": _legacy6(cs.load_reservations6(addresses=(f"{BLOCK[SIX_A]}:53",))),
+            "reservations by an address in its long spelling": _legacy6(
+                cs.load_reservations6(addresses=("2001:0db8:0275:000a:0000:0000:0000:0052",))
             ),
-            "reservations by the duid of a name-only host": cs.load_reservations6(duid_hex=_duid("en", SIX_A, 0x40)),
-            "reservations by nothing": cs.load_reservations6(),
+            "reservations by the duid of a name-only host": _legacy6(
+                cs.load_reservations6(duid_hex=_duid("en", SIX_A, 0x40))
+            ),
+            "reservations by nothing": _legacy6(cs.load_reservations6()),
         }
     )
 
@@ -1175,7 +1198,7 @@ def _live(name, who, client, db):
 
 class TestTheKnownShapes:
     def test_a_reservation_with_a_name_and_no_address_is_listed_and_is_not_counted_as_an_entry(self, db):
-        hosts = {h["hostname"]: h for h in kea6.get_ipv6_reservations(subnet_id=SIX_A)}
+        hosts = {h["hostname"]: h for h in _res6(subnet_id=SIX_A)}
         assert hosts["a-res-name"]["reservations"] == [] and hosts["a-res-name"]["duid_hex"] == _duid("en", SIX_A, 0x40)
         counts = kea6.count_reservations6_by_subnet()[SIX_A]
         assert counts == {"IA_NA": 4, "IA_PD": 1}, "the name-only host has no address or prefix entry to count"
@@ -1200,8 +1223,8 @@ class TestTheKnownShapes:
             extensions, "KEA6_DB_HOLDS_LEASES", True
         )  # (Q276) as the install that writes `[kea6_db] leases = yes` has it
         assert kea_store.engine6() == kea_store.SQL
-        assert kea_store.supports("ipv6")[0] is True, (
-            "the IPv6 gate follows the IPv6 database, not where the IPv4 leases are read"
+        assert kea_store.engine6_hosts() == kea_store.SQL, (
+            "where IPv6 is read follows the IPv6 database, not where the IPv4 leases are read"
         )
         for name, asked in (
             ("list_lease6, each filter alone", "none"),
@@ -1230,7 +1253,11 @@ class TestTheKnownShapes:
         monkeypatch.setattr(extensions, "KEA6_DB_HOST", "")
         answer = _live("reservations v6, every subnet", "all", app.test_client(), db)
         assert answer["status"] == 200 and answer["addresses"] == []
-        assert answer["notes"] == ["this install has none configured for IPv6"]
+        # (Q277) the answer that moved: an install with no database for IPv6 reads its IPv6 reservations from kea-dhcp6 (its configuration file, and a hosts
+        # database it reaches itself), so the page no longer says "none configured for IPv6": it says what kea-dhcp6 said (this file's stand-in answers
+        # `config-get` with a reply that holds no Dhcp6 section)
+        page = _sign_in(app.test_client(), db, "all").get("/reservations?view=v6").get_data(as_text=True)
+        assert "kea-dhcp6 (" in page and "none configured for IPv6" not in page and "Not read." in page
         # (Q276) the one answer of this test that moved, on purpose: an install with no database for IPv6 now reads its IPv6 LEASES from kea-dhcp6 (`engine6()`
         # is `API`), so the Leases and Devices lists no longer say "none configured for IPv6" (that sentence is about reservations only now): with no
         # real Kea to answer them they say what kea-dhcp6 said (this file's stand-in Kea answers a `lease6-` command with a reply that holds no leases), and
@@ -1248,8 +1275,10 @@ class TestTheKnownShapes:
         with pytest.raises(kea_store.StoreUnavailable) as unanswered:
             kea6.list_lease6(scope=kea_store.Scope.ALL)
         assert "kea-dhcp6" in unanswered.value.sentence
-        with pytest.raises(kea_store.NotOnThisStore):
-            kea6.get_ipv6_reservations()
+        # (Q277) reservations are asked of kea-dhcp6 too, and its silence is the store's sentence (it was `NotOnThisStore` before any connection)
+        with pytest.raises(kea_store.StoreUnavailable) as unread:
+            _res6()
+        assert "kea-dhcp6" in unread.value.sentence
 
 
 class TestWhatTheRecordShowsThatIsNotRight:
@@ -1258,33 +1287,32 @@ class TestWhatTheRecordShowsThatIsNotRight:
     def test_the_reservation_by_hardware_address_is_listed_and_the_delete_sends_a_duid(self, app, db, vectors):
         # (Q275) recorded, not endorsed: `get_ipv6_reservations` labels every identifier `duid_hex` whatever its type (here type 0, a hardware
         # address), and `delete_v6_reservation` sends `"identifier-type": "duid"` always, so the delete of this one asks Kea to delete a DUID that does not exist.
-        listed = {h["hostname"]: h for h in kea6.get_ipv6_reservations(subnet_id=SIX_A)}["a-res-hw"]
+        listed = {h["hostname"]: h for h in _res6(subnet_id=SIX_A)}["a-res-hw"]
         assert listed["dhcp_identifier_type"] == 0 and listed["duid_hex"] == _mac(SIX_A, 0xF0)
-        sent = vectors["delete the reservation by hardware address"]["all"]["sent"]
-        assert sent == [
-            [
-                "reservation-del",
-                "dhcp6",
-                {"identifier": "02:75:0a:00:00:f0", "identifier-type": "duid", "subnet-id": SIX_A},
-            ]
-        ]
+        # (Q277) the old route now builds the key of a DUID reservation, as it always said, and finds none: a reservation by hardware address is deleted by
+        # the key's own route (`/reservations/delete6/<key>`, `tests/test_q277_page.py`). The old route answers 404 and Kea is sent nothing.
+        answer = vectors["delete the reservation by hardware address"]["all"]
+        assert (answer["status"], answer["sent"]) == (404, [])
 
-    def test_a_v6_reservation_write_carries_no_operation_target(self, vectors):
-        # (Q275) recorded, not endorsed: the v4 writes send `"operation-target": "database"`; these two never do
+    def test_a_v6_reservation_write_names_the_database(self, vectors):
+        # (Q277) the answer that moved: until Q277 these two sent no `operation-target` (Q275 recorded that, not endorsed); every IPv6 reservation write names the
+        # hosts database, as the IPv4 ones do
         for name in ("add a reservation with an address", "delete a reservation by DUID"):
+            assert vectors[name]["all"]["sent"], name
             for command in vectors[name]["all"]["sent"]:
-                assert "operation-target" not in json.dumps(command)
+                assert command[2]["operation-target"] == "database"
 
     def test_the_reservations_view_and_global_search_use_different_search_predicates(self, app, db, vectors):
-        # (Q275) recorded, not endorsed: the view matches the stored text of the hostname, the DUID and the address only; the search of the whole site also
-        # matches an address in its long spelling and a DUID typed with colons
+        # (Q275) recorded, not endorsed: the view matched the stored text of the hostname, the DUID and the address only; the search of the whole site also
+        # matched an address in its long spelling and a DUID typed with colons. (Q277) the view's search is `host6.matches`, the predicate both use now: the two
+        # captures below are the answers that moved, on purpose
         long_spelling = "reservations v6, search an address in its long spelling"
-        assert vectors[long_spelling]["all"]["addresses"] == []
+        assert "2001:db8:275:a::50" in vectors[long_spelling]["all"]["addresses"]
         answer = _live("search, an address in its long spelling", "all", app.test_client(), db)
         assert "2001:db8:275:a::50" in answer["addresses"]
         assert any("Reservations" in t for t in answer["titles"])
         colons = "reservations v6, search a DUID typed with colons"
-        assert vectors[colons]["all"]["addresses"] == []
+        assert vectors[colons]["all"]["addresses"] == ["2001:db8:275:a::50"]
 
     def test_metrics_counts_hosts_where_the_history_counts_entries(self, vectors):
         # (Q275) recorded, not endorsed: `/metrics` is `len(get_ipv6_reservations())`, the snapshot of the history and the counts are the entries of `ipv6_reservations`
@@ -1356,8 +1384,9 @@ V6_CALLS = {
     "jen/routes/leases.py::bulk_release_leases6": "(Q276) a bulk release of IPv6 leases, each through the door",
     "jen/routes/leases.py::release_lease6": "(Q276) the release of one IPv6 lease, through the door",
     "jen/services/kea6.py::count_lease6_by_subnet": "the one aggregate of current leases per subnet and type, through the door",
-    "jen/services/kea6.py::count_reservations6_by_subnet": "the one aggregate of reservations per subnet and type, on the v6 statements",
-    "jen/services/kea6.py::get_ipv6_reservations": "the hosts with a v6 subnet and their address and prefix entries, on the v6 statements",
+    "jen/services/kea_store/__init__.py::_current_lease6_by_address": "(Q277) the current leases beside a page of reservations: the door's own lease6_page, in the caller's scope",
+    "jen/services/kea_store/__init__.py::_table_rows6": "(Q277) the door opens the v6 statements for the reservation rows of Kea's tables; the two `kea6.py` readers that did are gone",
+    "jen/services/kea_store/host6.py::rows_of_table6": "(Q277) the hosts with a v6 subnet and their address and prefix entries, on the v6 statements the door handed it",
     "jen/services/kea6.py::list_lease6": "every v6 lease read of the services, through the door's lease6_page",
     "jen/services/kea_store/__init__.py::active_lease6_counts": "the door's function of that name, a call of the engine's",
     "jen/services/kea_store/__init__.py::lease6_page": "(Q276) the door's function of that name, a call of the engine's (it replaced `lease6_rows`)",
@@ -1374,7 +1403,7 @@ V6_TEXT = {
     "jen/services/dbexport.py::<module>": "the groups of tables the export of Kea's database writes: SQL-only by decision",
     "jen/services/kea_store/__init__.py::<module>": "(Q276) the door's `__all__` names the row type `Lease6`, which is not a table",
     "jen/services/dbexport.py::import_kea": "the restore of an export puts the v6 tables back: SQL-only by decision",
-    "jen/services/kea6.py::get_ipv6_reservations": "the WHERE of the reservation read: `dhcp6_subnet_id IS NOT NULL`",
+    "jen/services/kea_store/host6.py::rows_of_table6": "(Q277) the WHERE of the reservation read: `dhcp6_subnet_id IS NOT NULL`",
     "jen/services/kea_store/no_database.py::<module>": "the sentence of an install with no Kea database names the tables",
     "jen/services/kea_store/sql_engine.py::Statements.kea6_count_reservations6_by_subnet_1": "the v6 reservation aggregate",
     "jen/services/kea_store/sql_engine.py::Statements.kea6_get_ipv6_reservations_1": "the addresses and prefixes of the v6 hosts",

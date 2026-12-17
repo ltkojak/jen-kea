@@ -154,6 +154,9 @@ class ClientSubject:
     # (Q269, BR17) the store's sentence when the v4 reservations could not be read ("" when they were): `reservations` is then what could be
     # read, and no page says "none" for it
     reservations_unread: str = ""
+    # (Q277, BY6) the store's sentence when the IPv6 leases could not be read ("" when they were): `leases6` is then empty, and the page says
+    # Not read. with this sentence where it would say that there is no IPv6 lease, or that no client matched
+    leases6_not_read: str = ""
     device: dict | None = None
     subnet_ids: frozenset = field(default_factory=frozenset)
     holder_mac: str = ""
@@ -360,7 +363,9 @@ def load_leases6(mac: str, accessible_v4_ids=None) -> list[dict]:
     """This client's v6 addresses — only ones Kea captured a real hwaddr
     for (never Jen's own DUID guess), same rule as Devices/Timeline. When
     `accessible_v4_ids` is given, an address is kept only when its v6
-    subnet is paired to one of them (the Devices-page rule)."""
+    subnet is paired to one of them (the Devices-page rule).
+    (Q277, BY6) A read the store refused (`kea_store.SAID_WHY`: kea-dhcp6 did not answer, or has no lease hook) is raised, not turned into
+    `[]`: the caller says Not read. with the sentence. Anything else is logged and stays `[]`."""
     if not mac:
         return []
     try:
@@ -377,6 +382,8 @@ def load_leases6(mac: str, accessible_v4_ids=None) -> list[dict]:
 
             addrs = [a for a in addrs if subnet6_visible(a.get("subnet_id"), accessible_v4_ids)]
         return addrs
+    except _store.SAID_WHY:
+        raise
     except Exception as e:
         logger.error(f"client_subject: v6 lease lookup failed for mac={mac!r}: {e}")
         return []
@@ -418,7 +425,8 @@ def _v6_visible(subnet6_id, ids) -> bool:
 def load_leases6_for(duid_hex: str = "", address: str = "") -> list[dict]:
     """The ACTIVE v6 leases of one DUID or one address (exact, any spelling), in the shape the Investigation page shows -
     address, type_name (IA_NA/IA_PD), prefix_len, subnet_id, hostname, expire - plus the DUID and the MAC Kea or the DUID
-    gave (`mac`, `mac_source`). Empty when IPv6 is off. (v5.68.0-beta.1, Q134.)"""
+    gave (`mac`, `mac_source`). Empty when IPv6 is off. (v5.68.0-beta.1, Q134.)
+    (Q277, BY6) A read the store refused (`kea_store.SAID_WHY`) is raised, not turned into `[]`; any other failure is logged and stays `[]`."""
     if not (duid_hex or address) or not _v6_enabled():
         return []
     try:
@@ -429,6 +437,8 @@ def load_leases6_for(duid_hex: str = "", address: str = "") -> list[dict]:
         rows = __kea6.list_lease6(
             show_expired=False, duid_hex=duid_hex or None, address=address or None, scope=__store6.Scope.ALL
         )
+    except _store.SAID_WHY:
+        raise
     except Exception as e:
         logger.error(f"client_subject: v6 lease lookup failed for duid={duid_hex!r} address={address!r}: {e}")
         return []
@@ -451,9 +461,12 @@ def load_leases6_for(duid_hex: str = "", address: str = "") -> list[dict]:
 
 
 def load_reservations6(duid_hex: str = "", mac: str = "", addresses=()) -> list[dict]:
-    """Every v6 reservation (`kea6.get_ipv6_reservations()` hosts, excluded prefixes included) that is this client's: by
+    """Every v6 reservation (the door's `reservations6` rows, excluded prefixes included) that is this client's: by
     DUID, by hw-address (a v6 reservation may be keyed by the MAC), or because it reserves one of `addresses`. Empty when
-    IPv6 is off. (v5.68.0-beta.1, Q134.)"""
+    IPv6 is off. (v5.68.0-beta.1, Q134.) (Q277) Read through the door from wherever kea-dhcp6 keeps them, every subnet (the caller
+    judges each row's subnet, as it always did); a database reservation the configuration file also holds is given once, as the file's.
+    A read that could not be made is still an empty list here, with the store's sentence in the log (registered: the page does not
+    say "Not read." for the reservation half yet)."""
     want_duid = (duid_hex or "").replace(":", "").lower()
     want_mac = mac_hex(mac).lower() if mac else ""
     want_addrs = set()
@@ -465,9 +478,9 @@ def load_reservations6(duid_hex: str = "", mac: str = "", addresses=()) -> list[
     if not (want_duid or want_mac or want_addrs) or not _v6_enabled():
         return []
     try:
-        from jen.services import kea6 as __kea6
+        from jen.services import kea_store as __store
 
-        hosts = __kea6.get_ipv6_reservations()
+        hosts = [dict(row) for row in __store.reservations6(scope=__store.Scope.ALL).rows if not row["shadowed"]]
     except Exception as e:
         logger.error(f"client_subject: v6 reservation lookup failed for duid={duid_hex!r} mac={mac!r}: {e}")
         return []
@@ -580,6 +593,14 @@ def macs_for_hostname(hostname: str, accessible_ids=None) -> set[str]:
 # ── resolve() ────────────────────────────────────────────────────────────────
 
 
+def _leases6_or_why(read, *args, **kwargs):
+    """(Q277, BY6) `(rows, "")` of a v6 lease read that was made, `([], sentence)` of one the store refused."""
+    try:
+        return read(*args, **kwargs), ""
+    except _store.SAID_WHY as e:
+        return [], str(e)
+
+
 def _resolve_v6(kind: str, normalized: str, identifier: str, now) -> ClientSubject:
     """An IPv6 address or a DUID (v5.68.0-beta.1, Q134). An address is resolved through lease6 (or a v6 reservation of it)
     to the DUID that holds it; a DUID goes straight to its leases and its reservation. The MAC (the hardware address Kea
@@ -599,8 +620,10 @@ def _resolve_v6(kind: str, normalized: str, identifier: str, now) -> ClientSubje
         return empty
 
     duid = normalized.lower() if kind == "duid" else ""
+    not_read = ""
     if kind == "ipv6":
-        holders = load_leases6_for(address=typed_v6)
+        holders, why = _leases6_or_why(load_leases6_for, address=typed_v6)
+        not_read = not_read or why
         duid = holders[0]["duid_hex"] if holders else ""
         if not duid:
             # a reserved address nobody holds: the reservation names the DUID
@@ -609,7 +632,8 @@ def _resolve_v6(kind: str, normalized: str, identifier: str, now) -> ClientSubje
                     duid = host["duid_hex"].lower()
                     break
     t_leases = datetime.now(timezone.utc)
-    leases6 = load_leases6_for(duid_hex=duid) if duid else []
+    leases6, why = _leases6_or_why(load_leases6_for, duid_hex=duid) if duid else ([], "")
+    not_read = not_read or why
     mac, mac_source = mac_from_v6(leases6, duid)
     reservations6 = load_reservations6(duid_hex=duid, mac=mac, addresses=(typed_v6,) if typed_v6 else ())
     t_res6 = datetime.now(timezone.utc)
@@ -643,6 +667,7 @@ def _resolve_v6(kind: str, normalized: str, identifier: str, now) -> ClientSubje
         hostname=hostname,
         leases4=leases4,
         leases6=leases6,
+        leases6_not_read=not_read,
         reservations=reservations,
         reservations6=reservations6,
         reservations_unread=unread,
@@ -694,7 +719,7 @@ def resolve(identifier: str, *, accessible_ids=None, all_subnets: bool = True, n
         t_leases = datetime.now(timezone.utc)
         reservations = load_reservations4(mac_hex(mac))
         t_res = datetime.now(timezone.utc)
-        leases6 = load_leases6(mac, accessible_ids)
+        leases6, leases6_why = _leases6_or_why(load_leases6, mac, accessible_ids)
         ip = (leases4[0]["ip"] if leases4 else "") or ((device or {}).get("last_ip") or "")
         subnet_ids = {
             *([device["last_subnet_id"]] if device and device.get("last_subnet_id") else []),
@@ -709,6 +734,7 @@ def resolve(identifier: str, *, accessible_ids=None, all_subnets: bool = True, n
             hostname=(leases4[0]["hostname"] if leases4 else "") or ((device or {}).get("last_hostname") or ""),
             leases4=leases4,
             leases6=leases6,
+            leases6_not_read=leases6_why,
             reservations=reservations,
             reservations_unread=unread_of(reservations),
             device=device,
@@ -726,7 +752,7 @@ def resolve(identifier: str, *, accessible_ids=None, all_subnets: bool = True, n
         reservations = load_reservations4(mac_hex(holder)) if holder else []
         t_res = datetime.now(timezone.utc)
         previous = previous_holders_for_ip(ip, holder)
-        leases6 = load_leases6(holder, accessible_ids) if holder else []
+        leases6, leases6_why = _leases6_or_why(load_leases6, holder, accessible_ids) if holder else ([], "")
         subnet_ids = {
             *([device["last_subnet_id"]] if device and device.get("last_subnet_id") else []),
             *(row["subnet_id"] for row in leases4 if row.get("subnet_id")),
@@ -740,6 +766,7 @@ def resolve(identifier: str, *, accessible_ids=None, all_subnets: bool = True, n
             hostname=(leases4[0]["hostname"] if leases4 else "") or ((device or {}).get("last_hostname") or ""),
             leases4=leases4,
             leases6=leases6,
+            leases6_not_read=leases6_why,
             reservations=reservations,
             reservations_unread=unread_of(reservations),
             device=device,

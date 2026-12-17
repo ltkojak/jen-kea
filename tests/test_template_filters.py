@@ -220,6 +220,10 @@ class TestNoBareCountInATemplate:
     # (template, a fragment of the expression) -> why it is not a count to group
     REVIEWED = {
         ("_device_badge.html", "device_badge("): "a macro call: `size='sm'` is the badge's size, not a number printed",
+        (
+            "_leases6_results.html",
+            "replace('&reserved=1'",
+        ): "(Q277) the query string of a link with the Reserved filter taken out, not a count",
         ("_device_rows.html", "empty_state("): "a macro call carrying a sentence",
         ("_lease_rows.html", "empty_state("): "a macro call carrying a sentence",
         ("logs.html", "empty_state("): "a macro call carrying a sentence (Q248, V21)",

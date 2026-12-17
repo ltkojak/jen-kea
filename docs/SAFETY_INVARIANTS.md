@@ -1772,25 +1772,28 @@ reservation may use the reading that was kept (`require_config_rows()`, KEASTORE
 
 ### KEASTORE-027 - A second Kea server answers for the first only when it says it runs HA
 **Rule.** `kea.get_active_kea_server()` chooses a server other than the first configured one only when that server answers `ha-heartbeat` (Kea's own word that it runs HA; Jen does not ask whose
-partner it is), and never when the first server itself last answered that it runs no HA (Q275: Kea's own `result` 2, never a timeout; `_active_server_cache["first_runs_ha"]`). Two servers with no HA between them have their own leases and their own configuration: with the first one down the answer is the first one, and every read through it is "did not answer". (Q276, BX2) A first server that is up but does not answer `ha-heartbeat` (a reply with `transport`) is forgotten as "no HA": a silence says nothing either way. (BX9, older, registered) With two HA pairs Jen does not ask whose partner a server is: the other pair's primary may stand in.
+partner it is), and never when the first server itself last answered that it runs no HA (Q275: Kea's own `result` 2, never a timeout; `_active_server_cache["first_runs_ha"]`). Two servers with no HA between them have their own leases and their own configuration: with the first one down the answer is the first one, and every read through it is "did not answer". (Q277, BY4) A silence changes nothing: what the first server said stays, and only its own next answer replaces it (Q276, BX2, forgot it on a silence, and a first server that was up and slow let an HA pair's primary stand in). A first server that said "no HA", was restarted WITH HA and does not answer the heartbeat before it is asked again is treated as no HA until it answers (registered). (BX9, older, registered) With two HA pairs Jen does not ask whose partner a server is: the other pair's primary may stand in.
 The lease store (`kea_store/api_engine.py`) and the reservation store (`kea_store/host_set.py`) ask that one function.
 **Established.** Q274 (BV24 of the pass on v7.3.1: the Leases page of a lease-file install showed the second server's empty list as the leases while the first was stopped; lease-file scenario 31 of the system run); Q275 (BW6 of the pass on v7.3.2: with three servers, a second one in HA with a third no longer stands in for a stopped first one that said it runs no HA).
 **Enforced at.** `jen/services/kea.py` (`get_active_kea_server`).
 **Tests.**
 - `tests/test_q274.py::TestAServerThatIsNotAnHaPartnerNeverStandsIn`
-- `tests/test_q274.py::TestASilentFirstServerIsNotRememberedAsHavingNoHa`
+- `tests/test_q274.py::TestASilenceNeverForgetsNoHa`
+- `tests/test_q277_rows.py::TestBy4WithNothingOfJensFaked`
 
-### KEASTORE-028 - An IPv6 read with no database configured for IPv6 is refused with the store's own sentence
-**Rule.** `kea_store.statements6` (the IPv6 reservations) raises `NotOnThisStore` with `NO_IPV6_DATABASE` (or `IPV6_DATABASE_WITHHELD`) before any connection when
-`[kea6_db]` has no host (it is `[kea_db]` when it has no host line) or its password is withheld, and `kea_store.supports("ipv6")` answers the same question for a page that asks first. A page shows that sentence
-and never "Check server logs", and no page reads `extensions.KEA6_DB_HOST` itself. The gate is the IPv6 database, not where the IPv4 leases or reservations are read. Since Q276 the gate is about
-RESERVATIONS: the IPv6 leases of an install with no IPv6 database are read from kea-dhcp6 itself (KEASTORE-029), and a lease read is refused here only for a withheld password.
-**Established.** Q275 (the first Q of 7.4.0: on an install with no Kea MySQL database the IPv6 lists said "Could not load IPv6 leases. Check server logs for details." over an empty table and the cards showed zeros).
-**Enforced at.** `jen/services/kea_store/__init__.py` (`_ipv6_database`, `_needs_ipv6_database`).
+### KEASTORE-028 - An IPv6 read of a database whose password Jen was not given is refused with the store's own sentence, before a connection
+**Rule.** `kea_store.statements6` and every IPv6 read of `[kea6_db]` raise `NotOnThisStore` with `IPV6_DATABASE_WITHHELD` before any connection when that database's password is withheld. A page
+shows that sentence and never "Check server logs", and no page reads `extensions.KEA6_DB_HOST` itself. Until Q277 the same gate refused IPv6 RESERVATIONS on an install with no IPv6 database
+(`NO_IPV6_DATABASE`, `supports("ipv6")`); those are read from kea-dhcp6 since Q277 (KEASTORE-030) and the sentence, the feature key and the two private functions are gone. A page that is the
+IPv6 reservations asks `kea_store.reservations6_readable()`, which dials nothing and says no only for a withheld password or an install with no Kea server.
+**Established.** Q275 (the first Q of 7.4.0: on an install with no Kea MySQL database the IPv6 lists said "Could not load IPv6 leases. Check server logs for details." over an empty table and the cards showed zeros); narrowed by Q276 (leases) and Q277 (reservations).
+**Enforced at.** `jen/services/kea_store/__init__.py` (`statements6`, `reservations6_readable`, `_all_rows6`).
 **Tests.**
 - `tests/test_q275_why.py::TestTheStoreSaysWhy`
 - `tests/test_q275_why.py::TestTheIpv6PagesSayWhy`
 - `tests/test_q275_why.py::TestWhoAsks`
+- `tests/test_q277_engine.py::TestWhichEngine`
+- `tests/test_q277_engine.py::TestTheTables`
 
 ### KEASTORE-029 - An IPv6 lease is read through the door with the caller's scope, from either engine, and a read that could not be made is an error
 **Rule.** Every reader of Kea's IPv6 leases calls `kea_store.lease6_page`, `active_lease6_counts`, `lease6_to_release` or `release_lease6`, each with a required keyword `scope` of IPv6 subnet ids
@@ -1807,9 +1810,53 @@ not in Kea's database row (as KEASTORE-010 says for IPv4); the server asked is t
 - `tests/test_q276_engine.py::TestWhichEngine`
 - `tests/test_q276_engine.py::TestFromKeaDhcp6`
 - `tests/test_q276_engine.py::TestAReadThatCouldNotBeMade`
+- `tests/test_q276_engine.py::TestBothEnginesAnswerTheSameQ277`
+- `tests/test_q277_rows.py::TestAReleaseSaysWhatTheSecondServerDid`
+- `tests/test_q277_rows.py::TestTheInvestigationPageSaysNotRead`
+- `tests/test_q277_rows.py::TestTheIpv6ReadingIsForgottenWhereTheIpv4OneIs`
 - `tests/test_q276_engine.py::TestOneModuleSendsLease6`
 - `tests/test_q276_engine.py::TestBothEnginesAnswerTheSame`
 - `tests/test_q276_engine.py::TestTheStandInAnswersAsKeaDoes`
+
+### KEASTORE-030 - An IPv6 reservation is read and written through the door, wherever kea-dhcp6 keeps it, with the caller's scope, and a read that could not be made is an error
+**Rule.** Every reader of kea-dhcp6's reservations calls `kea_store.reservations6`, `reservation6_page`, `reservation6_counts`, `reservation6_by_key` or `reserved6_clients`, each with a required keyword
+`scope` of IPv6 subnet ids. `kea_store.engine6_hosts()` chooses where the hosts database's rows come from, from `jen.config` alone: the tables `hosts` and `ipv6_reservations` in `[kea6_db]` where that
+section names a host and holds reservations (`model.holds6`: with no `host` line under `[kea6_db]` the switch is `[kea_db]`'s when it is not written; with one it is yes unless it says no), else
+kea-dhcp6 itself (`reservation-get-page`, started at the first hosts database: `from` 0, `source-index` 1; a page of source 0 is never taken for the database's). The configuration file's rows come from
+kea-dhcp6's `config-get` on both. Rows have one shape (`kea_store/host6.py`), the same from every source, and both engines give the same rows, counts, order and pages. The scope is applied to every row
+by the door, never left to Kea (a hosts row of a subnet kea-dhcp6 no longer has still comes back). A read that could not be made raises `StoreUnavailable` or `NotOnThisStore` with a sentence a page may
+show, never an empty list or a zero; the one named exception shows Kea's tables alone with `CONFIG6_NOT_SHOWN` on a page that only lists, and `whole=True` (anything that leaves Jen or decides a write)
+raises there too. A write goes to kea-dhcp6's hosts database when its configuration names one, with `"operation-target": "database"` beside the arguments (never `memory`, never none), else into its
+configuration file through ONE `kea_changeset.apply_change("dhcp6", ...)`. `host6_writes` is the only module that sends a `reservation-add`, `-update`, `-del` or `-get` to dhcp6. Before a write Jen reads
+every reservation whole and refuses a client or an address another reservation of the subnet holds (`host6.taken6`: Kea does not check its database against its file); addresses may be shared only where
+kea-dhcp6 says `ip-reservations-unique: false`. An update sends back everything Kea held that was not edited (`host6_writes.edited6`: `reservation-update` replaces the whole reservation). The key of an
+IPv6 reservation carries its family (`6~<subnet>~<type>~<hex>`), so it is never the key of an IPv4 reservation with the same numbers.
+**Established.** Q277 (the third Q of 7.4.0: IPv6 reservations were two SQL statements against Kea's MySQL tables, with no edit, no notes, no export, and nothing at all on an install without that database). The Kea facts are `pass/q277/k/FACTS6.md`, measured on kea-dhcp6 3.0.5, 3.2.1 and 3.3.4.
+**Enforced at.** `jen/services/kea_store/__init__.py` (`engine6_hosts`, `_all_rows6`, `_config6_beside_the_table`, `reservations6`, `reservation6_page`, `reservation6_by_key`), `jen/services/kea_store/host6.py` (`row6_of`, `database_hosts_from_kea6`, `read6`, `taken6`), `jen/services/kea_store/host6_writes.py` (`kea_add6`, `kea_update6`, `kea_delete6`, `config_add6`, `config_replace6`, `config_delete6`, `edited6`), `jen/services/kea_store/model.py` (`holds6`, `reservation_key6`, `parse_reservation_key6`).
+**Tests.**
+- `tests/test_q277_host6.py::TestTheKey`
+- `tests/test_q277_host6.py::TestARow`
+- `tests/test_q277_host6.py::TestTheDoorAsksKeaDhcp6`
+- `tests/test_q277_host6.py::TestAReadThatCouldNotBeMadeIsNeverAnEmptyAnswer`
+- `tests/test_q277_host6.py::TestTheScope`
+- `tests/test_q277_host6.py::TestTaken`
+- `tests/test_q277_host6.py::TestWritesToTheDatabase`
+- `tests/test_q277_host6.py::TestWritesToTheConfigurationFile`
+- `tests/test_q277_host6.py::TestOnlyTheseModulesSendAReservationCommandToDhcp6`
+- `tests/test_q277_engine.py::TestWhichEngine`
+- `tests/test_q277_engine.py::TestBothEnginesGiveTheSameRows`
+- `tests/test_q277_engine.py::TestTheConfigurationFileBesideTheTable`
+- `tests/test_q277_engine.py::TestANoteOfAnIpv6Reservation`
+- `tests/test_q277_page.py::TestTheList`
+- `tests/test_q277_page.py::TestAdd`
+- `tests/test_q277_page.py::TestEdit`
+- `tests/test_q277_page.py::TestDelete`
+- `tests/test_q277_page.py::TestBulkDelete`
+- `tests/test_q277_page.py::TestExport`
+- `tests/test_q277_page.py::TestImport`
+- `tests/kea_compat/test_reservations6.py::TestJenListsWhatKeaHolds`
+- `tests/kea_compat/test_reservations6.py::TestThePageWalk`
+- `tests/kea_compat/test_reservations6.py::TestWrites`
 
 ## Retired ids
 

@@ -133,6 +133,10 @@ emit(out)
             for name in ("jen", "kea-a", "kea-b", "mariadb", "dns", "updater", "mosquitto"):
                 p = st.compose("logs", "--no-color", "--tail", "400", name, check=False)
                 (_artifact_dir() / f"{name}.log").write_text(p.stdout + p.stderr, encoding="utf-8", errors="replace")
+            # (Q277) the daemons' own logs: `compose logs` above is PID 1's output, which is empty when the entrypoint printed no failure. Both stacks, both nodes:
+            # every file of /var/log/kea (kea-dhcp4/6 .log and .stdout, kea-admin6.stdout), its last 5 MB, passwords redacted.
+            for node, short in ((st.KEA_A, "kea-a"), (st.KEA_B, "kea-b")):
+                st.collect_kea_logs(node, _artifact_dir() / f"{short}-var-log-kea")
         finally:
             if os.environ.get("SYS_KEEP") != "1":
                 st.compose("down", "-v", "--remove-orphans", check=False)

@@ -378,17 +378,15 @@ class TestAServerThatIsNotAnHaPartnerNeverStandsIn:
             assert "_kea.get_active_kea_server()" in text, name
 
 
-class TestASilentFirstServerIsNotRememberedAsHavingNoHa:
-    """(Q276, BX2) What the first server said of its HA hook is forgotten when it does not answer `ha-heartbeat`: a silence says nothing either way."""
+class TestASilenceNeverForgetsNoHa:
+    """(Q277, BY4 of the pass on Q276) What the first server said of its HA hook is replaced only by its own answer. Q276 (BX2) forgot it on a
+    silence, and a first server that was UP and slow let an HA pair's primary stand in."""
 
-    def test_a_first_server_that_said_no_ha_and_then_went_silent_is_asked_about_again(self, two, monkeypatch):
-        monkeypatch.setattr(kea, "_PROBE_TIMEOUT_S", 0.5)
-        done = threading.Event()
-        said = {"silent": False}
+    @staticmethod
+    def _hangs_on_the_heartbeat(said, done):
+        import json
 
-        def answers_then_hangs_on_the_heartbeat(handler):
-            import json
-
+        def rule(handler):
             seen = handler.server.seen[-1]
             command = (json.loads(seen["body"]) if seen["body"] else {}).get("command")
             if command == "ha-heartbeat":
@@ -397,23 +395,82 @@ class TestASilentFirstServerIsNotRememberedAsHavingNoHa:
                 return 200, None, NO_HA
             return 200, None, VERSION
 
+        return rule
+
+    def test_a_first_server_that_said_no_ha_and_then_went_silent_is_still_remembered_as_having_none(
+        self, two, monkeypatch
+    ):
+        monkeypatch.setattr(kea, "_PROBE_TIMEOUT_S", 0.5)
+        done = threading.Event()
+        said = {"silent": False}
         try:
             with _server(_kea_rule(_heartbeat("partner-down"))) as b:
-                with _server(answers_then_hangs_on_the_heartbeat) as a:
+                with _server(self._hangs_on_the_heartbeat(said, done)) as a:
                     servers = two(_servers(a.server_port, b.server_port))
                     assert kea.get_active_kea_server() is servers[0]
                     assert extensions._active_server_cache["first_runs_ha"] is False
                     said["silent"] = True
                     _next_round()
                     assert kea.get_active_kea_server() is servers[0], "the first server still answers version-get"
-                    assert extensions._active_server_cache["first_runs_ha"] is None, (
-                        "the first server went silent on the heartbeat: what it said before is no longer known"
+                    assert extensions._active_server_cache["first_runs_ha"] is False, (
+                        "a silence says nothing: what the first server said before stays"
                     )
                     done.set()
                 _next_round()  # and now the first server is stopped
-                assert kea.get_active_kea_server() is servers[1]
+                assert kea.get_active_kea_server() is servers[0]
         finally:
             done.set()
+
+    def test_an_up_first_server_with_a_slow_heartbeat_is_never_replaced_by_a_pair_in_any_of_the_six_rounds(
+        self, two, monkeypatch
+    ):
+        # BY4's table, three servers: the first standalone, the second and the third an HA pair whose primary is in hot-standby
+        monkeypatch.setattr(kea, "_PROBE_TIMEOUT_S", 0.5)
+        done = threading.Event()
+        said = {"silent": False}
+        try:
+            with _server(_kea_rule(_heartbeat("hot-standby"))) as c, _server(_kea_rule(_heartbeat("hot-standby"))) as b:
+                with _server(self._hangs_on_the_heartbeat(said, done)) as a:
+                    servers = two(_three(a.server_port, b.server_port, c.server_port))
+                    for silent in (False, True, False, True):  # rounds 1 to 4
+                        said["silent"] = silent
+                        _next_round()
+                        assert kea.get_active_kea_server() is servers[0], f"silent={silent}"
+                        assert extensions._active_server_cache["first_runs_ha"] is False
+                    done.set()
+                for _ in range(2):  # rounds 5 and 6: the first server is stopped
+                    _next_round()
+                    assert kea.get_active_kea_server() is servers[0]
+                    assert extensions._active_server_cache["first_runs_ha"] is False
+        finally:
+            done.set()
+
+    def test_with_two_ha_pairs_the_other_pairs_primary_may_stand_in_for_a_first_server_that_is_stopped(self, two):
+        # (BX9, registered, older than Q275) Jen does not ask whose partner a server is. This records today's answer; it is not a rule.
+        def node(name, role, port):
+            return {
+                "id": 0,
+                "name": name,
+                "role": role,
+                "api_url": f"http://127.0.0.1:{port}/",
+                "api_user": "",
+                "api_pass": "",
+            }
+
+        with (
+            _server(_kea_rule(_heartbeat("partner-down"))) as b,
+            _server(_kea_rule(_heartbeat("hot-standby"))) as c,
+            _server(_kea_rule(_heartbeat("hot-standby"))) as d,
+        ):
+            servers = two(
+                [
+                    node("a1", "primary", _closed_port()),
+                    node("a2", "standby", b.server_port),
+                    node("b1", "primary", c.server_port),
+                    node("b2", "standby", d.server_port),
+                ]
+            )
+            assert kea.get_active_kea_server() is servers[2], "BX9: the other pair's primary stood in"
 
     def test_a_first_server_that_still_answers_no_ha_is_still_never_stood_in_for(self, two):
         # the control of BW6: Kea's own result 2, asked again and again, keeps the first server the answer
@@ -568,7 +625,7 @@ class TestAFailedCallIsNotKeasRefusal:
             said.startswith("Kea's address answered with a redirect (HTTP 307)") and "refused the deletion" not in said
         )
 
-    def test_the_eleven_places_use_it_and_none_prints_a_reply_s_text_after_kea_s_name(self):
+    def test_the_places_use_it_and_none_prints_a_reply_s_text_after_kea_s_name(self):
         found = {}
         for name in ("api.py", "reservations.py"):
             tree = ast.parse((ROOT / "jen" / "routes" / name).read_text(encoding="utf-8"))
@@ -580,7 +637,8 @@ class TestAFailedCallIsNotKeasRefusal:
                 and node.func.attr == "failed_call_text"
             )
         # (Q275, BW15 R5) the two REST sites go through `api_error_from_kea`, which makes the one call in api.py
-        assert found == {"api.py": 1, "reservations.py": 6}
+        # (Q277) the IPv6 routes' two calls (the old Add and Delete) became one, `_kea_text`, which every IPv6 reservation route goes through: five
+        assert found == {"api.py": 1, "reservations.py": 5}
         api = (ROOT / "jen" / "routes" / "api.py").read_text(encoding="utf-8")
         assert api.count("return api_error_from_kea(result,") == 2
         for path in sorted((ROOT / "jen" / "routes").rglob("*.py")):

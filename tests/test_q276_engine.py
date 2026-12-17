@@ -171,14 +171,15 @@ class TestWhichEngine:
         assert kea_store.engine6() == engine
 
     def _applied(self, tmp_path, monkeypatch, body):
-        """`extensions.KEA6_DB_HOLDS_LEASES` as `AppConfig.apply()` derives it from a parsed jen.config."""
+        """`extensions.KEA6_DB_HOLDS_LEASES` as `AppConfig.apply()` derives it from a parsed jen.config: (Q277) `model.holds6`, the one
+        function `apply()` calls for it."""
         import configparser
 
-        from jen.services.kea_store.model import holds as _holds
+        from jen.services.kea_store.model import holds6
 
         cfg = configparser.ConfigParser()
         cfg.read_string(body)
-        return _holds(cfg.get("kea6_db", "leases", fallback=cfg.get("kea_db", "leases", fallback="yes")))
+        return holds6(cfg, "leases")
 
     @pytest.mark.parametrize(
         "body, holds",
@@ -188,6 +189,11 @@ class TestWhichEngine:
             ("[kea_db]\nhost = a\nleases = no\n[kea6_db]\nhost = b\nleases = yes\n", True),
             ("[kea_db]\nhost = a\n[kea6_db]\nhost = b\nleases = no\n", False),
             ("[kea6_db]\nhost = b\n", True),
+            # (Q277, W9 of the pass on Q276) the host line decides: a `[kea6_db]` with its own host does not read `[kea_db] leases`
+            ("[kea_db]\nhost = a\nleases = no\n[kea6_db]\nhost = b\n", True),
+            ("[kea_db]\nhost = a\nleases = no\n[kea6_db]\nhost =\n", True),
+            ("[kea_db]\nhost = a\nleases = no\n[kea6_db]\ndatabase = kea6\n", False),
+            ("[kea_db]\nhost = a\nleases = no\n[kea6_db]\ndatabase = kea6\nleases = yes\n", True),
         ],
     )
     def test_the_ipv6_switch_is_the_ipv4_one_unless_written(self, tmp_path, monkeypatch, body, holds):
@@ -196,10 +202,9 @@ class TestWhichEngine:
     def test_apply_assigns_it_with_exactly_that_expression(self):
         source = (ROOT / "jen/config.py").read_text(encoding="utf-8")
         assert source.count("extensions.KEA6_DB_HOLDS_LEASES = ") == 1
-        assert (
-            'extensions.KEA6_DB_HOLDS_LEASES = _holds(\n            cfg.get("kea6_db", "leases", fallback=cfg.get("kea_db", "leases", fallback="yes"))\n        )'
-            in source
-        )
+        assert 'extensions.KEA6_DB_HOLDS_LEASES = _holds6(cfg, "leases")' in source
+        assert source.count("extensions.KEA6_DB_HOLDS_HOSTS = ") == 1
+        assert 'extensions.KEA6_DB_HOLDS_HOSTS = _holds6(cfg, "reservations")' in source
 
 
 class TestTheDoor:
@@ -855,3 +860,53 @@ class TestReleaseOnKeasDatabase:
         assert kea_store.release_lease6("words", scope=EVERY) == 0
         assert kea_store.release_lease6("", scope=EVERY) == 0
         assert self._count(db) == seeded
+
+
+S3 = 2763
+
+
+def _add_hostnames(db, hostnames):
+    """One current lease per hostname in subnet S3, addresses in the order the names are given."""
+    with db.cursor() as cur:
+        for n, hostname in enumerate(hostnames, 1):
+            cur.execute(
+                "INSERT INTO lease6 (address, duid, valid_lifetime, expire, subnet_id, pref_lifetime, lease_type, iaid, prefix_len, hostname, "
+                "state) VALUES (%s, %s, 3600, FROM_UNIXTIME(%s), %s, 3000, 0, %s, 128, %s, 0)",
+                (
+                    ipaddress.IPv6Address(f"{PREFIX}8::{n:x}").packed,
+                    bytes.fromhex(f"0002ab{n:02x}"),
+                    int(time.time()) + 3000,
+                    S3,
+                    n,
+                    hostname,
+                ),
+            )
+    db.commit()
+
+
+class TestBothEnginesAnswerTheSameQ277:
+    """(Q277, BY10, BY19 of the pass on Q276) The search `::` and the hostname order, on both engines."""
+
+    def test_the_search_of_two_colons_answers_the_same_rows(self, db, seeded, monkeypatch):
+        query = Lease6Query(search="::", show_expired=True)
+        sql = kea_store.lease6_page(query, scope=EVERY)
+        _through_kea(db, monkeypatch)
+        api = kea_store.lease6_page(query, scope=EVERY)
+        assert api.rows == sql.rows
+        assert (api.total, api.expiring_soon) == (sql.total, sql.expiring_soon)
+        assert sql.total == 0, "`::` is an address, and no lease is at it and no name or DUID holds it"
+
+    def test_hostnames_that_differ_in_punctuation_digits_and_case_sort_alike(self, db, seeded, monkeypatch):
+        _add_hostnames(db, ["a_1", "a-1", "a.1", "a1", "A2", "", None, "zz_9", "ZZ-9"])
+        asked = [
+            Lease6Query(subnet_id=S3, sort="hostname"),
+            Lease6Query(subnet_id=S3, sort="hostname", desc=True),
+            Lease6Query(subnet_id=S3, sort="hostname", per_page=4, page=2),
+        ]
+        sql = [kea_store.lease6_page(query, scope=EVERY) for query in asked]
+        _through_kea(db, monkeypatch)
+        for query, expected in zip(asked, sql, strict=True):
+            api = kea_store.lease6_page(query, scope=EVERY)
+            assert api.rows == expected.rows, query
+        names = [row["hostname"] or "" for row in sql[0].rows]
+        assert names == ["", "", "a-1", "a.1", "a1", "A2", "a_1", "ZZ-9", "zz_9"]

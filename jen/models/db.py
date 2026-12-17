@@ -406,9 +406,9 @@ def kea6_db():
     """
     Yield a pooled connection for reading lease6/hosts/ipv6_reservations —
     v5.0 Phase 1. Same commit/rollback/return guarantees as jen_db()/kea_db().
-    Jen never writes through this connection (it doesn't own those tables,
-    same as lease4 today), but the same transactional discipline applies
-    regardless. Re-entrant on a thread, and one connection with `kea_db()` when both are served by one pool: see `_one_per_thread`.
+    (Q277, R9) Jen writes through this connection in one place: the SQL engine's IPv6 release deletes a row of `lease6`
+    (`kea_store/sql_engine.py::release_lease6`), as the IPv4 release deletes from `lease4` (Q266). Everything else it does here is a read, and the
+    same transactional discipline applies. Re-entrant on a thread, and one connection with `kea_db()` when both are served by one pool: see `_one_per_thread`.
     """
     with _one_per_thread("kea" if _kea6_targets_same_db() else "kea6", get_kea6_db) as db:
         yield db

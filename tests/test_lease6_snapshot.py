@@ -19,6 +19,16 @@ V6 = {501: {"name": "V6LAN", "cidr": "2001:db8:501::/64", "paired_subnet4_id": 1
 V6_UNPAIRED = {502: {"name": "V6UNPAIRED", "cidr": "2001:db8:502::/64", "paired_subnet4_id": None}}
 
 
+def _res6(subnet_id=None):
+    """(Q277) `kea6.get_ipv6_reservations` takes a scope and answers the door's rows, which carry more than the rows of this record did (the key, the
+    identifier's type by name, the source). The record is of the names every caller read until Q277: those are compared, with every subnet in scope."""
+    from jen.services import kea6 as _kea6
+    from jen.services.kea_store.model import Scope as _Scope
+
+    names = ("host_id", "duid_hex", "dhcp_identifier_type", "subnet_id", "hostname", "client_classes", "reservations")
+    return [{name: host[name] for name in names} for host in _kea6.get_ipv6_reservations(subnet_id, scope=_Scope.ALL)]
+
+
 @pytest.fixture
 def v6_world(monkeypatch):
     """IPv6 on, two v6 subnets configured, scripted AGGREGATE v6 readers (v5.68.0-beta.18: two queries for the whole map), clean history."""
@@ -184,7 +194,7 @@ class TestTheAggregateCountsMatchTheReaders:
     def test_reservations_by_type(self, seeded):
         counted = kea6.count_reservations6_by_subnet()
         listed = {}
-        for host in kea6.get_ipv6_reservations(subnet_id=771):
+        for host in _res6(subnet_id=771):
             for r in host["reservations"]:
                 listed[r["type_name"]] = listed.get(r["type_name"], 0) + 1
         assert counted == {771: {"IA_NA": 2, "IA_PD": 1}}

@@ -983,7 +983,15 @@ def take_lease6_snapshot():
     except __store.SAID_WHY as e:
         logger.warning(f"IPv6 snapshot skipped, the leases could not be read: {e.sentence}")
         return
-    reservations = _kea6.count_reservations6_by_subnet() if __store.supports("ipv6")[0] else None
+    # (Q277) the reservations are read through the door, from every source kea-dhcp6 has; a read that was refused leaves the two
+    # reserved columns NULL, as an install that could not read IPv6 reservations always did
+    try:
+        reservations = _kea6.count_reservations6_by_subnet()
+    except __store.SAID_WHY as e:
+        logger.warning(
+            f"IPv6 snapshot: the reservations could not be read, so their counts are left empty: {e.sentence}"
+        )
+        reservations = None
     with __jen_db_ctx() as jdb, jdb.cursor() as jcur:
         for subnet_id in list(extensions.SUBNET6_MAP):
             active = leases.get(subnet_id, {})

@@ -24,7 +24,7 @@
 
 Before installing Jen, prepare your Kea server.
 
-**The two MySQL steps below are optional.** They give Jen an account on Kea's own MySQL or MariaDB database. A Kea that keeps its leases in a lease file (`memfile`, Kea's default) or in PostgreSQL, or whose database you give Jen no account on, needs neither: leave Kea's database empty in the setup wizard and Jen reads leases and reservations through Kea's API (the lease commands hook, `libdhcp_lease_cmds.so`, and for reservations in a hosts database the host commands hook). Features that work only on Kea's MySQL tables, such as migrating Kea's database, say so on their page. IPv6 and the bundled plugins still need Kea's MySQL database in this release. Jen's own database (the last step below) is always MariaDB or MySQL.
+**The two MySQL steps below are optional.** They give Jen an account on Kea's own MySQL or MariaDB database. A Kea that keeps its leases in a lease file (`memfile`, Kea's default) or in PostgreSQL, or whose database you give Jen no account on, needs neither: leave Kea's database empty in the setup wizard and Jen reads leases and reservations through Kea's API (the lease commands hook, `libdhcp_lease_cmds.so`, and for reservations in a hosts database the host commands hook). Features that work only on Kea's MySQL tables, such as migrating Kea's database, say so on their page. The bundled plugins still need Kea's MySQL database in this release; IPv6 does not (7.4.0-beta.1). Jen's own database (the last step below) is always MariaDB or MySQL.
 
 ### Enable Remote MySQL Access
 

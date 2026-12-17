@@ -45,7 +45,7 @@ def _JEN_VERSION():
     return JEN_VERSION
 
 
-def _get_ipv6_dashboard_summary(visible6):
+def _get_ipv6_dashboard_summary(visible6, cards=None):
     """
     v5.0 Phase 2 — Dashboard's answer to "genuinely v6-aware stats OR an
     explicit v4-only label, never a silently-incomplete number" (plan
@@ -70,7 +70,9 @@ def _get_ipv6_dashboard_summary(visible6):
         return None
     # (Q276) the active figure is ONE count over exactly those subnets (`ipv6_cards`); a count that could not be read is `None` with the
     # store's sentence, printed "Not read": it was no card at all (the whole summary None) or a zero.
-    return __cards.totals(__cards.subnet6_cards(visible6))
+    # (Q277, BY8) a page that has already built its cards passes them: the counts are read ONCE per render, not once for the summary and once
+    # for the cards (a kea-dhcp6 that hangs cost two timeouts)
+    return __cards.totals(__cards.subnet6_cards(visible6) if cards is None else cards)
 
 
 def _get_subnets6_data(accessible_v4_ids) -> list:
@@ -196,6 +198,9 @@ def dashboard():
     except Exception as e:
         logger.error(f"Dashboard recent leases error: {e}")
 
+    subnets6 = _get_subnets6_data(
+        set(accessible_subnet_map.keys())
+    )  # (Q277, BY8) read once: the summary is computed from these cards
     template_vars = {
         "stats": stats,
         "recent": recent,
@@ -207,8 +212,8 @@ def dashboard():
         "device_info": device_info,
         "get_manufacturer_icon_url": __fp.get_manufacturer_icon_url,
         "device_type_display": __fp.DEVICE_TYPE_DISPLAY,
-        "ipv6_summary": _get_ipv6_dashboard_summary(accessible_subnet6_map()),
-        "subnets6": _get_subnets6_data(set(accessible_subnet_map.keys())),
+        "ipv6_summary": _get_ipv6_dashboard_summary(accessible_subnet6_map(), cards=subnets6),
+        "subnets6": subnets6,
         "kea_config_error": kea_config_error,
         "widget_catalog": __dprefs.catalog_for(current_user.role in ("admin", "superadmin")),
     }
@@ -1000,27 +1005,30 @@ def prometheus_metrics():
             "# HELP jen_subnet6_active_leases Number of active IPv6 leases per subnet, by lease type (IA_NA address vs IA_PD delegated prefix)"
         )
         lines.append("# TYPE jen_subnet6_active_leases gauge")
-        # (Q276) ONE count over every configured subnet; a count that could not be read prints no line, never a 0
+        # (Q276) ONE count over every configured subnet; a count that could not be read prints no line, never a 0.
+        # (Q277, BY9) A count that WAS read prints a 0 for each subnet and each of IA_NA and IA_PD that holds no lease (IA_TA only when it is
+        # not 0), so a series that is missing means the count was not read.
         counts, _why = __cards.read_lease_counts(extensions.SUBNET6_MAP)
         if counts is not None:
             for subnet_id, info in extensions.SUBNET6_MAP.items():
-                for type_name, cnt in counts.get(subnet_id, {}).items():
-                    if cnt:
+                held = counts.get(subnet_id, {})
+                for type_name in ("IA_NA", "IA_TA", "IA_PD"):
+                    cnt = held.get(type_name, 0)
+                    if cnt or type_name != "IA_TA":
                         lines.append(
                             f'jen_subnet6_active_leases{{subnet="{_prom_label(info["name"])}",cidr="{_prom_label(info["cidr"])}",type="{_prom_label(type_name)}"}} {cnt}'
                         )
 
         lines.append("# HELP jen_subnet6_reserved_hosts Number of static IPv6 host reservations per subnet")
         lines.append("# TYPE jen_subnet6_reserved_hosts gauge")
-        try:
-            # (Q276) the reservation half asks whether reservations are readable first; no line where they are not
-            for subnet_id, info in extensions.SUBNET6_MAP.items() if __store.supports("ipv6")[0] else ():
-                cnt = len(__kea6.get_ipv6_reservations(subnet_id=subnet_id))
+        # (Q277) ONE read of the reservations of every configured subnet, wherever kea-dhcp6 keeps them (it was one read of Kea's tables
+        # per subnet). A read that could not be made prints no line, never a 0; one that was made prints a 0 for a subnet with none.
+        reserved, _why = __cards.read_reserved_counts(extensions.SUBNET6_MAP)
+        if reserved is not None:
+            for subnet_id, info in extensions.SUBNET6_MAP.items():
                 lines.append(
-                    f'jen_subnet6_reserved_hosts{{subnet="{_prom_label(info["name"])}",cidr="{_prom_label(info["cidr"])}"}} {cnt}'
+                    f'jen_subnet6_reserved_hosts{{subnet="{_prom_label(info["name"])}",cidr="{_prom_label(info["cidr"])}"}} {reserved.get(subnet_id, 0)}'
                 )
-        except Exception:
-            pass
 
         lines.append("# HELP jen_kea6_up Whether kea-dhcp6 is reachable")
         lines.append("# TYPE jen_kea6_up gauge")

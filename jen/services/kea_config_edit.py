@@ -1324,3 +1324,118 @@ def delete_reservations4(cfg, targets):
         removed += len(existing) - len(kept)
         existing[:] = kept
     return cfg, ("ok" if removed else "notfound")
+
+
+# ── (Q277) IPv6 reservations in kea-dhcp6's configuration file ────────────────────────────────────────────────────────────────────────────
+# The twins of the three functions above for `Dhcp6`: its global `reservations` (subnet 0) and each `subnet6`'s own list. A reservation
+# there has `ip-addresses` (a list) and `prefixes` (a list of "address/length") where an IPv4 one has `ip-address`.
+
+
+def _reservation_holder6(cfg, subnet_id):
+    """The dict whose `reservations` list is IPv6 subnet `subnet_id`'s: `Dhcp6` itself for 0, else the subnet, in a shared network or
+    not. None when this configuration has no such subnet."""
+    section = cfg.get("Dhcp6") if isinstance(cfg, dict) else None
+    if not isinstance(section, dict):
+        return None
+    if subnet_id == 0:
+        return section
+    for subnet in _iter_subnets(cfg, "Dhcp6", "subnet6"):
+        if subnet.get("id") == subnet_id:
+            return subnet
+    return None
+
+
+def _reserved6(reservation) -> set:
+    """Every address and prefix a reservation holds, each in its canonical spelling (text that is no address is kept as it is)."""
+    import ipaddress
+
+    out = set()
+    if not isinstance(reservation, dict):
+        return out
+    for address in reservation.get("ip-addresses") or []:
+        try:
+            out.add(str(ipaddress.IPv6Address(str(address).strip())))
+        except ValueError:
+            out.add(str(address))
+    for prefix in reservation.get("prefixes") or []:
+        address, slash, length = str(prefix).strip().partition("/")
+        try:
+            out.add(f"{ipaddress.IPv6Address(address)}/{int(length)}" if slash else str(prefix))
+        except ValueError:
+            out.add(str(prefix))
+    return out
+
+
+def add_reservations6(cfg, items):
+    """Add IPv6 reservations to kea-dhcp6's configuration file. `items` is a list of `(subnet_id, reservation)`, each reservation as
+    Kea writes one in a subnet (no `subnet-id` of its own). Returns (cfg, code): "ok"; "nosubnet"; "exists" when the file already
+    reserves that client, or one of those addresses or prefixes, in that subnet; "invalid" for a reservation with no identifier Kea
+    knows. Any code but "ok" leaves the configuration as it was. The address half of "exists" is Kea's own rule: where the
+    configuration says `ip-reservations-unique: false` a second client may be reserved what another has."""
+    cfg = copy.deepcopy(cfg)
+    section = cfg.get("Dhcp6") if isinstance(cfg, dict) else None
+    addresses_are_unique = not (isinstance(section, dict) and section.get("ip-reservations-unique") is False)
+    for subnet_id, reservation in items:
+        holder = _reservation_holder6(cfg, subnet_id)
+        if holder is None:
+            return cfg, "nosubnet"
+        id_name, hexed = _reservation_identity(reservation)
+        if id_name is None or hexed is None:
+            return cfg, "invalid"
+        existing = holder.get("reservations")
+        if not isinstance(existing, list):
+            existing = []
+            holder["reservations"] = existing
+        wanted = _reserved6(reservation)
+        for held in existing:
+            if _is_reservation_of(held, id_name, hexed):
+                return cfg, "exists"
+            if addresses_are_unique and wanted & _reserved6(held):
+                return cfg, "exists"
+        added = copy.deepcopy(reservation)
+        added.pop("subnet-id", None)
+        existing.append(added)
+    return cfg, "ok"
+
+
+def replace_reservation6(cfg, subnet_id, id_name, identifier_hex, new):
+    """Put `new` in the place of the IPv6 reservation of one client in one subnet. Returns (cfg, code): "ok", "nochange", "notfound"
+    when this configuration does not hold it, or "exists" when `new` holds an address or prefix that a different reservation of that
+    subnet has (and the configuration does not say `ip-reservations-unique: false`)."""
+    cfg = copy.deepcopy(cfg)
+    section = cfg.get("Dhcp6") if isinstance(cfg, dict) else None
+    addresses_are_unique = not (isinstance(section, dict) and section.get("ip-reservations-unique") is False)
+    holder = _reservation_holder6(cfg, subnet_id)
+    existing = holder.get("reservations") if holder is not None else None
+    if not isinstance(existing, list):
+        return cfg, "notfound"
+    for index, held in enumerate(existing):
+        if _is_reservation_of(held, id_name, identifier_hex):
+            replacement = copy.deepcopy(new)
+            replacement.pop("subnet-id", None)
+            if replacement == held:
+                return cfg, "nochange"
+            wanted = _reserved6(replacement)
+            if addresses_are_unique and any(
+                wanted & _reserved6(another) for place, another in enumerate(existing) if place != index
+            ):
+                return cfg, "exists"
+            existing[index] = replacement
+            return cfg, "ok"
+    return cfg, "notfound"
+
+
+def delete_reservations6(cfg, targets):
+    """Remove IPv6 reservations from kea-dhcp6's configuration file. `targets` is a list of `(subnet_id, id_name, identifier_hex)`.
+    Returns (cfg, code): "ok" when at least one was there and is gone, "notfound" when this configuration held none of them."""
+    cfg = copy.deepcopy(cfg)
+    removed = 0
+    for subnet_id, id_name, identifier_hex in targets:
+        holder = _reservation_holder6(cfg, subnet_id)
+        existing = holder.get("reservations") if holder is not None else None
+        if not isinstance(existing, list):
+            continue
+        kept = [held for held in existing if not _is_reservation_of(held, id_name, identifier_hex)]
+        removed += len(existing) - len(kept)
+        existing[:] = kept
+    return cfg, ("ok" if removed else "notfound")

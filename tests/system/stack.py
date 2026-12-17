@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -108,6 +109,61 @@ def sh(container, script, **kw) -> subprocess.CompletedProcess:
 
 def file_exists(container, path) -> bool:
     return dexec(container, "test", "-e", path, check=False).returncode == 0
+
+
+#: (Q277) the most of one Kea log file the artifact carries (the tail), and the directory the daemons of a Kea node write in
+KEA_LOG_CAP = 5 * 1024 * 1024
+KEA_LOG_DIR = "/var/log/kea"
+_PASSWORD_JSON = re.compile(r'("password"\s*:\s*")(?:[^"\\]|\\.)*(")', re.IGNORECASE)
+_PASSWORD_PAIR = re.compile(r"(\bpassword\s*=\s*)[^\s,;\"']+", re.IGNORECASE)
+
+
+def redact_kea_log(text: str) -> str:
+    """(Q277) A Kea log line that carries its configuration (the DHCP4_CONFIG_RECEIVED line at a debug level) names the database password as `"password": "..."`, and
+    a database access line may name it as `password=...`: both values are replaced before a log leaves the node."""
+    return _PASSWORD_PAIR.sub(r"\1[redacted]", _PASSWORD_JSON.sub(r"\1[redacted]\2", text))
+
+
+def collect_kea_logs(container, dest: Path, *, cap: int = KEA_LOG_CAP) -> list:
+    """(Q277) Copy every file of /var/log/kea in `container` into `dest/<name>`: the last `cap` bytes of it, redacted. Never raises (it runs in a `finally`, and a node
+    that is gone is a note in `dest/_collect.txt`, not a second failure). Returns the names written."""
+    dest.mkdir(parents=True, exist_ok=True)
+    written = []
+    try:
+        listing = subprocess.run(
+            ["docker", "exec", container, "sh", "-c", f'for f in {KEA_LOG_DIR}/*; do [ -f "$f" ] && echo "$f"; done'],
+            capture_output=True,
+            timeout=60,
+        )
+        names = [n for n in listing.stdout.decode("utf-8", "replace").splitlines() if n.startswith(KEA_LOG_DIR + "/")]
+        if listing.returncode != 0 or not names:
+            (dest / "_collect.txt").write_text(
+                f"no files read from {KEA_LOG_DIR} in {container} (exit {listing.returncode}): "
+                f"{listing.stderr.decode('utf-8', 'replace')[-300:]}\n",
+                encoding="utf-8",
+            )
+        for path in names:
+            try:
+                p = subprocess.run(
+                    ["docker", "exec", container, "tail", "-c", str(cap), path], capture_output=True, timeout=120
+                )
+                data = p.stdout
+                if len(data) >= cap and b"\n" in data:
+                    data = data.split(b"\n", 1)[
+                        1
+                    ]  # the cut fell inside a line: drop the partial one, it could hold half a password
+                text = redact_kea_log(data.decode("utf-8", "replace"))
+                (dest / os.path.basename(path)).write_bytes(
+                    text.encode("utf-8")
+                )  # bytes: no newline translation on any host
+                written.append(os.path.basename(path))
+            except Exception as e:  # one unreadable file never costs the others
+                (dest / (os.path.basename(path) + ".error.txt")).write_text(
+                    f"{type(e).__name__}: {e}\n", encoding="utf-8"
+                )
+    except Exception as e:
+        (dest / "_collect.txt").write_text(f"{type(e).__name__}: {e}\n", encoding="utf-8")
+    return written
 
 
 def wait_for(predicate, *, timeout=60, interval=0.5, what="condition"):

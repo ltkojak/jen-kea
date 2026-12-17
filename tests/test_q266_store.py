@@ -728,7 +728,8 @@ class TestARouteShowsOnlyTheStoresOwnSentence:
         # (Q275) the IPv6 Leases and Devices lists say the store's sentence where no database is configured for IPv6: seven in leases, two in devices
         # (Q276) releasing an IPv6 lease and a bulk release of them say the store's sentence: nine in leases; the search page says it for the
         # IPv6 leases it could not read as it does for the IPv4 ones: two in search
-        assert counts == {"leases": 9, "subnets": 3, "devices": 2, "search": 2, "dashboard": 1}
+        # (Q277) the search page says it for the IPv6 reservations it could not read too (that read found nothing and said nothing): three in search
+        assert counts == {"leases": 9, "subnets": 3, "devices": 2, "search": 3, "dashboard": 1}
 
 
 class TestAnUpgradeKeepsKeaDb:

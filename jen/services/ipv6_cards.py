@@ -4,8 +4,8 @@ jen/services/ipv6_cards.py
 (Q276) The IPv6 figures the dashboard, the Subnets page and `/metrics` print for a set of IPv6 subnets, from ONE lease read.
 
 A count that could not be read is `None` with the store's sentence beside it, never a zero: the page prints "Not read" (the sentence as its
-title) where the figure would be. The reserved figure is the reservation half's: it is `None` where the install cannot read IPv6
-reservations (`kea_store.supports("ipv6")`), while the lease figure is still shown.
+title) where the figure would be. The reserved figure is the reservation half's, from ONE read of the reservations (Q277: it was one
+read per subnet, of Kea's tables only): it is `None` where they could not be read, while the lease figure is still shown.
 """
 
 import logging
@@ -30,16 +30,24 @@ def read_lease_counts(subnet_ids) -> tuple:
         return None, ""
 
 
-def _reserved_of(subnet_id, readable: bool, why: str) -> tuple:
-    if not readable:
-        return None, why
+def read_reserved_counts(subnet_ids) -> tuple:
+    """(Q277) `({subnet id: clients with a reservation there}, "")` from ONE read of the IPv6 reservations of exactly those subnets,
+    wherever kea-dhcp6 keeps them, or `(None, sentence)` when they could not be read. A database reservation the configuration file
+    also holds is counted once."""
+    wanted = [subnet_id for subnet_id in subnet_ids if isinstance(subnet_id, int) and not isinstance(subnet_id, bool)]
     try:
-        return len(__kea6.get_ipv6_reservations(subnet_id=subnet_id)), ""
+        rows = __store.reservations6(scope=__store.Scope.of(wanted)).rows
     except __store.SAID_WHY as e:
+        logger.warning(f"IPv6 reservation counts not read: {e}")
         return None, e.sentence
     except Exception as e:
-        logger.error(f"IPv6 reservation count not read for subnet {subnet_id}: {e}")
+        logger.error(f"IPv6 reservation counts not read: {e}")
         return None, ""
+    out = dict.fromkeys(wanted, 0)
+    for row in rows:
+        if not row["shadowed"] and row["subnet_id"] in out:
+            out[row["subnet_id"]] += 1
+    return out, ""
 
 
 def subnet6_cards(visible: dict) -> list:
@@ -47,10 +55,10 @@ def subnet6_cards(visible: dict) -> list:
     current leases of every type, or None) and `reserved` (or None). `active_why` / `reserved_why` (the store's sentence) are present only
     where their figure is None and the store gave one, so a card of figures that were read has the keys it always had."""
     counts, active_why = read_lease_counts(visible)
-    readable, reserved_why = __store.supports("ipv6")
+    reserved_counts, why = read_reserved_counts(visible)
     cards = []
     for subnet_id, info in visible.items():
-        reserved, why = _reserved_of(subnet_id, readable, reserved_why)
+        reserved = None if reserved_counts is None else reserved_counts.get(subnet_id, 0)
         card = {
             "id": subnet_id,
             "name": info["name"],

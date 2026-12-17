@@ -65,6 +65,16 @@ NAMES = sorted(
 KEA_CALLS = []
 
 
+def _res6(subnet_id=None):
+    """(Q277) `kea6.get_ipv6_reservations` takes a scope and answers the door's rows, which carry more than the rows of this record did (the key, the
+    identifier's type by name, the source). The record is of the names every caller read until Q277: those are compared, with every subnet in scope."""
+    from jen.services import kea6 as _kea6
+    from jen.services.kea_store.model import Scope as _Scope
+
+    names = ("host_id", "duid_hex", "dhcp_identifier_type", "subnet_id", "hostname", "client_classes", "reservations")
+    return [{name: host[name] for name in names} for host in _kea6.get_ipv6_reservations(subnet_id, scope=_Scope.ALL)]
+
+
 def _kea_reply(command, *args, **kwargs):
     arguments = kwargs.get("arguments")
     if arguments is None and args and isinstance(args[0], dict):
@@ -689,13 +699,12 @@ def _(ctx):
 
 @capture("ipv6 reservations (row 67)", who="none")
 def _(ctx):
-    from jen.services import kea6
 
     return _norm(
         {
-            "every subnet": kea6.get_ipv6_reservations(),
-            "subnet 61": kea6.get_ipv6_reservations(61),
-            "no such subnet": kea6.get_ipv6_reservations(62),
+            "every subnet": _res6(),
+            "subnet 61": _res6(61),
+            "no such subnet": _res6(62),
         }
     )
 

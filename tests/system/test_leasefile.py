@@ -512,3 +512,175 @@ def test_34_ipv6_leases_are_read_from_kea_dhcp6_and_released_there(stack):
         _s34_up()  # leave the stack as it was found: the daemon running, the leases it was given taken away, IPv6 off again
         _s34_clean()
         _s34_switch(False)
+
+
+# ── 35. an IPv6 reservation in kea-dhcp6's configuration FILE, on both hosts (Q277) ───────────────────────────────────
+
+S35_SUBNET = 1
+S35_ADDRESS = "2001:db8:276::50"
+S35_ADDRESS2 = "2001:db8:276::51"
+S35_DUID = "00:03:00:01:02:aa:35:00:00:01"
+S35_HEX = S35_DUID.replace(":", "")
+S35_KEY = f"6~{S35_SUBNET}~duid~{S35_HEX}"
+S35_HOSTNAME = "sys35-res"
+S35_EDITED = "sys35-res-edited"
+S35_NOTE = "sys35 note written on the edit form"
+
+
+def _s35_up(node):
+    """kea-dhcp6 of one node runs and answers (a no-op when it does)."""
+    st.sh(node, "/usr/local/bin/keactl6 start", check=False)
+    st.wait_for(
+        lambda: st.kea_answers(node.replace("sys-", ""), st.KEA6_PORT),
+        timeout=120,
+        interval=3,
+        what=f"kea-dhcp6 on {node} answering on its control socket",
+    )
+
+
+def _s35_row(rows):
+    return next((row for row in rows if _identifier(row) == S35_HEX), None)
+
+
+def _s35_in_daemon(node):
+    """The client's reservation as the RUNNING kea-dhcp6 of that node holds it (its own `config-get`), None when it holds none, "unanswered" when it does not answer."""
+    reply = st.kea_command(node.replace("sys-", ""), "config-get", st.KEA6_PORT)
+    if not reply or reply.get("result") != 0:
+        return "unanswered"
+    subnet = next(s for s in reply["arguments"]["Dhcp6"]["subnet6"] if s["id"] == S35_SUBNET)
+    return _s35_row(subnet.get("reservations") or [])
+
+
+def _s35_in_file(node):
+    """The same from the file the daemon reads on that host."""
+    subnet = next(
+        s for s in json.loads(st.dexec(node, "cat", st.KEA6_CONF).stdout)["Dhcp6"]["subnet6"] if s["id"] == S35_SUBNET
+    )
+    return _s35_row(subnet.get("reservations") or [])
+
+
+def _s35_running(node):
+    return st.dexec(node, "/usr/local/bin/keactl6", "running", check=False).returncode == 0
+
+
+def _s35_states():
+    return {
+        node: {"daemon": _s35_in_daemon(node), "file": _s35_in_file(node), "running": _s35_running(node)}
+        for node in (st.KEA_A, st.KEA_B)
+    }
+
+
+def _s35_both_hosts(want, what):
+    """Wait until, on BOTH hosts, the daemon's `config-get` and the file agree with `want` (a test of the client's reservation: a dict or None) and kea-dhcp6 runs."""
+
+    def agree():
+        states = _s35_states()
+        return all(
+            s["running"] and s["daemon"] != "unanswered" and want(s["daemon"]) and want(s["file"])
+            for s in states.values()
+        )
+
+    try:
+        st.wait_for(agree, timeout=90, interval=3, what=what)
+    except AssertionError as e:
+        raise AssertionError(f"INVARIANT: {what}: {_s35_states()}") from e
+
+
+def test_35_an_ipv6_reservation_added_edited_and_deleted_in_jen_is_written_to_kea_dhcp6s_file_on_both_hosts(stack):
+    """INVARIANT (Q277): with no Kea database (kea-dhcp6 here keeps its leases in a file and has no hosts database), a reservation of IPv6 added, edited and deleted through Jen's
+    pages is written by Jen's change set, over SSH, into /etc/kea/kea-dhcp6.conf on BOTH Kea hosts, and kea-dhcp6 is restarted on both. The witness after each step is the daemon's
+    own `config-get` (asked of each node) beside the file, and that kea-dhcp6 runs: the reservation is in both after the add, shows its new hostname and second address after the
+    edit (and the list page shows the note the edit saved), and is in neither after the delete.
+    STAND-INS: there is no systemd in a container, so `compose/kea-node/systemctl` answers the helper's `systemctl restart`, `is-active` and `show` for a kea-dhcp6 unit with
+    `keactl6` (Q277 taught it: until then it restarted kea-dhcp4 for any unit, so kea-dhcp6 never read a file Jen had written); there is no DHCPv6 client, and the daemons have no interface
+    to hear one on. The helper, SSH, the change set, the file and the daemons are real. Both files are put back as found afterward (the per-scenario heal restores kea-dhcp4's only)."""
+    web = st.Web().login()
+    nodes = (st.KEA_A, st.KEA_B)
+    originals = {node: st.dexec(node, "cat", st.KEA6_CONF).stdout for node in nodes}
+    for node in nodes:
+        _s35_up(node)
+    try:
+        _s34_switch(True)
+        st.wait_for(
+            lambda: web.get("/reservations/add6", allow_redirects=False).status_code == 200,
+            timeout=90,
+            interval=3,
+            what="Jen's IPv6 gate open",
+        )
+        for node in nodes:
+            assert _s35_in_daemon(node) is None and _s35_in_file(node) is None, (
+                f"the scenario's premise: {node} reserves nothing for that client yet"
+            )
+
+        # added
+        r = web.post(
+            "/reservations/add6",
+            data={
+                "subnet_id": str(S35_SUBNET),
+                "id_type": "duid",
+                "identifier": S35_DUID,
+                "hostname": S35_HOSTNAME,
+                "addresses": S35_ADDRESS,
+                "prefix": "",
+                "prefix_len": "",
+            },
+            page="/reservations/add6",
+            allow_redirects=False,
+        )
+        assert r.status_code == 302, (
+            f"INVARIANT: Jen accepted the reservation (a refusal is a 400 that says why): {r.status_code} {re.sub(r'<[^>]+>', ' ', r.text)[-800:]}"
+        )
+        _s35_both_hosts(
+            lambda row: bool(row) and row.get("hostname") == S35_HOSTNAME and row.get("ip-addresses") == [S35_ADDRESS],
+            "after the add, both hosts' kea-dhcp6 and file hold the reservation and kea-dhcp6 runs",
+        )
+
+        # edited, on the page its key names
+        edit_path = f"/reservations/edit6/{S35_KEY}"
+        form = web.get(edit_path)
+        assert form.status_code == 200 and S35_HOSTNAME in form.text and S35_ADDRESS in form.text, (
+            f"INVARIANT: the edit page of the key draws the reservation from the file: {form.status_code} {re.sub(r'<[^>]+>', ' ', form.text)[-600:]}"
+        )
+        seen = re.search(r'name="seen"\s+value="([^"]*)"', form.text)
+        assert seen, "the edit form carries `seen`"
+        r = web.post(
+            edit_path,
+            data={
+                "seen": seen.group(1),
+                "hostname": S35_EDITED,
+                "addresses": f"{S35_ADDRESS}\n{S35_ADDRESS2}",
+                "prefixes": "",
+                "notes": S35_NOTE,
+            },
+            page=edit_path,
+        )
+        assert r.status_code == 200 and "Reservation updated." in r.text, (
+            f"INVARIANT: Jen says the reservation was updated: {r.status_code} {re.sub(r'<[^>]+>', ' ', r.text)[-800:]}"
+        )
+        _s35_both_hosts(
+            lambda row: (
+                bool(row)
+                and row.get("hostname") == S35_EDITED
+                and row.get("ip-addresses") == [S35_ADDRESS, S35_ADDRESS2]
+            ),
+            "after the edit, both hosts' kea-dhcp6 and file hold the new hostname and both addresses and kea-dhcp6 runs",
+        )
+        listed = re.sub(r"<[^>]+>", " ", web.get("/reservations", params={"view": "v6"}).text)
+        assert S35_EDITED in listed and S35_NOTE in listed, (
+            f"INVARIANT: the IPv6 Reservations list shows the reservation from the file with its note: {listed[-800:]}"
+        )
+
+        # deleted
+        r = web.post(f"/reservations/delete6/{S35_KEY}", page=edit_path, allow_redirects=False)
+        assert r.status_code == 302, f"Jen answered the delete with a redirect: {r.status_code}"
+        _s35_both_hosts(
+            lambda row: row is None, "after the delete, neither host's kea-dhcp6 nor file holds it and kea-dhcp6 runs"
+        )
+    finally:
+        # the files as found, the daemons on them, IPv6 off again
+        for node in nodes:
+            st.dexec(node, "sh", "-c", f"cat > {st.KEA6_CONF}", input=originals[node], check=False)
+            st.dexec(node, "/usr/local/bin/keactl6", "restart", check=False)
+        for node in nodes:
+            _s35_up(node)
+        _s34_switch(False)

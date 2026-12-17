@@ -4150,6 +4150,9 @@ S33_LEASE_DUID = "00:03:00:01:02:aa:33:00:00:01"
 S33_RESERVATION_ADDRESS = "2001:db8:1::160"
 S33_RESERVATION_DUID = "00:03:00:01:02:aa:33:00:00:02"
 S33_RESERVATION_HOSTNAME = "sys33-res"
+S33_EDITED_HOSTNAME = "sys33-res-edited"  # (Q277) what the edit form changes the hostname to
+S33_NOTE = "sys33 note written on the edit form"  # (Q277) and the note it saves, which the list page then shows
+S33_KEY = f"6~{S33_SUBNET}~duid~{S33_RESERVATION_DUID.replace(':', '')}"  # (Q277) the reservation's key: the edit page's and the delete's URL
 
 S33_SWITCH_SCRIPT = """
 from jen.models import user
@@ -4216,12 +4219,13 @@ def _s33_switch(web, on):
     )
 
 
-def test_33_the_ipv6_pages_show_what_a_real_kea_dhcp6_holds_and_a_reservation_added_and_deleted_in_jen_is_the_daemons(
+def test_33_the_ipv6_pages_show_what_a_real_kea_dhcp6_holds_and_a_reservation_added_edited_and_deleted_in_jen_is_the_daemons(
     stack,
 ):
     """INVARIANT (Q275, the behavior of today): with IPv6 on, (a) a lease kea-dhcp6 holds in MariaDB is a row of Jen's IPv6 Leases page, with its address and its DUID; (b) a
-    reservation added through Jen's own form is the host kea-dhcp6 itself then answers `reservation-get` with, by subnet and DUID, holding the address that was typed; (c) deleting it
-    through Jen makes the daemon answer `reservation-get` with result 3 (not found), and the lease beside it is untouched.
+    reservation added through Jen's own form is the host kea-dhcp6 itself then answers `reservation-get` with, by subnet and DUID, holding the address that was typed; (b2) (Q277)
+    the edit page of that reservation, opened by its key, saves a new hostname and a note: the daemon's own `reservation-get` shows the new hostname and still the address, and the
+    IPv6 Reservations list shows the note; (c) deleting it through Jen makes the daemon answer `reservation-get` with result 3 (not found), and the lease beside it is untouched.
     STAND-INS: there is no DHCPv6 client, and the daemon has no interface to hear one on (`interfaces: []`, a fixed `server-id`), so the lease is added with the daemon's own
     `lease6-add`; there is no systemd in a container (`compose/kea-node/keactl6` starts the daemon). The daemon, its MariaDB database (Kea's own schema from `kea-admin db-init`)
     and Jen's reads and writes are real. It is a record of today's pages, not a defense of a rule: a release that changes what these pages read changes this scenario with them."""
@@ -4264,9 +4268,10 @@ def test_33_the_ipv6_pages_show_what_a_real_kea_dhcp6_holds_and_a_reservation_ad
             "/reservations/add6",
             data={
                 "subnet_id": str(S33_SUBNET),
-                "duid": S33_RESERVATION_DUID,
+                "id_type": "duid",
+                "identifier": S33_RESERVATION_DUID,
                 "hostname": S33_RESERVATION_HOSTNAME,
-                "address": S33_RESERVATION_ADDRESS,
+                "addresses": S33_RESERVATION_ADDRESS,
                 "prefix": "",
                 "prefix_len": "",
             },
@@ -4284,13 +4289,44 @@ def test_33_the_ipv6_pages_show_what_a_real_kea_dhcp6_holds_and_a_reservation_ad
         )
         assert host.get("hostname") == S33_RESERVATION_HOSTNAME, f"INVARIANT: and its hostname: {got}"
 
-        # (c) deleted in Jen, gone from the daemon
-        r = web.post(
-            "/reservations/delete6",
-            data={"subnet_id": str(S33_SUBNET), "duid": S33_RESERVATION_DUID},
-            page="/reservations/add6",
-            allow_redirects=False,
+        # (b2) (Q277) edited on the page its key names: the daemon holds the new hostname and still the address, and the list shows the note
+        edit_path = f"/reservations/edit6/{S33_KEY}"
+        form = web.get(edit_path)
+        assert form.status_code == 200, f"INVARIANT: the edit page of the key answers: {form.status_code}"
+        assert S33_RESERVATION_HOSTNAME in form.text and S33_RESERVATION_ADDRESS in form.text, (
+            "INVARIANT: the edit page draws the reservation as the daemon holds it"
         )
+        seen = re.search(r'name="seen"\s+value="([^"]*)"', form.text)
+        assert seen, "the edit form carries `seen` (what it drew), the guard against saving over a changed reservation"
+        r = web.post(
+            edit_path,
+            data={
+                "seen": seen.group(1),
+                "hostname": S33_EDITED_HOSTNAME,
+                "addresses": S33_RESERVATION_ADDRESS,
+                "prefixes": "",
+                "notes": S33_NOTE,
+            },
+            page=edit_path,
+        )
+        assert r.status_code == 200 and "Reservation updated." in r.text, (
+            f"INVARIANT: Jen says the reservation was updated: {r.status_code} {re.sub(r'<[^>]+>', ' ', r.text)[-800:]}"
+        )
+        edited = _s33_reservation()
+        assert edited and edited.get("result") == 0, (
+            f"INVARIANT: kea-dhcp6 still answers reservation-get for it: {edited}"
+        )
+        held = (edited.get("arguments") or {}).get("host") or edited.get("arguments") or {}
+        assert held.get("hostname") == S33_EDITED_HOSTNAME, f"INVARIANT: the daemon holds the new hostname: {edited}"
+        assert held.get("ip-addresses") == [S33_RESERVATION_ADDRESS], f"INVARIANT: and still the address: {edited}"
+        listed = web.get("/reservations", params={"view": "v6"})
+        listed_text = re.sub(r"<[^>]+>", " ", listed.text)
+        assert listed.status_code == 200 and S33_NOTE in listed_text and S33_EDITED_HOSTNAME in listed_text, (
+            f"INVARIANT: the IPv6 Reservations list shows the note and the new hostname: {listed.status_code} {listed_text[-800:]}"
+        )
+
+        # (c) deleted in Jen (the Delete button of the edit page posts to the key's URL), gone from the daemon
+        r = web.post(f"/reservations/delete6/{S33_KEY}", page=edit_path, allow_redirects=False)
         assert r.status_code == 302, f"Jen answered the delete with a redirect: {r.status_code}"
         gone = _s33_reservation()
         assert gone and gone.get("result") == 3, f"INVARIANT: the reservation is gone from kea-dhcp6 itself: {gone}"

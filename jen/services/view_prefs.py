@@ -32,6 +32,7 @@ PER_PAGE_TABLE = {
     "leases6": _PER_PAGE_VALUES,  # (Q276) the IPv6 Leases list has a page size of its own
     "devices": _PER_PAGE_VALUES,
     "reservations": _PER_PAGE_VALUES,
+    "reservations6": _PER_PAGE_VALUES,  # (Q277) the IPv6 Reservations list has a page size of its own
 }
 
 

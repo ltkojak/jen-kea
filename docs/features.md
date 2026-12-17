@@ -119,8 +119,12 @@ capability shipped in. What Jen is for, in five sentences, is the README's
   in a lease file or PostgreSQL, from kea-dhcp6 itself; the list sorts on
   every column, pages, filters by type, and releases a lease or a delegated
   prefix (one or many)
-- Add and delete IPv6 reservations (address, delegated prefix, or both),
-  and edit a subnet's pools and timers from the UI, with the same
+- IPv6 reservations wherever kea-dhcp6 keeps them (its configuration
+  file, a hosts database Jen reads, or one it asks kea-dhcp6 for): list,
+  sort, search, add, edit, delete, bulk delete, notes, CSV export and
+  import, by DUID or hardware address, with addresses and delegated
+  prefixes; the Leases list filters to reserved clients
+- Edit a subnet's pools and timers from the UI, with the same
   validate-before-apply safety as IPv4 subnet edits
 - Author a starting `kea-dhcp4.conf`/`kea-dhcp6.conf` from Jen when one
   doesn't exist yet — pulls interfaces and database settings from the

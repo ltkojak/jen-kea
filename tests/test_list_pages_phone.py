@@ -338,8 +338,13 @@ class TestSourceShape:
 
     def test_reservations_primary_action_lives_in_an_action_bar(self):
         src = _src("reservations.html")
-        bar = re.search(r'<div class="action-bar">(.*?)\n</div>', src, re.S).group(1)
+        # (Q277) the page has an action bar for the IPv6 list as well (an admin's, with Add and Import, and a viewer's with the export alone);
+        # the IPv4 bar is the one that links `/reservations/add`
+        bars = re.findall(r'<div class="action-bar">(.*?)\n</div>', src, re.S)
+        bar = next(b for b in bars if 'href="/reservations/add"' in b)
         assert "btn-primary" in bar and "Export CSV" in bar and "Dry-run Import" in bar
+        bar6 = next(b for b in bars if 'href="/reservations/add6"' in b)
+        assert "btn-primary" in bar6 and "Export CSV" in bar6 and "/reservations/import6" in bar6
 
     def test_type_chips_are_a_chip_row(self):
         assert 'id="type-filter-bar" class="chip-row' in _src("devices.html")

@@ -396,7 +396,9 @@ def _endpoint_for(server: dict, service: str):
                     if direct
                     else f"{who} has no address to send to (set one under Settings → Kea)."
                 )
-            return {"result": 1, "said_by_jen": True, "text": text}  # (Q276, BX8) Jen's sentence, Kea was not asked
+            # (Q276, BX8) Jen's sentence, Kea was not asked. (Q277) `no_address` tells this reply from Jen's two other sentences (a
+            # credential Jen was not given, an address that answered as another daemon): there a kea-dhcp6 exists and was not reached
+            return {"result": 1, "said_by_jen": True, "no_address": True, "text": text}
         if withheld:
             return _no_credential(who, url, withheld)
         return url, user, pwd
@@ -687,9 +689,12 @@ def get_active_kea_server() -> dict | None:
     and none stands in. A config write forgets it. What it leaves open: a Jen started while the first server is already stopped has not heard
     its answer and behaves as before, and so does one whose first server was stopped before it ever answered this process.
 
-    (Q276, BX2) A first server that answers `version-get` and then does not answer `ha-heartbeat` (a reply with `transport`) is forgotten as
-    "no HA": a silence says nothing either way. A first server that is stopped is not asked at all, so what it said last stays: that is
-    BW6 itself, and a server that said "no HA", was restarted WITH HA and stopped before Jen asked again is not told from it (it stays open).
+    (Q276, BX2; Q277, BY4) Q276 forgot "no HA" on a silence: a first server that answered `version-get` and then did not answer `ha-heartbeat` (a
+    reply with `transport`) was treated as not having said it. BY4 of the pass on Q276 showed that this lets an HA pair's primary stand in for a
+    first server that is UP and only slow, in that same round, and for the whole outage if the first server then stopped. From Q277 a silence
+    changes nothing: what was remembered stays, and it is replaced only by the first server's own answer (`args` is not None: True; Kea's own
+    result 2: False). BX2's own case (a first server that said "no HA", was restarted WITH HA, and does not answer the heartbeat before it is asked
+    again) is open again and registered.
     (BX9, older) With two HA pairs Jen does not ask whose partner a server is: the other pair's primary may stand in.
     """
     if not extensions.KEA_SERVERS:
@@ -722,9 +727,6 @@ def get_active_kea_server() -> dict | None:
             elif isinstance(reply, dict) and not reply.get("transport") and reply.get("result") == 2:
                 # Kea's own answer that it has no such command: the HA hook is not loaded. A timeout or a refused connection says nothing.
                 cache["first_runs_ha"] = False
-            elif isinstance(reply, dict) and reply.get("transport"):
-                # (Q276, BX2) no answer came: a silence says nothing either way, so what was remembered is forgotten
-                cache["first_runs_ha"] = None
         if first_up is None and (server is first or args is not None):
             first_up = server
         if args is not None:

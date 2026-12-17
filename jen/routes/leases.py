@@ -296,6 +296,8 @@ def _leases_v6():
         type_filter = ""
     # the history has no "ends within the hour" mark, so the filter is the live list's only (as on the v4 list)
     expiring_only = request.args.get("expiring") == "1" and not show_expired
+    # (Q277) the Reserved filter: only the leases of a client that has an IPv6 reservation in the lease's own subnet. The history has no such mark either.
+    reserved_only = request.args.get("reserved") == "1" and not show_expired
     sort = request.args.get("sort", "address")
     sort = sort if sort in __store.LEASE6_SORTS else "address"  # the EFFECTIVE sort reaches the template
     direction = request.args.get("dir", "asc")
@@ -328,7 +330,16 @@ def _leases_v6():
     total = 0
     expiring_soon = 0
     not_read = False
+    scope = scope6_for_user()
     try:
+        # (Q277) the clients that have a reservation, asked once for the page: the filter's answer, and the mark of each row. A read of them that
+        # was refused cannot decide the filter (the page says "Not read." with the store's sentence) and shows no mark (and says nothing about it)
+        reserved = None
+        try:
+            reserved = __store.reserved6_clients(scope=scope)
+        except __store.SAID_WHY:
+            if reserved_only:
+                raise
         found = __store.lease6_page(
             __store.Lease6Query(
                 subnet_id=subnet_id,
@@ -340,13 +351,17 @@ def _leases_v6():
                 desc=direction == "desc",
                 per_page=per_page,
                 page=page,
+                reserved=reserved if reserved_only else None,
             ),
-            scope=scope6_for_user(),
+            scope=scope,
         )
         leases_list = found.rows
         total, expiring_soon = found.total, found.expiring_soon
+        is_admin = current_user.role in ("superadmin", "admin")
         for lease in leases_list:
             lease["subnet_name"] = extensions.SUBNET6_MAP.get(lease["subnet_id"], {}).get("name", "")
+            lease["reservation_key"] = __store.lease6_reservation_key(lease, reserved) if reserved else None
+            lease["reservation_link"] = bool(lease["reservation_key"]) and is_admin
     except __store.SAID_WHY as e:
         # (Q275) the store's own sentence (no database is configured for IPv6, kea-dhcp6 did not answer)
         logger.error(f"Could not load IPv6 leases: {e}")
@@ -368,6 +383,7 @@ def _leases_v6():
         "direction": direction,
         "type_filter": type_filter,
         "expiring_only": expiring_only,
+        "reserved_only": reserved_only,
         "expiring_soon": expiring_soon,
         "subnet_filter": subnet_filter,
         "search": search,

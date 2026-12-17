@@ -1,9 +1,13 @@
 """
 tests/test_kea6_reservations.py
 ───────────────────────────────
-DHCPv6 host reservations: get_ipv6_reservations(), DUID normalization, the add/delete service functions and their routes, and the v6 Reservations view.
+DHCPv6 host reservations: get_ipv6_reservations(), DUID normalization, the add/delete routes, and the v6 Reservations view.
 
 Split out of the monolithic tests/test_kea6.py in v5.6.1.
+
+(Q277) `kea6.add_v6_reservation` and `kea6.delete_v6_reservation` are gone: the writes are `kea_store.host6_writes`, whose commands (always
+`operation-target: database`) are in `tests/test_q277_host6.py` and, through the pages, `tests/test_q277_page.py`. The two routes below are
+driven against a kea-dhcp6 stand-in that answers the commands as a real one was measured to.
 """
 
 import ipaddress
@@ -11,6 +15,8 @@ import ipaddress
 import pytest
 
 from jen import extensions
+from jen.services.kea_store import Scope
+from tests._kea_hosts6_standin import Kea6WithHosts
 
 
 class TestGetIpv6Reservations:
@@ -61,7 +67,7 @@ class TestGetIpv6Reservations:
                 {"address": "2001:db8:1:1000::", "prefix_len": 56, "type": 2, "iaid": 2},
             ],
         )
-        results = get_ipv6_reservations(subnet_id=1)
+        results = get_ipv6_reservations(subnet_id=1, scope=Scope.ALL)
         assert len(results) == 1
         host = results[0]
         assert len(host["reservations"]) == 2
@@ -96,7 +102,7 @@ class TestGetIpv6Reservations:
             subnet_id=1,
             reservations=[{"address": "2001:db8:1::20", "prefix_len": 128, "type": 0, "iaid": 1}],
         )
-        results = get_ipv6_reservations(subnet_id=1)
+        results = get_ipv6_reservations(subnet_id=1, scope=Scope.ALL)
         assert len(results) == 1
         assert results[0]["hostname"] == "host-h1"
 
@@ -112,7 +118,7 @@ class TestGetIpv6Reservations:
             cur.execute("DELETE FROM hosts WHERE dhcp6_subnet_id IS NOT NULL")
         db.commit()
         self._insert_host_with_reservations(db, subnet_id=3, reservations=[])
-        results = get_ipv6_reservations(subnet_id=3)
+        results = get_ipv6_reservations(subnet_id=3, scope=Scope.ALL)
         assert len(results) == 1
         assert results[0]["reservations"] == []
 
@@ -152,97 +158,23 @@ class TestNormalizeDuid:
             normalize_duid("")
 
 
-class TestAddV6Reservation:
-    def test_address_only_reservation(self, monkeypatch):
-        from jen.services import kea6 as kea6_module
+@pytest.fixture
+def kea_dhcp6(monkeypatch):
+    """(Q277) A kea-dhcp6 with a hosts database and no reservation in it, asked through the door's API engine; `.database` is what a Kea has stored."""
+    from jen.services import kea, kea_store
+    from jen.services.kea_store import host6
 
-        captured = {}
-        monkeypatch.setattr(
-            kea6_module,
-            "kea6_command",
-            lambda cmd, arguments=None, server=None: (captured.update(cmd=cmd, args=arguments), {"result": 0})[1],
-        )
-        kea6_module.add_v6_reservation(
-            1, "00:03:00:01:aa:bb:cc:dd:ee:ff", hostname="my-host", addresses=["2001:db8::10"]
-        )
-        assert captured["cmd"] == "reservation-add"
-        res = captured["args"]["reservation"]
-        assert res["subnet-id"] == 1
-        assert res["duid"] == "00:03:00:01:aa:bb:cc:dd:ee:ff"
-        assert res["ip-addresses"] == ["2001:db8::10"]
-        assert res["hostname"] == "my-host"
-        assert "prefixes" not in res
-
-    def test_prefix_only_reservation(self, monkeypatch):
-        from jen.services import kea6 as kea6_module
-
-        captured = {}
-        monkeypatch.setattr(
-            kea6_module,
-            "kea6_command",
-            lambda cmd, arguments=None, server=None: (captured.update(args=arguments), {"result": 0})[1],
-        )
-        kea6_module.add_v6_reservation(1, "00:03:00:01:aa:bb:cc:dd:ee:ff", prefix="2001:db8:1:1000::", prefix_len=56)
-        res = captured["args"]["reservation"]
-        assert res["prefixes"] == ["2001:db8:1:1000::/56"]
-        assert "ip-addresses" not in res
-
-    def test_both_address_and_prefix_at_once(self, monkeypatch):
-        """The core one-to-many case: a single DUID reserving both an
-        address AND a delegated prefix simultaneously."""
-        from jen.services import kea6 as kea6_module
-
-        captured = {}
-        monkeypatch.setattr(
-            kea6_module,
-            "kea6_command",
-            lambda cmd, arguments=None, server=None: (captured.update(args=arguments), {"result": 0})[1],
-        )
-        kea6_module.add_v6_reservation(
-            1, "00:03:00:01:aa:bb:cc:dd:ee:ff", addresses=["2001:db8::10"], prefix="2001:db8:1:1000::", prefix_len=56
-        )
-        res = captured["args"]["reservation"]
-        assert res["ip-addresses"] == ["2001:db8::10"]
-        assert res["prefixes"] == ["2001:db8:1:1000::/56"]
-
-    def test_neither_address_nor_prefix_rejected_before_calling_kea(self, monkeypatch):
-        from jen.services import kea6 as kea6_module
-
-        called = {"count": 0}
-        monkeypatch.setattr(
-            kea6_module, "kea6_command", lambda *a, **kw: called.__setitem__("count", called["count"] + 1)
-        )
-        result = kea6_module.add_v6_reservation(1, "00:03:00:01:aa:bb:cc:dd:ee:ff")
-        assert result["result"] != 0
-        assert called["count"] == 0
-
-    def test_prefix_without_prefix_len_rejected(self, monkeypatch):
-        from jen.services import kea6 as kea6_module
-
-        called = {"count": 0}
-        monkeypatch.setattr(
-            kea6_module, "kea6_command", lambda *a, **kw: called.__setitem__("count", called["count"] + 1)
-        )
-        result = kea6_module.add_v6_reservation(1, "00:03:00:01:aa:bb:cc:dd:ee:ff", prefix="2001:db8:1:1000::")
-        assert result["result"] != 0
-        assert called["count"] == 0
-
-
-class TestDeleteV6Reservation:
-    def test_sends_duid_identifier_type(self, monkeypatch):
-        from jen.services import kea6 as kea6_module
-
-        captured = {}
-        monkeypatch.setattr(
-            kea6_module,
-            "kea6_command",
-            lambda cmd, arguments=None, server=None: (captured.update(cmd=cmd, args=arguments), {"result": 0})[1],
-        )
-        kea6_module.delete_v6_reservation(1, "00030001aabbccddeeff")
-        assert captured["cmd"] == "reservation-del"
-        assert captured["args"]["identifier-type"] == "duid"
-        assert captured["args"]["subnet-id"] == 1
-        assert captured["args"]["identifier"] == "00:03:00:01:aa:bb:cc:dd:ee:ff"
+    server = {"id": 1, "name": "kea-1"}
+    stand_in = Kea6WithHosts({"subnet6": [{"id": 1, "subnet": "2001:db8::/64"}]}, [])
+    monkeypatch.setattr(kea, "kea_command", stand_in)
+    monkeypatch.setattr(kea, "get_active_kea_server", lambda: server)
+    monkeypatch.setattr(extensions, "KEA_SERVERS", [server])
+    monkeypatch.setattr(extensions, "KEA6_DB_HOST", "")
+    monkeypatch.setattr(extensions, "KEA6_DB_WITHHELD", "")
+    monkeypatch.setattr(kea_store, "_current_lease6_by_address", lambda scope: {})
+    host6.drop6()
+    yield stand_in
+    host6.drop6()
 
 
 @pytest.mark.usefixtures("ipv6_flag_on")
@@ -272,13 +204,10 @@ class TestAddReservation6Route:
         assert 'value="" selected' in select and "disabled" in select
         assert '<option value="1" selected' not in select
 
-    def test_post_success_redirects_to_v6_reservations(self, logged_in_client, monkeypatch):
-        import jen.services.kea6 as kea6_module
-
+    def test_post_success_redirects_to_v6_reservations(self, logged_in_client, monkeypatch, kea_dhcp6):
         monkeypatch.setattr(
             extensions, "SUBNET6_MAP", {1: {"name": "V6LAN", "cidr": "2001:db8::/64", "paired_subnet4_id": None}}
         )
-        monkeypatch.setattr(kea6_module, "add_v6_reservation", lambda *a, **kw: {"result": 0, "text": "ok"})
         resp = logged_in_client.post(
             "/reservations/add6",
             data={
@@ -291,6 +220,11 @@ class TestAddReservation6Route:
         )
         assert resp.status_code == 302
         assert "view=v6" in resp.headers["Location"]
+        # (Q277) the command is kea-dhcp6's own, aimed at its hosts database
+        sent = kea_dhcp6.sent("reservation-add")
+        assert len(sent) == 1 and sent[0]["operation-target"] == "database"
+        assert sent[0]["reservation"]["duid"] == "00:03:00:01:aa:bb:cc:dd:ee:ff"
+        assert sent[0]["reservation"]["ip-addresses"] == ["2001:db8::10"]
 
     def test_post_rejects_invalid_subnet(self, logged_in_client, monkeypatch):
         """v5.66.0-beta.8 (Q110) — a failed v6 POST re-renders the form directly (400), the
@@ -339,15 +273,11 @@ class TestAddReservation6Route:
         assert resp.status_code == 400
         assert b"DUID" in resp.data
 
-    def test_kea_failure_surfaces_error_and_stays_on_form(self, logged_in_client, monkeypatch):
-        import jen.services.kea6 as kea6_module
-
+    def test_kea_failure_surfaces_error_and_stays_on_form(self, logged_in_client, monkeypatch, kea_dhcp6):
         monkeypatch.setattr(
             extensions, "SUBNET6_MAP", {1: {"name": "V6LAN", "cidr": "2001:db8::/64", "paired_subnet4_id": None}}
         )
-        monkeypatch.setattr(
-            kea6_module, "add_v6_reservation", lambda *a, **kw: {"result": 1, "text": "duplicate reservation"}
-        )
+        kea_dhcp6.fail["reservation-add"] = {"result": 1, "text": "duplicate reservation"}
         resp = logged_in_client.post(
             "/reservations/add6",
             data={
@@ -390,7 +320,7 @@ class TestAddReservation6Route:
         assert resp.status_code == 400
         body = resp.data.decode()
         assert 'value="my-host"' in body
-        assert 'value="2001:db8::10"' in body
+        assert ">2001:db8::10</textarea>" in body  # (Q277) the addresses are a box of their own
         assert 'value="2001:db8:1:1000::"' in body
         assert 'value="56"' in body
         assert '<option value="1" selected' in body
@@ -405,17 +335,12 @@ class TestDeleteReservation6Route:
         resp = c.post("/reservations/delete6", data={"subnet_id": "1", "duid": "aabbcc"}, follow_redirects=False)
         assert resp.status_code == 302
 
-    def test_success_calls_kea6_delete(self, logged_in_client, monkeypatch):
-        import jen.services.kea6 as kea6_module
-
+    def test_success_calls_kea6_delete(self, logged_in_client, monkeypatch, kea_dhcp6):
         monkeypatch.setattr(
             extensions, "SUBNET6_MAP", {1: {"name": "V6LAN", "cidr": "2001:db8::/64", "paired_subnet4_id": None}}
         )
-        captured = {}
-        monkeypatch.setattr(
-            kea6_module,
-            "delete_v6_reservation",
-            lambda subnet_id, duid, server=None: (captured.update(subnet_id=subnet_id, duid=duid), {"result": 0})[1],
+        kea_dhcp6.database.append(
+            {"subnet-id": 1, "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff", "ip-addresses": ["2001:db8::10"]}
         )
         resp = logged_in_client.post(
             "/reservations/delete6",
@@ -426,8 +351,11 @@ class TestDeleteReservation6Route:
             follow_redirects=False,
         )
         assert resp.status_code == 302
-        assert captured["subnet_id"] == 1
-        assert captured["duid"] == "00:03:00:01:aa:bb:cc:dd:ee:ff"
+        sent = kea_dhcp6.sent("reservation-del")
+        assert len(sent) == 1
+        assert sent[0]["subnet-id"] == 1 and sent[0]["identifier-type"] == "duid"
+        assert sent[0]["identifier"] == "00:03:00:01:aa:bb:cc:dd:ee:ff" and sent[0]["operation-target"] == "database"
+        assert kea_dhcp6.database == []
 
 
 class TestReservationsV6View:

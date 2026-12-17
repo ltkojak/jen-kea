@@ -201,6 +201,25 @@ def parse_reservation_key(key: str) -> tuple:
     return int(found.group(1)), found.group(2), found.group(3)
 
 
+#: (Q277) What an IPv6 reservation's key starts with. IPv6 subnet ids are a numbering of their own, so IPv4 subnet 5 and IPv6 subnet 5 are two
+#: subnets and a reservation by DUID may exist in each: the family is part of the name.
+KEY6_PREFIX = "6~"
+
+
+def reservation_key6(subnet_id: int, id_type: str, identifier: str) -> str:
+    """(Q277) `"6~<subnet>~<type>~<hex>"`: the one name of an IPv6 reservation, the same on every store. `subnet_id` is an IPv6 subnet id
+    (0 is kea-dhcp6's global reservations). Raises ValueError for a part that is not one."""
+    return KEY6_PREFIX + reservation_key(subnet_id, id_type, identifier)
+
+
+def parse_reservation_key6(key: str) -> tuple:
+    """(Q277) `(subnet_id, id_type, identifier)` of a key `reservation_key6` made, and ValueError for any other text, an IPv4 reservation's
+    key included. `parse_reservation_key` refuses every IPv6 key in turn (its subnet part is digits only), so no key names two reservations."""
+    if not isinstance(key, str) or not key.startswith(KEY6_PREFIX):
+        raise ValueError("not an IPv6 reservation key")
+    return parse_reservation_key(key[len(KEY6_PREFIX) :])
+
+
 @dataclass(frozen=True)
 class StoreInfo:
     """Where Jen reads Kea's leases and Kea's database reservations: each `sql` (Kea's MySQL database, `[kea_db]`) or `api` (Kea itself).
@@ -217,6 +236,15 @@ _NO = ("no", "false", "off", "0")
 def holds(value) -> bool:
     """Whether a `[kea_db] leases` or `reservations` value says the database holds that store: yes unless it is one of no, false, off, 0."""
     return str(value if value is not None else "").strip().lower() not in _NO
+
+
+def holds6(cfg, switch: str) -> bool:
+    """(Q277) Whether `[kea6_db]` holds that store of kea-dhcp6 (`switch` is "leases" or "reservations"), from a parsed `jen.config`. THE HOST
+    LINE DECIDES whose switch is read (the maintainer, 2026-12-17, on W9 of the pass on Q276): a `[kea6_db]` with no `host` line IS `[kea_db]`, so
+    it reads `[kea_db]`'s switch when it has none of its own; a `[kea6_db]` that names its own host answers for itself, yes unless it says no.
+    Until Q277 `[kea_db] leases = no` (kea-dhcp4 on a lease file) also turned off the read of a kea-dhcp6 database named in `[kea6_db]`."""
+    inherited = "yes" if cfg.has_option("kea6_db", "host") else cfg.get("kea_db", switch, fallback="yes")
+    return holds(cfg.get("kea6_db", switch, fallback=inherited))
 
 
 def resolve(host: str, leases="yes", reservations="yes") -> StoreInfo:
@@ -289,6 +317,28 @@ class Lease6Query:
     duid_hex: str = ""
     address: str = ""
     sort: str = "address"
+    desc: bool = False
+    per_page: int | None = None
+    page: int = 1
+    #: (Q277) the Reserved filter: the answer of `kea_store.reserved6_clients` (`(subnet id, "duid" | "hw-address", HEX)` each), or None
+    #: for every lease. With it only the leases of a client that has a reservation in the lease's own subnet are kept.
+    reserved: frozenset | None = None
+
+
+#: (Q277) The sort keys of the IPv6 Reservations list.
+RESERVATION6_SORTS = ("hostname", "identifier", "address", "subnet")
+
+
+@dataclass(frozen=True)
+class Reservation6Query:
+    """(Q277) What a caller asks of the IPv6 reservations. `subnet_id` is one subnet the caller was checked for, or None for the scope's
+    subnets. `status`: "all", or "active" / "inactive" for the reservations with / without a current lease at one of their addresses or
+    prefixes."""
+
+    subnet_id: int | None = None
+    search: str = ""
+    status: str = "all"
+    sort: str = "hostname"
     desc: bool = False
     per_page: int | None = None
     page: int = 1

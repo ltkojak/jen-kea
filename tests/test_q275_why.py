@@ -2,11 +2,12 @@
 
 Until 7.4.0 the IPv6 Leases, Reservations and Devices lists said "Could not load IPv6 leases. Check server logs for details." over an empty table on
 an install whose Kea keeps its data anywhere but a MySQL database Jen reads; the Subnets page and the dashboard showed IPv6 cards of zeros; search
-found nothing and said nothing. The store now refuses the IPv6 reads with a sentence before a connection is tried (`kea_store.NO_IPV6_DATABASE`), and
-the pages show it. What an install WITH a database for IPv6 answers is unchanged: `tests/test_q275.py` is the record of that.
+found nothing and said nothing. Q275 made the store refuse the IPv6 reads with a sentence before a connection is tried, and the pages show it. What
+an install WITH a database for IPv6 answers is unchanged: `tests/test_q275.py` is the record of that.
 
-`supports("ipv6")` is the one question a page asks; its answer follows `[kea6_db]` (which falls back to `[kea_db]` when it is left blank), never either
-half of the IPv4 store.
+(Q276, Q277) An install with no database for IPv6 is no longer refused: its leases (Q276) and its reservations (Q277) are asked of kea-dhcp6
+itself, so `NO_IPV6_DATABASE` and `supports("ipv6")` are gone. What is left of the gate is the withheld password; what these tests hold now is
+that such an install's pages name kea-dhcp6 and why it could not be read, never "Check server logs", never a zero and never the old sentence.
 """
 
 import pytest
@@ -18,7 +19,9 @@ from jen.services.kea_store import sql_engine
 from jen.services.kea_store.model import Scope
 
 #: a stretch of the sentence with no apostrophe in it, so it reads the same in a page's escaped HTML
-SAID = b"this install has none configured for IPv6"
+SAID = b"this install has none configured for IPv6"  # the sentence of Q275 and Q276, said by nothing since Q277
+#: what the IPv6 reservation read says in this file: no Kea answers (the fixture below)
+RESERVATIONS_NOT_READ = b"did not answer when Jen asked it for its reservations"
 OLD = b"Check server logs"
 
 V6_MAP = {1: {"name": "V6LAN", "cidr": "2001:db8:275::/64"}}
@@ -35,24 +38,39 @@ def a_kea_dhcp6_that_does_not_answer(monkeypatch):
 
 
 class TestTheStoreSaysWhy:
-    def test_no_host_for_ipv6_is_the_sentence(self, monkeypatch):
+    def test_no_host_for_ipv6_is_readable_from_kea_dhcp6(self, monkeypatch):
+        """(Q277) Was `(False, NO_IPV6_DATABASE)`: the reservations of such an install are asked of kea-dhcp6."""
         monkeypatch.setattr(extensions, "KEA6_DB_HOST", "")
-        assert kea_store.supports("ipv6") == (False, kea_store.NO_IPV6_DATABASE)
+        assert kea_store.engine6_hosts() == kea_store.API
+        assert kea_store.reservations6_readable() == (True, "")
+        assert not hasattr(kea_store, "NO_IPV6_DATABASE") and "ipv6" not in kea_store.FEATURES
+
+    def test_no_host_and_no_kea_server_is_not_readable(self, monkeypatch):
+        monkeypatch.setattr(extensions, "KEA6_DB_HOST", "")
+        monkeypatch.setattr(extensions, "KEA_SERVERS", [])
+        readable, sentence = kea_store.reservations6_readable()
+        assert readable is False and "kea-dhcp6" in sentence
 
     def test_a_withheld_password_is_its_own_sentence(self, monkeypatch):
         monkeypatch.setattr(extensions, "KEA6_DB_HOST", "db6.example")
+        monkeypatch.setattr(extensions, "KEA6_DB_HOLDS_HOSTS", True)
         monkeypatch.setattr(extensions, "KEA6_DB_WITHHELD", "db6.example")
-        assert kea_store.supports("ipv6") == (False, kea_store.IPV6_DATABASE_WITHHELD)
+        assert kea_store.reservations6_readable() == (False, kea_store.IPV6_DATABASE_WITHHELD)
+        with pytest.raises(kea_store.NotOnThisStore) as refused:
+            kea_store.reservations6(scope=Scope.ALL)
+        assert refused.value.sentence == kea_store.IPV6_DATABASE_WITHHELD
 
     @pytest.mark.parametrize("leases,hosts", [(True, True), (False, True), (True, False), (False, False)])
-    def test_a_host_for_ipv6_is_yes_whatever_the_ipv4_store_reads(self, leases, hosts, monkeypatch):
-        """(Q275, Q276) `supports("ipv6")` speaks for IPv6 reservations: a host for IPv6 is yes whatever the IPv4 store reads. Where IPv6 LEASES are read is `engine6()`."""
+    def test_a_host_for_ipv6_is_the_database_whatever_the_ipv4_store_reads(self, leases, hosts, monkeypatch):
+        """(Q275, Q277) Where IPv6 reservations are read follows `[kea6_db]`, never either half of the IPv4 store."""
         monkeypatch.setattr(extensions, "KEA6_DB_HOST", "db6.example")
+        monkeypatch.setattr(extensions, "KEA6_DB_HOLDS_HOSTS", True)
         monkeypatch.setattr(extensions, "KEA6_DB_WITHHELD", "")
         monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
         monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", leases)
         monkeypatch.setattr(extensions, "KEA_DB_HOLDS_HOSTS", hosts)
-        assert kea_store.supports("ipv6") == (True, "")
+        assert kea_store.engine6_hosts() == kea_store.SQL
+        assert kea_store.reservations6_readable() == (True, "")
 
     @pytest.mark.parametrize(
         "name,args",
@@ -73,13 +91,22 @@ class TestTheStoreSaysWhy:
         monkeypatch.setattr(sql_engine, "statements6", lambda: pytest.fail("the engine was reached"))
         with pytest.raises(kea_store.NotOnThisStore) as refused:
             kea_store.statements6()
-        assert refused.value.sentence == kea_store.NO_IPV6_DATABASE
+        assert "kea-dhcp6" in refused.value.sentence
+
+    def test_a_reservation_read_is_asked_of_kea_dhcp6_and_says_why(self, monkeypatch):
+        """(Q277) With no host for IPv6 the read goes to kea-dhcp6; nothing answers here, and that is an error with a sentence, not an empty list."""
+        monkeypatch.setattr(extensions, "KEA6_DB_HOST", "")
+        monkeypatch.setattr(sql_engine, "statements6", lambda: pytest.fail("the engine was reached"))
+        for read in (kea_store.reservations6, kea_store.reservation6_counts, kea_store.reserved6_clients):
+            with pytest.raises(kea_store.StoreUnavailable) as refused:
+                read(scope=Scope.ALL)
+            assert RESERVATIONS_NOT_READ.decode() in refused.value.sentence
 
     def test_the_refusal_is_one_the_pages_catch(self):
-        assert kea_store.NotOnThisStore in kea_store.SAID_WHY
+        assert kea_store.NotOnThisStore in kea_store.SAID_WHY and kea_store.StoreUnavailable in kea_store.SAID_WHY
 
     def test_the_sentences_name_no_host_and_no_account(self):
-        for sentence in (kea_store.NO_IPV6_DATABASE, kea_store.IPV6_DATABASE_WITHHELD):
+        for sentence in (kea_store.IPV6_DATABASE_WITHHELD, kea_store.CONFIG6_NOT_SHOWN):
             assert "@" not in sentence and "password=" not in sentence and "://" not in sentence
 
 
@@ -97,10 +124,11 @@ def an_ipv6_database(monkeypatch, ipv6_flag_on):
 
 class TestTheIpv6PagesSayWhy:
     def test_the_reservations_list_says_the_sentence_and_not_check_the_logs(self, logged_in_client, no_ipv6_database):
+        """(Q277) It said the sentence of an install with no IPv6 database; it asks kea-dhcp6 now, and with no Kea to answer says so."""
         resp = logged_in_client.get("/reservations?view=v6")
         assert resp.status_code == 200
-        assert SAID in resp.data
-        assert OLD not in resp.data
+        assert SAID not in resp.data and OLD not in resp.data
+        assert RESERVATIONS_NOT_READ in resp.data and b"Not read." in resp.data
 
     @pytest.mark.parametrize("url", ["/leases?view=v6", "/devices?view=v6"])
     def test_a_lease_list_asks_kea_dhcp6_and_says_so_and_not_check_the_logs(
@@ -122,11 +150,11 @@ class TestTheIpv6PagesSayWhy:
         assert OLD not in resp.data
 
     def test_the_subnets_page_says_it_once_and_shows_no_card_of_zeros(self, logged_in_client, no_ipv6_database):
-        """(Q276) the card is shown, since its leases are kea-dhcp6's to answer; a figure that was not read is said so, never a zero. The
-        sentence about reservations is still said once."""
+        """(Q276) the card is shown, since its leases are kea-dhcp6's to answer; a figure that was not read is said so, never a zero.
+        (Q277) So are its reservations: the Reserved figure carries kea-dhcp6's sentence, and the old sentence is said nowhere."""
         resp = logged_in_client.get("/subnets")
         assert resp.status_code == 200
-        assert resp.data.count(SAID) == 1
+        assert SAID not in resp.data and RESERVATIONS_NOT_READ in resp.data
         assert b"2001:db8:275::/64" in resp.data
         assert b"data-ipv6-not-read" in resp.data and b"data-ipv6-reserved-unread" in resp.data
 
@@ -137,14 +165,14 @@ class TestTheIpv6PagesSayWhy:
         assert b"2001:db8:275::/64" in resp.data
 
     def test_the_dashboards_poll_has_a_card_of_figures_not_read(self, logged_in_client, no_ipv6_database):
-        """(Q276) it was no card at all. The leases are kea-dhcp6's to answer (no Kea answers in this file) and the reservations need the
-        database: both figures are null with the reason, never a zero."""
+        """(Q276) it was no card at all. (Q277) The leases and the reservations are both kea-dhcp6's to answer (no Kea answers in this
+        file): both figures are null with the reason, never a zero."""
         cards = logged_in_client.get("/api/stats").get_json()["subnets6"]
         assert list(cards) == ["1"]
         card = cards["1"]
         assert card["active"] is None and card["reserved"] is None
         assert "kea-dhcp6" in card["active_why"]
-        assert card["reserved_why"] == kea_store.NO_IPV6_DATABASE
+        assert RESERVATIONS_NOT_READ.decode() in card["reserved_why"]
 
     def test_the_dashboards_poll_with_a_database_has_the_card(self, logged_in_client, an_ipv6_database):
         assert list(logged_in_client.get("/api/stats").get_json()["subnets6"]) == ["1"]
@@ -152,18 +180,27 @@ class TestTheIpv6PagesSayWhy:
     def test_search_says_it_once(self, logged_in_client, no_ipv6_database):
         resp = logged_in_client.get("/search?q=host275&list=1")
         assert resp.status_code == 200
-        assert resp.data.count(SAID) == 1
+        assert SAID not in resp.data and resp.data.count(RESERVATIONS_NOT_READ) == 1
 
     def test_search_with_a_database_does_not(self, logged_in_client, an_ipv6_database):
         resp = logged_in_client.get("/search?q=host275&list=1")
         assert resp.status_code == 200
         assert SAID not in resp.data
 
-    def test_the_ipv6_switch_says_it_before_it_is_turned_on(self, logged_in_client, monkeypatch):
+    def test_the_ipv6_switch_says_nothing_with_no_database_for_ipv6(self, logged_in_client, monkeypatch):
+        """(Q277) It carried the sentence of an install with no IPv6 database; such an install reads kea-dhcp6 now."""
         monkeypatch.setattr(extensions, "KEA6_DB_HOST", "")
         resp = logged_in_client.get("/settings/kea")
         assert resp.status_code == 200
-        assert b"data-ipv6-store-note" in resp.data and SAID in resp.data
+        assert b"data-ipv6-store-note" not in resp.data and SAID not in resp.data
+
+    def test_the_ipv6_switch_says_a_withheld_password_before_it_is_turned_on(self, logged_in_client, monkeypatch):
+        monkeypatch.setattr(extensions, "KEA6_DB_HOST", "db6.example")
+        monkeypatch.setattr(extensions, "KEA6_DB_HOLDS_HOSTS", True)
+        monkeypatch.setattr(extensions, "KEA6_DB_WITHHELD", "db6.example")
+        resp = logged_in_client.get("/settings/kea")
+        assert resp.status_code == 200
+        assert b"data-ipv6-store-note" in resp.data
 
     def test_the_ipv6_switch_with_a_database_says_nothing(self, logged_in_client):
         resp = logged_in_client.get("/settings/kea")
@@ -173,7 +210,7 @@ class TestTheIpv6PagesSayWhy:
 
 class TestWhoAsks:
     def test_every_page_asks_the_store_and_never_the_configuration(self):
-        """A page asks `supports("ipv6")` or catches the store's refusal; `KEA6_DB_HOST` is read by the store, the settings pages and the connection alone."""
+        """A page asks the store (`reservations6_readable`) or catches its refusal; `KEA6_DB_HOST` is read by the store, the settings pages and the connection alone."""
         import pathlib
 
         root = pathlib.Path(__file__).resolve().parent.parent

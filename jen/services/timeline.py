@@ -23,6 +23,7 @@ import logging
 
 import jen.models.db as __db
 from jen.services import client_subject as __subject
+from jen.services import kea_store as __store
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +196,9 @@ def build_timeline(mac: str = "", ip: str = "", limit: int = 300, accessible_v4_
     if mac and with_v6:
         try:
             v6_addresses = __subject.load_leases6(mac, accessible_v4_ids)
+        except __store.SAID_WHY as e:
+            # (Q277, BY6) the timeline has no place for a sentence: the addresses are left out, as they always were when they could not be read
+            logger.warning(f"timeline v6 addresses not read for mac={mac!r}: {e}")
         except Exception as e:
             logger.error(f"timeline v6 address lookup failed for mac={mac!r}: {e}")
 

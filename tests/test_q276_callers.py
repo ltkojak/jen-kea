@@ -120,7 +120,8 @@ def kea_subnets(mock_kea, monkeypatch):
     mocked = kea_svc.kea_command
 
     def ask(command, *a, **kw):
-        if command == "config-get":
+        # (Q277) kea-dhcp4's configuration only: kea-dhcp6 is asked for its own now (its reservations), and is not answered with a Dhcp4 body
+        if command == "config-get" and (a[0] if a else kw.get("service", "dhcp4")) != "dhcp6":
             subnets = [
                 {
                     "id": i,
@@ -194,7 +195,10 @@ class TestMetricsOutputIsUnchanged:
     def test_the_lease_lines_are_the_ones_the_tree_before_printed(self, client, world, mock_kea, metrics_opened):
         text = client.get("/metrics").get_data(as_text=True)
         got = sorted(x for x in text.splitlines() if x.startswith("jen_subnet6_active_leases{"))
-        assert got == sorted(RECORDED_BEFORE)
+        # (Q277, BY9) the lines the tree before printed are all still there with the same numbers; a count that was read and is zero now prints
+        # a `0` line too (IA_NA and IA_PD of every subnet), so a missing series means "not read"
+        assert [line for line in got if not line.endswith(" 0")] == sorted(RECORDED_BEFORE)
+        assert all(line.endswith(" 0") for line in got if line not in RECORDED_BEFORE)
 
     def test_the_help_and_type_lines_and_the_other_series_are_kept(self, client, world, mock_kea, metrics_opened):
         text = client.get("/metrics").get_data(as_text=True)
@@ -286,14 +290,14 @@ class TestNotRead:
         assert "No IPv6 devices found" in html and "Not read." not in html
 
     def test_ipv6_reservations_says_not_read(self, logged_in_client, world, mock_kea, monkeypatch):
-        from jen.services import kea6
-
         def refuse(*a, **kw):
             raise kea_store.StoreUnavailable(SAY)
 
-        monkeypatch.setattr(kea6, "get_ipv6_reservations", refuse)
+        # (Q277) the list is one call of the door's `reservation6_page`; it was `kea6.get_ipv6_reservations`
+        monkeypatch.setattr(kea_store, "reservation6_page", refuse)
         html = logged_in_client.get("/reservations?view=v6").get_data(as_text=True)
-        assert "Not read." in html and "No IPv6 reservations found" not in html and "0 reservations" not in html
+        assert "Not read." in html and SAY in html
+        assert "No IPv6 reservations found" not in html and "0 reservations" not in html
 
     def test_search_flashes_the_sentence_once(self, logged_in_client, world, mock_kea, monkeypatch):
         _refuse(monkeypatch)
@@ -348,7 +352,7 @@ def _lease6(address, subnet, hostname):
 
 @pytest.fixture
 def kea6_only(monkeypatch, mock_kea):
-    """No database for IPv6; kea-dhcp6 answers `lease6-get-page` with two leases."""
+    """No database for IPv6; kea-dhcp6 answers `lease6-get-page` with two leases and (Q277) `config-get` with one reservation in its file."""
     leases = [_lease6("2001:db8:276:c10::1", 10, "c-api-one"), _lease6("2001:db8:276:c11::1", 11, "c-api-two")]
     monkeypatch.setattr(extensions, "KEA6_DB_HOST", "")
     monkeypatch.setattr(extensions, "SUBNET_MAP", dict(V4))
@@ -360,6 +364,14 @@ def kea6_only(monkeypatch, mock_kea):
         if command == "lease6-get-page":
             start = (arguments or {}).get("from")
             return {"result": 0 if start == "start" else 3, "text": "ok", "arguments": {"leases": leases, "count": 2}}
+        if command == "config-get" and service == "dhcp6":
+            reserved = {
+                "duid": "00:03:00:01:02:00:00:00:00:99",
+                "ip-addresses": ["2001:db8:276:c10::99"],
+                "hostname": "c-res",
+            }
+            subnets = [{"id": 10, "reservations": [reserved]}, {"id": 11}, {"id": 12}]
+            return {"result": 0, "text": "ok", "arguments": {"Dhcp6": {"subnet6": subnets}}}
         return other(command, service, arguments, server)
 
     monkeypatch.setattr(kea_svc, "kea_command", ask)
@@ -375,26 +387,30 @@ def kea6_only(monkeypatch, mock_kea):
 
 
 class TestReservationsNotReadableLeasesReadable:
-    def test_the_dashboard_shows_the_leases_and_a_dash_for_reserved(self, logged_in_client, kea6_only):
+    """(Q276) On an install with no database for IPv6 the leases were read from kea-dhcp6 and the Reserved figure was a dash with the
+    sentence "IPv6 reservations need Kea's MySQL database in this release". (Q277) The reservations are read from kea-dhcp6 too: the
+    class keeps its name and now holds that the figure is a number and the sentence is said nowhere. A read that fails is
+    `tests/test_q275_why.py`."""
+
+    def test_the_dashboard_shows_the_leases_and_the_reserved_figure(self, logged_in_client, kea6_only):
         html = logged_in_client.get("/").get_data(as_text=True)
         assert "2001:db8:276:c10::/64" in html and "1 active" in html
-        assert html.count("data-v6-reserved") >= 2 and "IPv6 reservations need Kea" in html
-        assert "— reservations" in html
+        assert "IPv6 reservations need Kea" not in html and "data-ipv6-reserved-unread" not in html
 
-    def test_the_stats_poll_has_the_leases_and_a_null_reservation(self, logged_in_client, kea6_only):
+    def test_the_stats_poll_has_the_leases_and_the_reservations(self, logged_in_client, kea6_only):
         body = logged_in_client.get("/api/stats").get_json()["subnets6"]
         assert body["10"]["active"] == 1 and body["11"]["active"] == 1 and body["12"]["active"] == 0
-        assert body["10"]["reserved"] is None and body["10"]["reserved_why"] == kea_store.NO_IPV6_DATABASE
+        assert (body["10"]["reserved"], body["11"]["reserved"], body["12"]["reserved"]) == (1, 0, 0)
+        assert "reserved_why" not in body["10"]
 
-    def test_subnets_shows_them_and_does_not_flash(self, logged_in_client, kea6_only, kea_subnets):
+    def test_subnets_shows_them_with_no_figure_unread(self, logged_in_client, kea6_only, kea_subnets):
         html = logged_in_client.get("/subnets").get_data(as_text=True)
-        assert "2001:db8:276:c10::/64" in html and html.count("data-ipv6-reserved-unread") == 3
-        # the sentence is the title of each em dash and is not flashed: one occurrence per dash, none in a banner
-        assert html.count("IPv6 reservations need Kea") == 3
+        assert "2001:db8:276:c10::/64" in html and html.count("data-ipv6-reserved-unread") == 0
+        assert "IPv6 reservations need Kea" not in html
 
-    def test_settings_kea_shows_both_notes(self, logged_in_client, kea6_only):
+    def test_settings_kea_shows_the_lease_note_alone(self, logged_in_client, kea6_only):
         html = logged_in_client.get("/settings/kea").get_data(as_text=True)
-        assert "data-ipv6-store-note" in html and "IPv6 reservations need Kea" in html
+        assert "data-ipv6-store-note" not in html and "IPv6 reservations need Kea" not in html
         assert "data-ipv6-lease-note" in html and "lease_cmds hook library in kea-dhcp6" in html
 
     def test_settings_kea_with_a_database_has_no_lease_note(self, logged_in_client):

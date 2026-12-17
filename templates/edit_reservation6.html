@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Edit IPv6 Reservation{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>{{ icon("pencil", "ico-lg") }} Edit IPv6 Reservation</h1>
+    <p>{{ host.identifier_text }} — {{ host.subnet_name }}</p>
+    {% if config_notice %}<p class="form-note" id="config-notice" data-config-notice>{{ config_notice }}</p>{% endif %}
+</div>
+<div class="card u-cd90f7">
+    <div class="er-note">
+        The identifier and the subnet cannot be changed. Delete and recreate the reservation to change these.
+    </div>
+    <form method="POST" id="edit-reservation-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="seen" value="{{ seen }}">
+        <div class="form-row">
+            <div class="form-group">
+                <label>Identifier ({{ host.id_name }})</label>
+                <input type="text" value="{{ host.identifier_text }}" disabled class="u-e1549f" aria-label="Identifier">
+            </div>
+            <div class="form-group">
+                <label>Subnet</label>
+                <input type="text" value="{{ host.subnet_name }}" disabled class="u-e1549f" aria-label="Subnet">
+            </div>
+        </div>
+        <div class="form-group">
+            <label for="f-hostname">Hostname</label>
+            <input id="f-hostname" type="text" name="hostname" value="{{ host.hostname or '' }}" autocapitalize="off" spellcheck="false">
+        </div>
+        <div class="form-group">
+            <label for="f-addresses">Addresses (IA_NA)</label>
+            <textarea id="f-addresses" name="addresses" rows="3" aria-describedby="f-addresses-hint" autocapitalize="off" spellcheck="false">{{ addresses_text }}</textarea>
+            <div class="form-hint" id="f-addresses-hint">One per line. Each must be inside the subnet.</div>
+        </div>
+        <div class="form-group">
+            <label for="f-prefixes">Delegated prefixes (IA_PD)</label>
+            {% if host.excluded %}
+            <textarea id="f-prefixes" name="prefixes" rows="3" readonly aria-describedby="f-prefixes-hint">{{ prefixes_text }}</textarea>
+            <div class="form-hint" id="f-prefixes-hint">{{ excluded_sentence }}</div>
+            {% else %}
+            <textarea id="f-prefixes" name="prefixes" rows="3" aria-describedby="f-prefixes-hint" autocapitalize="off" spellcheck="false">{{ prefixes_text }}</textarea>
+            <div class="form-hint" id="f-prefixes-hint">One per line, as address/length, for example 2001:db8:1:1000::/56.</div>
+            {% endif %}
+        </div>
+        <div class="form-group">
+            <label for="f-notes">Notes</label>
+            <textarea id="f-notes" name="notes" rows="2">{{ host.notes or '' }}</textarea>
+        </div>
+        <div class="u-a76d59">
+            <button type="submit" class="btn btn-primary">Save Changes</button>
+            <a href="/reservations?view=v6" class="btn btn-secondary">Cancel</a>
+        </div>
+    </form>
+    <form method="POST" action="/reservations/delete6/{{ host.key }}" class="er-delete" id="delete-reservation-form"
+          data-confirm="Delete the IPv6 reservation for {{ host.identifier_text }}? This cannot be undone." data-confirm-label="Delete">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-danger" data-confirm-label="Delete">{{ icon("trash") }} Delete Reservation</button>
+    </form>
+</div>
+<style>
+    .er-note { background: var(--surface2); border-radius: var(--radius); padding: 12px; margin-bottom: 20px; font-size: 12px; color: var(--text-muted); }
+    .er-delete { display: flex; justify-content: flex-end; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+</style>
+{% endblock %}

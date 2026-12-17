@@ -1712,6 +1712,13 @@ class TestMigration41UsersLastLoginAt:
                 db.commit()
 
 
+def _released_res_key(db):
+    """(Q277) Migration 44 run over what a test of migration 42 or 43 leaves: the test database is left as the released schema has it."""
+    from jen.models.migrations import _m044_reservation_notes_res_key_ipv6
+
+    _m044_reservation_notes_res_key_ipv6(db)
+
+
 class TestMigration42ReservationNotesResKey:
     """Q267: a reservation's note is held by the reservation's key. Three DDL statements, each with its own guard: `res_key` (the longest key
     there is, ascii and binary), its unique index, and `host_id` made optional. Interrupted between any two, the next start finishes it; a
@@ -1756,7 +1763,8 @@ class TestMigration42ReservationNotesResKey:
             columns, indexes = self._state(cur)
         key = columns["res_key"]
         # migration 43 (Q268) widened it from 278 to 532: Kea stores client identifiers of up to 255 bytes
-        assert (key["COLUMN_TYPE"].lower(), key["IS_NULLABLE"]) == ("varchar(532)", "YES")
+        # and migration 44 (Q277) to 534: the key of an IPv6 reservation carries its family
+        assert (key["COLUMN_TYPE"].lower(), key["IS_NULLABLE"]) == ("varchar(534)", "YES")
         assert (key["CHARACTER_SET_NAME"], key["COLLATION_NAME"]) == ("ascii", "ascii_bin")
         assert columns["host_id"]["IS_NULLABLE"] == "YES"
         assert indexes == [("uq_reservation_notes_res_key", 0)]
@@ -1811,6 +1819,7 @@ class TestMigration42ReservationNotesResKey:
             finally:
                 _m042_reservation_notes_res_key(db)
                 _m043_reservation_notes_matched_on(db)  # the test database is left as the released schema has it
+                _released_res_key(db)  # (Q277) and migration 44 after it
                 cur.execute("DELETE FROM reservation_notes")
                 db.commit()
 
@@ -1840,6 +1849,7 @@ class TestMigration42ReservationNotesResKey:
             finally:
                 _m042_reservation_notes_res_key(db)
                 _m043_reservation_notes_matched_on(db)
+                _released_res_key(db)  # (Q277) and migration 44 after it
                 cur.execute("DELETE FROM reservation_notes")
                 db.commit()
 
@@ -1903,7 +1913,7 @@ class TestMigration43ReservationNotesMatchedOn:
             )
             key = columns["res_key"]
             assert (key["COLUMN_TYPE"].lower(), key["CHARACTER_SET_NAME"], key["COLLATION_NAME"]) == (
-                "varchar(532)",
+                "varchar(534)",
                 "ascii",
                 "ascii_bin",
             )
@@ -1952,6 +1962,7 @@ class TestMigration43ReservationNotesMatchedOn:
                 )
             finally:
                 _m043_reservation_notes_matched_on(db)
+                _released_res_key(db)  # (Q277) and migration 44 after it
                 cur.execute("DELETE FROM reservation_notes")
                 db.commit()
 
@@ -1979,5 +1990,149 @@ class TestMigration43ReservationNotesMatchedOn:
                 assert self._notes(cur) == [(7, "1~hw-address~aabbccddeeff", "n")]
             finally:
                 _m043_reservation_notes_matched_on(db)
+                _released_res_key(db)  # (Q277) and migration 44 after it
+                cur.execute("DELETE FROM reservation_notes")
+                db.commit()
+
+
+class TestMigration44ReservationNotesResKeyIpv6:
+    """Q277: `res_key` widened to 534 for the key of an IPv6 reservation (`kea_store.reservation_key6`). ONE DDL statement with its own guard:
+    interrupted before it or after it, the next start finishes it; a rerun over the final state changes nothing; a rerun of migration 42 or 43
+    AFTER it never narrows the column; no note is lost or changed."""
+
+    STEP = "ALTER TABLE reservation_notes MODIFY COLUMN res_key VARCHAR(534) CHARACTER SET ascii COLLATE ascii_bin NULL"
+
+    @staticmethod
+    def _state(cur):
+        cur.execute(
+            "SELECT COLUMN_TYPE, IS_NULLABLE, CHARACTER_SET_NAME, COLLATION_NAME FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'reservation_notes' AND COLUMN_NAME = 'res_key'"
+        )
+        column = cur.fetchone()
+        cur.execute(
+            "SELECT INDEX_NAME, NON_UNIQUE FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() "
+            "AND TABLE_NAME = 'reservation_notes' AND COLUMN_NAME = 'res_key'"
+        )
+        return (
+            column["COLUMN_TYPE"].lower(),
+            column["IS_NULLABLE"],
+            column["CHARACTER_SET_NAME"],
+            column["COLLATION_NAME"],
+            [(r["INDEX_NAME"], int(r["NON_UNIQUE"])) for r in cur.fetchall()],
+        )
+
+    FINAL = ("varchar(534)", "YES", "ascii", "ascii_bin", [("uq_reservation_notes_res_key", 0)])
+
+    @staticmethod
+    def _before(cur):
+        """The table as migration 43 left it and 7.3.2 has it: `res_key` of 532, with a note under the longest IPv4 key."""
+        from jen.models.migrations import RES_KEY_COLUMN_WIDE
+        from jen.services import kea_store
+
+        cur.execute("DELETE FROM reservation_notes")
+        cur.execute(f"ALTER TABLE reservation_notes MODIFY COLUMN res_key {RES_KEY_COLUMN_WIDE}")
+        longest = kea_store.reservation_key(4294967295, "circuit-id", "ab" * 255)
+        cur.execute(
+            "INSERT INTO reservation_notes (host_id, res_key, notes) VALUES (4401, %s, 'kept one'), (4402, NULL, 'kept two'), "
+            "(NULL, '1~duid~0003', 'kept three')",
+            (longest,),
+        )
+        return longest
+
+    @staticmethod
+    def _notes(cur):
+        cur.execute("SELECT host_id, res_key, notes FROM reservation_notes ORDER BY notes")
+        return [(r["host_id"], r["res_key"], r["notes"]) for r in cur.fetchall()]
+
+    def test_registered_and_applied(self):
+        from jen.models.migrations import MIGRATIONS
+
+        by_version = {v: fn.__name__ for v, _d, fn in MIGRATIONS}
+        assert by_version[44] == "_m044_reservation_notes_res_key_ipv6" and MIGRATIONS[-1][0] >= 44
+        assert 44 in applied_versions()
+
+    def test_the_final_state_and_the_longest_ipv6_key_fits_the_unique_index(self):
+        from jen.services import kea_store
+
+        longest = kea_store.reservation_key6(4294967295, "circuit-id", "ab" * 255)
+        assert len(longest) == 2 + 10 + 1 + 10 + 1 + 510 == 534
+        with jen_db() as db, db.cursor() as cur:
+            assert self._state(cur) == self.FINAL
+            try:
+                cur.execute("INSERT INTO reservation_notes (res_key, notes) VALUES (%s, 'the longest')", (longest,))
+                cur.execute("SELECT notes FROM reservation_notes WHERE res_key=%s", (longest,))
+                assert cur.fetchone() == {"notes": "the longest"}
+                with pytest.raises(Exception, match="Duplicate"):
+                    cur.execute("INSERT INTO reservation_notes (res_key, notes) VALUES (%s, 'again')", (longest,))
+            finally:
+                db.rollback()
+                cur.execute("DELETE FROM reservation_notes WHERE res_key=%s", (longest,))
+                db.commit()
+
+    @pytest.mark.parametrize("statements_done", [0, 1])
+    def test_interrupted_before_or_after_its_statement_a_rerun_finishes_it_and_keeps_every_note(self, statements_done):
+        from jen.models.migrations import _m044_reservation_notes_res_key_ipv6
+
+        with jen_db() as db, db.cursor() as cur:
+            try:
+                longest = self._before(cur)
+                db.commit()
+                if (
+                    statements_done
+                ):  # the migration, stopped after its one statement and before its version was recorded
+                    cur.execute(self.STEP)
+                db.commit()
+                _m044_reservation_notes_res_key_ipv6(db)
+                db.commit()
+                assert self._state(cur) == self.FINAL
+                _m044_reservation_notes_res_key_ipv6(db)  # a rerun over the final state
+                db.commit()
+                assert self._state(cur) == self.FINAL
+                assert self._notes(cur) == [
+                    (4401, longest, "kept one"),
+                    (None, "1~duid~0003", "kept three"),
+                    (4402, None, "kept two"),
+                ]
+            finally:
+                _m044_reservation_notes_res_key_ipv6(db)
+                cur.execute("DELETE FROM reservation_notes")
+                db.commit()
+
+    def test_a_rerun_of_42_or_43_after_it_never_narrows_the_column(self):
+        from jen.models.migrations import _m042_reservation_notes_res_key, _m043_reservation_notes_matched_on
+        from jen.services import kea_store
+
+        longest = kea_store.reservation_key6(4294967295, "circuit-id", "ab" * 255)
+        with jen_db() as db, db.cursor() as cur:
+            try:
+                cur.execute("DELETE FROM reservation_notes")
+                cur.execute("INSERT INTO reservation_notes (res_key, notes) VALUES (%s, 'an IPv6 note')", (longest,))
+                db.commit()
+                _m042_reservation_notes_res_key(db)
+                _m043_reservation_notes_matched_on(db)
+                db.commit()
+                assert self._state(cur) == self.FINAL
+                assert self._notes(cur) == [(None, longest, "an IPv6 note")]
+            finally:
+                cur.execute("DELETE FROM reservation_notes")
+                db.commit()
+
+    def test_a_column_of_another_character_set_is_redeclared_and_its_keys_survive(self):
+        from jen.models.migrations import _m044_reservation_notes_res_key_ipv6
+
+        with jen_db() as db, db.cursor() as cur:
+            try:
+                cur.execute("DELETE FROM reservation_notes")
+                cur.execute(
+                    "ALTER TABLE reservation_notes MODIFY COLUMN res_key VARCHAR(534) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL"
+                )
+                cur.execute("INSERT INTO reservation_notes (res_key, notes) VALUES ('6~1~duid~0003', 'n')")
+                db.commit()
+                _m044_reservation_notes_res_key_ipv6(db)
+                db.commit()
+                assert self._state(cur) == self.FINAL
+                assert self._notes(cur) == [(None, "6~1~duid~0003", "n")]
+            finally:
+                _m044_reservation_notes_res_key_ipv6(db)
                 cur.execute("DELETE FROM reservation_notes")
                 db.commit()

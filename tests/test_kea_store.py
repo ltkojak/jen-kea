@@ -258,13 +258,13 @@ class TestTheEngineIsAFunctionOfKeaDb:
 
 
 class TestWhatAStoreSupports:
-    def test_the_features_are_the_seven_of_the_plan_and_the_ping(self):
+    def test_the_features_are_the_six_left_of_the_plan_and_the_ping(self):
+        """(Q277) `ipv6` was the seventh: IPv6 needs no MySQL database of Kea's since 7.4.0-beta.1, so it is no feature to ask for."""
         assert sorted(kea_store.FEATURES) == [
             "atomic_import",
             "database_ping",
             "host_id",
             "identifier_repair",
-            "ipv6",
             "lease_table_export",
             "migrate",
             "raw_export_restore",
@@ -280,13 +280,8 @@ class TestWhatAStoreSupports:
     @pytest.mark.parametrize("feature", sorted(kea_store.FEATURES))
     def test_no_database_supports_none_and_says_why(self, feature, monkeypatch):
         monkeypatch.setattr(extensions, "KEA_DB_HOST", "")
-        # (Q275) IPv6 follows `[kea6_db]`, which is `[kea_db]` when it is left blank: an install with no database has neither
-        monkeypatch.setattr(extensions, "KEA6_DB_HOST", "")
         ok, sentence = kea_store.supports(feature)
         assert ok is False
-        if feature == "ipv6":
-            assert sentence == kea_store.NO_IPV6_DATABASE
-            return
         assert "needs Kea's MySQL database" in sentence and sentence.endswith("from Kea itself.")
 
     def test_a_feature_follows_its_own_half(self, monkeypatch):
@@ -294,7 +289,6 @@ class TestWhatAStoreSupports:
         monkeypatch.setattr(extensions, "KEA_DB_HOLDS_LEASES", True)
         monkeypatch.setattr(extensions, "KEA_DB_HOLDS_HOSTS", False)
         assert kea_store.supports("lease_table_export")[0] is True
-        assert kea_store.supports("ipv6")[0] is True
         for feature in ("raw_export_restore", "migrate", "identifier_repair", "atomic_import", "host_id"):
             ok, sentence = kea_store.supports(feature)
             assert ok is False and "reads Kea's reservations from Kea itself" in sentence

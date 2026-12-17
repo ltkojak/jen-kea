@@ -293,19 +293,12 @@ def _lease6_search_filter(search: str):
 
 
 def _reservation6_matches(host: dict, needle: str) -> bool:
-    """Does a get_ipv6_reservations() host match a search? (v5.67.0-beta.17, Q131 — the one predicate global search
-    applies to EVERY reservation of a subnet before it caps the list.) A case-insensitive substring of the hostname,
-    of the DUID hex (a typed colon is ignored, as the lease filter does), or of ANY of its reservations' addresses in
-    the compressed or the expanded spelling — so `2001:0db8` finds a reservation stored as `2001:db8::10`."""
-    n = (needle or "").strip().lower()
-    if not n:
-        return False
-    duid_n = n.replace(":", "")
-    return (
-        n in (host.get("hostname") or "").lower()
-        or (bool(duid_n) and duid_n in (host.get("duid_hex") or "").lower())
-        or any(n in s for r in host.get("reservations", []) for s in _address_spellings(r.get("address")))
-    )
+    """Does an IPv6 reservation match a search? (Q277) The ONE predicate of the door, `kea_store.host6.matches`: a case-insensitive
+    part of the hostname, of the identifier's hex (a typed colon is ignored), or of any of its addresses in the compressed or the
+    expanded spelling."""
+    from jen.services.kea_store import host6
+
+    return host6.matches(host, needle)
 
 
 def count_lease6_by_subnet(subnet_ids=None) -> dict:
@@ -325,79 +318,31 @@ def count_lease6_by_subnet(subnet_ids=None) -> dict:
 
 
 def count_reservations6_by_subnet(subnet_ids=None) -> dict:
-    """v5.68.0-beta.18 (Q153) - IPv6 reservations per subnet and type from ONE aggregate query over `hosts` x `ipv6_reservations`:
-    {subnet_id: {"IA_NA": n, "IA_PD": n}} (an address entry and a prefix entry of one host are each counted, as
-    `get_ipv6_reservations` lists them). Scoped by `subnet_ids` (default `extensions.SUBNET6_MAP`) as `count_lease6_by_subnet` is."""
+    """IPv6 reservations per subnet and type from ONE read: {subnet_id: {"IA_NA": n, "IA_PD": n}} (an address entry and a prefix
+    entry of one host are each counted). Scoped by `subnet_ids` (default `extensions.SUBNET6_MAP`): a subnet outside it is never
+    returned. (Q277) Read through the door, from every source kea-dhcp6 has (`kea_store.reservation6_counts`)."""
 
-    wanted = set(extensions.SUBNET6_MAP if subnet_ids is None else subnet_ids)
+    wanted = {sid for sid in (extensions.SUBNET6_MAP if subnet_ids is None else subnet_ids) if isinstance(sid, int)}
     out = {sid: {"IA_NA": 0, "IA_PD": 0} for sid in wanted}
-    with __store.statements6() as db, db.cursor() as cur:
-        cur.kea6_count_reservations6_by_subnet_1()
-        for row in cur.fetchall():
-            name = IPV6_RESERVATION_TYPE_NAMES.get(row["rtype"])
-            if row["subnet_id"] in out and name in out[row["subnet_id"]]:
-                out[row["subnet_id"]][name] = int(row["cnt"])
+    for row in __store.reservation6_counts(scope=__store.Scope.of(wanted)):
+        name = IPV6_RESERVATION_TYPE_NAMES.get(row["rtype"])
+        if row["subnet_id"] in out and name in out[row["subnet_id"]]:
+            out[row["subnet_id"]][name] = int(row["cnt"])
     return out
 
 
-def get_ipv6_reservations(subnet_id: int = None) -> list:
-    """
-    Read v6 reservations from hosts + ipv6_reservations, genuinely
-    representing the one-to-many shape rather than retrofitting it: each
-    returned dict is one hosts row (one DUID) with a `reservations` list
-    that can hold an IA_NA (address) entry, an IA_PD (delegated prefix)
-    entry, or both — matching what a single device can actually hold
-    simultaneously per the real schema (confirmed in Phase 0).
+def get_ipv6_reservations(subnet_id: int = None, *, scope) -> list:
+    """The IPv6 reservations of one subnet, or of every subnet the scope allows: one dict per client (`kea_store/host6.py` describes
+    it), with a `reservations` list that holds an address entry, a delegated-prefix entry, or several of each.
 
-    Filters on hosts.dhcp6_subnet_id, NOT the v4 dhcp4_subnet_id column
-    that's on the same row — a host can carry both a v4 and a v6
-    reservation at once, and this function only cares about the v6 one.
-    """
-
-    where = ["dhcp6_subnet_id IS NOT NULL"]
-    params = []
-    if subnet_id is not None:
-        where.append("dhcp6_subnet_id=%s")
-        params.append(subnet_id)
-    where_str = " AND ".join(where)
-
-    hosts_by_id = {}
-    order = []
-    with __store.statements6() as db, db.cursor() as cur:
-        cur.kea6_get_ipv6_reservations_2(where_str=where_str, params=params)
-        for row in cur.fetchall():
-            hosts_by_id[row["host_id"]] = {
-                "host_id": row["host_id"],
-                "duid_hex": row["duid_hex"] or "",
-                "dhcp_identifier_type": row["dhcp_identifier_type"],
-                "subnet_id": row["dhcp6_subnet_id"],
-                "hostname": row["hostname"] or "",
-                "client_classes": row["dhcp6_client_classes"] or "",
-                "reservations": [],
-            }
-            order.append(row["host_id"])
-
-        if hosts_by_id:
-            placeholders = ",".join(["%s"] * len(hosts_by_id))
-            cur.kea6_get_ipv6_reservations_1(placeholders=placeholders, hosts_by_id=hosts_by_id)
-            for row in cur.fetchall():
-                host = hosts_by_id.get(row["host_id"])
-                if host is None:
-                    continue
-                host["reservations"].append(
-                    {
-                        "reservation_id": row["reservation_id"],
-                        "address": _addr_text(row["address"]),
-                        "excluded_prefix": _addr_text(row["excluded_prefix"]) or "",
-                        "excluded_prefix_len": row["excluded_prefix_len"] or 0,
-                        "prefix_len": row["prefix_len"],
-                        "type": row["type"],
-                        "type_name": IPV6_RESERVATION_TYPE_NAMES.get(row["type"], "?"),
-                        "iaid": row["dhcp6_iaid"],
-                    }
-                )
-
-    return [hosts_by_id[hid] for hid in order]
+    (Q277) Read through the door, from every source kea-dhcp6 has: the tables of `[kea6_db]`, kea-dhcp6's configuration file, and a
+    hosts database kea-dhcp6 reaches itself. Until Q277 it read the tables only and took no scope. `scope` is required and is a scope
+    of IPv6 subnet ids; a `subnet_id` outside it answers nothing. A read that could not be made raises the store's own exception
+    (`kea_store.SAID_WHY`): it is never an empty list."""
+    if subnet_id is not None and not scope.allows(subnet_id):
+        return []
+    rows = __store.reservations6(scope=scope).rows
+    return [row for row in rows if subnet_id is None or row["subnet_id"] == subnet_id]
 
 
 def list_lease6_devices(subnet_id: int = None, search: str = None, *, scope) -> list:
@@ -561,55 +506,6 @@ def normalize_duid(duid: str) -> str:
     except ValueError as e:
         raise ValueError(f"DUID must be hex: {duid!r}") from e
     return ":".join(hex_only[i : i + 2] for i in range(0, len(hex_only), 2))
-
-
-def add_v6_reservation(
-    subnet_id: int,
-    duid: str,
-    hostname: str = "",
-    addresses: list = None,
-    prefix: str = None,
-    prefix_len: int = None,
-    server: dict = None,
-) -> dict:
-    """
-    Add a v6 host reservation — an address (IA_NA) reservation, a
-    delegated-prefix (IA_PD) reservation, or both at once (the same
-    one-to-many shape get_ipv6_reservations() already reads back).
-    At least one of `addresses` or `prefix` must be given.
-
-    Returns the raw kea6_command() result — callers check result["result"]
-    == 0 for success, same convention as the v4 reservation-add call this
-    mirrors in jen/routes/reservations.py.
-    """
-    if not addresses and not prefix:
-        return {"result": 1, "text": "Must specify at least one address or a prefix"}
-    reservation = {"subnet-id": subnet_id, "duid": normalize_duid(duid)}
-    if hostname:
-        reservation["hostname"] = hostname
-    if addresses:
-        reservation["ip-addresses"] = list(addresses)
-    if prefix:
-        if not prefix_len:
-            return {"result": 1, "text": "prefix_len is required when reserving a prefix"}
-        reservation["prefixes"] = [f"{prefix}/{prefix_len}"]
-    return kea6_command("reservation-add", arguments={"reservation": reservation}, server=server)
-
-
-def delete_v6_reservation(subnet_id: int, duid: str, server: dict = None) -> dict:
-    """Delete a v6 host reservation by subnet + DUID (identifier-type
-    fixed at 'duid' — Jen's v6 reservation UI is DUID-only, matching how
-    Jen only builds v4 reservations by hw-address, not the other v4
-    identifier types Kea itself also supports)."""
-    return kea6_command(
-        "reservation-del",
-        arguments={
-            "subnet-id": subnet_id,
-            "identifier-type": "duid",
-            "identifier": normalize_duid(duid),
-        },
-        server=server,
-    )
 
 
 # ── Write-side: v6 subnet editing (Phase 3) ─────────────────────────────────

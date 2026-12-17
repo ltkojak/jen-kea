@@ -655,7 +655,8 @@ def settings_kea():
         restart_pending=restart_pending,
         ipv6_enabled=ipv6_enabled,
         # (Q275) said beside the IPv6 switch, before it is turned on: what the IPv6 lists will say on this install
-        ipv6_store_note=__store.supports("ipv6")[1],
+        # (Q277) only the sentence of an install that cannot read them at all (a database whose password Jen was not given, no Kea server)
+        ipv6_store_note=__store.reservations6_readable()[1],
         # (Q276) where the leases are read from kea-dhcp6 itself, the hook library that needs
         ipv6_lease_note=(
             ""

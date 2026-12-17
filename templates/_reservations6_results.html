@@ -1,48 +1,63 @@
-{% from '_hostname.html' import hostname_clip %}
+{% from '_investigate.html' import investigate_link %}
+{# (Q277) The IPv6 Reservations list, as the IPv4 one is written: the count, the sortable header, the pager, the bulk bar, and for an admin each row's action menu.
+   `res_keep` is every filter in force as a query string: every sort and page link carries it. A list that was not read has no count and no pager: its one row says so. #}
+{% set is_admin = current_user.role in ('superadmin','admin') %}
+{% set res_keep = 'view=v6&subnet=' ~ (subnet_filter|urlencode) ~ '&search=' ~ (search|urlencode) ~ '&status=' ~ (status_filter|urlencode) ~ '&per_page=' ~ (per_page|urlencode) %}
+{% macro sort_th(key, label, keep, cls='') -%}
+{%- set next_dir = ('desc' if direction == 'asc' else 'asc') if sort == key else 'asc' -%}
+{%- set href = '?' ~ keep ~ '&sort=' ~ key ~ '&dir=' ~ next_dir -%}
+<th{% if cls %} class="{{ cls }}"{% endif %}{% if sort == key %} aria-sort="{{ 'ascending' if direction == 'asc' else 'descending' }}"{% endif %}><a href="{{ href }}" hx-get="{{ href }}" hx-target="#reservations-results" hx-push-url="true" class="th-link">{{ label }}{% if sort == key %} {{ '↑' if direction == 'asc' else '↓' }}{% endif %}</a></th>
+{%- endmacro %}
+{% if config_not_read and not not_read %}<p class="form-note" id="reservations-config-not-read" role="status">{{ config_sentence }}</p>{% endif %}
+{% if not_read %}<p class="form-note" id="reservations-not-read" role="status">{{ not_read_sentence or 'The IPv6 reservations could not be read.' }}</p>{% endif %}
 {# Q206 (AV4): the count lives in the swap, so a filter change updates it #}
-{% if not not_read %}<p class="results-summary">{{ total|plural('reservation') }}</p>{% endif %}
-<div class="card u-41d7d7">
+{% if not not_read %}<p class="results-summary" id="reservations-summary">{{ total|plural('reservation') }}{% if subnet_filter_name %} in {{ subnet_filter_name }}{% endif %}</p>{% endif %}
+{% if not not_read %}
+{# data-download: Export Selected answers with a file. The bar's script submits this form (`form.submit()` fires no submit event), so the attribute changes nothing today; it says what the form is to base.html's submit listener if a submit button is ever put inside it. #}
+<form id="bulk-form" method="POST" data-download data-delete-action="/reservations/bulk-delete6" data-export-action="/reservations/bulk-export6">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="action-bar bulk-bar" id="reservations-bulk-bar">
+        <span id="selectedCount" class="muted md">0 selected</span>
+        <button type="button" id="reservations-bulk-export-btn" class="btn btn-sm btn-secondary">{{ icon("download") }} Export Selected</button>
+        {% if is_admin %}
+        <button type="button" id="reservations-bulk-delete-btn" class="btn btn-sm btn-danger-outline">{{ icon("trash") }} Delete Selected</button>
+        {% endif %}
+    </div>
+{# the form ends here, after its bar: each row's checkbox names it (form="bulk-form"), because a row's own form may not sit inside another form #}
+</form>
+{% endif %}
+<div class="card flush">
 <div class="table-wrap">
 <table class="sortable rowlist">
     <thead><tr>
-        <th>Hostname</th>
-        <th class="hide-mobile">DUID</th>
-        <th>Reservations</th>
-        <th>Subnet</th>
-        {% if current_user.role in ('superadmin','admin') %}<th></th>{% endif %}
+        <th class="col-check"><input type="checkbox" id="selectAll" aria-label="Select all rows"></th>
+        {{ sort_th('hostname', 'Hostname', res_keep) }}
+        {{ sort_th('identifier', 'Identifier', res_keep, 'hide-mobile') }}
+        {{ sort_th('address', 'Reservations', res_keep) }}
+        {{ sort_th('subnet', 'Subnet', res_keep) }}
+        <th>Status</th>
+        <th class="hide-tablet">Notes</th>
+        {% if is_admin %}<th></th>{% endif %}
     </tr></thead>
-    <tbody>
+    <tbody id="reservations-table-body">
     {% for h in hosts6 %}
-    <tr>
-        <td data-m="primary">{{ hostname_clip(h.hostname) }}</td>
-        <td class="hide-mobile u-bca09b"  data-m="hide">{{ h.duid_hex or '—' }}</td>
-        <td data-m="secondary">
-            {% for r in h.reservations %}
-            <span class="mono u-77dbff">
-                {{ r.address }}{% if r.type_name == 'IA_PD' %}/{{ r.prefix_len }}{% endif %}
-                <span class="u-5872de">({{ r.type_name }})</span>
-            </span>
-            {% else %}
-            <span class="u-2bb516">—</span>
-            {% endfor %}
-        </td>
-        <td data-m="secondary">{{ h.subnet_name or h.subnet_id }}</td>
-        {% if current_user.role in ('superadmin','admin') %}
-        <td data-m="trailing">
-            <form method="POST" action="/reservations/delete6" class="u-cccfa4"
-                  data-confirm="Delete the IPv6 reservation for DUID {{ h.duid_hex }}? This cannot be undone." data-confirm-label="Delete">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="subnet_id" value="{{ h.subnet_id }}">
-                <input type="hidden" name="duid" value="{{ h.duid_hex }}">
-                <button type="submit" class="btn btn-sm u-be83f6"  title="Delete" aria-label="Delete">{{ icon("trash") }}</button>
-            </form>
-        </td>
-        {% endif %}
-    </tr>
+    {% include '_reservation6_row.html' %}
     {% else %}
-    <tr><td colspan="{{ 5 if current_user.role in ('superadmin','admin') else 4 }}" data-m="full" class="u-f23e59">{% if not_read %}Not read.{% else %}No IPv6 reservations found.{% endif %}</td></tr>
+    <tr id="no-reservations"><td colspan="{{ 8 if is_admin else 7 }}" data-m="full" class="u-f23e59">{% if not_read %}Not read.{% else %}No IPv6 reservations found.{% endif %}</td></tr>
     {% endfor %}
     </tbody>
 </table>
 </div>
 </div>
+{% if pages > 1 and not not_read %}
+<div class="pagination">
+    {% set base = '&' ~ res_keep ~ '&sort=' ~ (sort|urlencode) ~ '&dir=' ~ (direction|urlencode) %}
+    {% if page > 1 %}<a href="?page={{ page-1 }}{{ base }}" hx-get="?page={{ page-1 }}{{ base }}" hx-target="#reservations-results" hx-swap="innerHTML show:top" hx-push-url="true">‹ Prev</a>{% endif %}
+    {% for p in range(1, pages+1) %}
+    {% if p == page %}<span class="current">{{ p }}</span>
+    {% elif p <= 2 or p >= pages-1 or (p >= page-2 and p <= page+2) %}<a href="?page={{ p }}{{ base }}" hx-get="?page={{ p }}{{ base }}" hx-target="#reservations-results" hx-swap="innerHTML show:top" hx-push-url="true">{{ p }}</a>
+    {% elif p == 3 or p == pages-2 %}<span>…</span>{% endif %}
+    {% endfor %}
+    {% if page < pages %}<a href="?page={{ page+1 }}{{ base }}" hx-get="?page={{ page+1 }}{{ base }}" hx-target="#reservations-results" hx-swap="innerHTML show:top" hx-push-url="true">Next ›</a>{% endif %}
+</div>
+{% endif %}

@@ -151,33 +151,35 @@ def global_search():
                             flash(e.sentence, "error")
                         except Exception as e:
                             logger.error(f"IPv6 lease search failed: {e}")
-                    # the reservation half is the store's reservation reading (`supports("ipv6")` answers for reservations only)
-                    ipv6_ok, ipv6_why = __store.supports("ipv6")
-                    if not ipv6_ok:
-                        # (Q275) no database is configured for IPv6 reservations: the store's sentence, where the half found nothing and said nothing
-                        if searchable_v6_ids:
-                            flash(ipv6_why, "error")
-                        searchable_v6_ids = []
-                    for sid in searchable_v6_ids:
+                    # (Q277) the reservation half: ONE read through the door of the reservations of the subnets the account may
+                    # search, wherever kea-dhcp6 keeps them, and the door's one predicate. Until Q277 it was one read of Kea's tables
+                    # per subnet, and a read that failed found nothing and said nothing; now the store's sentence is shown.
+                    if searchable_v6_ids:
                         try:
-                            # filter EVERY reservation of the subnet through the one predicate, THEN cap
+                            hosts6 = __store.reservations6(scope=__store.Scope.of(searchable_v6_ids)).rows
+                            # filter EVERY reservation of a subnet through the one predicate, THEN cap, per subnet
                             # (v5.67.0-beta.17, Q131): capping first never found the 21st host of a subnet
-                            matching = [
-                                h
-                                for h in __kea6.get_ipv6_reservations(subnet_id=sid)
-                                if __kea6._reservation6_matches(h, q)
-                            ]
-                            for h in matching[:20]:
-                                results["reservations6"].append(
-                                    {
-                                        "hostname": h["hostname"],
-                                        "duid_hex": h["duid_hex"],
-                                        "subnet_id": h["subnet_id"],
-                                        "addresses": [r["address"] for r in h["reservations"]],
-                                    }
-                                )
-                        except Exception:
-                            pass
+                            for sid in searchable_v6_ids:
+                                matching = [
+                                    h
+                                    for h in hosts6
+                                    if h["subnet_id"] == sid
+                                    and not h["shadowed"]
+                                    and __kea6._reservation6_matches(h, q)
+                                ]
+                                for h in matching[:20]:
+                                    results["reservations6"].append(
+                                        {
+                                            "hostname": h["hostname"],
+                                            "duid_hex": h["duid_hex"],
+                                            "subnet_id": h["subnet_id"],
+                                            "addresses": [r["address"] for r in h["reservations"]],
+                                        }
+                                    )
+                        except __store.SAID_WHY as e:
+                            flash(e.sentence, "error")
+                        except Exception as e:
+                            logger.error(f"IPv6 reservation search failed: {e}")
 
         except __store.SAID_WHY as e:
             # (Q266, BO5) the store said why: its own sentence, which carries no credential and no driver's text

@@ -17,6 +17,16 @@ from jen.services import kea6
 from jen.services.kea_store import Scope, sql_engine
 
 
+def _res6(subnet_id=None):
+    """(Q277) `kea6.get_ipv6_reservations` takes a scope and answers the door's rows, which carry more than the rows of this record did (the key, the
+    identifier's type by name, the source). The record is of the names every caller read until Q277: those are compared, with every subnet in scope."""
+    from jen.services import kea6 as _kea6
+    from jen.services.kea_store.model import Scope as _Scope
+
+    names = ("host_id", "duid_hex", "dhcp_identifier_type", "subnet_id", "hostname", "client_classes", "reservations")
+    return [{name: host[name] for name in names} for host in _kea6.get_ipv6_reservations(subnet_id, scope=_Scope.ALL)]
+
+
 def packed(text):
     return ipaddress.IPv6Address(text).packed
 
@@ -43,10 +53,15 @@ class TestAddrText:
     def test_every_address_a_reader_returns_goes_through_it(self):
         import inspect
 
-        src = inspect.getsource(kea6)
-        assert '"address": _addr_text(row["address"])' in src
-        assert '_addr_text(row["excluded_prefix"])' in src
-        assert '"address": row["address"]' not in src, "a raw column value is returned somewhere"
+        # (Q277) the reservation rows are built in the door's `host6.rows_of_table6`; `kea6.py` builds none from a column now
+        from jen.services.kea_store import host6
+
+        src = inspect.getsource(host6.rows_of_table6)
+        assert 'addr_text(found["address"])' in src
+        assert 'addr_text(found["excluded_prefix"])' in src
+        assert '"address": row["address"]' not in inspect.getsource(host6) + inspect.getsource(kea6), (
+            "a raw column value is returned somewhere"
+        )
 
 
 class TestSearchHelpers:
@@ -247,7 +262,7 @@ class TestReservationsComeBackAsAddresses:
                 },
             ],
         )
-        host = kea6.get_ipv6_reservations(subnet_id=1)[0]
+        host = _res6(subnet_id=1)[0]
         by_type = {r["type_name"]: r for r in host["reservations"]}
         assert by_type["IA_NA"]["address"] == "2001:db8::10"
         assert by_type["IA_NA"]["excluded_prefix"] == "" and by_type["IA_NA"]["excluded_prefix_len"] == 0
