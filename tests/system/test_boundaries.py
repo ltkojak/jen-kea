@@ -4433,13 +4433,12 @@ def test_36_kea_dhcp6_stopped_on_one_host_is_named_by_health_the_dashboard_and_a
     STAND-INS: no systemd in a container (`compose/kea-node/keactl6` stops and starts the daemon, as scenario 33 does); a webhook receiver on the Jen container's loopback
     (`S36_RECEIVER`) that answers 200 and keeps nothing, so the alert is delivered and the recovery owed is sent; `/health-center/data` and the attention data are what the pages
     read. The scenario gives kea-b a kea-dhcp6 address for itself (`[kea_server_2] api6_url`, the stack's default has none) and puts the file back after."""
-    cfg_path = st.WORK / "jen-etc" / "jen.config"
     receiver = False
     channel = False
     try:
         _s33_kea6_up()
         _s36_kea6_start(st.KEA_B, "kea-b")
-        cfg_path.write_text(st.jen_config(server2_kea6=True), encoding="utf-8")
+        st.write_jen_config(st.jen_config(server2_kea6=True))
         st.run(["docker", "restart", st.JEN])
         st.wait_jen_healthy(timeout=150)
         web = st.Web().login()
@@ -4571,7 +4570,7 @@ def test_36_kea_dhcp6_stopped_on_one_host_is_named_by_health_the_dashboard_and_a
             )  # the brackets keep the pattern from matching this shell's own command line
         with contextlib.suppress(Exception):
             _s33_kea6_up()
-        cfg_path.write_text(st.jen_config(), encoding="utf-8")
+        st.write_jen_config(st.jen_config())
         st.run(["docker", "restart", st.JEN])
         st.wait_jen_healthy(timeout=150)
         with contextlib.suppress(Exception):

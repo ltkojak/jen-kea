@@ -107,6 +107,12 @@ def sh(container, script, **kw) -> subprocess.CompletedProcess:
     return dexec(container, "sh", "-c", script, **kw)
 
 
+def write_jen_config(text) -> None:
+    """(Q278) Rewrite the live jen.config from inside the Jen container, as root and in place. Once Jen has written it, it is www-data's own private file and the runner
+    cannot open it; `cat >` keeps its owner and mode, so Jen still reads it."""
+    dexec(JEN, "sh", "-c", "cat > /etc/jen/jen.config", user="root", input=text)
+
+
 def file_exists(container, path) -> bool:
     return dexec(container, "test", "-e", path, check=False).returncode == 0
 
