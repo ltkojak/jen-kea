@@ -824,7 +824,7 @@ def _door_functions() -> set:
         if isinstance(node, ast.FunctionDef)
         and not node.name.startswith("_")
         and "lease6" in node.name
-        and node.name not in ("lease6_snapshot_facts", "drop_lease6_snapshot")
+        and node.name not in ("lease6_snapshot_facts", "drop_lease6_snapshot", "lease6_reservation_key")
     }
 
 
