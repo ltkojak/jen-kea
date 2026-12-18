@@ -1,7 +1,7 @@
 """
 tests/test_kea6_reservations.py
 ───────────────────────────────
-DHCPv6 host reservations: get_ipv6_reservations(), DUID normalization, the add/delete routes, and the v6 Reservations view.
+DHCPv6 host reservations: the door's `reservations6()` (it was `kea6.get_ipv6_reservations()` until Q278), DUID normalization, the add/delete routes, and the v6 Reservations view.
 
 Split out of the monolithic tests/test_kea6.py in v5.6.1.
 
@@ -17,6 +17,14 @@ import pytest
 from jen import extensions
 from jen.services.kea_store import Scope
 from tests._kea_hosts6_standin import Kea6WithHosts
+
+
+def _hosts6(subnet_id=None):
+    """(Q278) What `kea6.get_ipv6_reservations` answered (it had no caller but tests): the door's rows of one subnet, or of every subnet."""
+    from jen.services import kea_store
+
+    rows = kea_store.reservations6(scope=Scope.ALL, complete=True).rows
+    return [row for row in rows if subnet_id is None or row["subnet_id"] == subnet_id]
 
 
 class TestGetIpv6Reservations:
@@ -53,8 +61,6 @@ class TestGetIpv6Reservations:
 
         monkeypatch.setattr(db_mod, "get_kea6_db", lambda: db)
         monkeypatch.setattr(db, "close", lambda: None)
-        from jen.services.kea6 import get_ipv6_reservations
-
         with db.cursor() as cur:
             cur.execute("DELETE FROM ipv6_reservations")
             cur.execute("DELETE FROM hosts WHERE dhcp6_subnet_id IS NOT NULL")
@@ -67,7 +73,7 @@ class TestGetIpv6Reservations:
                 {"address": "2001:db8:1:1000::", "prefix_len": 56, "type": 2, "iaid": 2},
             ],
         )
-        results = get_ipv6_reservations(subnet_id=1, scope=Scope.ALL)
+        results = _hosts6(subnet_id=1)
         assert len(results) == 1
         host = results[0]
         assert len(host["reservations"]) == 2
@@ -81,8 +87,6 @@ class TestGetIpv6Reservations:
 
         monkeypatch.setattr(db_mod, "get_kea6_db", lambda: db)
         monkeypatch.setattr(db, "close", lambda: None)
-        from jen.services.kea6 import get_ipv6_reservations
-
         with db.cursor() as cur:
             cur.execute("DELETE FROM ipv6_reservations")
             cur.execute("DELETE FROM hosts WHERE dhcp6_subnet_id IS NOT NULL OR dhcp4_subnet_id IS NOT NULL")
@@ -102,7 +106,7 @@ class TestGetIpv6Reservations:
             subnet_id=1,
             reservations=[{"address": "2001:db8:1::20", "prefix_len": 128, "type": 0, "iaid": 1}],
         )
-        results = get_ipv6_reservations(subnet_id=1, scope=Scope.ALL)
+        results = _hosts6(subnet_id=1)
         assert len(results) == 1
         assert results[0]["hostname"] == "host-h1"
 
@@ -111,14 +115,12 @@ class TestGetIpv6Reservations:
 
         monkeypatch.setattr(db_mod, "get_kea6_db", lambda: db)
         monkeypatch.setattr(db, "close", lambda: None)
-        from jen.services.kea6 import get_ipv6_reservations
-
         with db.cursor() as cur:
             cur.execute("DELETE FROM ipv6_reservations")
             cur.execute("DELETE FROM hosts WHERE dhcp6_subnet_id IS NOT NULL")
         db.commit()
         self._insert_host_with_reservations(db, subnet_id=3, reservations=[])
-        results = get_ipv6_reservations(subnet_id=3, scope=Scope.ALL)
+        results = _hosts6(subnet_id=3)
         assert len(results) == 1
         assert results[0]["reservations"] == []
 

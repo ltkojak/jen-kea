@@ -6,6 +6,7 @@ Device inventory routes.
 
 import logging
 import os
+from urllib.parse import quote
 
 from flask import Blueprint, flash, jsonify, make_response, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
@@ -13,6 +14,8 @@ from flask_login import current_user, login_required
 import jen.models.db as __db
 import jen.models.user as __user
 import jen.services.auth as __auth
+import jen.services.device_duids as __duids
+import jen.services.devices_v6 as __v6
 import jen.services.fingerprint as __fp
 import jen.services.kea6 as __kea6
 import jen.services.setting_bounds as __bounds
@@ -205,16 +208,20 @@ def devices():
     visible6 = accessible_subnet6_map()
     if __kea6.is_ipv6_enabled() and visible6:
         try:
-            # (Q276) both reads are of the caller's scope: a lease outside it is not returned, so the Python filters that judged the
-            # row's subnet again are gone (the door's scope is the one check)
-            for mac, addrs in __kea6.lease6_by_hwaddr_mac(scope=scope6_for_user()).items():
-                if addrs:
-                    v6_by_mac[mac] = addrs
-            for dev in __kea6.lease6_devices_without_hwaddr(scope=scope6_for_user()):
-                dev["subnet_name"] = visible6[dev["subnet_id"]].get("name", "")
-                v6_duid_only.append(dev)
+            # (Q276) the read is of the caller's scope: a lease outside it is not returned, so the Python filters that judged the row's
+            # subnet again are gone (the door's scope is the one check)
+            # (Q278) ONE read of the current leases serves both halves (it was two, each of every lease), and a DUID linked to a device
+            # (`device_duids`) is put on that device before the hardware address on the lease is looked at
+            leases6 = __kea6.list_lease6(show_expired=False, scope=scope6_for_user())
+            links = __v6.visible_links([lease["duid_hex"] for lease in leases6 if lease["duid_hex"]], _may_touch_device)
+            v6_by_mac, v6_duid_only = __v6.correlate(leases6, links)
+            offers = __v6.offers([dev["duid"] for dev in v6_duid_only], links, _may_touch_device)
+            for dev in v6_duid_only:
+                dev["subnet_name"] = visible6.get(dev["subnet_id"], {}).get("name", "")
+                dev["offer"] = offers.get(dev["duid"])
         except Exception as e:
             logger.error(f"Could not load IPv6 device correlation: {e}")
+            v6_by_mac, v6_duid_only = {}, []
     for row in devices_list:
         row["v6_addresses"] = v6_by_mac.get(row["mac"], [])
 
@@ -265,6 +272,22 @@ def devices():
     return __view_prefs.remember(make_response(render_template("devices.html", **template_vars)), request, remembered)
 
 
+def _annotate_duids(rows) -> None:
+    """(Q278) Give each row of the IPv6 view its `duid` (what the forms send), its `link` (the device it is linked to, when the caller may see
+    that device) and its `offer` (the device a DUID-LL or DUID-LLT names, when there is no link). A failure is logged and leaves the rows
+    as they were: the leases are still the answer."""
+    try:
+        links = __v6.visible_links([d["duid_hex"] for d in rows if d["duid_hex"]], _may_touch_device)
+        offers = __v6.offers([d["duid_hex"] for d in rows if d["duid_hex"]], links, _may_touch_device)
+    except Exception as e:
+        logger.error(f"Could not look up the devices of the IPv6 DUIDs: {e}")
+        links, offers = {}, {}
+    for d in rows:
+        d["duid"] = __duids.normalize(d["duid_hex"])
+        d["link"] = links.get(d["duid"])
+        d["offer"] = offers.get(d["duid"])
+
+
 def _devices_v6():
     """
     v5.0 Phase 2 — IPv6 devices view. Separate function from the v4 branch
@@ -302,6 +325,7 @@ def _devices_v6():
         devices_list = __kea6.list_lease6_devices(subnet_id=subnet_id, search=search or None, scope=scope6_for_user())
         for d in devices_list:
             d["subnet_name"] = extensions.SUBNET6_MAP.get(d["subnet_id"], {}).get("name", "")
+        _annotate_duids(devices_list)
     except __store.SAID_WHY as e:
         # (Q275) no database is configured for IPv6: the store's own sentence, where the page said "Check server logs"
         logger.error(f"Could not load IPv6 devices: {e}")
@@ -509,6 +533,104 @@ def bulk_delete_devices():
     )
     __user.audit("BULK_DELETE_DEVICES", "devices", f"Deleted={deleted} Errors={errors} by {current_user.username}")
     return redirect(url_for("devices.devices"))
+
+
+NO_DUID_LEASE = "That DUID has no lease you can see."
+NO_SUCH_DEVICE = "That MAC address is not a device Jen knows."
+
+
+def _back_to_devices(duid: str):
+    """Where a DUID action returns to: the page it was made on, from a short list (never an address the form chose)."""
+    back = request.form.get("back", "")
+    if back == "v6":
+        return redirect(url_for("devices.devices", view="v6"))
+    if back == "client" and duid:
+        # the Investigation page the form was on: its own identifier (a MAC or a DUID the caller typed), else the DUID
+        asked = request.form.get("q", "").strip()[:300] or "duid:" + duid
+        return redirect("/client?q=" + quote(asked, safe=""))
+    return redirect(url_for("devices.devices"))
+
+
+def _duid_problem(duid: str, *, orphan_ok: bool = False) -> str:
+    """The sentence to flash when the caller may not act on `duid`, else "". The caller may act on a DUID only when the door, asked with
+    THEIR scope, shows a current lease of it: a DUID they cannot see is answered as one that does not exist. `orphan_ok` (Unlink only): a
+    link that outlived every lease of its DUID can be removed by an account that has every subnet, since no scope can show it."""
+    if not duid:
+        return NO_DUID_LEASE
+    if not __kea6.is_ipv6_enabled() or not accessible_subnet6_map():
+        return NO_DUID_LEASE
+    try:
+        leases = __kea6.list_lease6(duid_hex=duid, show_expired=False, scope=scope6_for_user())
+    except __store.SAID_WHY as e:
+        logger.error(f"DUID action: the IPv6 leases could not be read: {e}")
+        return e.sentence
+    except Exception as e:
+        logger.error(f"DUID action: the IPv6 leases could not be read: {e}")
+        return "Could not check that DUID. Check server logs for details."
+    if leases:
+        return ""
+    if orphan_ok and current_user.all_subnets and __duids.links_for([duid]):
+        return ""
+    return NO_DUID_LEASE
+
+
+@bp.route("/devices/duid/link", methods=["POST"])
+@login_required
+@_admin_required
+def link_duid():
+    """(Q278) Link an IPv6 client's DUID to a device by hand. The DUID must have a current lease in a subnet the caller may see, and the
+    device must be one the caller may see (`_may_touch_device`): both answered with a sentence that is the same for "no such" and "not yours"."""
+    duid = __duids.normalize(request.form.get("duid", ""))
+    mac = __duids.normalize_mac(request.form.get("mac", ""))
+    problem = _duid_problem(duid)
+    if problem:
+        flash(problem, "error")
+        return _back_to_devices(duid)
+    device = __duids.devices_by_mac([mac]).get(mac) if mac else None
+    if not device or not _may_touch_device(device["last_subnet_id"]):
+        flash(NO_SUCH_DEVICE, "error")
+        return _back_to_devices(duid)
+    try:
+        __duids.link(duid, mac)
+    except Exception as e:
+        logger.error(f"Could not link DUID {duid} to {mac}: {e}")
+        flash("Could not save the link. Check server logs for details.", "error")
+        return _back_to_devices(duid)
+    __user.audit("LINK_DEVICE_DUID", mac, f"DUID {duid} linked to {mac} by {current_user.username}")
+    flash("Linked.", "success")
+    return _back_to_devices(duid)
+
+
+@bp.route("/devices/duid/unlink", methods=["POST"])
+@login_required
+@_admin_required
+def unlink_duid():
+    """(Q278) Remove a DUID's link. The DUID is judged as `link_duid` judges it; a link to a device the caller may not see is answered as
+    one that is not a device Jen knows."""
+    duid = __duids.normalize(request.form.get("duid", ""))
+    problem = _duid_problem(duid, orphan_ok=True)
+    if problem:
+        flash(problem, "error")
+        return _back_to_devices(duid)
+    had = __duids.links_for([duid]).get(duid)
+    if had:
+        device = __duids.devices_by_mac([had["mac"]]).get(had["mac"])
+        if device and not _may_touch_device(device["last_subnet_id"]):
+            flash(NO_SUCH_DEVICE, "error")
+            return _back_to_devices(duid)
+    try:
+        __duids.unlink(duid)
+    except Exception as e:
+        logger.error(f"Could not unlink DUID {duid}: {e}")
+        flash("Could not remove the link. Check server logs for details.", "error")
+        return _back_to_devices(duid)
+    __user.audit(
+        "UNLINK_DEVICE_DUID",
+        had["mac"] if had else "device_duids",
+        f"DUID {duid} unlinked{' from ' + had['mac'] if had else ''} by {current_user.username}",
+    )
+    flash("Unlinked.", "success")
+    return _back_to_devices(duid)
 
 
 @bp.route("/devices/settings", methods=["POST"])

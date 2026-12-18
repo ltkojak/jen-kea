@@ -132,7 +132,7 @@ The small dot in the top right navigation bar shows whether Jen can reach the Ke
 
 ### IPv6 (v5.45.0)
 
-With IPv6 enabled (Settings → Infrastructure), the subnet grid shows IPv6 alongside IPv4 rather than as a separate section: a small **v4**/**v6** tag on each card tells you which is which, and an IPv6 subnet that's paired with one of your IPv4 subnets (configured in `jen.config`'s `[subnets6]` section) nests inside that same card instead of getting a card of its own — an unpaired IPv6 subnet still gets its own card. IPv6 has no pool-size concept comparable to IPv4's, so its cards show active leases and reservations only, with no utilization bar. The Total Summary widget adds the IPv6 active leases and reservations to the same row, tagged the same way.
+With IPv6 enabled (Settings → Infrastructure), the subnet grid shows IPv6 alongside IPv4 rather than as a separate section: a small **v4**/**v6** tag on each card tells you which is which, and an IPv6 subnet that's paired with one of your IPv4 subnets (configured in `jen.config`'s `[subnets6]` section) nests inside that same card instead of getting a card of its own — an unpaired IPv6 subnet still gets its own card. An IPv6 subnet whose pools hold a finite number of addresses or delegated prefixes (up to 1,048,576 of each: a /108 of addresses, or that many delegated prefixes) also shows a use bar for each kind, from kea-dhcp6's own pools and the leases inside them. A subnet with a larger pool, such as a /64 of addresses, shows counts only. The Total Summary widget adds the IPv6 active leases and reservations to the same row, tagged the same way.
 
 ### Customize and Arrange (v5.54.0)
 
@@ -476,8 +476,8 @@ dynamic). Snapshots taken before 5.68.0-beta.19 did not record pool use, so the 
 
 **IPv6 subnets (v5.68.0-beta.17).** With IPv6 on, each IPv6 subnet you may see gets its own chart under the IPv4 ones, drawn from the same
 snapshots: *Active addresses (IA_NA)* and *Active prefixes (IA_PD)* always, and *Temporary addresses* and the *Reserved* lines when there are any.
-It shows counts only - a sentence above the charts says an IPv6 subnet has no finite pool to project against, so there is no utilization line
-and no forecast. The history starts at the first snapshot after the upgrade: IPv6 counts were not recorded before then. The same retention applies
+It shows the counts and, for a subnet whose pools are finite, the size of its pools and the leases inside them (the pool sizes are recorded from the first snapshot after the upgrade to 7.4.0). There is no forecast for IPv6,
+and a subnet whose pool is not finite has no utilization line. The history starts at the first snapshot after the upgrade: IPv6 counts were not recorded before then. The same retention applies
 as for IPv4 (set at the bottom of the page).
 
 ---
@@ -639,7 +639,7 @@ Click the **📌** button to pre-fill the Add Reservation form with this device'
 
 ### IPv6 (v5.45.0)
 
-With IPv6 enabled, a device row shows its current IPv6 address(es) in an **IPv6** column whenever Kea itself captured that device's hardware address on an IPv6 lease — Jen only ever links the two by the address Kea reports, never by guessing a MAC from a DUID. An IPv6 client that only ever sent a DUID — no hardware address at all — can't be safely matched to a device, so it appears as its own row at the bottom of the inventory, badged **DUID only**, rather than being merged into an existing one.
+With IPv6 enabled, a device row shows its current IPv6 address(es) in an **IPv6** column. Jen knows which device an IPv6 client is in two ways. It **learns** it when Kea itself captured that device's hardware address on a lease of the client's DUID, and remembers the pair, so the device keeps its IPv6 addresses on later leases that carry no hardware address. Or an administrator **links** the DUID to a device by hand (**Link to device** on the row; **Unlink** removes a link made by hand). Jen never links a DUID to a device from the DUID's own contents: where a DUID carries a MAC address inside it and that MAC is a device Jen knows, the row says **This DUID names** that MAC and device and offers the link in one click, and nothing is linked until an administrator clicks. An IPv6 client that is linked to no device appears as its own row at the bottom of the inventory, badged **DUID only**, with the Investigate action. An account limited to some subnets sees and links only the DUIDs that have a lease in its IPv6 subnets, and only to a device in its subnets. Deleting a device keeps its links: they apply again when the device is seen again.
 
 ---
 

@@ -1,10 +1,32 @@
-{# (Q276) The figures of an IPv6 subnet card. A count that could not be read is None: "Not read", with the store's sentence as its title (never a 0). Reserved is None where the install cannot read IPv6 reservations: an em dash with the sentence as its title. The dashboard script that redraws the cards from /api/stats writes the same two things. #}
-{% macro active_figure(s6) -%}
-{% if s6.active is none %}<span data-ipv6-not-read{% if s6.active_why %} title="{{ s6.active_why }}"{% endif %}>Not read</span>{% else %}{{ s6.active|number }}{% endif %}
+{# (Q276) The figures of an IPv6 subnet card. A count that could not be read is None: "Not read", with the store's sentence as its title (never a 0). Reserved is None where the install cannot read IPv6 reservations: an em dash with the sentence as its title. The dashboard script that redraws the cards from /api/stats writes the same things.
+   (Q278, BY15) The sentence is PRINTED beside the figure that was not read, in the small muted style the page uses for a reason, and is still its title. `why=false` leaves it out where the card prints it once below its figures (`meta_line`). A card of a subnet with a finite pool has a use bar per kind of pool (`pool_bars`): the markup and the thresholds of the IPv4 card's bar. #}
+{% macro why_text(text) -%}
+{% if text %} <span class="u-749148" data-ipv6-why>{{ text }}</span>{% endif %}
 {%- endmacro %}
-{% macro reserved_figure(s6) -%}
-{% if s6.reserved is none %}<span data-ipv6-reserved-unread{% if s6.reserved_why %} title="{{ s6.reserved_why }}"{% endif %}>—</span>{% else %}{{ s6.reserved|number }}{% endif %}
+{% macro active_figure(s6, why=true) -%}
+{% if s6.active is none %}<span data-ipv6-not-read{% if s6.active_why %} title="{{ s6.active_why }}"{% endif %}>Not read</span>{% if why %}{{ why_text(s6.get('active_why', '')) }}{% endif %}{% else %}{{ s6.active|number }}{% endif %}
+{%- endmacro %}
+{% macro reserved_figure(s6, why=true) -%}
+{% if s6.reserved is none %}<span data-ipv6-reserved-unread{% if s6.reserved_why %} title="{{ s6.reserved_why }}"{% endif %}>—</span>{% if why %}{{ why_text(s6.get('reserved_why', '')) }}{% endif %}{% else %}{{ s6.reserved|number }}{% endif %}
 {%- endmacro %}
 {% macro meta_line(s6) -%}
+{% set a = s6.get('active_why', '') if s6.active is none else '' %}
+{% set r = s6.get('reserved_why', '') if s6.reserved is none else '' %}
 <span data-v6-active{% if s6.active is none and s6.active_why %} title="{{ s6.active_why }}"{% endif %}>{% if s6.active is none %}Not read{% else %}{{ s6.active|number }} active{% endif %}</span> &nbsp;·&nbsp; <span data-v6-reserved{% if s6.reserved is none and s6.reserved_why %} title="{{ s6.reserved_why }}"{% endif %}>{% if s6.reserved is none %}— reservations{% else %}{{ s6.reserved|plural('reservation') }}{% endif %}</span>
+<div class="u-749148" data-v6-why>{% if a and r and a != r %}{{ a }} {{ r }}{% else %}{{ a or r }}{% endif %}</div>
+{%- endmacro %}
+{% macro pool_bars(s6) -%}
+{% set kinds = [] %}
+{% if s6.get('na_pct') is not none %}{% set _ = kinds.append(('na', 'Addresses', s6.na_used, s6.na_capacity)) %}{% endif %}
+{% if s6.get('pd_pct') is not none %}{% set _ = kinds.append(('pd', 'Prefixes', s6.pd_used, s6.pd_capacity)) %}{% endif %}
+<div data-v6-pools>
+{% for kind, label, used, capacity in kinds %}
+{% set pct = [100, (used * 100 / capacity + 0.5)|int]|min %}
+<div data-v6-pool="{{ kind }}">
+    {% if kinds|length > 1 %}<div class="u-749148" data-v6-pool-label>{{ label }}</div>{% endif %}
+    <div class="util-bar u-d2c171"><div class="util-fill" data-v6-pool-fill style="background:{{ 'var(--danger)' if pct >= 90 else 'var(--warning)' if pct >= 75 else 'var(--primary)' }};width:{{ pct }}%;transition:width 0.5s ease;"></div></div>
+    <div class="u-96ad60 stat-detail stat-pool-line"><span class="u-749148" data-v6-pool-text>{{ pct }}% of pool ({{ used|number }}/{{ capacity|number }})</span></div>
+</div>
+{% endfor %}
+</div>
 {%- endmacro %}

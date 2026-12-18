@@ -132,17 +132,16 @@ class TestEveryHostCommandNamesItsStore:
         assert two.stores()["database"] == [R(11, "10.77.0.9", "b-new")], "FACTS K3 a: what is not sent is dropped"
 
     def test_the_commands_are_sent_by_no_one_else_in_the_tree(self):
-        """Every sender of a `reservation-add/-del/-get/-update` command is `host_writes` (IPv4) or, since Q277, `host6_writes` (IPv6, which
-        `tests/test_q277_host6.py` holds to dhcp6); the rest of the tree reaches them through their four functions each. `kea6.py` sent
-        the IPv6 ones until Q277 and sends none now."""
-        found = []
-        for base in ("jen", "plugins"):
-            for path in (ROOT / base).rglob("*.py"):
-                text = path.read_text(encoding="utf-8")
-                for command in ("reservation-add", "reservation-del", "reservation-get", "reservation-update"):
-                    if f'"{command}"' in text and path.name not in ("host_writes.py", "host6_writes.py"):
-                        found.append((str(path.relative_to(ROOT)), command))
-        assert found == []
+        """Every sender of a host-commands command is `host_writes` (IPv4 `-add/-del/-get/-update`), `host6_writes` (the IPv6 four, which
+        `tests/test_q277_host6.py` holds to dhcp6), or one of the two readers of a hosts database (`host_set.py` and `host6.py`, which send
+        `reservation-get-page` and nothing else); the rest of the tree reaches them through their functions. `kea6.py` sent the IPv6 ones until
+        Q277 and sends none now. (Q278, BZ8) The check reads the syntax (`tests/_reservation_senders.py`) and knows `reservation-get-page` and
+        `reservation-get-all`; each module that sends one is named there with the reason."""
+        from tests import _reservation_senders as senders
+
+        assert senders.second_senders() == []
+        for module, (commands, why) in senders.ALLOWED.items():
+            assert (ROOT / module).is_file() and commands and why
 
 
 # ── row 2: the restore ───────────────────────────────────────────────────────

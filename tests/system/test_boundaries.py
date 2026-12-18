@@ -4335,3 +4335,246 @@ def test_33_the_ipv6_pages_show_what_a_real_kea_dhcp6_holds_and_a_reservation_ad
     finally:
         _s33_clean()
         _s33_switch(web, False)
+
+
+# ── 36. kea-dhcp6 stopped on one host and started again (Q278) ────────────────────────────────────────────────────────
+
+S36_PORT = 5361  # the stand-in webhook receiver, inside the Jen container (see S36_RECEIVER)
+S36_CHANNEL = "s36-hook"
+S36_STATE = "alert_state:kea_down:1:dhcp6"  # kea-a is server id 1; the IPv6 condition's state key is the IPv4 key with `:dhcp6` appended (Q278, lane A)
+
+# STAND-IN: a webhook receiver. The stack has no GitHub, chat or mail, and an alert that nobody takes is retried with a back-off instead of being recorded as delivered, so the
+# scenario gives Jen's own webhook channel an address that answers 200 and keeps nothing: what was sent is read from Jen's `alert_log`, not from here.
+S36_RECEIVER = f"""
+import http.server
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.send_response(200)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"ok")
+
+    def log_message(self, *args):
+        pass
+
+
+http.server.ThreadingHTTPServer(("127.0.0.1", {S36_PORT}), Handler).serve_forever()
+"""
+
+S36_READ = """
+from jen.models import db
+with app.app_context():
+    with db.jen_db() as c, c.cursor() as cur:
+        cur.execute("SELECT COALESCE(MAX(id), 0) AS m FROM alert_log")
+        top = cur.fetchone()["m"]
+        cur.execute(
+            "SELECT id, alert_type, message, status FROM alert_log WHERE id > %s AND channel_type = 'webhook' ORDER BY id", (AFTER,)
+        )
+        rows = cur.fetchall()
+        cur.execute("SELECT setting_value FROM settings WHERE setting_key = %s", (STATE_KEY,))
+        state = cur.fetchone()
+    emit({"top": top, "rows": rows, "state": state and state["setting_value"]})
+"""
+
+S36_CLEAN = """
+from jen.models import db
+from jen.models.user import _invalidate_settings_cache
+with app.app_context():
+    with db.jen_db() as c, c.cursor() as cur:
+        cur.execute("DELETE FROM alert_channels WHERE channel_name = %s", (CHANNEL,))
+        cur.execute("DELETE FROM settings WHERE setting_key LIKE 'alert_state:%:dhcp6'")
+        c.commit()
+    _invalidate_settings_cache()
+    emit({"cleaned": True})
+"""
+
+
+def _s36_read(after, key=S36_STATE):
+    out, proc = st.jen_py(f"AFTER = {after!r}\nSTATE_KEY = {key!r}\n" + S36_READ, check=False)
+    assert out, f"the alert log was not read:\n{proc.stdout[-800:]}\n{proc.stderr[-800:]}"
+    return out[0]
+
+
+def _s36_plain(message):
+    """An alert's message as a person reads it: the channel templates carry `<b>` tags."""
+    return re.sub(r"<[^>]+>", "", message)
+
+
+def _s36_health():
+    r = st.Web().login().get("/health-center/data")
+    assert r.status_code == 200, f"the Health Center answered {r.status_code}"
+    return {c["id"]: c for c in r.json()["checks"]}
+
+
+def _s36_attention():
+    r = st.Web().login().get("/api/dashboard/catalog-data", params={"widgets": "attention"})
+    assert r.status_code == 200, f"the dashboard's Needs attention data answered {r.status_code}"
+    return [line["text"] for line in (r.json().get("attention") or [])]
+
+
+def _s36_kea6_start(node, host):
+    st.sh(node, "/usr/local/bin/keactl6 start", check=False)
+    st.wait_for(
+        lambda: st.kea_answers(host, st.KEA6_PORT), timeout=120, interval=3, what=f"kea-dhcp6 on {host} answering"
+    )
+
+
+def test_36_kea_dhcp6_stopped_on_one_host_is_named_by_health_the_dashboard_and_an_alert_and_started_again_is_recovered(
+    stack,
+):
+    """INVARIANT (Q278): with IPv6 on and a kea-dhcp6 address on BOTH hosts, stopping kea-dhcp6 on kea-a (kea-dhcp4 stays up) (a) makes Health's `kea6_reachable` check fail and say
+    that kea-a does not answer, never that kea-b does not; (b) is told once to a webhook channel as `kea_down` by the alert loop, in its own words (`kea-dhcp6 on kea-a is not
+    answering`), and the persisted condition `alert_state:kea_down:1:dhcp6` is active and notified; (c) puts `kea-dhcp6 on kea-a is not answering.` on the dashboard's Needs attention
+    card (the data the card is drawn from, `/api/dashboard/catalog-data?widgets=attention`); and starting it again (d) turns the check back to ok for both hosts and (e) is told as
+    `kea_up` (`kea-dhcp6 on kea-a is answering again.`), the condition ending. kea-b's daemon is never reported at any step.
+    STAND-INS: no systemd in a container (`compose/kea-node/keactl6` stops and starts the daemon, as scenario 33 does); a webhook receiver on the Jen container's loopback
+    (`S36_RECEIVER`) that answers 200 and keeps nothing, so the alert is delivered and the recovery owed is sent; `/health-center/data` and the attention data are what the pages
+    read. The scenario gives kea-b a kea-dhcp6 address for itself (`[kea_server_2] api6_url`, the stack's default has none) and puts the file back after."""
+    cfg_path = st.WORK / "jen-etc" / "jen.config"
+    receiver = False
+    channel = False
+    try:
+        _s33_kea6_up()
+        _s36_kea6_start(st.KEA_B, "kea-b")
+        cfg_path.write_text(st.jen_config(server2_kea6=True), encoding="utf-8")
+        st.run(["docker", "restart", st.JEN])
+        st.wait_jen_healthy(timeout=150)
+        web = st.Web().login()
+
+        st.dexec(st.JEN, "sh", "-c", "cat > /tmp/s36-recv.py", input=S36_RECEIVER)
+        st.sh(st.JEN, "nohup python3 /tmp/s36-recv.py >/dev/null 2>&1 &")
+        receiver = True
+        st.wait_for(
+            lambda: (
+                st.sh(
+                    st.JEN,
+                    f"curl -s -o /dev/null -w '%{{http_code}}' -m 3 -d x http://127.0.0.1:{S36_PORT}/",
+                    check=False,
+                ).stdout.strip()
+                == "200"
+            ),
+            timeout=30,
+            what="the webhook receiver answering",
+        )
+        r = web.post(
+            "/settings/alerts/save-channel",
+            data={
+                "channel_type": "webhook",
+                "channel_name": S36_CHANNEL,
+                "enabled": "1",
+                "alert_types[]": ["kea_down", "kea_up"],
+                "webhook_url": f"http://127.0.0.1:{S36_PORT}/",
+                "payload_type": "json",
+            },
+            page="/settings/alerts",
+        )
+        assert r.status_code == 200 and S36_CHANNEL in r.text and "saved" in r.text, (
+            f"the webhook channel was not saved: {r.status_code}"
+        )
+        channel = True
+        _s33_switch(web, True)
+        before = _s36_read(0)["top"]
+
+        # both daemons answer: the check is ok and names both
+        def both_ok():
+            c = _s36_health()["kea6_reachable"]
+            return c if c["status"] == "ok" and "kea-a" in c["detail"] and "kea-b" in c["detail"] else None
+
+        st.wait_for(both_ok, timeout=90, interval=3, what="Health's kea6_reachable ok for both hosts")
+
+        # (a) stopped on kea-a only
+        st.dexec(st.KEA_A, "/usr/local/bin/keactl6", "stop")
+        st.wait_for(lambda: not st.kea_answers("kea-a", st.KEA6_PORT), timeout=30, what="kea-dhcp6 on kea-a stopped")
+        assert st.kea_answers("kea-a"), "the scenario's premise: kea-dhcp4 on kea-a still answers"
+        assert st.kea_answers("kea-b", st.KEA6_PORT), "the scenario's premise: kea-dhcp6 on kea-b still answers"
+
+        def failing():
+            c = _s36_health()["kea6_reachable"]
+            return c if c["status"] == "fail" else None
+
+        down = st.wait_for(failing, timeout=90, interval=3, what="Health's kea6_reachable failing")
+        assert "kea-a: not answering" in down["detail"], (
+            f"INVARIANT: the failing check says that kea-a does not answer: {down}"
+        )
+        assert "kea-b: not answering" not in down["detail"], (
+            f"INVARIANT: and never that kea-b does not (it answers): {down}"
+        )
+
+        # (b) the alert loop: told once, in its own words, and the condition is persisted as active and notified
+        def told_down():
+            seen = _s36_read(before)
+            rows = [x for x in seen["rows"] if x["alert_type"] == "kea_down"]
+            return seen if rows else None
+
+        seen = st.wait_for(
+            told_down, timeout=180, interval=5, what="the kea_down of kea-dhcp6 delivered to the webhook"
+        )
+        sent = [x for x in seen["rows"] if x["alert_type"] == "kea_down"]
+        assert len(sent) == 1 and sent[0]["status"] == "ok", f"INVARIANT: told once and delivered: {seen['rows']}"
+        assert "kea-dhcp6 on kea-a is not answering" in _s36_plain(sent[0]["message"]), (
+            f"INVARIANT: the alert says it is kea-dhcp6 on kea-a: {sent[0]}"
+        )
+        assert "kea-b" not in _s36_plain(sent[0]["message"]), f"INVARIANT: and says nothing of kea-b: {sent[0]}"
+        state = json.loads(seen["state"] or "{}")
+        assert state.get("a") is True and state.get("n") is True, (
+            f"INVARIANT: the persisted condition is active and notified: {seen['state']}"
+        )
+
+        # (c) the dashboard's Needs attention card
+        st.wait_for(
+            lambda: "kea-dhcp6 on kea-a is not answering." in _s36_attention(),
+            timeout=60,
+            interval=3,
+            what="the Needs attention card naming kea-dhcp6 on kea-a",
+        )
+        assert not [t for t in _s36_attention() if "kea-dhcp6 on kea-b" in t], (
+            "INVARIANT: the card never names kea-b's kea-dhcp6"
+        )
+
+        # (d) started again: the check passes for both hosts
+        _s33_kea6_up()
+        st.wait_for(both_ok, timeout=90, interval=3, what="Health's kea6_reachable ok again for both hosts")
+
+        # (e) the recovery is told, once, and the condition ends
+        def told_up():
+            seen = _s36_read(before)
+            rows = [x for x in seen["rows"] if x["alert_type"] == "kea_up"]
+            return seen if rows else None
+
+        seen = st.wait_for(told_up, timeout=180, interval=5, what="the kea_up of kea-dhcp6 delivered to the webhook")
+        up = [x for x in seen["rows"] if x["alert_type"] == "kea_up"]
+        assert len(up) == 1 and up[0]["status"] == "ok", (
+            f"INVARIANT: the recovery is told once and delivered: {seen['rows']}"
+        )
+        assert "kea-dhcp6 on kea-a is answering again." in _s36_plain(up[0]["message"]), (
+            f"INVARIANT: in its own words: {up[0]}"
+        )
+        assert json.loads(seen["state"] or "{}").get("a") is False, (
+            f"INVARIANT: the condition has ended: {seen['state']}"
+        )
+        assert [x["alert_type"] for x in seen["rows"]] == ["kea_down", "kea_up"], (
+            f"INVARIANT: nothing else was sent to the channel (no storm, nothing about kea-b): {seen['rows']}"
+        )
+        st.wait_for(
+            lambda: "kea-dhcp6 on kea-a is not answering." not in _s36_attention(),
+            timeout=60,
+            interval=3,
+            what="the Needs attention card without the kea-dhcp6 line",
+        )
+    finally:
+        if receiver:
+            st.sh(
+                st.JEN, "pkill -f '[s]36-recv.py'", check=False
+            )  # the brackets keep the pattern from matching this shell's own command line
+        with contextlib.suppress(Exception):
+            _s33_kea6_up()
+        cfg_path.write_text(st.jen_config(), encoding="utf-8")
+        st.run(["docker", "restart", st.JEN])
+        st.wait_jen_healthy(timeout=150)
+        with contextlib.suppress(Exception):
+            _s33_switch(st.Web().login(), False)
+        if channel:
+            st.jen_py(f"CHANNEL = {S36_CHANNEL!r}\n" + S36_CLEAN, check=False)

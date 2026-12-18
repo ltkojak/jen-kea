@@ -45,6 +45,20 @@ def _JEN_VERSION():
     return JEN_VERSION
 
 
+_STATS6_KEYS = (
+    "active",
+    "active_why",
+    "reserved",
+    "reserved_why",
+    "na_capacity",
+    "na_used",
+    "na_pct",
+    "pd_capacity",
+    "pd_used",
+    "pd_pct",
+)
+
+
 def _get_ipv6_dashboard_summary(visible6, cards=None):
     """
     v5.0 Phase 2 — Dashboard's answer to "genuinely v6-aware stats OR an
@@ -376,8 +390,9 @@ def api_stats():
         # grid's live poll. jsonify stringifies int dict keys anyway, so
         # this matches "subnets"'s own str(subnet_id) keying.
         # (Q276) `null` is "not read" (the sentence beside it), never a zero
+        # (Q278) and a subnet with a finite pool carries the use of its pools (`na_*` addresses, `pd_*` delegated prefixes) so the card's bars follow the poll
         subnets6 = {
-            s["id"]: {key: s[key] for key in ("active", "active_why", "reserved", "reserved_why") if key in s}
+            s["id"]: {key: s[key] for key in _STATS6_KEYS if key in s}
             for s in _get_subnets6_data(set(accessible.keys()))
         }
         # Get pool sizes from Kea config
@@ -827,13 +842,16 @@ def prometheus_metrics():
     lines.append("# HELP jen_subnet_reserved_hosts Number of static reservations per subnet")
     lines.append("# TYPE jen_subnet_reserved_hosts gauge")
     try:
-        with __store.statements(beside_leases=True) as db, db.cursor() as cur:
-            for subnet_id, info in extensions.SUBNET_MAP.items():
-                cur.dashboard_prometheus_metrics_3(subnet_id=subnet_id)
-                cnt = cur.fetchone()["cnt"]
-                lines.append(
-                    f'jen_subnet_reserved_hosts{{subnet="{_prom_label(info["name"])}",cidr="{_prom_label(info["cidr"])}"}} {cnt}'
-                )
+        # (Q278, D6) Where Kea's configuration file also holds reservations and it could not be read, the table's count is part of the
+        # number, not the number: no sample, as the IPv6 twin prints none (a scrape then shows a gap where it showed a low number)
+        if __store.config_reservations_unread() is None:
+            with __store.statements(beside_leases=True) as db, db.cursor() as cur:
+                for subnet_id, info in extensions.SUBNET_MAP.items():
+                    cur.dashboard_prometheus_metrics_3(subnet_id=subnet_id)
+                    cnt = cur.fetchone()["cnt"]
+                    lines.append(
+                        f'jen_subnet_reserved_hosts{{subnet="{_prom_label(info["name"])}",cidr="{_prom_label(info["cidr"])}"}} {cnt}'
+                    )
     except Exception:
         pass
 
@@ -986,9 +1004,9 @@ def prometheus_metrics():
     #    families below are simply absent (not zeroed) when v6 is off,
     #    matching how a v4-only install produces no v6 series at all today.
     #
-    #    No jen_subnet6_pool_size/utilization_ratio — same reasoning as the
-    #    lease6_history schema (Phase 0/1): a /64 has no finite "pool size"
-    #    comparable to v4's, so there's nothing honest to report yet.
+    #    (Q278) jen_subnet6_pool_size / jen_subnet6_pool_used carry a sample
+    #    only for a FINITE pool (a /64 has no pool size comparable to v4's,
+    #    so a subnet with a pool over `pools6.FINITE_MAX` has none).
     #    active_leases carries a "type" label (IA_NA vs IA_PD) rather than
     #    summing them into one number, for the same reason.
     lines.append(
@@ -1008,7 +1026,8 @@ def prometheus_metrics():
         # (Q276) ONE count over every configured subnet; a count that could not be read prints no line, never a 0.
         # (Q277, BY9) A count that WAS read prints a 0 for each subnet and each of IA_NA and IA_PD that holds no lease (IA_TA only when it is
         # not 0), so a series that is missing means the count was not read.
-        counts, _why = __cards.read_lease_counts(extensions.SUBNET6_MAP)
+        # (Q278, H5) the two reads of the page are made by `read_counts`: a kea-dhcp6 that did not answer the first is not asked the second
+        counts, _why, reserved, _reserved_why, silent = __cards.read_counts(extensions.SUBNET6_MAP)
         if counts is not None:
             for subnet_id, info in extensions.SUBNET6_MAP.items():
                 held = counts.get(subnet_id, {})
@@ -1023,12 +1042,32 @@ def prometheus_metrics():
         lines.append("# TYPE jen_subnet6_reserved_hosts gauge")
         # (Q277) ONE read of the reservations of every configured subnet, wherever kea-dhcp6 keeps them (it was one read of Kea's tables
         # per subnet). A read that could not be made prints no line, never a 0; one that was made prints a 0 for a subnet with none.
-        reserved, _why = __cards.read_reserved_counts(extensions.SUBNET6_MAP)
         if reserved is not None:
             for subnet_id, info in extensions.SUBNET6_MAP.items():
                 lines.append(
                     f'jen_subnet6_reserved_hosts{{subnet="{_prom_label(info["name"])}",cidr="{_prom_label(info["cidr"])}"}} {reserved.get(subnet_id, 0)}'
                 )
+
+        # (Q278) The size of each FINITE pool and the leases inside it, one sample per pool of a kind (`na` addresses, `pd` delegated
+        # prefixes), from kea-dhcp6's configuration. A subnet with a pool over the finite bound, or none, has no sample, and a read that could
+        # not be made prints none (the HELP and TYPE lines stay, as for the series above).
+        lines.append(
+            "# HELP jen_subnet6_pool_size Addresses (kind na) or delegated prefixes (kind pd) in the IPv6 subnet's pools, for a finite pool"
+        )
+        lines.append("# TYPE jen_subnet6_pool_size gauge")
+        lines.append(
+            "# HELP jen_subnet6_pool_used Current leases inside the IPv6 subnet's pools: addresses (kind na) or delegated prefixes (kind pd)"
+        )
+        lines.append("# TYPE jen_subnet6_pool_used gauge")
+        pool_use = {} if silent else __cards.read_pool_use(extensions.SUBNET6_MAP)
+        for subnet_id, info in extensions.SUBNET6_MAP.items():
+            for kind in ("na", "pd"):
+                capacity = pool_use.get(subnet_id, {}).get(kind)
+                if not capacity:
+                    continue
+                label = f'subnet="{_prom_label(info["name"])}",cidr="{_prom_label(info["cidr"])}",kind="{kind}"'
+                lines.append(f"jen_subnet6_pool_size{{{label}}} {capacity}")
+                lines.append(f"jen_subnet6_pool_used{{{label}}} {pool_use[subnet_id][f'{kind}_used']}")
 
         lines.append("# HELP jen_kea6_up Whether kea-dhcp6 is reachable")
         lines.append("# TYPE jen_kea6_up gauge")
@@ -1036,6 +1075,19 @@ def prometheus_metrics():
             lines.append(f"jen_kea6_up {1 if __kea6.kea6_is_up() else 0}")
         except Exception:
             lines.append("jen_kea6_up 0")
+
+        # (Q278) kea-dhcp6 of EACH server that has an address for it, from what the alert loop last learned (a scrape asks no server): a
+        # server whose state is not known yet, or that has no kea-dhcp6 address, has no sample
+        lines.append(
+            "# HELP jen_kea6_server_up Whether kea-dhcp6 answers on each Kea server that has an address for it"
+        )
+        lines.append("# TYPE jen_kea6_server_up gauge")
+        for server in extensions.KEA_SERVERS:
+            known = __kea6.cached_kea6_health(server)
+            if known["configured"] and known["up"] is not None:
+                lines.append(
+                    f'jen_kea6_server_up{{server="{_prom_label(__health._server_name(server))}"}} {1 if known["up"] else 0}'
+                )
 
     return Response("\n".join(lines) + "\n", mimetype="text/plain")
 

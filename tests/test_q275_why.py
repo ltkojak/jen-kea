@@ -22,6 +22,8 @@ from jen.services.kea_store.model import Scope
 SAID = b"this install has none configured for IPv6"  # the sentence of Q275 and Q276, said by nothing since Q277
 #: what the IPv6 reservation read says in this file: no Kea answers (the fixture below)
 RESERVATIONS_NOT_READ = b"did not answer when Jen asked it for its reservations"
+#: (Q278) and what a page that asked kea-dhcp6 for its leases FIRST says for both figures: the daemon did not answer, so the reservations are not asked
+LEASES_NOT_READ = b"did not answer when Jen asked it for its leases"
 OLD = b"Check server logs"
 
 V6_MAP = {1: {"name": "V6LAN", "cidr": "2001:db8:275::/64"}}
@@ -151,10 +153,12 @@ class TestTheIpv6PagesSayWhy:
 
     def test_the_subnets_page_says_it_once_and_shows_no_card_of_zeros(self, logged_in_client, no_ipv6_database):
         """(Q276) the card is shown, since its leases are kea-dhcp6's to answer; a figure that was not read is said so, never a zero.
-        (Q277) So are its reservations: the Reserved figure carries kea-dhcp6's sentence, and the old sentence is said nowhere."""
+        (Q277) So are its reservations: the Reserved figure carries kea-dhcp6's sentence, and the old sentence is said nowhere.
+        (Q278, H5) The lease read got no answer from kea-dhcp6, so the reservations were not asked of it a second time (ten more seconds):
+        both figures carry the lease read's sentence."""
         resp = logged_in_client.get("/subnets")
         assert resp.status_code == 200
-        assert SAID not in resp.data and RESERVATIONS_NOT_READ in resp.data
+        assert SAID not in resp.data and LEASES_NOT_READ in resp.data and RESERVATIONS_NOT_READ not in resp.data
         assert b"2001:db8:275::/64" in resp.data
         assert b"data-ipv6-not-read" in resp.data and b"data-ipv6-reserved-unread" in resp.data
 
@@ -166,13 +170,14 @@ class TestTheIpv6PagesSayWhy:
 
     def test_the_dashboards_poll_has_a_card_of_figures_not_read(self, logged_in_client, no_ipv6_database):
         """(Q276) it was no card at all. (Q277) The leases and the reservations are both kea-dhcp6's to answer (no Kea answers in this
-        file): both figures are null with the reason, never a zero."""
+        file): both figures are null with the reason, never a zero. (Q278, H5) The reason of both is the lease read's: kea-dhcp6 was not
+        asked a second question."""
         cards = logged_in_client.get("/api/stats").get_json()["subnets6"]
         assert list(cards) == ["1"]
         card = cards["1"]
         assert card["active"] is None and card["reserved"] is None
         assert "kea-dhcp6" in card["active_why"]
-        assert RESERVATIONS_NOT_READ.decode() in card["reserved_why"]
+        assert LEASES_NOT_READ.decode() in card["reserved_why"] and card["reserved_why"] == card["active_why"]
 
     def test_the_dashboards_poll_with_a_database_has_the_card(self, logged_in_client, an_ipv6_database):
         assert list(logged_in_client.get("/api/stats").get_json()["subnets6"]) == ["1"]
@@ -180,7 +185,10 @@ class TestTheIpv6PagesSayWhy:
     def test_search_says_it_once(self, logged_in_client, no_ipv6_database):
         resp = logged_in_client.get("/search?q=host275&list=1")
         assert resp.status_code == 200
-        assert SAID not in resp.data and resp.data.count(RESERVATIONS_NOT_READ) == 1
+        # (Q278, H5) the lease read said it; the reservation read was not made, so there is no second flash
+        assert (
+            SAID not in resp.data and resp.data.count(LEASES_NOT_READ) == 1 and RESERVATIONS_NOT_READ not in resp.data
+        )
 
     def test_search_with_a_database_does_not(self, logged_in_client, an_ipv6_database):
         resp = logged_in_client.get("/search?q=host275&list=1")

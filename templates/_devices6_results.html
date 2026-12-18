@@ -1,4 +1,6 @@
 {% from '_hostname.html' import hostname_clip %}
+{% from '_duid_link.html' import duid_offer, duid_actions with context %}
+{% from '_investigate.html' import investigate_link %}
 {# Q206 (AV4): the count lives in the swap, so a filter change updates it #}
 {% if not not_read %}<p class="results-summary">{{ total|plural('device') }}</p>{% endif %}
 <div class="card u-41d7d7">
@@ -11,6 +13,7 @@
         <th>Addresses</th>
         <th>Subnet</th>
         <th class="hide-tablet">Last Seen</th>
+        <th></th>
     </tr></thead>
     <tbody>
     {% for d in devices6 %}
@@ -24,6 +27,8 @@
             {% else %}
             <span class="u-5872de">IPv6 device</span>
             {% endif %}
+            {% if d.link %}<div class="xs muted">Linked to {{ d.link.device_name or d.link.mac }} ({{ d.link.mac }}){% if d.link.source == 'manual' %}, by hand{% endif %} {{ investigate_link(d.link.mac, 'icon') }}</div>{% endif %}
+            {{ duid_offer(d, 'v6') }}
         </td>
         <td data-m="secondary">{{ hostname_clip(d.hostname) }}</td>
         <td class="hide-mobile u-bca09b"  data-m="hide">{{ d.duid_hex or '—' }}</td>
@@ -37,9 +42,10 @@
         </td>
         <td data-m="secondary">{{ d.subnet_name or d.subnet_id }}</td>
         <td class="hide-tablet" data-m="secondary">{{ d.last_expire|utcfmt }}</td>
+        <td data-m="trailing">{{ duid_actions(d, 'v6') }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="6" data-m="full" class="u-f23e59">{% if not_read %}Not read.{% else %}No IPv6 devices found.{% endif %}</td></tr>
+    <tr><td colspan="7" data-m="full" class="u-f23e59">{% if not_read %}Not read.{% else %}No IPv6 devices found.{% endif %}</td></tr>
     {% endfor %}
     </tbody>
 </table>

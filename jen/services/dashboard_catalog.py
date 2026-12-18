@@ -259,6 +259,24 @@ def getting_started_widget(user, is_superadmin: bool) -> dict | None:
     return __onboarding.cached_pill(user, is_superadmin)
 
 
+def _dhcp6_not_answering() -> list[str]:
+    """(Q278) The names of the servers whose kea-dhcp6 the last probe found not answering. IPv6 off, no address for kea-dhcp6 and nothing probed
+    yet are each no name."""
+    from jen.services import kea6 as __kea6
+
+    try:
+        if not __kea6.is_ipv6_enabled():
+            return []
+        return [
+            __health._server_name(server)
+            for server in extensions.KEA_SERVERS
+            if __kea6.cached_kea6_health(server)["up"] is False
+        ]
+    except Exception as e:
+        logger.warning(f"dashboard attention widget: kea-dhcp6 state: {e}")
+        return []
+
+
 def attention_widget(checks, server_statuses, accessible_subnets) -> list[dict]:
     """Q248 - the lines of the dashboard's "Needs attention" card, each `{"kind", "level", "text", "url"}`: a Kea server that does not answer, a Health check that
     FAILS, a pool near exhaustion or over the alert threshold. An empty list is "nothing needs attention" and the page draws no card.
@@ -282,6 +300,13 @@ def attention_widget(checks, server_statuses, accessible_subnets) -> list[dict]:
         lines.append(
             {"kind": "server", "level": "fail", "text": f"Kea server {name} is not reachable", "url": "/servers"}
         )
+    # (Q278) a kea-dhcp6 that does not answer, from what the alert loop and Health last learned (never a probe on a page render). `up` None is
+    # not known and is no line; a line here is the Health row's fact too, so that row is not drawn beside it.
+    dhcp6_down = _dhcp6_not_answering()
+    for name in dhcp6_down:
+        lines.append(
+            {"kind": "server", "level": "fail", "text": f"kea-dhcp6 on {name} is not answering.", "url": "/servers"}
+        )
     pools = []
     try:
         pools = __health.pools_needing_attention(accessible_subnets.keys())
@@ -291,6 +316,8 @@ def attention_widget(checks, server_statuses, accessible_subnets) -> list[dict]:
     said = set()
     if down:
         said.add("kea_reachable")
+    if dhcp6_down:
+        said.add("kea6_reachable")
     own = {p["subnet_id"] for p in pools}
     for c in checks or []:
         if c.id != "pool_utilization":

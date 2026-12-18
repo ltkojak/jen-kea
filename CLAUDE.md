@@ -140,7 +140,7 @@ fixture, so every test errors without a reachable MariaDB. What works locally:
   REAL kea-dhcp4 3.0 / 3.2 / 3.3 from ISC's Cloudsmith images, and since Q275 a kea-dhcp6 of the same version and database beside it
   (step "Start kea-dhcp6", `KEA_COMPAT_URL6`, `tests/kea_compat/test_lease6_facts.py`; the same replies are `tests/vectors/lease6_replies.json`,
   read by the pure `tests/test_q275_vectors.py`), and since Q276 a second kea-dhcp6 of the same image on a lease file with no database (step "Start kea-dhcp6 on a lease file",
-  container `kea6f`, :8016, `KEA_COMPAT_URL6F`, the `kea6f` fixture; the last step "kea-dhcp6 on a lease file started" fails a leg that lacks it). Since Q277 `tests/kea_compat/test_reservations6.py` (Jen's IPv6 reservation reads and writes against the daemon of the leg, its hosts database and its file's reservations; its last class asks the lease-file daemon) runs in both runs of the IPv6 files. It belongs to its own
+  container `kea6f`, :8016, `KEA_COMPAT_URL6F`, the `kea6f` fixture; the last step "kea-dhcp6 on a lease file started" fails a leg that lacks it), and since Q278 a third kea-dhcp6 started with NO hook library at all (step "Start kea-dhcp6 with no hook libraries", container `kea6n`, :8026, `KEA_COMPAT_URL6N`, the `kea6n` fixture, its own results column `<tag>-nohook`; the last step "kea-dhcp6 with no hook libraries started" fails a leg that lacks it) against which `TestARealKeaDhcp6WithoutTheHook` (`KEA_COMPAT_NO_LEASE_CMDS=1`) and `tests/kea_compat/test_q278_monitoring.py` (is kea-dhcp6 up, are its pool sizes the daemon's own `statistic-get-all` totals) run; the monitoring file also runs in the main run and in the lease-file run. Since Q277 `tests/kea_compat/test_reservations6.py` (Jen's IPv6 reservation reads and writes against the daemon of the leg, its hosts database and its file's reservations; its last class asks the lease-file daemon) runs in both runs of the IPv6 files. It belongs to its own
   workflow, `.github/workflows/kea-compat.yml` (weekly + `workflow_dispatch`, NOT called
   from ci.yml/release.yml, so a Kea release can't redden a push or a tag); every test skips
   unless `KEA_COMPAT_URL` is set, so `pytest` here just reports them skipped. Image tags are
@@ -160,7 +160,7 @@ fixture, so every test errors without a reachable MariaDB. What works locally:
   and `tests/system/conftest.py` overrides the unit suite's autouse DB fixtures the way
   `tests/kea_compat/conftest.py` does. It belongs to its own workflow,
   `.github/workflows/system-tests.yml` (weekly, `workflow_dispatch` with an optional `-k`
-  selector, any `-rc.` tag, and — the critical subset only, `test_00/01/02/03/11/12/14/16/17/19/21/22/23/24/25/26/33` and, in the lease-file job, `test_27/28/29/30/34/35` — any `-beta.` tag (the lease-file job is `SYS_VARIANT=leasefile`, a stack whose Kea hosts have no database and, since Q276, run a kea-dhcp6 on a lease file);
+  selector, any `-rc.` tag, and — the critical subset only, `test_00/01/02/03/11/12/14/16/17/19/21/22/23/24/25/26/33/36` and, in the lease-file job, `test_27/28/29/30/34/35` — any `-beta.` tag (the lease-file job is `SYS_VARIANT=leasefile`, a stack whose Kea hosts have no database and, since Q276, run a kea-dhcp6 on a lease file);
   NOT called from ci.yml/release.yml, so a slow boundary
   test can't redden a push or a tag). It has no Docker or WSL here, so a change to it
   is verified by dispatching the workflow (`gh workflow run system-tests.yml`, ~10 min a
@@ -172,7 +172,7 @@ fixture, so every test errors without a reachable MariaDB. What works locally:
   scenario `test_33` is the IPv6 pages against it (since Q276 in the beta subset). Since Q276 each Kea host of the lease-file stack also runs a kea-dhcp6 on a
   persisted lease file with no database (`[kea6]` and `[subnets6]` in Jen's config, no `[kea6_db]`), and scenario `test_34` is the IPv6 Leases page listing it, a release there
   and the page saying Not read. with the daemon stopped (in the beta subset of the lease-file job); since Q277 scenario `test_35` is an IPv6 reservation added, edited and deleted in
-  kea-dhcp6's configuration FILE on both hosts through Jen's change set over SSH, with the daemons' own `config-get` as the witness (the stack's `systemctl` stand-in answers a kea-dhcp6 unit with `keactl6`). Stand-ins are
+  kea-dhcp6's configuration FILE on both hosts through Jen's change set over SSH, with the daemons' own `config-get` as the witness (the stack's `systemctl` stand-in answers a kea-dhcp6 unit with `keactl6`); since Q278 scenario `test_36` stops kea-dhcp6 on one host and starts it again with Jen's IPv6 switch on and a kea-dhcp6 address on both hosts, and reads Health's `kea6_reachable`, the dashboard's Needs attention data and Jen's `alert_log` (a webhook receiver on the Jen container's loopback is the stand-in; in the beta subset). Stand-ins are
   named in the test that uses them (no systemd in a container; no GitHub for the updater).
   A workflow-only change carries no version bump and no release tag.
 

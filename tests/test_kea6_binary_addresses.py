@@ -18,13 +18,17 @@ from jen.services.kea_store import Scope, sql_engine
 
 
 def _res6(subnet_id=None):
-    """(Q277) `kea6.get_ipv6_reservations` takes a scope and answers the door's rows, which carry more than the rows of this record did (the key, the
-    identifier's type by name, the source). The record is of the names every caller read until Q277: those are compared, with every subnet in scope."""
-    from jen.services import kea6 as _kea6
+    """(Q278) The door's rows (`kea_store.reservations6`: `kea6.get_ipv6_reservations`, which only tests called, is gone), which carry more than the rows
+    of this record did (the key, the identifier's type by name, the source). The record is of the names every caller read until Q277: those are
+    compared, with every subnet in scope."""
+    from jen.services import kea_store as _store
     from jen.services.kea_store.model import Scope as _Scope
 
     names = ("host_id", "duid_hex", "dhcp_identifier_type", "subnet_id", "hostname", "client_classes", "reservations")
-    return [{name: host[name] for name in names} for host in _kea6.get_ipv6_reservations(subnet_id, scope=_Scope.ALL)]
+    rows = _store.reservations6(scope=_Scope.ALL, complete=True).rows
+    return [
+        {name: host[name] for name in names} for host in rows if subnet_id is None or host["subnet_id"] == subnet_id
+    ]
 
 
 def packed(text):

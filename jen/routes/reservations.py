@@ -9,10 +9,12 @@ import functools
 import hashlib
 import io
 import ipaddress
+import json
 import logging
 import re
 from datetime import datetime, timezone
 
+import pymysql
 from flask import (
     Blueprint,
     Response,
@@ -1350,9 +1352,15 @@ def _require_ipv6():
 
 CHANGED_SINCE_EDIT6 = "This reservation changed while you were editing it."
 GONE_SINCE_EDIT6 = "This reservation was deleted since this page was loaded. Nothing was saved."
+# (Q278) `{held}` is what else the reservation held (`_held6`): its hostname, client classes, excluded prefixes, options and user context,
+# so that the sentence is enough to add it again.
 NOT_PUT_BACK6 = (
-    "Kea refused the change and removed the reservation; Jen could not put it back: {identifier}, {addresses}"
+    "Kea refused the change and removed the reservation; Jen could not put it back: {identifier}, {addresses}.{held}"
 )
+#: The longest the "also held" part of that sentence is in a flash (the whole of it is in Jen's log).
+HELD6_LIMIT = 1200
+#: (Q278, BZ14) What an export says when the driver refused Kea's IPv6 database: the door's one sentence. The driver's text is logged, never shown.
+IPV6_DATABASE_NOT_READ = __store.IPV6_DATABASE_NOT_READ
 PUT_BACK6 = "Kea refused the change, and the reservation is as it was."
 EXCLUDED6 = "This reservation excludes a prefix from a delegated one, and Jen does not change its prefixes."
 V6_ID_TYPES = ("duid", "hw-address")
@@ -1378,7 +1386,8 @@ def _list6():
 def _row6(key):
     """The IPv6 reservation `key` names, or None: text that is no key, a key of no reservation, a reservation of a subnet this account may not
     see (subnet 0 for a restricted account), and a database row the configuration file shadows are ONE answer. Raises the store's refusal."""
-    row = __store.reservation6_by_key(key, scope=__store.Scope.ALL, fresh=True)
+    # (Q278) whole: the row decides a write, and without the file's part a database row the file shadows would pass for the one Kea uses
+    row = __store.reservation6_by_key(key, scope=__store.Scope.ALL, fresh=True, whole=True)
     if row is None or row.get("shadowed") or not _scope6_res().allows(row["subnet_id"]):
         return None
     return row
@@ -1451,20 +1460,26 @@ def _prefixes6(text) -> tuple:
     return out, errors
 
 
-def _taken_errors6(found, subnet_id, id_name, identifier_hex, addresses, prefixes, except_key=None, rows=None) -> list:
+def _taken_errors6(found, subnet_id, id_name, identifier_hex, addresses, prefixes, except_key=None, index=None) -> list:
     """The refusals of a client or an address another IPv6 reservation of the subnet already holds. `found` is one whole read
     (`kea_store.reservations6(whole=True)`): its rows, and kea-dhcp6's `ip-reservations-unique` as that read had it (where it is false,
-    Kea lets two clients reserve one address, and so does Jen). `rows` stands in for the read's rows (an import adds its own as it goes)."""
-    client, held = __host6.taken6(
-        found.rows if rows is None else rows,
-        subnet_id,
-        id_name,
-        identifier_hex,
-        addresses,
-        prefixes,
-        ip_unique=found.ip_unique,
-        except_key=except_key,
-    )
+    Kea lets two clients reserve one address, and so does Jen). (Q278) `index` stands in for the read's rows (`host6.Taken6Index`: an
+    import adds its own rows to it as it goes, and asks it once per row of the file)."""
+    if index is None:
+        client, held = __host6.taken6(
+            found.rows,
+            subnet_id,
+            id_name,
+            identifier_hex,
+            addresses,
+            prefixes,
+            ip_unique=found.ip_unique,
+            except_key=except_key,
+        )
+    else:
+        client, held = index.taken(
+            subnet_id, id_name, identifier_hex, addresses, prefixes, ip_unique=found.ip_unique, except_key=except_key
+        )
     errors = []
     if client:
         errors.append(("identifier", "That client already has a reservation in this subnet."))
@@ -1677,6 +1692,36 @@ def edit_reservation6(res_key):
     )
 
 
+def _held6(original) -> str:
+    """(Q278) What a reservation Kea held carried besides its identifier, addresses and prefixes, as one sentence for a person who must add it
+    again: the hostname, the client classes, the excluded prefixes, the options and the user context. Empty when it held none of them."""
+    parts = []
+    if original.get("hostname"):
+        parts.append(f"hostname {original['hostname']}")
+    classes = original.get("client-classes")
+    if isinstance(classes, list) and classes:
+        parts.append("client classes " + ", ".join(str(item) for item in classes))
+    excluded = original.get("excluded-prefixes")
+    if isinstance(excluded, list) and excluded:
+        parts.append("excluded prefixes " + ", ".join(str(item) for item in excluded))
+    options = original.get("option-data")
+    if isinstance(options, list) and options:
+        shown = []
+        for option in options:
+            if not isinstance(option, dict):
+                continue
+            name = option.get("name") or f"code {option.get('code')}"
+            space = option.get("space")
+            label = f"{space}.{name}" if space and space != "dhcp6" else str(name)
+            shown.append(f"{label}={option.get('data', '')}")
+        if shown:
+            parts.append("options " + ", ".join(shown))
+    context = original.get("user-context")
+    if context:
+        parts.append("user context " + json.dumps(context, sort_keys=True, separators=(",", ":")))
+    return " It also held: " + "; ".join(parts) + "." if parts else ""
+
+
 def _edit6_in_database(row, hostname, addresses, prefixes):
     """An edit of a reservation in a hosts database is ONE command, `reservation-update` of the whole edited reservation (read with
     `reservation-get` just before: Kea's update replaces the WHOLE reservation, and what the form does not show travels with it). An update that
@@ -1718,14 +1763,19 @@ def _edit6_in_database(row, hostname, addresses, prefixes):
     restored = __writes6.kea_add6(original)
     if restored.get("result") == 0:
         return [why, PUT_BACK6], False, False
+    held = _held6(original)
     logger.error(
-        f"IPv6 reservation {subnet_id}/{id_name}/{identifier} was removed by an edit and could not be put back"
+        f"IPv6 reservation {subnet_id}/{id_name}/{identifier} was removed by an edit and could not be put back.{held}"
     )
+    if len(held) > HELD6_LIMIT:
+        held = held[:HELD6_LIMIT].rstrip() + " ... (the rest is in Jen's log)"
     return (
         [
             why,
             NOT_PUT_BACK6.format(
-                identifier=identifier, addresses=", ".join(row["addresses"] + row["prefixes"]) or "no address"
+                identifier=identifier,
+                addresses=", ".join(row["addresses"] + row["prefixes"]) or "no address",
+                held=held,
             ),
         ],
         False,
@@ -1832,6 +1882,26 @@ def edit_reservation6_post(res_key):
     return _list6()
 
 
+#: (Q278, BZ18) What a delete says when the reservation it removed from kea-dhcp6's configuration file also exists in the hosts database: the client
+#: still has one, the database's, and it is the one Kea uses now.
+DATABASE_COPY_REMAINS6 = (
+    "A copy of this reservation in the hosts database remains, and it is the one kea-dhcp6 uses now."
+)
+
+
+def _database_copies6(rows) -> set:
+    """(Q278, BZ18) The keys among `rows` (rows of the configuration file) whose reservation ALSO exists in the hosts database: deleting the
+    file's copy leaves that one standing. From the reading the caller's whole read just made (nothing is asked again)."""
+    wanted = {row["key"] for row in rows if row["source"] == __writes6.CONFIG and row["key"]}
+    if not wanted:
+        return set()
+    return {
+        row["key"]
+        for row in __store.reservations6(scope=__store.Scope.ALL, complete=True).rows
+        if row["key"] in wanted and row["source"] != __writes6.CONFIG
+    }
+
+
 def _delete6_rows(rows, summary) -> tuple:
     """Deletes the IPv6 reservations `rows` (rows of the store) where kea-dhcp6 keeps them: one `reservation-del` each for the database's, ONE
     change set for all of the configuration file's. `(removed, failed, lines)`: the rows that are gone, how many were not deleted, and the lines
@@ -1874,17 +1944,31 @@ def _delete6_answer(res_key):
                     404,
                 )
             abort(404)
+        # (Q278, BZ18) known before the delete: the file's copy of a pair is the one Kea uses, and the database's stays when it is deleted
+        remains = bool(_database_copies6([row]))
         removed, _failed, lines = _delete6_rows([row], f"IPv6 reservation for {row['identifier_hex'].lower()} deleted")
         if removed:
-            with __db.jen_db() as jdb:
-                __notes.forget(jdb, res_key)
-                jdb.commit()
-            __user.audit("DELETE_RESERVATION6", _identifier6(row), f"subnet={row['subnet_id']}")
+            if not remains:  # a note belongs to the reservation: it stays with the copy that is still there
+                with __db.jen_db() as jdb:
+                    __notes.forget(jdb, res_key)
+                    jdb.commit()
+            __user.audit(
+                "DELETE_RESERVATION6",
+                _identifier6(row),
+                f"subnet={row['subnet_id']}" + (" the hosts database's copy remains" if remains else ""),
+            )
             if is_htmx:
                 return "", 200  # htmx swaps the row for nothing
             for style, text in lines:
                 flash(text, style)
-            flash(f"IPv6 reservation deleted for {row['id_name']} {_identifier6(row)}.", "success")
+            if remains:
+                flash(
+                    f"IPv6 reservation deleted for {row['id_name']} {_identifier6(row)} from kea-dhcp6's configuration file. "
+                    + DATABASE_COPY_REMAINS6,
+                    "warning",
+                )
+            else:
+                flash(f"IPv6 reservation deleted for {row['id_name']} {_identifier6(row)}.", "success")
         else:
             why = " ".join(text for _style, text in lines) or "kea-dhcp6 did not delete the reservation."
             if is_htmx:
@@ -1963,11 +2047,13 @@ def bulk_delete_reservations6():
                 rows.append(known[key])
             else:
                 skipped += 1
+        remaining = _database_copies6(rows) if rows else set()
         removed, failed, lines = _delete6_rows(rows, f"{len(rows)} IPv6 reservations deleted") if rows else ([], 0, [])
         if removed:
             with __db.jen_db() as jdb:
                 for row in removed:
-                    __notes.forget(jdb, row["key"])
+                    if row["key"] not in remaining:
+                        __notes.forget(jdb, row["key"])
                 jdb.commit()
         for style, text in lines[:10]:
             flash(text, style)
@@ -1979,9 +2065,16 @@ def bulk_delete_reservations6():
         flash("Bulk delete failed. Check server logs for details.", "error")
         return _list6()
     missed = skipped + failed
+    left = sum(1 for row in removed if row["key"] in remaining)
     flash(
-        f"Deleted {_plural(len(removed), 'reservation')}." + (f" {missed} skipped or failed." if missed else ""),
-        "success" if not missed else "warning",
+        f"Deleted {_plural(len(removed), 'reservation')}."
+        + (f" {missed} skipped or failed." if missed else "")
+        + (
+            f" {left} of them also exist in the hosts database, which remains and is the copy kea-dhcp6 uses now."
+            if left
+            else ""
+        ),
+        "success" if not (missed or left) else "warning",
     )
     __user.audit(
         "BULK_DELETE_RESERVATION6", "reservations6", f"Deleted={len(removed)} Skipped={skipped} Failed={failed}"
@@ -2043,6 +2136,11 @@ def export_reservations6():
     except __store.SAID_WHY as e:
         flash(e.sentence, "error")
         return _list6()
+    except pymysql.err.MySQLError as e:
+        # (Q278, BZ14) Kea's IPv6 database refused Jen (a wrong password, a host that is down): the driver's text carries the host and the account
+        logger.error(f"Error exporting IPv6 reservations: {e}")
+        flash(IPV6_DATABASE_NOT_READ, "error")
+        return _list6()
     except Exception as e:
         logger.error(f"Error exporting IPv6 reservations: {e}")
         flash("Export failed. Check server logs for details.", "error")
@@ -2065,10 +2163,37 @@ def bulk_export_reservations6():
     except __store.SAID_WHY as e:
         flash(e.sentence, "error")
         return _list6()
+    except pymysql.err.MySQLError as e:
+        logger.error(f"Error exporting selected IPv6 reservations: {e}")
+        flash(IPV6_DATABASE_NOT_READ, "error")
+        return _list6()
     except Exception as e:
         logger.error(f"Error exporting selected IPv6 reservations: {e}")
         flash("Export failed. Check server logs for details.", "error")
         return _list6()
+
+
+def _line_ranges(lines) -> str:
+    """`1-3, 7, 9-10` for the line numbers `lines`."""
+    out, run = [], []
+    for number in sorted(set(lines)):
+        if run and number == run[-1] + 1:
+            run.append(number)
+            continue
+        if run:
+            out.append(run)
+        run = [number]
+    if run:
+        out.append(run)
+    return ", ".join(str(run[0]) if len(run) == 1 else f"{run[0]}-{run[-1]}" for run in out)
+
+
+def _drop_lines6(added) -> str:
+    """(Q278) What the operator does before running a partly imported file again: the lines of the rows already added, which a second run
+    would refuse as already reserved. Empty when nothing was added."""
+    if not added:
+        return ""
+    return f" Remove these lines of the file before importing it again: {_line_ranges(item[0] for item in added)}."
 
 
 def _import6_rows(reader, found) -> tuple:
@@ -2076,17 +2201,8 @@ def _import6_rows(reader, found) -> tuple:
     row that passed every check, `errors` the sentences of the rows that did not, each with its line. `found` is what kea-dhcp6 holds (one whole read): a row is
     refused when it takes a client or an address that exists or that an earlier row of the same file takes."""
     scope = _scope6_res()
-    working = [
-        {
-            "subnet_id": row["subnet_id"],
-            "key": row["key"],
-            "id_name": row["id_name"],
-            "identifier_hex": row["identifier_hex"],
-            "addresses": tuple(row["addresses"]),
-            "prefixes": tuple(row["prefixes"]),
-        }
-        for row in found.rows
-    ]
+    # (Q278) one index of what exists, which each accepted row joins: a row is checked in the time of its own answer, not against every row before it
+    index = __host6.Taken6Index(found.rows)
     items, errors = [], []
     for record in reader:
         line = reader.line_num  # the file's own line, header included: the line a person finds the row on
@@ -2124,11 +2240,11 @@ def _import6_rows(reader, found) -> tuple:
         if not addresses and not prefixes and not hostname:
             errors.append(f"line {line}: no address, prefix or hostname")
             continue
-        taken = _taken_errors6(found, subnet_id, id_name, identifier_hex.upper(), addresses, prefixes, rows=working)
+        taken = _taken_errors6(found, subnet_id, id_name, identifier_hex.upper(), addresses, prefixes, index=index)
         if taken:
             errors.append(f"line {line}: " + " ".join(message for _field, message in taken))
             continue
-        working.append(
+        index.add(
             {
                 "subnet_id": subnet_id,
                 "key": None,
@@ -2207,7 +2323,8 @@ def import_reservations6():
                 if reply.get("result") != 0:
                     flash(
                         f"Imported {len(added)} of {len(items)}; line {line} was refused by Kea: "
-                        f"{str(reply.get('text') or 'no reason given')[:200]}. The {_plural(len(added), 'row')} already added stay.",
+                        f"{str(reply.get('text') or 'no reason given')[:200]}. The {_plural(len(added), 'row')} already added stay."
+                        + _drop_lines6(added),
                         "error",
                     )
                     break

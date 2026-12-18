@@ -766,25 +766,46 @@ class TestWritesToTheConfigurationFile:
 
 class TestOnlyTheseModulesSendAReservationCommandToDhcp6:
     def test_no_reservation_command_is_sent_to_dhcp6_outside_the_two_modules(self):
-        """A whole-tree source test: `reservation-` commands for dhcp6 are sent by `host6.py` (the page read) and `host6_writes.py`
-        only; `kea6.py` no longer sends one, and never `operation-target: memory` anywhere."""
+        """A whole-tree source test: `reservation-` commands for dhcp6 are sent by `host6.py` (the page read, `reservation-get-page` only) and
+        `host6_writes.py` only; `kea6.py` no longer sends one, and never `operation-target: memory` anywhere. (Q278, BZ8) Read from the syntax
+        (`tests/_reservation_senders.py`): `service="dhcp6"` as a keyword, a command named by keyword and `reservation-get-page` /
+        `reservation-get-all` are caught as the positional spelling is; a module that sends one on purpose is named there with the reason."""
         import pathlib
         import re
+
+        from tests import _reservation_senders as senders
 
         root = pathlib.Path(__file__).resolve().parent.parent
         offenders = []
         for path in list((root / "jen").rglob("*.py")) + list((root / "plugins").rglob("*.py")):
             text = path.read_text(encoding="utf-8")
-            name = path.relative_to(root).as_posix()
             if re.search(r"""operation-target["']\s*:\s*["']memory""", text):
-                offenders.append((name, "memory"))
-            if name in ("jen/services/kea_store/host6.py", "jen/services/kea_store/host6_writes.py"):
-                continue
-            if re.search(r"""kea6_command\(\s*["']reservation-""", text):
-                offenders.append((name, "kea6_command"))
-            if re.search(r"""kea_command\(\s*["']reservation-[a-z-]+["']\s*,\s*["']dhcp6["']""", text):
-                offenders.append((name, "kea_command"))
+                offenders.append((path.relative_to(root).as_posix(), "memory"))
+        offenders += senders.second_senders()
         assert offenders == []
+
+    def test_the_guard_catches_the_spellings_that_slipped_past_it(self):
+        """The guard is itself tested: each spelling of a second sender is found in a module that is not allowed to send one."""
+        import ast
+
+        from tests import _reservation_senders as senders
+
+        for source in (
+            'kea_command("reservation-get-page", service="dhcp6", arguments={})',
+            'kea_command(command="reservation-get", service="dhcp6")',
+            'kea_command("reservation-get-all", "dhcp6", {})',
+            'kea6_command("reservation-get", {})',
+            'kea_command("reservation-get", "dhcp6", {})',
+        ):
+            assert senders.sends_to_dhcp6(ast.parse(source)), source
+        for source in (
+            'kea_command("reservation-get", "dhcp4", {})',
+            'kea_command("reservation-get-page", arguments={})',
+            'kea_command("config-get", service="dhcp6")',
+        ):
+            assert not senders.sends_to_dhcp6(ast.parse(source)), source
+        assert senders.named_commands(ast.parse('command = "reservation-get-page"'))
+        assert not senders.named_commands(ast.parse('"""the reply of `reservation-get-page`"""'))
 
 
 class TestAnIdentifierIsWholeBytes:

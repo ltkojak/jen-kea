@@ -229,11 +229,15 @@ class TestTheTables:
         from jen.services import kea6
 
         monkeypatch.setattr(extensions, "SUBNET6_MAP", {1: {"name": "one"}, 2: {"name": "two"}, 3: {"name": "three"}})
-        assert [h["hostname"] for h in kea6.get_ipv6_reservations(subnet_id=1, scope=Scope.ALL)] == ["Alpha", "by-mac"]
-        assert kea6.get_ipv6_reservations(subnet_id=1, scope=Scope.of([2])) == []
-        assert len(kea6.get_ipv6_reservations(scope=Scope.of([2, 3]))) == 3
+        # (Q278) `kea6.get_ipv6_reservations` is gone (only tests called it): the same four questions of the door it read through
+        assert [h["hostname"] for h in kea_store.reservations6(scope=Scope.ALL).rows if h["subnet_id"] == 1] == [
+            "Alpha",
+            "by-mac",
+        ]
+        assert [h for h in kea_store.reservations6(scope=Scope.of([2])).rows if h["subnet_id"] == 1] == []
+        assert len(kea_store.reservations6(scope=Scope.of([2, 3])).rows) == 3
         with pytest.raises(TypeError):
-            kea6.get_ipv6_reservations(subnet_id=1)
+            kea_store.reservations6()
         assert kea6.count_reservations6_by_subnet() == {
             1: {"IA_NA": 2, "IA_PD": 1},
             2: {"IA_NA": 2, "IA_PD": 0},

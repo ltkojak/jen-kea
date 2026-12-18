@@ -135,6 +135,8 @@ def global_search():
                     searchable_v6_ids = list(accessible_subnet6_map())
                     # (Q276) the leases are ONE search over the caller's subnets (in address order), and no longer wait on the reservation half:
                     # a lease read that is refused flashes the store's sentence once
+                    # (Q278, H5) a lease read that kea-dhcp6 itself did not answer: the reservation read below asks the same daemon and is not made
+                    kea6_silent = False
                     if searchable_v6_ids:
                         try:
                             for lease in __kea6.list_lease6(search=q, scope=scope6_for_user())[:20]:
@@ -148,15 +150,21 @@ def global_search():
                                     }
                                 )
                         except __store.SAID_WHY as e:
+                            kea6_silent = __store.kea6_did_not_answer(e)
                             flash(e.sentence, "error")
                         except Exception as e:
                             logger.error(f"IPv6 lease search failed: {e}")
                     # (Q277) the reservation half: ONE read through the door of the reservations of the subnets the account may
                     # search, wherever kea-dhcp6 keeps them, and the door's one predicate. Until Q277 it was one read of Kea's tables
                     # per subnet, and a read that failed found nothing and said nothing; now the store's sentence is shown.
-                    if searchable_v6_ids:
+                    # (the first read already said why, so there is no second flash)
+                    if searchable_v6_ids and not kea6_silent:
                         try:
-                            hosts6 = __store.reservations6(scope=__store.Scope.of(searchable_v6_ids)).rows
+                            found6 = __store.reservations6(scope=__store.Scope.of(searchable_v6_ids))
+                            hosts6 = found6.rows
+                            if not found6.config_read:
+                                # (Q278) the table's rows alone: the page says the file's were not searched, in the door's sentence
+                                flash(found6.config_sentence, "warning")
                             # filter EVERY reservation of a subnet through the one predicate, THEN cap, per subnet
                             # (v5.67.0-beta.17, Q131): capping first never found the 21st host of a subnet
                             for sid in searchable_v6_ids:

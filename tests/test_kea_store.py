@@ -87,9 +87,32 @@ class TestTheModelImportsNothingOfJen:
                 names.add(node.module)
                 if node.module == "jen":
                     assert [alias.name for alias in node.names] == ["extensions"]
+                if node.module == "jen.services":
+                    # (Q278) the arithmetic of an IPv6 pool's size: a pure module that imports nothing of Jen
+                    assert [alias.name for alias in node.names] == ["pools6"]
         # (Q268) `contextlib` and `dataclasses` (the row statements are a context manager; `ConfigPart` is a dataclass); `host_rows` and `host_set` are
         # `from jen.services.kea_store import ...`, the package's own module name
-        assert names == {"jen.services.kea_store.model", "jen.services.kea_store", "jen", "contextlib", "dataclasses"}
+        assert names == {
+            "jen.services.kea_store.model",
+            "jen.services.kea_store",
+            "jen.services",
+            "jen",
+            "contextlib",
+            "dataclasses",
+        }
+        pure = ast.parse((ROOT / "jen/services/pools6.py").read_text(encoding="utf-8"))
+        # its one import of Jen is the reader of a configuration it was handed, which imports nothing of Jen either
+        assert {
+            n.module for n in ast.walk(pure) if isinstance(n, ast.ImportFrom) and (n.module or "").startswith("jen")
+        } == {"jen.services.kea_config_view"}
+        view = ast.parse((ROOT / "jen/services/kea_config_view.py").read_text(encoding="utf-8"))
+        assert not [n for n in ast.walk(view) if isinstance(n, ast.ImportFrom) and (n.module or "").startswith("jen")]
+        assert not [
+            a.name for n in ast.walk(view) if isinstance(n, ast.Import) for a in n.names if a.name.startswith("jen")
+        ]
+        assert not [
+            a.name for n in ast.walk(pure) if isinstance(n, ast.Import) for a in n.names if a.name.startswith("jen")
+        ]
         for node in ast.walk(tree):
             if isinstance(node, ast.FunctionDef) and node.name in ("engine", "supports", "needs_sql"):
                 assert "_sql" not in {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}, node.name

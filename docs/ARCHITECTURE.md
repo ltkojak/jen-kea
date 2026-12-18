@@ -2330,9 +2330,9 @@ Through a Control Agent (3.0 only; 3.2 has none) a page of 1,000 takes 59 ms, so
 
 **One connection a thread (KEASTORE-009).** Putting every statement behind the door in 7.3.0-beta.1 made each door function open its own connection to Kea's database, and five routes called such a function while they held one. Each such request took two of the pool's ten connections; ten of them at one slow moment took all ten and each waited for an eleventh for ever, so every page that reads Kea, the REST API and the alert loop stopped until Jen was restarted (measured with ten bulk releases while the reservation table was locked for four seconds; it needs `[server] threads` of 10 or more, and the default is 8). Since 7.3.0-beta.2 a thread that is inside `kea_db()` is handed the connection it already holds, so a request runs on one connection however its reads are written, as it did through 7.2.2; and a wait for any of Jen's three pools ends after 20 seconds with an ordinary connection failure. Jen's own pool is deliberately not shared this way: an audit row written inside a block commits on a connection of its own and survives the block's rollback.
 
-**IPv6 leases (Q276, 7.4.0; KEASTORE-029).** The same door and the same two engines, with a switch of their own: `kea_store.engine6()` is `lease6` in `[kea6_db]` where that section names a host and does not say `leases = no` (`[kea_db] leases` when not written), else kea-dhcp6 itself through `jen/services/kea_store/api_engine6.py`, the only module that sends a `lease6-` command. It walks `lease6-get-page` in pages of 1,000 into one reading kept ten seconds (50,008 leases were read in about a second in the measurements of the plan) and never sends `lease6-get-all`; one address is asked by key, as an address and then as a delegated prefix, because Kea finds a prefix only when the command names its type, and a release sends that type. Both engines return the rows `kea_store/lease6.py` describes, and `tests/test_q276_engine.py` reads one seeded table through both and holds every query, scope, sort and page equal. The caller's scope is a `Scope` of IPv6 subnet ids (`access.scope6_for_user()`) and is applied in the statement or in the walk of the read. Two readers ask with `Scope.ALL` and judge each row's subnet against the caller's own afterward, by the door's own design: the release routes (`lease6_to_release` refuses any other scope) and the Investigation page (`client_subject.load_leases6`, `authorize`). Not asked: kea-dhcp6's own HA state (the server is the one IPv4 is read from). IPv6 reservations still need the database (KEASTORE-028).
+**IPv6 leases (Q276, 7.4.0; KEASTORE-029).** The same door and the same two engines, with a switch of their own: `kea_store.engine6()` is `lease6` in `[kea6_db]` where that section names a host and does not say `leases = no` (`[kea_db] leases` when not written and `[kea6_db]` has no `host` line: a section that names its own database answers for itself, `model.holds6`), else kea-dhcp6 itself through `jen/services/kea_store/api_engine6.py`, the only module that sends a `lease6-` command. It walks `lease6-get-page` in pages of 1,000 into one reading kept ten seconds (50,008 leases were read in about a second in the measurements of the plan) and never sends `lease6-get-all`; one address is asked by key, as an address and then as a delegated prefix, because Kea finds a prefix only when the command names its type, and a release sends that type. Both engines return the rows `kea_store/lease6.py` describes, and `tests/test_q276_engine.py` reads one seeded table through both and holds every query, scope, sort and page equal. The caller's scope is a `Scope` of IPv6 subnet ids (`access.scope6_for_user()`) and is applied in the statement or in the walk of the read. Two readers ask with `Scope.ALL` and judge each row's subnet against the caller's own afterward, by the door's own design: the release routes (`lease6_to_release` refuses any other scope) and the Investigation page (`client_subject.load_leases6`, `authorize`). Not asked: kea-dhcp6's own HA state (the server is the one IPv4 is read from). IPv6 reservations are the next paragraph's: they are read from kea-dhcp6 too, and no gate of KEASTORE-028 stands between them and an install with no IPv6 database.
 
-**IPv6 reservations (Q277, 7.4.0; KEASTORE-030).** The same door again, as the IPv4 reservations of Q267 to Q270 are: `kea_store/host6.py` reads rows of one shape from kea-dhcp6's `config-get` (the file's, always), from `reservation-get-page` (a hosts database Jen asks kea-dhcp6 for; the walk starts at the first database, `source-index` 1, because the command ignores `operation-target` and would give the file's rows first) and from the tables `hosts` and `ipv6_reservations` (`[kea6_db]`, where `kea_store.engine6_hosts()` says so from `jen.config` alone). `kea_store/host6_writes.py` is the only sender of a reservation command to dhcp6: a database write carries `operation-target: database`, a file write is one `kea_changeset.apply_change("dhcp6", ...)` over the pure edits `kea_config_edit.add_reservations6`, `replace_reservation6` and `delete_reservations6`. dhcp6 has the FILE transport only (`kea_changeset._transport`): an install whose write mode is Kea's API still writes kea-dhcp6's file over SSH, and with no SSH host a file reservation can be read and not changed. The six layers: live (`reservations6`, `reservation6_page`), persisted (Kea's own stores; Jen keeps only the note, by a key that carries the family, migration 44), derived (the Reserved figure of the cards, `/metrics`, the history snapshot's two reserved columns, the Reserved filter of the Leases list: one read each), delivered (the pages, the CSV export), restored (Jen's backup restores Kea's tables as before; a file reservation is in Config history), exported (the CSV export reads `whole=True` and refuses when the file's part cannot be read).
+**IPv6 reservations (Q277, 7.4.0; KEASTORE-030).** The same door again, as the IPv4 reservations of Q267 to Q270 are: `kea_store/host6.py` reads rows of one shape from kea-dhcp6's `config-get` (the file's, always), from `reservation-get-page` (a hosts database Jen asks kea-dhcp6 for; the walk starts at the first database, `source-index` 1, because the command ignores `operation-target` and would give the file's rows first) and from the tables `hosts` and `ipv6_reservations` (`[kea6_db]`, where `kea_store.engine6_hosts()` says so from `jen.config` alone). `kea_store/host6_writes.py` is the only sender of a reservation WRITE command (and of `reservation-get`, one reservation) to dhcp6; `host6.py` alone sends `reservation-get-page`, the read of a hosts database, and `tests/_reservation_senders.py` holds both from the syntax of every module (Q278, BZ8: a `service=` keyword and `-get-page` / `-get-all` are caught as the positional spelling is): a database write carries `operation-target: database`, a file write is one `kea_changeset.apply_change("dhcp6", ...)` over the pure edits `kea_config_edit.add_reservations6`, `replace_reservation6` and `delete_reservations6`. dhcp6 has the FILE transport only (`kea_changeset._transport`): an install whose write mode is Kea's API still writes kea-dhcp6's file over SSH, and with no SSH host a file reservation can be read and not changed. The six layers: live (`reservations6`, `reservation6_page`), persisted (Kea's own stores; Jen keeps only the note, by a key that carries the family, migration 44), derived (the Reserved figure of the cards, `/metrics`, the history snapshot's two reserved columns, the Reserved filter of the Leases list: one read each, and since Q278 a read that has not the file's part is `Not read.`, never the table's lower number: they ask `complete=True`; the filter and the mark look only in the lease's own subnet, so a client whose only reservation is kea-dhcp6's global one, subnet 0, is neither marked nor matched by it), delivered (the pages, the CSV export), restored (Jen's backup restores Kea's tables as before; a file reservation is in Config history), exported (the CSV export reads `whole=True` and refuses when the file's part cannot be read).
 
 **What is not proven here.** An HA pair (which server to ask, and whether both hold the same leases); a PostgreSQL lease store behind these commands at this scale; Kea 3.3; TLS on the control socket; reads from another machine than Kea's. Each is named in the release notes of the step that depends on it.
 
@@ -2487,6 +2487,48 @@ the plugin-facing read: `leases4`, `leases4_of_subnet`, `leases4_of_mac`, `reser
 
 Threat model: nothing new. A plugin already ran in Jen's process with Jen's database accounts; it now reads less directly.
 
+### 3.22 IPv6 is monitored (Q278; pool and probe facts measured on kea-dhcp6 3.0.5, 3.2.1 and 3.3.4)
+
+Until Q278 nothing watched kea-dhcp6: no Health row, no alert, no pool figure. Four decisions shape what was added.
+
+- **Is kea-dhcp6 answering, per server.** `kea6.probe_kea6_health(server)` sends one `version-get` with the IPv4 probe's own limit and
+  remembers the answer beside kea-dhcp4's (`kea._HEALTH_CACHE`, key `("dhcp6", server id)`). A server Jen has no kea-dhcp6 address for is
+  `configured` False and is never down. The alert loop probes at kea-dhcp4's cadence, only with IPv6 on, and feeds the existing `kea_down` /
+  `kea_up` condition under the state key `<server id>:dhcp6`; Health probes on demand (`kea6_reachable`); a page render reads the remembered
+  answer and never probes. `version-get` does not name the daemon that answered (measured): an address that points at kea-dhcp4 reads as up.
+  That is registered, not fixed: the cheap confirmation, `config-get`, returns the whole configuration with its database passwords.
+- **A pool has a size only when the size means something.** `jen/services/pools6.py` (pure) reads a subnet's `pools` and `pd-pools` as
+  kea-dhcp6's `config-get` returns them. A capacity is FINITE up to `FINITE_MAX` (1,048,576) addresses or delegated prefixes, separately;
+  above it there is no bar, no percentage and no alert. A delegated-prefix pool holds `2 ** (delegated-len - prefix-len)` prefixes and an
+  excluded prefix is NOT subtracted (it is carved out of each delegated prefix; the daemon's own `total-pds` agrees). Use is the current
+  leases INSIDE the pools, so it never passes the capacity. A subnet with a pool Jen cannot read has no finite capacity of that kind: a
+  percentage over part of the pools would be too high. The door gives `pool6_subnets`, `pool6_capacities` and `pool6_use(scope=)`; they
+  ride with the `config-get` reading the door already keeps for the reservations and raise the store's refusal, never a zero.
+- **No new alert type.** The existing down/up, utilization, exhaustion and new-lease types fire for both families and the text names the
+  family; an operator's own template keeps winning. `alert_channels.subnet_scope` lists IPv4 subnet ids, so an IPv6 subnet's alert is sent
+  with `access.paired_v4_id(subnet6)` and `scoped=True`: an unpaired IPv6 subnet reaches only the channels with no scope, never every
+  channel, and an IPv6 id is never passed as if it were an IPv4 id. The pass reads the IPv6 leases ONCE (`check_ipv6_conditions`) for the
+  DUID links, the new lease and the pool use, after the Kea pool connection of the IPv4 block is returned. Stale reservation, the
+  forecast, new device and new reserved lease stay IPv4-only.
+- **Which device a DUID is.** `device_duids` (migration 45) maps a DUID to `devices.mac`: `captured` when kea-dhcp6 put a hardware address
+  on a lease of that DUID, `manual` when an administrator linked it; a capture never overwrites a manual link. A MAC that can be read out
+  of a DUID-LL or DUID-LLT is Jen's inference, so it is OFFERED on the row and applied only by an administrator's click. Both routes hold
+  the caller to the IPv6 subnet of a current lease of the DUID AND to the device's own subnet; a DUID the caller cannot see and a DUID
+  that does not exist get the same answer. There is no foreign key to `devices`: a link outlives a deleted device, as the plugin tables
+  keyed by MAC do, and is ignored while the device is gone.
+
+The same Q closed the one P1 of the pass on 7.4.0-beta.1 (KEASTORE-031): a reader of IPv6 reservations that counts, filters, stores or
+decides never takes the hosts tables alone for the whole when kea-dhcp6's configuration file part was not read.
+
+Six layers. Live: the probe, `pool6_use`, the links. Persisted: `lease6_history.pool_na/pool_pd/used_na/used_pd` (NULL is "no finite
+pool, or not read"), `device_duids`, `alert_state:*:<id>:dhcp6` and `alert_state:*:v6:<subnet>:na|pd`. Derived: the cards' bars, Reports'
+peaks, `/metrics` (`jen_subnet6_pool_size`, `jen_subnet6_pool_used`, `jen_kea6_server_up`; no sample where not read). Delivered: the
+alerts, through the pair's scope. Restored and exported: both tables are in the full export of Jen's database
+(`tests/test_q278_devices.py::TestSixLayers`, `tests/test_migrations.py::TestMigration45Ipv6PoolsAndDeviceDuids`).
+
+Threat model: one new write surface, the two link routes (admin, CSRF, subnet access twice, audited). Nothing new leaves Jen: the probe
+sends the command the IPv4 probe sends, to the address already configured for kea-dhcp6.
+
 ## 4. CI/CD verification
 
 As of the process work following the v4.4.10 audit series:
@@ -2640,10 +2682,16 @@ an error dict.
   model doesn't map onto v6, where IA_NA and IA_PD are different,
   non-comparable quantities and a `/64` pool has no finite "percent
   used" the way a v4 `/24` does. Active-lease counts are tracked
-  per-type; there's no pool-size or utilization-ratio column, and none
-  of `/metrics`' v6 gauges (`jen_subnet6_*`) attempt one either — this
-  is the same reasoning applied consistently at three separate layers
-  (schema, metrics, alerts — see 5.4).
+  per-type. Since 7.4.0 (Q278, migration 45) the table also has
+  `pool_na`, `pool_pd`, `used_na` and `used_pd`: the addresses and the
+  delegated prefixes a subnet's pools hold and the current leases
+  inside them, stored only where the pool is FINITE
+  (`pools6.FINITE_MAX`, 2**20: a `/108` of addresses, or that many
+  delegated prefixes) and NULL otherwise, and NULL for all four when
+  kea-dhcp6's configuration could not be read. A `/64` of addresses
+  still has no percentage. The sizes come from kea-dhcp6's own
+  `config-get` (`kea_store.pool6_use`), the one definition the alerts
+  judge too (see 5.4).
 
 ### 5.3 The enable/disable toggle reaches real infrastructure
 
@@ -2716,19 +2764,25 @@ Stated plainly rather than left to be discovered mid-implementation:
   active network scanning don't have a sane v6 equivalent at homelab
   scale for the same "/64 has no finite space to enumerate" reason as
   the IP Map.
-- **Alerting stays mostly v4-shaped.** `kea_down`/`kea_up`/`ha_failover`
-  already generalize (they alert on Kea server reachability, not
-  protocol-specific data). Utilization/pool-exhaustion alerts are
-  deliberately **not** ported to v6 — same "/64 percentage is
-  meaningless" reasoning as the schema and metrics decisions above.
-  `new_lease`/`new_device`/`stale_reservation` stay v4-only because
-  they're built on the `devices` table, which cross-protocol correlation
-  concerns (above) keep v4-only. See the comment block above
+- **Alerting for IPv6 (Q278, 7.4.0).** No type has an IPv6 twin: the
+  existing types fire for both families, one switch each, and the
+  message says which. `kea_down`/`kea_up` also run per server for
+  kea-dhcp6 (state key `<server id>:dhcp6`; a server with no kea-dhcp6
+  address is never down). `utilization_high`/`pool_exhaustion` and
+  their recoveries run for an IPv6 subnet's FINITE pools, addresses
+  and prefixes apart (state keys `v6:<subnet id>:na` and `:pd`), with
+  the IPv4 settings and hysteresis; a `/64` of addresses has no
+  percentage. `new_lease` fires for a DUID the loop has not seen since
+  Jen started. `new_device`, `new_reserved_lease`, `stale_reservation`
+  and `pool_forecast` stay IPv4. A read the store refused judges
+  nothing and changes no state. A channel's `subnet_scope` lists IPv4
+  subnet ids, so an IPv6 subnet's alert reaches a scoped channel only
+  through the IPv4 subnet it is paired with, and an unpaired subnet's
+  reaches the channels with no scope. See the comment block above
   `ALERT_TYPE_LABELS` in `jen/services/alerts.py` for the full per-type
   reasoning, including the discovery that `reservation_added`,
-  `reservation_deleted`, and `kea_config_changed` aren't actually wired
-  to fire from any v4 route today either — there was nothing to
-  generalize to v6 for those three.
+  `reservation_deleted`, and `kea_config_changed` aren't wired to fire
+  from any route for either family.
 - **Heavy prefix-delegation topologies.** This covers straightforward
   dual-stack LANs (address reservations, a delegated-prefix reservation
   or two) well. A full PD-relay-chain setup is a different, harder

@@ -1498,6 +1498,50 @@ def _m044_reservation_notes_res_key_ipv6(db):
     logger.info("Migration 44: reservation_notes.res_key widened to 534 for the key of an IPv6 reservation")
 
 
+#: (Q278) the four columns migration 45 adds to `lease6_history`, in order, each with its declaration
+LEASE6_POOL_COLUMNS = (
+    ("pool_na", "BIGINT UNSIGNED NULL"),
+    ("pool_pd", "BIGINT UNSIGNED NULL"),
+    ("used_na", "INT UNSIGNED NULL"),
+    ("used_pd", "INT UNSIGNED NULL"),
+)
+
+DEVICE_DUIDS_TABLE = """CREATE TABLE IF NOT EXISTS device_duids (
+            duid VARCHAR(260) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+            mac VARCHAR(17) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+            source VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'captured',
+            first_seen TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            last_seen TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_device_duids_mac (mac)
+        )"""
+
+
+def _m045_ipv6_pools_and_device_duids(db):
+    """
+    (Q278) - two additions for IPv6 monitoring. Neither touches a row.
+
+    `lease6_history` gains four nullable columns: `pool_na` and `pool_pd` (the addresses in the subnet's address pools and the
+    prefixes in its prefix-delegation pools at the snapshot, where that number is finite: `pools6.FINITE_MAX`) and `used_na` and
+    `used_pd` (the current leases inside those pools). Migration 11 left a pool size out on purpose (a /64 has none worth dividing
+    by); a range of a few hundred addresses and a delegation pool of 256 prefixes do, and Reports and the alerts read the same
+    numbers. NULL is "no finite pool, or not read": every row written before this migration has NULL in all four.
+
+    `device_duids` is which DUID belongs to which device (`devices.mac`): learned when kea-dhcp6 captured a hardware address on a
+    lease of that DUID (`source` `captured`), or linked by an administrator (`manual`). A DUID is at most 130 octets (RFC 8415), 260
+    hexadecimal characters, stored lowercase with no separator. There is no foreign key to `devices`: a device row can be deleted and
+    seen again, and the link then holds for the new row, as the plugin tables keyed by MAC do.
+
+    FIVE DDL statements, each with its own guard (a column is added only when missing, the table is created only when missing): a
+    crash after any of them is finished by the next start, and a rerun over the final state changes nothing.
+    """
+    with db.cursor() as cur:
+        for name, declaration in LEASE6_POOL_COLUMNS:
+            if _column_missing(cur, "lease6_history", name):
+                cur.execute(f"ALTER TABLE lease6_history ADD COLUMN {name} {declaration}")
+        cur.execute(DEVICE_DUIDS_TABLE)
+    logger.info("Migration 45: lease6_history pool columns and the device_duids table")
+
+
 _LEGACY_TELEGRAM_KEYS = ("telegram_token", "telegram_chat_id", "telegram_enabled")
 
 
@@ -1677,6 +1721,11 @@ MIGRATIONS = [
         44,
         "reservation_notes.res_key widened to 534: the key of an IPv6 reservation carries its family (Q277)",
         _m044_reservation_notes_res_key_ipv6,
+    ),
+    (
+        45,
+        "lease6_history pool columns and device_duids: IPv6 pool use and a DUID's device (Q278)",
+        _m045_ipv6_pools_and_device_duids,
     ),
 ]
 

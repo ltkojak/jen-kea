@@ -1,0 +1,50 @@
+{# (Q278) What the Devices page offers on a row that is an IPv6 client named by its DUID: the Investigate link, and for an administrator the link to a device.
+
+   {% from '_duid_link.html' import duid_offer, duid_actions with context %}
+   {{ duid_offer(d, 'devices') }}      the sentence "This DUID names {mac}, which is {name}." and a Link button, only where the DUID holds a MAC that is a device the caller may see
+   {{ duid_actions(d, 'devices') }}    the row's menu: Investigate, then Link to device (a MAC to type) or, when an administrator linked it by hand, Unlink
+
+   `d` is a row of `devices_v6.correlate` or of `_annotate_duids`: `duid` (lowercase hex), `link` ({mac, source, device_name} or none) and `offer` ({mac, device_name} or none).
+   `back` is where the POST returns: 'devices', 'v6' or 'client'. Nothing here writes a link by itself: only a click on a form does. #}
+{% from '_icons.html' import icon_dots %}
+{% from '_investigate.html' import investigate_link %}
+
+{% macro duid_offer(d, back) %}
+{% if d.offer and d.duid %}
+<div class="xs muted duid-offer">This DUID names {{ d.offer.mac }}, which is {{ d.offer.device_name or 'a device without a name' }}.
+    {% if current_user.role in ('superadmin','admin') %}
+    <form method="POST" action="/devices/duid/link" class="contents"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="duid" value="{{ d.duid }}"><input type="hidden" name="mac" value="{{ d.offer.mac }}"><input type="hidden" name="back" value="{{ back }}">
+        <button type="submit" class="btn btn-sm btn-secondary">Link</button>
+    </form>
+    {% endif %}
+</div>
+{% endif %}
+{% endmacro %}
+
+{% macro duid_actions(d, back) %}
+{% if d.duid %}
+<div class="action-menu">
+    <input type="checkbox" id="am-duid-{{ d.duid }}" class="action-menu-toggle" role="button" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for this DUID">
+    <label for="am-duid-{{ d.duid }}" class="action-menu-btn" aria-label="Actions">{{ icon_dots() }}</label>
+    <div class="action-menu-dropdown" role="menu">
+        {{ investigate_link('duid:' ~ d.duid) }}
+        {% if current_user.role in ('superadmin','admin') %}
+        <div class="action-menu-divider"></div>
+        {% if d.link and d.link.source == 'manual' %}
+        <form method="POST" action="/devices/duid/unlink" data-confirm="Unlink this DUID from {{ d.link.mac }}?" data-confirm-label="Unlink"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="duid" value="{{ d.duid }}"><input type="hidden" name="back" value="{{ back }}">
+            <button type="submit" class="action-menu-item" role="menuitem">Unlink</button>
+        </form>
+        {% else %}
+        <form method="POST" action="/devices/duid/link"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="duid" value="{{ d.duid }}"><input type="hidden" name="back" value="{{ back }}">
+            <input type="text" name="mac" class="mono" maxlength="17" placeholder="aa:bb:cc:dd:ee:ff" autocapitalize="off" autocomplete="off" spellcheck="false" aria-label="MAC address of the device to link this DUID to" required>
+            <button type="submit" class="action-menu-item" role="menuitem">Link to device</button>
+        </form>
+        {% endif %}
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+{% endmacro %}

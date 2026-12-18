@@ -44,6 +44,9 @@ class TestLease6HistoryMigration:
             "reserved_na",
             "reserved_pd",
         }
+        # (Q278) the table is left as the migrations make it: the four pool columns of migration 45 are read and written by later tests
+        migrations_module._m045_ipv6_pools_and_device_duids(db)
+        db.commit()
 
 
 class TestSetIpv6ServiceState:

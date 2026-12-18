@@ -4,7 +4,7 @@
 {% from '_device_badge.html' import device_badge %}
 {% from '_investigate.html' import investigate_link %}
 {% from '_copy.html' import copy_cell %}
-{% from '_ipv6_figures.html' import active_figure, meta_line %}
+{% from '_ipv6_figures.html' import active_figure, meta_line, pool_bars %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
 <div class="page-header" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;">
@@ -125,6 +125,7 @@
                 <span class="mono u-749148">{{ s6.cidr }}</span>
             </div>
             <div class="u-749148" id="stat6-meta-{{ s6.id }}">{{ meta_line(s6) }}</div>
+            <div id="stat6-pools-{{ s6.id }}">{{ pool_bars(s6) }}</div>
         </div>
         {% endfor %}
     </div>
@@ -134,10 +135,11 @@
         <div class="u-69957c">
             <div class="u-97445a">
                 <div class="stat-label"><span class="badge badge-tone-blue badge-v6">v6</span>{{ s6.name }} — {{ s6.cidr }}</div>
-                <div class="stat-value" id="stat6-active-{{ s6.id }}">{{ active_figure(s6) }}</div>
+                <div class="stat-value" id="stat6-active-{{ s6.id }}">{{ active_figure(s6, false) }}</div>
             </div>
         </div>
         <div class="stat-meta" id="stat6-meta-{{ s6.id }}">{{ meta_line(s6) }}</div>
+        <div id="stat6-pools-{{ s6.id }}">{{ pool_bars(s6) }}</div>
     </div>
     {% endfor %}
     </div>
@@ -171,11 +173,11 @@
             {% if ipv6_summary %}
             <div>
                 <div class="u-1d385c">Active <span class="badge badge-tone-blue u-d1f783">v6</span></div>
-                <div class="u-37e8cf">{% if ipv6_summary.active is none %}<span data-ipv6-not-read{% if ipv6_summary.active_why %} title="{{ ipv6_summary.active_why }}"{% endif %}>Not read</span>{% else %}{{ ipv6_summary.active|number }}{% endif %}</div>
+                <div class="u-37e8cf" id="total6-active">{% if ipv6_summary.active is none %}<span data-ipv6-not-read{% if ipv6_summary.active_why %} title="{{ ipv6_summary.active_why }}"{% endif %}>Not read</span>{% if ipv6_summary.active_why %} <span class="u-749148" data-ipv6-why>{{ ipv6_summary.active_why }}</span>{% endif %}{% else %}{{ ipv6_summary.active|number }}{% endif %}</div>
             </div>
             <div>
                 <div class="u-1d385c">Reservations <span class="badge badge-tone-blue u-d1f783">v6</span></div>
-                <div class="u-c2569f">{% if ipv6_summary.reserved is none %}<span data-ipv6-reserved-unread{% if ipv6_summary.reserved_why %} title="{{ ipv6_summary.reserved_why }}"{% endif %}>—</span>{% else %}{{ ipv6_summary.reserved|number }}{% endif %}</div>
+                <div class="u-c2569f" id="total6-reserved">{% if ipv6_summary.reserved is none %}<span data-ipv6-reserved-unread{% if ipv6_summary.reserved_why %} title="{{ ipv6_summary.reserved_why }}"{% endif %}>—</span>{% if ipv6_summary.reserved_why %} <span class="u-749148" data-ipv6-why>{{ ipv6_summary.reserved_why }}</span>{% endif %}{% else %}{{ ipv6_summary.reserved|number }}{% endif %}</div>
             </div>
             {% endif %}
             <div style="flex:1;min-width:200px;">
@@ -990,6 +992,69 @@ function loadGettingStarted() {
 }
 
 // ── Update stats (polls /api/stats) ──────────────────────────────────────────
+// (Q278) One IPv6 total tile: a number, or the "not read" mark with the store's sentence as its title and printed beside it (BY15)
+function setTotal6(elId, unread, value, why, mark) {
+    var el = document.getElementById(elId);
+    if (!el) return;
+    el.textContent = '';
+    if (!unread) { el.textContent = Number(value).toLocaleString('en-US'); return; }
+    var span = document.createElement('span');
+    span.textContent = mark;
+    if (why) span.title = why;
+    el.appendChild(span);
+    if (why) {
+        var note = document.createElement('span');
+        note.className = 'u-749148';
+        note.setAttribute('data-ipv6-why', '');
+        note.textContent = ' ' + why;
+        el.appendChild(note);
+    }
+}
+
+// (Q278) The use bars of an IPv6 card, one per kind of pool the subnet has a finite pool of: the IPv4 bar's markup and thresholds
+// (90 and up is danger, 75 and up is warning). A card whose poll carries no pool figure has none; `_ipv6_figures.html` draws the same markup.
+function renderPools6(box, s6) {
+    if (!box) return;
+    var kinds = [];
+    if (s6.na_pct !== null && s6.na_pct !== undefined) kinds.push({key: 'na', label: 'Addresses', used: s6.na_used, capacity: s6.na_capacity});
+    if (s6.pd_pct !== null && s6.pd_pct !== undefined) kinds.push({key: 'pd', label: 'Prefixes', used: s6.pd_used, capacity: s6.pd_capacity});
+    var wrap = document.createElement('div');
+    wrap.setAttribute('data-v6-pools', '');
+    kinds.forEach(function(k) {
+        var pct = Math.min(100, Math.round(k.used / k.capacity * 100));
+        var row = document.createElement('div');
+        row.setAttribute('data-v6-pool', k.key);
+        if (kinds.length > 1) {
+            var label = document.createElement('div');
+            label.className = 'u-749148';
+            label.setAttribute('data-v6-pool-label', '');
+            label.textContent = k.label;
+            row.appendChild(label);
+        }
+        var bar = document.createElement('div');
+        bar.className = 'util-bar u-d2c171';
+        var fill = document.createElement('div');
+        fill.className = 'util-fill';
+        fill.setAttribute('data-v6-pool-fill', '');
+        fill.style.background = pct >= 90 ? 'var(--danger)' : pct >= 75 ? 'var(--warning)' : 'var(--primary)';
+        fill.style.width = pct + '%';
+        fill.style.transition = 'width 0.5s ease';
+        bar.appendChild(fill);
+        row.appendChild(bar);
+        var line = document.createElement('div');
+        line.className = 'u-96ad60 stat-detail stat-pool-line';
+        var text = document.createElement('span');
+        text.className = 'u-749148';
+        text.setAttribute('data-v6-pool-text', '');
+        text.textContent = pct + '% of pool (' + Number(k.used).toLocaleString('en-US') + '/' + Number(k.capacity).toLocaleString('en-US') + ')';
+        line.appendChild(text);
+        row.appendChild(line);
+        wrap.appendChild(row);
+    });
+    box.textContent = '';
+    box.appendChild(wrap);
+}
+
 function updateStats() {
     var dot = document.getElementById('refreshDot');
     if (dot) dot.style.background = 'var(--warning)';
@@ -1050,11 +1115,18 @@ function updateStats() {
 
             // v6 cards — paired (nested meta only) and standalone (headline + meta)
             if (data.subnets6) {
+                // (Q278) the two IPv6 total tiles follow the poll: a total of figures one of which was not read is not read (the sentence of the first)
+                var total6 = {active: 0, reserved: 0, activeWhy: '', reservedWhy: '', activeUnread: false, reservedUnread: false, cards: 0};
                 Object.keys(data.subnets6).forEach(function(id) {
                     var s6 = data.subnets6[id];
                     // (Q276) null is "not read" (the sentence as the title), never a 0; Reserved null is an em dash
                     var activeRead = s6.active !== null && s6.active !== undefined;
                     var reservedRead = s6.reserved !== null && s6.reserved !== undefined;
+                    total6.cards += 1;
+                    if (activeRead) { total6.active += Number(s6.active); }
+                    else { if (!total6.activeUnread && s6.active_why) total6.activeWhy = s6.active_why; total6.activeUnread = true; }
+                    if (reservedRead) { total6.reserved += Number(s6.reserved); }
+                    else { if (!total6.reservedUnread && s6.reserved_why) total6.reservedWhy = s6.reserved_why; total6.reservedUnread = true; }
                     var activeNum = activeRead ? Number(s6.active).toLocaleString('en-US') : 'Not read';
                     var activeTitle = activeRead ? '' : (s6.active_why || '');
                     var reservedTitle = reservedRead ? '' : (s6.reserved_why || '');
@@ -1064,13 +1136,21 @@ function updateStats() {
                     if (meta6El) {
                         var mActive = meta6El.querySelector('[data-v6-active]');
                         var mReserved = meta6El.querySelector('[data-v6-reserved]');
+                        var mWhy = meta6El.querySelector('[data-v6-why]');
                         if (mActive) { mActive.textContent = activeRead ? activeNum + ' active' : 'Not read'; mActive.title = activeTitle; }
                         if (mReserved) {
                             mReserved.textContent = reservedRead ? Number(s6.reserved).toLocaleString('en-US') + (s6.reserved === 1 ? ' reservation' : ' reservations') : '— reservations';
                             mReserved.title = reservedTitle;
                         }
+                        // (Q278, BY15) the reason is printed, once where both figures have the same one
+                        if (mWhy) {
+                            mWhy.textContent = (activeTitle && reservedTitle && activeTitle !== reservedTitle) ? activeTitle + ' ' + reservedTitle : (activeTitle || reservedTitle);
+                        }
                     }
+                    renderPools6(document.getElementById('stat6-pools-' + id), s6);
                 });
+                setTotal6('total6-active', total6.activeUnread, total6.active, total6.activeWhy, 'Not read');
+                setTotal6('total6-reserved', total6.reservedUnread, total6.reserved, total6.reservedWhy, '\u2014');
             }
 
             // Totals widget

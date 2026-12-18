@@ -371,7 +371,7 @@ def kea6_lease_file_config(name: str) -> dict:
     }
 
 
-def jen_config(*, server2_url="http://kea-b:8004/") -> str:
+def jen_config(*, server2_url="http://kea-b:8004/", server2_kea6=False) -> str:
     # (Q269, R51) on the lease-file stack Kea has no database and Jen is told so: `host` blank is "no account"
     kea_db = (
         "[kea_db]\nhost =\n"
@@ -409,6 +409,11 @@ database = {KEA6_DB["kea-a"]}
 
 """
     )
+    # (Q278) scenario 36 gives the second host a kea-dhcp6 address of its own (`[kea_server_2] api6_*`: in direct mode a server has none unless it is written), so that "kea-dhcp6 on
+    # one host stopped, the other not" has two daemons Jen asks. Every other scenario runs the stack's default, where kea-b has no kea-dhcp6 address.
+    server2_v6 = (
+        f"api6_url = http://kea-b:{KEA6_PORT}/\napi6_user = jen\napi6_pass = jen_api_pw\n" if server2_kea6 else ""
+    )
     return f"""[kea]
 name = kea-a
 role = primary
@@ -427,7 +432,7 @@ api_pass = jen_api_pw
 ssh_host = kea-b
 ssh_user = keaadmin
 kea_conf = {KEA_CONF}
-
+{server2_v6}
 [jen]
 credential_model = explicit
 

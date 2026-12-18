@@ -13,10 +13,12 @@ import time
 import requests
 
 from jen import extensions
+from jen.services import device_duids as __device_duids
 from jen.services import kea_store as __store
 from jen.services import pools as __pools
 from jen.services import reltime as __reltime
 from jen.services import setting_bounds as __bounds
+from jen.services import text as __text
 
 logger = logging.getLogger(__name__)
 
@@ -186,58 +188,33 @@ GLYPH_LEGEND = [
     ("ℹ️", "Information", "something happened; no action needed"),
 ]
 
-# ── v5.0 Phase 4 — IPv6 alerting: what generalizes, what doesn't ────────────
+# ── IPv6 alerting: what each type does for IPv6 (v5.0 Phase 4 decided it; Q278 changed most of it) ────────────────────────────────────
 #
-# Decision, not an oversight (per the plan doc's explicit "decide whether
-# existing alert types generalize or need v6 variants" checklist item).
-# check_alerts() below is a single v4-lease4/hosts-shaped polling loop;
-# rather than bolt v6 branches onto it, each alert type was evaluated on
-# its own merits:
+# No type has an IPv6 twin (the maintainer, Q278 D1): the types below fire for both families, one switch each, and the message says which
+# family it is about. An IPv6 condition keeps its state under a key of its own in the same table, so it never touches an IPv4 one. Every
+# IPv6 branch runs only while IPv6 is on, and a read the store refused (kea-dhcp6 not answering, a configuration it could not show) judges
+# nothing: it sends nothing and changes no state, and is never read as a zero.
 #
-# - kea_down / kea_up / ha_failover: ALREADY protocol-agnostic — these
-#   fire on Kea *server* reachability, not on v4 vs v6 leases. No change
-#   needed; jen.services.kea6.kea6_is_up() is the v6-specific reachability
-#   check already surfaced elsewhere (the /metrics jen_kea6_up gauge), and
-#   could feed a v6-specific variant of this alert later if wanted — not
-#   done here since it's a genuinely new feature, not a generalization.
-# - utilization_high / utilization_ok / pool_exhaustion / pool_exhaustion_ok: DELIBERATELY NOT
-#   generalized. Same reasoning as lease6_history's schema (Phase 0/1) and
-#   /metrics' missing jen_subnet6_utilization_ratio (Phase 4): a percentage
-#   of a /64 pool is not a meaningful signal the way it is for a v4 /24 —
-#   "3% used" of 2^64 addresses says nothing useful about exhaustion risk.
-#   A genuinely v6-appropriate exhaustion signal (e.g. delegated-prefix
-#   pool exhaustion, which IS finite) is a real future feature, not this.
-# - new_lease / new_device / stale_reservation: v4-only in this rollout.
-#   All three are built on Jen's `devices` table, which the plan's open
-#   question #2 explicitly keeps v4-only (device correlation across
-#   protocols is out of scope for v5.0 — privacy-extension addresses
-#   rotate, DUID-to-MAC extraction only works for 2 of several DUID
-#   types). A parallel v6 device-tracking loop would be a real, separate
-#   feature, not a small generalization.
-# - new_reserved_lease (v5.1.13): same v4-only scope as new_lease/
-#   new_device for the same reason — same lease4/hosts query shape.
-#   Fires every time a reserved device's lease goes newly active (moved
-#   subnets, came back online after being off), using the same
-#   last_seen_leases freshness check as new_lease — not a one-time
-#   "ever seen" check, since a reserved device coming back after being
-#   offline is exactly the case worth knowing about, not just its first
-#   appearance ever. Renewals of an already-active reserved lease still
-#   don't fire, same as new_lease, since the IP itself doesn't change on
-#   a renewal.
-# - reservation_added / reservation_deleted / kea_config_changed: found
-#   during this audit to NOT actually be wired to fire from any v4 route
-#   today (grepped for send_alert() call sites — none exist for these
-#   three types; they're defined here as selectable channel filters but
-#   currently dead). Nothing to generalize to v6 until the v4 wiring
-#   itself exists — adding v6-only alert firing for reservation/subnet
-#   writes here would make v6 MORE instrumented than v4, which is
-#   backwards and worth fixing on the v4 side first, separately.
-# - daily_summary: generalizes cleanly and could include v6 counts as a
-#   real future enhancement — not done here to keep this a documentation
-#   decision, not new report-building work.
-# - rogue_device: Network Discovery plugin only, explicitly documented
-#   elsewhere in this rollout as v4-only for v5.0 (see Phase 4's IPAM/
-#   network-discovery-plugin note).
+# - kea_down / kea_up: per server for kea-dhcp4 as before, and per server for kea-dhcp6 (`check_kea6_status_alert`, state key
+#   `<server id>:dhcp6`, probed beside the IPv4 probe by `kea6.probe_kea6_health`). A server Jen has no kea-dhcp6 address for is never down.
+#   ha_failover is kea-dhcp4's HA state and stays so: kea-dhcp6's own HA state is not asked (registered, KEASTORE-029).
+# - utilization_high / utilization_ok / pool_exhaustion / pool_exhaustion_ok: for IPv6 where a pool is FINITE (`pools6.FINITE_MAX`, 2**20
+#   addresses or delegated prefixes: a /108). A /64 of addresses is not, and has no percentage; a prefix-delegation pool nearly always is.
+#   Addresses and prefixes are judged apart, from kea-dhcp6's own configuration and the current leases inside the pools (`check_pool_alerts6`),
+#   with the IPv4 settings (`alert_threshold_pct`, `pool_exhaustion_free`) and hysteresis. State keys `v6:<subnet id>:na` and `v6:<subnet id>:pd`.
+# - new_lease: for IPv6 a current lease whose DUID this process has not seen (`check_new_lease6`); the first pass only learns. new_device and
+#   new_reserved_lease stay IPv4: a device is a hardware address, and a DUID is linked to one only by Jen's DUID table (Q278, Part 5).
+# - stale_reservation: IPv4 only. It is built on Jen's `devices` table and the IPv4 reservations.
+# - pool_forecast: IPv4 only. The forecast is fitted to `lease_history`; `lease6_history` carries the pool sizes (migration 45) and the
+#   forecast over them is registered, not built.
+# - reservation_added / reservation_deleted / kea_config_changed: found to NOT fire from any route for either family (grepped for send_alert()
+#   call sites - none exist for these three types; they are selectable channel filters and currently dead). Nothing to generalize.
+# - daily_summary: IPv4 subnets only. rogue_device: the Network Discovery plugin, IPv4 only.
+#
+# Which channels hear an IPv6 subnet's alert (the maintainer, Q278 D5): `alert_channels.subnet_scope` is a list of IPv4 subnet ids, so an alert
+# about an IPv6 subnet is sent with the id of the IPv4 subnet it is paired with (`access.paired_v4_id`), and `scoped=True`; an unpaired IPv6
+# subnet has no id and reaches the channels with no scope and no other. A scope of its own for IPv6 subnets is a later Q. kea-dhcp6 down and up
+# is about a server and goes where kea-dhcp4's goes.
 
 ALERT_TYPE_LABELS = {
     "kea_down": "Kea goes down",
@@ -606,8 +583,12 @@ def _smtp_tls_context(config):
     return context
 
 
-def send_alert(alert_type, log_result=True, subnet_id=None, scoped=False, **kwargs):
+def send_alert(alert_type, log_result=True, subnet_id=None, scoped=False, body=None, **kwargs):
     """Send alert to all enabled channels that handle this alert type.
+
+    (Q278) `body` is the text of an alert that says which protocol family it is about (kea-dhcp6 on a server, an IPv6 address pool, an
+    IPv6 lease): the type's own glyph and title line, then `body`. It stands in for the type's DEFAULT template only. A template the
+    operator wrote for the type is still the one rendered, from `kwargs`, so a customized text is never replaced by Jen's.
 
     subnet_id (v5.1.16): the raw subnet id an alert relates to, used
     only for per-channel subnet-scope filtering (channel_allows_subnet)
@@ -619,7 +600,10 @@ def send_alert(alert_type, log_result=True, subnet_id=None, scoped=False, **kwar
     so a caller can tell "delivered" from "nobody was eligible" from "every eligible channel failed"."""
     scoped = scoped or alert_type in SCOPED_ALERT_TYPES
     template = get_alert_template(alert_type)
-    message = render_template_str(template, **kwargs)
+    if body is not None and template == DEFAULT_TEMPLATES.get(alert_type):
+        message = f"{template.split(chr(10), 1)[0]}\n{body}"
+    else:
+        message = render_template_str(template, **kwargs)
     channels = get_active_channels()
     results = []
     for channel in channels:
@@ -967,8 +951,10 @@ def take_lease6_snapshot():
     """v5.68.0-beta.17 (Q152) - fill `lease6_history`, which migration 11 created in v5.0 and nothing ever wrote (so every install had
     an empty table, the backup described "historical IPv6 lease counts" that did not exist, and an IPv6 subnet had no history on
     Reports). One row per IPv6 subnet per snapshot: the ACTIVE leases by type (IA_NA addresses, IA_TA, IA_PD delegated prefixes) and the
-    reservations by type (address, prefix), counted with the predicate the pages use (`ACTIVE_LEASE6`). There is deliberately no pool size column: a /64 has no finite pool to measure
-    utilization against (migration 11). Counted by two aggregate queries (`kea6.count_lease6_by_subnet` / `count_reservations6_by_subnet`,
+    reservations by type (address, prefix), counted with the predicate the pages use (`ACTIVE_LEASE6`). (Q278) A subnet whose pools are finite (`pools6.FINITE_MAX`: a /64 of
+    addresses is not) also stores `pool_na` and `pool_pd`, the addresses and the delegated prefixes its pools hold, and `used_na` and `used_pd`, the current leases inside them
+    (`kea_store.pool6_use`, the one definition the IPv6 alerts judge too); a kind with no finite pool is NULL in both columns, and so is every one of the four when that read was
+    refused (never a zero: the row still carries the counts). Counted by two aggregate queries (`kea6.count_lease6_by_subnet` / `count_reservations6_by_subnet`,
     v5.68.0-beta.18); old rows are removed by `purge_history` with the IPv4 history's `history_retention_days`."""
     from jen.services import kea6 as _kea6
 
@@ -992,8 +978,21 @@ def take_lease6_snapshot():
             f"IPv6 snapshot: the reservations could not be read, so their counts are left empty: {e.sentence}"
         )
         reservations = None
+    # (Q278) the pools of each subnet and the leases inside them, one definition with the alerts; a read that was refused leaves the four
+    # pool columns NULL and the row is still written with the counts
+    try:
+        pool_use = __store.pool6_use(scope=__store.Scope.ALL)
+    except __store.SAID_WHY as e:
+        logger.warning(
+            f"IPv6 snapshot: the pools could not be read, so their sizes and use are left empty: {e.sentence}"
+        )
+        pool_use = {}
     with __jen_db_ctx() as jdb, jdb.cursor() as jcur:
         for subnet_id in list(extensions.SUBNET6_MAP):
+            pools = pool_use.get(subnet_id) or {}
+            pool_na, pool_pd = pools.get("na"), pools.get("pd")
+            used_na = pools.get("na_used") if pool_na is not None else None
+            used_pd = pools.get("pd_used") if pool_pd is not None else None
             active = leases.get(subnet_id, {})
             reserved = (reservations or {}).get(subnet_id, {})
             active = {"IA_NA": active.get("IA_NA", 0), "IA_TA": active.get("IA_TA", 0), "IA_PD": active.get("IA_PD", 0)}
@@ -1003,9 +1002,20 @@ def take_lease6_snapshot():
                 else {"IA_NA": reserved.get("IA_NA", 0), "IA_PD": reserved.get("IA_PD", 0)}
             )
             jcur.execute(
-                "INSERT INTO lease6_history (subnet_id, active_na, active_ta, active_pd, reserved_na, reserved_pd) "
-                "VALUES (%s, %s, %s, %s, %s, %s)",
-                (subnet_id, active["IA_NA"], active["IA_TA"], active["IA_PD"], reserved["IA_NA"], reserved["IA_PD"]),
+                "INSERT INTO lease6_history (subnet_id, active_na, active_ta, active_pd, reserved_na, reserved_pd, "
+                "pool_na, pool_pd, used_na, used_pd) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (
+                    subnet_id,
+                    active["IA_NA"],
+                    active["IA_TA"],
+                    active["IA_PD"],
+                    reserved["IA_NA"],
+                    reserved["IA_PD"],
+                    pool_na,
+                    pool_pd,
+                    used_na,
+                    used_pd,
+                ),
             )
 
 
@@ -1482,6 +1492,25 @@ def notify_condition(
     return "sent" if delivered else "pending"
 
 
+def _pool_thresholds():
+    """(Q278) The three numbers every pool condition, IPv4 and IPv6, is judged by: `(threshold percent, exhaustion free count, the free count it recovers at)`.
+    `pool_exhaustion` has hysteresis: it fires at `free <= N` (`pool_exhaustion_free`, default 5) and recovers only at `free >= N + max(2, N // 5)`."""
+    threshold = _int_setting("alert_threshold_pct", 80)
+    exhaustion = _int_setting("pool_exhaustion_free", 5)
+    return threshold, exhaustion, exhaustion + max(2, exhaustion // 5)
+
+
+def _is_exhausted(key, free, exhaustion, recover_at) -> bool:
+    """(Q278) Is the pool exhausted NOW: at or under the line, or still inside the margin of a condition that is already recorded."""
+    return free <= exhaustion or (alert_state("pool_exhaustion", key) and free < recover_at)
+
+
+def _pool_state_live_keys() -> list:
+    """(Q278) Every key a pool condition's state may hold: the IPv4 subnet ids, and `v6:<subnet id>:na` and `v6:<subnet id>:pd` for each IPv6 subnet of Jen's map."""
+    v6 = getattr(extensions, "SUBNET6_MAP", None) or {}
+    return [*extensions.SUBNET_MAP, *(f"v6:{sid}:{kind}" for sid in v6 for kind in ("na", "pd"))]
+
+
 def check_utilization_alerts(cur, dhcp4_cfg) -> None:
     """`utilization_high`/`utilization_ok` and `pool_exhaustion`/`pool_exhaustion_ok`, judged per SUBNET over the union of its pools
     (v5.68.0-beta.18, Q153): capacity is the total of every pool (`pools.total_pool_size`), consumption is the active leases whose address is
@@ -1493,9 +1522,7 @@ def check_utilization_alerts(cur, dhcp4_cfg) -> None:
     down sends its `_ok` once. `pool_exhaustion` has hysteresis - it fires at `free <= N` (`pool_exhaustion_free`, default 5) and recovers,
     with `pool_exhaustion_ok`, only at `free >= N + max(2, N // 5)` - so a subnet hovering at the line does not flap."""
     cur = __store.statements_over(cur)  # (Q263) the door's connection in the loop; a plain cursor where one is handed
-    threshold = _int_setting("alert_threshold_pct", 80)
-    exhaustion = _int_setting("pool_exhaustion_free", 5)
-    recover_at = exhaustion + max(2, exhaustion // 5)
+    threshold, exhaustion, recover_at = _pool_thresholds()
     present = set()  # subnets Jen knows AND Kea's config has with a pool: the ones a state may stay active for
     for s, _sn in __iter_subnet4(dhcp4_cfg):
         sid = s["id"]
@@ -1519,13 +1546,13 @@ def check_utilization_alerts(cur, dhcp4_cfg) -> None:
         }
         notify_condition("utilization_high", sid, pct >= threshold, kwargs=details, ok_type="utilization_ok")
         # hysteresis: once exhausted the condition holds until free climbs back to `recover_at`
-        exhausted = free <= exhaustion or (alert_state("pool_exhaustion", sid) and free < recover_at)
+        exhausted = _is_exhausted(sid, free, exhaustion, recover_at)
         warn = {"subnet": info["name"], "cidr": info["cidr"], "free": free, "subnet_id": sid}
         notify_condition("pool_exhaustion", sid, exhausted, kwargs=warn, ok_type="pool_exhaustion_ok")
     _end_states_of_departed_subnets(present)
     # a subnet that is no longer in Jen's map keeps no state (v5.68.0-beta.21, Q156)
     for orphan_type in ("utilization_high", "pool_exhaustion"):
-        _clear_orphan_states(orphan_type, extensions.SUBNET_MAP)
+        _clear_orphan_states(orphan_type, _pool_state_live_keys())
 
 
 def _end_states_of_departed_subnets(present) -> None:
@@ -2055,6 +2082,263 @@ def check_kea_status_alert(srv, srv_up) -> str:
     )
 
 
+# ── (Q278) IPv6: kea-dhcp6 down and up, the use of an IPv6 pool, a new IPv6 lease ────────────────────────────────────────────────────────────────
+#
+# No new alert type (the maintainer, D1): the types above fire for both families and the message says which. A condition of IPv6 keeps its
+# state in the same table under a key of its own (`<server id>:dhcp6` for kea_down, `v6:<subnet id>:na` / `:pd` for the pools), so it can
+# never be confused with an IPv4 one. All of it runs only while IPv6 is on, and a read that was refused changes nothing (never a zero).
+#
+# The text of these alerts is `body`, the family named: it stands in for the type's DEFAULT template only (`send_alert`). An alert about an
+# IPv6 subnet reaches a channel limited to some subnets only through the IPv4 subnet the IPv6 one is paired with (`access.paired_v4_id`);
+# an unpaired IPv6 subnet reaches the channels that have no limit and no other (`scoped=True` with no subnet id, as an alert about one client).
+
+#: (Q278) the kinds of pool of an IPv6 subnet: the key's suffix, what it is called in a message, and what it holds
+_POOLS6 = (("na", "IPv6 address pool", "addresses"), ("pd", "IPv6 prefix pool", "prefixes"))
+
+_INACTIVE_STATE = {"a": False, "n": False, "t": None, "c": 0, "d": None, "r": False}
+
+
+def _ipv6_on() -> bool:
+    from jen.services import kea6
+
+    return kea6.is_ipv6_enabled()
+
+
+def _channel_scope6(subnet6_id) -> dict:
+    """What `send_alert` is given so a channel's subnet scope is applied to an alert about an IPv6 subnet: the paired IPv4 subnet id (None when
+    unpaired) and `scoped=True`, so that no id means "only a channel with no scope" and never "every channel"."""
+    from jen.services import access
+
+    return {"subnet_id": access.paired_v4_id(subnet6_id), "scoped": True}
+
+
+def _forget_state(alert_type, key) -> None:
+    """Delete the stored state of a condition whose subject is gone, sending nothing. A state that is not active, not owing a recovery and not
+    retrying is left alone: there is nothing to forget, and a pass that finds nothing writes nothing."""
+    if _load_state(alert_type, key) == _INACTIVE_STATE:
+        return
+    k = _alert_state_key(alert_type, key)
+    try:
+        with __jen_db_ctx() as jdb, jdb.cursor() as jcur:
+            jcur.execute("DELETE FROM settings WHERE setting_key=%s", (k,))
+    except Exception as e:
+        logger.error(f"alert state: could not forget {alert_type}:{key}: {e}")
+        return
+    _unsaved_states.pop(k, None)
+    from jen.models.user import _invalidate_settings_cache
+
+    _invalidate_settings_cache()
+
+
+def check_kea6_status_alert(srv, probe) -> str:
+    """(Q278) `kea_down` / `kea_up` for the kea-dhcp6 of ONE server, through the same persisted state kea-dhcp4's has, under the key `<server id>:dhcp6`.
+    `probe` is `kea6.probe_kea6_health(srv)`. A server Jen has no kea-dhcp6 address for (`configured` False) is never down: a state recorded for it
+    (its address was removed) is forgotten and nothing is sent. Returns what `notify_condition` did, or "not-configured"."""
+    key = f"{srv['id']}:dhcp6"
+    if not probe.get("configured"):
+        _forget_state("kea_down", key)
+        return "not-configured"
+    name = srv["name"]
+    who = f"kea-dhcp6 on {name}"
+    why = safe_text(str(probe.get("text") or "no answer")[:200])
+    return notify_condition(
+        "kea_down",
+        key,
+        not probe.get("up"),
+        kwargs={"server_name": who, "body": f"kea-dhcp6 on {safe_text(name)} is not answering: {why}"},
+        ok_type="kea_up",
+        ok_kwargs={"server_name": who, "body": f"kea-dhcp6 on {safe_text(name)} is answering again."},
+    )
+
+
+def check_kea6_servers_in_the_loop() -> None:
+    """(Q278) One probe of every server's kea-dhcp6 and its alert, while IPv6 is on; nothing is asked and nothing is written while it is off. A fault
+    here never stops the kea-dhcp4 checks beside it."""
+    if not _ipv6_on():
+        return
+    from jen.services import kea6
+
+    for srv in extensions.KEA_SERVERS or []:
+        try:
+            check_kea6_status_alert(srv, kea6.probe_kea6_health(srv))
+        except Exception as e:
+            logger.error(f"kea-dhcp6 check error ({srv.get('name')}): {e}")
+
+
+def _pool6_key(key):
+    """`(subnet id, kind)` of a state key `v6:<subnet id>:na|pd`, or None for any other key (an IPv4 subnet id is one)."""
+    parts = str(key).split(":")
+    if len(parts) != 3 or parts[0] != "v6" or parts[2] not in ("na", "pd") or not __text.is_whole(parts[1]):
+        return None
+    return int(parts[1]), parts[2]
+
+
+def _judge_pool6(sid, kind, info, used, capacity, rules) -> None:
+    """The threshold and the exhaustion conditions of ONE pool kind of an IPv6 subnet, the IPv4 conditions' own types, settings and hysteresis."""
+    label, unit = next((lab, un) for k, lab, un in _POOLS6 if k == kind)
+    threshold, exhaustion, recover_at = rules
+    key = f"v6:{sid}:{kind}"
+    pct = round(used / capacity * 100)
+    free = capacity - used
+    name, cidr = info["name"], info["cidr"]
+    where = f"Subnet <b>{safe_text(name)}</b> ({safe_text(cidr)})"
+    common = {
+        "subnet": f"{name} ({label})",
+        "cidr": cidr,
+        "pct": pct,
+        "used": used,
+        "total": capacity,
+        "free": free,
+        **_channel_scope6(sid),
+    }
+    notify_condition(
+        "utilization_high",
+        key,
+        pct >= threshold,
+        kwargs={**common, "body": f"{where}\n{label} usage: <b>{pct}%</b> ({used}/{capacity} {unit})"},
+        ok_type="utilization_ok",
+        ok_kwargs={**common, "body": f"{where}\n{label} usage back to <b>{pct}%</b> ({used}/{capacity} {unit})"},
+    )
+    notify_condition(
+        "pool_exhaustion",
+        key,
+        _is_exhausted(key, free, exhaustion, recover_at),
+        kwargs={**common, "body": f"{where}\n{label}: only <b>{free}</b> {unit} remaining!"},
+        ok_type="pool_exhaustion_ok",
+        ok_kwargs={**common, "body": f"{where}\n{label}: <b>{free}</b> {unit} free again."},
+    )
+
+
+def _end_states_of_departed_pools6(present) -> None:
+    """The IPv6 twin of `_end_states_of_departed_subnets`: a pool condition still recorded for a subnet Jen lists whose pool of that kind is no longer in
+    kea-dhcp6's configuration, or is no longer finite, is ended through `notify_condition(..., False)`: the `_ok` goes only if the warning was delivered
+    and a recovery nobody took is retried. A subnet that is not in Jen's map at all is the orphan cleanup's."""
+    for alert_type, ok_type in (("utilization_high", "utilization_ok"), ("pool_exhaustion", "pool_exhaustion_ok")):
+        for key in _state_keys(alert_type):
+            parsed = _pool6_key(key)
+            if parsed is None or key in present:
+                continue
+            sid, kind = parsed
+            info = extensions.SUBNET6_MAP.get(sid)
+            if info is None:
+                continue
+            state = _load_state(alert_type, key)
+            if not (state["a"] or state["r"]):
+                continue
+            label = next(lab for k, lab, _un in _POOLS6 if k == kind)
+            gone = {
+                "subnet": f"{info['name']} ({label}, no longer measured)",
+                "cidr": info["cidr"],
+                "pct": "n/a",
+                "used": "-",
+                "total": "-",
+                "free": "n/a",
+                "body": f"Subnet <b>{safe_text(info['name'])}</b> ({safe_text(info['cidr'])})\n"
+                f"{label}: no longer measured, it is not in kea-dhcp6's configuration or is no longer a finite size.",
+                **_channel_scope6(sid),
+            }
+            notify_condition(alert_type, key, False, kwargs=gone, ok_type=ok_type, ok_kwargs=gone)
+
+
+def check_pool_alerts6(leases, subnets) -> None:
+    """(Q278) `utilization_high` / `pool_exhaustion` (and their recoveries) for the finite pools of every IPv6 subnet, addresses and prefixes apart.
+    `leases` are the door's current IPv6 lease rows, `subnets` is `kea_store.pool6_subnets()`: the pools of kea-dhcp6's own configuration. The use is
+    the leases INSIDE a pool (`pools6.use6`), so it never passes 100 %. A subnet with no finite pool of a kind has no condition of that kind."""
+    from jen.services import pools6
+
+    rules = _pool_thresholds()
+    by_subnet: dict = {}
+    for lease in leases:
+        by_subnet.setdefault(lease["subnet_id"], []).append(lease)
+    present = set()
+    for sid, subnet in subnets.items():
+        info = extensions.SUBNET6_MAP.get(sid)
+        if info is None:
+            continue
+        capacity = pools6.capacity6(subnet)
+        na_used, pd_used = pools6.use6(by_subnet.get(sid, ()), subnet)
+        for kind, size, used in (("na", capacity.na, na_used), ("pd", capacity.pd, pd_used)):
+            if size is None:
+                continue
+            present.add(f"v6:{sid}:{kind}")
+            _judge_pool6(sid, kind, info, used, size, rules)
+    _end_states_of_departed_pools6(present)
+    for orphan_type in ("utilization_high", "pool_exhaustion"):
+        _clear_orphan_states(orphan_type, _pool_state_live_keys())
+
+
+def new_lease6_state() -> dict:
+    """(Q278) What the alert loop remembers of IPv6 between passes, in memory only (as IPv4's `last_seen_leases` and `known_macs`): the DUIDs seen since
+    Jen started, whether a first pass has been made, and the last sentence each refused read was logged with."""
+    return {"duids": set(), "seeded": False, "warned": {}}
+
+
+def check_new_lease6(leases, seen) -> list:
+    """(Q278) `new_lease` for IPv6: a current lease whose DUID this process has not seen. The first pass that could read the leases only learns the DUIDs;
+    after it each DUID that appears is announced once, with its first lease (by address) and the IPv6 subnet's name. A lease with no DUID cannot be told
+    from another and is not announced. Returns the DUIDs announced."""
+    current: dict = {}
+    for lease in leases:
+        duid = (lease.get("duid_hex") or "").upper()
+        if duid and duid not in current:
+            current[duid] = lease
+    announce = [duid for duid in sorted(current) if duid not in seen["duids"]] if seen["seeded"] else []
+    seen["duids"].update(current)
+    seen["seeded"] = True
+    for duid in announce:
+        lease = current[duid]
+        try:
+            sid = lease.get("subnet_id")
+            subnet = extensions.SUBNET6_MAP.get(sid, {}).get("name", f"Subnet {sid}")
+            address = lease["address"] + (f"/{lease['prefix_len']}" if lease.get("lease_type") == 2 else "")
+            what = "prefix" if lease.get("lease_type") == 2 else "address"
+            hostname = safe_text(lease["hostname"]) if lease.get("hostname") else "(none)"
+            send_alert(
+                "new_lease",
+                ip=address,
+                mac=duid,
+                hostname=hostname,
+                subnet=subnet,
+                body=f"IPv6 {what}: {address}\nDUID: {duid}\nHostname: {hostname}\nSubnet: {safe_text(subnet)}",
+                **_channel_scope6(sid),
+            )
+        except Exception as e:
+            logger.error(f"new IPv6 lease alert error: {e}")
+    return announce
+
+
+def _refused(seen, what, e) -> None:
+    """One log line for a read the store refused, and not another while it keeps saying the same: a pass is half a minute."""
+    if seen["warned"].get(what) != e.sentence:
+        seen["warned"][what] = e.sentence
+        logger.warning(
+            f"IPv6 alerts: {what} could not be read, so nothing is judged from them this cycle: {e.sentence}"
+        )
+
+
+def check_ipv6_conditions(seen) -> None:
+    """(Q278) The IPv6 conditions of one pass of the heavy block, from ONE read of the current IPv6 leases: which DUID is which device (`device_duids`), a new lease, and the use of every finite pool. A read
+    the store refuses (kea-dhcp6 not answering, a configuration it could not show) learns nothing, sends nothing and changes no state. The pool use is
+    computed here from `kea_store.pool6_subnets()` and `pools6.use6` and not by `kea_store.pool6_use`, which would read the leases a second time."""
+    try:
+        leases = __store.lease6_page(__store.Lease6Query(), scope=__store.Scope.ALL).rows
+    except __store.SAID_WHY as e:
+        _refused(seen, "the leases", e)
+        return
+    seen["warned"].pop("the leases", None)
+    # the DUIDs of the leases that carry a hardware address Kea captured, from this same read; the pass has already written its devices
+    # (`update_device_inventory` runs before this), and a pair is kept only for a device. It never raises.
+    __device_duids.learn_from_leases(leases)
+    check_new_lease6(leases, seen)
+    try:
+        subnets = __store.pool6_subnets()
+    except __store.SAID_WHY as e:
+        _refused(seen, "the pools", e)
+        return
+    seen["warned"].pop("the pools", None)
+    check_pool_alerts6(leases, subnets)
+
+
 _HA_KNOWN = "alert_state:event:ha_states"
 
 
@@ -2293,6 +2577,7 @@ def check_alerts():
     )
     last_snapshot_time = 0
     last_stale_pass = None  # time.time() of the last stale-reservation pass
+    ipv6_seen = new_lease6_state()  # (Q278) the DUIDs this process has seen, in memory only, as `last_seen_leases` is
 
     # Seed known_macs from devices table so restarts don't flood with "new device" alerts for every known device. v5.68.0-beta.21 (Q156): the seed
     # is retried at the top of each cycle until it succeeds - it ran once before the loop, so a Jen database that was down at start left it empty for the
@@ -2331,8 +2616,13 @@ def check_alerts():
                         ha_state = heartbeat_state(srv, __kea_command("ha-heartbeat", server=srv))
                         if ha_state:
                             ha_state_alert_in_the_loop(srv, ha_state)
+                # (Q278) kea-dhcp6 of every server, at the same cadence and only while IPv6 is on
+                check_kea6_servers_in_the_loop()
                 time.sleep(5)
-            _clear_orphan_states("kea_down", [srv["id"] for srv in extensions.KEA_SERVERS or []])
+            # (Q278) a server's kea-dhcp6 state is its id and `:dhcp6`: both go when the server does, neither while it is listed
+            _clear_orphan_states(
+                "kea_down", [key for srv in extensions.KEA_SERVERS or [] for key in (srv["id"], f"{srv['id']}:dhcp6")]
+            )
             _clear_orphan_states("ha_failover", [srv["id"] for srv in extensions.KEA_SERVERS or []])
 
             kea_up = any(last_kea_status.values()) if last_kea_status else True
@@ -2537,6 +2827,15 @@ def check_alerts():
                         check_drift_alerts(__check_config_drift())
                     except Exception as e:
                         logger.error(f"Config drift check error: {e}")
+
+                # ── IPv6: a new lease and the use of every finite pool (Q278) ──
+                # outside the block above, which holds a connection of Kea's database (the IPv6 lease read may ask for another), and in its own try:
+                # a refusal or a fault here never ends the IPv4 cycle. Nothing is read while IPv6 is off.
+                if _ipv6_on():
+                    try:
+                        check_ipv6_conditions(ipv6_seen)
+                    except Exception as e:
+                        logger.error(f"IPv6 alert check error: {e}")
 
             # ── Lease history snapshot ──
             snapshot_interval = max(1, _int_setting("snapshot_interval_minutes", 30)) * 60

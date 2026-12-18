@@ -21,6 +21,10 @@ SERVER_ID = "02aa00000001"
 #: Another port and another server-id than the first daemon's.
 SERVER_ID_LEASE_FILE = "02aa00000002"
 HTTP_PORT_LEASE_FILE = 8016
+#: (Q278) The third kea-dhcp6 of a leg has NO hook library at all (no `lease_cmds`, no `host_cmds`, no `stat_cmds`) and keeps its leases in a file:
+#: `KEA6_BACKEND=memfile KEA6_HTTP_PORT=8026 KEA6_SERVER_ID=02aa00000003 KEA6_HOOKS=none python -m tests.kea_compat.kea6_config`.
+SERVER_ID_NO_HOOKS = "02aa00000003"
+HTTP_PORT_NO_HOOKS = 8026
 
 #: The two reservations the configuration FILE holds in subnet 2 (the measurement's own, FINDINGS6 section 6): one by duid, one by hw-address with two
 #: addresses, a prefix, an option and a user-context.
@@ -49,11 +53,14 @@ def build(
     socket_dir="/var/run/kea",
     hooks_dir=HOOKS_DIR,
     server_id=SERVER_ID,
+    hooks=True,
 ) -> dict:
     """`backend` None means the leg's database (`KEA_COMPAT_DB_KIND`); `memfile` keeps the leases in the daemon's own file and has no hosts database and no
-    database hook. `auth_dir` is where `jen-api.user` and `jen-api.pw` are (the dhcp4 daemon's own files are shared)."""
+    database hook. `hooks=False` (Q278) loads no hook library at all and is only for `memfile`: a database needs its own hook. `auth_dir` is where `jen-api.user` and `jen-api.pw` are (the dhcp4 daemon's own files are shared)."""
     backend = backend or db_kind()
-    hooks = []
+    if not hooks and backend != "memfile":
+        raise ValueError("a daemon with no hook libraries can only keep its leases in a file (memfile)")
+    libraries = []
     cfg = {
         "Dhcp6": {
             "interfaces-config": {"interfaces": []},
@@ -107,9 +114,12 @@ def build(
         }
         d6["lease-database"] = dict(store)
         d6["hosts-database"] = dict(store)
-        hooks.append({"library": f"{hooks_dir}/{DB_KINDS[backend][1]}"})
-    hooks += [{"library": f"{hooks_dir}/libdhcp_{name}.so"} for name in ("lease_cmds", "host_cmds", "stat_cmds")]
-    d6["hooks-libraries"] = hooks
+        libraries.append({"library": f"{hooks_dir}/{DB_KINDS[backend][1]}"})
+    if hooks:
+        libraries += [
+            {"library": f"{hooks_dir}/libdhcp_{name}.so"} for name in ("lease_cmds", "host_cmds", "stat_cmds")
+        ]
+    d6["hooks-libraries"] = libraries
     return cfg
 
 
@@ -125,6 +135,7 @@ if __name__ == "__main__":
                 auth_dir=os.environ.get("KEA6_AUTH_DIR", "/etc/kea"),
                 socket_dir=os.environ.get("KEA6_SOCKET_DIR", "/var/run/kea"),
                 hooks_dir=os.environ.get("KEA6_HOOKS_DIR", HOOKS_DIR),
+                hooks=os.environ.get("KEA6_HOOKS", "") != "none",
             ),
             indent=2,
         )

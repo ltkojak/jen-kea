@@ -110,3 +110,13 @@ def kea6f():
     if not url:
         pytest.skip("KEA_COMPAT_URL6F not set - the kea-dhcp6 on a lease file is started by kea-compat.yml")
     return url
+
+
+@pytest.fixture
+def kea6n():
+    """(Q278) The URL of the third kea-dhcp6 of the leg, the one started with NO hook library at all, on a lease file (workflow step "Start kea-dhcp6 with no hook libraries",
+    container `kea6n`, :8026). Skips when `KEA_COMPAT_URL6N` is not set: a leg that did not start it fails in its own last step, and a plain `pytest` never notices."""
+    url = os.environ.get("KEA_COMPAT_URL6N", "")
+    if not url:
+        pytest.skip("KEA_COMPAT_URL6N not set - the kea-dhcp6 with no hook libraries is started by kea-compat.yml")
+    return url

@@ -729,7 +729,8 @@ class TestARouteShowsOnlyTheStoresOwnSentence:
         # (Q276) releasing an IPv6 lease and a bulk release of them say the store's sentence: nine in leases; the search page says it for the
         # IPv6 leases it could not read as it does for the IPv4 ones: two in search
         # (Q277) the search page says it for the IPv6 reservations it could not read too (that read found nothing and said nothing): three in search
-        assert counts == {"leases": 9, "subnets": 3, "devices": 2, "search": 3, "dashboard": 1}
+        # (Q278) linking and unlinking a DUID say it when the IPv6 leases that prove the caller may act could not be read: three in devices
+        assert counts == {"leases": 9, "subnets": 3, "devices": 3, "search": 3, "dashboard": 1}
 
 
 class TestAnUpgradeKeepsKeaDb:

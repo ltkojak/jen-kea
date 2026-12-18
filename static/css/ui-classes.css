@@ -175,10 +175,12 @@
 .u-c046bf.u-c046bf{background:var(--surface2);padding:10px;border-radius:var(--radius);font-size:11px;border:1px solid var(--border);overflow-x:auto;white-space:pre-wrap;word-break:break-all}
 .u-c088cd.u-c088cd{width:20px;height:20px;object-fit:contain;filter:brightness(0) invert(0.8)}
 .u-c0a2eb.u-c0a2eb{font-size:13px;color:var(--text-muted);margin-bottom:14px}
+.u-c0d62f.u-c0d62f{display:flex;gap:16px;margin-top:8px;font-size:12px;color:var(--text-muted)}
 .u-c1fafc.u-c1fafc{margin:6px 0}
 .u-c2569f.u-c2569f{font-size:24px;font-weight:700}
 .u-c55bdf.u-c55bdf{font-size:8px;padding:0 4px;background:var(--surface2);color:var(--text-muted)}
 .u-c5c798.u-c5c798{cursor:pointer;color:var(--text-muted)}
+.u-c5fb5b.u-c5fb5b{margin:16px 0 8px}
 .u-c61833.u-c61833{color:var(--text-muted);white-space:nowrap}
 .u-c70577.u-c70577{display:inline-block;width:auto;margin-left:8px;font-size:12px}
 .u-c81ce4.u-c81ce4{margin-bottom:4px}

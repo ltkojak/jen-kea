@@ -81,8 +81,13 @@ def _hex_of(value) -> str | None:
 
 
 def canonical_address(text) -> str:
-    """An IPv6 address as its one canonical spelling. ValueError for anything else."""
-    return str(ipaddress.IPv6Address(str(text).strip()))
+    """An IPv6 address as its one canonical spelling. ValueError for anything else. (Q278, BZ12) An address with a zone (`fe80::1%eth0`) is
+    not one: Python reads it and keeps the zone, Kea stores the address without it, so the same address would be two spellings to the
+    check for a client that already holds it. It is refused here, for every caller (the forms, the import, and a reply of Kea's)."""
+    spelled = str(text).strip()
+    if "%" in spelled:
+        raise ValueError("an IPv6 address has no zone")
+    return str(ipaddress.IPv6Address(spelled))
 
 
 #: a prefix length as written: ASCII digits only (`str.isdigit` also says yes to digits `int()` reads differently or not at all)
@@ -227,6 +232,35 @@ def rows_of_config6(dhcp6) -> list:
     return out
 
 
+#: the keys of a `pd-pools` entry that say how large it is and where: nothing else of it is kept
+PD_POOL_KEYS = ("prefix", "prefix-len", "delegated-len")
+
+
+def pools_of_config6(dhcp6) -> tuple:
+    """(Q278) `{"id", "pools": [text, ...], "pd-pools": [{prefix, prefix-len, delegated-len}, ...]}` per `subnet6` of kea-dhcp6's
+    configuration that has an integer id, in a shared network or not: what `pools6.capacity6` and `pools6.use6` read, and nothing
+    else of the subnet (no option, no relay, no user context)."""
+    from jen.services import kea_config_view as _view
+
+    out = []
+    for subnet, _shared in _view.iter_subnet6(dhcp6 if isinstance(dhcp6, dict) else {}):
+        subnet_id = subnet.get("id")
+        if isinstance(subnet_id, bool) or not isinstance(subnet_id, int):
+            continue
+        pools = subnet.get("pools") if isinstance(subnet.get("pools"), list) else []
+        pd_pools = subnet.get("pd-pools") if isinstance(subnet.get("pd-pools"), list) else []
+        out.append(
+            {
+                "id": subnet_id,
+                "pools": [str(p.get("pool") or "") if isinstance(p, dict) else str(p or "") for p in pools],
+                "pd-pools": [
+                    {key: p.get(key) for key in PD_POOL_KEYS} if isinstance(p, dict) else {} for p in pd_pools
+                ],
+            }
+        )
+    return tuple(out)
+
+
 def rows_of_kea6(hosts) -> list:
     """The reservations of a reply of `reservation-get-page`, as rows of a hosts database."""
     out = []
@@ -311,11 +345,13 @@ def _server_key(server: dict):
 @dataclass(frozen=True)
 class ConfigPart6:
     """What kea-dhcp6's running configuration says about reservations: the ones it holds (`rows`), whether it names a hosts database
-    (`has_database`), and its `ip-reservations-unique` (true unless the configuration says `false`)."""
+    (`has_database`), and its `ip-reservations-unique` (true unless the configuration says `false`). (Q278) `pools`: per subnet the
+    address pools and prefix-delegation pools of that configuration (`pools_of_config6`), from the same reading."""
 
     rows: tuple
     has_database: bool
     ip_unique: bool = True
+    pools: tuple = ()
 
 
 _lock = threading.Lock()
@@ -352,7 +388,10 @@ def _ask_config(server: dict) -> ConfigPart6:
     found = facts.detect(dhcp6)
     # nothing else of the reply is kept: its database sections carry a password
     return ConfigPart6(
-        tuple(rows_of_config6(dhcp6)), bool(found and found.hosts), dhcp6.get("ip-reservations-unique") is not False
+        tuple(rows_of_config6(dhcp6)),
+        bool(found and found.hosts),
+        dhcp6.get("ip-reservations-unique") is not False,
+        pools_of_config6(dhcp6),
     )
 
 
@@ -522,18 +561,48 @@ def counts(rows) -> list:
     return [{"subnet_id": subnet_id, "rtype": kind, "cnt": count} for (subnet_id, kind), count in sorted(found.items())]
 
 
+class Taken6Index:
+    """(Q278) The rows an IPv6 reservation may not collide with, indexed by `(subnet, client)` and by `(subnet, address or prefix)`, so that one
+    question is asked in the time of its own answer and a file of N rows is checked in N such questions (the check of each row against every
+    row before it was N squared: 20,000 rows took over a minute). `add` takes the row of a reservation the caller is about to make, so that the
+    next row of a file is checked against it. A row is anything with `subnet_id`, `key`, `id_name`, `identifier_hex`, `addresses`, `prefixes`."""
+
+    def __init__(self, rows=()):
+        self._clients: dict = {}
+        self._items: dict = {}
+        self._next = 0
+        for row in rows:
+            self.add(row)
+
+    def add(self, row) -> None:
+        sequence, self._next = self._next, self._next + 1
+        subnet_id = row["subnet_id"]
+        self._clients.setdefault((subnet_id, row["id_name"], row["identifier_hex"]), []).append(row["key"])
+        for position, item in enumerate(tuple(row["addresses"]) + tuple(row["prefixes"])):
+            self._items.setdefault((subnet_id, item), []).append(((sequence, position), row["key"]))
+
+    def taken(self, subnet_id, id_name, identifier_hex, addresses, prefixes, ip_unique=True, except_key=None) -> tuple:
+        """What `taken6` answers, over the rows added."""
+        client = any(
+            not (except_key and key == except_key)
+            for key in self._clients.get((subnet_id, id_name, str(identifier_hex).upper()), ())
+        )
+        found = []
+        if ip_unique:
+            for item in set(addresses) | set(prefixes):
+                places = [
+                    place
+                    for place, key in self._items.get((subnet_id, item), ())
+                    if not (except_key and key == except_key)
+                ]
+                if places:
+                    found.append((min(places), item))
+        return client, [item for _place, item in sorted(found)]
+
+
 def taken6(rows, subnet_id, id_name, identifier_hex, addresses, prefixes, ip_unique=True, except_key=None) -> tuple:
     """`(client taken, [each address or prefix another reservation of that subnet holds])` over `rows`, leaving out the reservation
     `except_key` names (the one being edited). An address or prefix is never "taken" where kea-dhcp6's `ip-reservations-unique` is
-    false: Kea accepts a second client at it there, and so does Jen."""
-    wanted = set(addresses) | set(prefixes)
-    client = False
-    held = []
-    for row in rows:
-        if row["subnet_id"] != subnet_id or (except_key and row["key"] == except_key):
-            continue
-        if row["id_name"] == id_name and row["identifier_hex"] == str(identifier_hex).upper():
-            client = True
-        if ip_unique:
-            held += [item for item in row["addresses"] + row["prefixes"] if item in wanted and item not in held]
-    return client, held
+    false: Kea accepts a second client at it there, and so does Jen. (Q278) One question over the rows is one pass over them
+    (`Taken6Index` for a caller that asks many)."""
+    return Taken6Index(rows).taken(subnet_id, id_name, identifier_hex, addresses, prefixes, ip_unique, except_key)

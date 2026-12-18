@@ -316,11 +316,12 @@ class TestPrometheusMetricsV6:
         finally:
             set_global_setting("ipv6_enabled", "false")
 
-    def test_no_pool_size_or_utilization_metric_for_v6(self, client, mock_kea, monkeypatch, db, metrics_open):
-        """Deliberate scope decision (matches the lease6_history schema
-        from Phase 0/1): no finite comparable 'pool size' concept for a
-        /64, so no jen_subnet6_pool_size/utilization_ratio metric exists
-        at all — confirm that omission is intentional, not a bug."""
+    def test_a_v6_subnet_with_no_finite_pool_has_no_pool_sample_and_there_is_no_ratio(
+        self, client, mock_kea, monkeypatch, db, metrics_open
+    ):
+        """(Q278) was `test_no_pool_size_or_utilization_metric_for_v6`: a /64 has no finite pool comparable to v4's, so a v6 subnet whose
+        config names none has no pool SAMPLE. The two pool series exist now (their HELP and TYPE print, a sample only for a finite pool:
+        `tests/test_q278_health_dash.py::TestMetrics` has one), and the per-server up gauge's too; there is still no utilization ratio."""
         from jen.models.user import _invalidate_settings_cache, set_global_setting
 
         set_global_setting("ipv6_enabled", "true")
@@ -331,7 +332,13 @@ class TestPrometheusMetricsV6:
             _invalidate_settings_cache()
             r = client.get("/metrics")
             text = r.data.decode()
-            assert "jen_subnet6_pool_size" not in text
+            for name in ("jen_subnet6_pool_size", "jen_subnet6_pool_used", "jen_kea6_server_up"):
+                assert f"# TYPE {name} gauge" in text
+            assert not [
+                line
+                for line in text.splitlines()
+                if line.startswith(("jen_subnet6_pool_size{", "jen_subnet6_pool_used{"))
+            ]
             assert "jen_subnet6_utilization_ratio" not in text
         finally:
             set_global_setting("ipv6_enabled", "false")

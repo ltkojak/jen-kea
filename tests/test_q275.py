@@ -70,13 +70,17 @@ def _legacy6(hosts):
 
 
 def _res6(subnet_id=None):
-    """(Q277) `kea6.get_ipv6_reservations` takes a scope and answers the door's rows, which carry more than the rows of this record did (the key, the
-    identifier's type by name, the source). The record is of the names every caller read until Q277: those are compared, with every subnet in scope."""
-    from jen.services import kea6 as _kea6
+    """(Q278) The door's rows (`kea_store.reservations6`: `kea6.get_ipv6_reservations`, which only tests called, is gone), which carry more than the rows
+    of this record did (the key, the identifier's type by name, the source). The record is of the names every caller read until Q277: those are
+    compared, with every subnet in scope."""
+    from jen.services import kea_store as _store
     from jen.services.kea_store.model import Scope as _Scope
 
     names = ("host_id", "duid_hex", "dhcp_identifier_type", "subnet_id", "hostname", "client_classes", "reservations")
-    return [{name: host[name] for name in names} for host in _kea6.get_ipv6_reservations(subnet_id, scope=_Scope.ALL)]
+    rows = _store.reservations6(scope=_Scope.ALL, complete=True).rows
+    return [
+        {name: host[name] for name in names} for host in rows if subnet_id is None or host["subnet_id"] == subnet_id
+    ]
 
 
 def _mac(subnet, n):
@@ -1388,8 +1392,10 @@ V6_CALLS = {
     "jen/services/kea_store/__init__.py::_table_rows6": "(Q277) the door opens the v6 statements for the reservation rows of Kea's tables; the two `kea6.py` readers that did are gone",
     "jen/services/kea_store/host6.py::rows_of_table6": "(Q277) the hosts with a v6 subnet and their address and prefix entries, on the v6 statements the door handed it",
     "jen/services/kea6.py::list_lease6": "every v6 lease read of the services, through the door's lease6_page",
+    "jen/services/alerts.py::check_ipv6_conditions": "(Q278) the alert loop's one read of the current IPv6 leases, through the door's lease6_page: the new-lease alert and the use of every finite pool are judged from it",
     "jen/services/kea_store/__init__.py::active_lease6_counts": "the door's function of that name, a call of the engine's",
     "jen/services/kea_store/__init__.py::lease6_page": "(Q276) the door's function of that name, a call of the engine's (it replaced `lease6_rows`)",
+    "jen/services/kea_store/__init__.py::pool6_use": "(Q278) the leases inside the pools of the finite subnets: the door's own lease6_page, in the caller's scope",
     "jen/services/kea_store/__init__.py::lease6_to_release": "(Q276) the door's read of the lease a release is about, a call of the engine's",
     "jen/services/kea_store/__init__.py::release_lease6": "(Q276) the door's release of an IPv6 lease, a call of the engine's",
     "jen/services/kea_store/__init__.py::statements6": "the door's function of that name, a call of the engine's",
@@ -1417,6 +1423,7 @@ V6_TEXT = {
 V6_HISTORY_TEXT = {
     "jen/models/migrations.py::<module>": "the list of tables the migrations name",
     "jen/models/migrations.py::_m011_lease6_history": "the migration that creates Jen's own v6 history table",
+    "jen/models/migrations.py::_m045_ipv6_pools_and_device_duids": "(Q278) the migration that adds the four pool columns to the v6 history table",
     "jen/routes/reports.py::reports": "Reports reads the history of one v6 subnet from Jen's own database",
     "jen/services/alerts.py::purge_history": "the retention deletes old history rows",
     "jen/services/alerts.py::take_lease6_snapshot": "the snapshot writes one history row per v6 subnet",

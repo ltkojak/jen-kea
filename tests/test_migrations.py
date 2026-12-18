@@ -8,6 +8,8 @@ init_jen_db call), so these verify recorded state, idempotency,
 registry integrity, and the admin-role regression fix.
 """
 
+import re
+
 import pytest
 
 from jen.models.db import jen_db
@@ -2135,4 +2137,151 @@ class TestMigration44ReservationNotesResKeyIpv6:
             finally:
                 _m044_reservation_notes_res_key_ipv6(db)
                 cur.execute("DELETE FROM reservation_notes")
+                db.commit()
+
+
+class TestMigration45Ipv6PoolsAndDeviceDuids:
+    """Q278: four nullable pool columns on `lease6_history` and the `device_duids` table. FIVE DDL statements, each with its own guard:
+    stopped after any of them, the next start finishes it; a rerun over the final state changes nothing; no history row is touched."""
+
+    @staticmethod
+    def _steps():
+        from jen.models.migrations import DEVICE_DUIDS_TABLE, LEASE6_POOL_COLUMNS
+
+        return [f"ALTER TABLE lease6_history ADD COLUMN {name} {decl}" for name, decl in LEASE6_POOL_COLUMNS] + [
+            DEVICE_DUIDS_TABLE
+        ]
+
+    @staticmethod
+    def _state(cur):
+        cur.execute(
+            "SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+            "AND TABLE_NAME = 'lease6_history' AND COLUMN_NAME IN ('pool_na', 'pool_pd', 'used_na', 'used_pd')"
+        )
+        # MySQL 8 prints `bigint unsigned`, MariaDB `bigint(20) unsigned`: the display width is not part of the type
+        history = {
+            r["COLUMN_NAME"]: (re.sub(r"\(\d+\)", "", r["COLUMN_TYPE"].lower()), r["IS_NULLABLE"])
+            for r in cur.fetchall()
+        }
+        cur.execute(
+            "SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_KEY, CHARACTER_SET_NAME FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'device_duids' ORDER BY ORDINAL_POSITION"
+        )
+        table = [
+            (r["COLUMN_NAME"], r["COLUMN_TYPE"].lower(), r["IS_NULLABLE"], r["COLUMN_KEY"], r["CHARACTER_SET_NAME"])
+            for r in cur.fetchall()
+        ]
+        return history, table
+
+    FINAL = (
+        {
+            "pool_na": ("bigint unsigned", "YES"),
+            "pool_pd": ("bigint unsigned", "YES"),
+            "used_na": ("int unsigned", "YES"),
+            "used_pd": ("int unsigned", "YES"),
+        },
+        [
+            ("duid", "varchar(260)", "NO", "PRI", "ascii"),
+            ("mac", "varchar(17)", "NO", "MUL", "ascii"),
+            ("source", "varchar(16)", "NO", "", "ascii"),
+            ("first_seen", "timestamp", "NO", "", None),
+            ("last_seen", "timestamp", "NO", "", None),
+        ],
+    )
+
+    @staticmethod
+    def _before(cur):
+        """The schema as 7.4.0-beta.1 has it: no pool column, no table; and two history rows that must come through."""
+        cur.execute("DROP TABLE IF EXISTS device_duids")
+        for name in ("pool_na", "pool_pd", "used_na", "used_pd"):
+            cur.execute(
+                "SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+                "AND TABLE_NAME = 'lease6_history' AND COLUMN_NAME = %s",
+                (name,),
+            )
+            if cur.fetchone()["n"]:
+                cur.execute(f"ALTER TABLE lease6_history DROP COLUMN {name}")
+        cur.execute("DELETE FROM lease6_history WHERE subnet_id IN (4501, 4502)")
+        cur.execute(
+            "INSERT INTO lease6_history (subnet_id, active_na, active_ta, active_pd, reserved_na, reserved_pd) "
+            "VALUES (4501, 7, 0, 2, 3, NULL), (4502, 0, 0, 0, NULL, NULL)"
+        )
+
+    @staticmethod
+    def _rows(cur):
+        cur.execute(
+            "SELECT subnet_id, active_na, active_pd, reserved_na, reserved_pd, pool_na, pool_pd, used_na, used_pd "
+            "FROM lease6_history WHERE subnet_id IN (4501, 4502) ORDER BY subnet_id"
+        )
+        return [tuple(r.values()) for r in cur.fetchall()]
+
+    def test_registered_and_applied(self):
+        from jen.models.migrations import MIGRATIONS
+
+        by_version = {v: fn.__name__ for v, _d, fn in MIGRATIONS}
+        assert by_version[45] == "_m045_ipv6_pools_and_device_duids" and MIGRATIONS[-1][0] >= 45
+        assert 45 in applied_versions()
+
+    def test_the_final_state_holds_the_longest_duid_and_a_pool_of_two_to_the_twentieth(self):
+        with jen_db() as db, db.cursor() as cur:
+            assert self._state(cur) == self.FINAL
+            longest = "ab" * 130
+            try:
+                cur.execute("INSERT INTO device_duids (duid, mac) VALUES (%s, 'aa:bb:cc:00:00:01')", (longest,))
+                cur.execute("SELECT mac, source FROM device_duids WHERE duid=%s", (longest,))
+                assert cur.fetchone() == {"mac": "aa:bb:cc:00:00:01", "source": "captured"}
+                with pytest.raises(Exception, match="Duplicate"):
+                    cur.execute("INSERT INTO device_duids (duid, mac) VALUES (%s, 'aa:bb:cc:00:00:02')", (longest,))
+                cur.execute(
+                    "INSERT INTO lease6_history (subnet_id, pool_na, pool_pd, used_na, used_pd) VALUES (4503, 1048576, 256, 5, 1)"
+                )
+                cur.execute("SELECT pool_na, pool_pd, used_na, used_pd FROM lease6_history WHERE subnet_id=4503")
+                assert tuple(cur.fetchone().values()) == (1048576, 256, 5, 1)
+            finally:
+                db.rollback()
+                cur.execute("DELETE FROM device_duids WHERE duid=%s", (longest,))
+                cur.execute("DELETE FROM lease6_history WHERE subnet_id=4503")
+                db.commit()
+
+    @pytest.mark.parametrize("statements_done", [0, 1, 2, 3, 4, 5])
+    def test_stopped_after_any_statement_a_rerun_finishes_it_and_keeps_every_row(self, statements_done):
+        from jen.models.migrations import _m045_ipv6_pools_and_device_duids
+
+        with jen_db() as db, db.cursor() as cur:
+            try:
+                self._before(cur)
+                db.commit()
+                for step in self._steps()[:statements_done]:  # the migration, stopped before its version was recorded
+                    cur.execute(step)
+                db.commit()
+                _m045_ipv6_pools_and_device_duids(db)
+                db.commit()
+                assert self._state(cur) == self.FINAL
+                _m045_ipv6_pools_and_device_duids(db)  # a rerun over the final state
+                db.commit()
+                assert self._state(cur) == self.FINAL
+                assert self._rows(cur) == [
+                    (4501, 7, 2, 3, None, None, None, None, None),
+                    (4502, 0, 0, None, None, None, None, None, None),
+                ]
+            finally:
+                _m045_ipv6_pools_and_device_duids(db)
+                cur.execute("DELETE FROM lease6_history WHERE subnet_id IN (4501, 4502)")
+                db.commit()
+
+    def test_a_link_that_exists_is_kept_by_a_rerun(self):
+        from jen.models.migrations import _m045_ipv6_pools_and_device_duids
+
+        with jen_db() as db, db.cursor() as cur:
+            try:
+                cur.execute(
+                    "INSERT INTO device_duids (duid, mac, source) VALUES ('00030001aabbcc000045', 'aa:bb:cc:00:00:45', 'manual')"
+                )
+                db.commit()
+                _m045_ipv6_pools_and_device_duids(db)
+                db.commit()
+                cur.execute("SELECT mac, source FROM device_duids WHERE duid='00030001aabbcc000045'")
+                assert cur.fetchone() == {"mac": "aa:bb:cc:00:00:45", "source": "manual"}
+            finally:
+                cur.execute("DELETE FROM device_duids WHERE duid='00030001aabbcc000045'")
                 db.commit()

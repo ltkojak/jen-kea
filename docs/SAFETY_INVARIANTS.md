@@ -1858,6 +1858,64 @@ IPv6 reservation carries its family (`6~<subnet>~<type>~<hex>`), so it is never 
 - `tests/kea_compat/test_reservations6.py::TestThePageWalk`
 - `tests/kea_compat/test_reservations6.py::TestWrites`
 
+### KEASTORE-031 - A reader of IPv6 reservations that counts, filters, stores or decides answers for kea-dhcp6's configuration file
+**Rule.** `kea_store.reservations6` and `reservation6_page` return the rows with `config_read`: on an install whose hosts rows come from `[kea6_db]`, the reservations of kea-dhcp6's configuration FILE
+are asked of kea-dhcp6 and may be missing (`CONFIG6_NOT_SHOWN`). A page that only LISTS may show Kea's tables alone and must print that sentence. Every other reader must not take a partial reading
+for the whole: a caller in `jen/` or `plugins/` either passes `whole=True` (asked of kea-dhcp6 now; raises when it does not answer: anything that leaves Jen or decides a write), or `complete=True`
+(the reading the door already has, a few seconds old at most; raises the kept refusal and asks nothing again: a count, a filter, a stored figure), or keeps the answer and reads its `config_read` or
+`config_sentence`. `reservation6_counts`, `reserved6_clients` and `reservation6_by_key` are complete by construction. A count that was not read is `None` with the sentence, never the number of the
+rows that happened to be read; a single edit or delete reads fresh and whole before it decides.
+**Established.** Q278 (the pass on 7.4.0-beta.1, row BZ10, its one P1: with kea-dhcp6 stopped the dashboard cards, `/metrics`, the history snapshot, the Reserved filter and Search counted the
+database's rows alone, and the Investigation page said "No IPv6 reservation." for a client reserved in the file).
+**Enforced at.** `jen/services/kea_store/__init__.py` (`_all_rows6`, `reservations6`, `reservation6_counts`, `reserved6_clients`, `reservation6_by_key`, `config6_reservations_unread`), `jen/services/client_subject.py` (`load_reservations6`, `reservations6_unread`).
+**Tests.**
+- `tests/test_q278_door.py::TestEveryReaderOfIpv6ReservationsAnswersForTheFile`
+- `tests/test_q278_door.py::TestAPartialReadingIsListedAndNeverCounted`
+- `tests/test_q278_door.py::TestTheInvestigationPageSaysHowMuchItRead`
+
+### KEASTORE-032 - The use of an IPv6 pool is a figure only where the pool is finite and its leases were read
+**Rule.** `pools6.capacity6` gives a subnet's address pools and its delegated-prefix pools a size only when every pool of that kind parsed and the
+total is at most `pools6.FINITE_MAX` (1,048,576 addresses or delegated prefixes); anything larger, and a pool Jen could not parse, is `None`: no
+bar, no percentage, no threshold alert, no sample on `/metrics`, a NULL in `lease6_history`. `kea_store.pool6_use` returns finite subnets only and
+raises the store's refusal when the leases or kea-dhcp6's configuration could not be read: a use that was not read is never a zero, an alert pass
+that could not read changes no state and sends nothing, and a snapshot row keeps NULL in the four pool columns. A lease counts toward a pool only
+when its address, or its delegated prefix, lies inside a pool of that subnet.
+**Established.** Q278 (IPv6 monitoring: a /64 pool has 2^64 addresses, and a percentage of it reads 0.0 whatever is leased).
+**Enforced at.** `jen/services/pools6.py` (`capacity6`, `use6`, `percent`), `jen/services/kea_store/__init__.py` (`pool6_capacities`, `pool6_use`), `jen/services/alerts.py` (`check_pool_alerts6`, `take_lease6_snapshot`), `jen/services/ipv6_cards.py` (`read_pool_use`).
+**Tests.**
+- `tests/test_pools6.py::TestWhatIsFinite`
+- `tests/test_pools6.py::TestWhatConsumesAPool`
+- `tests/test_q278_door.py::TestThePoolsOfKeaDhcp6`
+- `tests/test_q278_alerts.py::TestARefusedReadChangesNothing`
+- `tests/test_q278_alerts.py::TestTheSnapshotStoresThePools`
+- `tests/test_q278_health_dash.py::TestCardsCarryPoolUse`
+- `tests/test_q278_health_dash.py::TestMetrics`
+
+### RBAC-006 - An alert about an IPv6 subnet reaches a scoped channel only through the paired IPv4 subnet
+**Rule.** A channel's subnet scope is a list of IPv4 subnet ids. An alert about an IPv6 subnet (pool use, a new IPv6 lease) is sent with the id of
+the IPv4 subnet that IPv6 subnet is paired with (`access.paired_v4_id`) and `scoped=True`: a channel with a scope hears it only when that id is in
+its scope, and an IPv6 subnet with no pair is heard by channels with no scope only. An IPv6 subnet id is never compared with a channel's IPv4 ids
+(the two are separate numbering spaces), and "no id" never means "every channel" for an alert that has a subject subnet.
+**Established.** Q278 (IPv6 alerts; decision D5 of the maintainer, 2026-12-18).
+**Enforced at.** `jen/services/alerts.py` (`_channel_scope6`, `send_alert`).
+**Tests.**
+- `tests/test_q278_alerts.py::TestWhichChannelsHearAnIpv6Subnet`
+
+### KEASTORE-033 - A DUID is linked to a device from what kea-dhcp6 captured or by hand, and only for a DUID the caller can see
+**Rule.** `device_duids` holds which device a DUID belongs to. A row is written in two ways only: `device_duids.learn`, from a lease on which
+kea-dhcp6 itself recorded the hardware address beside the DUID, for a MAC that is already a row of `devices` (source `captured`); and
+`device_duids.link`, by an administrator (source `manual`, which a later capture never changes). A hardware address Jen reads out of a DUID-LL or
+DUID-LLT is OFFERED on the page and never written without that action. The two routes act only on a DUID of which the door, asked with the caller's
+own scope, shows a current lease; a DUID the caller cannot see is answered with the sentence for one that does not exist, and a link that outlived
+every lease of its DUID is removed only by an account that has every subnet.
+**Established.** Q278 (IPv6 monitoring; decision D3 of the maintainer, 2026-12-18).
+**Enforced at.** `jen/services/device_duids.py` (`learn`, `link`, `unlink`, `learn_from_leases`), `jen/routes/devices.py` (`_duid_problem`, `link_duid`, `unlink_duid`).
+**Tests.**
+- `tests/test_q278_devices.py::TestLearnLinkUnlink`
+- `tests/test_q278_devices.py::TestTheAlertCycleLearns`
+- `tests/test_q278_devices.py::TestTheRoutes`
+- `tests/test_q278_devices.py::TestRestrictedAccounts`
+
 ## Retired ids
 
 An id that is retired stays here, with the reason, so it is never given to a different rule. (None yet.)

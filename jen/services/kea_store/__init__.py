@@ -57,6 +57,7 @@ __all__ = [
     "FEATURES",
     "HOSTS",
     "IDENTIFIER_TYPES",
+    "IPV6_DATABASE_NOT_READ",
     "IPV6_DATABASE_WITHHELD",
     "INFINITE_LIFETIME",
     "LEASES",
@@ -75,6 +76,9 @@ __all__ = [
     "drop_reservations6",
     "engine6_hosts",
     "parse_reservation_key6",
+    "pool6_capacities",
+    "pool6_subnets",
+    "pool6_use",
     "reservation6_by_key",
     "reservation6_counts",
     "reservation6_page",
@@ -86,6 +90,7 @@ __all__ = [
     "NotOnThisStore",
     "Reservation",
     "SAID_WHY",
+    "kea6_did_not_answer",
     "SQL",
     "Scope",
     "StoreInfo",
@@ -110,6 +115,7 @@ __all__ = [
     "available",
     "cltt_of_row",
     "config_reservations_read",
+    "config6_reservations_unread",
     "config_reservations_unread",
     "declined_leases",
     "delete_stale_leases",
@@ -220,8 +226,9 @@ def reservations6_readable() -> tuple:
 
 def engine6() -> str:
     """(Q276) Which engine reads Kea's IPv6 LEASES on this install: `SQL` (the table `lease6` in `[kea6_db]`) when that section names a host and
-    does not say `leases = no`, else `API` (kea-dhcp6 itself). `[kea6_db] leases` is `[kea_db] leases` when it is not written. A function of
-    `jen.config` alone, as `engine()` is."""
+    does not say `leases = no`, else `API` (kea-dhcp6 itself). `[kea6_db] leases` is `[kea_db] leases` when it is not written and `[kea6_db]`
+    has no host line (a section that names its own database answers for itself: `model.holds6`). A function of `jen.config` alone, as
+    `engine()` is."""
     from jen import extensions
 
     if (extensions.KEA6_DB_HOST or "").strip() and extensions.KEA6_DB_HOLDS_LEASES:
@@ -320,6 +327,17 @@ def export_reservations() -> dict:
 #: and carries no credential and no driver's text. 7.3.0-beta.1 logged the sentence and showed "check the logs". A route never shows what a
 #: broad `except` caught (sweep S11), so this is a clause of its own at each place.
 SAID_WHY = (StoreUnavailable, NotOnThisStore)
+
+
+def kea6_did_not_answer(error) -> bool:
+    """(Q278) True when `error` is the refusal of an IPv6 LEASE read that went to kea-dhcp6 itself and got no answer (a timeout, a refused
+    connection): the daemon is not there, so a second read of the same page made of the same daemon would wait as long again. A refusal of
+    any other kind (the hook not loaded, a reply Kea refused, a database that did not answer) is False: kea-dhcp6 answered, or was not asked."""
+    if engine6() != API or not isinstance(error, StoreUnavailable):
+        return False
+    from jen.services.kea_store import api_engine6
+
+    return isinstance(error, api_engine6._NoAnswer)
 
 
 _LEASE_HOOK_WHY = "lease4-get / lease4-get-page / lease4-del (every page that shows, counts or releases a lease)"
@@ -772,6 +790,19 @@ def config_reservations_unread():
     return CONFIG_NOT_SHOWN if _config_unreadable() else None
 
 
+def config6_reservations_unread():
+    """(Q278) `CONFIG6_NOT_SHOWN` while the reservations of kea-dhcp6's configuration file are missing from what a list over Kea's
+    database shows, else None: the IPv6 twin of `config_reservations_unread`, for a page that lists rows it got from a helper. The
+    table is not read and kea-dhcp6 is asked only if the reading Jen keeps is older than its few seconds."""
+    if engine6_hosts() != SQL:
+        return None
+    from jen import extensions
+
+    if extensions.KEA6_DB_WITHHELD:
+        return None
+    return CONFIG6_NOT_SHOWN if _config6_beside_the_table() is None else None
+
+
 def addresses_are_unique() -> bool:
     """(Q269) Whether Kea refuses a second reservation of one address in a subnet: its `ip-reservations-unique`, true unless the running
     configuration says `false`. A Kea that cannot be asked is taken to refuse it (Kea's default); the callers ask after `require_config_rows()`."""
@@ -918,8 +949,10 @@ def _table_rows6() -> list:
         return _hosts6.rows_of_table6(cur)
 
 
-def _all_rows6(fresh: bool = False, whole: bool = False) -> tuple:
-    """`(rows, config_read)`: every IPv6 reservation of this install, database rows first and then the configuration file's."""
+def _all_rows6(fresh: bool = False, whole: bool = False, complete: bool = False) -> tuple:
+    """`(rows, config_read)`: every IPv6 reservation of this install, database rows first and then the configuration file's.
+    (Q278) `complete`: the answer is counted, filtered by, stored or decides a write, so the table alone is never it: where
+    kea-dhcp6 could not be asked for its file's part, the refusal that was kept for it is raised (nothing is asked again)."""
     if engine6_hosts() != SQL:
         return _hosts6.read6(fresh=fresh, whole=whole), True
     from jen import extensions
@@ -927,6 +960,9 @@ def _all_rows6(fresh: bool = False, whole: bool = False) -> tuple:
     if extensions.KEA6_DB_WITHHELD:
         raise NotOnThisStore(IPV6_DATABASE_WITHHELD)
     part = _config6_beside_the_table(fresh=fresh, whole=whole)
+    if part is None and complete:
+        # the refusal `_config6_beside_the_table` swallowed is the kept answer: this raises it with kea-dhcp6's own sentence
+        part = _hosts6.config_part6()
     database_rows = _table_rows6()
     if part is None:
         return tuple(database_rows), False
@@ -950,12 +986,15 @@ def _scope6(scope) -> None:
         raise TypeError("a function of the door takes scope=Scope.ALL or a Scope of subnet ids")
 
 
-def reservations6(*, scope, fresh: bool = False, whole: bool = False) -> Hosts6:
+def reservations6(*, scope, fresh: bool = False, whole: bool = False, complete: bool = False) -> Hosts6:
     """(Q277) Every IPv6 reservation whose subnet the scope allows (`host6.py` describes a row), database rows first and then the
     configuration file's. `fresh`: kea-dhcp6 is asked now. `whole`: for an answer that leaves Jen or decides a write: the file's part is
-    asked now and a part that cannot be read raises `StoreUnavailable` on both engines."""
+    asked now and a part that cannot be read raises `StoreUnavailable` on both engines. (Q278) `complete`: for an answer that is
+    counted, filtered by or stored: the reading Jen has is used, and one without the file's part raises `StoreUnavailable`. A caller
+    that passes neither shows the rows as a list and must show `config_sentence` beside them
+    (`tests/test_q278_door.py::TestEveryReaderOfIpv6ReservationsAnswersForTheFile`)."""
     _scope6(scope)
-    rows, config_read = _all_rows6(fresh=fresh, whole=whole)
+    rows, config_read = _all_rows6(fresh=fresh, whole=whole, complete=complete)
     return Hosts6(
         tuple(row for row in rows if scope.allows(row["subnet_id"])),
         config_read,
@@ -966,13 +1005,16 @@ def reservations6(*, scope, fresh: bool = False, whole: bool = False) -> Hosts6:
 
 def reservation6_counts(*, scope) -> list:
     """(Q277) `{"subnet_id", "rtype", "cnt"}` per subnet and type of the scope's IPv6 reservations: `rtype` 0 counts address entries, 2
-    prefix entries (one host with an address and a prefix is one of each)."""
-    return _hosts6.counts(reservations6(scope=scope).rows)
+    prefix entries (one host with an address and a prefix is one of each). (Q278) A count is of every reservation or it is not
+    made: where the configuration file's part could not be read this raises `StoreUnavailable`."""
+    return _hosts6.counts(reservations6(scope=scope, complete=True).rows)
 
 
-def reservation6_by_key(key, *, scope, fresh: bool = False):
+def reservation6_by_key(key, *, scope, fresh: bool = False, whole: bool = False):
     """(Q277) The IPv6 reservation a key names (the configuration file's when both stores have it), or None; None too for text that is
-    no IPv6 reservation key. It answers for every subnet: pass `Scope.ALL` and judge the row's subnet where it is used."""
+    no IPv6 reservation key. It answers for every subnet: pass `Scope.ALL` and judge the row's subnet where it is used. (Q278) Which
+    copy a key names is known only with the file's part, so a reading without it raises `StoreUnavailable`; `whole` asks kea-dhcp6
+    now, for the row an edit or a delete acts on."""
     _scope6(scope)
     if not scope.every_subnet:
         raise ValueError(
@@ -982,16 +1024,17 @@ def reservation6_by_key(key, *, scope, fresh: bool = False):
         parse_reservation_key6(key)
     except ValueError:
         return None
-    rows, _config_read = _all_rows6(fresh=fresh)
+    rows, _config_read = _all_rows6(fresh=fresh, whole=whole, complete=True)
     return _hosts6.by_key(rows, key)
 
 
 def reserved6_clients(*, scope) -> frozenset:
     """(Q277) `(subnet id, identifier type name, IDENTIFIER HEX)` of every IPv6 reservation of the scope: what the Reserved filter of the
-    IPv6 Leases list is given (`Lease6Query.reserved`)."""
+    IPv6 Leases list is given (`Lease6Query.reserved`). (Q278) A filter over part of the reservations would hide a client the file
+    reserves for, so a reading without the file's part raises `StoreUnavailable`."""
     return frozenset(
         (row["subnet_id"], row["id_name"], row["identifier_hex"])
-        for row in reservations6(scope=scope).rows
+        for row in reservations6(scope=scope, complete=True).rows
         if row["id_name"] and row["identifier_hex"]
     )
 
@@ -1050,6 +1093,57 @@ def reservation6_page(query, *, scope) -> ReservationPage6:
         offset = (max(1, query.page) - 1) * query.per_page
         rows = rows[offset : offset + query.per_page]
     return ReservationPage6(rows, total, found.config_read, leases_read, leases_sentence)
+
+
+#: (Q278) What a page says when the DRIVER refused Kea's IPv6 database (a wrong password in `[kea6_db]`, a host that is gone): the
+#: driver's own text names an account and a host and never reaches a page. One sentence, for the cards, `/metrics` and the exports.
+IPV6_DATABASE_NOT_READ = (
+    "Jen could not read Kea's IPv6 database ([kea6_db]). Check its host, user and password under Settings, Kea."
+)
+
+
+def pool6_subnets(*, fresh: bool = False) -> dict:
+    """(Q278) `{subnet id: {"id", "pools", "pd-pools"}}` of the active server's kea-dhcp6: the pools its running configuration has
+    (`host6.pools_of_config6`), on every install (the pools are in kea-dhcp6's configuration wherever leases and reservations are
+    kept). From the reading the door keeps for the reservations, a few seconds old at most (`fresh`: asked now). Raises
+    `StoreUnavailable` when kea-dhcp6 could not be asked; an install with no Kea server has no pool."""
+    from jen import extensions
+
+    if not extensions.KEA_SERVERS:
+        return {}
+    return {subnet["id"]: subnet for subnet in _hosts6.config_part6(fresh=fresh).pools}
+
+
+def pool6_capacities(*, fresh: bool = False) -> dict:
+    """(Q278) `{subnet id: pools6.Capacity6}` of the active server's kea-dhcp6 (`pool6_subnets`). `Capacity6.na` / `.pd` are None
+    where the subnet has no finite pool of that kind. Raises `StoreUnavailable`."""
+    from jen.services import pools6
+
+    return {subnet_id: pools6.capacity6(subnet) for subnet_id, subnet in pool6_subnets(fresh=fresh).items()}
+
+
+def pool6_use(*, scope) -> dict:
+    """(Q278) `{subnet id: {"na": capacity or None, "pd": capacity or None, "na_used": n, "pd_used": n}}` for every subnet of the
+    scope that has a FINITE pool (the others are not in the answer): the current leases that sit inside its pools, from ONE read of
+    the scope's current leases, made only when some subnet of the scope is finite. Raises the store's refusal when kea-dhcp6's
+    configuration or the leases could not be read: a use that was not read is never a zero."""
+    from jen.services import pools6
+
+    _scope6(scope)
+    subnets = {subnet_id: subnet for subnet_id, subnet in pool6_subnets().items() if scope.allows(subnet_id)}
+    capacities = {subnet_id: pools6.capacity6(subnet) for subnet_id, subnet in subnets.items()}
+    finite = {subnet_id: c for subnet_id, c in capacities.items() if c.na is not None or c.pd is not None}
+    if not finite:
+        return {}
+    leases = lease6_page(Lease6Query(), scope=scope).rows
+    by_subnet: dict = {}
+    for lease in leases:
+        by_subnet.setdefault(lease["subnet_id"], []).append(lease)
+    out = {}
+    for subnet_id, capacity in finite.items():
+        na_used, pd_used = pools6.use6(by_subnet.get(subnet_id, ()), subnets[subnet_id])
+        out[subnet_id] = {"na": capacity.na, "pd": capacity.pd, "na_used": na_used, "pd_used": pd_used}
+    return out
 
 
 def drop_reservations6() -> None:

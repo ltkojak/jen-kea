@@ -2,6 +2,7 @@
 {% from '_subnet_badge.html' import subnet_badge %}
 {% from '_icons.html' import icon_edit, icon_trash, icon_pin, icon_dots %}
 {% from '_investigate.html' import investigate_link %}
+{% from '_duid_link.html' import duid_offer, duid_actions with context %}
 {% from '_empty.html' import empty_state %}
 {% from '_copy.html' import copy_cell %}
 {% set colspan = (12 if current_user.role in ('superadmin','admin') else 11) + (1 if ipv6_enabled and subnet6_map else 0) %}
@@ -122,7 +123,7 @@
     {% if current_user.role in ('superadmin','admin') %}
     <td></td>
     {% endif %}
-    <td class="mono" data-m="badge"><span class="badge badge-duid" title="No hwaddr captured — DUID: {{ d.duid_hex }}">DUID only</span></td>
+    <td class="mono" data-m="badge"><span class="badge badge-duid" title="No hwaddr captured — DUID: {{ d.duid_hex }}">DUID only</span>{{ duid_offer(d, 'devices') }}</td>
     <td data-m="hide">—</td>
     <td class="hide-below-1440" data-m="hide">—</td>
     <td class="mono" data-m="hide">—</td>
@@ -139,6 +140,6 @@
     <td class="mono muted hide-mobile hide-below-1440" data-m="hide">—</td>
     <td class="mono" data-m="secondary"><span class="desk-only">{{ d.last_expire|utcfmt if d.last_expire else '—' }}</span><span class="phone-only">{{ d.last_expire|relfmt if d.last_expire else '—' }}</span></td>
     <td class="hide-mobile" data-m="hide">—</td>
-    <td data-m="hide"></td>
+    <td data-m="trailing">{{ duid_actions(d, 'devices') }}</td>
 </tr>
 {% endfor %}

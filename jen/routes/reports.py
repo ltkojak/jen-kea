@@ -15,6 +15,7 @@ import jen.services.capacity as __capacity
 import jen.services.health as __health
 import jen.services.kea6 as __kea6
 import jen.services.kea_store as __store
+import jen.services.pools6 as __pools6
 import jen.services.setting_bounds as __bounds
 from jen import extensions
 from jen.services.access import accessible_subnet6_map, diagnostic_surface, scope_for_user
@@ -22,6 +23,23 @@ from jen.services.access import admin_required as _admin_required
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("reports", __name__)
+
+
+def _pool_peak6(rows, kind):
+    """(Q278) The peak use of one kind of IPv6 pool (`na` addresses, `pd` delegated prefixes) over `rows` of `lease6_history`, as
+    `{"peak", "pool", "pct"}`: the highest `used_<kind>` among the rows that recorded both the use and a finite pool, with THAT row's pool
+    (a later row may have a different pool) and the percentage of it. None where no row did (every row from before Q278, or a subnet with no
+    finite pool of that kind): such a subnet shows what it always showed."""
+    best = None
+    for row in rows:
+        used, pool = row.get(f"used_{kind}"), row.get(f"pool_{kind}")
+        if used is None or not pool:
+            continue
+        if best is None or used >= best[0]:
+            best = (used, pool)
+    if best is None:
+        return None
+    return {"peak": best[0], "pool": best[1], "pct": __pools6.percent(best[0], best[1])}
 
 
 def _JEN_VERSION():
@@ -133,7 +151,8 @@ def reports():
                     cur.execute(
                         """
                             SELECT DATE_FORMAT(snapshot_time, '%%Y-%%m-%%d %%H:%%i') as ts,
-                                   active_na, active_ta, active_pd, reserved_na, reserved_pd
+                                   active_na, active_ta, active_pd, reserved_na, reserved_pd,
+                                   pool_na, pool_pd, used_na, used_pd
                             FROM lease6_history
                             WHERE subnet_id=%s AND snapshot_time >= DATE_SUB(NOW(), INTERVAL %s DAY)
                             ORDER BY snapshot_time ASC
@@ -144,6 +163,18 @@ def reports():
     except Exception as e:
         logger.error(f"Reports IPv6 history error: {e}")
     data_points6 = sum(len(h["data"]) for h in history6.values())
+
+    # (Q278) The pools of an IPv6 subnet, from the four columns the snapshot writes: the peak use over the range with its percent of the pool, and
+    # the newest row's pool for "Scale to Pool". A subnet whose rows have no pool figure (NULL: a pool over the finite bound, one that could not
+    # be read, or a row from before Q278) is in neither, and shows what it showed before. No IPv6 forecast.
+    summary6 = {}
+    for subnet_id, h in history6.items():
+        newest = h["data"][-1] if h["data"] else {}
+        h["pool"] = {"na": newest.get("pool_na") or None, "pd": newest.get("pool_pd") or None}
+        peaks = {kind: _pool_peak6(h["data"], kind) for kind in ("na", "pd")}
+        if any(peaks.values()):
+            summary6[subnet_id] = {"name": h["name"], "cidr": h["cidr"], **peaks}
+    scale6 = any(h["pool"]["na"] or h["pool"]["pd"] for h in history6.values())
 
     # (Q227, AM10; BOUND-001) the page prints the number the snapshot job and the prune apply, never the stored text: a stored 0 or 5000 was shown as it was typed
     snapshot_interval = __bounds.bounded_setting("snapshot_interval_minutes")
@@ -159,6 +190,8 @@ def reports():
         subnet_map=current_user.filter_subnet_map(extensions.SUBNET_MAP),
         data_points=data_points,
         history6=history6,
+        summary6=summary6,
+        scale6=scale6,
         data_points6=data_points6,
         snapshot_interval=snapshot_interval,
         retention_days=retention_days,

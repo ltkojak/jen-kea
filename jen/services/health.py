@@ -11,7 +11,7 @@ message, never a 500.
 
 Groups and check ids are stable (tests and the JSON twin key off them):
 
-  kea       kea_reachable · kea_version_supported · kea_ha_state · kea_pair ·
+  kea       kea_reachable · kea6_reachable · kea_version_supported · kea_ha_state · kea_pair ·
             kea_hooks · kea_time_sync · debug_logging_left_on · problems_sweep ·
             kea_config_drift ·
             kea_subnets_declared · config_doctor · packet_health ·
@@ -155,6 +155,35 @@ def _kea_reachable(ctx) -> Check:
         c.status, c.detail = "fail", "no Kea server is reachable"
     else:
         c.status, c.detail = "fail", f"{', '.join(down)} not reachable"
+    return c
+
+
+def _kea6_reachable(ctx) -> Check:
+    """(Q278) Is kea-dhcp6 answering, on every server that has an address for it. Health is on demand, so this probes (the dashboard and the
+    alert loop read the same answer from `kea6.cached_kea6_health`). A check that does not apply says so and skips, as the D2 checks do."""
+    from jen.services import kea6 as _kea6
+
+    c = Check("kea6_reachable", "kea-dhcp6 reachable", "kea", fix_url="/servers")
+    if not _kea6.is_ipv6_enabled():
+        c.status, c.detail = "skip", "IPv6 is off."
+        return c
+    down, up = [], []
+    for server in extensions.KEA_SERVERS:
+        found = _kea6.probe_kea6_health(server)
+        if not found["configured"]:
+            continue
+        name = _server_name(server)
+        if found["up"]:
+            up.append(f"{name}: {found['version'] or 'answering'}")
+        else:
+            # Kea's text names the address Jen asked ("Cannot connect to Kea API at ..."): an administrator reads it, a viewer does not (Q204 LEAK-001)
+            said = f" ({found['text'] or 'no answer'})" if ctx.get("admin", True) else ""
+            down.append(f"{name}: not answering{said}")
+    if not down and not up:
+        c.status, c.detail = "skip", "No Kea server has a kea-dhcp6 address (Settings, Kea)."
+        return c
+    c.status = "fail" if down else "ok"
+    c.detail = "; ".join(down + up)
     return c
 
 
@@ -2316,6 +2345,7 @@ def readiness_checks(ctx: dict | None = None, unrestricted: bool = True) -> list
 
 _CHECKS = [
     _kea_reachable,
+    _kea6_reachable,
     _kea_version_supported,
     _kea_ha_state,
     _kea_pair,
@@ -2362,6 +2392,7 @@ _CHECKS = [
 # id → (title, group), for the try/except fallback and the tests.
 _CHECK_META = {
     "kea_reachable": ("Kea servers reachable", "kea"),
+    "kea6_reachable": ("kea-dhcp6 reachable", "kea"),
     "kea_version_supported": ("Kea version supported", "kea"),
     "kea_ha_state": ("HA state healthy", "kea"),
     "kea_pair": ("Kea pair", "kea"),

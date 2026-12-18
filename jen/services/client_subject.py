@@ -32,6 +32,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
 import jen.models.db as __db
+from jen.services import device_duids as _duids
 from jen.services import kea_store as _store
 from jen.services import leases_sql as _leases_sql
 
@@ -157,6 +158,9 @@ class ClientSubject:
     # (Q277, BY6) the store's sentence when the IPv6 leases could not be read ("" when they were): `leases6` is then empty, and the page says
     # Not read. with this sentence where it would say that there is no IPv6 lease, or that no client matched
     leases6_not_read: str = ""
+    # (Q278) the store's sentence when the IPv6 reservations are not all here ("" when they are): none could be read, or kea-dhcp6
+    # did not answer for the ones in its configuration file and `reservations6` is the database's alone
+    reservations6_not_read: str = ""
     device: dict | None = None
     subnet_ids: frozenset = field(default_factory=frozenset)
     holder_mac: str = ""
@@ -168,6 +172,12 @@ class ClientSubject:
     # itself captured on a lease, "duid" = read out of a DUID-LL/DUID-LLT by Jen (an inference, labeled as one),
     # "" = the MAC was typed or there is none
     mac_source: str = ""
+    # (Q278) for an IPv6 or DUID subject: the MAC the DUID is linked to (`device_duids`) when the caller may see that device, "" when
+    # there is none. `mac` is this when it is set, and `mac_source` is then "link".
+    link_mac: str = ""
+    # (Q278) for a MAC subject: the DUIDs linked to the MAC, `{"duid", "source"}` each (their current leases are in `leases6`, with a
+    # `duid_hex`). A caller who does not have every subnet is told only of a DUID one of whose leases it may see.
+    duid_links: list = field(default_factory=list)
 
     @property
     def lease(self) -> dict | None:
@@ -376,7 +386,8 @@ def load_leases6(mac: str, accessible_v4_ids=None) -> list[dict]:
         from jen.services import kea_store as __store6
 
         # every subnet: the caller's subnets are applied to the answer just below (`subnet6_visible`), or by `authorize`
-        addrs = __kea6.lease6_by_hwaddr_mac(scope=__store6.Scope.ALL).get(mac, [])
+        addrs = list(__kea6.lease6_by_hwaddr_mac(scope=__store6.Scope.ALL).get(mac, []))
+        addrs += _linked_leases6(mac, addrs)
         if accessible_v4_ids is not None:
             from jen.services.access import subnet6_visible
 
@@ -387,6 +398,65 @@ def load_leases6(mac: str, accessible_v4_ids=None) -> list[dict]:
     except Exception as e:
         logger.error(f"client_subject: v6 lease lookup failed for mac={mac!r}: {e}")
         return []
+
+
+def _linked_leases6(mac: str, have) -> list[dict]:
+    """(Q278) The current IPv6 leases of the DUIDs linked to `mac` that `have` (the leases Kea captured the MAC on) does not hold, in the shape of
+    `lease6_by_hwaddr_mac`'s entries plus the `duid_hex`. A link that cannot be read is logged and adds nothing; a refused lease read is
+    raised, as the caller's own read is."""
+    try:
+        duids = _duids.duids_of(mac)
+    except Exception as e:
+        logger.error(f"client_subject: the DUIDs linked to mac={mac!r} could not be read: {e}")
+        return []
+    from jen.services import kea6 as __kea6
+
+    seen = {(a.get("address"), a.get("type_name")) for a in have}
+    out = []
+    for duid in duids:
+        for lease in __kea6.list_lease6(show_expired=False, duid_hex=duid, scope=_store.Scope.ALL):
+            key = (lease["address"], lease["lease_type_name"])
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(
+                {
+                    "address": lease["address"],
+                    "type_name": lease["lease_type_name"],
+                    "prefix_len": lease["prefix_len"],
+                    "subnet_id": lease["subnet_id"],
+                    "duid_hex": duid,
+                }
+            )
+    return out
+
+
+def load_duid_links(mac: str) -> list[dict]:
+    """(Q278) The DUIDs linked to `mac`: `{"duid", "source"}` each, oldest first. [] when there is none or the table cannot be read (logged)."""
+    if not mac:
+        return []
+    try:
+        return [{"duid": link["duid"], "source": link["source"]} for link in _duids.links_of(mac)]
+    except Exception as e:
+        logger.error(f"client_subject: the DUIDs linked to mac={mac!r} could not be read: {e}")
+        return []
+
+
+def load_link_mac(duid_hex: str, accessible_ids=None) -> str:
+    """(Q278) The MAC a DUID is linked to (`device_duids`), or "". A caller who does not have every subnet (`accessible_ids` is not None) is
+    given it only when the device of that MAC is placed in one of its subnets: the MAC of a device it may not see is not told through a DUID."""
+    if not duid_hex:
+        return ""
+    try:
+        mac = _duids.macs_for([duid_hex]).get(_duids.normalize(duid_hex), "")
+    except Exception as e:
+        logger.error(f"client_subject: the device of DUID {duid_hex!r} could not be read: {e}")
+        return ""
+    if mac and accessible_ids is not None:
+        device = load_device(mac)
+        if not device or not _subnet_ok(device.get("last_subnet_id"), {int(i) for i in accessible_ids}):
+            return ""
+    return mac
 
 
 def _canonical_v6(text: str) -> str:
@@ -465,8 +535,9 @@ def load_reservations6(duid_hex: str = "", mac: str = "", addresses=()) -> list[
     DUID, by hw-address (a v6 reservation may be keyed by the MAC), or because it reserves one of `addresses`. Empty when
     IPv6 is off. (v5.68.0-beta.1, Q134.) (Q277) Read through the door from wherever kea-dhcp6 keeps them, every subnet (the caller
     judges each row's subnet, as it always did); a database reservation the configuration file also holds is given once, as the file's.
-    A read that could not be made is still an empty list here, with the store's sentence in the log (registered: the page does not
-    say "Not read." for the reservation half yet)."""
+    (Q278) A read the store refused (`kea_store.SAID_WHY`) is raised, not turned into `[]`, as `load_leases6_for` does; any other
+    failure is logged and stays `[]`. Where kea-dhcp6 did not answer for its configuration file's reservations the database's are
+    given, and `reservations6_unread()` is the sentence the page shows beside them."""
     want_duid = (duid_hex or "").replace(":", "").lower()
     want_mac = mac_hex(mac).lower() if mac else ""
     want_addrs = set()
@@ -480,7 +551,12 @@ def load_reservations6(duid_hex: str = "", mac: str = "", addresses=()) -> list[
     try:
         from jen.services import kea_store as __store
 
-        hosts = [dict(row) for row in __store.reservations6(scope=__store.Scope.ALL).rows if not row["shadowed"]]
+        found = __store.reservations6(scope=__store.Scope.ALL)
+        if not found.config_read:
+            logger.warning(f"client_subject: {found.config_sentence}")
+        hosts = [dict(row) for row in found.rows if not row["shadowed"]]
+    except _store.SAID_WHY:
+        raise
     except Exception as e:
         logger.error(f"client_subject: v6 reservation lookup failed for duid={duid_hex!r} mac={mac!r}: {e}")
         return []
@@ -496,11 +572,25 @@ def load_reservations6(duid_hex: str = "", mac: str = "", addresses=()) -> list[
     return out
 
 
-def mac_from_v6(leases6, duid_hex: str) -> tuple[str, str]:
+def reservations6_unread() -> str:
+    """(Q278) The door's sentence while the reservations of kea-dhcp6's configuration file are missing from `load_reservations6`'s
+    answer, else "". It never raises: the list beside it was already read."""
+    try:
+        return _store.config6_reservations_unread() or ""
+    except Exception as e:
+        logger.error(f"client_subject: could not tell whether kea-dhcp6's configuration file was read: {e}")
+        return ""
+
+
+def mac_from_v6(leases6, duid_hex: str, link_mac: str = "") -> tuple[str, str]:
     """(mac, source) for an IPv6 or DUID subject: the hardware address Kea captured on one of its leases ("hwaddr"),
     else the link-layer address inside a DUID-LL/DUID-LLT ("duid" - Jen's own reading, which the page labels as such),
     else ("", ""). Pure; the one rule resolve() and authorize() share, so a caller who may see only some of the leases is
-    never handed a MAC that came from one they may not."""
+    never handed a MAC that came from one they may not.
+    (Q278) The device the DUID is linked to (`link_mac`, which `load_link_mac` judged for the caller) comes FIRST ("link"): it is what the
+    Devices page does."""
+    if link_mac:
+        return link_mac, "link"
     for lease in leases6:
         if lease.get("mac_source") == "hwaddr" and lease.get("mac"):
             return lease["mac"], "hwaddr"
@@ -594,14 +684,15 @@ def macs_for_hostname(hostname: str, accessible_ids=None) -> set[str]:
 
 
 def _leases6_or_why(read, *args, **kwargs):
-    """(Q277, BY6) `(rows, "")` of a v6 lease read that was made, `([], sentence)` of one the store refused."""
+    """(Q277, BY6) `(rows, "")` of a v6 lease read that was made, `([], sentence)` of one the store refused. (Q278) The IPv6
+    reservations are read through it too."""
     try:
         return read(*args, **kwargs), ""
     except _store.SAID_WHY as e:
         return [], str(e)
 
 
-def _resolve_v6(kind: str, normalized: str, identifier: str, now) -> ClientSubject:
+def _resolve_v6(kind: str, normalized: str, identifier: str, now, accessible_ids=None) -> ClientSubject:
     """An IPv6 address or a DUID (v5.68.0-beta.1, Q134). An address is resolved through lease6 (or a v6 reservation of it)
     to the DUID that holds it; a DUID goes straight to its leases and its reservation. The MAC (the hardware address Kea
     captured, else the one a DUID-LL/LLT embeds) then carries the subject on into everything keyed by MAC - the device,
@@ -621,21 +712,28 @@ def _resolve_v6(kind: str, normalized: str, identifier: str, now) -> ClientSubje
 
     duid = normalized.lower() if kind == "duid" else ""
     not_read = ""
+    res6_why = ""
     if kind == "ipv6":
         holders, why = _leases6_or_why(load_leases6_for, address=typed_v6)
         not_read = not_read or why
         duid = holders[0]["duid_hex"] if holders else ""
         if not duid:
             # a reserved address nobody holds: the reservation names the DUID
-            for host in load_reservations6(addresses=(typed_v6,)):
+            by_address, why = _leases6_or_why(load_reservations6, addresses=(typed_v6,))
+            res6_why = res6_why or why
+            for host in by_address:
                 if host.get("dhcp_identifier_type") == 1 and host.get("duid_hex"):
                     duid = host["duid_hex"].lower()
                     break
     t_leases = datetime.now(timezone.utc)
     leases6, why = _leases6_or_why(load_leases6_for, duid_hex=duid) if duid else ([], "")
     not_read = not_read or why
-    mac, mac_source = mac_from_v6(leases6, duid)
-    reservations6 = load_reservations6(duid_hex=duid, mac=mac, addresses=(typed_v6,) if typed_v6 else ())
+    link_mac = load_link_mac(duid, accessible_ids) if duid else ""
+    mac, mac_source = mac_from_v6(leases6, duid, link_mac)
+    reservations6, why = _leases6_or_why(
+        load_reservations6, duid_hex=duid, mac=mac, addresses=(typed_v6,) if typed_v6 else ()
+    )
+    res6_why = res6_why or why or reservations6_unread()
     t_res6 = datetime.now(timezone.utc)
 
     device = load_device(mac) if mac else None
@@ -670,10 +768,12 @@ def _resolve_v6(kind: str, normalized: str, identifier: str, now) -> ClientSubje
         leases6_not_read=not_read,
         reservations=reservations,
         reservations6=reservations6,
+        reservations6_not_read=res6_why,
         reservations_unread=unread,
         device=device,
         subnet_ids=frozenset(subnet_ids),
         mac_source=mac_source,
+        link_mac=link_mac,
         fetched_at={"device": t_device, "leases": t_leases, "reservations": t_res6},
     )
 
@@ -739,6 +839,7 @@ def resolve(identifier: str, *, accessible_ids=None, all_subnets: bool = True, n
             reservations_unread=unread_of(reservations),
             device=device,
             subnet_ids=frozenset(subnet_ids),
+            duid_links=load_duid_links(mac),
             fetched_at={"device": t_device, "leases": t_leases, "reservations": t_res},
         )
 
@@ -777,7 +878,7 @@ def resolve(identifier: str, *, accessible_ids=None, all_subnets: bool = True, n
         )
 
     if kind in ("ipv6", "duid"):
-        return _resolve_v6(kind, normalized, identifier, now)
+        return _resolve_v6(kind, normalized, identifier, now, accessible_ids)
 
     # unknown — an honestly-empty subject rather than a guess; the page says nothing matched.
     return ClientSubject(
@@ -892,7 +993,7 @@ def authorize(
                 duid = ""
         elif v6_kind:
             # something v6 survived: the MAC may only come from what survived
-            mac, mac_source = mac_from_v6(leases6, duid)
+            mac, mac_source = mac_from_v6(leases6, duid, subject.link_mac)
         if subject.kind == "ipv4" and not leases4:
             # v5.65.2 (Q91) - the client holding a typed address was found through a lease in a subnet
             # the caller cannot see. Its MAC, its device, its reservations, its v6 addresses and the
@@ -921,6 +1022,11 @@ def authorize(
             typed_v6 = _canonical_v6(subject.identifier) if subject.kind == "ipv6" else ""
             ip = (leases4[0].get("ip") if leases4 else "") or ((device or {}).get("last_ip") or "") or typed_v6
             hostname = hostname or next((r["hostname"] for r in [*leases6, *reservations6] if r.get("hostname")), "")
+        # (Q278) a MAC subject is told of the DUIDs linked to it only when one of their leases survived: a DUID whose leases the caller may
+        # not see is not named to it. A subject found through hidden v6 objects has no link of its own either.
+        link_mac = subject.link_mac if v6_kind and (leases6 or reservations6) else ""
+        kept_duids = {(a.get("duid_hex") or "").lower() for a in leases6}
+        duid_links = [link for link in subject.duid_links if link["duid"] in kept_duids]
         candidates = []
         if subject.candidates:
             resolve_fn = resolver or resolve
@@ -946,6 +1052,8 @@ def authorize(
             mac=mac,
             holder_mac=holder_mac,
             previous_holders=previous,
+            link_mac=link_mac,
+            duid_links=duid_links,
             subnet_ids=frozenset(i for i in subject.subnet_ids if _subnet_ok(i, ids)),
             candidates=candidates,
         )

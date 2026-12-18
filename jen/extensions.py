@@ -135,8 +135,8 @@ KEA6_DB_USER: str = ""
 KEA6_DB_PASS: str = ""
 # Q182 (X5c): the endpoint whose password the Kea6 database was refused (`credentials.resolve`'s `withheld`) - blank when it has its own, or none on purpose
 KEA6_DB_WITHHELD: str = ""
-#: (Q276) whether `[kea6_db]` holds kea-dhcp6's LEASES (`[kea6_db] leases`, which is `[kea_db] leases` when it is not written): where it
-#: does not, IPv6 leases are read from kea-dhcp6 itself (`kea_store.engine6`)
+#: (Q276) whether `[kea6_db]` holds kea-dhcp6's LEASES (`[kea6_db] leases`, which is `[kea_db] leases` only when it is not written AND
+#: `[kea6_db]` has no host line): where it does not, IPv6 leases are read from kea-dhcp6 itself (`kea_store.engine6`)
 KEA6_DB_HOLDS_LEASES: bool = True
 #: (Q277) whether `[kea6_db]` holds kea-dhcp6's RESERVATIONS (`[kea6_db] reservations`): where it does not, the reservations of a hosts
 #: database are asked of kea-dhcp6 itself (`kea_store.engine6_hosts`). Each of the two switches is `[kea_db]`'s only when `[kea6_db]` has

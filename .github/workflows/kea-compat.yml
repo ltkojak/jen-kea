@@ -18,6 +18,7 @@ name: Kea compatibility
 # no driver for PostgreSQL: that leg proves it by running the rows that need no database of Jen's own (what Kea itself answers, the API engine alone, the
 # reservations through Kea's host commands and the configuration file) against a Kea whose lease-database and hosts-database are of type postgresql. If the image
 # lacks libdhcp_pgsql.so the leg builds its own from the same base with that one package added and says so; a leg that cannot start fails in its first step.
+# Q278: a THIRD kea-dhcp6 per leg, started with NO hook library at all (step "Start kea-dhcp6 with no hook libraries", container kea6n, :8026, KEA_COMPAT_URL6N), and one pytest step against it (its own column `<tag>-nohook`): the lease readers' refusal that names the missing hook (tests/kea_compat/test_lease6_reads.py::TestARealKeaDhcp6WithoutTheHook, KEA_COMPAT_NO_LEASE_CMDS=1) and Jen's IPv6 monitoring (tests/kea_compat/test_q278_monitoring.py: is it up, how big are its pools). The monitoring file runs in all three IPv6 runs of a leg.
 # Q277: tests/kea_compat/test_lease6_reads.py and test_reservations6.py also run a second time per leg against that lease-file daemon (step "Jen's IPv6 engines on the lease-file kea-dhcp6", its own column `<tag>-leasefile` in the table).
 # Q276: and a second kea-dhcp6 on a LEASE FILE with no database (step "Start kea-dhcp6 on a lease file", container kea6f, :8016, KEA_COMPAT_URL6F).
 # Q275: every leg also runs a kea-dhcp6 of the same version and database beside the kea-dhcp4 (step "Start kea-dhcp6"; tests/kea_compat/test_lease6_facts.py and row 10 of test_config_write.py).
@@ -335,6 +336,45 @@ jobs:
           docker logs kea6f
           exit 1
 
+      # (Q278, BZ4) a THIRD kea-dhcp6 per leg, started with NO hook library at all: the same image as the first (KEA_COMPAT_IMAGE6), `memfile` leases, `"hooks-libraries": []`, the same basic-auth files,
+      # an HTTP control socket on :8026, its own directories. It is what a Kea host whose packages lack the hooks (or whose configuration does not name them) runs: every lease command answers result 2,
+      # and the step proves it before it exports the address (a daemon that has a hook after all would make the class that needs its absence skip, and a skip is never a green proof). The run
+      # "Jen's IPv6 monitoring and lease readers on the kea-dhcp6 with no hook libraries" below asks it. Allowed to fail like the others, and failed by the step at the end that names it.
+      - name: Start kea-dhcp6 with no hook libraries
+        id: kea6n
+        continue-on-error: true
+        run: |
+          if [ -z "${KEA_COMPAT_IMAGE6:-}" ]; then
+            echo "::error::No kea-dhcp6 image: the step 'Start kea-dhcp6' did not export KEA_COMPAT_IMAGE6, and this daemon runs the same image."
+            exit 1
+          fi
+          mkdir -p kea6n-conf kea6n-run
+          chmod 750 kea6n-run  # Kea refuses a socket directory more relaxed than 750
+          KEA6_BACKEND=memfile KEA6_HOOKS=none KEA6_HTTP_PORT=8026 KEA6_SERVER_ID=02aa00000003 python -m tests.kea_compat.kea6_config > kea6n-conf/kea-dhcp6.conf
+          cp kea-conf/jen-api.user kea-conf/jen-api.pw kea6n-conf/
+          chmod 644 kea6n-conf/kea-dhcp6.conf kea6n-conf/jen-api.user kea6n-conf/jen-api.pw
+          docker run -d --name kea6n --network host \
+            -v "$PWD/kea6n-run:/var/run/kea" \
+            -v "$PWD/kea6n-conf:/etc/kea:ro" \
+            --entrypoint kea-dhcp6 "$KEA_COMPAT_IMAGE6" -c /etc/kea/kea-dhcp6.conf
+          for i in $(seq 1 30); do
+            if curl -sf -m 2 -H 'Content-Type: application/json' \
+                 -u jen:jen_api_pw -d '{"command":"version-get"}' http://127.0.0.1:8026/ >/dev/null; then
+              echo "kea-dhcp6 with no hook libraries answered after ${i}s, image $KEA_COMPAT_IMAGE6"
+              reply=$(curl -s -m 5 -H 'Content-Type: application/json' -u jen:jen_api_pw -d '{"command":"lease6-get-all"}' http://127.0.0.1:8026/)
+              if ! grep -Eq '"result": ?2' <<< "$reply"; then
+                echo "::error::the kea-dhcp6 started with no hook libraries answered lease6-get-all with something other than result 2 (not supported): $reply"
+                exit 1
+              fi
+              echo "KEA_COMPAT_URL6N=http://127.0.0.1:8026/" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::kea-dhcp6 with no hook libraries ${{ matrix.kea }} never answered on :8026"
+          docker logs kea6n
+          exit 1
+
       - name: Run the compatibility suite
         env:
           KEA_COMPAT_URL: http://127.0.0.1:8004/
@@ -378,7 +418,24 @@ jobs:
           KEA_COMPAT_VERSION: ${{ matrix.kea }}-leasefile
           KEA_COMPAT_RESULTS: ${{ github.workspace }}/results/${{ matrix.tag }}-leasefile.json
           KEA_COMPAT_DB_HOST: ''
-        run: python -m pytest tests/kea_compat/test_lease6_reads.py tests/kea_compat/test_reservations6.py -m kea_compat -v
+        run: python -m pytest tests/kea_compat/test_lease6_reads.py tests/kea_compat/test_reservations6.py tests/kea_compat/test_q278_monitoring.py -m kea_compat -v
+
+      # (Q278, BZ4) the same two things against the kea-dhcp6 started with NO hook library (:8026, no database, no lease commands): the class of test_lease6_reads.py that needs the hook's ABSENCE
+      # (KEA_COMPAT_NO_LEASE_CMDS=1 is what lets it run: it skipped in every leg until now), and the monitoring file (is it up with a version line of the leg's version, are its pool sizes the daemon's own
+      # `statistic-get-all` totals, and does the use of its pools say why it was not read). Its own results file, `<tag>-nohook.json`, so the table has its own column beside the lease-file one.
+      # Skipped when the daemon did not start; the step "kea-dhcp6 with no hook libraries started" at the end fails the leg then.
+      - name: Jen's IPv6 monitoring and lease readers on the kea-dhcp6 with no hook libraries
+        if: always() && steps.kea6n.outcome == 'success'
+        env:
+          KEA_COMPAT_URL: http://127.0.0.1:8004/
+          KEA_COMPAT_URL6: ${{ env.KEA_COMPAT_URL6N }}
+          KEA_COMPAT_USER: jen
+          KEA_COMPAT_PASS: jen_api_pw
+          KEA_COMPAT_VERSION: ${{ matrix.kea }}-nohook
+          KEA_COMPAT_RESULTS: ${{ github.workspace }}/results/${{ matrix.tag }}-nohook.json
+          KEA_COMPAT_DB_HOST: ''
+          KEA_COMPAT_NO_LEASE_CMDS: '1'
+        run: python -m pytest tests/kea_compat/test_lease6_reads.py::TestARealKeaDhcp6WithoutTheHook tests/kea_compat/test_q278_monitoring.py -m kea_compat -v
 
       # Q211 - Jen's own mutation over the daemon's API on real Kea: config-get is not redacted, config-set applies live and moves the digest, config-write persists
       # across a restart, a bad config-set leaves the old one serving, config-write is confined to the -c file's directory, the digest is the only concurrency guard,
@@ -444,6 +501,7 @@ jobs:
           docker logs kea > results/kea-${{ matrix.tag }}.log 2>&1 || true
           docker logs kea6 > results/kea6-${{ matrix.tag }}.log 2>&1 || true
           docker logs kea6f > results/kea6f-${{ matrix.tag }}.log 2>&1 || true
+          docker logs kea6n > results/kea6n-${{ matrix.tag }}.log 2>&1 || true
 
       - name: Upload results
         if: always()
@@ -465,6 +523,13 @@ jobs:
         if: always() && steps.kea6f.outcome == 'failure'
         run: |
           echo "::error::kea-dhcp6 on a lease file ${{ matrix.kea }} did not start in this leg (step 'Start kea-dhcp6 on a lease file'): the rows of a Kea with no database were skipped, not proven."
+          exit 1
+
+      # (Q278) the same for the third daemon, the one started with no hook library
+      - name: kea-dhcp6 with no hook libraries started
+        if: always() && steps.kea6n.outcome == 'failure'
+        run: |
+          echo "::error::kea-dhcp6 with no hook libraries ${{ matrix.kea }} did not start in this leg (step 'Start kea-dhcp6 with no hook libraries'): the monitoring of a kea-dhcp6 with no hooks and the lease readers' refusal that names the missing hook were skipped, not proven."
           exit 1
 
   summary:

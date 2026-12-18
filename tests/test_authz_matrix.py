@@ -990,6 +990,8 @@ NAMED_ALLOWLIST = {
     "search.delete_saved_search": "deletes a user's own saved query string; no client table",
     "search.api_saved_searches": "a user's own saved query strings, as JSON; no client table",
     "devices.save_device_settings": "per-user display settings for the devices page; no client table",
+    "devices.link_duid": "admin write of device_duids (Jen's own table, no client table): the DUID must have a current lease in the caller's IPv6 scope and the device must pass _may_touch_device - tests/test_q278_devices.py::TestRestrictedAccounts",
+    "devices.unlink_duid": "admin delete of a device_duids row, judged as link_duid is - tests/test_q278_devices.py::TestRestrictedAccounts",
     "health.health_center": "the page shell over the same subnet-filtered run as the decorated health_center_data",
 }
 

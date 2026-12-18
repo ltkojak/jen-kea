@@ -31,7 +31,7 @@
             <option value="90" {% if days==90 %}selected{% endif %}>Last 90 days</option>
         </select>
         </span>
-        {% if data_points > 0 %}
+        {% if data_points > 0 or scale6 %}
         <label class="reports-scale" title="Run each chart's axis up to the pool size, so the lines are read against the whole pool"><input type="checkbox" id="scale-pool"> Scale to Pool</label>
         {% endif %}
     </div>
@@ -44,7 +44,7 @@
     <div class="stat-label">{{ s.name }} — {{ s.cidr }}</div>
     <div class="stat-value" style="font-size:28px;">{{ s.current|number }}</div>
     <div class="stat-meta">active leases</div>
-    <div style="display:flex;gap:16px;margin-top:8px;font-size:12px;color:var(--text-muted);">
+    <div class="u-c0d62f">
         {% if s.peak is not none %}<span>Peak pool use ({{ days }}d): <strong class="u-52df2b">{{ s.peak|number }}</strong></span>{% endif %}
         {% if s.pool_size > 0 %}
         <span>Pool: <strong>{{ s.pool_size|number }}</strong></span>
@@ -74,6 +74,32 @@
 </div>
 {% endfor %}
 </div>
+
+{# (Q278) An IPv6 subnet with a finite pool: the peak use of the pool over the range and its percent, as the IPv4 card says its peak. A subnet whose snapshots recorded no pool has no card here. #}
+{% if summary6 %}
+<div class="stat-grid" id="summary6">
+{% for subnet_id, s6 in summary6.items() %}
+<div class="stat-card" data-summary6="{{ subnet_id }}">
+    <div class="stat-label">{{ s6.name }} — {{ s6.cidr }} <span class="badge badge-tone-blue">IPv6</span></div>
+    {% for kind, what, pool_what in (('na', 'addresses', 'address'), ('pd', 'prefixes', 'prefix')) if s6[kind] %}
+    {% set k = s6[kind] %}
+    <div data-summary6-kind="{{ kind }}">
+        <div class="u-c0d62f">
+            <span>Peak {{ what }} in use ({{ days }}d): <strong class="u-52df2b">{{ k.peak|number }}</strong></span>
+            <span>Pool: <strong>{{ k.pool|number }}</strong></span>
+        </div>
+        <div class="util-bar u-8a77e5">
+            <div class="util-fill" style="width:{{ [k.pct, 100]|min }}%;
+                background:{% if k.pct >= 90 %}var(--danger){% elif k.pct >= 75 %}var(--warning){% else %}var(--primary){% endif %};">
+            </div>
+        </div>
+        <div class="u-5d9b49">{{ k.pct|round|int }}% of the {{ pool_what }} pool used at the peak ({{ k.peak|number }} of {{ k.pool|number }})</div>
+    </div>
+    {% endfor %}
+</div>
+{% endfor %}
+</div>
+{% endif %}
 
 {% if data_points == 0 %}
 <div class="card" style="text-align:center;padding:48px;">
@@ -110,7 +136,13 @@
 {# v5.68.0-beta.17 (Q152) - IPv6 subnets: counts only. A /64 has no finite pool, so there is no utilization line and no projection, and the
    page says so once, here, in words (the same way a v4 chart with nothing to project says why). #}
 {% if data_points6 > 0 %}
-<div class="form-hint chart-note" style="margin:16px 0 8px;">IPv6 subnets show lease counts only: an IPv6 subnet has no finite pool to project against, so there is no utilization line and no forecast.</div>
+{# (Q278) the sentence is true of a subnet whose snapshots recorded no finite pool; a subnet that has one has its peak use of the pool in the cards above #}
+{% if summary6|length < history6|length %}
+<div class="form-hint chart-note u-c5fb5b">IPv6 subnets show lease counts only: an IPv6 subnet has no finite pool to project against, so there is no utilization line and no forecast.</div>
+{% endif %}
+{% if summary6 %}
+<div class="form-hint chart-note u-c5fb5b">An IPv6 subnet with a finite pool shows its peak use of the pool above and can scale its chart to the pool. There is no IPv6 forecast.</div>
+{% endif %}
 {% for subnet_id, h in history6.items() %}
 {% if h.data %}
 <div class="card">
@@ -400,7 +432,7 @@ function buildCharts() {
     });
 }
 // v5.68.0-beta.17 (Q152) - an IPv6 subnet's counts: addresses, delegated prefixes (and temporary addresses / reservations when there are any).
-// No pool-size series and no projection - an IPv6 subnet has no finite pool, and the sentence above the charts says so.
+// (Q278) No forecast here. With Scale to Pool on, a subnet whose newest snapshot has a finite pool gets that pool's size drawn and the axis run up to it.
 function buildCharts6() {
     const borderColor = jenColor('var(--border)');
     const textColor = jenColor('var(--text-muted)');
@@ -420,6 +452,9 @@ function buildCharts6() {
             ['Address reservations', 'reserved_na', textStrong, true, false],
             ['Prefix reservations', 'reserved_pd', textColor, true, false],
         ];
+        const toPool = scaleToPool();
+        const pools = h.pool || {};
+        const poolTop = Math.max(pools.na || 0, pools.pd || 0);
         const datasets = series
             .filter(([, key, , , always]) => always || h.data.some(d => d[key] > 0))
             .map(([label, key, color, dashed]) => ({
@@ -433,6 +468,22 @@ function buildCharts6() {
                 borderWidth: 2,
                 ...(dashed ? { borderDash: [4, 4] } : {}),
             }));
+        if (toPool) {
+            [['Address pool size', pools.na], ['Prefix pool size', pools.pd]].forEach(([label, size]) => {
+                if (!size) return;
+                datasets.push({
+                    label: label,
+                    data: h.data.map(() => size),
+                    borderColor: textColor,
+                    backgroundColor: 'transparent',
+                    fill: false,
+                    tension: 0,
+                    pointRadius: 0,
+                    borderWidth: 1.5,
+                    borderDash: [4, 4],
+                });
+            });
+        }
         new Chart(canvas, {
             type: 'line',
             data: { labels: h.data.map(d => d.ts), datasets: datasets },
@@ -446,7 +497,7 @@ function buildCharts6() {
                 },
                 scales: {
                     x: { grid: { color: gridColor }, ticks: xTicks(textColor) },
-                    y: { grid: { color: gridColor }, ticks: { color: textColor, font: { size: 11 } }, beginAtZero: true },
+                    y: { grid: { color: gridColor }, ticks: { color: textColor, font: { size: 11 } }, beginAtZero: true, ...(toPool && poolTop ? { max: poolTop } : {}) },
                 },
             },
         });

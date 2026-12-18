@@ -27,7 +27,7 @@
 
 {% macro v4_note(view) %}
 {% if view.kind in ('ipv6', 'duid') %}
-<p class="u-865c33">{% if view.mac %}This tab evaluates DHCPv4, for the MAC {{ view.mac }}{% if view.mac_source == 'duid' %} (read out of the DUID by Jen — the hardware address Kea itself captured is not on any of its leases){% endif %}.{% else %}This tab evaluates the DHCPv4 decision; this client has no IPv4 identity Jen can see.{% endif %}</p>
+<p class="u-865c33">{% if view.mac %}This tab evaluates DHCPv4, for the MAC {{ view.mac }}{% if view.mac_source == 'duid' %} (read out of the DUID by Jen — the hardware address Kea itself captured is not on any of its leases){% elif view.mac_source == 'link' %} (the device this DUID is linked to){% endif %}.{% else %}This tab evaluates the DHCPv4 decision; this client has no IPv4 identity Jen can see.{% endif %}</p>
 {% endif %}
 {% endmacro %}
 
@@ -82,7 +82,7 @@
     {# Q248 (V32): the corner carried a code made for this one page load and recorded nowhere, so nobody could look it up; it is gone #}
     <div class="card-header"><span class="card-title">{{ view.mac or view.ip or view.hostname }}</span></div>
     <div class="u-260fab">
-        {% if view.mac %}<div><div class="stat-label">MAC{% if view.mac_source == 'duid' %} (read from the DUID){% elif view.mac_source == 'hwaddr' %} (captured by Kea){% endif %}</div><div class="mono">{{ view.mac }}</div></div>{% endif %}
+        {% if view.mac %}<div><div class="stat-label">MAC{% if view.mac_source == 'duid' %} (read from the DUID){% elif view.mac_source == 'hwaddr' %} (captured by Kea){% elif view.mac_source == 'link' %} (the device this DUID is linked to){% endif %}</div><div class="mono">{{ view.mac }}</div></div>{% endif %}
         {% if view.duid %}<div><div class="stat-label">DUID</div><div class="mono">{{ view.duid }}</div></div>{% endif %}
         {% if view.ip %}<div><div class="stat-label">IP</div><div class="mono">{{ view.ip }}</div></div>{% endif %}
         {% if view.hostname %}<div><div class="stat-label">Hostname</div><div class="mono">{{ view.hostname }}</div></div>{% endif %}
@@ -145,6 +145,21 @@
     {% elif view.kind in ('ipv6', 'duid') %}
     <p class="u-5872de">No active IPv6 lease.</p>
     {% endif %}
+    {# (Q278) the DUIDs linked to this MAC: their current leases are in the table above #}
+    {% if view.duid_links %}
+    <table class="rowlist" id="client-duid-links">
+        <thead><tr><th>Linked DUID</th><th>Linked by</th><th></th></tr></thead>
+        <tbody>
+        {% for l in view.duid_links %}
+        <tr>
+            <td class="mono"><a href="/client?q={{ ('duid:' ~ l.duid)|urlencode }}">{{ l.duid }}</a></td>
+            <td>{{ 'an administrator' if l.source == 'manual' else 'what Kea captured' }}</td>
+            <td>{% if l.source == 'manual' and current_user.role in ('superadmin','admin') %}<form method="POST" action="/devices/duid/unlink" data-confirm="Unlink this DUID from {{ view.mac }}?" data-confirm-label="Unlink"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="duid" value="{{ l.duid }}"><input type="hidden" name="back" value="client"><input type="hidden" name="q" value="{{ view.mac }}"><button type="submit" class="btn btn-sm btn-secondary">Unlink</button></form>{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
 </div>
 <div class="card">
     <div class="card-header"><span class="card-title">Reservations</span></div>
@@ -177,8 +192,11 @@
         {% endfor %}
         </tbody>
     </table>
-    {% elif view.kind in ('ipv6', 'duid') %}
+    {% elif view.kind in ('ipv6', 'duid') and not view.reservations6_not_read %}
     <p class="u-5872de">No IPv6 reservation.</p>
+    {% endif %}
+    {% if view.reservations6_not_read %}
+    <p class="u-5872de" id="client-reservations6-not-read" role="status">{{ view.reservations6_not_read }}</p>
     {% endif %}
 </div>
 

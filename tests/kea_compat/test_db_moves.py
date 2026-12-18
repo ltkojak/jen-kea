@@ -655,7 +655,10 @@ def test_jens_ipv6_readers_return_addresses_from_iscs_binary_columns(kea, monkey
             (bytes.fromhex("00030001001a2b3c4d5e"),),
         )
     try:
-        host = next(x for x in kea6.get_ipv6_reservations(subnet_id=71, scope=Scope.ALL) if x["host_id"] == h)
+        from jen.services import kea_store
+
+        door_rows = kea_store.reservations6(scope=Scope.ALL, complete=True).rows
+        host = next(x for x in door_rows if x["subnet_id"] == 71 and x["host_id"] == h)
         by_type = {r["type_name"]: r for r in host["reservations"]}
         assert by_type["IA_NA"]["address"] == "2001:db8:71::10", by_type
         assert by_type["IA_PD"]["address"] == "2001:db8:71:1000::", by_type

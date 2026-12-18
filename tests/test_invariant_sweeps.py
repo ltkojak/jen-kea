@@ -1720,6 +1720,18 @@ S16_REVIEWED = {
     ("jen/services/alerts.py", "take_lease6_snapshot"): "the background snapshot job, no principal (shape c)",
     ("jen/services/alerts.py", "check_utilization_alerts"): "the background alert loop, no principal (shape c)",
     ("jen/services/alerts.py", "_end_states_of_departed_subnets"): "the background alert loop, no principal (shape c)",
+    ("jen/services/alerts.py", "_end_states_of_departed_pools6"): (
+        "(Q278) the IPv6 twin of the entry above: the background alert loop, no principal; an alert goes to a channel whose own subnet scope is applied at delivery, through the paired IPv4 subnet (shape c)"
+    ),
+    ("jen/services/alerts.py", "_pool_state_live_keys"): (
+        "(Q278) the keys of the alert state of every subnet in Jen's maps, for the orphan cleanup of the background alert loop; no principal, nothing is shown to anyone (shape c)"
+    ),
+    ("jen/services/alerts.py", "check_pool_alerts6"): (
+        "(Q278) the background alert loop's IPv6 pool conditions, no principal; the alert goes to a channel whose own subnet scope is applied at delivery (shape c)"
+    ),
+    ("jen/services/alerts.py", "check_new_lease6"): (
+        "(Q278) the background alert loop's new IPv6 lease, no principal; the alert goes to a channel whose own subnet scope is applied at delivery (shape c)"
+    ),
     (
         "jen/services/alerts.py",
         "_build_daily_summary",

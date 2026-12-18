@@ -82,6 +82,7 @@ JEN_TABLES = {
         "the key lives in the config directory, NOT in this export"
     ),
     "lease6_history": "Historical IPv6 lease count snapshots",
+    "device_duids": "Which IPv6 client identifier (DUID) belongs to which device, learned from Kea or linked by hand",
     "server_stats": "Packet health snapshots (statistic-get-all counters per server)",
     "events": "The event stream (lease/reservation/config/HA/drift/alert activity)",
     "client_problems": "The Problems inbox: clients that had DHCP trouble, per server and kind (rebuilt by the sweep every five minutes; rows are kept 30 days)",

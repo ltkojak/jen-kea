@@ -74,6 +74,62 @@ def kea6_is_up(server: dict = None) -> bool:
     return kea6_command("version-get", server=server).get("result") == 0
 
 
+def probe_kea6_health(server: dict = None) -> dict:
+    """(Q278) THE probe of ONE server's kea-dhcp6: one `version-get`, remembered. Returns
+    `{"configured", "up", "version", "text", "at"}` and writes the entry `cached_kea6_health` reads.
+
+    `configured` is False where Jen has no address for kea-dhcp6 on that server (`kea_command` made the reply itself and marked it
+    `no_address`): such a server runs no kea-dhcp6 as far as Jen knows, so `up` is None there and it is never reported down. Every
+    reply that is not result 0 from a server that has an address is `up` False, with what was said in `text` (Kea's text, or Jen's
+    own sentence for a credential it was not given)."""
+    import time
+
+    from jen.services import kea as _kea
+
+    reply = kea_command("version-get", service="dhcp6", server=server, timeout=_kea._PROBE_TIMEOUT_S)
+    if reply.get("no_address"):
+        entry = {
+            "configured": False,
+            "up": None,
+            "version": None,
+            "text": str(reply.get("text") or ""),
+            "at": time.time(),
+        }
+    else:
+        up = reply.get("result") == 0
+        entry = {
+            "configured": True,
+            "up": up,
+            "version": _kea._version_line(reply) if up else None,
+            "text": "" if up else str(reply.get("text") or "no answer")[:300],
+            "at": time.time(),
+        }
+    _kea._HEALTH_CACHE[("dhcp6", _kea._health_key(server))] = entry
+    return entry
+
+
+def cached_kea6_health(server: dict = None, max_age: float = None) -> dict:
+    """(Q278) What Jen last learned about one server's kea-dhcp6, WITHOUT asking it: `{"configured", "up", "version", "text",
+    "checked_at"}`. `configured` and `up` are None when nothing has probed yet or the last probe is older than `max_age` seconds
+    (default: the IPv4 probe's own): "not known", never a guess. It is what a page reads; the alert loop is what probes."""
+    import time
+    from datetime import datetime, timezone
+
+    from jen.services import kea as _kea
+
+    limit = _kea._HEALTH_MAX_AGE_S if max_age is None else max_age
+    entry = _kea._HEALTH_CACHE.get(("dhcp6", _kea._health_key(server)))
+    if not entry or (time.time() - entry["at"]) > limit:
+        return {"configured": None, "up": None, "version": None, "text": "", "checked_at": None}
+    return {
+        "configured": entry["configured"],
+        "up": entry["up"],
+        "version": entry["version"],
+        "text": entry["text"],
+        "checked_at": datetime.fromtimestamp(entry["at"], timezone.utc).isoformat(timespec="seconds"),
+    }
+
+
 # ── Service-state orchestration (Phase 1 enable/disable toggle) ────────────
 #
 # This is the second, real-infrastructure layer of the toggle described in
@@ -329,20 +385,6 @@ def count_reservations6_by_subnet(subnet_ids=None) -> dict:
         if row["subnet_id"] in out and name in out[row["subnet_id"]]:
             out[row["subnet_id"]][name] = int(row["cnt"])
     return out
-
-
-def get_ipv6_reservations(subnet_id: int = None, *, scope) -> list:
-    """The IPv6 reservations of one subnet, or of every subnet the scope allows: one dict per client (`kea_store/host6.py` describes
-    it), with a `reservations` list that holds an address entry, a delegated-prefix entry, or several of each.
-
-    (Q277) Read through the door, from every source kea-dhcp6 has: the tables of `[kea6_db]`, kea-dhcp6's configuration file, and a
-    hosts database kea-dhcp6 reaches itself. Until Q277 it read the tables only and took no scope. `scope` is required and is a scope
-    of IPv6 subnet ids; a `subnet_id` outside it answers nothing. A read that could not be made raises the store's own exception
-    (`kea_store.SAID_WHY`): it is never an empty list."""
-    if subnet_id is not None and not scope.allows(subnet_id):
-        return []
-    rows = __store.reservations6(scope=scope).rows
-    return [row for row in rows if subnet_id is None or row["subnet_id"] == subnet_id]
 
 
 def list_lease6_devices(subnet_id: int = None, search: str = None, *, scope) -> list:
