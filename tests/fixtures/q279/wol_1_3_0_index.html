@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% from '_investigate.html' import investigate_link %}
+{% block title %}Wake{% endblock %}
+{% block content %}
+
+<style>
+/* static declarations live here, not in inline style attributes (docs/ui.md); a plugin page has no
+   shared stylesheet hook, so the page carries its own block */
+.wol-card-flush{padding:0}
+.wol-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:500;align-items:center;justify-content:center}
+.wol-dialog{width:min(440px,94vw);max-height:90vh;overflow-y:auto}
+/* v1.2.1 - the header's text gives way before the button does, so the button stays at the right at tablet width */
+.wol-head-text{flex:1 1 320px;min-width:0}
+{% if not rows %}
+/* v1.2.1 - the card of first steps, shown in place of an empty table */
+.first-run h3{font-size:15px;margin-bottom:12px}
+.first-run ol{padding-left:22px}
+.first-run li{margin-bottom:10px;line-height:1.6}
+.first-run li:last-child{margin-bottom:0}
+.first-run .btn{margin-left:8px}
+{% endif %}
+</style>
+
+<div class="page-header flex items-center between wrap gap-3">
+    <div class="wol-head-text">
+        <h1>{{ icon("zap", "ico-lg") }} Wake</h1>
+        <p>Send a Wake-on-LAN magic packet to a saved host below, or use the "Wake" action on a Lease, Reservation, or Device row.</p>
+    </div>
+    {% if is_admin %}
+    <button type="button" id="wol-add-btn" class="btn btn-primary" data-wol-open="wol-add-modal">{{ icon("plus") }} Save Host</button>
+    {% endif %}
+</div>
+
+{% if ipv6_enabled %}
+<div class="alert alert-info">{{ icon("info") }} Wake & Actions targets IPv4 addresses only.</div>
+{% endif %}
+
+{% if not rows %}
+{# v1.2.1 - no saved host yet: the first steps, in place of an empty table #}
+<div class="card first-run">
+    <h3>Getting started</h3>
+    <ol>
+        <li>Save a host you wake often: its MAC address, a label, and its SecureOn password if its network card asks for one.
+            {% if is_admin %}<button type="button" class="btn btn-sm btn-primary" data-wol-open="wol-add-modal">{{ icon("plus") }} Save Host</button>
+            {% else %}<span class="muted">Saving a host needs an admin.</span>{% endif %}
+            A host does not have to be saved to be woken: the "Wake" action on any Lease, Reservation, or Device row sends the packet too.</li>
+        <li>Nothing is sent until someone presses Wake: Jen then sends the magic packet to the broadcast address of the host's subnet and to its own network, writes the wake to the audit log, and shows here, for a saved host, when it was last woken and by whom.</li>
+    </ol>
+</div>
+{% else %}
+<div class="card wol-card-flush">
+<div class="table-wrap">
+<table class="rowlist">
+    <thead><tr>
+        <th>Saved host</th>
+        <th>Subnet</th>
+        <th>SecureOn password</th>
+        <th>Last woken</th>
+        <th></th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr>
+        <td data-m="primary">
+            {{ r.label or r.mac }}
+            {% if r.label %}<span class="small muted mono">({{ r.mac }})</span>{% endif %}
+        </td>
+        <td data-m="hide">{{ r.subnet_name }}{% if r.now_in %} <span class="small muted">now in {{ r.now_in }}</span>{% endif %}</td>
+        <td data-m="hide">{{ icon("shield") if r.has_secureon else '—' }}</td>
+        <td class="small muted" data-m="hide">
+            {% if r.last_woken_at %}{{ r.last_woken_at | utcfmt }}{% if r.last_woken_by %} by {{ r.last_woken_by }}{% endif %}{% else %}never{% endif %}
+        </td>
+        <td data-m="trailing">
+            <div class="flex gap-1 items-center">
+                {{ investigate_link(r.mac, "icon") }}
+                {% if is_admin %}
+                <form method="POST" action="{{ url_for('wol.wake_favorite', host_id=r.id) }}" class="contents"
+                      data-confirm="Send a wake packet to {{ r.label or r.mac }}?">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm btn-primary" title="Wake" aria-label="Wake">{{ icon("zap") }}</button>
+                </form>
+                <form method="POST" action="{{ url_for('wol.delete_favorite', host_id=r.id) }}" class="contents"
+                      data-confirm="Remove {{ r.label or r.mac }} from saved hosts?">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm btn-secondary bad" title="Delete" aria-label="Delete">{{ icon("trash") }}</button>
+                </form>
+                {% endif %}
+            </div>
+        </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+</div>
+{% endif %}
+
+{% if is_admin %}
+<div id="wol-add-modal" class="wol-modal">
+<div class="card wol-dialog">
+    <div class="flex between items-center mb-3">
+        <h3>{{ icon("plus") }} Save Host</h3>
+        <button id="wol-add-close-btn" class="btn btn-sm btn-secondary" aria-label="Close">{{ icon("x") }}</button>
+    </div>
+    <form method="POST" action="{{ url_for('wol.add_favorite') }}" id="wol-add-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+            <label>MAC address</label>
+            <input type="text" name="mac" id="wol-mac" list="wol-candidates" class="mono" placeholder="aa:bb:cc:dd:ee:ff" required autocomplete="off">
+            <datalist id="wol-candidates">
+                {% for c in candidates %}
+                <option value="{{ c.mac }}">{{ c.label or c.mac }}</option>
+                {% endfor %}
+            </datalist>
+        </div>
+        <div class="form-group">
+            <label>Label <span class="small muted">(optional)</span></label>
+            <input type="text" name="label" id="wol-label" maxlength="100" autocomplete="off">
+        </div>
+        <div class="form-group">
+            <label>IP <span class="small muted">(optional — kept with the saved host; the subnet comes from the MAC)</span></label>
+            <input type="text" name="ip" id="wol-ip" class="mono" autocomplete="off">
+        </div>
+        <div class="form-group">
+            <label>SecureOn password <span class="small muted">(optional — leave blank to keep the saved one)</span></label>
+            <input type="text" name="secureon" class="mono" placeholder="aa:bb:cc:dd" autocomplete="off">
+        </div>
+        <div class="flex gap-2 mt-3">
+            <button type="submit" class="btn btn-primary">Save Host</button>
+            <button type="button" id="wol-add-cancel-btn" class="btn btn-secondary">Cancel</button>
+        </div>
+    </form>
+</div>
+</div>
+{% endif %}
+
+<script nonce="{{ csp_nonce }}">
+function _wolModal(id, show) {
+    document.getElementById(id).style.display = show ? 'flex' : 'none';
+}
+{% if is_admin %}
+var WOL_CANDIDATES = {{ candidates|tojson }};
+// v1.2.1 - every button that opens the dialog names it in data-wol-open (the header's and the first steps')
+document.querySelectorAll('[data-wol-open]').forEach(function(btn) {
+    btn.addEventListener('click', function() { _wolModal(btn.getAttribute('data-wol-open'), true); });
+});
+document.getElementById('wol-add-close-btn').addEventListener('click', function() { _wolModal('wol-add-modal', false); });
+document.getElementById('wol-add-cancel-btn').addEventListener('click', function() { _wolModal('wol-add-modal', false); });
+document.getElementById('wol-add-modal').addEventListener('click', function(e) { if (e.target === this) _wolModal('wol-add-modal', false); });
+document.getElementById('wol-mac').addEventListener('input', function() {
+    var match = WOL_CANDIDATES.find(function(c) { return c.mac === this.value; }.bind(this));
+    if (!match) return;
+    var labelField = document.getElementById('wol-label');
+    if (!labelField.value) labelField.value = match.label || '';
+    document.getElementById('wol-ip').value = match.ip || '';
+});
+document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') _wolModal('wol-add-modal', false);
+});
+{% endif %}
+</script>
+
+{% endblock %}

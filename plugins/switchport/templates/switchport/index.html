@@ -31,7 +31,7 @@
 </div>
 
 {% if ipv6_enabled %}
-<div class="alert alert-info">{{ icon("info") }} Switch Port Locator tracks IPv4-identified MACs only.</div>
+<div class="alert alert-info">{{ icon("info") }} Switch Port Locator finds a MAC on a switch port, whichever address family the client uses. A switch itself may be addressed by an IPv6 address: it belongs to the IPv4 subnet its IPv6 subnet is paired with, and a switch whose IPv6 subnet has no pair is for accounts that can see every subnet.</div>
 {% endif %}
 
 {# v1.1.6 - Locate has nothing to search until a switch exists, so it is not drawn then. A MAC that was asked for (the
@@ -156,6 +156,7 @@
         <div class="form-group">
             <label>Host</label>
             <input type="text" name="host" maxlength="255" required autocomplete="off" placeholder="10.0.0.2">
+            {% if ipv6_enabled %}<div class="form-hint">A hostname, an IPv4 address or an IPv6 address (not link-local, no zone, no brackets).</div>{% endif %}
         </div>
         <div class="form-group">
             <label>SNMP community</label>

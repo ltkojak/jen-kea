@@ -314,9 +314,11 @@ def _wd_nothing_created(db, ctx):
 
 
 def _ds_b_untouched(db, ctx):
-    row = _one(db, "SELECT enabled FROM ds_targets WHERE id=%s", (DS_B,))
+    row = _one(db, "SELECT enabled, publish_ipv6 FROM ds_targets WHERE id=%s", (DS_B,))
     if row is None:
         return "the subnet-B DNS-sync target was DELETED"
+    if row["publish_ipv6"] != 0:
+        return "the subnet-B DNS-sync target had its AAAA switch turned on"
     return "" if row["enabled"] == 1 else "the subnet-B DNS-sync target was toggled"
 
 
@@ -626,6 +628,17 @@ ROWS = [
         "dns-sync toggle B's target",
         "POST",
         f"/network/dns-sync/targets/{DS_B}/toggle",
+        None,
+        UI,
+        _DENY,
+        (),
+        _ds_b_untouched,
+        {},
+    ),
+    (
+        "dns-sync set AAAA records of B's target",
+        "POST",
+        f"/network/dns-sync/targets/{DS_B}/ipv6",
         None,
         UI,
         _DENY,

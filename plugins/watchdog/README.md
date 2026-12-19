@@ -2,11 +2,11 @@
 
 Probes chosen hosts on a schedule and alerts when one stops answering, and again when it comes back. [Network Discovery](https://github.com/ltkojak/jen-plugin-network-discovery) alerts when an *unknown* host appears; nothing alerts when a *known* host disappears — this plugin fills that gap.
 
-> **IPv4 only.** Probing targets an IPv4 address. This isn't a bug or a gap to report — it's a deliberate scope decision, the same one every other bundled plugin makes.
+> **IPv4 and IPv6 (since 1.3.0).** A target's address may be an IPv4 or an IPv6 address; see *IPv6 targets* below. Nothing IPv6 is shown, read or stored unless a target has an IPv6 address or IPv6 is switched on in Jen.
 
 ## Requirements
 
-- [Jen](https://github.com/ltkojak/jen-kea) v5.68.0 or later
+- [Jen](https://github.com/ltkojak/jen-kea) v7.4.0 or later (1.3.0 reads Kea's IPv6 reservations through Jen)
 - `ping` on the Jen host for ICMP targets — Ubuntu's `/usr/bin/ping` (package `iputils-ping`) carries `cap_net_raw`, so a single unprivileged `ping -c 1` works the same way Network Discovery's neighbour-table read does; Settings → Plugins offers an **Install** button on a systemd host (through Jen's root-run plugin service)
 
 ## Why ping works unprivileged
@@ -28,11 +28,19 @@ Jen runs as an unprivileged service user. Sending a raw ICMP echo request normal
 - **JSON API**: `GET /api/v1/plugins/watchdog/targets` (read key), `POST …/targets` (write key), both scoped to the calling key's accessible subnets
 - Respects Jen subnet access control: a target on an address inside a Kea subnet is visible only to users who can see that subnet; a target on an address in *no* Kea subnet at all (an unmanaged network) is visible only to unrestricted users, the same rule IPAM Lite's own unmanaged subnets use. Every route judges the target's own stored subnet (never a `subnet_id` the caller typed): history, pause/resume and delete included, and a target the caller cannot see is answered like one that does not exist. Adding, pausing, resuming and deleting targets all need admin — viewers are read-only
 
+## IPv6 targets
+
+A target's address may be an IPv6 address (since 1.3.0). It is stored compressed and in lower case, so two spellings of one host are one target (`wd_targets.ip` is widened to 45 characters by migration 5). Not accepted, each with its own sentence on the page and in the API's answer: an address with a zone index (`fe80::1%eth0`), a link-local address (`fe80::/10`, valid on one link only, which Jen's host cannot name), and an IPv4-mapped address (`::ffff:10.0.0.5`, which is the IPv4 address: enter it as that). An IPv6 address is accepted whether IPv6 is on in Jen or not, because a probe needs no Kea; the page only offers it as an example, and offers Kea's IPv6 reservations in the picker, when IPv6 is on.
+
+A target's subnet is an IPv4 subnet id. An IPv6 address belongs to the IPv4 subnet its IPv6 subnet is **paired** with (Jen's `paired_subnet4_id`), and to no subnet when that IPv6 subnet has no pair or none holds the address. A target in no subnet is visible to accounts and API keys that see every subnet only, the same rule as an IPv4 address in no Kea subnet.
+
+An IPv6 ping is `ping -6 -c 1 -W 1 <address>`; a TCP probe connects to the address. On a Jen host with no IPv6 (the kernel has none, or there is no route or source address for it) an IPv6 target is *could not probe*, never *down*. With IPv6 on, the Add Target picker also lists each address of Kea's IPv6 reservations (never a delegated prefix), and when Jen could not read a half of the list the picker says so under the field with the sentence Jen's store gave.
+
 ## Probing budget
 
 Every due target is probed through one shared 8-thread pool, one run at a time, budgeted at 30 seconds total per periodic tick — which runs every 5 minutes, Jen's own floor for any plugin's periodic job; a target's own 1-minute interval choice means "checked on every tick", not literally once a minute. A run that takes longer than its budget just leaves the slowest targets for the next tick rather than blocking it — a watchdog that hangs waiting on itself would be a poor watchdog.
 
-A probe has three answers: the host answered, the host was asked and did not answer, and *could not probe* — `ping` is not installed or reported an error of its own (it may not open its socket, or the Jen host has no route to that network), or the Jen process ran out of file descriptors. Only the second counts toward "down". A probe that could not be made stores no check, leaves the target's state and failure count as they were, and shows its sentence under the state on the page; the next tick asks again. A check is stored with the start of the tick that made it, so a 5-minute target is checked on every tick however long the run before it took.
+A probe has three answers: the host answered, the host was asked and did not answer, and *could not probe* — `ping` is not installed or reported an error of its own (it may not open its socket, or the Jen host has no route to that network), the Jen process ran out of file descriptors, or (since 1.3.0) the probe itself broke inside Jen with an error that is not a socket's answer. A `ping` that does not come back in time is *no reply*, a failed check. Only the second counts toward "down". A probe that could not be made stores no check, leaves the target's state and failure count as they were, and shows its sentence under the state on the page; the next tick asks again. A check is stored with the start of the tick that made it, so a 5-minute target is checked on every tick however long the run before it took.
 
 ## Recorded for the audit trail, not displayed
 

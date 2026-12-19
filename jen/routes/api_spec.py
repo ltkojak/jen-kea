@@ -36,7 +36,9 @@ def build_spec(version: str, base_url: str = "") -> dict:
             "description": (
                 "Jen's integration API. Reads for Home Assistant, Zabbix and scripts; "
                 "writes for reservations, device names and subnet notes with a key that has write access. "
-                "Nothing that edits a Kea configuration file is exposed here. Plugin endpoints, "
+                "A reservation write is made where Kea keeps its reservations, for IPv4 and for IPv6: in its database of reservations "
+                "through its own commands, else in its configuration file, which Jen changes over SSH and then restarts the daemon. "
+                "The IPv6 routes (subnets6, leases6, reservations6) answer 404 while IPv6 is off in Jen. Plugin endpoints, "
                 "mounted under /api/v1/plugins/<plugin_id>/…, use the same Bearer key "
                 "and the same write flag but are not listed here — each plugin documents its own "
                 "endpoints in its README. This document itself is served at GET /api/v1/openapi.json "
@@ -93,6 +95,7 @@ def build_spec(version: str, base_url: str = "") -> dict:
                                     "up": {"type": "boolean", "nullable": True},
                                     "version": {"type": "string", "nullable": True},
                                     "checked_at": {"type": "string", "nullable": True},
+                                    "kea6": {"$ref": "#/components/schemas/Kea6Health"},
                                 },
                             },
                         },
@@ -152,6 +155,157 @@ def build_spec(version: str, base_url: str = "") -> dict:
                         "count": {"type": "integer"},
                     },
                 },
+                "Subnet6": {
+                    "type": "object",
+                    "description": "An IPv6 subnet. A figure that could not be read, or that does not exist (a pool that is not finite has no capacity), is null, never 0; `not_read` holds the sentence for each figure that could not be read.",
+                    "properties": {
+                        "id": {
+                            "type": "integer",
+                            "description": "The IPv6 subnet's own id: a numbering of its own, not an IPv4 subnet's.",
+                        },
+                        "name": {"type": "string"},
+                        "cidr": {"type": "string"},
+                        "paired_subnet4_id": {
+                            "type": "integer",
+                            "nullable": True,
+                            "description": "The IPv4 subnet this one is paired with; a key limited to IPv4 subnets reaches an IPv6 subnet only through its pair.",
+                        },
+                        "active": {"type": "integer", "nullable": True, "description": "Current leases of every type."},
+                        "reserved": {
+                            "type": "integer",
+                            "nullable": True,
+                            "description": "Clients with a reservation in the subnet.",
+                        },
+                        "na_capacity": {"type": "integer", "nullable": True},
+                        "na_used": {"type": "integer", "nullable": True},
+                        "na_pct": {"type": "number", "nullable": True},
+                        "pd_capacity": {"type": "integer", "nullable": True},
+                        "pd_used": {"type": "integer", "nullable": True},
+                        "pd_pct": {"type": "number", "nullable": True},
+                        "not_read": {"type": "array", "items": {"type": "string"}},
+                    },
+                },
+                "Subnet6List": {
+                    "type": "object",
+                    "properties": {
+                        "subnets": {"type": "array", "items": {"$ref": "#/components/schemas/Subnet6"}},
+                        "count": {"type": "integer"},
+                    },
+                },
+                "Lease6": {
+                    "type": "object",
+                    "properties": {
+                        "address": {
+                            "type": "string",
+                            "description": "A delegated prefix is given by its own address, with `prefix_len`.",
+                        },
+                        "prefix_len": {"type": "integer", "description": "128 for an address."},
+                        "lease_type": {"type": "string", "enum": ["IA_NA", "IA_TA", "IA_PD"]},
+                        "duid": {"type": "string", "description": "Capital hex, no separators."},
+                        "iaid": {"type": "integer"},
+                        "mac": {
+                            "type": "string",
+                            "description": "Kea's captured hardware address, else the one inside the DUID, else empty.",
+                        },
+                        "mac_source": {"type": "string", "enum": ["hwaddr", "duid", ""]},
+                        "hostname": {"type": "string"},
+                        "subnet_id": {"type": "integer"},
+                        "subnet_name": {"type": "string"},
+                        "obtained": {"type": "string", "nullable": True},
+                        "expires": {"type": "string", "nullable": True},
+                        "valid_lifetime": {"type": "integer"},
+                        "expired": {"type": "boolean"},
+                    },
+                },
+                "Lease6List": {
+                    "type": "object",
+                    "properties": {
+                        "leases": {"type": "array", "items": {"$ref": "#/components/schemas/Lease6"}},
+                        "count": {"type": "integer", "description": "The leases in this answer."},
+                        "total": {
+                            "type": "integer",
+                            "description": "Every lease the filters select, before `limit` and `page`.",
+                        },
+                    },
+                },
+                "Lease6ByDuid": {
+                    "type": "object",
+                    "description": "One DUID can hold an address and a delegated prefix at once: every current lease it has in a subnet the key may see.",
+                    "properties": {
+                        "duid": {"type": "string"},
+                        "leases": {"type": "array", "items": {"$ref": "#/components/schemas/Lease6"}},
+                    },
+                },
+                "Reservation6": {
+                    "type": "object",
+                    "properties": {
+                        "key": {
+                            "type": "string",
+                            "nullable": True,
+                            "description": "The reservation's name: 6~<IPv6 subnet id>~<identifier type>~<identifier in hex>. What DELETE /api/v1/reservations6/{res_key} takes.",
+                        },
+                        "subnet_id": {
+                            "type": "integer",
+                            "nullable": True,
+                            "description": "null for a global reservation (kea-dhcp6's own, not in a subnet).",
+                        },
+                        "subnet_name": {"type": "string", "description": '"Global" for a global reservation.'},
+                        "identifier_type": {
+                            "type": "string",
+                            "description": "duid, hw-address, or another kind kea-dhcp6 has.",
+                        },
+                        "identifier": {"type": "string", "description": "Colon-separated lowercase bytes."},
+                        "hostname": {"type": "string"},
+                        "addresses": {"type": "array", "items": {"type": "string"}},
+                        "prefixes": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Delegated prefixes, address/length.",
+                        },
+                        "source": {
+                            "type": "string",
+                            "enum": ["database", "config"],
+                            "description": "Where kea-dhcp6 keeps the reservation: a hosts database, or its configuration file",
+                        },
+                    },
+                },
+                "Reservation6List": {
+                    "type": "object",
+                    "properties": {
+                        "reservations": {"type": "array", "items": {"$ref": "#/components/schemas/Reservation6"}},
+                        "count": {"type": "integer", "description": "The reservations in this answer."},
+                        "total": {
+                            "type": "integer",
+                            "description": "Every reservation the filters select, before `limit` and `page`.",
+                        },
+                    },
+                },
+                "Reservation6Create": {
+                    "type": "object",
+                    "required": ["subnet_id", "identifier_type", "identifier"],
+                    "description": "At least one of `addresses`, `prefixes` and `hostname`.",
+                    "properties": {
+                        "subnet_id": {"type": "integer", "description": "An IPv6 subnet id."},
+                        "identifier_type": {"type": "string", "enum": ["duid", "hw-address"]},
+                        "identifier": {
+                            "type": "string",
+                            "description": "Hex, with or without colons; a hardware address is 6 bytes.",
+                        },
+                        "hostname": {"type": "string"},
+                        "addresses": {"type": "array", "items": {"type": "string"}, "example": ["2001:db8:1::50"]},
+                        "prefixes": {"type": "array", "items": {"type": "string"}, "example": ["2001:db8:2::/56"]},
+                    },
+                },
+                "Reservation6Deleted": {
+                    "type": "object",
+                    "properties": {
+                        "deleted": {"type": "string", "description": "The key the request named."},
+                        "copy_remains": {
+                            "type": "boolean",
+                            "description": "Present (true) when the reservation was taken out of kea-dhcp6's configuration file and its database of reservations holds a copy that Kea uses now.",
+                        },
+                    },
+                },
                 "PacketHealth": {
                     "type": "object",
                     "nullable": True,
@@ -176,6 +330,17 @@ def build_spec(version: str, base_url: str = "") -> dict:
                         "ha_state": {"type": "string", "nullable": True},
                         "version": {"type": "string"},
                         "packet_health": {"$ref": "#/components/schemas/PacketHealth"},
+                        "kea6": {"$ref": "#/components/schemas/Kea6Health"},
+                    },
+                },
+                "Kea6Health": {
+                    "type": "object",
+                    "description": "This server's kea-dhcp6, as Jen last learned it (cached: nothing is asked of Kea for this request). Present only while IPv6 is on in Jen. `configured` and `up` are null when nothing is known yet; `configured` false means Jen has no kea-dhcp6 address for the server, and then `up` is null.",
+                    "properties": {
+                        "configured": {"type": "boolean", "nullable": True},
+                        "up": {"type": "boolean", "nullable": True},
+                        "version": {"type": "string", "nullable": True},
+                        "checked_at": {"type": "string", "nullable": True},
                     },
                 },
                 "ServerList": {
@@ -466,6 +631,13 @@ def build_spec(version: str, base_url: str = "") -> dict:
                     "responses": {"200": _resp("OK", "ServerList"), "401": _ERR},
                 }
             },
+            "/api/v1/subnets6": {
+                "get": {
+                    "summary": "IPv6 subnets with their lease, reservation and pool figures (404 while IPv6 is off)",
+                    "security": [_KEY],
+                    "responses": {"200": _resp("OK", "Subnet6List"), "401": _ERR, "404": _ERR, "503": _ERR},
+                }
+            },
             "/api/v1/events": {
                 "get": {
                     "summary": "Raw event stream rows",
@@ -507,6 +679,41 @@ def build_spec(version: str, base_url: str = "") -> dict:
                     "security": [_KEY],
                     "parameters": [{"name": "mac", "in": "path", "required": True, "schema": {"type": "string"}}],
                     "responses": {"200": _resp("OK", "Lease"), "401": _ERR, "404": _ERR},
+                }
+            },
+            "/api/v1/leases6": {
+                "get": {
+                    "summary": "Current IPv6 leases, a page at a time (404 while IPv6 is off)",
+                    "security": [_KEY],
+                    "parameters": [
+                        _q("subnet", "IPv6 subnet name or id"),
+                        _q("type", "na (addresses) or pd (delegated prefixes)"),
+                        _q("search", "Part of an address, a hostname or a DUID"),
+                        _q("expired", "1: include leases past their end"),
+                        _q("limit", "Rows per page, 1 to 1000, default 200", "integer"),
+                        _q("page", "Page number, from 1", "integer"),
+                    ],
+                    "responses": {
+                        "200": _resp("OK", "Lease6List"),
+                        "400": _ERR,
+                        "401": _ERR,
+                        "404": _ERR,
+                        "503": _ERR,
+                    },
+                }
+            },
+            "/api/v1/leases6/{duid}": {
+                "get": {
+                    "summary": "One client's current IPv6 leases, by DUID (hex, with or without colons)",
+                    "security": [_KEY],
+                    "parameters": [{"name": "duid", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "responses": {
+                        "200": _resp("OK", "Lease6ByDuid"),
+                        "400": _ERR,
+                        "401": _ERR,
+                        "404": _ERR,
+                        "503": _ERR,
+                    },
                 }
             },
             "/api/v1/devices": {
@@ -610,6 +817,68 @@ def build_spec(version: str, base_url: str = "") -> dict:
                         "404": _ERR,
                         "429": _ERR,
                         "502": _ERR,
+                    },
+                }
+            },
+            "/api/v1/reservations6": {
+                "get": {
+                    "summary": "IPv6 reservations wherever kea-dhcp6 keeps them, a page at a time; a 503 where the configuration file's reservations could not be read (404 while IPv6 is off)",
+                    "security": [_KEY],
+                    "parameters": [
+                        _q("subnet", "IPv6 subnet name or id"),
+                        _q("search", "Part of a hostname, an identifier, an address or a prefix"),
+                        _q("limit", "Rows per page, 1 to 1000, default 200", "integer"),
+                        _q("page", "Page number, from 1", "integer"),
+                    ],
+                    "responses": {
+                        "200": _resp("OK", "Reservation6List"),
+                        "400": _ERR,
+                        "401": _ERR,
+                        "404": _ERR,
+                        "503": _ERR,
+                    },
+                },
+                "post": {
+                    "summary": "Create an IPv6 reservation: in kea-dhcp6's hosts database through its own commands, else in its configuration file (write key)",
+                    "security": [_KEY],
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {"schema": {"$ref": "#/components/schemas/Reservation6Create"}}
+                        },
+                    },
+                    "responses": {
+                        "201": _resp("Created", "Reservation6"),
+                        "400": _ERR,
+                        "401": _ERR,
+                        "403": _ERR,
+                        "404": _ERR,
+                        "409": {
+                            "description": "That client or an address is already reserved in the subnet, or kea-dhcp6's configuration file was not changed (the reason in `error`)",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+                        },
+                        "429": _ERR,
+                        "502": {
+                            "description": "Kea refused (its own message in `error`)",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+                        },
+                        "503": _ERR,
+                    },
+                },
+            },
+            "/api/v1/reservations6/{res_key}": {
+                "delete": {
+                    "summary": "Delete an IPv6 reservation by its key (write key)",
+                    "security": [_KEY],
+                    "parameters": [{"name": "res_key", "in": "path", "required": True, "schema": {"type": "string"}}],
+                    "responses": {
+                        "200": _resp("Deleted", "Reservation6Deleted"),
+                        "401": _ERR,
+                        "403": _ERR,
+                        "404": _ERR,
+                        "429": _ERR,
+                        "502": _ERR,
+                        "503": _ERR,
                     },
                 }
             },

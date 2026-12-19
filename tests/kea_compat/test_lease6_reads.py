@@ -37,7 +37,8 @@ import pytest
 
 from jen import extensions
 from jen.services import kea as kea_svc
-from jen.services import kea_store
+from jen.services import kea6 as kea6_svc
+from jen.services import kea_store, plugin_store
 from jen.services.kea_store import api_engine6
 from jen.services.kea_store.model import INFINITE_LIFETIME, LEASE6_SORTS, Lease6Query, Scope, StoreUnavailable
 
@@ -622,6 +623,75 @@ class TestARealKeaDhcp6WithoutTheHook:
                 call()
             assert raised.value.sentence == sentence
         assert api_engine6.SNAPSHOT6.facts() is None, "a failed walk is never kept"
+
+    def test_every_read_a_plugin_has_raises_with_that_sentence_and_none_answers_an_empty_list(self, monkeypatch):
+        """(Q279) `plugin_api.leases6` and its two neighbors over this daemon: the sentence that names the missing hook, never `[]`."""
+        monkeypatch.setattr(kea6_svc, "is_ipv6_enabled", lambda: True)
+        sentence = api_engine6.NO_HOOK.format(server=SERVER["name"])
+        for call in (
+            plugin_store.leases6,
+            lambda: plugin_store.leases6_of_subnet(1),
+            lambda: plugin_store.leases6_of_duid(duid(1)),
+        ):
+            api_engine6.SNAPSHOT6.drop()
+            with pytest.raises(StoreUnavailable) as raised:
+                call()
+            assert raised.value.sentence == sentence
+
+
+# ── what a plugin reads ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def as_a_plugin_reads_it(row) -> dict:
+    """The door's row of a lease as `plugin_api.leases6` gives it: eight keys, the hardware address only where Kea captured it."""
+    return {
+        "address": row["address"],
+        "prefix_len": row["prefix_len"],
+        "lease_type": row["lease_type_name"],
+        "duid_hex": row["duid_hex"],
+        "iaid": row["iaid"],
+        "mac_hex": row["mac"].replace(":", "").upper() if row["mac_source"] == "hwaddr" else "",
+        "hostname": row["hostname"],
+        "subnet_id": row["subnet_id"],
+    }
+
+
+@needs_hook
+class TestAPluginReadsWhatTheDoorReads:
+    """(Q279) `plugin_api.leases6`, `leases6_of_subnet` and `leases6_of_duid` against this daemon (and, in the run on the lease-file daemon, that
+    one): the rows are the door's, as a plugin is given them. The same file runs against both daemons, so both stores are asked."""
+
+    @pytest.fixture(autouse=True)
+    def _ipv6_is_on(self, monkeypatch):
+        monkeypatch.setattr(kea6_svc, "is_ipv6_enabled", lambda: True)
+
+    def test_every_current_lease_is_the_door_s_row_in_a_plugin_s_shape(self, seeded):
+        got = {row["address"]: row for row in plugin_store.leases6() if row["address"] in OURS}
+        door = {row["address"]: as_a_plugin_reads_it(row) for row in mine(show_expired=True).rows if not row["expired"]}
+        assert got == door
+        assert set(got) == {seed["address"] for seed in SEEDS if current(seed)}
+        assert all(
+            set(row) == {"address", "prefix_len", "lease_type", "duid_hex", "iaid", "mac_hex", "hostname", "subnet_id"}
+            for row in got.values()
+        )
+        assert (
+            got["2001:db8:1::2761"]["mac_hex"] == "0276AA000001"
+        )  # the one lease Kea was given a hardware address for
+        assert {row["mac_hex"] for address, row in got.items() if address != "2001:db8:1::2761"} == {""}
+        assert got["2001:db8:8000:2700::"]["lease_type"] == "IA_PD" and got["2001:db8:8000:2700::"]["prefix_len"] == 56
+
+    def test_one_subnet_and_one_duid(self, seeded):
+        in_one = {row["address"] for row in plugin_store.leases6_of_subnet(1) if row["address"] in OURS}
+        assert in_one == {seed["address"] for seed in SEEDS if seed["subnet"] == 1 and current(seed)}
+        found = plugin_store.leases6_of_duid(duid(1).replace(":", "-"))
+        assert [row["address"] for row in found] == ["2001:db8:1::2761"]
+        assert plugin_store.leases6_of_duid("00:03:00:01:02:76:00:00:00:ee") == []
+
+    def test_a_daemon_that_does_not_answer_is_a_raise(self, seeded, monkeypatch):
+        monkeypatch.setitem(SERVER, "api6_url", "http://127.0.0.1:1/")
+        api_engine6.SNAPSHOT6.drop()
+        with pytest.raises(StoreUnavailable):
+            plugin_store.leases6()
 
 
 # ── both engines on one real Kea ────────────────────────────────────────────────────────────────────────────────────────────────────────

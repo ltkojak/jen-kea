@@ -45,7 +45,7 @@
         <p class="u-8a77e5"><strong class="u-f045bb">Authentication:</strong> All endpoints (except <code class="mono-box">/api/v1/health</code>) require an API key in the request header:</p>
         <pre class="code-block">Authorization: Bearer YOUR_API_KEY</pre>
         <p class="u-8a77e5"><strong class="u-f045bb">Response format:</strong> All responses are JSON. Errors return <code class="mono-box">{"error": "message"}</code> with an appropriate HTTP status code.</p>
-        <p class="u-8a77e5"><strong class="u-f045bb">Read keys and write keys.</strong> A key without <em>Allow writes</em> can only read. A key with it may also create and delete reservations, edit device names and owners, and set subnet notes, always within the key's subnet scope. The API never edits Kea's configuration files.</p>
+        <p class="u-8a77e5"><strong class="u-f045bb">Read keys and write keys.</strong> A key without <em>Allow writes</em> can only read. A key with it may also create and delete reservations, edit device names and owners, and set subnet notes, always within the key's subnet scope. A reservation is written where Kea keeps it: in its hosts database, else in its configuration file, which Jen changes over SSH and then restarts the daemon. Nothing else in a Kea configuration is exposed here. The IPv6 endpoints answer 404 while IPv6 is off in Jen.</p>
         <p class="u-8a77e5"><strong class="u-f045bb">Subnet scope:</strong> each key has its own subnet access, set independently when the key is created{% if current_user.is_admin_or_above %} (<a href="/settings/api-keys">manage keys</a>){% endif %} — it is not tied to whoever created it. A key restricted to specific subnets returns empty results / 404s for anything outside its scope, the same as if that data didn't exist.</p>
     </div>
 </div>
@@ -178,6 +178,78 @@
         "params": [],
         "example_path": "/api/v1/reservations/30~hw-address~aabbccddeeff",
         "example_response": '{\n  "deleted": "30~hw-address~aabbccddeeff",\n  "key": "30~hw-address~aabbccddeeff",\n  "ip": "10.10.30.50",\n  "mac": "aa:bb:cc:dd:ee:ff",\n  "subnet_id": 30\n}'
+    },
+    {
+        "method": "GET",
+        "path": "/api/v1/subnets6",
+        "title": "IPv6 Subnets",
+        "auth": true,
+        "desc": "Returns the IPv6 subnets the key may see with their current leases, reserved clients and, for a subnet with a pool of a finite size, the use of its address and delegated-prefix pools. A figure that could not be read is null, never 0, and not_read says why. A key limited to IPv4 subnets sees an IPv6 subnet only through the IPv4 subnet it is paired with. 404 while IPv6 is off in Jen.",
+        "params": [],
+        "example_path": "/api/v1/subnets6",
+        "example_response": '{\n  "count": 1,\n  "subnets": [\n    {\n      "id": 10,\n      "name": "Production v6",\n      "cidr": "2001:db8:10::/64",\n      "paired_subnet4_id": 1,\n      "active": 12,\n      "reserved": 3,\n      "na_capacity": 256,\n      "na_used": 10,\n      "na_pct": 3.9,\n      "pd_capacity": null,\n      "pd_used": null,\n      "pd_pct": null,\n      "not_read": []\n    }\n  ]\n}'
+    },
+    {
+        "method": "GET",
+        "path": "/api/v1/leases6",
+        "title": "IPv6 Leases",
+        "auth": true,
+        "desc": "Returns current IPv6 leases, a page at a time: count is the rows in this answer and total is every lease the filters select. lease_type is IA_NA, IA_TA or IA_PD; duid is capital hex with no separators. 503 with the reason where the leases could not be read: never an empty list.",
+        "params": [
+            {"name": "subnet", "desc": "Filter by IPv6 subnet name or ID"},
+            {"name": "type", "desc": "na (addresses) or pd (delegated prefixes)"},
+            {"name": "search", "desc": "Part of an address, a hostname or a DUID"},
+            {"name": "expired", "desc": "1 to include leases past their end"},
+            {"name": "limit", "desc": "Rows per page (default: 200, max: 1000)"},
+            {"name": "page", "desc": "Page number, from 1"}
+        ],
+        "example_path": "/api/v1/leases6?type=pd",
+        "example_response": '{\n  "count": 1,\n  "total": 1,\n  "leases": [\n    {\n      "address": "2001:db8:f000::",\n      "prefix_len": 56,\n      "lease_type": "IA_PD",\n      "duid": "00030001AABBCC270001",\n      "iaid": 2,\n      "mac": "aa:bb:cc:27:00:01",\n      "mac_source": "duid",\n      "hostname": "",\n      "subnet_id": 10,\n      "subnet_name": "Production v6",\n      "obtained": "2026-04-22T10:00:00",\n      "expires": "2026-04-23T10:00:00",\n      "valid_lifetime": 86400,\n      "expired": false\n    }\n  ]\n}'
+    },
+    {
+        "method": "GET",
+        "path": "/api/v1/leases6/{duid}",
+        "title": "One Client's IPv6 Leases",
+        "auth": true,
+        "desc": "Returns every current IPv6 lease of one DUID (hex, with or without colons) in the subnets the key may see: an address and a delegated prefix come together. 404 for no lease and for a lease of a subnet the key may not see, one answer for both.",
+        "params": [],
+        "example_path": "/api/v1/leases6/00030001aabbcc270001",
+        "example_response": '{\n  "duid": "00030001AABBCC270001",\n  "leases": []\n}'
+    },
+    {
+        "method": "GET",
+        "path": "/api/v1/reservations6",
+        "title": "List IPv6 Reservations",
+        "auth": true,
+        "desc": "Returns IPv6 reservations wherever kea-dhcp6 keeps them (its hosts database, its configuration file), a page at a time. A global reservation has subnet_id null and is for a key with every subnet. 503 with the reason where kea-dhcp6 did not answer for its configuration file: never a short list.",
+        "params": [
+            {"name": "subnet", "desc": "Filter by IPv6 subnet name or ID"},
+            {"name": "search", "desc": "Part of a hostname, an identifier, an address or a prefix"},
+            {"name": "limit", "desc": "Rows per page (default: 200, max: 1000)"},
+            {"name": "page", "desc": "Page number, from 1"}
+        ],
+        "example_path": "/api/v1/reservations6?subnet=10",
+        "example_response": '{\n  "count": 1,\n  "total": 1,\n  "reservations": [\n    {\n      "key": "6~10~duid~00030001aabbcc270001",\n      "subnet_id": 10,\n      "subnet_name": "Production v6",\n      "identifier_type": "duid",\n      "identifier": "00:03:00:01:aa:bb:cc:27:00:01",\n      "hostname": "printer",\n      "addresses": ["2001:db8:10::50"],\n      "prefixes": [],\n      "source": "database"\n    }\n  ]\n}'
+    },
+    {
+        "method": "POST",
+        "path": "/api/v1/reservations6",
+        "title": "Create IPv6 Reservation (write key)",
+        "auth": true,
+        "desc": "Creates an IPv6 reservation where kea-dhcp6 keeps new ones: its hosts database through its own commands, else its configuration file as one change set (Jen changes the file over SSH and restarts the daemon). JSON body: subnet_id, identifier_type (duid or hw-address), identifier (required); hostname, addresses, prefixes (optional lists; at least one of the three). The checks and their sentences are the Add IPv6 Reservation page's. 400 for a field, 404 for a subnet the key may not see (the same answer as one that does not exist), 409 for a client or an address already reserved or a configuration file that was not changed, 502 with Kea's own message, 503 where a read could not be made.",
+        "params": [],
+        "example_path": "/api/v1/reservations6",
+        "example_response": '{\n  "key": "6~10~duid~00030001aabbcc270001",\n  "subnet_id": 10,\n  "subnet_name": "Production v6",\n  "identifier_type": "duid",\n  "identifier": "00:03:00:01:aa:bb:cc:27:00:01",\n  "hostname": "printer",\n  "addresses": ["2001:db8:10::50"],\n  "prefixes": [],\n  "source": "database"\n}'
+    },
+    {
+        "method": "DELETE",
+        "path": "/api/v1/reservations6/{key}",
+        "title": "Delete IPv6 Reservation by Key (write key)",
+        "auth": true,
+        "desc": "Deletes the IPv6 reservation with that key: 6, the IPv6 subnet id, the identifier's type and the identifier in hex, joined by ~. 404 for a key that names nothing the key may act on, one answer for all of them. copy_remains is true when the reservation was removed from kea-dhcp6's configuration file and the hosts database holds a copy of it that kea-dhcp6 uses now.",
+        "params": [],
+        "example_path": "/api/v1/reservations6/6~10~duid~00030001aabbcc270001",
+        "example_response": '{\n  "deleted": "6~10~duid~00030001aabbcc270001"\n}'
     },
     {
         "method": "PATCH",

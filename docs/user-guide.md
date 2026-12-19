@@ -517,7 +517,7 @@ Enter a fully-qualified hostname in the lookup field and click **Lookup** to que
 **Subnet utilization high** fires when a subnet's pools are at or above the threshold (Settings → Alerts, default 80 %) and **Subnet utilization
 recovery** when they drop back; **Pool exhaustion warning** fires when the free addresses in the whole subnet are at or below the setting (default 5) and
 the new **Pool exhaustion recovery** when they climb back to that number plus a margin of a fifth of it, at least 2 (7 free by default), so a subnet
-hovering at the line does not flip between the two. Tick *Pool exhaustion recovery* on a channel to hear about the recovery; the existing channels keep
+hovering at the line does not flip between the two. A pool no larger than the free-addresses setting is below the line from the start, so it raises the warning once, with no lease in it, and its recovery never comes. Tick *Pool exhaustion recovery* on a channel to hear about the recovery; the existing channels keep
 the types they had. Each is sent **once per episode**: before this release the exhaustion warning was repeated on every check for as long as the subnet
 was low, and a Jen restart (every upgrade) re-sent every utilization and packet-health alert whose condition was still true and never sent the recovery
 for one that cleared while Jen was down. Jen now remembers, in its settings, which side each condition is on, so a restart sends nothing new and a
@@ -645,7 +645,7 @@ With IPv6 enabled, a device row shows its current IPv6 address(es) in an **IPv6*
 
 ## API Keys
 
-Jen provides a read-only REST API for integration with tools like Home Assistant, Zabbix, and custom scripts.
+Jen provides a REST API (read-only unless a key is given write access) for integration with tools like Home Assistant, Zabbix, and custom scripts.
 
 ### Creating an API Key
 

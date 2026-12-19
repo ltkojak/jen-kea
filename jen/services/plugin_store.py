@@ -19,6 +19,18 @@ The rules of these four:
 A lease: `ip` (str), `hostname` (str, "" when none), `mac_hex` (hex in capitals, "" when the lease has no hardware address), `subnet_id` (int).
 A reservation: `ip` (str, "" when it names no address), `hostname` (str), `ident_hex` (hex in capitals), `ident_type` (int: 0 is a hardware
 address), `subnet_id` (int, or None for a global reservation).
+
+v7.4.0-beta.2 (Q279) - the same for IPv6, under the same three rules: `leases6`, `leases6_of_subnet`, `leases6_of_duid`, `reservations6`, and
+beside them `ipv6_enabled`, `subnet6_map` and `subnet6_for_ip`. A subnet id of an IPv6 row is an IPv6 subnet id (its own numbering: judge it
+with `plugin_api.can_access_subnet6`, never `can_access_subnet`). While IPv6 is off in Jen each of the four reads RAISES: "off" is never an
+empty list, so a plugin that removes what its source no longer holds cannot read the switch as "none". Ask `ipv6_enabled()` first.
+
+An IPv6 lease: `address` (str, the compressed form; of a delegated prefix, the prefix's address), `prefix_len` (int: 128 for an address),
+`lease_type` ("IA_NA", "IA_TA" or "IA_PD"), `duid_hex` (hex in capitals, "" when none), `iaid` (int), `mac_hex` (hex in capitals: the hardware
+address kea-dhcp6 CAPTURED for the client, "" when it captured none; a MAC that could be read out of the DUID is never given here),
+`hostname` (str), `subnet_id` (int).
+An IPv6 reservation: `addresses` (tuple of str), `prefixes` (tuple of "address/length"), `hostname` (str), `ident_hex` (hex in capitals),
+`ident_type` (int: 0 a hardware address, 1 a DUID, 2 a circuit id, 3 a client id, 4 a flex id), `subnet_id` (int, or None for a global one).
 """
 
 from jen.services import kea_store as _store
@@ -100,6 +112,118 @@ def reservations4() -> list:
                 "hostname": row.get("hostname") or "",
                 "ident_hex": _hex(row.get("identifier")),
                 "ident_type": int(row.get("identifier_type") or 0),
+                "subnet_id": int(subnet_id) if subnet_id else None,
+            }
+        )
+    return out
+
+
+# ── IPv6 (v7.4.0-beta.2, Q279) ───────────────────────────────────────────────────
+
+#: What each IPv6 read raises while IPv6 is off in Jen (Settings, Kea).
+IPV6_IS_OFF = "IPv6 is off in Jen."
+
+
+def ipv6_enabled() -> bool:
+    """Is IPv6 on in Jen (Settings, Kea)? While it is off the four IPv6 reads below raise."""
+    from jen.services import kea6 as _kea6
+
+    return bool(_kea6.is_ipv6_enabled())
+
+
+def _ipv6_or_raise() -> None:
+    if not ipv6_enabled():
+        raise _store.StoreUnavailable(IPV6_IS_OFF)
+
+
+def subnet6_map() -> dict:
+    """`{subnet id: {"name", "cidr", "paired_subnet4_id"}}` for every IPv6 subnet Jen knows: a copy, unfiltered (judge a subnet with
+    `plugin_api.can_access_subnet6`). `paired_subnet4_id` is the IPv4 subnet the operator paired it with, or None. It is what is CONFIGURED,
+    whether or not IPv6 is on."""
+    from jen import extensions as _extensions
+
+    return {int(sid): dict(info) for sid, info in _extensions.SUBNET6_MAP.items()}
+
+
+def subnet6_for_ip(address) -> int | None:
+    """The id of the IPv6 subnet whose prefix contains `address`, or None: text that is not an IPv6 address, or one in no subnet Jen knows.
+    Where two prefixes contain it, the longer one."""
+    import ipaddress
+
+    try:
+        addr = ipaddress.IPv6Address(str(address).strip().split("%", 1)[0])
+    except ValueError:
+        return None
+    best = None
+    for sid, info in subnet6_map().items():
+        try:
+            net = ipaddress.IPv6Network(info["cidr"], strict=False)
+        except (KeyError, ValueError):
+            continue
+        if addr in net and (best is None or net.prefixlen > best[0]):
+            best = (net.prefixlen, sid)
+    return best[1] if best else None
+
+
+def _lease6(row) -> dict:
+    return {
+        "address": row["address"],
+        "prefix_len": int(row.get("prefix_len") or 128),
+        "lease_type": row.get("lease_type_name") or "?",
+        "duid_hex": _hex(row.get("duid_hex")),
+        "iaid": int(row.get("iaid") or 0),
+        "mac_hex": _hex(row.get("mac")) if row.get("mac_source") == "hwaddr" else "",
+        "hostname": row.get("hostname") or "",
+        "subnet_id": int(row["subnet_id"]),
+    }
+
+
+def _leases6(query) -> list:
+    _ipv6_or_raise()
+    # Scope.ALL: a plugin judges the subnet itself (the module's docstring)
+    rows = _store.lease6_page(query, scope=_store.Scope.ALL).rows
+    return [_lease6(row) for row in rows if row.get("address")]
+
+
+def leases6() -> list:
+    """Every current IPv6 lease: addresses and delegated prefixes."""
+    return _leases6(_store.Lease6Query())
+
+
+def leases6_of_subnet(subnet6_id) -> list:
+    """The current IPv6 leases of one IPv6 subnet."""
+    return _leases6(_store.Lease6Query(subnet_id=int(subnet6_id)))
+
+
+def leases6_of_duid(duid) -> list:
+    """The current IPv6 leases of one DUID. `duid` is hex with `:` or `-` between the bytes or with nothing between them, in either case of
+    letters; any other spelling answers `[]`."""
+    duid_hex = _hex(duid)
+    if not duid_hex or len(duid_hex) % 2 or any(c not in "0123456789ABCDEF" for c in duid_hex):
+        _ipv6_or_raise()
+        return []
+    return _leases6(_store.Lease6Query(duid_hex=duid_hex))
+
+
+def reservations6() -> list:
+    """Every IPv6 reservation kea-dhcp6 has: the rows of its database and the ones in its configuration file (the one kea-dhcp6 uses, where
+    both hold it). It is every one or it raises: kea-dhcp6 is asked for its file NOW (`whole=True`, KEASTORE-031), so the database's rows
+    alone are never given as the whole answer."""
+    _ipv6_or_raise()
+    # Scope.ALL: a plugin judges the subnet itself (the module's docstring)
+    rows = _store.reservations6(scope=_store.Scope.ALL, fresh=True, whole=True).rows
+    out = []
+    for row in rows:
+        if row.get("shadowed"):
+            continue
+        subnet_id = row.get("subnet_id")
+        out.append(
+            {
+                "addresses": tuple(row.get("addresses") or ()),
+                "prefixes": tuple(row.get("prefixes") or ()),
+                "hostname": row.get("hostname") or "",
+                "ident_hex": _hex(row.get("identifier_hex")),
+                "ident_type": int(row.get("id_type") or 0),
                 "subnet_id": int(subnet_id) if subnet_id else None,
             }
         )

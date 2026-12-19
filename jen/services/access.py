@@ -568,6 +568,40 @@ def scope6_for_user():
     return Scope.of(accessible_subnet6_map())
 
 
+def subnet6_map_for_key(key_row) -> dict:
+    """(Q279) The IPv6 subnets an API key may be answered about, as `{id: info}` (a copy of `SUBNET6_MAP`'s entries): every IPv6 subnet for a
+    key with every subnet, else the PAIRED ones whose IPv4 subnet the key lists (`subnet6_visible`, the one rule); an unpaired IPv6 subnet is a
+    key with every subnet's alone. A key's own list is a list of IPv4 subnet ids, never of IPv6 ones (two numberings)."""
+    from jen import extensions
+    from jen.services.api_auth import key_subnet_ids
+
+    if not isinstance(key_row, dict) or not key_row:
+        raise TypeError(
+            "subnet6_map_for_key takes the key row api_auth validated; a request with no key has no key scope"
+        )
+    ids = key_subnet_ids(key_row)
+    return {
+        sid: dict(info)
+        for sid, info in extensions.SUBNET6_MAP.items()
+        if subnet6_visible(sid, ids or (), all_subnets=ids is None)
+    }
+
+
+def scope6_for_key(key_row, *, with_global: bool = False):
+    """(Q279) An API key's IPv6 subnets as the `Scope` an IPv6 function of the door takes: exactly the ids of `subnet6_map_for_key`. IPv6 subnet
+    ids are a numbering of their own, so this is never `scope_for_key`. `with_global` adds subnet 0, kea-dhcp6's global reservations, for a key
+    with every subnet and never for a restricted one (the account's `_scope6_res` rule)."""
+    from jen.services.kea_store import Scope
+
+    ids = set(subnet6_map_for_key(key_row))
+    if with_global:
+        from jen.services.api_auth import key_subnet_ids
+
+        if key_subnet_ids(key_row) is None:
+            ids.add(0)
+    return Scope.of(ids)
+
+
 def scope_for_key(key_row):
     """An API key's subnets as a `Scope`: every subnet for an unrestricted key, else `api_auth.key_subnet_ids` (a stored value that cannot be read is no
     subnet, as there)."""

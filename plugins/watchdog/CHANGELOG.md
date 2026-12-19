@@ -1,5 +1,33 @@
 # Host Watchdog Plugin — Changelog
 
+## [1.3.0] - 2026-12-19
+
+A target may be an IPv6 address, a probe that broke inside Jen is no longer a host that is down (BU19), and the Add Target picker says why it is empty when Jen could not read Kea's reservations (BV12). `requires_jen` is now 7.4.0, because the plugin imports the IPv6 names Jen 7.4.0 adds to `jen.plugin_api` (`ipv6_enabled`, `subnet6_map`, `reservations6`). `plugin_api` (3) is unchanged. One migration (5) widens a column.
+
+### Added: IPv6 targets
+
+The address of a target may now be an IPv6 address. It is stored compressed and in lower case, so `2001:DB8:0:0::5` and `2001:db8::5` are one target. Migration 5 is one plain statement, `ALTER TABLE wd_targets MODIFY COLUMN ip VARCHAR(45) NOT NULL`: it can run twice, and what a table holds is unchanged.
+
+Three kinds of address are refused, each with its own sentence on the page and in the API's 400: an address with a zone index (`fe80::1%eth0`), a link-local address (`fe80::/10`: only valid on one link, which Jen's host cannot name), and an IPv4-mapped address (`::ffff:10.0.0.5`, the IPv4 address, which is entered as that). Anything else that is not an address keeps the sentence 1.2.0 gave.
+
+`wd_targets.subnet_id` is an IPv4 subnet id, and an IPv6 subnet id is not one. An IPv6 address is stored under the IPv4 subnet its IPv6 subnet is paired with, and under no subnet when that IPv6 subnet has no pair or none holds the address. A target in no subnet is for accounts that see every subnet, as an IPv4 address in no Kea subnet has always been. Where two IPv6 prefixes hold an address the longer one decides, as Jen's own lookup does. The same rule decides the subnet of an address added from Jen's Reservations page, from the form and from the API, and which Kea IPv6 reservations a scoped admin is offered.
+
+A ping of an IPv6 target runs `ping -6 -c 1 -W 1 <address>`; an IPv4 target is pinged exactly as before. A TCP probe connects to the address. On a Jen host with no IPv6 (no kernel support, no route, no source address) an IPv6 target is *could not probe* and never *down*: ping already said so with exit status 2, and a TCP connect that fails with "address family not supported", "network is unreachable" or "cannot assign requested address" now says so for an IPv6 target too. For an IPv4 target those errors are a down host, as before. A router's "no route to host" is a down host for both.
+
+With IPv6 on in Jen, the Add Target picker also lists each address of Kea's IPv6 reservations (never a delegated prefix, a zone or a link-local address), under the IPv4 subnet of the pair, and the Investigation page finds a target by the IPv6 addresses of the client too. With IPv6 off none of this is read or shown: the page is byte for byte the page 1.2.0 drew for the same data, an IPv6 address typed by hand is still accepted (a probe needs no Kea), and the note "Host Watchdog probes IPv4 addresses only." that Jen showed with IPv6 on is gone, because it is no longer true.
+
+### Fixed: a probe that broke inside Jen is not a host that did not answer (BU19)
+
+Until 1.2.0 any exception other than "ping is not installed" raised by the ping probe was recorded as a failed check with the exception's text, and a TCP probe that raised anything but a socket error did the same, port after port. A ping that did not come back in time was reported with the text of Python's own timeout. Now:
+
+- a ping that does not come back in time is *no reply*, a failed check, in those words;
+- any other exception of Jen's own in a ping or a TCP probe is *could not probe*: no check is stored, the state and its failure count stay as they were, no down alert is sent, and the row says "could not probe: the probe failed inside Jen (ValueError); the details are in Jen's log" with the error's class, never its text;
+- a stored probe that cannot be read at all is *could not probe* too.
+
+### Fixed: an empty picker says why when Jen could not read Kea's reservations (BV12)
+
+The Add Target dialog suggests the addresses of Kea's reservations as you type. When Jen could not read them 1.2.0 logged a line and showed the same empty list an install with no reservations shows. The dialog now prints one sentence under the address field for each half that could not be read: the sentence Jen's store gave, then "The list below leaves out Kea's reservations. An address can still be typed." (or "Kea's IPv6 reservations", with IPv6 on). An error that carries no sentence of its own, such as a database driver's, says only that Jen could not read them and that the details are in Jen's log; its text is never printed. The other half and IPAM Lite's entries are still listed. When the reads worked the dialog is what it was.
+
 ## [1.2.0] - 2026-12-05
 
 Watchdog reads Kea's reservations through Jen. From this version the Add Target picker no longer reads Kea's MySQL `hosts` table itself; it asks Jen (7.3.0) for the reservations, so it works where Kea keeps them in PostgreSQL, in a lease file setup or in its configuration file. On a MySQL install the picker also offers reservations that are kept in Kea's configuration file. `requires_jen` is now 7.3.0, because the plugin needs the reservation reader that Jen 7.3.0 adds, and the manifest says which Kea stores the plugin works with (`kea_stores`). `plugin_api` (3) is unchanged and there is no migration.

@@ -152,6 +152,11 @@ class TestTheSourceHoldsTheRuleInOnePlace:
         "jen/config.py",  # reads/derives the [subnets6] third field
         "jen/services/setup_wizard.py",  # proposes/merges the pairing
         "jen/routes/settings/authoring.py",  # renders and parses the editable subnet lines
+        "jen/routes/api.py",  # (Q279) DISPLAYS the pairing: `paired_subnet4_id` of a row of GET /api/v1/subnets6, from `access.paired_v4_id` via the cards
+        "jen/routes/api_spec.py",  # (Q279) the document names that field
+        # (Q279) hands a plugin a COPY of the configured map, pairing included, and judges nothing: its docstring sends the plugin to
+        # `plugin_api.can_access_subnet6`
+        "jen/services/plugin_store.py",
     }
 
     def test_paired_subnet4_id_appears_only_in_the_files_that_write_or_display_the_pairing(self):

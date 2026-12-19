@@ -22,6 +22,7 @@
 {# Q248 (V32): a subnet is shown as every other page shows it - the badge and name for an IPv4 subnet, the name for an IPv6 one - and only for a subnet in the
    caller's own map. An id that map does not hold stays the number it was; a global reservation (subnet 0) says so. #}
 {% from '_subnet_badge.html' import subnet_badge %}
+{% from '_duid_link.html' import duid_offer with context %}
 {% macro subnet4_cell(sid) %}{% if sid in subnet_choices %}{{ subnet_badge(sid, subnet_choices[sid].name) }}{% elif sid == 0 %}Global{% else %}{{ sid }}{% endif %}{% endmacro %}
 {% macro subnet6_cell(sid) %}{{ (subnet6_choices.get(sid) or {}).name or sid }}{% endmacro %}
 
@@ -69,7 +70,8 @@
 <div class="card"><p class="u-5872de" id="client-leases6-not-read" role="status" title="{{ subject.leases6_not_read }}">Not read.</p></div>
 {% elif not view %}
 <div class="card"><p class="u-5872de">No client matched that identifier, or you don't have access to it.</p>{% if subject and subject.reservations_unread %}
-<p class="u-5872de" id="client-reservations-unread" role="status">Reservations could not be read: {{ subject.reservations_unread }}</p>{% endif %}</div>
+<p class="u-5872de" id="client-reservations-unread" role="status">Reservations could not be read: {{ subject.reservations_unread }}</p>{% endif %}{% if subject and subject.reservations6_not_read %}
+<p class="u-5872de" id="client-reservations6-not-read" role="status">{{ subject.reservations6_not_read }}</p>{% endif %}</div>
 {% else %}
 
 {# Q248 (V38): the views of a client are tabs in the one in-page tab style (they were status badges in a card) #}
@@ -83,7 +85,7 @@
     <div class="card-header"><span class="card-title">{{ view.mac or view.ip or view.hostname }}</span></div>
     <div class="u-260fab">
         {% if view.mac %}<div><div class="stat-label">MAC{% if view.mac_source == 'duid' %} (read from the DUID){% elif view.mac_source == 'hwaddr' %} (captured by Kea){% elif view.mac_source == 'link' %} (the device this DUID is linked to){% endif %}</div><div class="mono">{{ view.mac }}</div></div>{% endif %}
-        {% if view.duid %}<div><div class="stat-label">DUID</div><div class="mono">{{ view.duid }}</div></div>{% endif %}
+        {% if view.duid %}<div><div class="stat-label">DUID</div><div class="mono">{{ view.duid }}</div>{% if duid_row %}{{ duid_offer(duid_row, 'client') }}{% endif %}</div>{% endif %}
         {% if view.ip %}<div><div class="stat-label">IP</div><div class="mono">{{ view.ip }}</div></div>{% endif %}
         {% if view.hostname %}<div><div class="stat-label">Hostname</div><div class="mono">{{ view.hostname }}</div></div>{% endif %}
         {% if view.device %}<div><div class="stat-label">Last seen</div><div class="mono">{{ view.device.last_seen|utcfmt if view.device.last_seen else '—' }}</div></div>{% endif %}

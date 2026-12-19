@@ -74,6 +74,10 @@ def kea6_is_up(server: dict = None) -> bool:
     return kea6_command("version-get", server=server).get("result") == 0
 
 
+#: (Q279, CJ-1) what a Control Agent answers (result 1) for a server type it has no forwarding socket for, in lower case (Kea's own text, compared case-blind)
+_AGENT_HAS_NO_DHCP6 = "forwarding socket is not configured for the server type dhcp6"
+
+
 def probe_kea6_health(server: dict = None) -> dict:
     """(Q278) THE probe of ONE server's kea-dhcp6: one `version-get`, remembered. Returns
     `{"configured", "up", "version", "text", "at"}` and writes the entry `cached_kea6_health` reads.
@@ -81,18 +85,34 @@ def probe_kea6_health(server: dict = None) -> dict:
     `configured` is False where Jen has no address for kea-dhcp6 on that server (`kea_command` made the reply itself and marked it
     `no_address`): such a server runs no kea-dhcp6 as far as Jen knows, so `up` is None there and it is never reported down. Every
     reply that is not result 0 from a server that has an address is `up` False, with what was said in `text` (Kea's text, or Jen's
-    own sentence for a credential it was not given)."""
+    own sentence for a credential it was not given). (Q279) One reply is `configured` False as well: a Control Agent that says it has no
+    forwarding socket for kea-dhcp6 (a server that runs none, which Control Agent mode gives an address all the same)."""
     import time
 
     from jen.services import kea as _kea
 
-    reply = kea_command("version-get", service="dhcp6", server=server, timeout=_kea._PROBE_TIMEOUT_S)
+    # (Q279) the request names kea-dhcp6 in direct mode too: on Kea 3.2 and 3.3 a kea-dhcp4 reached at this address refuses it, so a wrong
+    # address reads as down with Kea's own words and never as up with kea-dhcp4's version (3.0 ignores the key: registered)
+    reply = kea_command(
+        "version-get", service="dhcp6", server=server, timeout=_kea._PROBE_TIMEOUT_S, name_the_daemon=True
+    )
     if reply.get("no_address"):
         entry = {
             "configured": False,
             "up": None,
             "version": None,
             "text": str(reply.get("text") or ""),
+            "at": time.time(),
+        }
+    elif _AGENT_HAS_NO_DHCP6 in str(reply.get("text") or "").lower():
+        # (Q279, CJ-1) A Control Agent that has no socket for kea-dhcp6 answers so for a server that runs none: Kea's own words for "there is no
+        # daemon here", which is "not configured" and never "down". "unable to forward command to the dhcp6 service" (a daemon that stopped) stays down
+        name = str((server or {}).get("name") or "this server")
+        entry = {
+            "configured": False,
+            "up": None,
+            "version": None,
+            "text": f"The Control Agent on {name} forwards nothing to kea-dhcp6.",
             "at": time.time(),
         }
     else:

@@ -18,6 +18,7 @@ name: Kea compatibility
 # no driver for PostgreSQL: that leg proves it by running the rows that need no database of Jen's own (what Kea itself answers, the API engine alone, the
 # reservations through Kea's host commands and the configuration file) against a Kea whose lease-database and hosts-database are of type postgresql. If the image
 # lacks libdhcp_pgsql.so the leg builds its own from the same base with that one package added and says so; a leg that cannot start fails in its first step.
+# Q279: tests/kea_compat/test_q279_api6.py (Jen's six IPv6 REST routes, through a Flask test client, against the real kea-dhcp6 of each run: the database daemon, the lease-file daemon and the daemon with no hook library) runs in all three IPv6 runs of a leg, exactly where test_q278_monitoring.py does; its rows are the file's tests in each column of the table. The plugin reads' compat classes (test_lease6_reads.py, test_reservations6.py) run in the main run and in the lease-file run.
 # Q278: a THIRD kea-dhcp6 per leg, started with NO hook library at all (step "Start kea-dhcp6 with no hook libraries", container kea6n, :8026, KEA_COMPAT_URL6N), and one pytest step against it (its own column `<tag>-nohook`): the lease readers' refusal that names the missing hook (tests/kea_compat/test_lease6_reads.py::TestARealKeaDhcp6WithoutTheHook, KEA_COMPAT_NO_LEASE_CMDS=1) and Jen's IPv6 monitoring (tests/kea_compat/test_q278_monitoring.py: is it up, how big are its pools). The monitoring file runs in all three IPv6 runs of a leg.
 # Q277: tests/kea_compat/test_lease6_reads.py and test_reservations6.py also run a second time per leg against that lease-file daemon (step "Jen's IPv6 engines on the lease-file kea-dhcp6", its own column `<tag>-leasefile` in the table).
 # Q276: and a second kea-dhcp6 on a LEASE FILE with no database (step "Start kea-dhcp6 on a lease file", container kea6f, :8016, KEA_COMPAT_URL6F).
@@ -366,6 +367,13 @@ jobs:
                 echo "::error::the kea-dhcp6 started with no hook libraries answered lease6-get-all with something other than result 2 (not supported): $reply"
                 exit 1
               fi
+              # (Q279, row CA of the pass on Q278) the refusal above shows only that lease_cmds is absent: the daemon's own configuration must name NO hook library at all.
+              # The reply is judged and never printed (a config-get reply can carry a password).
+              if ! curl -s -m 5 -H 'Content-Type: application/json' -u jen:jen_api_pw -d '{"command":"config-get"}' http://127.0.0.1:8026/ \
+                   | python -c 'import json, sys; r = json.load(sys.stdin); r = r[0] if isinstance(r, list) else r; sys.exit(0 if r["result"] == 0 and r["arguments"]["Dhcp6"].get("hooks-libraries", []) == [] else 1)'; then
+                echo "::error::the kea-dhcp6 started with no hook libraries has a hook library in its own config-get (or did not answer it)"
+                exit 1
+              fi
               echo "KEA_COMPAT_URL6N=http://127.0.0.1:8026/" >> "$GITHUB_ENV"
               exit 0
             fi
@@ -418,11 +426,12 @@ jobs:
           KEA_COMPAT_VERSION: ${{ matrix.kea }}-leasefile
           KEA_COMPAT_RESULTS: ${{ github.workspace }}/results/${{ matrix.tag }}-leasefile.json
           KEA_COMPAT_DB_HOST: ''
-        run: python -m pytest tests/kea_compat/test_lease6_reads.py tests/kea_compat/test_reservations6.py tests/kea_compat/test_q278_monitoring.py -m kea_compat -v
+        run: python -m pytest tests/kea_compat/test_lease6_reads.py tests/kea_compat/test_reservations6.py tests/kea_compat/test_q278_monitoring.py tests/kea_compat/test_q279_api6.py -m kea_compat -v
 
       # (Q278, BZ4) the same two things against the kea-dhcp6 started with NO hook library (:8026, no database, no lease commands): the class of test_lease6_reads.py that needs the hook's ABSENCE
       # (KEA_COMPAT_NO_LEASE_CMDS=1 is what lets it run: it skipped in every leg until now), and the monitoring file (is it up with a version line of the leg's version, are its pool sizes the daemon's own
       # `statistic-get-all` totals, and does the use of its pools say why it was not read). Its own results file, `<tag>-nohook.json`, so the table has its own column beside the lease-file one.
+      # (Q279) and the REST routes' file: of its classes the ones that need a hosts database skip here (`KEA_COMPAT_NO_LEASE_CMDS=1`), and the class for this daemon (the lease routes' 503 that names the hook, the file's reservations) runs.
       # Skipped when the daemon did not start; the step "kea-dhcp6 with no hook libraries started" at the end fails the leg then.
       - name: Jen's IPv6 monitoring and lease readers on the kea-dhcp6 with no hook libraries
         if: always() && steps.kea6n.outcome == 'success'
@@ -435,7 +444,7 @@ jobs:
           KEA_COMPAT_RESULTS: ${{ github.workspace }}/results/${{ matrix.tag }}-nohook.json
           KEA_COMPAT_DB_HOST: ''
           KEA_COMPAT_NO_LEASE_CMDS: '1'
-        run: python -m pytest tests/kea_compat/test_lease6_reads.py::TestARealKeaDhcp6WithoutTheHook tests/kea_compat/test_q278_monitoring.py -m kea_compat -v
+        run: python -m pytest tests/kea_compat/test_lease6_reads.py::TestARealKeaDhcp6WithoutTheHook tests/kea_compat/test_q278_monitoring.py tests/kea_compat/test_q279_api6.py -m kea_compat -v
 
       # Q211 - Jen's own mutation over the daemon's API on real Kea: config-get is not redacted, config-set applies live and moves the digest, config-write persists
       # across a restart, a bad config-set leaves the old one serving, config-write is confined to the -c file's directory, the digest is the only concurrency guard,

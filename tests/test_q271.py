@@ -395,9 +395,24 @@ class TestTheChipAndHealth:
 
 
 BUNDLED = sorted(path.name for path in (ROOT / "plugins").iterdir() if (path / "manifest.json").is_file())
-NOT_IN_A_PLUGIN = ("lease4", "FROM hosts", "JOIN hosts", "get_kea_db", "kea_db(", "ACTIVE_LEASE4")
+NOT_IN_A_PLUGIN = (
+    "lease4",
+    "FROM hosts",
+    "JOIN hosts",
+    "get_kea_db",
+    "kea_db(",
+    "ACTIVE_LEASE4",
+    # (Q279) the IPv6 side of the same rule: a plugin reads kea-dhcp6's leases and reservations through `plugin_api` too
+    "lease6",
+    "ipv6_reservations",
+    "kea6_db(",
+    "ACTIVE_LEASE6",
+)
 #: The plugins that read Kea's leases or reservations, and so need the release of Jen that offers the four reads.
 READERS = ("dns-sync", "ipam", "network-discovery", "presence", "watchdog", "wol")
+#: (Q279) The plugins that use the IPv6 reads as well, and so need the release of Jen that offers those. Switch Port Locator is one of them
+#: and is not a reader of the four: it asks only for the IPv6 leases of a device.
+READERS6 = ("dns-sync", "switchport", "watchdog")
 
 
 class TestTheBundledPlugins:
@@ -413,7 +428,19 @@ class TestTheBundledPlugins:
     @pytest.mark.parametrize("plugin_id", READERS)
     def test_a_plugin_that_uses_the_four_reads_needs_the_jen_that_has_them(self, plugin_id):
         manifest = json.loads((ROOT / "plugins" / plugin_id / "manifest.json").read_text(encoding="utf-8"))
-        assert manifest["requires_jen"] == "7.3.0"
+        assert manifest["requires_jen"] == ("7.4.0" if plugin_id in READERS6 else "7.3.0")
+
+    @pytest.mark.parametrize("plugin_id", BUNDLED)
+    def test_a_plugin_that_uses_an_ipv6_read_needs_the_jen_that_has_it(self, plugin_id):
+        """(Q279) Both ways: a plugin whose source calls one of the IPv6 reads asks for 7.4.0, and no other plugin does."""
+        plugin = ROOT / "plugins" / plugin_id
+        manifest = json.loads((plugin / "manifest.json").read_text(encoding="utf-8"))
+        source = (plugin / "plugin.py").read_text(encoding="utf-8")
+        uses = any(
+            name in source for name in ("leases6", "reservations6", "subnet6_map", "subnet6_for_ip", "ipv6_enabled")
+        )
+        assert uses == (plugin_id in READERS6)
+        assert (manifest["requires_jen"] == "7.4.0") == uses
 
     @pytest.mark.parametrize("plugin_id", BUNDLED)
     def test_it_names_none_of_keas_tables_and_opens_no_kea_database(self, plugin_id):

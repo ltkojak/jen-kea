@@ -424,7 +424,12 @@ def configured_url(server: dict | None, service: str) -> str:
 
 
 def kea_command(
-    command: str, service: str = "dhcp4", arguments: dict = None, server: dict = None, timeout: int = 10
+    command: str,
+    service: str = "dhcp4",
+    arguments: dict = None,
+    server: dict = None,
+    timeout: int = 10,
+    name_the_daemon: bool = False,
 ) -> dict:
     """
     Send a command to a specific Kea server (or the primary if None).
@@ -434,13 +439,17 @@ def kea_command(
 
     Q212 (BB1 b): a reply Jen FABRICATES for a transport fault carries `"transport": "timeout" | "connect" | "error"`; a reply Kea sent never does. The
     configuration-over-the-API module (`jen/services/kea_api_config.py`) tells "Kea refused this" from "no answer" by that key and never by the sentence.
+
+    (Q279) `name_the_daemon=True` sends `"service": [service]` in direct mode as well. A daemon's own socket on Kea 3.2 and 3.3 refuses a
+    request that names another daemon ("unsupported service 'dhcp6', expected 'dhcp4'"), which is how the probe of kea-dhcp6 tells an address that
+    reaches kea-dhcp4 from one that reaches kea-dhcp6; 3.0 ignores the key. Only that probe passes it: every other request is as it was.
     """
     endpoint = _endpoint_for(server, service)
     if isinstance(endpoint, dict):  # e.g. direct mode with no [kea6] api_url
         return endpoint
     url, user, pwd = endpoint
 
-    if extensions.KEA_CONNECTION_MODE == "direct":
+    if extensions.KEA_CONNECTION_MODE == "direct" and not name_the_daemon:
         payload = {"command": command}
     else:
         payload = {"command": command, "service": [service]}

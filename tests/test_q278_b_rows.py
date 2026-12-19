@@ -280,13 +280,13 @@ class TestAnAddressIsAsKeaStoresIt:
         assert host6.row6_of({"duid": "00:03:00:01:aa", "prefixes": ["2001:db8::%eth0/64"]}, 1, host6.CONFIG) is None
 
     def test_the_boxes_refuse_it(self, world):
-        from jen.routes import reservations
+        from jen.services import reservations6_ops as reservations  # (Q279) moved out of the route module
 
-        assert reservations._addresses6("2001:db8:277:a::e1%eth0", 10) == (
+        assert reservations.addresses6("2001:db8:277:a::e1%eth0", 10) == (
             [],
             ["Invalid address: 2001:db8:277:a::e1%eth0"],
         )
-        assert reservations._prefixes6("2001:db8:277:f000::%eth0/56")[1] == [
+        assert reservations.prefixes6("2001:db8:277:f000::%eth0/56")[1] == [
             "Invalid prefix: 2001:db8:277:f000::%eth0/56 (an address, a slash and a length from 1 to 128)"
         ]
 
@@ -351,7 +351,7 @@ class TestAnExportThatTheDatabaseRefused:
 
 class TestDeletingTheFilesCopyOfAPair:
     def test_the_single_delete_says_the_database_copy_remains_and_keeps_the_note(self, logged_in_client, world, db):
-        from jen.routes import reservations
+        from jen.services import reservations6_ops as reservations  # (Q279) moved out of the route module
 
         _save_note(db, K_ALPHA, "the printer")
         r = logged_in_client.post(f"/reservations/delete6/{K_ALPHA}", follow_redirects=True)
@@ -364,7 +364,7 @@ class TestDeletingTheFilesCopyOfAPair:
         assert any("database's copy remains" in d for d in _audits(db, "DELETE_RESERVATION6"))
 
     def test_a_reservation_with_no_copy_is_deleted_as_it_was(self, logged_in_client, world, db):
-        from jen.routes import reservations
+        from jen.services import reservations6_ops as reservations  # (Q279) moved out of the route module
 
         _save_note(db, K_BETA, "gone")
         text = _text(logged_in_client.post(f"/reservations/delete6/{K_BETA}", follow_redirects=True))

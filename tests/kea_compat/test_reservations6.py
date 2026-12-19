@@ -33,7 +33,8 @@ import pytest
 
 from jen import extensions
 from jen.services import kea as kea_svc
-from jen.services import kea_store
+from jen.services import kea6 as kea6_svc
+from jen.services import kea_store, plugin_store
 from jen.services.kea_store import host6, host6_writes
 from jen.services.kea_store.model import Scope, reservation_key6
 
@@ -645,3 +646,98 @@ class TestAKeaDhcp6OnALeaseFile:
             ]
             == 3
         )
+
+
+# ── what a plugin reads ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def as_a_plugin_reads_it(row) -> dict:
+    """The door's row of a reservation as `plugin_api.reservations6` gives it: six keys, `subnet_id` None for kea-dhcp6's global ones (the door says 0)."""
+    return {
+        "addresses": tuple(row["addresses"]),
+        "prefixes": tuple(row["prefixes"]),
+        "hostname": row["hostname"],
+        "ident_hex": row["identifier_hex"],
+        "ident_type": row["id_type"],
+        "subnet_id": row["subnet_id"] or None,
+    }
+
+
+def in_one_order(rows) -> list:
+    return sorted(rows, key=lambda row: (row["ident_hex"], row["subnet_id"] or 0, row["hostname"]))
+
+
+@pytest.fixture
+def ipv6_is_on(monkeypatch):
+    monkeypatch.setattr(kea6_svc, "is_ipv6_enabled", lambda: True)
+
+
+@needs_database
+class TestAPluginReadsWhatTheDoorReads:
+    """(Q279) `plugin_api.reservations6` against this daemon (its hosts database AND its configuration file): every row the door lists that the file
+    does not shadow, in a plugin's shape, and a global reservation's `subnet_id` is None."""
+
+    def test_every_reservation_is_the_doors_row_in_a_plugins_shape(self, database_daemon, ipv6_is_on):
+        put(
+            2,
+            "duid",
+            duid_hex(70),
+            "q279t-plugin-rich",
+            ["2001:db8:2::7770", "2001:db8:2::7771"],
+            ["2001:db8:9300::/56"],
+        )
+        put(2, "hw-address", mac_hex(71), "Q279t-Plugin-Mac.Example.org", ["2001:db8:2::7772"])
+        put(0, "duid", duid_hex(72), "q279t-plugin-global", ["2001:db8:ffff::7773"])
+        door = [as_a_plugin_reads_it(row) for row in rows_now() if not row["shadowed"]]
+        got = plugin_store.reservations6()
+        assert in_one_order(got) == in_one_order(door)
+        assert all(
+            set(row) == {"addresses", "prefixes", "hostname", "ident_hex", "ident_type", "subnet_id"} for row in got
+        )
+        by_name = {row["hostname"]: row for row in got}
+        assert by_name["q279t-plugin-global"]["subnet_id"] is None
+        assert by_name["q279t-plugin-rich"]["prefixes"] == ("2001:db8:9300::/56",)
+        assert (
+            by_name["q279t-plugin-rich"]["ident_type"] == 1
+            and by_name["Q279t-Plugin-Mac.Example.org"]["ident_type"] == 0
+        )
+        assert {"cfg-printer"} <= set(by_name), "the configuration file's reservations are in the answer"
+
+    def test_a_daemon_that_does_not_answer_is_a_raise_and_the_door_s_rows_are_not_the_answer(
+        self, database_daemon, ipv6_is_on, monkeypatch
+    ):
+        put(2, "duid", duid_hex(73), "q279t-plugin-silent", ["2001:db8:2::7774"])
+        monkeypatch.setitem(SERVER, "api6_url", "http://127.0.0.1:1/")
+        host6.drop6()
+        with pytest.raises(kea_store.StoreUnavailable):
+            plugin_store.reservations6()
+
+
+class TestAPluginReadsAKeaDhcp6OnALeaseFile:
+    """(Q279) A daemon with no hosts database: the answer is the configuration file's reservations, as the door lists them."""
+
+    def test_the_files_reservations_are_the_answer(self, at_the_lease_file_daemon, ipv6_is_on):
+        got = plugin_store.reservations6()
+        assert in_one_order(got) == in_one_order([as_a_plugin_reads_it(row) for row in rows_now()])
+        assert sorted(row["hostname"] for row in got)[0] == "cfg-printer" and len(got) == len(FILE_KEYS)
+        assert {row["subnet_id"] for row in got} == {2}
+
+
+@pytest.fixture
+def at_the_daemon_with_no_hooks(kea6n, monkeypatch):
+    """Jen pointed at the THIRD daemon of the leg (no hook library at all, a lease file, no hosts database) for one test."""
+    monkeypatch.setitem(SERVER, "api6_url", kea6n)
+    monkeypatch.setattr(extensions, "KEA6_API_URL", kea6n)
+    monkeypatch.setattr(extensions, "KEA6_DB_HOST", "")
+    host6.drop6()
+    return kea6n
+
+
+class TestAPluginReadsAKeaDhcp6WithNoHookLibrary:
+    """(Q279) With no `host_cmds` there is no command for a hosts database, and this daemon has none: `config-get` is built in, so the answer is the configuration
+    file's reservations and not a raise. (Unrun when written: the first compat run says whether the daemon answers so; the expectation comes from the code, not from a run.)"""
+
+    def test_the_files_reservations_are_the_answer(self, at_the_daemon_with_no_hooks, ipv6_is_on):
+        got = plugin_store.reservations6()
+        assert len(got) == len(FILE_KEYS) and {row["subnet_id"] for row in got} == {2}
+        assert in_one_order(got) == in_one_order([as_a_plugin_reads_it(row) for row in rows_now()])

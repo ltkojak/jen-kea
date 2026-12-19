@@ -216,6 +216,8 @@ class TestKeaDhcp6IsUp:
             pytest.skip("KEA_COMPAT_URL not set")
         found = kea6.probe_kea6_health(dict(SERVER, api6_url=URL4))
         assert found["configured"] is True
+        # (Q279) the probe names kea-dhcp6: only a 3.0 daemon, which ignores the key, may still answer as up
+        assert found["up"] is False or str(found["version"]).startswith("3.0."), found
         FACTS["probe_of_the_dhcp4_socket"] = {"up": found["up"], "version": found["version"]}
 
 

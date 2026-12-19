@@ -111,7 +111,11 @@ def ds_tables(app):
     existing = {next(iter(r.values())) for r in _all(conn, "SHOW TABLES")}
     made = []
     for migration in manifest["db_migrations"]:
-        _exec(conn, migration["sql"])
+        try:
+            _exec(conn, migration["sql"])
+        except pymysql.err.MySQLError as e:  # (Q279) as the runner does
+            if e.args[0] not in (1060, 1061, 1091):
+                raise
     for table in ("ds_targets", "ds_records"):
         if table not in existing:
             made.append(table)
@@ -364,7 +368,7 @@ class TestSyncWhileKeaDoesNotAnswer:
         assert adguard.deletes() == [], "a record of a reservation kept in the file was deleted from the DNS server"
         assert (f"{FILE_NAME}.lan", FILE_IP) in adguard.rewrites
         assert FILE_NAME in dns.ledger_names(tid), "the ledger row was removed"
-        assert dns.last_error(tid) == dns.mod._SOURCE_FAILED[:300]
+        assert dns.last_error(tid) == dns.mod.source_failed_text("reservations")[:300]
         assert adguard.log == [], (
             "a source that could not be read must stop the sync before it asks the DNS server anything"
         )
@@ -383,7 +387,7 @@ class TestSyncWhileKeaDoesNotAnswer:
         tid = self._target(dns, adguard)
         both.go_down()
         plan, desired, _src, ledger, _skipped, remote_error = dns.mod._plan_for_target(dns.target(tid))
-        assert remote_error == dns.mod._SOURCE_FAILED
+        assert remote_error == dns.mod.source_failed_text("reservations")
         assert plan["remove"] == [] and plan["add"] == [] and desired == {} and ledger == {}
 
 
@@ -491,12 +495,12 @@ class TestTheIpamSourceOnTheRealDriver:
         dns.ledger(tid, "ipamhost", f"{EAST_NET}.77", source="ipam")
         adguard.rewrites.add(("ipamhost.lan", f"{EAST_NET}.77"))
         plan, _desired, _src, _ledger, _skipped, remote_error = dns.mod._plan_for_target(dns.target(tid))
-        assert remote_error == dns.mod._SOURCE_FAILED
+        assert remote_error == dns.mod.source_failed_text("ipam")
         assert plan["remove"] == [] and plan["add"] == []
         dns.sync(tid)
         assert adguard.log == [] and adguard.deletes() == []
         assert dns.ledger_names(tid) == ["ipamhost"]
-        assert dns.last_error(tid) == dns.mod._SOURCE_FAILED[:300]
+        assert dns.last_error(tid) == dns.mod.source_failed_text("ipam")[:300]
 
     def test_a_target_that_does_not_use_ipam_never_reads_its_table(self, both, dns, adguard):
         with ipam_table(dns.db, UNLABELED):

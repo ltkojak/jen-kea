@@ -223,7 +223,8 @@ def devices():
             logger.error(f"Could not load IPv6 device correlation: {e}")
             v6_by_mac, v6_duid_only = {}, []
     for row in devices_list:
-        row["v6_addresses"] = v6_by_mac.get(row["mac"], [])
+        # (Q279, CH-2) a link names its MAC in lower case, as Jen writes every MAC: a device row stored in upper case is the same device
+        row["v6_addresses"] = v6_by_mac.get((row["mac"] or "").lower(), [])
 
     pages = max(1, (total + per_page - 1) // per_page) if per_page else 1
     bundled_icons = (
@@ -574,6 +575,19 @@ def _duid_problem(duid: str, *, orphan_ok: bool = False) -> str:
     return NO_DUID_LEASE
 
 
+def _link_the_caller_may_change(duid: str) -> str | None:
+    """(Q279, CH-1) The sentence to flash when the link `duid` holds NOW names a device the caller may not touch, else None. Link and Unlink judge
+    the link already there with this one function: Link re-points it, Unlink removes it, and either one on a device outside the caller's subnets
+    would change what the caller is not allowed to see."""
+    had = __duids.links_for([duid]).get(duid)
+    if not had:
+        return None
+    device = __duids.devices_by_mac([had["mac"]]).get(had["mac"])
+    if device and not _may_touch_device(device["last_subnet_id"]):
+        return NO_SUCH_DEVICE
+    return None
+
+
 @bp.route("/devices/duid/link", methods=["POST"])
 @login_required
 @_admin_required
@@ -589,6 +603,10 @@ def link_duid():
     device = __duids.devices_by_mac([mac]).get(mac) if mac else None
     if not device or not _may_touch_device(device["last_subnet_id"]):
         flash(NO_SUCH_DEVICE, "error")
+        return _back_to_devices(duid)
+    held = _link_the_caller_may_change(duid)
+    if held:
+        flash(held, "error")
         return _back_to_devices(duid)
     try:
         __duids.link(duid, mac)
@@ -612,12 +630,11 @@ def unlink_duid():
     if problem:
         flash(problem, "error")
         return _back_to_devices(duid)
+    held = _link_the_caller_may_change(duid)
+    if held:
+        flash(held, "error")
+        return _back_to_devices(duid)
     had = __duids.links_for([duid]).get(duid)
-    if had:
-        device = __duids.devices_by_mac([had["mac"]]).get(had["mac"])
-        if device and not _may_touch_device(device["last_subnet_id"]):
-            flash(NO_SUCH_DEVICE, "error")
-            return _back_to_devices(duid)
     try:
         __duids.unlink(duid)
     except Exception as e:

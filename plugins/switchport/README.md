@@ -2,11 +2,11 @@
 
 Answers the one question [Jen](https://github.com/ltkojak/jen-kea)'s own Client Investigation can't: which switch port is this MAC on? Polls managed switches' MAC address tables over SNMP every 10 minutes, resolves the port's name and alias, auto-detects uplinks so a trunk port never looks like where a device "lives", and alerts when a known MAC's port changes.
 
-> **IPv4 only.** Switch Port Locator identifies devices by MAC, resolved against Jen's IPv4 leases/reservations/devices for subnet visibility. This isn't a bug or a gap to report — it's a deliberate scope decision, the same one every other bundled plugin makes.
+> **IPv6.** A switch's management address may be an IPv6 address while IPv6 is on in Jen (Settings, Kea). It belongs to the IPv4 subnet its IPv6 subnet is paired with; a switch whose IPv6 subnet has no pair is for accounts that can see every subnet. With IPv6 off the plugin is what 1.1.7 was: IPv4 addresses and hostnames only. Devices are identified by MAC, whichever address family they use.
 
 ## Requirements
 
-- [Jen](https://github.com/ltkojak/jen-kea) v5.68.0 or later
+- [Jen](https://github.com/ltkojak/jen-kea) v7.4.0 or later
 - `snmpbulkwalk` (package `snmp`) on the Jen host — Settings → Plugins offers an **Install** button on a systemd host
 - Switches that answer SNMPv2c and implement standard BRIDGE-MIB / Q-BRIDGE-MIB / IF-MIB (almost every managed switch does; SNMPv3 with auth/priv is a later release, not this one)
 
@@ -29,6 +29,7 @@ Every OID this plugin uses is quoted in `plugin.py`'s own module docstring again
 - **On the Investigation page** (Jen 5.68.0): a card under "What else Jen knows" with the client's switch, port, VLAN and last-seen time, and whether it has moved or sits behind an uplink. Each stored position is judged by its own switch's subnet, so the card shows only positions on switches the account may see
 - **JSON API**: `GET /api/v1/plugins/switchport/locate/<mac>` (read key), scoped to the calling key's accessible subnets
 - Respects Jen's subnet access control: a stored port position belongs to its switch's subnet, and that — never where the MAC is now — decides who may see it. A switch belongs to the subnet its management address is in: a subnet-scoped account sees and changes only switches addressed inside its own subnets, and a switch addressed by hostname (or by an address in no Kea subnet) is for accounts that can see every subnet. The page, the search, the JSON API and the Investigation card all show the newest position on a switch the account (or key) may see; a MAC whose only positions are on switches it may not see reads as not located. Adding, pausing, and removing switches, and overriding a port's uplink classification, all need admin — viewers are read-only
+- **A poll that did not finish changes nothing** (1.2.0): a walk that stopped early, or an agent that answers no address table (a community whose view excludes it, `No more variables left in this MIB View`), leaves the stored ports and MACs as the last complete poll left them, and the switch's row says so with the time of that poll. A walk that prints nothing at all is still an empty table
 - **Recorded, not displayed**: `sp_switches.created_by` (the account that added a switch) is written for the audit trail and is not shown anywhere on the page; there is no migration to drop it
 - **The SNMPv2c community is visible in `ps`** on the Jen host while a walk runs: net-snmp takes it as a command-line argument and has no alternative for v2c. Use a read-only community that opens nothing else
 

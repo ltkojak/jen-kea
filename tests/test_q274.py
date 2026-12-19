@@ -638,7 +638,19 @@ class TestAFailedCallIsNotKeasRefusal:
             )
         # (Q275, BW15 R5) the two REST sites go through `api_error_from_kea`, which makes the one call in api.py
         # (Q277) the IPv6 routes' two calls (the old Add and Delete) became one, `_kea_text`, which every IPv6 reservation route goes through: five
-        assert found == {"api.py": 1, "reservations.py": 5}
+        # (Q279) `_kea_text` moved to `reservations6_ops.kea_text`, which the page and the REST API both go through: four stay in the route module
+        assert found == {"api.py": 1, "reservations.py": 4}
+        ops = ast.parse((ROOT / "jen" / "services" / "reservations6_ops.py").read_text(encoding="utf-8"))
+        assert (
+            sum(
+                1
+                for node in ast.walk(ops)
+                if isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "failed_call_text"
+            )
+            == 1
+        )
         api = (ROOT / "jen" / "routes" / "api.py").read_text(encoding="utf-8")
         assert api.count("return api_error_from_kea(result,") == 2
         for path in sorted((ROOT / "jen" / "routes").rglob("*.py")):

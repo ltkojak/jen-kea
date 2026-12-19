@@ -1354,7 +1354,8 @@ def _reserved6(reservation) -> set:
         return out
     for address in reservation.get("ip-addresses") or []:
         try:
-            out.add(str(ipaddress.IPv6Address(str(address).strip())))
+            # (Q279) Python keeps a zone ("fe80::1%eth0") in the address and in str(); a zone names no reservation, so the set holds the address alone
+            out.add(str(ipaddress.IPv6Address(str(address).strip().partition("%")[0])))
         except ValueError:
             out.add(str(address))
     for prefix in reservation.get("prefixes") or []:

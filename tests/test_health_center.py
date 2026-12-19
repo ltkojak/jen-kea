@@ -1092,6 +1092,10 @@ class TestPrivilegedTriggers:
 # ── run_checks resilience ──────────────────────────────────────────────────
 
 
+# (Q279, row CG of the pass on Q278) the kea-dhcp6 row exists only while IPv6 is on; these tests run with it off
+ROWS_WITH_IPV6_OFF = [cid for cid in health.CHECK_IDS if cid != "kea6_reachable"]
+
+
 class TestRunChecks:
     def test_a_raising_check_becomes_fail_and_the_rest_run(self, monkeypatch, mock_kea, db):
         boom = list(health._CHECKS)
@@ -1107,11 +1111,11 @@ class TestRunChecks:
         # Q204 AT2: the exception is in the log; the row a viewer reads carries the fixed sentence
         assert "kaboom" not in by_id["kea_reachable"].detail
         assert by_id["kea_reachable"].detail == health.CHECK_ERRORED_DETAIL
-        assert len(checks) == len(health.CHECK_IDS)
+        assert len(checks) == len(ROWS_WITH_IPV6_OFF)
 
     def test_every_id_present_and_grouped(self, mock_kea, db):
         checks = health.run_checks(_ctx())
-        assert [c.id for c in checks] == health.CHECK_IDS
+        assert [c.id for c in checks] == ROWS_WITH_IPV6_OFF
         assert all(c.group in health.GROUP_ORDER for c in checks)
 
     def test_summarize(self):
@@ -1422,8 +1426,9 @@ class TestHealthCenterPage:
         r = logged_in_client.get("/health-center")
         assert r.status_code == 200
         body = r.data.decode()
-        for cid in health.CHECK_IDS:
+        for cid in ROWS_WITH_IPV6_OFF:
             assert f'data-check="{cid}"' in body, cid
+        assert 'data-check="kea6_reachable"' not in body
 
     def test_page_renders_for_plain_admin_and_viewer(self, client, db, mock_kea):
         from tests.conftest import restricted_client
@@ -1436,7 +1441,7 @@ class TestHealthCenterPage:
         data = logged_in_client.get("/health-center/data").get_json()
         assert set(data) == {"checked_at", "summary", "checks"}
         assert set(data["summary"]) == {"ok", "warn", "fail", "skip"}
-        assert [c["id"] for c in data["checks"]] == health.CHECK_IDS
+        assert [c["id"] for c in data["checks"]] == ROWS_WITH_IPV6_OFF
         assert all({"id", "title", "group", "status", "detail"} <= set(c) for c in data["checks"])
 
     def test_partial_is_not_a_full_page(self, logged_in_client, mock_kea, db):

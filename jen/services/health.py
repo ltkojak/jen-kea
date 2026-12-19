@@ -160,16 +160,23 @@ def _kea_reachable(ctx) -> Check:
 
 def _kea6_reachable(ctx) -> Check:
     """(Q278) Is kea-dhcp6 answering, on every server that has an address for it. Health is on demand, so this probes (the dashboard and the
-    alert loop read the same answer from `kea6.cached_kea6_health`). A check that does not apply says so and skips, as the D2 checks do."""
+    alert loop read the same answer from `kea6.cached_kea6_health`). (Q279) While IPv6 is off there is NO row: an IPv4-only install's Health
+    page is the one it had. A caller that passes `probe_kea6` False (the dashboard's Needs attention data) is answered from what the alert
+    loop last learned and asks no daemon: a kea-dhcp6 that hangs costs a Health page its ten seconds and the dashboard nothing."""
     from jen.services import kea6 as _kea6
 
-    c = Check("kea6_reachable", "kea-dhcp6 reachable", "kea", fix_url="/servers")
     if not _kea6.is_ipv6_enabled():
-        c.status, c.detail = "skip", "IPv6 is off."
-        return c
-    down, up = [], []
+        return None
+    c = Check("kea6_reachable", "kea-dhcp6 reachable", "kea", fix_url="/servers")
+    ask = _kea6.probe_kea6_health if ctx.get("probe_kea6", True) else _kea6.cached_kea6_health
+    down, up, unknown = [], [], 0
     for server in extensions.KEA_SERVERS:
-        found = _kea6.probe_kea6_health(server)
+        found = ask(server)
+        if (
+            found["configured"] is None
+        ):  # the remembered answer: nothing has probed this server yet, or its answer is too old
+            unknown += 1
+            continue
         if not found["configured"]:
             continue
         name = _server_name(server)
@@ -180,7 +187,8 @@ def _kea6_reachable(ctx) -> Check:
             said = f" ({found['text'] or 'no answer'})" if ctx.get("admin", True) else ""
             down.append(f"{name}: not answering{said}")
     if not down and not up:
-        c.status, c.detail = "skip", "No Kea server has a kea-dhcp6 address (Settings, Kea)."
+        c.status = "skip"
+        c.detail = "Not checked yet." if unknown else "No Kea server has a kea-dhcp6 address (Settings, Kea)."
         return c
     c.status = "fail" if down else "ok"
     c.detail = "; ".join(down + up)

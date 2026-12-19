@@ -37,6 +37,7 @@ class TestSurface:
             fingerprint,
             investigation_providers,
             plugin_helpers,
+            plugin_store,
             plugins,
             row_actions,
             search_providers,
@@ -95,6 +96,14 @@ class TestSurface:
             "search_scope": plugin_helpers.search_scope,
             "require_write": plugin_helpers.require_write,
             "subnet_or_404": plugin_helpers.subnet_or_404,
+            # (Q279) the IPv6 reads and the two subnet helpers beside them: the store's own functions, not copies
+            "ipv6_enabled": plugin_store.ipv6_enabled,
+            "leases6": plugin_store.leases6,
+            "leases6_of_duid": plugin_store.leases6_of_duid,
+            "leases6_of_subnet": plugin_store.leases6_of_subnet,
+            "reservations6": plugin_store.reservations6,
+            "subnet6_for_ip": plugin_store.subnet6_for_ip,
+            "subnet6_map": plugin_store.subnet6_map,
         }
         for name in plugin_api.__all__:
             assert hasattr(plugin_api, name), name

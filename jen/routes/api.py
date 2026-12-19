@@ -15,14 +15,23 @@ from flask_login import current_user, login_required
 import jen.services.auth as __auth
 import jen.services.events as __events
 import jen.services.kea as __kea
+import jen.services.kea6 as __kea6
 from jen import extensions
 from jen.models.db import jen_db
 from jen.models.user import audit
 from jen.services import client_subject as __subject
+from jen.services import ipv6_cards as __cards
 from jen.services import kea_store as __store
 from jen.services import pools as __pools
 from jen.services import reservation_notes as __notes
-from jen.services.access import diagnostic_surface, refusal_sentence, scope_for_key
+from jen.services import reservations6_ops as __ops
+from jen.services.access import (
+    diagnostic_surface,
+    refusal_sentence,
+    scope6_for_key,
+    scope_for_key,
+    subnet6_map_for_key,
+)
 from jen.services.api_auth import RATE_LIMIT_MESSAGE, json_object_body, write_rate_limited
 from jen.services.api_auth import api_auth as _api_auth
 from jen.services.api_auth import key_subnet_ids as _api_key_subnet_ids
@@ -35,6 +44,7 @@ from jen.services.kea import (
     kea_command,
     probe_kea_health,
 )
+from jen.services.kea_store import host6 as __host6
 from jen.services.kea_store import host_writes as __writes
 from jen.services.text import is_whole
 
@@ -77,6 +87,21 @@ def _store_said_why(error):
     and no driver's text. Any other failure is the 500 it always was, with its reason in Jen's log."""
     logger.warning(f"the store could not be asked: {error}")
     return api_error(error.sentence, 503)
+
+
+def _kea6_of(server) -> dict:
+    """(Q279) One server's kea-dhcp6 as the API says it: `configured`, `up`, `version`, `checked_at`, from `cached_kea6_health` (what the alert loop
+    last learned; nothing is asked of Kea for this request). `configured` and `up` are None when it is not known."""
+    got = __kea6.cached_kea6_health(server)
+    return {name: got[name] for name in ("configured", "up", "version", "checked_at")}
+
+
+IPV6_OFF = "IPv6 is off in Jen."
+
+
+def _ipv6_off():
+    """(Q279) What every IPv6 route answers while IPv6 is off in Jen, once the key has been checked."""
+    return api_error(IPV6_OFF, 404)
 
 
 def _incomplete(body: dict) -> dict:
@@ -167,14 +192,19 @@ def api_v1_health_kea():
     entry = probe_kea_health(server)
     from datetime import datetime, timezone
 
+    # every server's last known state (the probe above just refreshed this one's); no extra probe
+    servers = all_cached_kea_health()
+    if __kea6.is_ipv6_enabled():
+        # (Q279) beside each server's kea-dhcp6, from what the alert loop last learned: no probe is made for this request
+        for each, configured in zip(servers, extensions.KEA_SERVERS, strict=False):
+            each["kea6"] = _kea6_of(configured)
     return api_ok(
         {
             "kea_up": entry["up"],
             "kea_version": entry["version"] or "",
             "kea_checked_at": datetime.fromtimestamp(entry["at"], timezone.utc).isoformat(timespec="seconds"),
             "server": server.get("name"),
-            # every server's last known state (the probe above just refreshed this one's); no extra probe
-            "servers": all_cached_kea_health(),
+            "servers": servers,
             "subnets": subnets,
         }
     )
@@ -313,18 +343,22 @@ def api_v1_servers():
         return api_error("Invalid or missing API key.", 401)
     result = []
     try:
+        with_kea6 = __kea6.is_ipv6_enabled()
         for s in __kea.get_all_server_status():
-            result.append(
-                {
-                    "id": s["server"]["id"],
-                    "name": s["server"]["name"],
-                    "role": s["server"].get("role", ""),
-                    "up": s["up"],
-                    "ha_state": s.get("ha_state"),
-                    "version": s.get("version", ""),
-                    "packet_health": _packet_health_summary(s["server"]["id"]) if s["up"] else None,
-                }
-            )
+            entry = {
+                "id": s["server"]["id"],
+                "name": s["server"]["name"],
+                "role": s["server"].get("role", ""),
+                "up": s["up"],
+                "ha_state": s.get("ha_state"),
+                "version": s.get("version", ""),
+                "packet_health": _packet_health_summary(s["server"]["id"]) if s["up"] else None,
+            }
+            if with_kea6:
+                entry["kea6"] = _kea6_of(
+                    s["server"]
+                )  # (Q279) only while IPv6 is on: an IPv4-only install's answer is what it was
+            result.append(entry)
     except __store.SAID_WHY as e:
         return _store_said_why(e)
     except Exception as e:
@@ -600,8 +634,8 @@ def api_v1_reservations():
 #
 # Same Bearer auth and the same per-key subnet scope as the reads, plus the
 # key's `can_write` flag (migration 25, off by default). Nothing here
-# touches a Kea config file: reservations go through Kea's host_cmds hook
-# exactly like the Reservations page, device overrides and subnet notes are
+# touches a Kea config file on its own: a reservation is written where Kea keeps it, as the Reservations page does (a hosts database
+# through Kea's host_cmds hook, else Kea's configuration file), device overrides and subnet notes are
 # Jen's own tables. Every write is audited with the key's name as the
 # actor — an API request has no Flask-Login user.
 
@@ -831,6 +865,332 @@ def api_v1_reservation_delete_by_key(res_key):
         logger.error(f"api reservation delete lookup: {e}")
         return api_error("Internal error. Check server logs for details.", 500)
     return _api_delete_reservation(key, host, res_key, f"key {res_key[:80]}", f"key={res_key}", res_key)
+
+
+# ── REST API v1 - IPv6 (Q279) ────────────────────────────────────────────────
+# The twins of what IPv4 has, and nothing IPv4 lacks. Every route asks the key first (a bad key is a 401 whatever else is true), then whether IPv6
+# is on (404 `IPV6_OFF` while it is not). A key limited to IPv4 subnets reaches an IPv6 subnet only through the IPv4 subnet it is paired with
+# (`access.scope6_for_key`, the one rule, RBAC-007); a subnet the key may not see is answered as one that does not exist. A read that could not be
+# made is the store's own sentence in a 503, never an empty list, and a figure that was not read is `null`, never 0.
+
+
+def _resolve_subnet6_filter(raw, visible):
+    """`(subnet_id, None)` for a `?subnet=` the key may filter by (an IPv6 subnet's id or name), `(None, None)` when there is no filter, `(None, 400
+    response)` when it names no IPv6 subnet this key can see: an unknown subnet and one the key may not see are ONE answer."""
+    if not raw:
+        return None, None
+    sid = next((k for k, v in visible.items() if v["name"].lower() == raw.lower() or str(k) == raw), None)
+    if sid is None:
+        return None, api_error("Unknown subnet: the subnet filter matches no subnet this key can see.", 400)
+    return sid, None
+
+
+def _page_of(args) -> tuple:
+    """`(limit, page)` of a list: `limit` 1 to 1000 (a bad one is 200), `page` from 1 (a bad one is 1)."""
+    try:
+        limit = max(1, min(int(args.get("limit", 200)), 1000))
+    except ValueError:
+        limit = 200
+    try:
+        page = max(1, int(args.get("page", 1)))
+    except ValueError:
+        page = 1
+    return limit, page
+
+
+def _when_text(moment):
+    return moment.isoformat() if moment else None
+
+
+def _lease6_json(row, visible):
+    return {
+        "address": row["address"],
+        "prefix_len": row["prefix_len"],
+        "lease_type": row["lease_type_name"],
+        "duid": row["duid_hex"],
+        "iaid": row["iaid"],
+        "mac": row["mac"],
+        "mac_source": row["mac_source"],
+        "hostname": row["hostname"] or "",
+        "subnet_id": row["subnet_id"],
+        "subnet_name": visible.get(row["subnet_id"], {}).get("name", ""),
+        "obtained": _when_text(row["obtained"]),
+        "expires": _when_text(row["expire"]),
+        "valid_lifetime": row["valid_lifetime"],
+        "expired": bool(row["expired"]),
+    }
+
+
+def _reservation6_json(row):
+    """A reservation as the API says it. `raw`, Kea's own object, is never in it."""
+    return {
+        "key": row["key"],
+        "subnet_id": row["subnet_id"] or None,
+        "subnet_name": __ops.subnet6_name(row["subnet_id"]),
+        "identifier_type": row["id_name"],
+        "identifier": __ops.identifier6(row),
+        "hostname": row["hostname"] or "",
+        "addresses": list(row["addresses"]),
+        "prefixes": list(row["prefixes"]),
+        "source": row["source"],
+    }
+
+
+@bp.route("/api/v1/subnets6")
+def api_v1_subnets6():
+    key = _api_auth()
+    if not key:
+        return api_error("Invalid or missing API key.", 401)
+    if not __kea6.is_ipv6_enabled():
+        return _ipv6_off()
+    visible = subnet6_map_for_key(key)
+    result = []
+    try:
+        for card in __cards.subnet6_cards(visible) if visible else []:
+            not_read = []
+            for figure, why in (("active", "active_why"), ("reserved", "reserved_why")):
+                if card[figure] is None:
+                    not_read.append(card.get(why) or "Not read.")
+            result.append(
+                {
+                    "id": card["id"],
+                    "name": card["name"],
+                    "cidr": card["cidr"],
+                    "paired_subnet4_id": card["paired_v4_id"],
+                    "active": card["active"],
+                    "reserved": card["reserved"],
+                    "na_capacity": card.get("na_capacity"),
+                    "na_used": card.get("na_used"),
+                    "na_pct": card.get("na_pct"),
+                    "pd_capacity": card.get("pd_capacity"),
+                    "pd_used": card.get("pd_used"),
+                    "pd_pct": card.get("pd_pct"),
+                    "not_read": list(dict.fromkeys(not_read)),
+                }
+            )
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
+    except Exception as e:
+        logger.error(f"api_v1_subnets6 error: {e}")
+        return api_error("Internal error. Check server logs for details.", 500)
+    return api_ok({"subnets": result, "count": len(result)})
+
+
+@bp.route("/api/v1/leases6")
+def api_v1_leases6():
+    key = _api_auth()
+    if not key:
+        return api_error("Invalid or missing API key.", 401)
+    if not __kea6.is_ipv6_enabled():
+        return _ipv6_off()
+    visible = subnet6_map_for_key(key)
+    limit, page = _page_of(request.args)
+    sid, bad = _resolve_subnet6_filter(request.args.get("subnet", ""), visible)
+    if bad:
+        return bad
+    kind = request.args.get("type", "").strip().lower()
+    if kind not in ("", "na", "pd"):
+        return api_error("Unknown type: use na or pd.", 400)
+    if not visible:
+        return api_ok({"leases": [], "count": 0, "total": 0})
+    try:
+        found = __store.lease6_page(
+            __store.Lease6Query(
+                subnet_id=sid,
+                lease_type={"": None, "na": 0, "pd": 2}[kind],
+                search=__auth.sanitize_search(request.args.get("search", "").strip()),
+                show_expired=request.args.get("expired") == "1",
+                per_page=limit,
+                page=page,
+            ),
+            scope=scope6_for_key(key),
+        )
+        result = [_lease6_json(row, visible) for row in found.rows]
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
+    except Exception as e:
+        logger.error(f"api_v1_leases6 error: {e}")
+        return api_error("Internal error. Check server logs for details.", 500)
+    return api_ok({"leases": result, "count": len(result), "total": found.total})
+
+
+@bp.route("/api/v1/leases6/<duid>")
+def api_v1_leases6_by_duid(duid):
+    key = _api_auth()
+    if not key:
+        return api_error("Invalid or missing API key.", 401)
+    if not __kea6.is_ipv6_enabled():
+        return _ipv6_off()
+    try:
+        duid_hex = __kea6.normalize_duid(duid).replace(":", "").upper()
+    except ValueError:
+        return api_error("Invalid DUID: it is hex, whole bytes, with or without colons.", 400)
+    visible = subnet6_map_for_key(key)
+    none = api_error(
+        "No lease found for this DUID.", 404
+    )  # one answer for no lease and a lease of a subnet the key may not see
+    if not visible:
+        return none
+    try:
+        found = __store.lease6_page(__store.Lease6Query(duid_hex=duid_hex), scope=scope6_for_key(key))
+        if not found.rows:
+            return none
+        result = [_lease6_json(row, visible) for row in found.rows]
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
+    except Exception as e:
+        logger.error(f"api_v1_leases6_by_duid error: {e}")
+        return api_error("Internal error. Check server logs for details.", 500)
+    return api_ok({"duid": duid_hex, "leases": result})
+
+
+@bp.route("/api/v1/reservations6")
+def api_v1_reservations6():
+    key = _api_auth()
+    if not key:
+        return api_error("Invalid or missing API key.", 401)
+    if not __kea6.is_ipv6_enabled():
+        return _ipv6_off()
+    visible = subnet6_map_for_key(key)
+    limit, page = _page_of(request.args)
+    sid, bad = _resolve_subnet6_filter(request.args.get("subnet", ""), visible)
+    if bad:
+        return bad
+    search = __auth.sanitize_search(request.args.get("search", "").strip())
+    try:
+        # (Q279, KEASTORE-031) `complete`: a list that leaves Jen is of every reservation or it is not made: where kea-dhcp6 did not answer for
+        # its configuration file this raises the store's sentence, and the answer is a 503, never a short list
+        found = __store.reservations6(scope=scope6_for_key(key, with_global=True), complete=True)
+        rows = [row for row in found.rows if not row.get("shadowed") and (sid is None or row["subnet_id"] == sid)]
+        if search:
+            rows = [row for row in rows if __host6.matches(row, search)]
+        rows = __host6.sort_rows(rows, "subnet", False)
+        total = len(rows)
+        result = [_reservation6_json(row) for row in rows[(page - 1) * limit : page * limit]]
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
+    except Exception as e:
+        logger.error(f"api_v1_reservations6 error: {e}")
+        return api_error("Internal error. Check server logs for details.", 500)
+    return api_ok({"reservations": result, "count": len(result), "total": total})
+
+
+def _refusal6(refusal, status):
+    """(Q279) A refusal of `reservations6_ops` as an answer: its sentence in `error`, and `transport` where Kea did not answer (as the IPv4 routes)."""
+    body = {"error": str(refusal)}
+    transport = (refusal.reply or {}).get("transport") if isinstance(refusal.reply, dict) else None
+    if transport:
+        body["transport"] = transport
+    return jsonify(body), status
+
+
+def _text_list(value, name):
+    """`(list of strings, None)` for a body field that is a list of strings (or absent), else `(None, 400 response)`."""
+    if value is None:
+        return [], None
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        return None, api_error(f"{name} must be a list of strings.", 400)
+    return value, None
+
+
+@bp.route("/api/v1/reservations6", methods=["POST"])
+def api_v1_reservation6_create():
+    key, err = _api_write_gate()
+    if err:
+        return err
+    if not __kea6.is_ipv6_enabled():
+        return _ipv6_off()
+    body, err = _json_body()
+    if err:
+        return err
+    raw_subnet = body.get("subnet_id")
+    if isinstance(raw_subnet, bool) or not isinstance(raw_subnet, int):
+        return api_error("subnet_id (integer) is required.", 400)
+    addresses, err = _text_list(body.get("addresses"), "addresses")
+    if err:
+        return err
+    prefixes, err = _text_list(body.get("prefixes"), "prefixes")
+    if err:
+        return err
+    id_type = body.get("identifier_type")
+    identifier = body.get("identifier")
+    hostname = body.get("hostname")
+    lines: list = []
+    try:
+        ok, value, status = __ops.add6(
+            subnet_raw=str(raw_subnet),
+            id_type=id_type if isinstance(id_type, str) else "",
+            identifier=identifier if isinstance(identifier, str) else "",
+            hostname=hostname.strip()[:253] if isinstance(hostname, str) else "",
+            addresses_text="\n".join(addresses),
+            prefix="",
+            prefix_len_raw="",
+            notes="",
+            visible6=subnet6_map_for_key(key),
+            lines=lines,
+            prefixes_text="\n".join(prefixes),
+        )
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
+    except Exception as e:
+        logger.error(f"api_v1_reservation6_create error: {e}")
+        return api_error("Internal error. Check server logs for details.", 500)
+    if not ok:
+        return _refusal6(value, status)
+    row = {
+        name: value[name]
+        for name in (
+            "key",
+            "subnet_id",
+            "subnet_name",
+            "identifier_type",
+            "identifier",
+            "hostname",
+            "addresses",
+            "prefixes",
+            "source",
+        )
+    }
+    _api_audit(
+        key,
+        "ADD_RESERVATION6",
+        value["identifier"],
+        f"subnet={value['subnet_id']} hostname={value['hostname']}",
+    )
+    return api_ok(row), 201
+
+
+@bp.route("/api/v1/reservations6/<res_key>", methods=["DELETE"])
+def api_v1_reservation6_delete_by_key(res_key):
+    key, err = _api_write_gate()
+    if err:
+        return err
+    if not __kea6.is_ipv6_enabled():
+        return _ipv6_off()
+    lines: list = []
+    try:
+        ok, value, status = __ops.delete6(res_key, scope6_for_key(key, with_global=True), lines)
+    except __store.SAID_WHY as e:
+        return _store_said_why(e)
+    except Exception as e:
+        logger.error(f"api_v1_reservation6_delete_by_key error: {e}")
+        return api_error("Internal error. Check server logs for details.", 500)
+    if status == 404:
+        # hidden, shadowed, missing and not a key: one answer (RBAC-002)
+        return api_error(f"No reservation with key {res_key[:80]}.", 404)
+    if not ok:
+        return _refusal6(value, 503 if status == 503 else 502)
+    row, remains = value["row"], value["remains"]
+    _api_audit(
+        key,
+        "DELETE_RESERVATION6",
+        __ops.identifier6(row),
+        f"key={res_key}" + (" the hosts database's copy remains" if remains else ""),
+    )
+    body = {"deleted": res_key}
+    if remains:
+        body["copy_remains"] = True
+    return api_ok(body)
 
 
 @bp.route("/api/v1/devices/<mac>", methods=["PATCH"])

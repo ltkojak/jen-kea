@@ -2140,12 +2140,17 @@ def check_kea6_status_alert(srv, probe) -> str:
         return "not-configured"
     name = srv["name"]
     who = f"kea-dhcp6 on {name}"
-    why = safe_text(str(probe.get("text") or "no answer")[:200])
+    if not probe.get("up") and not alert_state("kea_down", key):
+        # (Q279, CN-R10) Kea's own text can carry the control socket's address: what a channel receives names the server only (as kea-dhcp4's does),
+        # and Jen's log keeps the reason, once per outage (the Health row shows it to an administrator)
+        logger.warning(
+            f"kea-dhcp6 on {name} is not answering: {safe_text(str(probe.get('text') or 'no answer')[:200])}"
+        )
     return notify_condition(
         "kea_down",
         key,
         not probe.get("up"),
-        kwargs={"server_name": who, "body": f"kea-dhcp6 on {safe_text(name)} is not answering: {why}"},
+        kwargs={"server_name": who, "body": f"kea-dhcp6 on {safe_text(name)} is not answering."},
         ok_type="kea_up",
         ok_kwargs={"server_name": who, "body": f"kea-dhcp6 on {safe_text(name)} is answering again."},
     )

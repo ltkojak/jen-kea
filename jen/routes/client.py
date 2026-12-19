@@ -259,6 +259,18 @@ def _matched_classes(view) -> list[str]:
         return []
 
 
+def _duid_row(view):
+    """(Q279) What the page offers for the DUID of the client it shows: the row `_duid_link.html` reads (`duid`, `link`, `offer`), made by the
+    Devices page's own function, so the offer is made here exactly where it is made there. None when the client has no DUID or IPv6 is off."""
+    if not view or not getattr(view, "duid", "") or not __kea6.is_ipv6_enabled():
+        return None
+    from jen.routes.devices import _annotate_duids
+
+    row = {"duid_hex": view.duid}
+    _annotate_duids([row])
+    return row if row.get("duid") else None
+
+
 @bp.route("/client")
 @login_required
 @diagnostic_surface(subject="client")
@@ -367,6 +379,7 @@ def client_page():
     return render_template(
         "client.html",
         q=q,
+        duid_row=_duid_row(view),
         tab=tab,
         tabs=tabs,
         changes=changes,

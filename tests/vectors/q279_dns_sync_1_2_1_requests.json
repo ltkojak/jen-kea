@@ -1,0 +1,192 @@
+{
+ "adguard": {
+  "first": [
+   [
+    "GET",
+    "/control/rewrite/list",
+    null,
+    [
+     [
+      "authorization",
+      "Basic "
+     ]
+    ]
+   ],
+   [
+    "POST",
+    "/control/rewrite/add",
+    {
+     "answer": "10.71.1.10",
+     "domain": "one-a.lan"
+    },
+    [
+     [
+      "authorization",
+      "Basic "
+     ],
+     [
+      "content-type",
+      "application/json"
+     ]
+    ]
+   ],
+   [
+    "POST",
+    "/control/rewrite/add",
+    {
+     "answer": "10.71.1.50",
+     "domain": "res-a.lan"
+    },
+    [
+     [
+      "authorization",
+      "Basic "
+     ],
+     [
+      "content-type",
+      "application/json"
+     ]
+    ]
+   ]
+  ],
+  "ledger": [
+   [
+    "one-a",
+    4,
+    "10.71.1.10",
+    "lease"
+   ],
+   [
+    "res-a",
+    4,
+    "10.71.1.50",
+    "reservation"
+   ]
+  ],
+  "second": [
+   [
+    "GET",
+    "/control/rewrite/list",
+    null,
+    [
+     [
+      "authorization",
+      "Basic "
+     ]
+    ]
+   ]
+  ]
+ },
+ "pihole": {
+  "first": [
+   [
+    "POST",
+    "/api/auth",
+    {
+     "password": ""
+    },
+    [
+     [
+      "content-type",
+      "application/json"
+     ]
+    ]
+   ],
+   [
+    "GET",
+    "/api/config/dns/hosts",
+    null,
+    [
+     [
+      "x-ftl-sid",
+      "SYNTHETIC_TEST_SECRET"
+     ]
+    ]
+   ],
+   [
+    "PUT",
+    "/api/config/dns/hosts/10.71.1.10%20one-a",
+    null,
+    [
+     [
+      "x-ftl-sid",
+      "SYNTHETIC_TEST_SECRET"
+     ]
+    ]
+   ],
+   [
+    "PUT",
+    "/api/config/dns/hosts/10.71.1.50%20res-a",
+    null,
+    [
+     [
+      "x-ftl-sid",
+      "SYNTHETIC_TEST_SECRET"
+     ]
+    ]
+   ],
+   [
+    "DELETE",
+    "/api/auth",
+    null,
+    [
+     [
+      "x-ftl-sid",
+      "SYNTHETIC_TEST_SECRET"
+     ]
+    ]
+   ]
+  ],
+  "ledger": [
+   [
+    "one-a",
+    4,
+    "10.71.1.10",
+    "lease"
+   ],
+   [
+    "res-a",
+    4,
+    "10.71.1.50",
+    "reservation"
+   ]
+  ],
+  "second": [
+   [
+    "POST",
+    "/api/auth",
+    {
+     "password": ""
+    },
+    [
+     [
+      "content-type",
+      "application/json"
+     ]
+    ]
+   ],
+   [
+    "GET",
+    "/api/config/dns/hosts",
+    null,
+    [
+     [
+      "x-ftl-sid",
+      "SYNTHETIC_TEST_SECRET"
+     ]
+    ]
+   ],
+   [
+    "DELETE",
+    "/api/auth",
+    null,
+    [
+     [
+      "x-ftl-sid",
+      "SYNTHETIC_TEST_SECRET"
+     ]
+    ]
+   ]
+  ]
+ }
+}

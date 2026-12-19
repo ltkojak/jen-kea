@@ -77,7 +77,8 @@ jobs:
           # 26 turning investigation logging on never takes a change out of a daemon whose transport is the API (Q214)
           # 33 (Q276) the IPv6 pages read what a real kea-dhcp6 holds: the one scenario of the IPv6 work that rides on a beta tag
           # 36 (Q278) kea-dhcp6 stopped on one host and started again: Health, the alert loop and the dashboard name it, and the recovery is told
-          CRITICAL: 'test_00 or test_01 or test_02 or test_03 or test_11 or test_12 or test_14 or test_16 or test_17 or test_19 or test_21 or test_22 or test_23 or test_24 or test_25 or test_26 or test_33 or test_36'
+          # 37 (Q279) the IPv6 REST routes with an API key against the daemons, and DNS Sync publishing the AAAA record of a reservation and removing it
+          CRITICAL: 'test_00 or test_01 or test_02 or test_03 or test_11 or test_12 or test_14 or test_16 or test_17 or test_19 or test_21 or test_22 or test_23 or test_24 or test_25 or test_26 or test_33 or test_36 or test_37'
         run: |
           mkdir -p system-results
           if [ -z "$SELECT" ] && [ "$EVENT" = "push" ] && [[ "$REF_NAME" == *-beta.* ]]; then

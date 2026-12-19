@@ -10,6 +10,28 @@ item below. The previous page, covering everything since 7.2.0 through
 the 7.3.0 baseline, is archived at
 [`docs/release-history/upgrading-7.2.0-to-7.3.0.md`](release-history/upgrading-7.2.0-to-7.3.0.md).
 
+## 7.4.0-beta.2: kea-dhcp6 is monitored, and the REST API and three plugins reach IPv6
+
+Two steps (7.4.0-beta.2). It adds migration 45 (automatic: four columns and one table of Jen's own database), no helper build and no sudoers line. Four bundled plugins have a new release (Local DNS Sync 1.3.0, Host Watchdog 1.3.0, Switch Port Locator 1.2.0, Wake & Actions 1.3.1); an install updates them with Jen, and their own migrations run when they load. There is nothing you must do. What to check, and what you may notice:
+
+**A stopped kea-dhcp6 now alerts.** The channels that take the Kea down and Kea up alerts take them for kea-dhcp6 too, for each server. If a server has a kea-dhcp6 address under Settings, Kea and runs no kea-dhcp6, remove the address, or the server reads as down. With a Control Agent a server that runs none is recognized and left out.
+
+**On Kea 3.2 and 3.3, a kea-dhcp6 address that reaches kea-dhcp4 reads as down.** Until now it read as up. Check the address under Settings, Kea if the Health row "kea-dhcp6 reachable" turns red after the update.
+
+**Health has one more row while IPv6 is on.** "kea-dhcp6 reachable"; with IPv6 off the Health page is the one it was. A kea-dhcp6 that neither answers nor refuses makes Health wait up to ten seconds for each such server. The Dashboard does not wait: its Needs attention card reads what the alert loop last learned.
+
+**IPv6 reservation counts may read "Not read."** Where kea-dhcp6 keeps reservations in a database and Jen could not read the ones in its configuration file, Jen no longer counts the database's rows alone. On an install in direct mode with no kea-dhcp6 address this is every IPv6 reservation count: give the server a kea-dhcp6 address under Settings, Kea.
+
+**`/metrics`:** `jen_subnet_reserved_hosts` prints no sample while the reservations of Kea's configuration file could not be read: a scrape shows a gap where it showed a low number. Series for IPv6 pools of a finite size are new.
+
+**DNS Sync publishes no AAAA record until you turn it on,** for each DNS server, under Network, DNS Sync. If a sync now fails with a sentence about its ledger, the database was refusing those writes before the update too, and it was not said.
+
+**Switch Port Locator keeps a switch's last complete result** when a poll does not finish. A switch whose row says the walk did not finish on every poll was being stored from partial answers before: check its SNMP community and its agent.
+
+**The REST API has IPv6 routes** (`/api/v1/subnets6`, `/leases6`, `/reservations6`). An existing key reaches an IPv6 subnet only if it has every subnet, or the IPv4 subnet that IPv6 subnet is paired with.
+
+**A plugin of your own** that will read IPv6 imports the new names of `jen.plugin_api` and sets `requires_jen` to `7.4.0`.
+
 ## 7.4.0-beta.1: IPv6 leases and reservations wherever kea-dhcp6 keeps them
 
 One step (7.4.0-beta.1). It adds migration 44 (automatic: one column of Jen's own database two characters wider), no helper build and no sudoers line, and it ships no plugin update. There is nothing you must do. What to check, and what you may notice:
@@ -20,7 +42,7 @@ One step (7.4.0-beta.1). It adds migration 44 (automatic: one column of Jen's ow
 
 **An install with no MySQL database of Kea's now has IPv6.** Leases need the `lease_cmds` hook library in kea-dhcp6's configuration, and reservations in a hosts database need `host_cmds`; each daemon loads its own. The pages say which is missing. Reservations in kea-dhcp6's configuration file need neither to be read; changing them needs an SSH host for the Kea server and restarts kea-dhcp6.
 
-**The IPv6 pages say "Not read." where they said nothing or "0".** A kea-dhcp6 that is stopped or unreachable shows as "Not read." with the reason on the lists, the cards and the Investigation page. There is no Health row for it yet.
+**The IPv6 pages say "Not read." where they said nothing or "0".** A kea-dhcp6 that is stopped or unreachable shows as "Not read." with the reason on the lists, the cards and the Investigation page. Health has a "kea-dhcp6 reachable" row for it too.
 
 **With two Kea servers that are not an HA pair,** a first server that is slow to answer is no longer replaced by an HA pair's primary for a while. With a standalone first server and an HA pair beside it, 7.3.x read the pair's primary; 7.4.0 reads the first server.
 

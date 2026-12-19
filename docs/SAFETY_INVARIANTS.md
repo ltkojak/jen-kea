@@ -268,6 +268,9 @@ caller can.
 - `tests/test_explain_route.py::TestAReservationInAHiddenSubnetIsNotAnOracle`
 - `tests/test_q171_access.py::TestHiddenAndNonexistentAreOneAnswer`
 - `tests/test_api_writes.py::TestAHiddenObjectIsAnsweredAsOneThatIsNotThere`
+- `tests/test_q279_api6.py::TestCreate`
+- `tests/test_q279_api6.py::TestDelete`
+- `tests/test_q279_api6.py::TestLeases6OfOneDuid`
 
 ### RBAC-003 - The settings that decide who the superadmins are, and the restart that applies them, are superadmin and step-up
 **Rule.** Where Jen's own database and Kea's database point, and the restart of Jen, are changed only by a superadmin whose password was confirmed in the last ten minutes: an admin who could
@@ -1714,13 +1717,13 @@ reservation, and what the form does not show would be lost. The Edit POST asks `
 - `tests/test_q270_r.py::TestTheEditOfAGlobalReservation`
 
 ### KEASTORE-023 - A plugin reads Kea's leases and reservations through Jen, and a failed read is never an empty list
-**Rule.** No bundled plugin names a table of Kea's or opens Kea's database: its reads of leases and reservations are the four of `jen.plugin_api` (`leases4`, `leases4_of_subnet`, `leases4_of_mac`,
-`reservations4`), which call the door (`jen/services/kea_store/`) and answer the same on every store. The four catch nothing: a store that cannot be read raises, so a plugin cannot take "Kea did not
+**Rule.** No bundled plugin names a table of Kea's or opens Kea's database: its reads of leases and reservations are the reads of `jen.plugin_api` (`leases4`, `leases4_of_subnet`, `leases4_of_mac`, `leases4_of_macs`,
+`reservations4`, and since Q279 the IPv6 ones of KEASTORE-034), which call the door (`jen/services/kea_store/`) and answer the same on every store. They catch nothing: a store that cannot be read raises, so a plugin cannot take "Kea did not
 answer" for "Kea has none" without writing the `except` that does it. A plugin that DECIDES from a read stops on a failed one: DNS Sync plans nothing (`_SourceFailed`; its
 planner removes every record of its own that is not wanted), Presence, IPAM and Network discovery raise their own strict failure. Every bundled manifest says `"kea_stores": ["sql", "api"]`; a plugin that does not name `"api"`, on an install
 that reads a half of Kea's data from Kea itself, is marked on the Plugins page and named by Health, and is still loaded.
 **Established.** Q271 (R41, R42, R43 of the 7.3.0 plan).
-**Enforced at.** `jen/services/plugin_store.py` (`leases4`, `leases4_of_subnet`, `leases4_of_mac`, `reservations4`); `jen/services/plugins.py` (`kea_stores_of`, `kea_store_ok`); `jen/services/health.py` (`_plugin_stores`).
+**Enforced at.** `jen/services/plugin_store.py` (`leases4`, `leases4_of_subnet`, `leases4_of_mac`, `leases4_of_macs`, `reservations4`); `jen/services/plugins.py` (`kea_stores_of`, `kea_store_ok`); `jen/services/health.py` (`_plugin_stores`).
 **Tests.**
 - `tests/test_q271.py::TestTheBundledPlugins`
 - `tests/test_q271.py::TestAStoreThatCannotBeRead`
@@ -1817,6 +1820,8 @@ not in Kea's database row (as KEASTORE-010 says for IPv4); the server asked is t
 - `tests/test_q276_engine.py::TestOneModuleSendsLease6`
 - `tests/test_q276_engine.py::TestBothEnginesAnswerTheSame`
 - `tests/test_q276_engine.py::TestTheStandInAnswersAsKeaDoes`
+- `tests/test_q279_api6.py::TestLeases6`
+- `tests/test_q279_api6.py::TestAReadThatCouldNotBeMade`
 
 ### KEASTORE-030 - An IPv6 reservation is read and written through the door, wherever kea-dhcp6 keeps it, with the caller's scope, and a read that could not be made is an error
 **Rule.** Every reader of kea-dhcp6's reservations calls `kea_store.reservations6`, `reservation6_page`, `reservation6_counts`, `reservation6_by_key` or `reserved6_clients`, each with a required keyword
@@ -1857,6 +1862,9 @@ IPv6 reservation carries its family (`6~<subnet>~<type>~<hex>`), so it is never 
 - `tests/kea_compat/test_reservations6.py::TestJenListsWhatKeaHolds`
 - `tests/kea_compat/test_reservations6.py::TestThePageWalk`
 - `tests/kea_compat/test_reservations6.py::TestWrites`
+- `tests/test_q279_api6.py::TestReservations6`
+- `tests/test_q279_api6.py::TestCreate`
+- `tests/test_q279_api6.py::TestDelete`
 
 ### KEASTORE-031 - A reader of IPv6 reservations that counts, filters, stores or decides answers for kea-dhcp6's configuration file
 **Rule.** `kea_store.reservations6` and `reservation6_page` return the rows with `config_read`: on an install whose hosts rows come from `[kea6_db]`, the reservations of kea-dhcp6's configuration FILE
@@ -1867,11 +1875,13 @@ for the whole: a caller in `jen/` or `plugins/` either passes `whole=True` (aske
 rows that happened to be read; a single edit or delete reads fresh and whole before it decides.
 **Established.** Q278 (the pass on 7.4.0-beta.1, row BZ10, its one P1: with kea-dhcp6 stopped the dashboard cards, `/metrics`, the history snapshot, the Reserved filter and Search counted the
 database's rows alone, and the Investigation page said "No IPv6 reservation." for a client reserved in the file).
-**Enforced at.** `jen/services/kea_store/__init__.py` (`_all_rows6`, `reservations6`, `reservation6_counts`, `reserved6_clients`, `reservation6_by_key`, `config6_reservations_unread`), `jen/services/client_subject.py` (`load_reservations6`, `reservations6_unread`).
+**Enforced at.** `jen/services/kea_store/__init__.py` (`_all_rows6`, `reservations6`, `reservation6_counts`, `reserved6_clients`, `reservation6_by_key`, `config6_reservations_unread`), `jen/services/client_subject.py` (`load_reservations6`, `reservations6_unread`), `templates/client.html` (the no-match card prints `subject.reservations6_not_read`, the found-client branch never says "No IPv6 reservation." beside it). (Q279) The whole-tree rule judges the VALUE of `complete=` and `whole=` (the literal `True`) and a reader that takes the rows without one is on the test's reviewed list with its reason.
 **Tests.**
 - `tests/test_q278_door.py::TestEveryReaderOfIpv6ReservationsAnswersForTheFile`
+- `tests/test_q279_b_rows.py::TestInvestigationSaysTheFileWasNotRead`
 - `tests/test_q278_door.py::TestAPartialReadingIsListedAndNeverCounted`
 - `tests/test_q278_door.py::TestTheInvestigationPageSaysHowMuchItRead`
+- `tests/test_q279_api6.py::TestAReadThatCouldNotBeMade`
 
 ### KEASTORE-032 - The use of an IPv6 pool is a figure only where the pool is finite and its leases were read
 **Rule.** `pools6.capacity6` gives a subnet's address pools and its delegated-prefix pools a size only when every pool of that kind parsed and the
@@ -1900,6 +1910,21 @@ its scope, and an IPv6 subnet with no pair is heard by channels with no scope on
 **Enforced at.** `jen/services/alerts.py` (`_channel_scope6`, `send_alert`).
 **Tests.**
 - `tests/test_q278_alerts.py::TestWhichChannelsHearAnIpv6Subnet`
+- `tests/test_q279_api6.py::TestAKeyReachesIpv6OnlyThroughThePair`
+
+### RBAC-007 - An API key reaches an IPv6 subnet only through the IPv4 subnet it is paired with
+**Rule.** An API key's subnet list is a list of IPv4 subnet ids. What a key may be answered about in IPv6 is `access.scope6_for_key(key)`: the IPv6 subnets `subnet6_visible` allows for it, which are
+every IPv6 subnet for a key with every subnet and otherwise only those whose paired IPv4 subnet id is in the key's list. An IPv6 subnet with no pair, and kea-dhcp6's global reservations (subnet 0,
+`scope6_for_key(key, with_global=True)`), are for a key with every subnet only. An IPv6 subnet id is never compared with the key's IPv4 ids (the two are separate numbering spaces), a stored list that
+cannot be read is no subnet, and an IPv6 subnet, lease or reservation the key may not see is answered as one that does not exist (RBAC-002): the `subnet` filter of a list names no subnet, an object is a 404.
+Every IPv6 route of the REST API reads through the door with that scope, and answers 404 while IPv6 is off, after the key is checked.
+**Established.** Q279 (the REST API's IPv6 routes, 7.4.0-beta.2).
+**Enforced at.** `jen/services/access.py` (`subnet6_map_for_key`, `scope6_for_key`), `jen/routes/api.py` (`api_v1_subnets6`, `api_v1_leases6`, `api_v1_leases6_by_duid`, `api_v1_reservations6`, `api_v1_reservation6_create`, `api_v1_reservation6_delete_by_key`).
+**Tests.**
+- `tests/test_q279_api6.py::TestAKeyReachesIpv6OnlyThroughThePair`
+- `tests/test_q279_api6.py::TestIpv6Off`
+- `tests/test_q279_api6.py::TestCreate`
+- `tests/test_q279_api6.py::TestDelete`
 
 ### KEASTORE-033 - A DUID is linked to a device from what kea-dhcp6 captured or by hand, and only for a DUID the caller can see
 **Rule.** `device_duids` holds which device a DUID belongs to. A row is written in two ways only: `device_duids.learn`, from a lease on which
@@ -1907,14 +1932,38 @@ kea-dhcp6 itself recorded the hardware address beside the DUID, for a MAC that i
 `device_duids.link`, by an administrator (source `manual`, which a later capture never changes). A hardware address Jen reads out of a DUID-LL or
 DUID-LLT is OFFERED on the page and never written without that action. The two routes act only on a DUID of which the door, asked with the caller's
 own scope, shows a current lease; a DUID the caller cannot see is answered with the sentence for one that does not exist, and a link that outlived
-every lease of its DUID is removed only by an account that has every subnet.
+every lease of its DUID is removed only by an account that has every subnet. A link that names a device the caller may not touch is neither removed nor
+re-pointed by that caller: Link and Unlink ask the one function `_link_the_caller_may_change`, and both answer with the sentence for a MAC that is no device (Q279).
 **Established.** Q278 (IPv6 monitoring; decision D3 of the maintainer, 2026-12-18).
-**Enforced at.** `jen/services/device_duids.py` (`learn`, `link`, `unlink`, `learn_from_leases`), `jen/routes/devices.py` (`_duid_problem`, `link_duid`, `unlink_duid`).
+**Enforced at.** `jen/services/device_duids.py` (`learn`, `link`, `unlink`, `learn_from_leases`), `jen/routes/devices.py` (`_duid_problem`, `_link_the_caller_may_change`, `link_duid`, `unlink_duid`).
 **Tests.**
 - `tests/test_q278_devices.py::TestLearnLinkUnlink`
 - `tests/test_q278_devices.py::TestTheAlertCycleLearns`
 - `tests/test_q278_devices.py::TestTheRoutes`
 - `tests/test_q278_devices.py::TestRestrictedAccounts`
+- `tests/test_q279_b_rows.py::TestLinkMakesTheCheckUnlinkMakes`
+
+### KEASTORE-034 - A plugin's IPv6 read answers every lease or reservation kea-dhcp6 has, or raises; IPv6 off is a raise, never an empty list
+**Rule.** `plugin_api.leases6`, `leases6_of_subnet`, `leases6_of_duid` and `reservations6` read through the door with `Scope.ALL` (a plugin judges each row with
+`can_access_subnet6`), catch nothing, and raise `StoreUnavailable` for a read that could not be made: kea-dhcp6 silent, a hook not loaded, an answer Jen cannot read. `reservations6` asks
+for `whole=True`, so a file part that could not be read is a raise on both engines and the database's rows alone are never given as all of them; a copy in the database that the file
+shadows is left out, a reservation in kea-dhcp6's global scope has `subnet_id` None, and an IPv6 subnet id is judged as one (`can_access_subnet6`, never `can_access_subnet`). A row's
+`mac_hex` is a hardware address kea-dhcp6 CAPTURED and is "" for a lease that only has a DUID-LL or DUID-LLT from which one could be read. While IPv6 is off in Jen each of the four raises
+`StoreUnavailable("IPv6 is off in Jen.")` before anything is asked, so a plugin that removes what its source no longer holds cannot read the switch as "none"; `ipv6_enabled()` is the question
+a plugin asks first. A spelling of a DUID that is not hex answers `[]` (and raises while IPv6 is off). `subnet6_map()` is a copy of what is configured, and the API version stays 3.
+**Established.** Q279 (IPv6 for plugins, Q-e of 7.4.0).
+**Enforced at.** `jen/services/plugin_store.py` (`_ipv6_or_raise`, `leases6`, `leases6_of_subnet`, `leases6_of_duid`, `reservations6`, `subnet6_map`, `subnet6_for_ip`, `ipv6_enabled`); `jen/plugin_api.py` (`__all__`).
+**Tests.**
+- `tests/test_q279_plugin_reads.py::TestTheLeaseRowsOnKeasDatabase`
+- `tests/test_q279_plugin_reads.py::TestTheLeaseRowsFromKeaDhcp6`
+- `tests/test_q279_plugin_reads.py::TestBothEnginesGiveTheSameLeaseRows`
+- `tests/test_q279_plugin_reads.py::TestTheReservationRows`
+- `tests/test_q279_plugin_reads.py::TestBothEnginesGiveTheSameReservations`
+- `tests/test_q279_plugin_reads.py::TestAReadThatCouldNotBeMadeRaises`
+- `tests/test_q279_plugin_reads.py::TestTheSubnets`
+- `tests/test_q279_plugin_reads.py::TestTheSurface`
+- `tests/test_q278_door.py::TestEveryReaderOfIpv6ReservationsAnswersForTheFile`
+- `tests/test_q271.py::TestTheBundledPlugins`
 
 ## Retired ids
 

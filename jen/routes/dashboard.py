@@ -336,6 +336,7 @@ def dashboard_catalog_data():
                         "subnet_filter": current_user.can_access_subnet,
                         "unrestricted": current_user.all_subnets,
                         "admin": current_user.role in ("superadmin", "admin"),  # Q248 (V28)
+                        "probe_kea6": False,  # (Q279) the dashboard asks no kea-dhcp6: it reads what the alert loop last learned
                         **shared_reads,
                     }
                 )  # (Q204 second pass H1: the readiness rows are the caller's)

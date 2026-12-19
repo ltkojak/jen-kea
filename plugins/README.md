@@ -133,11 +133,12 @@ nothing new lives behind it, and importing it does no work:
 |---|---|
 | Database | `jen_db()`, `kea_db()`, `kea6_db()` (context managers, preferred); `get_jen_db()`, `get_kea_db()` (raw connections — close what you open). **`kea_db()` is Kea's MySQL database and exists only where the install has one** (7.3.0): on an install whose Kea keeps its data in a lease file or PostgreSQL, or where Jen has no account on it, there is no `[kea_db]` host and a connection to it fails. **A plugin reads Kea's leases and reservations with the four reads of the next row, not with these** (7.3.0-beta.7): the bundled plugins no longer open Kea's database |
 | Kea's leases and reservations (7.3.0-beta.7) | `leases4()`, `leases4_of_subnet(subnet_id)`, `leases4_of_mac(mac)`, `leases4_of_macs(macs)` (7.3.0-beta.8), `reservations4()`: the same answer wherever Kea keeps them (see below) |
+| Kea's IPv6 leases and reservations (7.4.0-beta.2) | `leases6()`, `leases6_of_subnet(subnet6_id)`, `leases6_of_duid(duid)`, `reservations6()`; `ipv6_enabled()`, `subnet6_map()`, `subnet6_for_ip(address)`: the same answer wherever kea-dhcp6 keeps them, and a raise while IPv6 is off (see "Kea's IPv6 leases and reservations" below) |
 | Audit & settings | `audit(action, entity, details)`, `get_global_setting(key, default)`, `set_global_setting(key, value)` |
 | Access control | `assert_subnet_access(subnet_id)`, `get_accessible_subnet_map()`, `is_admin_or_above()`, `is_superadmin()`, decorators `admin_required`, `superadmin_required`, `viewer_or_above`; `can_access_subnet(subnet_id, *, allow_unattributed=False)` and `api_key_can_access_subnet(key, subnet_id, *, allow_unattributed=False)` (v5.65.2) |
 | Diagnostic surface (v5.65.2) | decorator `diagnostic_surface(subject="client")` — mark a route that looks up one client (see below) |
 | Client | `client_subnet_for_mac(mac)` → the subnet a client is in now, by Jen's ONE precedence (current lease, then reservation, then the device's last known subnet), or `None` — treat `None` as unrestricted-only via `can_access_subnet` (v5.65.6) |
-| Subnets | `subnet_map()` (all IPv4 subnets), `subnet_context(subnet_id)`, `classify_address(ctx, ip)`, `in_pool(ctx, ip)`, `dhcp4_config()` |
+| Subnets | `subnet_map()` (all IPv4 subnets; the IPv6 ones are `subnet6_map()`, below), `subnet_context(subnet_id)`, `classify_address(ctx, ip)`, `in_pool(ctx, ip)`, `dhcp4_config()` |
 | Alerts | `send_alert(alert_type, subnet_id=…, subject=…, body=…)`; `safe_text(value)` (v7.2.0) escapes ONE value that came from a device or was typed by an operator (a hostname, a vendor, a label) before it goes into a subject or a body. Telegram and Pushover read the message as HTML and refuse the whole message when it does not parse, so a label like `AT&T <gateway>` sent as it is means that alert never arrives. Escape each such value; never the whole body, which carries your own `<b>` |
 | Background | `register_periodic(plugin_id, name, fn, every_minutes)`, `unregister_periodic`, `periodic_jobs()` |
 | Events (v5.42.0; `emit` added v5.57.0) | `subscribe(kind_or_"*", fn)`, `unsubscribe(fn)`, `emit(kind, **fields)`, `event_kinds` (the pinned kind vocabulary) |
@@ -145,7 +146,7 @@ nothing new lives behind it, and importing it does no work:
 | Devices | `classify_device(mac, hostname)` → (manufacturer, type, icon) |
 | Plugins | `installed_plugins()`, `is_systemd_host()` |
 | Jen | `jen_version()`, `PLUGIN_API_VERSION` |
-| IPv6 access (v5.68.0-beta.8) | `can_access_subnet6(subnet6_id)` — may the session user see something in this v6 subnet? A paired v6 subnet follows its v4 subnet; an unpaired one is for unrestricted users only. Every bundled plugin is IPv4-only today, so nothing calls it yet; a plugin that ever looks at a v6 subnet must ask this, never compare the v6 id with the user's v4 list |
+| IPv6 access (v5.68.0-beta.8) | `can_access_subnet6(subnet6_id)` — may the session user see something in this v6 subnet? A paired v6 subnet follows its v4 subnet; an unpaired one is for unrestricted users only. The id of a row of `leases6()` or `reservations6()` is an IPv6 subnet id: a plugin that shows such a row must ask this, never compare the v6 id with the user's v4 list or ask `can_access_subnet` |
 | Alert types (v5.57.0) | `register_alert_type(plugin_id, type_id, *, label, icon, default_template)` |
 | Row actions (v5.57.0) | `register_row_action(plugin_id, surface, *, label, icon, href, method="GET", roles=(…), confirm=None, when=None)` |
 | Search (v5.57.0) | `register_search_provider(plugin_id, *, title, fn)` |
@@ -255,7 +256,50 @@ for res in reservations4():  # every IPv4 reservation Kea would use
   `can_access_subnet` to what a page shows, as with your own stored rows.
 - **Filter in Python** what you filtered in SQL: a hardware-address reservation is `res["ident_type"] == 0`, one with an
   address is `res["ip"]`. `reservations4()` includes a reservation kept in Kea's configuration file, on every install.
-- They are IPv4. A plugin that uses them sets `requires_jen` to `7.3.0`; `PLUGIN_API_VERSION` stays 3.
+- These five are IPv4 (the IPv6 reads are the next section). A plugin that uses them sets `requires_jen` to `7.3.0`; `PLUGIN_API_VERSION` stays 3.
+
+### Kea's IPv6 leases and reservations — `leases6()`, `leases6_of_subnet()`, `leases6_of_duid()`, `reservations6()` (7.4.0-beta.2)
+
+kea-dhcp6 keeps its leases and reservations in the same places kea-dhcp4 does (MySQL tables, a database it reaches itself, a lease
+file, its configuration file), and these four answer the same on all of them, under the rules of the IPv4 reads above:
+
+```python
+from jen.plugin_api import can_access_subnet6, ipv6_enabled, leases6, reservations6, subnet6_for_ip, subnet6_map
+
+if ipv6_enabled():  # ask first: while IPv6 is off, each of the four raises
+    for lease in leases6():  # every current IPv6 lease: addresses and delegated prefixes
+        lease["address"], lease["prefix_len"], lease["lease_type"], lease["duid_hex"], lease["iaid"]
+        lease["mac_hex"], lease["hostname"], lease["subnet_id"]
+    for res in reservations6():  # every IPv6 reservation kea-dhcp6 would use
+        res["addresses"], res["prefixes"], res["hostname"], res["ident_hex"], res["ident_type"], res["subnet_id"]
+```
+
+`leases6_of_subnet(subnet6_id)` gives one IPv6 subnet's current leases, and `leases6_of_duid(duid)` one DUID's (hex with `:` or `-`
+between the bytes, or with nothing between them, in either case of letters; any other spelling answers an empty list).
+
+| | Keys, exactly |
+|---|---|
+| An IPv6 lease | `address` (text, the compressed form; for a delegated prefix, the prefix's address), `prefix_len` (int, `128` for an address), `lease_type` (`"IA_NA"`, `"IA_TA"` or `"IA_PD"`), `duid_hex` (capital hex, `""` when none), `iaid` (int), `mac_hex` (capital hex), `hostname` (`""` when none), `subnet_id` (int, an IPv6 subnet id) |
+| An IPv6 reservation | `addresses` (tuple of text), `prefixes` (tuple of `"address/length"`), `hostname` (`""` when none), `ident_hex` (capital hex), `ident_type` (`0` hardware address, `1` DUID, `2` circuit id, `3` client id, `4` flex id), `subnet_id` (int, or `None` for a global reservation) |
+
+- **`mac_hex` is a hardware address kea-dhcp6 captured**, and `""` when it captured none. A DUID-LL or DUID-LLT holds a hardware
+  address too; it is not given here, because it says what the client's DUID was made from and not what Kea saw on the wire.
+- **While IPv6 is off in Jen each of the four raises** (`StoreUnavailable`, "IPv6 is off in Jen."), and so does a
+  `leases6_of_duid` with a spelling that is not hex. "Off" is never an empty list: a plugin that removes what its source no
+  longer holds would read it as "none". Ask `ipv6_enabled()` first.
+- **`reservations6()` is every reservation or an error.** kea-dhcp6 is asked for its configuration file at that moment; when it
+  does not answer for the file, the read raises and never answers the database's rows alone. A database copy that the file shadows
+  is left out, as Kea ignores it.
+- **A subnet id here is an IPv6 subnet id.** IPv6 subnets are numbered on their own. Judge a row with `can_access_subnet6(subnet_id)`,
+  never with `can_access_subnet`: a paired IPv6 subnet follows its IPv4 subnet, an unpaired one is for an account with no restriction.
+  The four return every subnet, as the IPv4 reads do.
+- **`subnet6_map()`** is `{id: {"name", "cidr", "paired_subnet4_id"}}`, a copy of what is configured whether or not IPv6 is on
+  (change it and nothing changes). `subnet6_for_ip(address)` is the id of the IPv6 subnet whose prefix holds an address (the longer
+  prefix where two do), or `None`: a zone index (`fe80::1%eth0`) is dropped, and text that is not an IPv6 address is `None`.
+- **A read that could not be made raises**, as with the IPv4 reads: kea-dhcp6 not answering, a hook it does not load
+  (`libdhcp_lease_cmds.so`, `libdhcp_host_cmds.so`), an answer Jen cannot read.
+- A plugin that imports them sets `requires_jen` to `7.4.0`; `PLUGIN_API_VERSION` stays 3. On a Jen older than that the import fails
+  with an `ImportError`.
 
 **Say so in the manifest:**
 

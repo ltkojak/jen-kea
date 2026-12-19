@@ -1,5 +1,27 @@
 # Switch Port Locator Plugin — Changelog
 
+## [1.2.0] - 2026-12-19
+
+Two changes: a poll that did not finish no longer changes what a switch shows, and a switch may be addressed by an IPv6 address. `requires_jen` is now 7.4.0 (the plugin asks Jen whether IPv6 is on and for its IPv6 subnets, `jen.plugin_api` names that Jen 7.4.0 added), `plugin_api` (3) is unchanged, and there is no migration.
+
+### Fixed: a walk that did not finish no longer changes the rows (BU18)
+
+1.1.7 took any output of a failing `snmpbulkwalk` for a complete answer. When a switch's agent went away in the middle of a walk, the rows it had already sent were read as the whole table, and every MAC the walk had not reached before it stopped was removed from the switch. A switch that lost its agent for a minute looked like a switch that had lost its MACs.
+
+A walk now counts as finished only when `snmpbulkwalk` exits 0. That is what a walk that reached the end of its table does, and no walk that stopped early did: on net-snmp 5.9.4 against a real snmpd, an agent that was killed, stopped or silent mid-walk gave exit 1 with `Timeout: No Response`, an agent that stopped on request gave exit 2 with `Error in packet`, and an agent that repeated an OID gave exit 1 with `Error: OID not increasing`. What `snmpbulkwalk` prints on stderr decides nothing: a host whose net-snmp prints MIB-loading warnings on every call still exits 0 after a whole walk. A poll stores nothing until every one of its walks has finished. When one did not, the switch keeps the ports, the MAC counts and the located MACs of its last complete poll, and its row on the page says: *The walk did not finish; the last complete result is shown.* followed by the time of that result. A walk that gave no rows at all (the agent never answered, a wrong community, a host name that does not resolve) says what net-snmp said, as before.
+
+### Fixed: a community that cannot read the address table no longer empties the switch
+
+A walk that exits 0 can still say that the agent has nothing to give: a community whose view excludes the table answers one line, `No more variables left in this MIB View`, and an agent without the object answers `No Such Instance` or `No Such Object`. 1.1.7 read that as a switch with no MACs and removed every stored one. For the walks whose emptiness removes rows (the bridge port to ifIndex walk and each address table walk), an answer with no table row and one of those lines is now not a finished read: nothing is deleted, and the switch's row says *The switch did not give its address table (the community may not be allowed to read it); the last complete result is shown.* with the time of that result. Rows followed by such a line are still a table, and a walk that prints nothing at all is still an empty table, so a switch that really has no MACs is believed. The ifName and ifAlias walks are left as they were: an empty answer there only leaves a port without its name.
+
+### Added: a switch may be addressed by an IPv6 address
+
+While IPv6 is on in Jen, the Host of a switch may be an IPv6 address (`fd00:10::2`). It is stored compressed and in lower case, and handed to `snmpbulkwalk` as `udp6:[fd00:10::2]`, the form measured against a real snmpd on `::1`. A link-local address, an address with a zone (`%eth0`) and a bracketed address are refused with a sentence that says so. A hostname keeps its rules, and a hostname that resolves only to an IPv6 address is polled as before.
+
+A switch addressed by an IPv6 address belongs to the IPv4 subnet its IPv6 subnet is paired with (the third field of the subnet's `[subnets6]` line in jen.config), exactly as a switch addressed by an IPv4 address belongs to that subnet: an account limited to subnets sees and changes it only when it may see that IPv4 subnet. An IPv6 subnet with no pair, and an address in no IPv6 subnet Jen knows, give no subnet, which is for accounts that can see every subnet, as a hostname already was. If Jen cannot read its IPv6 subnets, the switch has no subnet for that request.
+
+With IPv6 off in Jen nothing about IPv6 is shown or asked: the Host field refuses an IPv6 address with the sentence of 1.1.7, and the page is what 1.1.7 showed.
+
 ## [1.1.7] - 2026-12-05
 
 The manifest now says the plugin works whichever store Kea keeps its leases and reservations in (`"kea_stores": ["sql", "api"]`). The plugin never read Kea's database itself, so this only states what was already true, and Jen 7.3.0 shows no warning chip on it. There is no code change, `requires_jen` (5.68.0) and `plugin_api` (3) are unchanged, and there is no migration.

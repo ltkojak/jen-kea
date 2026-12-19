@@ -40,6 +40,17 @@ a decision: `watch_from_row` derives the subnet from the address itself.
 Every decision goes through `plugin_api.can_access_subnet` /
 `api_key_can_access_subnet`, so "None" means the same thing here as in
 Jen's own pages.
+
+IPv6 targets (v1.3.0, Jen 7.4.0)
+─────────────────────────────────
+A target's address may be an IPv6 address: stored compressed and lower
+case (`wd_targets.ip` is VARCHAR(45) from migration 5), never with a zone
+index and never link-local (`fe80::/10`: only valid on one link, and a
+probe from Jen's host could not name the link). `wd_targets.subnet_id`
+is an IPv4 subnet id, so an IPv6 address belongs to the IPv4 subnet its
+IPv6 subnet is PAIRED with (`paired_subnet4_id`), and to no subnet when
+that IPv6 subnet has no pair or none holds it: "no subnet" is for
+unrestricted callers only, as for an IPv4 address in no Kea subnet.
 """
 
 import errno
@@ -96,6 +107,10 @@ _DUE_SLACK_S = 60
 # and the socket errors that are this process's own and say nothing about the target.
 COULD_NOT_PROBE = "could not probe"
 _LOCAL_ERRNOS = frozenset({errno.EMFILE, errno.ENFILE, errno.ENOBUFS, errno.ENOMEM})
+# v1.3.0 - and, for an IPv6 target only, the errors that say THIS HOST has no IPv6 to ask with (the kernel has none, or there is
+# no route or no source address for it). Those are not an answer of the target. For an IPv4 target they stay a down host, as they
+# have been.
+_NO_IPV6_HERE_ERRNOS = frozenset({errno.EAFNOSUPPORT, errno.ENETUNREACH, errno.EADDRNOTAVAIL})
 
 # History retention.
 _KEEP_CHECKS_DAYS = 7
@@ -196,15 +211,73 @@ def uptime_pct(checks):
     return round(sum(1 for c in checks if c["ok"]) / len(checks) * 100)
 
 
-def derive_subnet_id(ip, subnet_map):
+# v1.3.0 - the sentences for an address that is not accepted. The first is the one 1.2.0 gave for every refusal.
+INVALID_ADDRESS = "Invalid IP address."
+ZONE_REFUSAL = "An IPv6 address with a zone index (the part after a %) is not accepted. Use the host's global address."
+LINK_LOCAL_REFUSAL = "A link-local IPv6 address (fe80::/10) is not accepted: it is only valid on one link. Use the host's global address."
+MAPPED_REFUSAL = "That is an IPv4 address written in IPv6 form. Enter it as {v4}."
+
+
+def parse_target_address(raw):
+    """Pure: (address, "") for a target's address, else (None, the sentence that says why not). An IPv4 address is what 1.2.0 accepted. (v1.3.0)
+    An IPv6 address comes back compressed and in lower case, so two spellings of one host are one target. Refused, each with its own
+    sentence: a zone index, a link-local address (`fe80::/10`) and an IPv4-mapped address (`::ffff:a.b.c.d`, which is the IPv4 address
+    and is entered as that); anything else that is not an address is the 1.2.0 sentence."""
+    text = (raw or "").strip() if isinstance(raw, str) else ""
+    if not text:
+        return None, INVALID_ADDRESS
+    try:
+        return str(ipaddress.IPv4Address(text)), ""
+    except ValueError:
+        pass
+    base, percent, _zone = text.partition("%")
+    try:
+        addr = ipaddress.IPv6Address(base)
+    except ValueError:
+        return None, INVALID_ADDRESS
+    if percent:
+        return None, ZONE_REFUSAL
+    if addr.is_link_local:
+        return None, LINK_LOCAL_REFUSAL
+    if addr.ipv4_mapped is not None:
+        return None, MAPPED_REFUSAL.format(v4=addr.ipv4_mapped)
+    return str(addr), ""
+
+
+def is_ipv6_address(ip):
+    """Pure: is `ip` (a stored or typed address) an IPv6 address."""
+    return ":" in str(ip or "")
+
+
+def derive_subnet_id(ip, subnet_map, subnet6_map=None):
     """Pure: the Kea subnet id (from `subnet_map`, {id: {"cidr": ...}})
     whose CIDR contains `ip`, or None when no accessible subnet does —
     a target on an address in no Kea subnet at all, per the Q55 rule
-    IPAM's unmanaged subnets already use."""
+    IPAM's unmanaged subnets already use.
+
+    v1.3.0 - an IPv6 address is looked up in `subnet6_map` ({id: {"cidr", "paired_subnet4_id"}}) and belongs to the IPv4 subnet
+    its IPv6 subnet is paired with; where two IPv6 prefixes hold it the longer one decides, as Jen's own lookup does. With no
+    `subnet6_map` (the caller did not read it) an IPv6 address is in no subnet, as it was in 1.2.0. An IPv6 subnet with no pair, and
+    an address in none, are None: for unrestricted callers only."""
     try:
-        addr = ipaddress.IPv4Address(ip)
+        addr = ipaddress.ip_address(str(ip).strip())
     except ValueError:
         return None
+    if addr.version == 6:
+        if not subnet6_map:
+            return None
+        best = None
+        for info in subnet6_map.values():
+            try:
+                net = ipaddress.IPv6Network(info["cidr"], strict=False)
+            except (KeyError, ValueError, TypeError):
+                continue
+            if addr in net and (best is None or net.prefixlen > best[0]):
+                best = (net.prefixlen, info.get("paired_subnet4_id"))
+        try:
+            return int(best[1]) if best and best[1] is not None else None
+        except (TypeError, ValueError):
+            return None
     for sid, info in subnet_map.items():
         try:
             if addr in ipaddress.IPv4Network(info["cidr"], strict=False):
@@ -242,6 +315,36 @@ def _subnet_map():
     from jen.plugin_api import subnet_map
 
     return subnet_map()
+
+
+def _subnet6_map():
+    """(v1.3.0) Jen's IPv6 subnets, `{id: {"name", "cidr", "paired_subnet4_id"}}`: what is configured, whether IPv6 is on or not."""
+    from jen.plugin_api import subnet6_map
+
+    return subnet6_map()
+
+
+def _ipv6_on():
+    """(v1.3.0) Is IPv6 on in Jen? A question that cannot be answered is "off": nothing IPv6 is then read or shown."""
+    try:
+        from jen.plugin_api import ipv6_enabled
+
+        return bool(ipv6_enabled())
+    except Exception as e:
+        logger.warning(f"Watchdog: could not tell whether IPv6 is on: {e}")
+        return False
+
+
+def _reservations6():
+    from jen.plugin_api import reservations6
+
+    return reservations6()
+
+
+def _attributed_subnet(ip):
+    """(v1.3.0) The subnet id a target at `ip` is stored under: `derive_subnet_id`, reading Jen's IPv6 subnets only for an IPv6
+    address (an IPv4 address never reads them)."""
+    return derive_subnet_id(ip, _subnet_map(), _subnet6_map() if is_ipv6_address(ip) else None)
 
 
 def _can(subnet_id):
@@ -306,12 +409,26 @@ def _audit(action, target, detail):
 # ── Candidates for the Add Target picker ───────────────────────────────────────
 
 
-def _candidate_hosts():
-    """Reservations (Kea's, incl. global ones) plus IPAM
-    Lite static/planned entries, across the caller's subnets only. A global
-    reservation belongs to no subnet, so it is offered to unrestricted callers
-    alone — a scoped admin would otherwise be handed hosts from every subnet."""
+def unread_sentence(error, what):
+    """(v1.3.0, BV12) The words a picker gives when a read could not be made. Jen's store raises an error that carries a `sentence`
+    made to be shown (never a credential, never a driver's own text): that sentence is used. Any other error says only that Jen could
+    not read them. The exception's own text is never shown; it is in Jen's log. `what` is what the list leaves out."""
+    said = getattr(error, "sentence", None)
+    said = " ".join(said.split())[:400] if isinstance(said, str) else ""
+    if not said:
+        said = f"Jen could not read {what}; the details are in Jen's log."
+    if said[-1] not in ".!?":
+        said += "."
+    return f"{said} The list below leaves out {what}. An address can still be typed."
+
+
+def _candidates():
+    """(v1.3.0, BV12) `(hosts, unread)`: the hosts `_candidate_hosts` lists, and one sentence for each half whose read could not be
+    made (Kea's reservations, and with IPv6 on Kea's IPv6 reservations). An empty picker used to look the same whether Kea has nothing
+    reserved or Jen could not ask. IPAM Lite's half is not read from Kea and has no sentence: a Jen without IPAM Lite has no
+    such table, which is not a failure."""
     out = []
+    unread = []
     try:
         for row in _reservations4():
             if not row["ip"]:
@@ -331,6 +448,33 @@ def _candidate_hosts():
             )
     except Exception as e:
         logger.warning(f"Watchdog: reservation candidates failed: {e}")
+        unread.append(unread_sentence(e, "Kea's reservations"))
+    if _ipv6_on():
+        try:
+            subnet6 = _subnet6_map()
+            for row in _reservations6():
+                sid = row["subnet_id"]
+                # an IPv6 reservation is judged on the IPv4 subnet its IPv6 subnet is paired with, the one a target at its address is stored under
+                attributed = None if sid is None else _paired(subnet6, sid)
+                if not _can(attributed):
+                    continue
+                mac = _format_identifier(row.get("ident_hex"), row.get("ident_type"))
+                for address in row.get("addresses") or ():
+                    canonical, _why = parse_target_address(address)
+                    if canonical is None or not is_ipv6_address(canonical):
+                        continue
+                    out.append(
+                        {
+                            "ip": canonical,
+                            "mac": mac if not mac.startswith("id:") else "",
+                            "label": row.get("hostname") or "",
+                            "subnet_id": attributed,
+                            "source": "reservation",
+                        }
+                    )
+        except Exception as e:
+            logger.warning(f"Watchdog: IPv6 reservation candidates failed: {e}")
+            unread.append(unread_sentence(e, "Kea's IPv6 reservations"))
     db = None
     try:
         db = _get_db()
@@ -356,7 +500,24 @@ def _candidate_hosts():
     finally:
         if db:
             db.close()
-    return out
+    return out, unread
+
+
+def _paired(subnet6, subnet6_id):
+    """Pure: the IPv4 subnet id the IPv6 subnet `subnet6_id` is paired with, or None (unpaired, or not a subnet Jen knows)."""
+    info = (subnet6 or {}).get(subnet6_id)
+    try:
+        return int(info["paired_subnet4_id"]) if info and info.get("paired_subnet4_id") is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _candidate_hosts():
+    """Reservations (Kea's, incl. global ones) plus IPAM
+    Lite static/planned entries, across the caller's subnets only. A global
+    reservation belongs to no subnet, so it is offered to unrestricted callers
+    alone — a scoped admin would otherwise be handed hosts from every subnet."""
+    return _candidates()[0]
 
 
 # ── Probing (impure: subprocess / socket) ──────────────────────────────────────
@@ -378,18 +539,24 @@ def _probe_target(target):
     permission, no route from this host); a missing or unrunnable binary raises `OSError`. On the TCP path the errors below are
     this process running out of descriptors or memory, which says nothing about the target."""
     kind, spec = parse_probe(target["probe"])
+    v6 = is_ipv6_address(target.get("ip"))
     if kind == "ping":
+        # v1.3.0 - an IPv6 target is pinged with `-6`, so `ping` never has to guess the family of the address it was given
+        command = (
+            ["ping", "-6", "-c", "1", "-W", "1", target["ip"]] if v6 else ["ping", "-c", "1", "-W", "1", target["ip"]]
+        )
         try:
-            proc = subprocess.run(
-                ["ping", "-c", "1", "-W", "1", target["ip"]],
-                capture_output=True,
-                text=True,
-                timeout=_PING_TIMEOUT_S,
-            )
+            proc = subprocess.run(command, capture_output=True, text=True, timeout=_PING_TIMEOUT_S)
         except OSError as e:
             return _could_not_probe(f"ping could not be run ({e.strerror or e})")
+        except subprocess.TimeoutExpired:
+            # v1.3.0 (BU19) - `ping` was started and did not come back in time: the host did not answer
+            return False, None, "no reply"
         except Exception as e:
-            return False, None, str(e)[:200]
+            # v1.3.0 (BU19) - anything else is Jen's own failure to run the probe, which says nothing about the host. Until 1.2.0 it
+            # was a host that did not answer, with the exception's text on the page.
+            logger.warning(f"Watchdog: the ping of {target['ip']} failed inside Jen: {e!r}")
+            return _could_not_probe(f"the probe failed inside Jen ({type(e).__name__}); the details are in Jen's log")
         if proc.returncode not in (0, 1):
             said = (proc.stderr or "").strip().splitlines()
             return _could_not_probe(said[0] if said else f"ping exited with {proc.returncode}")
@@ -403,15 +570,18 @@ def _probe_target(target):
                 with socket.create_connection((target["ip"], port), timeout=_TCP_CONNECT_TIMEOUT_S):
                     return True, round((time.monotonic() - start) * 1000), ""
             except OSError as e:
-                if e.errno in _LOCAL_ERRNOS:
+                if e.errno in _LOCAL_ERRNOS or (v6 and e.errno in _NO_IPV6_HERE_ERRNOS):
                     return _could_not_probe(e.strerror or e)
                 last_err = str(e)[:150]
                 continue
             except Exception as e:
-                last_err = str(e)[:150]
-                continue
+                # v1.3.0 (BU19) - not a socket's answer: Jen's own failure to make the probe
+                logger.warning(f"Watchdog: the connection to {target['ip']} port {port} failed inside Jen: {e!r}")
+                return _could_not_probe(
+                    f"the probe failed inside Jen ({type(e).__name__}); the details are in Jen's log"
+                )
         return False, None, f"no response on port(s) {','.join(str(p) for p in spec)}: {last_err}"
-    return False, None, "invalid probe configuration"
+    return _could_not_probe("invalid probe configuration")
 
 
 def _tick():
@@ -664,18 +834,20 @@ def _when(value):
 
 
 def subject_addresses(subject):
-    """Pure: the IPv4 addresses this client is known by - the one the page was opened on, its active leases and its
-    reservations - each validated, de-duplicated and capped. A watchdog target is an address, so this is what finds it."""
+    """Pure: the addresses this client is known by - the one the page was opened on, its active leases and its
+    reservations - each validated, de-duplicated and capped. A watchdog target is an address, so this is what finds it.
+    (v1.3.0) The IPv6 addresses of its IPv6 leases and reservations too, in the form a target is stored in."""
     seen = []
     candidates = [getattr(subject, "ip", "")]
     candidates += [row.get("ip") for row in (getattr(subject, "leases4", None) or []) if isinstance(row, dict)]
     candidates += [row.get("ip") for row in (getattr(subject, "reservations", None) or []) if isinstance(row, dict)]
+    candidates += [row.get("address") for row in (getattr(subject, "leases6", None) or []) if isinstance(row, dict)]
+    for row in getattr(subject, "reservations6", None) or []:
+        if isinstance(row, dict):
+            candidates += list(row.get("addresses") or ())
     for raw in candidates:
-        try:
-            addr = str(ipaddress.IPv4Address(str(raw).strip()))
-        except ValueError:
-            continue
-        if addr not in seen:
+        addr, _why = parse_target_address(str(raw) if raw else "")
+        if addr is not None and addr not in seen:
             seen.append(addr)
     return seen[:6]
 
@@ -811,11 +983,13 @@ def index():
     for r in rows:
         r["subnet_name"] = subnet_map.get(r["subnet_id"], {}).get("name", "") if r["subnet_id"] else "—"
     admin = is_admin_or_above()
-    candidates = _candidate_hosts() if admin else []
+    candidates, candidates_unread = _candidates() if admin else ([], [])
     return render_template(
         "watchdog/index.html",
         rows=rows,
         candidates=candidates,
+        candidates_unread=candidates_unread,
+        ipv6_on=_ipv6_on(),
         interval_choices=_INTERVAL_CHOICES,
         fails_choices=_FAILS_CHOICES,
         is_admin=admin,
@@ -826,11 +1000,9 @@ def index():
 @login_required
 @require_write(_VIEWER_MESSAGE, "watchdog.index")
 def add_target():
-    ip = request.form.get("ip", "").strip()
-    try:
-        ipaddress.IPv4Address(ip)
-    except ValueError:
-        flash("Invalid IP address.", "error")
+    ip, why = parse_target_address(request.form.get("ip", ""))
+    if ip is None:
+        flash(why, "error")
         return redirect(url_for("watchdog.index"))
 
     label = request.form.get("label", "").strip()[:100]
@@ -853,7 +1025,7 @@ def add_target():
         flash("Pick one of the offered interval/threshold values.", "error")
         return redirect(url_for("watchdog.index"))
 
-    subnet_id = derive_subnet_id(ip, _subnet_map())
+    subnet_id = _attributed_subnet(ip)
     if not _can(subnet_id):
         flash(ADDRESS_REFUSAL, "error")
         return redirect(url_for("watchdog.index"))
@@ -978,19 +1150,17 @@ def target_history(target_id):
 @login_required
 @require_write(_VIEWER_MESSAGE, "watchdog.index")
 def watch_from_row():
-    ip = request.args.get("ip", "").strip()
+    ip, why = parse_target_address(request.args.get("ip", ""))
     mac = _normalize_mac(request.args.get("mac", ""))
     hostname = request.args.get("hostname", "").strip()[:100]
-    try:
-        ipaddress.IPv4Address(ip)
-    except ValueError:
-        flash("Invalid IP address.", "error")
+    if ip is None:
+        flash(why, "error")
         return redirect(url_for("watchdog.index"))
     # The subnet is where the ADDRESS is, worked out here. The row action no longer sends a
     # `subnet_id` at all (v1.1.3: it was never read): what the page that linked us happened to know
     # is not what decides, because trusting it let a caller authorise against one subnet and watch a
     # host in another.
-    subnet_id = derive_subnet_id(ip, _subnet_map())
+    subnet_id = _attributed_subnet(ip)
     if not _can(subnet_id):
         flash(ADDRESS_REFUSAL, "error")
         return redirect(url_for("watchdog.index"))
@@ -1061,11 +1231,10 @@ def _api_add_target():
     body, bad_body = json_object_body()
     if bad_body:
         return bad_body
-    ip = str_field(body, "ip")
-    try:
-        ipaddress.IPv4Address(ip)
-    except ValueError:
-        return jsonify({"error": "invalid ip"}), 400
+    ip, why = parse_target_address(str_field(body, "ip"))
+    if ip is None:
+        # the 1.2.0 answer for anything that is not an address; the other refusals (a zone, a link-local address) say why
+        return jsonify({"error": "invalid ip" if why == INVALID_ADDRESS else why}), 400
     raw_mac = body.get("mac", "")
     if raw_mac and not isinstance(raw_mac, str):
         return jsonify({"error": "mac must be a string"}), 400
@@ -1073,7 +1242,7 @@ def _api_add_target():
     kind, err = parse_probe(probe)
     if kind is None:
         return jsonify({"error": err}), 400
-    subnet_id = derive_subnet_id(ip, _subnet_map())
+    subnet_id = _attributed_subnet(ip)
     if not api_key_can_access_subnet(g.api_key, subnet_id):
         return jsonify({"error": "subnet not accessible to this key"}), 403
     label = str_field(body, "label", 100)

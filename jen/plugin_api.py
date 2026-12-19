@@ -115,12 +115,22 @@ from jen.services.plugin_helpers import (  # noqa: E402
 # it reaches itself, in a lease file or in its configuration file; a store that cannot be read raises, it is never an empty list. A plugin that
 # uses them (and no longer `get_kea_db`) says so in its manifest: `"kea_stores": ["sql", "api"]`. `get_kea_db`, `kea_db`, `kea6_db` and
 # `ACTIVE_LEASE4` stay exported for a plugin written before this release: they reach Kea's MySQL tables only.
+# (v7.4.0-beta.2, Q279) The same for IPv6: the leases and reservations of kea-dhcp6, wherever it keeps them, under the rules of the four
+# above. A read that could not be made raises, and so does each of the IPv6 four while IPv6 is off in Jen (ask `ipv6_enabled()` first). A
+# subnet id in an IPv6 row is an IPv6 subnet id: judge it with `can_access_subnet6`. `subnet6_map()` is a copy of what is configured.
 from jen.services.plugin_store import (  # noqa: E402
+    ipv6_enabled,
     leases4,
     leases4_of_mac,
     leases4_of_macs,
     leases4_of_subnet,
+    leases6,
+    leases6_of_duid,
+    leases6_of_subnet,
     reservations4,
+    reservations6,
+    subnet6_for_ip,
+    subnet6_map,
 )
 
 # ── Plugin system introspection ──────────────────────────────────────────────
@@ -220,6 +230,7 @@ __all__ = [
     "in_placeholders",
     "in_pool",
     "installed_plugins",
+    "ipv6_enabled",
     "is_admin_or_above",
     "is_superadmin",
     "is_systemd_host",
@@ -232,6 +243,9 @@ __all__ = [
     "leases4_of_mac",
     "leases4_of_macs",
     "leases4_of_subnet",
+    "leases6",
+    "leases6_of_duid",
+    "leases6_of_subnet",
     "like_pattern",
     "normalize_mac",
     "periodic_jobs",
@@ -242,6 +256,7 @@ __all__ = [
     "register_search_provider",
     "require_write",
     "reservations4",
+    "reservations6",
     "safe_cell",
     "safe_row",
     "safe_text",
@@ -249,6 +264,8 @@ __all__ = [
     "send_alert",
     "set_global_setting",
     "str_field",
+    "subnet6_for_ip",
+    "subnet6_map",
     "subnet_context",
     "subnet_for_ip",
     "subnet_map",

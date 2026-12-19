@@ -1034,8 +1034,10 @@ _SQL_WORD = re.compile(r"\b(?:SELECT|INSERT|UPDATE|DELETE|FROM|JOIN|INTO|TRUNCAT
 #: Strings that name one of Kea's tables, outside the door: file -> (how many strings, why). A number only goes DOWN.
 TABLE_TEXT_OUTSIDE_THE_DOOR = {
     "jen/routes/api_spec.py": (
-        1,
-        '(Q268) the description shown to the operator of the delete-by-row-id endpoint, which says "hosts table": prose, not SQL',
+        4,
+        '(Q268) the description shown to the operator of the delete-by-row-id endpoint, which says "hosts table": prose, not SQL; '
+        "(Q279) the name of the IPv6 lease schema of the OpenAPI document, `Lease6`, where it is defined and in the two references to it: "
+        "a schema beside `Lease`, not a table (the one time a number here went up, for a name and not for a statement)",
     ),
     "jen/routes/ddns.py": (1, 'the word "hosts" as a key of the reconcile page\'s own answer, not a table'),
     "jen/routes/leases.py": (2, "RESERVED_ANY and RESERVED_VISIBLE (see SQL_OUTSIDE_THE_DOOR)"),

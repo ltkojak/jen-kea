@@ -21,10 +21,33 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 READERS = ("reservations6", "_all_rows6", "reservation6_page")
 #: the keywords that make a partial reading raise
 STRICT = ("whole", "complete")
-#: what a caller reads when it shows a partial list and says so
+#: what a reader that does not raise reads, to show or carry the sentence of a partial reading
 SAYS = ("config_read", "config_sentence")
-#: (file, function): a call that passes no strict keyword and reads no flag, reviewed, with the reason. Keep it empty.
-REVIEWED: dict = {}
+#: (Q279, CM-3) (file, function): a reader that takes the rows of the door WITHOUT `complete=True` / `whole=True`, reviewed, with the reason it is safe. It
+#: is the only way past the rule; the rule reads the VALUE of the keyword (`complete=False`, `complete=flag` and an alias are not `True`), and a reader that
+#: merely mentions the flag is not enough: it is on this list or it passes the literal.
+REVIEWED: dict = {
+    (
+        "jen/services/client_subject.py",
+        "load_reservations6",
+    ): "reads `config_read` and carries it to the page as `reservations6_not_read`",
+    (
+        "jen/routes/reservations.py",
+        "_reservations_v6",
+    ): "a list: prints the page's `config_sentence` beside the rows it shows",
+    (
+        "jen/routes/search.py",
+        "global_search",
+    ): "a list of matches: flashes `config_sentence` when the file was not read",
+    (
+        "jen/services/kea_store/__init__.py",
+        "reservation6_page",
+    ): "a list: carries `config_read` and `config_sentence` in its page",
+    (
+        "jen/services/kea_store/__init__.py",
+        "reservations6",
+    ): "the door itself: hands the caller's own `whole` and `complete` to `_all_rows6` and returns `config_read`",
+}
 
 
 def _calls(tree):
@@ -45,27 +68,27 @@ def _calls(tree):
         yield node, name, function, parents.get(node)
 
 
-def _answers_for_the_file(call, name, function, parent) -> bool:
-    if any(keyword.arg in STRICT for keyword in call.keywords):
+def _is_true(node) -> bool:
+    """A keyword's value is the literal `True` (an `ast.Constant`), not a name, an attribute, a call or `False`."""
+    return isinstance(node, ast.Constant) and node.value is True
+
+
+def _answers_for_the_file(call, name, function, parent, top="jen") -> bool:
+    """(Q279, CM-3) The call passes `complete=True` or `whole=True` literally: a partial reading raises. A call that does not is judged by `REVIEWED`.
+
+    (Q279) Under `plugins/` the only `reservations6` a plugin can reach is `jen.plugin_api.reservations6` (a plugin imports nothing else of Jen:
+    `tests/test_plugin_api.py`), which takes NO argument and is itself a counted site that passes `whole=True`. So a plugin's call passes exactly
+    when it has no argument at all; one that passes any (the door's own signature needs `scope=`) is judged as a call of the door."""
+    if top == "plugins" and name == "reservations6" and not call.args and not call.keywords:
         return True
-    if not isinstance(parent, ast.Assign) or len(parent.targets) != 1:
-        return False
-    target = parent.targets[0]
-    if name == "_all_rows6":
-        # `rows, config_read = _all_rows6()`: the second name is kept (not `_...`) and so is used
-        return (
-            isinstance(target, ast.Tuple)
-            and len(target.elts) == 2
-            and isinstance(target.elts[1], ast.Name)
-            and not target.elts[1].id.startswith("_")
-        )
-    if not isinstance(target, ast.Name):
-        return False
+    return any(keyword.arg in STRICT and _is_true(keyword.value) for keyword in call.keywords)
+
+
+def _reads_the_flag(function) -> bool:
+    """A reviewed reader still says something about the file's part: it reads `config_read` / `config_sentence`, or passes a strict keyword on."""
     return any(
-        isinstance(node, ast.Attribute)
-        and node.attr in SAYS
-        and isinstance(node.value, ast.Name)
-        and node.value.id == target.id
+        (isinstance(node, ast.Attribute) and node.attr in SAYS)
+        or (isinstance(node, ast.keyword) and node.arg in STRICT)
         for node in ast.walk(function)
     )
 
@@ -77,14 +100,26 @@ def _sites():
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for call, name, function, parent in _calls(tree):
                 where = (path.relative_to(ROOT).as_posix(), getattr(function, "name", "<module>"))
-                out.append((where, name, call.lineno, _answers_for_the_file(call, name, function, parent)))
+                out.append((where, name, call.lineno, _answers_for_the_file(call, name, function, parent, top)))
+    return out
+
+
+def _functions():
+    """`{(file, function name): ast node}` of every function that calls a reader, for the reviewed list's own checks."""
+    out = {}
+    for top in ("jen", "plugins"):
+        for path in sorted((ROOT / top).rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for _call, _name, function, _parent in _calls(tree):
+                out[(path.relative_to(ROOT).as_posix(), getattr(function, "name", "<module>"))] = function
     return out
 
 
 class TestEveryReaderOfIpv6ReservationsAnswersForTheFile:
-    """KEASTORE-031. Every call of `reservations6`, `_all_rows6` and `reservation6_page` in `jen/` and `plugins/` either passes
-    `whole=` or `complete=` (a partial reading raises) or keeps the answer and reads `config_read` / `config_sentence` (a partial
-    list is shown with its sentence). `reservations6(...).rows` with neither is the defect BZ10 named."""
+    """KEASTORE-031. Every call of `reservations6`, `_all_rows6` and `reservation6_page` in `jen/` and `plugins/` passes the literal `whole=True` or
+    `complete=True` (a partial reading raises), or sits in a function on `REVIEWED` with the reason it may take the rows without them (it shows or
+    carries the sentence of a partial reading). `reservations6(...).rows` with neither is the defect BZ10 named. (Q279, CM-3) The rule reads the
+    keyword's VALUE: `complete=False`, `complete=flag` and an alias do not pass, and a function that only mentions the flag is not reviewed."""
 
     def test_no_call_drops_the_answer(self):
         dropped = [
@@ -109,32 +144,112 @@ class TestEveryReaderOfIpv6ReservationsAnswersForTheFile:
         found = {where for where, _name, _line, ok in _sites() if not ok}
         assert set(REVIEWED) <= found
 
+    def test_a_reviewed_entry_has_its_reason_and_still_reads_the_flag(self):
+        functions = _functions()
+        for where, why in REVIEWED.items():
+            assert why.strip(), where
+            assert _reads_the_flag(functions[where]), f"{where} is reviewed for reading the flag and no longer does"
+
+    def test_a_function_is_not_reviewed_while_it_passes_the_literal_everywhere(self):
+        passing = {where for where, _name, _line, ok in _sites() if ok}
+        every = {}
+        for where, _name, _line, ok in _sites():
+            every.setdefault(where, []).append(ok)
+        assert [where for where in REVIEWED if all(every[where])] == []
+        assert passing
+
+    def test_load_reservations6_is_the_reviewed_reader_that_carries_the_flag_to_the_page(self):
+        assert "reservations6_not_read" in REVIEWED[("jen/services/client_subject.py", "load_reservations6")]
+
+    def test_a_plugins_call_passes_only_with_no_argument(self):
+        bare = ast.parse("def f():\n    return reservations6()\n")
+        door = ast.parse("def f():\n    return store.reservations6(scope=s)\n")
+        for tree, plugin, core in ((bare, True, False), (door, False, False)):
+            ((call, name, function, parent),) = list(_calls(tree))
+            assert _answers_for_the_file(call, name, function, parent, "plugins") is plugin
+            assert _answers_for_the_file(call, name, function, parent, "jen") is core
+        sites = [(where[0], ok) for where, name, _line, ok in _sites() if where[0].startswith("plugins/")]
+        assert sites and all(ok for _path, ok in sites), sites
+
+    def test_a_plugins_read_of_the_reservations_is_one_of_the_sites_and_asks_kea_now(self):
+        """(Q279) `plugin_store.reservations6` is a reader of the whole tree's rule: it is counted, and its call passes the LITERAL
+        `whole=True`, so a plugin that is told these are all of them is told so only when kea-dhcp6's file part was read just now."""
+        path = "jen/services/plugin_store.py"
+        here = [(name, line, ok) for where, name, line, ok in _sites() if where[0] == path]
+        assert [(name, ok) for name, _line, ok in here] == [("reservations6", True)]
+        tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
+        calls = [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "reservations6"
+        ]
+        assert len(calls) == 1
+        whole = [kw.value for kw in calls[0].keywords if kw.arg == "whole"]
+        assert len(whole) == 1 and isinstance(whole[0], ast.Constant) and whole[0].value is True
+
     @pytest.mark.parametrize(
         "source, ok",
         [
             ("def f():\n    return store.reservations6(scope=s).rows\n", False),
             ("def f():\n    rows = store.reservations6(scope=s).rows\n    return rows\n", False),
             ("def f():\n    found = store.reservations6(scope=s)\n    return found.rows\n", False),
-            ("def f():\n    found = store.reservations6(scope=s)\n    return found.rows, found.config_read\n", True),
-            (
-                "def f():\n    found = store.reservations6(scope=s)\n    return found.rows, found.config_sentence\n",
-                True,
-            ),
             ("def f():\n    return store.reservations6(scope=s, complete=True).rows\n", True),
             ("def f():\n    return store.reservations6(scope=s, whole=True).rows\n", True),
             ("def f():\n    rows, _read = _all_rows6()\n    return rows\n", False),
-            ("def f():\n    rows, read = _all_rows6()\n    return rows, read\n", True),
             ("def f():\n    rows, _read = _all_rows6(complete=True)\n    return rows\n", True),
             ("def f():\n    page = store.reservation6_page(q, scope=s)\n    return page.rows\n", False),
+            # a reader that reads the flag but passes no literal is for the reviewed list, not for the rule
+            ("def f():\n    found = store.reservations6(scope=s)\n    return found.rows, found.config_read\n", False),
             (
                 "def f():\n    page = store.reservation6_page(q, scope=s)\n    return page.rows, page.config_read\n",
-                True,
+                False,
             ),
         ],
     )
     def test_the_rule_itself(self, source, ok):
         (found,) = [_answers_for_the_file(*site) for site in _calls(ast.parse(source))]
         assert found is ok
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "def f():\n    return store.reservations6(scope=s, complete=False).rows\n",
+            "def f():\n    return store.reservations6(scope=s, whole=False).rows\n",
+            "def f(whole):\n    return store.reservations6(scope=s, whole=whole).rows\n",
+            "def f():\n    flag = True\n    return store.reservations6(scope=s, complete=flag).rows\n",
+            "def f():\n    return store.reservations6(scope=s, complete=1).rows\n",
+            "def f():\n    return store.reservations6(scope=s, complete=not False).rows\n",
+            "def f():\n    return store.reservations6(scope=s, complete=getattr(c, 'x')).rows\n",
+            "def f():\n    return store.reservation6_page(q, scope=s, complete=False).rows\n",
+            "def f():\n    rows, _r = _all_rows6(whole=False)\n    return rows\n",
+            "def f():\n    found = store.reservations6(scope=s, complete=False)\n    log(found.config_read)\n    return found.rows\n",
+        ],
+        ids=[
+            "complete False",
+            "whole False",
+            "a name",
+            "an alias",
+            "the number one",
+            "an expression",
+            "a call",
+            "the page, False",
+            "the door, False",
+            "a log line",
+        ],
+    )
+    def test_a_keyword_that_is_not_the_literal_true_is_refused(self, source):
+        (found,) = [_answers_for_the_file(*site) for site in _calls(ast.parse(source))]
+        assert found is False
+
+    def test_a_tree_with_complete_false_fails_the_whole_tree_walk(self, tmp_path):
+        """The mutation of the guard itself: the same walk over a module with `complete=False` reports it as dropped."""
+        module = tmp_path / "mod.py"
+        module.write_text("def f():\n    return store.reservations6(scope=s, complete=False).rows\n", encoding="utf-8")
+        tree = ast.parse(module.read_text(encoding="utf-8"))
+        verdicts = [
+            _answers_for_the_file(call, name, function, parent) for call, name, function, parent in _calls(tree)
+        ]
+        assert verdicts == [False]
 
 
 # ── the door, on Kea's tables, with a kea-dhcp6 that can be silent ───────────────────────────────

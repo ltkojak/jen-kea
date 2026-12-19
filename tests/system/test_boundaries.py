@@ -4577,3 +4577,358 @@ def test_36_kea_dhcp6_stopped_on_one_host_is_named_by_health_the_dashboard_and_a
             _s33_switch(st.Web().login(), False)
         if channel:
             st.jen_py(f"CHANNEL = {S36_CHANNEL!r}\n" + S36_CLEAN, check=False)
+
+
+# ── 37. the IPv6 REST routes against both hosts, and DNS Sync publishing an AAAA record (Q279) ────────────────────────
+
+S37_SUBNET = 1
+S37_KEY_NAME = "s37-key"
+S37_TARGET_NAME = "s37-adguard"
+S37_PORT = 5371  # the stand-in AdGuard Home, inside the Jen container (see S37_ADGUARD)
+S37_DUID = "00:03:00:01:02:aa:37:00:00:01"
+S37_RES_ADDRESS = "2001:db8:1::170"
+S37_RES_HOSTNAME = "sys37-res"
+S37_LEASE_ADDRESS = "2001:db8:1::171"
+S37_LEASE_DUID = "00:03:00:01:02:aa:37:00:00:02"
+S37_KEY = f"6~{S37_SUBNET}~duid~{S37_DUID.replace(':', '')}"
+S37_FOREIGN = [
+    {"domain": "foreign4.lan", "answer": "192.0.2.99"},
+    {"domain": "foreign6.lan", "answer": "2001:db8:ffff::99"},
+]
+
+# STAND-IN: an AdGuard Home. The stack has no DNS server Jen can write to (its resolver is a fault injector), so the scenario gives the plugin the one thing it talks to: the rewrite list
+# of AdGuard Home's API (`GET /control/rewrite/list`, `POST /control/rewrite/add` and `/delete` with a `{"domain", "answer"}` body, which are the calls the plugin documents and
+# that 1.3.0 was measured against, a real AdGuard Home v1.0.2). It keeps its list in memory, requires a Basic authorization header (which Jen always sends), holds two records of
+# somebody else's (an A and an AAAA, which a sync must never touch), and, like the real one, deletes every entry equal to the one named.
+S37_ADGUARD = f"""
+import http.server
+import json
+
+STATE = {S37_FOREIGN!r}
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def _send(self, code, body=b""):
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _authorized(self):
+        return (self.headers.get("Authorization") or "").startswith("Basic ")
+
+    def do_GET(self):
+        if not self._authorized():
+            return self._send(401)
+        if self.path == "/control/rewrite/list":
+            return self._send(200, json.dumps(STATE).encode())
+        self._send(404)
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        entry = json.loads(self.rfile.read(length) or b"{{}}")
+        if not self._authorized():
+            return self._send(401)
+        if self.path == "/control/rewrite/add":
+            STATE.append({{"domain": entry["domain"], "answer": entry["answer"]}})
+            return self._send(200)
+        if self.path == "/control/rewrite/delete":
+            STATE[:] = [e for e in STATE if not (e["domain"] == entry["domain"] and e["answer"] == entry["answer"])]
+            return self._send(200)
+        self._send(404)
+
+    def log_message(self, *args):
+        pass
+
+
+http.server.ThreadingHTTPServer(("127.0.0.1", {S37_PORT}), Handler).serve_forever()
+"""
+
+S37_ENABLE = """
+from jen.services import plugins as plugins_svc
+already = plugins_svc._is_enabled("dns-sync")
+if not already:
+    plugins_svc.enable_plugin("dns-sync")
+emit({"already": already})
+"""
+
+S37_DISABLE = """
+from jen.services import plugins as plugins_svc
+with contextlib.suppress(Exception):
+    plugins_svc.disable_plugin("dns-sync")
+emit({"done": True})
+"""
+
+S37_TARGET_ID = """
+import jen.models.db as db_mod
+with db_mod.jen_db() as jdb, jdb.cursor() as cur:
+    cur.execute("SELECT id FROM ds_targets WHERE name=%s", (NAME,))
+    row = cur.fetchone()
+emit({"id": row["id"] if row else None})
+"""
+
+S37_LEDGER = """
+import jen.models.db as db_mod
+with db_mod.jen_db() as jdb, jdb.cursor() as cur:
+    cur.execute("SELECT name, ip, family FROM ds_records WHERE target_id=%s ORDER BY name, family", (TARGET,))
+    rows = cur.fetchall()
+emit({"rows": rows})
+"""
+
+S37_SYNC = """
+import sys
+sys.modules["jen_plugin_dns-sync"]._sync_one_target(TARGET)
+emit({"synced": True})
+"""
+
+S37_CLEAN = """
+import jen.models.db as db_mod
+from jen.models.user import _invalidate_settings_cache
+with db_mod.jen_db() as jdb, jdb.cursor() as cur:
+    cur.execute("SELECT id FROM ds_targets WHERE name=%s", (TARGET,))
+    for row in cur.fetchall():
+        cur.execute("DELETE FROM ds_records WHERE target_id=%s", (row["id"],))
+    cur.execute("DELETE FROM ds_targets WHERE name=%s", (TARGET,))
+    cur.execute("DELETE FROM api_keys WHERE name=%s", (KEY,))
+    jdb.commit()
+_invalidate_settings_cache()
+emit({"cleaned": True})
+"""
+
+
+def _s37_kea6(host, command, arguments=None):
+    return st.kea_command(host, command, st.KEA6_PORT, arguments)
+
+
+def _s37_clean_daemons():
+    """What the scenario adds to either daemon, taken away by the daemon's own commands (a result of 3 when it was never there, and no answer from a daemon that is down, are fine)."""
+    for host in ("kea-a", "kea-b"):
+        _s37_kea6(host, "lease6-del", {"ip-address": S37_LEASE_ADDRESS})
+        _s37_kea6(host, "reservation-del", {"subnet-id": S37_SUBNET, "identifier-type": "duid", "identifier": S37_DUID})
+
+
+def _s37_reservation(host):
+    return _s37_kea6(
+        host, "reservation-get", {"subnet-id": S37_SUBNET, "identifier-type": "duid", "identifier": S37_DUID}
+    )
+
+
+def _s37_rewrites():
+    """The stand-in AdGuard Home's list, read the way Jen reads it, from inside the Jen container."""
+    p = st.sh(
+        st.JEN,
+        f"curl -s -m 5 -H 'Authorization: Basic eA==' http://127.0.0.1:{S37_PORT}/control/rewrite/list",
+        check=False,
+    )
+    try:
+        return json.loads(p.stdout)
+    except ValueError:
+        return None
+
+
+def _s37_ours(rows):
+    """The entries of a rewrite list that are not somebody else's."""
+    return [e for e in (rows or []) if e not in S37_FOREIGN]
+
+
+def test_37_the_ipv6_rest_routes_write_and_read_what_the_daemons_hold_and_dns_sync_publishes_the_aaaa_record_of_a_reservation_and_removes_it(
+    stack, record_property
+):
+    """INVARIANT (Q279): with IPv6 on, an API key made on Jen's own page and the six IPv6 routes (a) `GET /api/v1/subnets6` lists the stack's IPv6 subnet with its pair; (b) `POST
+    /api/v1/reservations6` answers 201 and kea-dhcp6 on kea-a itself then answers `reservation-get` with the address and the hostname that were sent; (c) `GET /api/v1/reservations6` lists it
+    under its key and `GET /api/v1/leases6` and `/leases6/<duid>` list a lease the daemon holds; (d) with DNS Sync 1.3.0 enabled on a server (a stand-in AdGuard Home) whose AAAA switch is
+    on, the hostname of the reservation is published as ONE AAAA record, none of the server's own records is touched and the plugin's ledger says so; and (e) `DELETE
+    /api/v1/reservations6/<key>` answers 200, the daemon answers `reservation-get` with result 3, and the next sync removes the AAAA record and nothing else.
+    STAND-INS: no systemd in a container (`keactl6` starts a daemon, as scenarios 33 and 36 do); no DHCPv6 client, so the lease is the daemon's own `lease6-add`; the DNS server is
+    `S37_ADGUARD`, a few lines of Python on the Jen container's loopback speaking the three calls of AdGuard Home's rewrite API the plugin makes (a real AdGuard Home answered the same
+    shapes when 1.3.0 was written). The first sync after the server is enabled is the plugin's own debounced one in the running Jen (the scenario waits for it); the removal is asked of the
+    plugin directly from a second process, as scenario 15 does, because the next scheduled one is fifteen minutes away. The scenario gives Jen's `[subnets6]` entry its pair (IPv4
+    subnet 1), because a plugin reads an IPv6 subnet as the IPv4 subnet it is paired with and the stack's default has none, and puts the file back after.
+    NOT ASSERTED: that kea-b's daemon ALSO holds the reservation. Jen writes a reservation to the one kea-dhcp6 that `[kea6] api_url` names (kea-a's) and each default-stack host keeps its
+    own database, so kea-b is asked and its answer is recorded in the job summary's notes."""
+    import requests
+
+    web = None
+    receiver = False
+    plugin_was_enabled = True
+    try:
+        out, _p = st.jen_py(S37_ENABLE)
+        plugin_was_enabled = bool(emitted(out) and emitted(out)["already"])
+        paired = st.jen_config().replace("1 = System6, 2001:db8:1::/64", "1 = System6, 2001:db8:1::/64, 1")
+        assert paired != st.jen_config(), "the scenario's premise: the stack's [subnets6] entry is the one it pairs"
+        st.write_jen_config(paired)
+        st.run(["docker", "restart", st.JEN])
+        st.wait_jen_healthy(timeout=150)
+        web = st.Web().login()
+        _s33_kea6_up()
+        with contextlib.suppress(Exception):
+            _s36_kea6_start(st.KEA_B, "kea-b")
+        _s37_clean_daemons()
+        assert _s37_reservation("kea-a").get("result") == 3, "the scenario's premise: no reservation for that DUID yet"
+        _s33_switch(web, True)
+
+        st.dexec(st.JEN, "sh", "-c", "cat > /tmp/s37-adguard.py", input=S37_ADGUARD)
+        st.sh(st.JEN, "nohup python3 /tmp/s37-adguard.py >/dev/null 2>&1 &")
+        receiver = True
+        st.wait_for(lambda: _s37_rewrites() == S37_FOREIGN, timeout=30, what="the stand-in AdGuard Home answering")
+
+        # the key: made on Jen's own page, read once from the page that shows it
+        r = web.post(
+            "/settings/api-keys/create",
+            data={"name": S37_KEY_NAME, "subnet_ids": "all", "can_write": "1"},
+            page="/settings/api-keys",
+            allow_redirects=False,
+        )
+        assert r.status_code == 302, f"Jen made the key: {r.status_code}"
+        shown = re.search(r'id="newKeyVal"[^>]*>\s*(jen_[0-9a-f]+)', web.get("/settings/api-keys").text)
+        assert shown, "the page that follows shows the new key once"
+        headers = {"Authorization": f"Bearer {shown.group(1)}"}
+
+        def api(method, path, **kw):
+            return requests.request(method, f"{st.JEN_URL}{path}", headers=headers, timeout=60, **kw)
+
+        # (a) the subnet
+        r = api("GET", "/api/v1/subnets6")
+        assert r.status_code == 200, f"INVARIANT: the IPv6 subnets are listed: {r.status_code} {r.text[-300:]}"
+        card = {s["id"]: s for s in r.json()["subnets"]}.get(S37_SUBNET)
+        assert card and card["cidr"] == "2001:db8:1::/64" and card["paired_subnet4_id"] == 1, (
+            f"INVARIANT: the stack's IPv6 subnet is listed with its pair: {r.text[-400:]}"
+        )
+
+        # (b) a reservation written through the route is the daemon's
+        r = api(
+            "POST",
+            "/api/v1/reservations6",
+            json={
+                "subnet_id": S37_SUBNET,
+                "identifier_type": "duid",
+                "identifier": S37_DUID,
+                "hostname": S37_RES_HOSTNAME,
+                "addresses": [S37_RES_ADDRESS],
+            },
+        )
+        assert r.status_code == 201, f"INVARIANT: the reservation was accepted: {r.status_code} {r.text[-400:]}"
+        assert r.json()["key"] == S37_KEY and r.json()["source"] == "database", (
+            f"INVARIANT: under the key the page uses: {r.text}"
+        )
+        got = _s37_reservation("kea-a")
+        assert got and got.get("result") == 0, f"INVARIANT: kea-dhcp6 on kea-a answers reservation-get for it: {got}"
+        host = (got.get("arguments") or {}).get("host") or got.get("arguments") or {}
+        assert host.get("ip-addresses") == [S37_RES_ADDRESS] and host.get("hostname") == S37_RES_HOSTNAME, (
+            f"INVARIANT: the daemon holds the address and the hostname that were sent: {got}"
+        )
+        on_b = _s37_reservation("kea-b")
+        record_property(
+            "note",
+            "kea-b's kea-dhcp6 "
+            + (
+                "did not answer"
+                if on_b is None
+                else (
+                    "holds the reservation too"
+                    if on_b.get("result") == 0
+                    else f"does not hold it (result {on_b.get('result')})"
+                )
+            )
+            + ": Jen writes to the daemon `[kea6] api_url` names, each host has its own database",
+        )
+
+        # (c) the lists
+        listed = api("GET", "/api/v1/reservations6")
+        assert listed.status_code == 200 and S37_KEY in [x["key"] for x in listed.json()["reservations"]], (
+            f"INVARIANT: the reservation is listed under its key: {listed.status_code} {listed.text[-400:]}"
+        )
+        added = _s37_kea6(
+            "kea-a",
+            "lease6-add",
+            {
+                "subnet-id": S37_SUBNET,
+                "ip-address": S37_LEASE_ADDRESS,
+                "duid": S37_LEASE_DUID,
+                "iaid": 1,
+                "valid-lft": 3600,
+                "hostname": "sys37-lease",
+            },
+        )
+        assert added and added.get("result") == 0, f"lease6-add on kea-dhcp6: {added}"
+        leases = api("GET", "/api/v1/leases6")
+        assert leases.status_code == 200 and S37_LEASE_ADDRESS in [x["address"] for x in leases.json()["leases"]], (
+            f"INVARIANT: the lease the daemon holds is listed: {leases.status_code} {leases.text[-400:]}"
+        )
+        by_duid = api("GET", f"/api/v1/leases6/{S37_LEASE_DUID}")
+        assert by_duid.status_code == 200 and by_duid.json()["leases"][0]["address"] == S37_LEASE_ADDRESS, (
+            f"INVARIANT: and by its DUID: {by_duid.status_code} {by_duid.text[-400:]}"
+        )
+
+        # (d) DNS Sync: a server with the AAAA switch on, previewed and enabled, publishes the reservation's name as one AAAA record
+        r = web.post(
+            "/network/dns-sync/targets/add",
+            data={
+                "name": S37_TARGET_NAME,
+                "kind": "adguard",
+                "url": f"http://127.0.0.1:{S37_PORT}",
+                "domain": "lan",
+                "sources": ["reservations"],
+                "scope_all": "on",
+                "publish_ipv6": "on",
+            },
+            page="/network/dns-sync/",
+        )
+        assert r.status_code == 200, f"DNS Sync's page answered the add: {r.status_code}"
+        out, _p = st.jen_py(f"NAME = {S37_TARGET_NAME!r}\n" + S37_TARGET_ID)
+        target = emitted(out)["id"]
+        assert target, "INVARIANT: the DNS server was saved (DNS Sync is enabled in this Jen)"
+        r = web.post(f"/network/dns-sync/targets/{target}/preview", page="/network/dns-sync/")
+        assert r.status_code == 200 and S37_RES_HOSTNAME in json.dumps(r.json().get("add6")), (
+            f"INVARIANT: the preview says the AAAA record would be added: {r.status_code} {r.text[-600:]}"
+        )
+        web.post(f"/network/dns-sync/targets/{target}/toggle", page="/network/dns-sync/")
+
+        def published():
+            rows = _s37_ours(_s37_rewrites())
+            return rows if rows else None
+
+        rows = st.wait_for(published, timeout=180, interval=5, what="the plugin's own sync publishing the AAAA record")
+        assert rows == [{"domain": f"{S37_RES_HOSTNAME}.lan", "answer": S37_RES_ADDRESS}], (
+            f"INVARIANT: exactly one record is published, the AAAA record of the reservation: {rows}"
+        )
+        assert _s37_rewrites()[:2] == S37_FOREIGN, (
+            f"INVARIANT: the server's own records are untouched: {_s37_rewrites()}"
+        )
+        out, _p = st.jen_py(f"TARGET = {target!r}\n" + S37_LEDGER)
+        assert [(x["name"], x["ip"], x["family"]) for x in emitted(out)["rows"]] == [
+            (S37_RES_HOSTNAME, S37_RES_ADDRESS, 6)
+        ], f"INVARIANT: the plugin's ledger holds that one record, as an AAAA record: {emitted(out)}"
+
+        # (e) the delete: the daemon forgets it and the next sync removes the record, and only that one
+        r = api("DELETE", f"/api/v1/reservations6/{S37_KEY}")
+        assert r.status_code == 200 and r.json() == {"deleted": S37_KEY}, (
+            f"INVARIANT: the delete was accepted: {r.status_code} {r.text[-400:]}"
+        )
+        gone = _s37_reservation("kea-a")
+        assert gone and gone.get("result") == 3, f"INVARIANT: the reservation is gone from kea-dhcp6 itself: {gone}"
+        after = api("GET", "/api/v1/reservations6")
+        assert S37_KEY not in [x["key"] for x in after.json()["reservations"]], "INVARIANT: and from the list"
+        st.jen_py(f"TARGET = {target!r}\n" + S37_SYNC)
+        assert _s37_rewrites() == S37_FOREIGN, (
+            f"INVARIANT: the next sync removed the AAAA record and nothing else: {_s37_rewrites()}"
+        )
+        out, _p = st.jen_py(f"TARGET = {target!r}\n" + S37_LEDGER)
+        assert emitted(out)["rows"] == [], f"INVARIANT: and the ledger holds nothing now: {emitted(out)}"
+        still = _s37_kea6("kea-a", "lease6-get", {"ip-address": S37_LEASE_ADDRESS})
+        assert still and still.get("result") == 0, f"INVARIANT: the delete touched no lease: {still}"
+    finally:
+        if receiver:
+            st.sh(st.JEN, "pkill -f '[s]37-adguard.py'", check=False)
+        with contextlib.suppress(Exception):
+            _s37_clean_daemons()
+        with contextlib.suppress(Exception):
+            st.jen_py(f"TARGET = {S37_TARGET_NAME!r}\nKEY = {S37_KEY_NAME!r}\n" + S37_CLEAN, check=False)
+        if not plugin_was_enabled:
+            with contextlib.suppress(Exception):
+                st.jen_py("import contextlib\n" + S37_DISABLE, check=False)
+        st.write_jen_config(st.jen_config())
+        st.run(["docker", "restart", st.JEN])
+        st.wait_jen_healthy(timeout=150)
+        with contextlib.suppress(Exception):
+            _s33_switch(st.Web().login(), False)

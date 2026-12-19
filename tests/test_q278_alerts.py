@@ -124,23 +124,28 @@ class TestKeaDhcp6DownAndUp:
         alerts.check_kea6_status_alert(SERVER, self.DOWN_PROBE)
         alerts.check_kea6_status_alert(SERVER, self.UP_PROBE)
         down, up = world[0][1], world[1][1]
-        assert down["body"] == "kea-dhcp6 on kea-a is not answering: no answer from 10.0.0.5"
+        # (Q279, CN-R10) Kea's text is in the log, not in what a channel receives
+        assert down["body"] == "kea-dhcp6 on kea-a is not answering."
         assert up["body"] == "kea-dhcp6 on kea-a is answering again."
         assert down["server_name"] == up["server_name"] == "kea-dhcp6 on kea-a"
         assert "subnet_id" not in down and "scoped" not in down, "about a server: it goes where kea-dhcp4's goes"
 
-    def test_the_text_is_at_most_two_hundred_characters(self, world):
-        alerts.check_kea6_status_alert(SERVER, {**self.DOWN_PROBE, "text": "x" * 300})
-        assert world[0][1]["body"] == "kea-dhcp6 on kea-a is not answering: " + "x" * 200
+    def test_the_text_in_the_log_is_at_most_two_hundred_characters(self, world, caplog):
+        # (Q279, CN-R10) the channel's text no longer carries Kea's words; the log line is where the 200-character limit shows now
+        with caplog.at_level("WARNING"):
+            alerts.check_kea6_status_alert(SERVER, {**self.DOWN_PROBE, "text": "x" * 300})
+        assert world[0][1]["body"] == "kea-dhcp6 on kea-a is not answering."
+        assert "x" * 200 in caplog.text and "x" * 201 not in caplog.text
 
     def test_its_state_is_its_own_and_kea_dhcp4s_is_untouched(self, world):
         alerts.check_kea6_status_alert(SERVER, self.DOWN_PROBE)
         assert alerts.alert_state("kea_down", "1:dhcp6") is True
         assert alerts.alert_state("kea_down", 1) is False, "the kea-dhcp4 state of the same server is another row"
 
-    def test_the_probes_text_is_escaped_for_the_html_channels(self, world):
-        alerts.check_kea6_status_alert(SERVER, {**self.DOWN_PROBE, "text": "<b>&boom"})
-        assert world[0][1]["body"].endswith("not answering: &lt;b&gt;&amp;boom")
+    def test_the_name_is_escaped_for_the_html_channels_and_the_probes_text_is_not_sent(self, world):
+        # (Q279, CN-R10) Kea's text left the body (it is in the log); what an HTML channel receives is the server's name, escaped
+        alerts.check_kea6_status_alert({"id": 1, "name": "<b>&boom"}, {**self.DOWN_PROBE, "text": "<i>&kea"})
+        assert world[0][1]["body"] == "kea-dhcp6 on &lt;b&gt;&amp;boom is not answering."
 
     def test_a_server_with_no_kea_dhcp6_address_is_never_down(self, world):
         not_configured = {"configured": False, "up": None, "version": None, "text": "no address", "at": 0}
@@ -853,6 +858,6 @@ class TestOneOutageIsOneRowPerChannelInTheAlertLog:
             set_global_setting("ipv6_enabled", "false")
             _invalidate_settings_cache()
         assert [(r["alert_type"], r["status"]) for r in rows] == [("kea_down", "ok"), ("kea_up", "ok")]
-        assert "kea-dhcp6 on kea-a is not answering: no answer from 10.0.0.5" in rows[0]["message"]
+        assert "kea-dhcp6 on kea-a is not answering." in rows[0]["message"] and "10.0.0.5" not in rows[0]["message"]
         assert "kea-dhcp6 on kea-a is answering again." in rows[1]["message"]
         assert told == [rows[0]["message"], rows[1]["message"]]

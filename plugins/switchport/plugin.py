@@ -97,6 +97,26 @@ subnets, or either one unattributable (hostname-addressed, in no Kea subnet): th
 goes only to channels with no subnet scope (`scoped=True`) and the event is for
 unrestricted viewers - there is no per-scope redacted copy.
 
+**A walk that did not finish changes nothing (1.2.0).** A poll stores its result only after every one of its walks finished
+(`walk_finished`: `snmpbulkwalk` exited 0; the measurements are in `walk_finished`'s docstring). A walk that gave some rows and
+did not finish raises `_WalkCutShort`; the poll stops before it writes a row of any table, so the located MACs, the ports and the
+uplink counts stay as the last complete poll left them, and the switch's row says "The walk did not finish; the last complete
+result is shown." with the time of that poll. A walk that gave no rows keeps the message it always had (net-snmp's own).
+
+**A walk that exited 0 and gave no table is not an empty switch (1.2.0).** For the walks whose emptiness would delete stored rows
+(the bridge-port-to-ifIndex walk and each FDB walk: `_table_walk`) an answer with no table row and only net-snmp's "nothing there"
+lines (`table_not_given`: a community whose view excludes the table, an agent without the object) raises `_TableNotGiven`: the
+plugin cannot tell that from a switch with no MACs, so nothing is deleted and the switch's row says "The switch did not give its
+address table (the community may not be allowed to read it); the last complete result is shown." with the time of the last complete
+poll. Rows followed by such a line are a table; output with nothing at all is an empty table, as in 1.1.7.
+
+**An IPv6 management address (1.2.0).** A switch's host may be an IPv6 literal while IPv6 is on in Jen: no zone, not link-local, no
+brackets, stored compressed and in lower case (`normalize_switch_host`), given to `snmpbulkwalk` as one list argument
+`udp6:[<address>]` (`snmp_target`). Such a switch belongs to the IPv4 subnet its IPv6 subnet is PAIRED with (`_subnet_map` adds the
+IPv6 subnets under keys that are not IPv4 ids, with their pair; `derive_subnet_id` returns the pair, never an IPv6 subnet id), and to
+no subnet when that IPv6 subnet has no pair or none contains the address, which is for accounts that can see every subnet only. With
+IPv6 off none of this runs: the host field refuses an IPv6 literal with the sentence of 1.1.7 and the subnet map is the IPv4 one.
+
 **The community string is an argv.** net-snmp's `snmpbulkwalk -c` takes
 the SNMPv2c community on the command line, so it is visible in `ps` on the
 Jen host for the few seconds a walk runs. net-snmp has no alternative for
@@ -144,6 +164,54 @@ _WALK_LINE_RE = re.compile(r"^\.?([\d.]+)\s*=\s*[A-Za-z][\w-]*\s*:\s*(.*)$")
 
 class _PollError(Exception):
     pass
+
+
+class _WalkCutShort(_PollError):
+    """(Q279, 1.2.0) A walk that gave some output and was not finished, or whose end cannot be told. Nothing is stored from the poll
+    it belongs to."""
+
+
+_WALK_CUT_SHORT = "The walk did not finish; the last complete result is shown."
+
+
+class _TableNotGiven(_WalkCutShort):
+    """(Q279, 1.2.0) A walk that exited 0 and gave no table row, only a line saying the agent has nothing there for this community."""
+
+
+_TABLE_NOT_GIVEN = (
+    "The switch did not give its address table (the community may not be allowed to read it); "
+    "the last complete result is shown."
+)
+_NOTHING_THERE = (
+    "No more variables left in this MIB View",
+    "No Such Instance",
+    "No Such Object",
+)
+
+
+def table_not_given(text):
+    """Pure (Q279, 1.2.0): is `text` (the output of a walk that exited 0) an answer that says the agent has no such table for this
+    community? Yes when it holds NO table row (no line `parse_walk_line` reads) and a line of net-snmp's own words for "nothing
+    there": `No more variables left in this MIB View` (a community whose view excludes the table; measured on net-snmp 5.9.4,
+    pass/q279/f/FACTS.md Q6 (d)), `No Such Instance` (an agent with no such object, measured) or `No Such Object`. The plugin cannot
+    tell that from a switch with no MACs, so such a walk is not a finished read. Rows followed by one of these lines (the end of
+    the agent's tree, or of the community's view) are a table, and truly empty output (nothing at all) is an empty table, as in 1.1.7."""
+    if any(parse_walk_line(line) for line in (text or "").splitlines()):
+        return False
+    return any(words in (text or "") for words in _NOTHING_THERE)
+
+
+def walk_finished(returncode):
+    """Pure (Q279, 1.2.0): did `snmpbulkwalk` finish its walk? Yes only when it exited with the integer 0. Measured on net-snmp
+    5.9.4 against a real snmpd (pass/q279/f/FACTS.md, Q6, and the run of lane S): a walk that ends because the agent was killed,
+    stopped or never answered again prints the rows it had and exits 1 with `Timeout: No Response from <host>`; an agent told
+    to stop mid-walk answers an error PDU and the walk exits 2 with `Error in packet.`; an agent that repeats an OID makes the
+    walk print `Error: OID not increasing` and exit 1; a walk that reached the end of its subtree exits 0. No cut-short walk
+    exited 0. What is on stderr decides nothing: a host whose net-snmp prints MIB-loading warnings (`Cannot find module`) on
+    every call still exits 0 after a whole walk (24 rows measured), so a rule that asked for an empty stderr would stop every
+    poll on such a host. A return code that is not the integer 0 (a signal, None, text) cannot be told finished and is treated
+    as cut short: the old rows stay."""
+    return type(returncode) is int and returncode == 0
 
 
 # ── Pure: walk-line parsing, OID-index MAC decoding ─────────────────────────────
@@ -353,20 +421,67 @@ def valid_switch_host(host):
     return bool(_HOST_RE.match(host))
 
 
-def derive_subnet_id(ip, subnet_map):
-    """Pure: the Kea subnet id (from `subnet_map`, {id: {"cidr": ...}}) whose CIDR
-    contains `ip`, or None — for a hostname, garbage, or an address in no Kea subnet."""
+def ipv6_host(host):
+    """Pure (Q279, 1.2.0): the `ipaddress.IPv6Address` of a bare IPv6 literal, or None for anything else (a hostname, an IPv4
+    address, a bracketed or zoned form, garbage). A zone index (`%eth0`) is refused here whatever the Python version: from 3.9
+    `ipaddress` accepts one, and a zone is never a thing an SNMP agent address needs."""
+    host = (host or "").strip()
+    if ":" not in host or "%" in host or "[" in host or "/" in host or len(host) > 45:
+        return None
     try:
-        addr = ipaddress.IPv4Address(ip)
+        return ipaddress.IPv6Address(host)
     except ValueError:
         return None
+
+
+def normalize_switch_host(host, ipv6_on=False):
+    """Pure (Q279, 1.2.0): the form of `host` to store, or None when it is not acceptable. A hostname or an IPv4 address is stored
+    as typed (the rules of 1.1.7, `valid_switch_host`). An IPv6 literal is acceptable only while IPv6 is on in Jen, never
+    link-local (it cannot be reached without a zone, and a zone is refused), and is stored compressed and in lower case, so one
+    switch is one text. With IPv6 off every IPv6 literal is refused with the answer 1.1.7 gave."""
+    host = (host or "").strip()
+    if ":" in host:
+        addr = ipv6_host(host)
+        if not ipv6_on or addr is None or addr.is_link_local:
+            return None
+        return str(addr)
+    return host if valid_switch_host(host) else None
+
+
+def snmp_target(host):
+    """Pure (Q279, 1.2.0): the agent address to give `snmpbulkwalk`. An IPv6 literal goes as `udp6:[<address>]`, the form measured
+    on net-snmp 5.9.4 against a real snmpd on `::1` (pass/q279/f/FACTS.md, Q5); a hostname or an IPv4 address goes as stored. The
+    value is ONE list argument of the subprocess call, never part of a shell string."""
+    addr = ipv6_host(host)
+    return f"udp6:[{addr}]" if addr is not None else host
+
+
+def derive_subnet_id(ip, subnet_map):
+    """Pure: the Kea subnet id (from `subnet_map`, {id: {"cidr": ...}}) whose CIDR
+    contains `ip`, or None — for a hostname, garbage, or an address in no Kea subnet.
+
+    (Q279, 1.2.0) `subnet_map` may also hold IPv6 subnets: an entry whose `cidr` is an IPv6 prefix and that carries
+    `paired_subnet4_id` (`_subnet_map` adds them, under keys that cannot collide with an IPv4 id, while IPv6 is on). An IPv6
+    address is then attributed to the IPv4 subnet the longest matching IPv6 prefix is PAIRED with, and to None when that subnet
+    has no pair or no prefix contains it: an IPv6 subnet id is not an IPv4 subnet id and is never returned. An IPv4 address
+    resolves as it always did (the first matching entry)."""
+    try:
+        addr = ipaddress.ip_address((ip or "").strip())
+    except ValueError:
+        return None
+    best = None
     for sid, info in subnet_map.items():
         try:
-            if addr in ipaddress.IPv4Network(info["cidr"], strict=False):
-                return sid
-        except ValueError:
+            net = ipaddress.ip_network(info["cidr"], strict=False)
+        except (KeyError, ValueError):
             continue
-    return None
+        if net.version != addr.version or addr not in net:
+            continue
+        if addr.version == 4:
+            return sid
+        if best is None or net.prefixlen > best[0]:
+            best = (net.prefixlen, info.get("paired_subnet4_id"))
+    return best[1] if best else None
 
 
 def _normalize_mac(raw):
@@ -389,10 +504,35 @@ def _get_db():
     return get_jen_db()
 
 
+def _ipv6_on():
+    """(Q279, 1.2.0) Is IPv6 on in Jen? The one question this plugin asks before it does anything IPv6. Jen's own answer fails
+    closed (off) when the setting cannot be read."""
+    from jen.plugin_api import ipv6_enabled
+
+    return bool(ipv6_enabled())
+
+
 def _subnet_map():
+    """The subnets a switch's address can be attributed to: the IPv4 map, and while IPv6 is on in Jen also its IPv6 subnets
+    (Q279, 1.2.0), each under a key that is not an IPv4 id and carrying the IPv4 subnet it is paired with (`derive_subnet_id`).
+    With IPv6 off the answer is the IPv4 map alone, as in 1.1.7. A map that could not be read leaves the IPv6 entries out: an
+    IPv6-addressed switch then has no attributable subnet, which is for accounts that can see every subnet only (never a
+    guess)."""
     from jen.plugin_api import subnet_map
 
-    return subnet_map()
+    smap = subnet_map()
+    try:
+        if not _ipv6_on():
+            return smap
+        from jen.plugin_api import subnet6_map
+
+        smap = dict(smap)
+        for sid, info in subnet6_map().items():
+            smap[f"v6:{sid}"] = {"cidr": info.get("cidr"), "paired_subnet4_id": info.get("paired_subnet4_id")}
+    except Exception as e:
+        logger.error(f"Switch Port Locator: could not read the IPv6 subnets: {type(e).__name__}")
+        return subnet_map()
+    return smap
 
 
 def _can(subnet_id):
@@ -461,10 +601,12 @@ def _load_switch(switch_id):
 
 def _run_snmpbulkwalk(host, community, oid, timeout=_SNMP_TIMEOUT_S):
     """One `snmpbulkwalk` call, list-args (never shell-interpolated).
-    Raises _PollError on anything that isn't a usable result."""
+    Raises _PollError on anything that isn't a usable result, and _WalkCutShort (a _PollError) on a walk that gave output and was not
+    finished (Q279, 1.2.0: 1.1.7 took any output of a failing walk for a result, so a switch whose agent went away mid-walk looked
+    like a switch that had lost its MACs). `host` may be an IPv6 literal, passed as `udp6:[<address>]` (`snmp_target`)."""
     try:
         proc = subprocess.run(
-            ["snmpbulkwalk", "-v2c", "-c", community, "-On", "-Oe", host, oid],
+            ["snmpbulkwalk", "-v2c", "-c", community, "-On", "-Oe", snmp_target(host), oid],
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -475,7 +617,25 @@ def _run_snmpbulkwalk(host, community, oid, timeout=_SNMP_TIMEOUT_S):
         raise _PollError(f"timed out after {timeout}s") from e
     if proc.returncode != 0 and not proc.stdout.strip():
         raise _PollError((proc.stderr or "snmpbulkwalk failed").strip()[:200])
+    if not walk_finished(proc.returncode):
+        logger.warning(
+            f"Switch Port Locator: the walk of {oid} on {host} did not finish "
+            f"(exit {proc.returncode}): {(proc.stderr or '').strip()[:200]}"
+        )
+        raise _WalkCutShort(_WALK_CUT_SHORT)
     return proc.stdout
+
+
+def _table_walk(host, community, oid):
+    """(Q279, 1.2.0) A walk whose emptiness decides what is deleted: `_run_snmpbulkwalk`, and a walk that gave no row because the agent
+    has nothing there for this community is `_TableNotGiven`, never "the switch is empty". Used for the bridge-port-to-ifIndex walk
+    (no ports means no MAC can be located, so every stored MAC would go) and for each FDB walk. NOT used for ifName and ifAlias: an
+    empty answer there removes no stored position, it only leaves a port without its name."""
+    text = _run_snmpbulkwalk(host, community, oid)
+    if table_not_given(text):
+        logger.warning(f"Switch Port Locator: the walk of {oid} on {host} gave no table, only: {text.strip()[:200]}")
+        raise _TableNotGiven(_TABLE_NOT_GIVEN)
+    return text
 
 
 def _fdb_positions(switch, community, port_to_ifindex):
@@ -489,11 +649,11 @@ def _fdb_positions(switch, community, port_to_ifindex):
             raise _PollError("no VLANs configured for community-indexed polling — set them in Settings")
         combined = {}
         for vlan in vlans:
-            text = _run_snmpbulkwalk(switch["host"], f"{community}@{vlan}", OID_DOT1D_TP_FDB_PORT)
+            text = _table_walk(switch["host"], f"{community}@{vlan}", OID_DOT1D_TP_FDB_PORT)
             fdb = parse_bridge_fdb(text)
             combined.update(resolve_bridge_ports(fdb, port_to_ifindex, vlan))
         return combined
-    text = _run_snmpbulkwalk(switch["host"], community, OID_DOT1Q_TP_FDB_PORT)
+    text = _table_walk(switch["host"], community, OID_DOT1Q_TP_FDB_PORT)
     fdb = parse_qbridge_fdb(text)
     return resolve_qbridge_ports(fdb, port_to_ifindex)
 
@@ -504,13 +664,18 @@ def _poll_switch(switch):
     community = decrypt_secret(switch["community"]) if switch.get("community") else ""
     db = None
     try:
-        port_text = _run_snmpbulkwalk(switch["host"], community, OID_DOT1D_BASE_PORT_IFINDEX)
+        port_text = _table_walk(switch["host"], community, OID_DOT1D_BASE_PORT_IFINDEX)
         port_to_ifindex = parse_base_port_ifindex(port_text)
         name_text = _run_snmpbulkwalk(switch["host"], community, OID_IF_NAME)
         alias_text = _run_snmpbulkwalk(switch["host"], community, OID_IF_ALIAS)
         ifnames = parse_single_index_walk(name_text, OID_IF_NAME)
         ifaliases = parse_single_index_walk(alias_text, OID_IF_ALIAS)
         positions = _fdb_positions(switch, community, port_to_ifindex)
+    except _WalkCutShort as e:
+        # (Q279, 1.2.0) Nothing was stored from this poll: the rows stay as the last complete poll left them, and the row of the
+        # switch says so, with the time of that poll.
+        _record_poll_result(switch["id"], f"{e}{_last_complete_note(switch['id'])}")
+        return
     except _PollError as e:
         _record_poll_result(switch["id"], str(e))
         return
@@ -573,6 +738,26 @@ def _poll_switch(switch):
     _record_poll_result(switch["id"], "")
     for mac, old_pos, new_pos in moves:
         _emit_move(mac, old_pos, new_pos)
+
+
+def _last_complete_note(switch_id):
+    """(Q279, 1.2.0) " It is from <time>." - when the rows this switch shows were last confirmed by a complete poll (every poll that
+    finishes stamps `last_seen` on each MAC it locates, and removes the rows of the MACs it no longer sees, so the newest `last_seen`
+    of the switch is the time of its last complete poll). "" when the switch has no row, or the time cannot be read."""
+    db = None
+    try:
+        db = _get_db()
+        with db.cursor() as cur:
+            cur.execute("SELECT MAX(last_seen) AS at FROM sp_mac_ports WHERE switch_id=%s", (switch_id,))
+            row = cur.fetchone()
+        at = (row or {}).get("at")
+        return f" It is from {_when(at)}." if at else ""
+    except Exception as e:
+        logger.error(f"Switch Port Locator: could not read the time of the last complete poll: {type(e).__name__}")
+        return ""
+    finally:
+        if db:
+            db.close()
 
 
 def _record_poll_result(switch_id, error):
@@ -963,9 +1148,19 @@ def add_switch():
     if not name or not host:
         flash("Name and host are required.", "error")
         return redirect(url_for("switchport.index"))
-    if not valid_switch_host(host):
-        flash("Host must be a hostname or an IPv4 address (it cannot start with a dash).", "error")
+    ipv6_on = _ipv6_on()
+    stored_host = normalize_switch_host(host, ipv6_on)
+    if stored_host is None:
+        if ipv6_on:
+            flash(
+                "Host must be a hostname, an IPv4 address or an IPv6 address (not link-local, no zone, no brackets; "
+                "it cannot start with a dash).",
+                "error",
+            )
+        else:
+            flash("Host must be a hostname or an IPv4 address (it cannot start with a dash).", "error")
         return redirect(url_for("switchport.index"))
+    host = stored_host
     if not _can(_switch_subnet(host)):
         flash("A switch must be addressed by an IP in a subnet you can access.", "error")
         return redirect(url_for("switchport.index"))

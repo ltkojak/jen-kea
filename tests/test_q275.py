@@ -1385,6 +1385,8 @@ _DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 V6_CALLS = {
     "jen/routes/leases.py::_lease6_to_release_of_mine": "(Q276) the lease a release is about, through the door, then held to the caller's subnets",
     "jen/routes/leases.py::_leases_v6": "(Q276) the IPv6 Leases list: one page of leases through the door, in the caller's scope",
+    "jen/routes/api.py::api_v1_leases6": "(Q279) the REST API's IPv6 lease list: one page of leases through the door, in the key's own IPv6 scope",
+    "jen/routes/api.py::api_v1_leases6_by_duid": "(Q279) the REST API's leases of one DUID: the door's lease6_page, in the key's own IPv6 scope",
     "jen/routes/leases.py::bulk_release_leases6": "(Q276) a bulk release of IPv6 leases, each through the door",
     "jen/routes/leases.py::release_lease6": "(Q276) the release of one IPv6 lease, through the door",
     "jen/services/kea6.py::count_lease6_by_subnet": "the one aggregate of current leases per subnet and type, through the door",
@@ -1392,6 +1394,7 @@ V6_CALLS = {
     "jen/services/kea_store/__init__.py::_table_rows6": "(Q277) the door opens the v6 statements for the reservation rows of Kea's tables; the two `kea6.py` readers that did are gone",
     "jen/services/kea_store/host6.py::rows_of_table6": "(Q277) the hosts with a v6 subnet and their address and prefix entries, on the v6 statements the door handed it",
     "jen/services/kea6.py::list_lease6": "every v6 lease read of the services, through the door's lease6_page",
+    "jen/services/plugin_store.py::_leases6": "(Q279) the three IPv6 lease reads of a plugin: the door's lease6_page with Scope.ALL, never the engine",
     "jen/services/alerts.py::check_ipv6_conditions": "(Q278) the alert loop's one read of the current IPv6 leases, through the door's lease6_page: the new-lease alert and the use of every finite pool are judged from it",
     "jen/services/kea_store/__init__.py::active_lease6_counts": "the door's function of that name, a call of the engine's",
     "jen/services/kea_store/__init__.py::lease6_page": "(Q276) the door's function of that name, a call of the engine's (it replaced `lease6_rows`)",
@@ -1408,6 +1411,7 @@ V6_CALLS = {
 V6_TEXT = {
     "jen/services/dbexport.py::<module>": "the groups of tables the export of Kea's database writes: SQL-only by decision",
     "jen/services/kea_store/__init__.py::<module>": "(Q276) the door's `__all__` names the row type `Lease6`, which is not a table",
+    "jen/routes/api_spec.py::build_spec": "(Q279) the OpenAPI document names the IPv6 lease routes and their schemas: text, not a read",
     "jen/services/dbexport.py::import_kea": "the restore of an export puts the v6 tables back: SQL-only by decision",
     "jen/services/kea_store/host6.py::rows_of_table6": "(Q277) the WHERE of the reservation read: `dhcp6_subnet_id IS NOT NULL`",
     "jen/services/kea_store/no_database.py::<module>": "the sentence of an install with no Kea database names the tables",

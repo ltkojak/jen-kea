@@ -32,8 +32,8 @@
     {% endif %}
 </div>
 
-{% if ipv6_enabled %}
-<div class="alert alert-info">{{ icon("info") }} Host Watchdog probes IPv4 addresses only.</div>
+{% if ipv6_on %}
+<div class="alert alert-info">{{ icon("info") }} Host Watchdog probes IPv4 and IPv6 addresses. An IPv6 target belongs to the IPv4 subnet its IPv6 subnet is paired with, and one with no pair is shown to accounts that see every subnet.</div>
 {% endif %}
 
 {% if not rows %}
@@ -128,12 +128,13 @@
         <input type="hidden" name="source" id="wd-source" value="manual">
         <div class="form-group">
             <label>IP address</label>
-            <input type="text" name="ip" id="wd-ip" list="wd-candidates" class="mono" placeholder="10.0.0.5" required autocomplete="off">
+            <input type="text" name="ip" id="wd-ip" list="wd-candidates" class="mono" placeholder="{{ '10.0.0.5 or 2001:db8::5' if ipv6_on else '10.0.0.5' }}" required autocomplete="off">
             <datalist id="wd-candidates">
                 {% for c in candidates %}
                 <option value="{{ c.ip }}">{{ c.label or c.ip }}</option>
                 {% endfor %}
-            </datalist>
+            </datalist>{% for note in candidates_unread %}
+            <div class="form-hint" data-wd-note="candidates-unread">{{ note }}</div>{% endfor %}
         </div>
         <div class="form-group">
             <label>Label <span class="small muted">(optional)</span></label>

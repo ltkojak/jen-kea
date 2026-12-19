@@ -1015,7 +1015,7 @@ PLUGIN_ROUTE_ALLOWLIST = {
     **{f"dns-sync:{fn}": _PLUGIN_CLIENT_FACING for fn in ("export_unbound", "target_records")},
     **{
         f"dns-sync:{fn}": _PLUGIN_OWN
-        for fn in ("index", "add_target", "preview_target", "toggle_target", "delete_target")
+        for fn in ("index", "add_target", "preview_target", "toggle_target", "toggle_ipv6", "delete_target")
     },
     **{
         f"watchdog:{fn}": _PLUGIN_CLIENT_FACING

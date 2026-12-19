@@ -1323,9 +1323,13 @@ default for a key created by an unrestricted admin, and remains a valid
 **Writes (v5.34.0, Q33).** The API was read-only until then. Write
 endpoints exist now for exactly the things that are Jen's own tables or
 Kea's host database (reservations via `host_cmds`, device name/owner/
-notes, subnet notes) — never for anything that edits a Kea
-configuration file, which needs the changeset engine (§3.11) and a
-human preview. Two additional controls: a per-key `can_write` flag
+notes, subnet notes) - and, since Q268, a reservation Kea keeps in its
+configuration file (one change set of §3.11, which restarts the daemon;
+since Q279 for kea-dhcp6 as well, over SSH only, and a server with no SSH
+host is no write target: the answer is a 409 with the sentence the page
+shows). Nothing else that edits a Kea configuration file (subnets, pools,
+options, classes) is exposed: that needs the changeset engine and a human
+preview. Two additional controls: a per-key `can_write` flag
 (migration 25), off by default so every pre-existing key stays
 read-only; and a per-key rate limit on writes (60 a minute, applied by
 `api_key_required(write=True)` itself since v5.65.8, so a plugin's write
@@ -1334,6 +1338,25 @@ Flask-Login user, so every write is audited with the key's name as the
 actor. The surface is described by `/api/v1/openapi.json`, generated
 from one Python dict; a test walks Flask's URL map and fails when a
 `/api/v1/` route and the document disagree.
+
+**IPv6 (Q279, 7.4.0-beta.2).** `/api/v1/subnets6`, `leases6`, `leases6/<duid>`,
+`reservations6` (GET, POST) and `reservations6/<key>` (DELETE) are the twins of
+what IPv4 has and nothing IPv4 lacks. Every one checks the key first (a bad key
+is a 401), then whether IPv6 is on (`kea6.is_ipv6_enabled()`: 404 `IPv6 is off
+in Jen.` while it is not, so an IPv4-only install is answered as it was). A
+key's list is a list of IPv4 subnet ids, so an IPv6 subnet is reached only
+through the IPv4 subnet it is paired with (`access.scope6_for_key`, built on the
+one rule `subnet6_visible`: RBAC-007); an unpaired IPv6 subnet and kea-dhcp6's
+global reservations (subnet 0) are for a key with every subnet. A subnet the
+key may not see, a reservation of one, and an unknown one are answered alike
+(RBAC-002). A read that could not be made is a 503 with the store's own
+sentence and a figure that was not read is `null`: the reads are the door's
+(KEASTORE-029 to -031, `reservations6(complete=True)`). The page's Add and
+Delete of an IPv6 reservation and the REST routes are one function each
+(`jen/services/reservations6_ops.py`), so the checks, the Kea commands and the
+sentences are the page's. `/api/v1/servers` and `/api/v1/health/kea` carry
+`kea6` per server from the cached probe while IPv6 is on (never a probe on the
+request) and are byte for byte what they were while it is off.
 
 **Client IP behind a proxy (v5.17.0 / Q6 6D).** Rate limiting, the audit
 log and MFA trusted-device records all key off `request.remote_addr`.
@@ -2166,7 +2189,8 @@ Everything else — every other `/api/v1/*` route included — checks a session
 or an API key before doing anything else, several of them (`/api/v1/subnets`,
 `/api/v1/servers`, `/api/v1/leases`, `/api/v1/devices`, `/api/v1/reservations`,
 `/api/v1/events`, `/api/v1/timeline/<mac>`, `/api/v1/health/kea`,
-`/api/v1/health/checks`, `/api/v1/health/readiness`) with a hand-rolled
+`/api/v1/health/checks`, `/api/v1/health/readiness`, and since Q279
+`/api/v1/subnets6`, `/api/v1/leases6`, `/api/v1/reservations6`) with a hand-rolled
 `_api_auth()` check as the first line of the view rather than a decorator —
 which is exactly why `tests/test_public_surface.py` drives real anonymous
 HTTP requests instead of scanning for `@login_required`-shaped decorator
@@ -2485,6 +2509,21 @@ the plugin-facing read: `leases4`, `leases4_of_subnet`, `leases4_of_mac`, `reser
   nothing of Kea's must not disappear on the day an operator moves Kea's leases to a file. An empty list says "reads nothing
   of Kea's" and gets no chip (7.3.0-beta.8).
 
+- **The IPv6 reads (7.4.0-beta.2, Q279, KEASTORE-034).** `plugin_store` gained `leases6`, `leases6_of_subnet`, `leases6_of_duid`,
+  `reservations6` and, beside them, `ipv6_enabled`, `subnet6_map` and `subnet6_for_ip`; `plugin_api` exports them and stays at version 3 (a
+  name added is not a version). They call `lease6_page` and `reservations6` of the door with `Scope.ALL`, so they answer the same on Kea's
+  tables, on a database kea-dhcp6 reaches itself, on a lease file and on its configuration file, and they carry the same three rules. A
+  read that could not be made raises. `reservations6()` passes the literal `whole=True` (KEASTORE-031): kea-dhcp6 is asked for its
+  configuration file at that moment, and a file part that was not read is a raise on both engines, so the database's rows alone are never
+  given as every reservation; a database copy the file shadows is left out. The IPv6 switch is the new rule: while `ipv6_enabled` is
+  false each of the four raises "IPv6 is off in Jen." before a command is sent, never an empty list, because a plugin that removes what its
+  source no longer holds (DNS Sync) would read an empty list as "none wanted". A subnet id in an IPv6 row is an IPv6 id and a plugin judges
+  it with `can_access_subnet6`. The rows are fixed shapes like the IPv4 ones: a lease is `address`, `prefix_len`, `lease_type`, `duid_hex`,
+  `iaid`, `mac_hex`, `hostname`, `subnet_id`, where `mac_hex` is a hardware address kea-dhcp6 captured and `""` for a lease that only has
+  a DUID-LL or DUID-LLT; a reservation is `addresses`, `prefixes`, `hostname`, `ident_hex`, `ident_type`, `subnet_id` (None for a global
+  one, the door's 0). Tests: `tests/test_q279_plugin_reads.py`; the daemons' own answers are `tests/kea_compat/` (`test_lease6_reads.py`,
+  `test_reservations6.py`).
+
 Threat model: nothing new. A plugin already ran in Jen's process with Jen's database accounts; it now reads less directly.
 
 ### 3.22 IPv6 is monitored (Q278; pool and probe facts measured on kea-dhcp6 3.0.5, 3.2.1 and 3.3.4)
@@ -2493,9 +2532,9 @@ Until Q278 nothing watched kea-dhcp6: no Health row, no alert, no pool figure. F
 
 - **Is kea-dhcp6 answering, per server.** `kea6.probe_kea6_health(server)` sends one `version-get` with the IPv4 probe's own limit and
   remembers the answer beside kea-dhcp4's (`kea._HEALTH_CACHE`, key `("dhcp6", server id)`). A server Jen has no kea-dhcp6 address for is
-  `configured` False and is never down. The alert loop probes at kea-dhcp4's cadence, only with IPv6 on, and feeds the existing `kea_down` /
-  `kea_up` condition under the state key `<server id>:dhcp6`; Health probes on demand (`kea6_reachable`); a page render reads the remembered
-  answer and never probes. `version-get` does not name the daemon that answered (measured): an address that points at kea-dhcp4 reads as up.
+  `configured` False and is never down; so is one whose Control Agent answers that its forwarding socket is not configured for dhcp6 (Q279: it runs no kea-dhcp6, and a condition already open for it is ended without a recovery alert). The alert text names the server only; Kea's own words, which can carry the control socket's address, go to Jen's log once per outage (Q279). The alert loop probes at kea-dhcp4's cadence, only with IPv6 on, and feeds the existing `kea_down` /
+  `kea_up` condition under the state key `<server id>:dhcp6`; Health probes on demand (`kea6_reachable`, which has no row at all while IPv6 is off); a page render reads the remembered
+  answer and never probes, and neither does the dashboard's Needs attention data, whose Health run is told `probe_kea6` False (Q279). `version-get` does not name the daemon that answered (measured), so from 7.4.0-beta.2 the probe's request names kea-dhcp6 in direct mode too (`name_the_daemon`): on Kea 3.2 and 3.3 a kea-dhcp4 at that address refuses it and reads as down with Kea's words; 3.0 ignores the key, and there such an address still reads as up.
   That is registered, not fixed: the cheap confirmation, `config-get`, returns the whole configuration with its database passwords.
 - **A pool has a size only when the size means something.** `jen/services/pools6.py` (pure) reads a subnet's `pools` and `pd-pools` as
   kea-dhcp6's `config-get` returns them. A capacity is FINITE up to `FINITE_MAX` (1,048,576) addresses or delegated prefixes, separately;

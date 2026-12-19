@@ -255,13 +255,18 @@ class TestPrometheusMetrics:
         assert "jen_subnet_days_to_90pct{" in text
         assert "} -1" in text
 
-    def test_pkt4_counters_from_latest_server_stats_row(self, client, mock_kea, metrics_open, db):
+    def test_pkt4_counters_from_latest_server_stats_row(self, client, mock_kea, metrics_open, db, monkeypatch):
         """v5.43.0 (Q44) — one metric family per pkt4-* counter name, all
         of one family's samples grouped together (the Prometheus
         exposition format requires it); v4-* keys are out of scope for
-        this metric family."""
+        this metric family. (Q279, CB-1) The test names its own server: which name
+        `KEA_SERVERS` has when the file runs alone is what `AppConfig.apply()` made of
+        the test's config file, not the conftest's stand-in."""
         import json
 
+        from jen import extensions
+
+        monkeypatch.setattr(extensions, "KEA_SERVERS", [{"id": 1, "name": "Test Kea"}])
         with db.cursor() as cur:
             cur.execute("DELETE FROM server_stats")
             cur.execute(

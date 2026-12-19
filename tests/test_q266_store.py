@@ -705,7 +705,8 @@ class TestARouteShowsOnlyTheStoresOwnSentence:
                 before = [ast.unparse(h) for h in node.handlers[:index]]
                 if any("__store.SAID_WHY" in h and "_store_said_why(e)" in h for h in before):
                     covered += 1
-        assert broad == 14 and covered == 14  # (Q267) the delete by key
+        # (Q267) the delete by key; (Q279) the six IPv6 routes: subnets6, leases6, leases6/<duid>, reservations6 and its POST and DELETE
+        assert broad == 20 and covered == 20
 
     def test_the_rest_create_is_refused_before_kea_is_sent_a_reservation(self):
         source = (ROOT / "jen/routes/api.py").read_text(encoding="utf-8")

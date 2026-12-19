@@ -177,6 +177,16 @@ class TestEveryDocumentedResponseMatchesTheSchema:
         from jen import extensions
 
         monkeypatch.setattr(extensions, "SUBNET_MAP", {1: {"name": "Office", "cidr": "10.99.0.0/24"}})
+        # (Q279) the IPv6 routes answer 404 while IPv6 is off: this test turns it on, with one IPv6 subnet paired with the one above
+        from jen.models.user import _invalidate_settings_cache, set_global_setting
+
+        monkeypatch.setattr(
+            extensions,
+            "SUBNET6_MAP",
+            {1: {"name": "Office v6", "cidr": "2001:db8:99::/64", "paired_subnet4_id": 1}},
+        )
+        set_global_setting("ipv6_enabled", "true")
+        _invalidate_settings_cache()
         with db.cursor() as cur:
             cur.execute("DELETE FROM lease4 WHERE HEX(hwaddr)='AABBCCDDEE71'")
             cur.execute("DELETE FROM hosts WHERE HEX(dhcp_identifier)='AABBCCDDEE72'")
@@ -217,9 +227,12 @@ class TestEveryDocumentedResponseMatchesTheSchema:
                 self._check(spec, schema, r.get_json(), path)
                 checked.append(path)
         finally:
+            set_global_setting("ipv6_enabled", "false")
+            _invalidate_settings_cache()
             with db.cursor() as cur:
                 cur.execute("DELETE FROM lease4 WHERE HEX(hwaddr)='AABBCCDDEE71'")
                 cur.execute("DELETE FROM hosts WHERE HEX(dhcp_identifier)='AABBCCDDEE72'")
                 cur.execute("DELETE FROM devices WHERE mac='aa:bb:cc:dd:ee:71'")
             db.commit()
         assert "/api/v1/subnets" in checked and "/api/v1/leases" in checked and "/api/v1/reservations" in checked
+        assert {"/api/v1/subnets6", "/api/v1/leases6", "/api/v1/reservations6"} <= set(checked)

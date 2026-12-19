@@ -256,7 +256,7 @@ An IPv6 reservation is listed, added, edited, deleted, exported and imported the
 
 **The IPv6 Leases list** has a **Reserved clients only** filter and marks each lease whose client (by DUID, else by hardware address) has a reservation in the lease's subnet; for an administrator the mark links to the reservation.
 
-**Not in this beta:** client classes and options of an IPv6 reservation are kept on an edit and cannot be changed in Jen; the bundled plugins do not see IPv6 reservations; the REST API has no IPv6 reservation routes; the Investigation page shows an empty reservation half, not "Not read.", when the IPv6 reservations could not be read.
+**Not in this beta:** client classes and options of an IPv6 reservation are kept on an edit and cannot be changed in Jen; the bundled plugins do not see IPv6 reservations; the Investigation page shows an empty reservation half, not "Not read.", when the IPv6 reservations could not be read.
 
 ## Kea Reconnect Settings
 
@@ -860,7 +860,7 @@ To prevent brute-forcing a TOTP code or backup code, the MFA verification step l
 
 ## REST API
 
-Jen provides a read-only REST API at `/api/v1/` for integration with Home Assistant, Zabbix, and custom scripts.
+Jen provides a REST API at `/api/v1/`, read-only unless a key is given write access, for integration with Home Assistant, Zabbix, and custom scripts.
 
 ### Authentication
 
@@ -880,9 +880,9 @@ Go to **Settings → Access & Security → API Keys** to generate, view, and rev
 |---|---|---|
 | GET | `/api/v1/health` | Jen's liveness — no auth, no Kea call, and the body is `jen_version` alone (v5.65.12; it carried Kea's cached state and the subnet count from 5.65.6, narrowed to a per-server list in 5.65.8, moved to `/api/v1/health/kea` in 5.65.10, and dropped entirely here since every real consumer reads `jen_version` only) |
 | GET | `/api/v1/openapi.json` | This same API as an OpenAPI 3.0 document — no auth, by design: generated from one static description with no database access, so the only values in it specific to this install are the version (already public on `/api/v1/health`) and this server's own URL, reflected back (v5.66.0-beta.4; see `docs/ARCHITECTURE.md` §3.15 for the full unauthenticated-surface list) |
-| GET | `/api/v1/health/kea` | A live probe of the server Jen is serving from (in an HA pair, the active one) — needs an API key; one Kea call, so it can take as long as the Kea API timeout when it is unreachable (v5.65.6); returns `kea_up`, `kea_version`, `kea_checked_at`, `server`, `servers` (every server's last known state, cached, since 5.65.10) and `subnets` (since 5.65.12) |
+| GET | `/api/v1/health/kea` | A live probe of the server Jen is serving from (in an HA pair, the active one) — needs an API key; one Kea call, so it can take as long as the Kea API timeout when it is unreachable (v5.65.6); returns `kea_up`, `kea_version`, `kea_checked_at`, `server`, `servers` (every server's last known state, cached, since 5.65.10) and `subnets` (since 5.65.12); while IPv6 is on, each server also carries `kea6` (`configured`, `up`, `version`, `checked_at`, from the last probe: nothing is asked of kea-dhcp6 for the request) |
 | GET | `/api/v1/subnets` | Subnet utilization with pool sizes; since v5.36.0 also `peak_30d`, `trend_per_day`, `days_to_90pct` and `forecast` (rising / flat / falling / insufficient) |
-| GET | `/api/v1/servers` | Kea servers, HA state, and `packet_health` — `{status, window_minutes, rates}`, null until two snapshots exist (v5.41.0) |
+| GET | `/api/v1/servers` | Kea servers, HA state, and `packet_health` — `{status, window_minutes, rates}`, null until two snapshots exist (v5.41.0); while IPv6 is on, each server also carries `kea6` as `/api/v1/health/kea` does |
 | GET | `/api/v1/events` | Raw event stream rows — params: mac, ip, kind, since (ISO 8601), limit (v5.42.0) |
 | GET | `/api/v1/timeline/{mac}` | One client's merged timeline — events, matching audit/alert entries, current lease/reservation/device (v5.42.0) |
 | GET | `/api/v1/health/checks` | The Health Center run as JSON, scoped to the key's subnet access (v5.43.0) |
@@ -895,6 +895,12 @@ Go to **Settings → Access & Security → API Keys** to generate, view, and rev
 | POST | `/api/v1/reservations` | Create a reservation — JSON `{subnet_id, ip, mac, hostname?, dns?, notes?}` → 201 (v5.34.0, write key) |
 | DELETE | `/api/v1/reservations/{host_id}` | Delete a reservation by Kea host id (v5.34.0, write key). It works where Jen reads reservations from Kea's database |
 | DELETE | `/api/v1/reservations/{res_key}` | Delete a reservation by its key (7.3.0-beta.3, write key). Every reservation the API returns carries `key`: the IPv4 subnet id, the identifier's type and the identifier in hex, joined by `~` (`30~hw-address~aabbccddeeff`) |
+| GET | `/api/v1/subnets6` | IPv6 subnets with `active`, `reserved`, the pool figures of a finite pool (`na_*`, `pd_*`) and `not_read` (7.4.0-beta.2). A figure that could not be read is `null`, never 0. While IPv6 is off, every IPv6 route answers 404 `IPv6 is off in Jen.` |
+| GET | `/api/v1/leases6` | Current IPv6 leases — params: subnet (id or name), type (`na` or `pd`), search, expired (`1`), limit, page; answers `leases`, `count` and `total` (7.4.0-beta.2) |
+| GET | `/api/v1/leases6/{duid}` | One client's current IPv6 leases, by DUID in hex with or without colons: an address and a delegated prefix come together (7.4.0-beta.2) |
+| GET | `/api/v1/reservations6` | IPv6 reservations wherever kea-dhcp6 keeps them — params: subnet, search, limit, page; a 503 where kea-dhcp6 did not answer for its configuration file, never a short list (7.4.0-beta.2) |
+| POST | `/api/v1/reservations6` | Create an IPv6 reservation — JSON `{subnet_id, identifier_type (duid or hw-address), identifier, hostname?, addresses?, prefixes?}` → 201 (7.4.0-beta.2, write key) |
+| DELETE | `/api/v1/reservations6/{res_key}` | Delete an IPv6 reservation by its key (`6~<IPv6 subnet id>~duid~<hex>`), 7.4.0-beta.2, write key; `copy_remains` is true when the hosts database holds a copy of it that kea-dhcp6 uses now |
 | PATCH | `/api/v1/devices/{mac}` | Set a device's `name`, `owner`, `notes` (any subset; `null` clears) (v5.34.0, write key) |
 | POST | `/api/v1/subnets/{id}/notes` | Set the subnet's note — JSON `{text}` (empty clears) (v5.34.0, write key) |
 
@@ -902,7 +908,7 @@ Full documentation with examples is available at **Settings → Access & Securit
 
 ### Writing through the API (v5.34.0)
 
-Write access is **per key and off by default**: tick *Allow writes* when creating the key. A read-only key gets `403` on every write endpoint; every key created before v5.34.0 is read-only. Writes honor the key's subnet scope exactly as reads do, are audited with the key's name as the actor (`[api-key:Home Assistant] …`), and are limited to 60 per minute per key. Reservations go through Kea's `host_cmds` hook like the Reservations page — never a config-file change — so a Kea refusal (duplicate address, unknown subnet) comes back as `502` with Kea's own message. A 502 whose body carries `transport` was a failure to reach Kea, not Kea's refusal: with `timeout` Kea may have applied the change, so read the reservation again before sending it a second time; with `connect` no answer came, and a connection that was lost after the request was sent may have reached Kea. Nothing that edits a Kea configuration file (subnets, pools, options, classes) is exposed through the API; those need the preview-and-apply flow in the UI.
+Write access is **per key and off by default**: tick *Allow writes* when creating the key. A read-only key gets `403` on every write endpoint; every key created before v5.34.0 is read-only. Writes honor the key's subnet scope exactly as reads do, are audited with the key's name as the actor (`[api-key:Home Assistant] …`), and are limited to 60 per minute per key. A reservation is written where Kea keeps its reservations, as the Reservations page does: in the hosts database through Kea's `host_cmds` hook, else in Kea's configuration file, which Jen changes over SSH and then restarts the daemon (IPv4 and IPv6 alike). A Kea refusal (duplicate address, unknown subnet) comes back as `502` with Kea's own message, and a configuration file that was not changed as `409`. An IPv6 subnet is reached by a key limited to IPv4 subnets only through the IPv4 subnet it is paired with; an IPv6 subnet with no pair, and kea-dhcp6's global reservations, are for a key with every subnet. A hidden IPv6 subnet, reservation or lease is answered exactly as one that does not exist. A 502 whose body carries `transport` was a failure to reach Kea, not Kea's refusal: with `timeout` Kea may have applied the change, so read the reservation again before sending it a second time; with `connect` no answer came, and a connection that was lost after the request was sent may have reached Kea. Nothing else that edits a Kea configuration file (subnets, pools, options, classes) is exposed through the API; those need the preview-and-apply flow in the UI.
 
 ### Home Assistant Quick Start
 
@@ -1059,7 +1065,10 @@ Seven plugins ship inside Jen (every directory under `plugins/`; `shipped_plugin
 `jen/services/plugins.py` is the list). None is on until you enable it under **Settings → Plugins**, and a change
 there needs a Jen restart. Each keeps its own tables in Jen's database (created by its own migrations when it
 first loads), sends nothing anywhere until you configure a target, and follows the same subnet rules as the core
-pages: a restricted user sees only what belongs to their subnets. All of them are IPv4 only, and none needs
+pages: a restricted user sees only what belongs to their subnets. Four of them are IPv4 only; from 7.4.0-beta.2, with IPv6
+on in Jen, DNS Sync can publish AAAA records (a switch per DNS server, off until you turn it on), Host Watchdog can probe an
+IPv6 address and Switch Port Locator can reach a switch at one, and each judges an IPv6 address by the IPv4 subnet its IPv6
+subnet is paired with. None needs
 anything beyond what is listed below. Adding, removing and acting on things is an admin action in every one;
 viewers are read-only. What a plugin needs from the Jen host is checked by the plugin, not assumed: if the
 program is missing the page says so.
@@ -1180,7 +1189,7 @@ Configure in **Settings → Alerts & Integrations**.
 
 | Alert | Triggered when |
 |---|---|
-| Kea down/up | Kea stops responding or recovers |
+| Kea down/up | Kea stops responding or recovers; with IPv6 on, kea-dhcp6 is judged the same way on each server that runs one, and a customized template that uses `{server_name}` receives "kea-dhcp6 on <server>" for it |
 | New device lease | A new dynamic lease is issued |
 | Utilization threshold | A subnet exceeds the configured pool percentage |
 | Client had DHCP trouble (v5.68.0-beta.5) | One client has the same kind of DHCP trouble (a NAK, a decline, a failed DNS update) at least three times within an hour — once per client and kind per day |

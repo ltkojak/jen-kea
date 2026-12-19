@@ -646,7 +646,7 @@ These are refusals, not failures: nothing was written, and each message says wha
 
 ## "kea-dhcp6 on <server> is not answering" (7.4.0-beta.2)
 
-**Symptom.** Health's **kea-dhcp6 reachable** row is red, the Dashboard's Needs attention lists "kea-dhcp6 on <server> is not answering.", or a Kea down alert arrives whose text begins "kea-dhcp6 on". **Cause.** With IPv6 switched on, Jen asks kea-dhcp6 on every Kea server that has a Kea6 address (`version-get`) as often as it asks kea-dhcp4, and it did not answer: the daemon is stopped, the Kea6 address under Settings, Kea is wrong, or (through a Control Agent) the agent could not forward the command. The row and the alert carry what was said. **What to do.** Start kea-dhcp6 on that host or correct the address. One alert is sent when it stops answering and one when it answers again, to the channels that receive the Kea down and Kea up alerts. **A server with no Kea6 address** is not asked and is never reported: the row says so when no server has one. **A limit.** Kea's `version-get` does not say which daemon answered, so a Kea6 address that points at kea-dhcp4's own socket reads as answering; the IPv6 Leases list then says what kea-dhcp4 answered to an IPv6 command.
+**Symptom.** Health's **kea-dhcp6 reachable** row is red, the Dashboard's Needs attention lists "kea-dhcp6 on <server> is not answering.", or a Kea down alert arrives whose text begins "kea-dhcp6 on". **Cause.** With IPv6 switched on, Jen asks kea-dhcp6 on every Kea server that has a Kea6 address (`version-get`) as often as it asks kea-dhcp4, and it did not answer: the daemon is stopped, the Kea6 address under Settings, Kea is wrong, or (through a Control Agent) the agent could not forward the command. The row carries what was said (an administrator reads it); the alert says the server name and nothing after it, because Kea's words can carry the control socket's address, and Jen's log keeps them once for each outage. **What to do.** Start kea-dhcp6 on that host or correct the address. One alert is sent when it stops answering and one when it answers again, to the channels that receive the Kea down and Kea up alerts. **A server with no Kea6 address** is not asked and is never reported: the row says so when no server has one. **A Control Agent that forwards nothing to kea-dhcp6** (it answers that its forwarding socket is not configured for dhcp6) is the same case: the server runs no kea-dhcp6, so it is never reported and sends no alert. A Control Agent whose kea-dhcp6 stopped ("unable to forward command") is reported as not answering. **A customized Kea down template** that uses `{server_name}` receives "kea-dhcp6 on <server>" for this alert; one that leaves it out names neither the daemon nor the server. **A limit.** Kea's `version-get` does not say which daemon answered, so a Kea6 address that points at kea-dhcp4's own socket reads as answering; the IPv6 Leases list then says what kea-dhcp4 answered to an IPv6 command.
 
 ## An IPv6 subnet shows no use bar, or no pool alert arrives for it (7.4.0-beta.2)
 
@@ -1063,6 +1063,11 @@ nothing on the DNS server while it is so. Open the server under DNS sync, choose
 
 ### DNS sync says "Jen could not read Kea's leases or reservations or IPAM's entries, so nothing was changed", or a plugin's picker is empty (7.3.0-beta.7; "or IPAM's entries" from 7.3.0-beta.8)
 
+From 7.4.0-beta.2 (Local DNS Sync 1.3.0, Host Watchdog 1.3.0, Wake & Actions 1.3.1) the sentence names what could not be read: DNS sync
+says "Jen could not read Kea's leases, so nothing was changed; the details are in Jen's log." (or Kea's reservations, IPAM's
+entries, Kea's IPv6 leases, Kea's IPv6 reservations), and the pickers of Watchdog and Wake-on-LAN say on the page why they are
+empty, with the sentence Jen's own pages show for that read. The cause and the fix are the same as below.
+
 From 7.3.0-beta.8 this also appears, for reservations, on an install that keeps reservations in Kea's MySQL database AND in
 Kea's configuration file while Kea does not answer (or has not answered since Jen started): Jen cannot read the file's
 reservations then, and does not hand a plugin the database's alone. It clears when Kea answers.
@@ -1071,7 +1076,11 @@ A bundled plugin asks Jen for Kea's leases and reservations, and Jen could not r
 reachable, or its database is away. The plugin does not act on an empty answer: DNS sync stops that sync, and the pickers
 of Watchdog and Wake-on-LAN show no reservations with a warning in Jen's log. Fix what Network → Health shows for Kea;
 the plugin's next cycle reads again. An `ImportError` naming `leases4` or `reservations4` in the log means the plugin's
-release is newer than Jen: update Jen to 7.3.0-beta.7 or later.
+release is newer than Jen: update Jen to 7.3.0-beta.7 or later. An `ImportError` naming `leases6`, `leases6_of_subnet`, `leases6_of_duid`,
+`reservations6`, `ipv6_enabled`, `subnet6_map` or `subnet6_for_ip` means the same for the IPv6 reads: update Jen to 7.4.0-beta.2 or later.
+
+The IPv6 reads also say "IPv6 is off in Jen." while the IPv6 switch (Settings, Kea) is off. That is not a failure of Kea: a plugin that
+reads IPv6 leases or reservations has nothing to read until IPv6 is turned on, and Jen refuses the read instead of answering "none".
 
 ### "Could not start the plugin install service" / a plugin install/remove flashes an error after being queued (v5.28.0/v5.27.0)
 

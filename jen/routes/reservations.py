@@ -46,6 +46,7 @@ import jen.services.kea_store.host6_writes as __writes6
 import jen.services.kea_store.host_writes as __writes
 import jen.services.pools as __pools
 import jen.services.reservation_notes as __notes
+import jen.services.reservations6_ops as __ops
 import jen.services.view_prefs as __view_prefs
 from jen import extensions
 from jen.services.access import accessible_subnet6_map, assert_subnet6_access, scope6_for_user
@@ -405,23 +406,10 @@ def _scope6_res():
     return scope6_for_user()
 
 
-def _subnet6_name(subnet_id) -> str:
-    """The name of an IPv6 subnet for a row of the list: "Global" for subnet 0, the configured name, else the number."""
-    if subnet_id == 0:
-        return "Global"
-    return extensions.SUBNET6_MAP.get(subnet_id, {}).get("name") or str(subnet_id)
-
-
-def _identifier6(row) -> str:
-    """A reservation's identifier as colon-separated lowercase bytes."""
-    text = (row.get("identifier_hex") or "").lower()
-    return ":".join(text[i : i + 2] for i in range(0, len(text), 2))
-
-
 def _who6(row) -> str:
     """What the Investigate link of an IPv6 reservation is given: its DUID, or its hardware address; nothing for any other identifier."""
     if row.get("id_name") in ("duid", "hw-address"):
-        return _identifier6(row)
+        return __ops.identifier6(row)
     return ""
 
 
@@ -434,8 +422,8 @@ def _listed6(row, notes) -> dict:
         "notes": (notes.get(key) or "") if key else "",
         "dom_id": (__notes.dom_id(key) + ("-database" if shadowed else "")) if key else "reservation6-unreadable",
         "actionable": bool(key) and not shadowed,
-        "subnet_name": _subnet6_name(row["subnet_id"]),
-        "identifier_text": _identifier6(row),
+        "subnet_name": __ops.subnet6_name(row["subnet_id"]),
+        "identifier_text": __ops.identifier6(row),
         "who": _who6(row),
     }
 
@@ -1363,7 +1351,6 @@ HELD6_LIMIT = 1200
 IPV6_DATABASE_NOT_READ = __store.IPV6_DATABASE_NOT_READ
 PUT_BACK6 = "Kea refused the change, and the reservation is as it was."
 EXCLUDED6 = "This reservation excludes a prefix from a delegated one, and Jen does not change its prefixes."
-V6_ID_TYPES = ("duid", "hw-address")
 #: What an import file may name besides the two the form offers: the identifier types kea-dhcp6 has.
 IMPORT6_ID_TYPES = ("duid", "hw-address", "flex-id")
 EXPORT6_COLUMNS = [
@@ -1386,11 +1373,7 @@ def _list6():
 def _row6(key):
     """The IPv6 reservation `key` names, or None: text that is no key, a key of no reservation, a reservation of a subnet this account may not
     see (subnet 0 for a restricted account), and a database row the configuration file shadows are ONE answer. Raises the store's refusal."""
-    # (Q278) whole: the row decides a write, and without the file's part a database row the file shadows would pass for the one Kea uses
-    row = __store.reservation6_by_key(key, scope=__store.Scope.ALL, fresh=True, whole=True)
-    if row is None or row.get("shadowed") or not _scope6_res().allows(row["subnet_id"]):
-        return None
-    return row
+    return __ops.row6(key, _scope6_res())
 
 
 def _rows6_by_key() -> dict:
@@ -1409,87 +1392,6 @@ def _rows6_by_key() -> dict:
 def _seen6(row) -> str:
     """What the edit form carries of the reservation it drew (the IPv4 `_seen` idea): its hostname, addresses and prefixes."""
     return _seen(row["hostname"] or "", ",".join(row["addresses"]), ",".join(row["prefixes"]))
-
-
-def _words6(text) -> list:
-    """The items of a box that takes one address (or prefix) per line or several separated by commas or spaces, each once, in the order typed."""
-    out: list = []
-    for item in re.split(r"[\s,]+", text or ""):
-        if item and item not in out:
-            out.append(item)
-    return out
-
-
-def _addresses6(text, subnet_id, known=()) -> tuple:
-    """`(canonical addresses, errors)` of a box of addresses. One that is not an IPv6 address is an error; one outside the subnet's prefix is an
-    error too, unless the subnet is 0 (the global reservations) or the address is one the reservation already had (`known`: a value Kea loaded
-    from its own file stays editable)."""
-    out, errors = [], []
-    network = None
-    cidr = extensions.SUBNET6_MAP.get(subnet_id, {}).get("cidr") if subnet_id else None
-    if cidr:
-        try:
-            network = ipaddress.ip_network(cidr, strict=False)
-        except ValueError:
-            network = None
-    for item in _words6(text):
-        try:
-            address = __host6.canonical_address(item)
-        except ValueError:
-            errors.append(f"Invalid address: {item}")
-            continue
-        if network is not None and address not in known and ipaddress.IPv6Address(address) not in network:
-            errors.append(f"{address} is not inside {_subnet6_name(subnet_id)} ({cidr})")
-            continue
-        if address not in out:
-            out.append(address)
-    return out, errors
-
-
-def _prefixes6(text) -> tuple:
-    """`(canonical prefixes `address/length`, errors)` of a box with one prefix per line (or several separated by commas or spaces)."""
-    out, errors = [], []
-    for item in _words6(text):
-        try:
-            prefix = __host6.canonical_prefix(item)
-        except ValueError:
-            errors.append(f"Invalid prefix: {item} (an address, a slash and a length from 1 to 128)")
-            continue
-        if prefix not in out:
-            out.append(prefix)
-    return out, errors
-
-
-def _taken_errors6(found, subnet_id, id_name, identifier_hex, addresses, prefixes, except_key=None, index=None) -> list:
-    """The refusals of a client or an address another IPv6 reservation of the subnet already holds. `found` is one whole read
-    (`kea_store.reservations6(whole=True)`): its rows, and kea-dhcp6's `ip-reservations-unique` as that read had it (where it is false,
-    Kea lets two clients reserve one address, and so does Jen). (Q278) `index` stands in for the read's rows (`host6.Taken6Index`: an
-    import adds its own rows to it as it goes, and asks it once per row of the file)."""
-    if index is None:
-        client, held = __host6.taken6(
-            found.rows,
-            subnet_id,
-            id_name,
-            identifier_hex,
-            addresses,
-            prefixes,
-            ip_unique=found.ip_unique,
-            except_key=except_key,
-        )
-    else:
-        client, held = index.taken(
-            subnet_id, id_name, identifier_hex, addresses, prefixes, ip_unique=found.ip_unique, except_key=except_key
-        )
-    errors = []
-    if client:
-        errors.append(("identifier", "That client already has a reservation in this subnet."))
-    for item in held:
-        errors.append(("addresses", f"{item} is already reserved in this subnet."))
-    return errors
-
-
-def _kea_text(reply) -> str:
-    return __kea.failed_call_text(reply, "Kea error", "Unknown error")
 
 
 def _form6(prefill, config_notice, subnet6_map, status=200):
@@ -1535,6 +1437,9 @@ def add_reservation6_post():
     """
     Adds an IPv6 reservation: an address (IA_NA), a delegated prefix (IA_PD), or both on one client, written where kea-dhcp6 keeps new ones
     (its hosts database through its own commands, else its configuration file through the change set).
+
+    (Q279) What is decided lives in `jen.services.reservations6_ops.add6`, which the REST API calls too; this route parses the form, flashes
+    what the service said and draws the form again on a refusal.
     """
     _require_ipv6()
     id_type = request.form.get("id_type", "duid").strip() or "duid"
@@ -1547,25 +1452,30 @@ def add_reservation6_post():
     notes = request.form.get("notes", "").strip()[:1000]
     raw_subnet = request.form.get("subnet_id", "").strip()
     subnet6_map = accessible_subnet6_map()
-    notice = ""
-    target = None
-    target_error = None
-    try:
-        target = __writes6.new_goes_to6()
-        if target == __writes6.CONFIG:
-            notice = __writes6.notice_for_config6()
-    except __store.SAID_WHY as e:
-        target_error = e.sentence
-
-    def _refuse(*errors):
+    lines: list = []
+    ok, value, _status = __ops.add6(
+        subnet_raw=raw_subnet,
+        id_type=id_type,
+        identifier=identifier,
+        hostname=hostname,
+        addresses_text=addresses_text,
+        prefix=prefix,
+        prefix_len_raw=prefix_len_raw,
+        notes=notes,
+        visible6=subnet6_map,
+        lines=lines,
+    )
+    for style, line in lines:
+        flash(line, style)
+    if not ok:
         # an error is a message, or (field, message) when it belongs to one input of the form (Q208, AX4)
-        for e in errors:
+        for e in value.errors:
             if isinstance(e, tuple):
                 flash_field(*e)
             else:
                 flash(e, "error")
         prefill = {
-            "id_type": id_type,
+            "id_type": value.id_type,
             "identifier": identifier,
             "hostname": hostname,
             "addresses": addresses_text,
@@ -1574,84 +1484,11 @@ def add_reservation6_post():
             "notes": notes,
             "subnet_id": raw_subnet,
         }
-        return _form6(prefill, notice, subnet6_map, 400)
-
-    if target_error:
-        return _refuse(target_error)
-    if not raw_subnet:
-        return _refuse(("subnet_id", "Choose a subnet."))
-    try:
-        subnet_id = int(raw_subnet)
-    except ValueError:
-        return _refuse(("subnet_id", "Invalid subnet."))
-    # checked against the CALLER's accessible map, not the whole SUBNET6_MAP: a subnet-restricted admin cannot add to a subnet it cannot see
-    if subnet_id not in subnet6_map:
-        return _refuse(("subnet_id", "Subnet not found."))
-
-    errors = []
-    if id_type not in V6_ID_TYPES:
-        errors.append(("id_type", "Choose DUID or hardware address."))
-        id_type = "duid"
-    identifier_hex = ""
-    try:
-        identifier_hex = __store.normalize_identifier(identifier)
-        if id_type == "hw-address" and len(identifier_hex) != 12:
-            errors.append(("identifier", "A hardware address is 6 bytes (12 hex digits)."))
-    except ValueError:
-        errors.append(("identifier", "The identifier must be hex, with or without colons."))
-    if hostname and not __auth.valid_hostname(hostname):
-        errors.append(("hostname", f"Invalid hostname: {hostname}"))
-    addresses, address_errors = _addresses6(addresses_text, subnet_id)
-    errors += [("addresses", message) for message in address_errors]
-    prefixes = []
-    if prefix:
-        if not prefix_len_raw:
-            errors.append(("prefix_len", "Prefix length is required when reserving a prefix."))
-        elif not re.fullmatch(r"[0-9]{1,3}", prefix_len_raw) or not 1 <= int(prefix_len_raw) <= 128:
-            errors.append(("prefix_len", "Prefix length must be between 1 and 128."))
-        else:
-            prefixes, prefix_errors = _prefixes6(f"{prefix}/{int(prefix_len_raw)}" if "/" not in prefix else prefix)
-            errors += [("prefix", message) for message in prefix_errors]
-    if not addresses and not prefixes and not hostname and not errors:
-        errors.append("Specify an address, a prefix or a hostname.")
-    if errors:
-        return _refuse(*errors)
-
-    # before anything is sent: every reservation kea-dhcp6 has, read whole. A client or an address another one holds in this subnet is
-    # refused here, and a read that could not be made refuses the Add with the store's sentence
-    try:
-        found = __store.reservations6(scope=__store.Scope.ALL, whole=True)
-    except __store.SAID_WHY as e:
-        return _refuse(e.sentence)
-    taken = _taken_errors6(found, subnet_id, id_type, identifier_hex.upper(), addresses, prefixes)
-    if taken:
-        return _refuse(*taken)
-
-    new = __writes6.reservation6(id_type, identifier_hex, hostname, addresses, prefixes)
-    summary = f"IPv6 reservation for {identifier_hex.lower()} added"
-    if target == __writes6.DATABASE:
-        reply = __writes6.kea_add6({"subnet-id": subnet_id, **new})
-        if reply.get("result") != 0:
-            return _refuse(_kea_text(reply))
-    else:
-        if not __writes6.config_is_writable6():
-            return _refuse(__writes6.NO_FILE_WRITE6)
-        applied, lines, _code = __writes6.config_add6([(subnet_id, new)], summary)
-        for style, text in lines:
-            flash(text, style)
-        if not applied:
-            return _refuse()
-    key = __store.reservation_key6(subnet_id, id_type, identifier_hex)
-    if notes:
-        try:
-            with __db.jen_db() as jdb:
-                __notes.save(jdb, key, notes)
-                jdb.commit()
-        except Exception as e:
-            logger.error(f"The note of {key} was not saved: {type(e).__name__}")
-    __store.drop_reservations6()
-    flash(f"IPv6 reservation added for {id_type} {_colons(identifier_hex)}.", "success")
-    __user.audit("ADD_RESERVATION6", _colons(identifier_hex), f"subnet={subnet_id} hostname={hostname}")
+        return _form6(prefill, value.notice, subnet6_map, 400)
+    flash(f"IPv6 reservation added for {value['identifier_type']} {_colons(value['identifier_hex'])}.", "success")
+    __user.audit(
+        "ADD_RESERVATION6", _colons(value["identifier_hex"]), f"subnet={value['subnet_id']} hostname={hostname}"
+    )
     return _list6()
 
 
@@ -1677,8 +1514,8 @@ def edit_reservation6(res_key):
     host = {
         **row,
         "notes": notes,
-        "subnet_name": _subnet6_name(row["subnet_id"]),
-        "identifier_text": _identifier6(row),
+        "subnet_name": __ops.subnet6_name(row["subnet_id"]),
+        "identifier_text": __ops.identifier6(row),
         "excluded": any(entry["excluded_prefix"] for entry in row["reservations"]),
     }
     return render_template(
@@ -1727,10 +1564,10 @@ def _edit6_in_database(row, hostname, addresses, prefixes):
     `reservation-get` just before: Kea's update replaces the WHOLE reservation, and what the form does not show travels with it). An update that
     fails is followed by a read, and a reservation Kea's own update removed is put back. None when the edit was made, else `(sentences, gone,
     lost)`: what to flash, whether the list is the page to go to, and whether the reservation could not be put back."""
-    subnet_id, id_name, identifier = row["subnet_id"], row["id_name"], _identifier6(row)
+    subnet_id, id_name, identifier = row["subnet_id"], row["id_name"], __ops.identifier6(row)
     got = __writes6.kea_get6(subnet_id, id_name, identifier)
     if got.get("transport") or got.get("result") not in (0, 3):
-        return [_kea_text(got)], False, False
+        return [__ops.kea_text(got)], False, False
     if got.get("result") == 3:
         return [GONE_SINCE_EDIT6], True, False
     arguments = got.get("arguments")
@@ -1749,7 +1586,7 @@ def _edit6_in_database(row, hostname, addresses, prefixes):
             False,
             False,
         )
-    why = _kea_text(reply)
+    why = __ops.kea_text(reply)
     again = __writes6.kea_get6(subnet_id, id_name, identifier)
     if again.get("transport") or again.get("result") not in (0, 3):
         return (
@@ -1803,11 +1640,11 @@ def edit_reservation6_post(res_key):
             flash(CHANGED_SINCE_EDIT6, "error")
             return again
         excluded = any(entry["excluded_prefix"] for entry in row["reservations"])
-        addresses, errors = _addresses6(addresses_text, row["subnet_id"], known=row["addresses"])
+        addresses, errors = __ops.addresses6(addresses_text, row["subnet_id"], known=row["addresses"])
         if excluded:
             prefixes = list(row["prefixes"])
         else:
-            prefixes, prefix_errors = _prefixes6(prefixes_text)
+            prefixes, prefix_errors = __ops.prefixes6(prefixes_text)
             errors += prefix_errors
         # only a value the person CHANGED is held to the add form's rules: a reservation that came from kea-dhcp6's own file must stay editable
         if hostname and hostname != row["hostname"] and not __auth.valid_hostname(hostname):
@@ -1825,7 +1662,7 @@ def edit_reservation6_post(res_key):
             fresh_addresses = [a for a in addresses if a not in row["addresses"]]
             fresh_prefixes = [p for p in prefixes if p not in row["prefixes"]]
             found = __store.reservations6(scope=__store.Scope.ALL, whole=True)
-            taken = _taken_errors6(
+            taken = __ops.taken_errors6(
                 found,
                 row["subnet_id"],
                 row["id_name"],
@@ -1862,7 +1699,7 @@ def edit_reservation6_post(res_key):
                     if lost:
                         __user.audit(
                             "EDIT_RESERVATION6_FAILED",
-                            _identifier6(row),
+                            __ops.identifier6(row),
                             f"subnet={row['subnet_id']} removed and not put back",
                         )
                     return _list6() if gone else again
@@ -1870,7 +1707,7 @@ def edit_reservation6_post(res_key):
             __notes.save(jdb, res_key, notes)
             jdb.commit()
         flash("Reservation updated.", "success")
-        __user.audit("EDIT_RESERVATION6", _identifier6(row), f"subnet={row['subnet_id']} hostname={hostname}")
+        __user.audit("EDIT_RESERVATION6", __ops.identifier6(row), f"subnet={row['subnet_id']} hostname={hostname}")
     except __store.SAID_WHY as e:
         flash(e.sentence, "error")
         return again
@@ -1882,102 +1719,46 @@ def edit_reservation6_post(res_key):
     return _list6()
 
 
-#: (Q278, BZ18) What a delete says when the reservation it removed from kea-dhcp6's configuration file also exists in the hosts database: the client
-#: still has one, the database's, and it is the one Kea uses now.
-DATABASE_COPY_REMAINS6 = (
-    "A copy of this reservation in the hosts database remains, and it is the one kea-dhcp6 uses now."
-)
-
-
-def _database_copies6(rows) -> set:
-    """(Q278, BZ18) The keys among `rows` (rows of the configuration file) whose reservation ALSO exists in the hosts database: deleting the
-    file's copy leaves that one standing. From the reading the caller's whole read just made (nothing is asked again)."""
-    wanted = {row["key"] for row in rows if row["source"] == __writes6.CONFIG and row["key"]}
-    if not wanted:
-        return set()
-    return {
-        row["key"]
-        for row in __store.reservations6(scope=__store.Scope.ALL, complete=True).rows
-        if row["key"] in wanted and row["source"] != __writes6.CONFIG
-    }
-
-
-def _delete6_rows(rows, summary) -> tuple:
-    """Deletes the IPv6 reservations `rows` (rows of the store) where kea-dhcp6 keeps them: one `reservation-del` each for the database's, ONE
-    change set for all of the configuration file's. `(removed, failed, lines)`: the rows that are gone, how many were not deleted, and the lines
-    the change set gave. A database row Kea says was already gone counts as removed (the note is forgotten all the same)."""
-    removed, failed, lines = [], 0, []
-    in_file = [row for row in rows if row["source"] == __writes6.CONFIG]
-    for row in rows:
-        if row["source"] == __writes6.CONFIG:
-            continue
-        reply = __writes6.kea_delete6(row["subnet_id"], row["id_name"], _identifier6(row))
-        if reply.get("result") in (0, 3):
-            removed.append(row)
-        else:
-            failed += 1
-            lines.append(("error", _kea_text(reply)))
-            logger.error(f"IPv6 reservation {row['key']} was not deleted: {_kea_text(reply)}")
-    if in_file:
-        applied, lines, _code, found = __writes6.config_delete6(in_file, summary)
-        if applied:
-            gone = {id(row) for row in found}
-            removed += [row for row in in_file if id(row) in gone]
-            failed += sum(1 for row in in_file if id(row) not in gone)
-        else:
-            failed += len(in_file)
-    return removed, failed, lines
-
-
 def _delete6_answer(res_key):
-    """The answer of a Delete of one IPv6 reservation, for the new route and for the old one (which builds the key)."""
+    """The answer of a Delete of one IPv6 reservation, for the new route and for the old one (which builds the key). (Q279) What is decided
+    lives in `jen.services.reservations6_ops.delete6`, which the REST API calls too."""
     is_htmx = request.headers.get("HX-Request") == "true"
     row_id = (
         __notes.dom_id(res_key) if isinstance(res_key, str) and res_key.startswith("6~") else "reservation6-unknown"
     )
     try:
-        row = _row6(res_key)
-        if row is None:
+        lines: list = []
+        ok, value, status = __ops.delete6(res_key, _scope6_res(), lines)
+        if ok:
+            row, remains = value["row"], value["remains"]
+            __user.audit(
+                "DELETE_RESERVATION6",
+                __ops.identifier6(row),
+                f"subnet={row['subnet_id']}" + (" the hosts database's copy remains" if remains else ""),
+            )
+            if is_htmx:
+                return "", 200  # htmx swaps the row for nothing
+            for style, line in lines:
+                flash(line, style)
+            if remains:
+                flash(
+                    f"IPv6 reservation deleted for {row['id_name']} {__ops.identifier6(row)} from kea-dhcp6's configuration file. "
+                    + __ops.DATABASE_COPY_REMAINS6,
+                    "warning",
+                )
+            else:
+                flash(f"IPv6 reservation deleted for {row['id_name']} {__ops.identifier6(row)}.", "success")
+        elif status == 404:
             if is_htmx:
                 return (
                     '<tr><td colspan="9" style="color:var(--danger);padding:8px;">Reservation not found.</td></tr>',
                     404,
                 )
             abort(404)
-        # (Q278, BZ18) known before the delete: the file's copy of a pair is the one Kea uses, and the database's stays when it is deleted
-        remains = bool(_database_copies6([row]))
-        removed, _failed, lines = _delete6_rows([row], f"IPv6 reservation for {row['identifier_hex'].lower()} deleted")
-        if removed:
-            if not remains:  # a note belongs to the reservation: it stays with the copy that is still there
-                with __db.jen_db() as jdb:
-                    __notes.forget(jdb, res_key)
-                    jdb.commit()
-            __user.audit(
-                "DELETE_RESERVATION6",
-                _identifier6(row),
-                f"subnet={row['subnet_id']}" + (" the hosts database's copy remains" if remains else ""),
-            )
-            if is_htmx:
-                return "", 200  # htmx swaps the row for nothing
-            for style, text in lines:
-                flash(text, style)
-            if remains:
-                flash(
-                    f"IPv6 reservation deleted for {row['id_name']} {_identifier6(row)} from kea-dhcp6's configuration file. "
-                    + DATABASE_COPY_REMAINS6,
-                    "warning",
-                )
-            else:
-                flash(f"IPv6 reservation deleted for {row['id_name']} {_identifier6(row)}.", "success")
+        elif is_htmx:
+            return _row_answer(row_id, str(value), 503 if status == 503 else 422)
         else:
-            why = " ".join(text for _style, text in lines) or "kea-dhcp6 did not delete the reservation."
-            if is_htmx:
-                return _row_answer(row_id, why, 422)
-            flash(why, "error")
-    except __store.SAID_WHY as e:
-        if is_htmx:
-            return _row_answer(row_id, e.sentence, 503)
-        flash(e.sentence, "error")
+            flash(str(value), "error")
     except HTTPException:
         raise
     except Exception as e:
@@ -2047,8 +1828,10 @@ def bulk_delete_reservations6():
                 rows.append(known[key])
             else:
                 skipped += 1
-        remaining = _database_copies6(rows) if rows else set()
-        removed, failed, lines = _delete6_rows(rows, f"{len(rows)} IPv6 reservations deleted") if rows else ([], 0, [])
+        remaining = __ops.database_copies6(rows) if rows else set()
+        removed, failed, lines = (
+            __ops.delete6_rows(rows, f"{len(rows)} IPv6 reservations deleted") if rows else ([], 0, [])
+        )
         if removed:
             with __db.jen_db() as jdb:
                 for row in removed:
@@ -2092,7 +1875,7 @@ def _csv6(rows, notes) -> Response:
             _safe_row(
                 [
                     row["subnet_id"],
-                    _subnet6_name(row["subnet_id"]) if row["subnet_id"] else "",
+                    __ops.subnet6_name(row["subnet_id"]) if row["subnet_id"] else "",
                     row["id_name"],
                     row["identifier_hex"].lower(),
                     row["hostname"] or "",
@@ -2232,15 +2015,15 @@ def _import6_rows(reader, found) -> tuple:
         if hostname and not __auth.valid_hostname(hostname):
             errors.append(f"line {line}: not a valid hostname")
             continue
-        addresses, address_errors = _addresses6(cell["addresses"], subnet_id)
-        prefixes, prefix_errors = _prefixes6(cell["prefixes"])
+        addresses, address_errors = __ops.addresses6(cell["addresses"], subnet_id)
+        prefixes, prefix_errors = __ops.prefixes6(cell["prefixes"])
         if address_errors or prefix_errors:
             errors.append(f"line {line}: " + "; ".join(address_errors + prefix_errors))
             continue
         if not addresses and not prefixes and not hostname:
             errors.append(f"line {line}: no address, prefix or hostname")
             continue
-        taken = _taken_errors6(found, subnet_id, id_name, identifier_hex.upper(), addresses, prefixes, index=index)
+        taken = __ops.taken_errors6(found, subnet_id, id_name, identifier_hex.upper(), addresses, prefixes, index=index)
         if taken:
             errors.append(f"line {line}: " + " ".join(message for _field, message in taken))
             continue

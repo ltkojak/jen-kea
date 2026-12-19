@@ -197,7 +197,7 @@ Yes — two ways:
 
 ### Does Jen have an API?
 
-Yes. Jen provides a read-only REST API at `/api/v1/`. Go to **Settings → Access & Security → API Docs** for full documentation.
+Yes. Jen provides a REST API at `/api/v1/`, read-only unless a key is given write access, for IPv4 and (while IPv6 is on) IPv6. Go to **Settings → Access & Security → API Docs** for full documentation.
 
 ### What can the API be used for?
 

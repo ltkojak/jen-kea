@@ -140,11 +140,11 @@ class TestHealthKea6Reachable:
         assert health._CHECK_META["kea6_reachable"] == ("kea-dhcp6 reachable", "kea")
         assert len(health._CHECKS) == len(ids)
 
-    def test_with_ipv6_off_it_is_skipped_and_nothing_is_asked(self, direct, ipv6_off, daemon):
+    def test_with_ipv6_off_there_is_no_row_and_nothing_is_asked(self, direct, ipv6_off, daemon):
+        # (Q279, row CG of the pass on Q278) it was a skipped row "IPv6 is off."; an IPv4-only install's Health page is now the one it had
         up = daemon(_version)
         extensions.KEA_SERVERS[:] = [_server(1, up.url)]
-        found = health._kea6_reachable({})
-        assert (found.status, found.detail) == ("skip", "IPv6 is off.")
+        assert health._kea6_reachable({}) is None
         assert up.seen == []
 
     def test_no_server_with_a_kea_dhcp6_address_is_skipped(self, direct, ipv6_on):
