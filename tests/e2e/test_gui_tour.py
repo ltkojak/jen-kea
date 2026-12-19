@@ -64,6 +64,8 @@ DOWNLOAD_STARTS = "Download is starting"
 #: sample URL arguments per converter name; a converter not listed here is recorded as "skipped (no sample)". A tuple is every value to try (a rule is built once for each).
 SAMPLE_ARGS = {
     "mac": "aa:bb:cc:dd:ee:01",
+    # (Q279) `/api/v1/leases6/<duid>`, the one GET route that names a client by its DUID (a DUID-LL of the sample MAC)
+    "duid": "00:03:00:01:aa:bb:cc:dd:ee:01",
     "filename": "nav_logo.png",
     "source": ("isc", "windows"),
     "subnet_id": 10,
