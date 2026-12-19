@@ -220,6 +220,20 @@ linux_only = pytest.mark.skipif(
 )
 
 
+def _connect_breaks_on_a_nul(monkeypatch):
+    """A TCP connect that fails inside Jen: `socket.create_connection` raises a `ValueError` for a host that holds a NUL byte.
+    Python 3.10.22 and 3.12.16 do not raise one by themselves (the connect ended in an `OSError`, which is a socket's answer), so
+    the test makes it. Every other host, the database's among them, is connected as before."""
+    real = socket.create_connection
+
+    def connect(address, *args, **kwargs):
+        if "\x00" in str(address[0]):
+            raise ValueError(f"host name must not contain null character: {address[0]!r}")
+        return real(address, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "create_connection", connect)
+
+
 @linux_only
 class TestAProbeThatBrokeIsNotADown:
     """The ping stand-in is a script first on PATH (the real `ping` of this machine answers or not by the network it is on)."""
@@ -243,8 +257,9 @@ class TestAProbeThatBrokeIsNotADown:
         assert got[2].startswith("could not probe: the probe failed inside Jen (ValueError)")
         assert "marker-q279-bu19" not in got[2] and "null" not in got[2].lower()
 
-    def test_an_exception_of_jens_own_in_a_tcp_probe_is_could_not_probe(self):
+    def test_an_exception_of_jens_own_in_a_tcp_probe_is_could_not_probe(self, monkeypatch):
         module = _load("watchdog")
+        _connect_breaks_on_a_nul(monkeypatch)
         got = module._probe_target({"ip": "10.1.0.5\x00marker-q279-bu19", "probe": "tcp:22,80"})
         assert got[0] is None
         assert got[2].startswith("could not probe: the probe failed inside Jen (")
@@ -266,9 +281,10 @@ class TestAProbeThatBrokeIsNotADown:
         got = module._probe_target({"ip": "127.0.0.1", "probe": f"tcp:{port}"})
         assert got[0] is False and "refused" in got[2].lower()
 
-    def test_a_tick_stores_no_check_and_sends_no_alert_for_a_probe_that_broke(self, plugin_app, db, clean):
+    def test_a_tick_stores_no_check_and_sends_no_alert_for_a_probe_that_broke(self, plugin_app, db, clean, monkeypatch):
         """The real `_tick` on the real tables: an `up` target whose probe breaks stays `up`, with no check and no alert."""
         module = sys.modules["jen_plugin_watchdog"]
+        _connect_breaks_on_a_nul(monkeypatch)
         with db.cursor() as cur:
             cur.execute(
                 "INSERT INTO wd_targets (ip, label, probe, interval_min, fails_to_down, source) VALUES (%s, %s, 'tcp:22', 5, 1, 'manual')",
