@@ -46,7 +46,7 @@
         <pre class="code-block">Authorization: Bearer YOUR_API_KEY</pre>
         <p class="u-8a77e5"><strong class="u-f045bb">Response format:</strong> All responses are JSON. Errors return <code class="mono-box">{"error": "message"}</code> with an appropriate HTTP status code.</p>
         <p class="u-8a77e5"><strong class="u-f045bb">Read keys and write keys.</strong> A key without <em>Allow writes</em> can only read. A key with it may also create and delete reservations, edit device names and owners, and set subnet notes, always within the key's subnet scope. A reservation is written where Kea keeps it: in its hosts database, else in its configuration file, which Jen changes over SSH and then restarts the daemon. Nothing else in a Kea configuration is exposed here. The IPv6 endpoints answer 404 while IPv6 is off in Jen.</p>
-        <p class="u-8a77e5"><strong class="u-f045bb">Subnet scope:</strong> each key has its own subnet access, set independently when the key is created{% if current_user.is_admin_or_above %} (<a href="/settings/api-keys">manage keys</a>){% endif %} — it is not tied to whoever created it. A key restricted to specific subnets returns empty results / 404s for anything outside its scope, the same as if that data didn't exist.</p>
+        <p class="u-8a77e5"><strong class="u-f045bb">Subnet scope:</strong> each key has its own subnet access, set independently when the key is created{% if current_user.is_admin_or_above %} (<a href="/settings/api-keys">manage keys</a>){% endif %} — it is not tied to whoever created it. A key restricted to specific subnets returns empty results / 404s for anything outside its scope, the same as if that data didn't exist. With IPv6 on, a key can also be given IPv6 subnets by their own id, beside the IPv4 subnets whose paired IPv6 subnets it reaches.</p>
     </div>
 </div>
 
@@ -184,7 +184,7 @@
         "path": "/api/v1/subnets6",
         "title": "IPv6 Subnets",
         "auth": true,
-        "desc": "Returns the IPv6 subnets the key may see with their current leases, reserved clients and, for a subnet with a pool of a finite size, the use of its address and delegated-prefix pools. A figure that could not be read is null, never 0, and not_read says why. A key limited to IPv4 subnets sees an IPv6 subnet only through the IPv4 subnet it is paired with. 404 while IPv6 is off in Jen.",
+        "desc": "Returns the IPv6 subnets the key may see with their current leases, reserved clients and, for a subnet with a pool of a finite size, the use of its address and delegated-prefix pools. A figure that could not be read is null, never 0. not_read holds the sentence for active and reserved only: a pool figure is null both for a pool that is not finite and for one whose configuration could not be read. A key limited to IPv4 subnets sees an IPv6 subnet through the IPv4 subnet it is paired with, or by the IPv6 subnet's own id when the key was given it. 404 while IPv6 is off in Jen.",
         "params": [],
         "example_path": "/api/v1/subnets6",
         "example_response": '{\n  "count": 1,\n  "subnets": [\n    {\n      "id": 10,\n      "name": "Production v6",\n      "cidr": "2001:db8:10::/64",\n      "paired_subnet4_id": 1,\n      "active": 12,\n      "reserved": 3,\n      "na_capacity": 256,\n      "na_used": 10,\n      "na_pct": 3.9,\n      "pd_capacity": null,\n      "pd_used": null,\n      "pd_pct": null,\n      "not_read": []\n    }\n  ]\n}'

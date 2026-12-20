@@ -18,7 +18,7 @@ Two steps (7.4.0-beta.2). It adds migration 45 (automatic: four columns and one 
 
 **On Kea 3.2 and 3.3, a kea-dhcp6 address that reaches kea-dhcp4 reads as down.** Until now it read as up. Check the address under Settings, Kea if the Health row "kea-dhcp6 reachable" turns red after the update.
 
-**Health has one more row while IPv6 is on.** "kea-dhcp6 reachable"; with IPv6 off the Health page is the one it was. A kea-dhcp6 that neither answers nor refuses makes Health wait up to ten seconds for each such server. The Dashboard does not wait: its Needs attention card reads what the alert loop last learned.
+**Health has one more row while IPv6 is on.** "kea-dhcp6 reachable"; with IPv6 off the Health page is the one it was. A kea-dhcp6 that neither answers nor refuses makes Health wait up to twenty seconds for each such server (ten for the answer, ten for the check of Jen's IPv6 subnet map against kea-dhcp6's configuration). The Dashboard's Needs attention card asks no kea-dhcp6: it reads what the alert loop last learned. The Dashboard's counts of IPv6 pools may still wait up to ten seconds for such a server.
 
 **IPv6 reservation counts may read "Not read."** Where kea-dhcp6 keeps reservations in a database and Jen could not read the ones in its configuration file, Jen no longer counts the database's rows alone. On an install in direct mode with no kea-dhcp6 address this is every IPv6 reservation count: give the server a kea-dhcp6 address under Settings, Kea.
 
@@ -30,7 +30,7 @@ Two steps (7.4.0-beta.2). It adds migration 45 (automatic: four columns and one 
 
 **The REST API has IPv6 routes** (`/api/v1/subnets6`, `/leases6`, `/reservations6`). An existing key reaches an IPv6 subnet only if it has every subnet, or the IPv4 subnet that IPv6 subnet is paired with.
 
-**A plugin of your own** that will read IPv6 imports the new names of `jen.plugin_api` and sets `requires_jen` to `7.4.0`.
+**A plugin of your own** that will read IPv6 imports the new names of `jen.plugin_api` and sets `requires_jen` to `7.4.0` and tells its operators to be on 7.4.0-beta.2 or later: the version check cannot tell beta.1 from beta.2, so a 7.4.0-beta.1 box meets `requires_jen: 7.4.0` and has no IPv6 reads. Update Jen to 7.4.0-beta.2 or later first.
 
 ## 7.4.0-beta.1: IPv6 leases and reservations wherever kea-dhcp6 keeps them
 

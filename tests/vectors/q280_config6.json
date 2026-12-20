@@ -1,0 +1,637 @@
+{
+  "base": {
+    "interfaces-config": {
+      "interfaces": []
+    },
+    "server-id": {
+      "type": "LL",
+      "htype": 1,
+      "identifier": "02aa00000001",
+      "persist": false
+    },
+    "lease-database": {
+      "type": "memfile",
+      "persist": false
+    },
+    "valid-lifetime": 4000,
+    "subnet6": [
+      {
+        "id": 5,
+        "subnet": "2001:db8:5::/64",
+        "pools": [
+          {
+            "pool": "2001:db8:5::100-2001:db8:5::1ff"
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "subnet": "2001:db8:7::/64"
+      }
+    ],
+    "shared-networks": [
+      {
+        "name": "campus",
+        "interface-id": "vlan70",
+        "subnet6": [
+          {
+            "id": 6,
+            "subnet": "2001:db8:6::/64",
+            "pd-pools": [
+              {
+                "prefix": "2001:db8:6000::",
+                "prefix-len": 48,
+                "delegated-len": 56,
+                "pool-id": 4
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "lab",
+        "subnet6": []
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "new-shared-network-guest",
+      "post": "/subnets/shared-networks6/add",
+      "form": {
+        "name": "guest"
+      },
+      "call": {
+        "function": "create_shared_network6",
+        "args": [
+          "guest",
+          null
+        ],
+        "kwargs": {}
+      }
+    },
+    {
+      "name": "new-shared-network-edge-on-lo",
+      "post": "/subnets/shared-networks6/add",
+      "form": {
+        "name": "edge",
+        "interface": "lo"
+      },
+      "call": {
+        "function": "create_shared_network6",
+        "args": [
+          "edge",
+          "lo"
+        ],
+        "kwargs": {}
+      }
+    },
+    {
+      "name": "add-9-in-guest-pool-pd-excluded-dns-paired",
+      "post": "/subnets/add6",
+      "form": {
+        "subnet_id": "9",
+        "name": "Guest",
+        "cidr": "2001:db8:9::/64",
+        "pool": "2001:db8:9::100 - 2001:db8:9::1ff",
+        "pd_prefix": "2001:db8:9000::",
+        "pd_prefix_len": "48",
+        "pd_delegated_len": "56",
+        "pd_excluded_prefix": "2001:db8:9000:1::",
+        "pd_excluded_len": "64",
+        "valid_lifetime": "7200",
+        "preferred_lifetime": "3600",
+        "renew_timer": "1800",
+        "rebind_timer": "2880",
+        "dns_servers": "2001:4860:4860::8888, 2001:4860:4860::8844",
+        "shared_network": "guest",
+        "paired_v4_id": "2"
+      },
+      "call": {
+        "function": "add_subnet6",
+        "args": [
+          {
+            "id": 9,
+            "subnet": "2001:db8:9::/64",
+            "pools": [
+              {
+                "pool": "2001:db8:9::100-2001:db8:9::1ff"
+              }
+            ],
+            "pd-pools": [
+              {
+                "prefix": "2001:db8:9000::",
+                "prefix-len": 48,
+                "delegated-len": 56,
+                "excluded-prefix": "2001:db8:9000:1::",
+                "excluded-prefix-len": 64
+              }
+            ],
+            "option-data": [
+              {
+                "name": "dns-servers",
+                "code": 23,
+                "space": "dhcp6",
+                "csv-format": true,
+                "data": "2001:4860:4860::8888,2001:4860:4860::8844"
+              }
+            ],
+            "preferred-lifetime": 3600,
+            "valid-lifetime": 7200,
+            "renew-timer": 1800,
+            "rebind-timer": 2880
+          }
+        ],
+        "kwargs": {
+          "shared_network": "guest"
+        }
+      }
+    },
+    {
+      "name": "add-10-top-level-pd-only-no-excluded",
+      "post": "/subnets/add6",
+      "form": {
+        "subnet_id": "10",
+        "name": "Delegated",
+        "cidr": "2001:db8:10::/64",
+        "pd_prefix": "2001:db8:a000::",
+        "pd_prefix_len": "48",
+        "pd_delegated_len": "56"
+      },
+      "call": {
+        "function": "add_subnet6",
+        "args": [
+          {
+            "id": 10,
+            "subnet": "2001:db8:10::/64",
+            "pd-pools": [
+              {
+                "prefix": "2001:db8:a000::",
+                "prefix-len": 48,
+                "delegated-len": 56
+              }
+            ]
+          }
+        ],
+        "kwargs": {
+          "shared_network": null
+        }
+      }
+    },
+    {
+      "name": "add-11-top-level-bare",
+      "post": "/subnets/add6",
+      "form": {
+        "subnet_id": "11",
+        "name": "Bare",
+        "cidr": "2001:db8:11::/64"
+      },
+      "call": {
+        "function": "add_subnet6",
+        "args": [
+          {
+            "id": 11,
+            "subnet": "2001:db8:11::/64"
+          }
+        ],
+        "kwargs": {
+          "shared_network": null
+        }
+      }
+    },
+    {
+      "name": "move-9-to-top-level",
+      "post": "/subnets/move6/9",
+      "form": {
+        "shared_network": ""
+      },
+      "call": {
+        "function": "move_subnet6",
+        "args": [
+          9,
+          ""
+        ],
+        "kwargs": {}
+      }
+    },
+    {
+      "name": "move-9-to-edge",
+      "post": "/subnets/move6/9",
+      "form": {
+        "shared_network": "edge"
+      },
+      "call": {
+        "function": "move_subnet6",
+        "args": [
+          9,
+          "edge"
+        ],
+        "kwargs": {}
+      }
+    },
+    {
+      "name": "move-5-to-campus",
+      "post": "/subnets/move6/5",
+      "form": {
+        "shared_network": "campus"
+      },
+      "call": {
+        "function": "move_subnet6",
+        "args": [
+          5,
+          "campus"
+        ],
+        "kwargs": {}
+      }
+    },
+    {
+      "name": "edit-5-two-pd-pools-one-excluded",
+      "post": "/subnets/edit6/5",
+      "form": {
+        "pd_rows_present": "1",
+        "pd_prefix": [
+          "2001:db8:5000::",
+          "2001:db8:5100::"
+        ],
+        "pd_prefix_len": [
+          "48",
+          "48"
+        ],
+        "pd_delegated_len": [
+          "56",
+          "60"
+        ],
+        "pd_excluded_prefix": [
+          "2001:db8:5000:1::",
+          ""
+        ],
+        "pd_excluded_len": [
+          "64",
+          ""
+        ]
+      },
+      "call": {
+        "function": "set_pd_pools6",
+        "args": [
+          5,
+          [
+            {
+              "prefix": "2001:db8:5000::",
+              "prefix-len": 48,
+              "delegated-len": 56,
+              "excluded-prefix": "2001:db8:5000:1::",
+              "excluded-prefix-len": 64
+            },
+            {
+              "prefix": "2001:db8:5100::",
+              "prefix-len": 48,
+              "delegated-len": 60
+            }
+          ]
+        ],
+        "kwargs": {}
+      }
+    },
+    {
+      "name": "edit-6-pd-change-keeps-pool-id",
+      "post": "/subnets/edit6/6",
+      "form": {
+        "pd_rows_present": "1",
+        "pd_prefix": [
+          "2001:db8:6000::"
+        ],
+        "pd_prefix_len": [
+          "48"
+        ],
+        "pd_delegated_len": [
+          "56"
+        ],
+        "pd_excluded_prefix": [
+          "2001:db8:6000:1::"
+        ],
+        "pd_excluded_len": [
+          "64"
+        ]
+      },
+      "call": {
+        "function": "set_pd_pools6",
+        "args": [
+          6,
+          [
+            {
+              "prefix": "2001:db8:6000::",
+              "prefix-len": 48,
+              "delegated-len": 56,
+              "excluded-prefix": "2001:db8:6000:1::",
+              "excluded-prefix-len": 64
+            }
+          ]
+        ],
+        "kwargs": {}
+      }
+    },
+    {
+      "name": "edit-5-remove-pd-pools",
+      "post": "/subnets/edit6/5",
+      "form": {
+        "pd_rows_present": "1",
+        "pd_prefix": [
+          ""
+        ],
+        "pd_prefix_len": [
+          ""
+        ],
+        "pd_delegated_len": [
+          ""
+        ],
+        "pd_excluded_prefix": [
+          ""
+        ],
+        "pd_excluded_len": [
+          ""
+        ]
+      },
+      "call": {
+        "function": "set_pd_pools6",
+        "args": [
+          5,
+          []
+        ],
+        "kwargs": {}
+      }
+    },
+    {
+      "name": "delete-11",
+      "post": "/subnets/delete6/11",
+      "form": {},
+      "call": {
+        "function": "delete_subnet6",
+        "args": [
+          11
+        ],
+        "kwargs": {}
+      }
+    },
+    {
+      "name": "move-9-to-top-again",
+      "post": "/subnets/move6/9",
+      "form": {
+        "shared_network": ""
+      },
+      "call": {
+        "function": "move_subnet6",
+        "args": [
+          9,
+          ""
+        ],
+        "kwargs": {}
+      }
+    },
+    {
+      "name": "delete-9",
+      "post": "/subnets/delete6/9",
+      "form": {},
+      "call": {
+        "function": "delete_subnet6",
+        "args": [
+          9
+        ],
+        "kwargs": {}
+      }
+    },
+    {
+      "name": "delete-shared-network-guest",
+      "post": "/subnets/shared-networks6/delete",
+      "form": {
+        "name": "guest"
+      },
+      "call": {
+        "function": "delete_shared_network6",
+        "args": [
+          "guest"
+        ],
+        "kwargs": {}
+      }
+    },
+    {
+      "name": "delete-shared-network-edge",
+      "post": "/subnets/shared-networks6/delete",
+      "form": {
+        "name": "edge"
+      },
+      "call": {
+        "function": "delete_shared_network6",
+        "args": [
+          "edge"
+        ],
+        "kwargs": {}
+      }
+    }
+  ],
+  "refused": [
+    {
+      "name": "pd-pools-overlap-in-one-subnet",
+      "why": "two PD pools of one subnet cover the same addresses (the page refuses it)",
+      "ops": [
+        {
+          "function": "set_pd_pools6",
+          "args": [
+            5,
+            [
+              {
+                "prefix": "2001:db8:5000::",
+                "prefix-len": 48,
+                "delegated-len": 56
+              },
+              {
+                "prefix": "2001:db8:5000::",
+                "prefix-len": 40,
+                "delegated-len": 56
+              }
+            ]
+          ],
+          "kwargs": {}
+        }
+      ]
+    },
+    {
+      "name": "delegated-length-shorter-than-prefix-length",
+      "why": "delegated-len 40 under prefix-len 48",
+      "ops": [
+        {
+          "function": "set_pd_pools6",
+          "args": [
+            5,
+            [
+              {
+                "prefix": "2001:db8:5000::",
+                "prefix-len": 48,
+                "delegated-len": 40
+              }
+            ]
+          ],
+          "kwargs": {}
+        }
+      ]
+    },
+    {
+      "name": "excluded-prefix-outside-the-pool",
+      "why": "an excluded prefix in 2001:db8:7000::, a pool in 2001:db8:5000::",
+      "ops": [
+        {
+          "function": "set_pd_pools6",
+          "args": [
+            5,
+            [
+              {
+                "prefix": "2001:db8:5000::",
+                "prefix-len": 48,
+                "delegated-len": 56,
+                "excluded-prefix": "2001:db8:7000::",
+                "excluded-prefix-len": 64
+              }
+            ]
+          ],
+          "kwargs": {}
+        }
+      ]
+    },
+    {
+      "name": "excluded-prefix-length-not-longer-than-delegated",
+      "why": "excluded-prefix-len 52 under delegated-len 56",
+      "ops": [
+        {
+          "function": "set_pd_pools6",
+          "args": [
+            5,
+            [
+              {
+                "prefix": "2001:db8:5000::",
+                "prefix-len": 48,
+                "delegated-len": 56,
+                "excluded-prefix": "2001:db8:5000:1::",
+                "excluded-prefix-len": 52
+              }
+            ]
+          ],
+          "kwargs": {}
+        }
+      ]
+    },
+    {
+      "name": "subnet-id-used-twice-at-the-top-level",
+      "why": "the engine refuses an id in use (idexists); the document is made past it",
+      "engine_code": {
+        "op": {
+          "function": "add_subnet6",
+          "args": [
+            {
+              "id": 5,
+              "subnet": "2001:db8:55::/64"
+            }
+          ],
+          "kwargs": {}
+        },
+        "code": "idexists"
+      },
+      "ops": [
+        {
+          "raw": "subnet6",
+          "block": {
+            "id": 5,
+            "subnet": "2001:db8:55::/64"
+          }
+        }
+      ]
+    },
+    {
+      "name": "subnet-id-used-twice-top-level-and-in-a-network",
+      "why": "id 7 is top-level, the copy goes in the shared network lab",
+      "ops": [
+        {
+          "raw": "subnet6-in",
+          "network": "lab",
+          "block": {
+            "id": 7,
+            "subnet": "2001:db8:77::/64"
+          }
+        }
+      ]
+    },
+    {
+      "name": "same-prefix-twice",
+      "why": "the page refuses a prefix that overlaps one Jen knows",
+      "ops": [
+        {
+          "raw": "subnet6",
+          "block": {
+            "id": 12,
+            "subnet": "2001:db8:5::/64"
+          }
+        }
+      ]
+    },
+    {
+      "name": "address-pool-outside-the-subnet",
+      "why": "a pool in 2001:db8:99::/64 under 2001:db8:15::/64 (the page refuses it)",
+      "ops": [
+        {
+          "raw": "subnet6",
+          "block": {
+            "id": 15,
+            "subnet": "2001:db8:15::/64",
+            "pools": [
+              {
+                "pool": "2001:db8:99::1-2001:db8:99::ff"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "shared-network-name-twice",
+      "why": "the engine refuses a name in use (exists); the document is made past it",
+      "engine_code": {
+        "op": {
+          "function": "create_shared_network6",
+          "args": [
+            "campus",
+            null
+          ],
+          "kwargs": {}
+        },
+        "code": "exists"
+      },
+      "ops": [
+        {
+          "raw": "network",
+          "block": {
+            "name": "campus",
+            "subnet6": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a-subnet-in-a-network-that-does-not-exist",
+      "why": "subnet6 has no key naming a network: the engine's answer is the whole refusal",
+      "engine_code": {
+        "op": {
+          "function": "add_subnet6",
+          "args": [
+            {
+              "id": 20,
+              "subnet": "2001:db8:20::/64"
+            }
+          ],
+          "kwargs": {
+            "shared_network": "nope"
+          }
+        },
+        "code": "nonetwork"
+      },
+      "ops": []
+    }
+  ]
+}

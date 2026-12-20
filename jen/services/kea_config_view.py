@@ -92,6 +92,12 @@ def shared_networks6(dhcp6_cfg) -> list[dict]:
     return _shared_networks_summary(dhcp6_cfg, "subnet6")
 
 
+def shared_networks6_raw(dhcp6_cfg) -> list[dict]:
+    """(Q280) The raw v6 shared-network dicts themselves: the page shows a network's `interface-id`, `relay` and `rapid-commit`, which the
+    summary of `shared_networks6` does not carry."""
+    return _shared_networks(dhcp6_cfg)
+
+
 def shared_networks4_raw(dhcp4_cfg) -> list[dict]:
     """The raw v4 shared-network dicts themselves (v5.19.0 — Q13 needs
     to read/scan class-attachment keys directly on them, not just the

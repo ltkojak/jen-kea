@@ -98,8 +98,9 @@ MAX_CRAWL_PER_ACCOUNT = 250
 
 #: pages a lower account must NOT be served: it is sent somewhere else (a redirect with a sentence) or answers 401/403/404 (account -> paths)
 REFUSED = {
-    "tour_viewer": ["/settings/kea", "/settings/alerts", "/getting-started", "/users", "/subnets/add"],
-    "tour_admin_scoped": ["/subnets/add"],
+    # (Q280) /subnets/add6 is the IPv6 twin of /subnets/add: an administrator with every subnet only, and a 404 while IPv6 is off
+    "tour_viewer": ["/settings/kea", "/settings/alerts", "/getting-started", "/users", "/subnets/add", "/subnets/add6"],
+    "tour_admin_scoped": ["/subnets/add", "/subnets/add6"],
 }
 
 

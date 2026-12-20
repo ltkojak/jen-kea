@@ -40,7 +40,16 @@ def read_subnet_scope(stored):
 
 
 class User(UserMixin):
-    def __init__(self, id, username, role, session_timeout=None, subnet_access=None, must_change_password=False):
+    def __init__(
+        self,
+        id,
+        username,
+        role,
+        session_timeout=None,
+        subnet_access=None,
+        must_change_password=False,
+        subnet6_access=None,
+    ):
         self.id = id
         self.username = username
         self.role = role
@@ -48,6 +57,9 @@ class User(UserMixin):
         self.must_change_password = bool(must_change_password)
         # subnet_access: None = all subnets; list of int subnet_ids = restricted
         self._subnet_access = read_subnet_scope(subnet_access)
+        # (Q280) subnet6_access: the IPv6 subnets the account is given BY THEIR OWN ID, beside the ones it reaches through a paired IPv4
+        # subnet. NULL is none (never every IPv6 subnet: an account with every subnet is `all_subnets`), and so is a value that cannot be read.
+        self._subnet6_access = read_subnet_scope(subnet6_access) or []
 
     def get_id(self):
         return str(self.id)
@@ -108,6 +120,12 @@ class User(UserMixin):
     def subnet_access_list(self):
         """Return the raw subnet_access list, or None for all subnets."""
         return self._subnet_access
+
+    @property
+    def subnet6_access_list(self):
+        """(Q280) The IPv6 subnet ids the account is given by their own id: a list, empty for none. Read by `jen.services.access` alone for a
+        decision (`subnet6_visible`); the pair rule is not in it."""
+        return list(self._subnet6_access)
 
 
 # werkzeug 3.1's own default. n=2**15, r=8, p=1 → ~32 MB and ~50-100ms

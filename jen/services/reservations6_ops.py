@@ -87,13 +87,14 @@ def kea_text(reply) -> str:
     return __kea.failed_call_text(reply, "Kea error", "Unknown error")
 
 
+MAX_ITEMS6 = 1000  # (Q280) the REST list's own limit; kea-dhcp6's reservations hold a handful of addresses and prefixes
+TOO_MANY6 = "At most {n} items can be given in one box."
+
+
 def words6(text) -> list:
-    """The items of a box that takes one address (or prefix) per line or several separated by commas or spaces, each once, in the order typed."""
-    out: list = []
-    for item in re.split(r"[\s,]+", text or ""):
-        if item and item not in out:
-            out.append(item)
-    return out
+    """The items of a box that takes one address (or prefix) per line or several separated by commas or spaces, each once, in the order typed
+    (Q280: a dict keeps the order and tests membership in constant time, so a long box costs a long box and no more)."""
+    return list(dict.fromkeys(item for item in re.split(r"[\s,]+", text or "") if item))
 
 
 def addresses6(text, subnet_id, known=()) -> tuple:
@@ -108,7 +109,11 @@ def addresses6(text, subnet_id, known=()) -> tuple:
             network = ipaddress.ip_network(cidr, strict=False)
         except ValueError:
             network = None
-    for item in words6(text):
+    items = words6(text)
+    if len(items) > MAX_ITEMS6:
+        return [], [TOO_MANY6.format(n=MAX_ITEMS6)]
+    seen = set()
+    for item in items:
         try:
             address = __host6.canonical_address(item)
         except ValueError:
@@ -117,7 +122,8 @@ def addresses6(text, subnet_id, known=()) -> tuple:
         if network is not None and address not in known and ipaddress.IPv6Address(address) not in network:
             errors.append(f"{address} is not inside {subnet6_name(subnet_id)} ({cidr})")
             continue
-        if address not in out:
+        if address not in seen:
+            seen.add(address)
             out.append(address)
     return out, errors
 
@@ -125,13 +131,18 @@ def addresses6(text, subnet_id, known=()) -> tuple:
 def prefixes6(text) -> tuple:
     """`(canonical prefixes `address/length`, errors)` of a box with one prefix per line (or several separated by commas or spaces)."""
     out, errors = [], []
-    for item in words6(text):
+    items = words6(text)
+    if len(items) > MAX_ITEMS6:
+        return [], [TOO_MANY6.format(n=MAX_ITEMS6)]
+    seen = set()
+    for item in items:
         try:
             prefix = __host6.canonical_prefix(item)
         except ValueError:
             errors.append(f"Invalid prefix: {item} (an address, a slash and a length from 1 to 128)")
             continue
-        if prefix not in out:
+        if prefix not in seen:
+            seen.add(prefix)
             out.append(prefix)
     return out, errors
 
@@ -368,9 +379,13 @@ def delete6(res_key, scope, lines) -> tuple:
         lines.extend(got)
         if removed:
             if not remains:  # a note belongs to the reservation: it stays with the copy that is still there
-                with __db.jen_db() as jdb:
-                    __notes.forget(jdb, res_key)
-                    jdb.commit()
+                try:
+                    with __db.jen_db() as jdb:
+                        __notes.forget(jdb, res_key)
+                        jdb.commit()
+                except Exception as e:
+                    # (Q280) Kea has deleted it: the answer is that it is gone, whatever Jen's own database says
+                    logger.error(f"The note of {res_key} was not removed: {type(e).__name__}")
             return True, {"row": row, "remains": remains}, 200
         why = " ".join(text for _style, text in got) or NOT_DELETED6
         return False, refusal([why], sentence=why, reply=replies[0] if replies else None), 422

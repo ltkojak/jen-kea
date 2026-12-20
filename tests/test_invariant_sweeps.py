@@ -1708,6 +1708,16 @@ S16_REVIEWED = {
     ("jen/routes/subnets.py", "_suggested_subnet_names"): (
         "the import wizard's name suggestions for the plan being imported, a superadmin's route (shape b)"
     ),
+    ("jen/routes/users.py", "_subnet6_access_from_form"): (
+        "(Q280) the writer of an account's own IPv6 list: the Users page is a superadmin's, so the map it checks the posted ids against is Jen's whole IPv6 map (shape b)"
+    ),
+    ("jen/services/scope6_form.py", "offered"): (
+        "(Q280) only asks whether the IPv6 map has an entry at all, to decide whether the second list is on the page; it names no subnet (shape d)"
+    ),
+    ("jen/services/scope6_form.py", "choices"): (
+        "(Q280) the checkboxes of the second list, built from the `{id: info}` map the CALLER hands in: the Users page's whole map (a superadmin's route), the API keys page's `accessible_subnet6_map()`; "
+        "the IPv4 map is read only for the name of the subnet an IPv6 subnet of that map is paired with (shape d)"
+    ),
     ("jen/routes/users.py", "users"): (
         "the user administration page lists the subnets an access list can name; `@_superadmin_required` (shape b)"
     ),

@@ -162,7 +162,8 @@ def _kea6_reachable(ctx) -> Check:
     """(Q278) Is kea-dhcp6 answering, on every server that has an address for it. Health is on demand, so this probes (the dashboard and the
     alert loop read the same answer from `kea6.cached_kea6_health`). (Q279) While IPv6 is off there is NO row: an IPv4-only install's Health
     page is the one it had. A caller that passes `probe_kea6` False (the dashboard's Needs attention data) is answered from what the alert
-    loop last learned and asks no daemon: a kea-dhcp6 that hangs costs a Health page its ten seconds and the dashboard nothing."""
+    loop last learned and asks no daemon: a kea-dhcp6 that hangs costs a Health page its twenty seconds (the answer and the drift check) and the Needs attention data
+    nothing (Q280: the drift check of that run leaves its IPv6 half out)."""
     from jen.services import kea6 as _kea6
 
     if not _kea6.is_ipv6_enabled():
@@ -685,7 +686,7 @@ def _kea_config_drift(ctx) -> Check:
     try:
         from jen.services.config_drift import check_config_drift
 
-        issues = check_config_drift()
+        issues = check_config_drift(include_v6=ctx.get("probe_kea6", True))
     except Exception as e:
         _log_err("kea_config_drift", e)
         c.status, c.detail = "fail", CHECK_ERRORED_DETAIL

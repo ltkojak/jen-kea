@@ -126,6 +126,9 @@ capability shipped in. What Jen is for, in five sentences, is the README's
   prefixes; the Leases list filters to reserved clients
 - Edit a subnet's pools and timers from the UI, with the same
   validate-before-apply safety as IPv4 subnet edits
+- Add, move and delete IPv6 subnets, create and delete IPv6 shared networks,
+  and edit a subnet's prefix delegation pools (7.4.0-beta.3); Jen's own
+  record of a new subnet is part of the same all-or-nothing change
 - Author a starting `kea-dhcp4.conf`/`kea-dhcp6.conf` from Jen when one
   doesn't exist yet — pulls interfaces and database settings from the
   other protocol's config when it's already running, so adding IPv6 to

@@ -107,7 +107,7 @@ def login():
             with __db.jen_db() as db, db.cursor() as cur:
                 # User lookup
                 cur.execute(
-                    "SELECT id, username, role, session_timeout, password, subnet_access, token_version, "
+                    "SELECT id, username, role, session_timeout, password, subnet_access, subnet6_access, token_version, "
                     "must_change_password, auth_provider FROM users WHERE username=%s",
                     (username,),
                 )

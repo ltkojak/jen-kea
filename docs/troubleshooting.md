@@ -771,6 +771,18 @@ Kea → SSH** — the button reads *Update helper* once a version is
 already recorded, *Install helper* otherwise) to get the atomic guard
 and out-of-band change tracking.
 
+### An IPv6 subnet, shared network or prefix delegation change is refused (7.4.0-beta.3)
+
+Every sentence below comes before anything is written, except the last two, which come from the change set.
+
+- **"Cannot delete ... it still has N active leases and M reservations."** The subnet is in use. Release the leases (Leases page) and remove the reservations, then delete it. **"Could not verify subnet is safe to delete"**, or a sentence about IPv6 leases or reservations that could not be read, means a count could not be made (kea-dhcp6 or its database did not answer): the subnet is never deleted on a count that was not read. Fix the read, then try again.
+- **"Subnet ID N is already in use"** is a subnet Jen records or kea-dhcp6 already has. **"Prefix ... overlaps ..."** names the subnet it overlaps, or says it overlaps one you may not see.
+- **"Prefix delegation pool N: ..."** names the row. The prefix must be a network address of its length (no bits set past it), the delegated length not shorter than the prefix length, an excluded prefix inside the pool and longer than the delegated length, and no two pools may overlap.
+- **"Adding an IPv6 subnet needs access to all subnets"** and the same for shared networks: those are for an administrator with every subnet. A restricted administrator can move and delete a subnet they may see.
+- **"No Kea server takes a change to kea-dhcp6.conf"**: no server has an SSH host and a write mode that is not Read-only. dhcp6 is changed over SSH.
+- **"kea-dhcp6.conf not found on this server"** stops the whole change: every target must have the file.
+- **"Jen could not record this change on its own side ... every server is being put back"** after Add or Delete: Jen's `[subnets6]` could not be written (a full disk, a name the writer refuses). Nothing changed on any server; fix the cause and try again.
+
 ### "🛑 ROLLBACK FAILED" after a multi-server change (v5.28.0, wording fixed v5.28.1)
 
 A change to more than one Kea server (a subnet, shared network, DHCP

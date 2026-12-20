@@ -2285,3 +2285,86 @@ class TestMigration45Ipv6PoolsAndDeviceDuids:
             finally:
                 cur.execute("DELETE FROM device_duids WHERE duid='00030001aabbcc000045'")
                 db.commit()
+
+
+class TestMigration46Subnet6Access:
+    """(Q280) `users.subnet6_access` and `api_keys.subnet6_access`, JSON NULL: the IPv6 subnets an account or a key is given by their own id. TWO DDL statements,
+    each with its own guard: a run that stops between them is finished by the next one, a rerun over the final state changes nothing, and no row is touched
+    (NULL is none, so every account and key reads as it did)."""
+
+    TABLES = ("users", "api_keys")
+
+    @staticmethod
+    def _column(cur, table):
+        cur.execute(
+            "SELECT DATA_TYPE, IS_NULLABLE, COLUMN_DEFAULT FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND COLUMN_NAME = 'subnet6_access'",
+            (table,),
+        )
+        return cur.fetchone()
+
+    def test_registered_and_applied(self):
+        from jen.models.migrations import MIGRATIONS
+
+        by_version = {v: fn.__name__ for v, _d, fn in MIGRATIONS}
+        assert by_version[46] == "_m046_subnet6_access" and MIGRATIONS[-1][0] >= 46
+        assert 46 in applied_versions()
+
+    @pytest.mark.parametrize("table", TABLES)
+    def test_the_column_is_a_nullable_json_with_no_default(self, table):
+        with jen_db() as db, db.cursor() as cur:
+            col = self._column(cur, table)
+        assert col and col["DATA_TYPE"] in ("json", "longtext") and col["IS_NULLABLE"] == "YES"
+        assert col["COLUMN_DEFAULT"] in (None, "NULL")
+
+    def test_a_run_that_stops_between_its_two_statements_is_finished_by_a_rerun(self):
+        from jen.models.migrations import _m046_subnet6_access
+
+        with jen_db() as db, db.cursor() as cur:
+            cur.execute("DELETE FROM users WHERE username='_m046_kept'")
+            cur.execute("INSERT INTO users (username, password, role) VALUES ('_m046_kept', 'x', 'viewer')")
+            db.commit()
+            try:
+                # the state after the first statement and before the second: users has the column, api_keys has not
+                cur.execute("ALTER TABLE api_keys DROP COLUMN subnet6_access")
+                db.commit()
+                assert self._column(cur, "users") is not None and self._column(cur, "api_keys") is None
+                _m046_subnet6_access(db)
+                db.commit()
+                assert self._column(cur, "api_keys") is not None
+                # and the state before either: neither table has it
+                cur.execute("ALTER TABLE users DROP COLUMN subnet6_access")
+                cur.execute("ALTER TABLE api_keys DROP COLUMN subnet6_access")
+                db.commit()
+                assert self._column(cur, "users") is None and self._column(cur, "api_keys") is None
+                _m046_subnet6_access(db)
+                db.commit()
+                _m046_subnet6_access(db)  # a rerun over the final state
+                db.commit()
+                assert self._column(cur, "users") is not None and self._column(cur, "api_keys") is not None
+                cur.execute("SELECT role, subnet6_access FROM users WHERE username='_m046_kept'")
+                assert cur.fetchone() == {"role": "viewer", "subnet6_access": None}
+            finally:
+                _m046_subnet6_access(db)
+                cur.execute("DELETE FROM users WHERE username='_m046_kept'")
+                db.commit()
+
+    def test_a_list_that_is_stored_survives_a_rerun(self):
+        from jen.models.migrations import _m046_subnet6_access
+
+        with jen_db() as db, db.cursor() as cur:
+            cur.execute("DELETE FROM users WHERE username='_m046_list'")
+            cur.execute(
+                "INSERT INTO users (username, password, role, subnet6_access) VALUES ('_m046_list', 'x', 'viewer', '[5, 7]')"
+            )
+            db.commit()
+            try:
+                _m046_subnet6_access(db)
+                db.commit()
+                cur.execute("SELECT subnet6_access FROM users WHERE username='_m046_list'")
+                import json
+
+                assert json.loads(cur.fetchone()["subnet6_access"]) == [5, 7]
+            finally:
+                cur.execute("DELETE FROM users WHERE username='_m046_list'")
+                db.commit()

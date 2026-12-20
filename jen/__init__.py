@@ -334,6 +334,7 @@ def create_app() -> Flask:
                         sess_user.get("session_timeout"),
                         sess_user.get("subnet_access"),
                         sess_user.get("must_change_password", False),
+                        sess_user.get("subnet6_access"),
                     )
                     _g._cached_user = user
                     return user
@@ -348,7 +349,7 @@ def create_app() -> Flask:
         try:
             with jen_db() as db, db.cursor() as cur:
                 cur.execute(
-                    "SELECT id, username, role, session_timeout, subnet_access, "
+                    "SELECT id, username, role, session_timeout, subnet_access, subnet6_access, "
                     "token_version, must_change_password, password FROM users WHERE id=%s",
                     (user_id,),
                 )
@@ -363,6 +364,7 @@ def create_app() -> Flask:
                     row["session_timeout"],
                     row["subnet_access"],
                     row["must_change_password"],
+                    row.get("subnet6_access"),
                 )
                 session["_user_cache"] = {
                     "id": row["id"],
@@ -370,6 +372,7 @@ def create_app() -> Flask:
                     "role": row["role"],
                     "session_timeout": row["session_timeout"],
                     "subnet_access": row["subnet_access"],
+                    "subnet6_access": row.get("subnet6_access"),
                     "token_version": row["token_version"],
                     "must_change_password": bool(row["must_change_password"]),
                     "pw_fp": password_fingerprint(row.get("password")),

@@ -29,6 +29,7 @@ import shlex
 from jen import extensions
 from jen.services import kea_store as __store
 from jen.services import leases_sql as _leases_sql
+from jen.services import pd_pools6 as _pd_pools6
 from jen.services.kea import kea_command
 from jen.services.kea_store import lease6 as _lease6
 
@@ -603,6 +604,9 @@ def get_subnet6_kea_data(subnet_id: int, server: dict = None) -> dict:
         "renew_timer": "",
         "rebind_timer": "",
         "dns_servers": "",
+        "pd_pools": [],
+        "pd_skipped": 0,
+        "shared_network": None,
     }
     # Kea not answering used to return this form empty with no word about why (an `except: pass`): the answer now carries `error` for the page to show (v5.69.0-beta.5, Q174)
     unreadable = "Kea's DHCPv6 configuration could not be read, so the form shows no current values."
@@ -618,7 +622,7 @@ def get_subnet6_kea_data(subnet_id: int, server: dict = None) -> dict:
         global_valid = cfg.get("valid-lifetime", 0)
         global_renew = cfg.get("renew-timer", 0)
         global_rebind = cfg.get("rebind-timer", 0)
-        for s, _sn in iter_subnet6(cfg):
+        for s, sn_name in iter_subnet6(cfg):
             if s["id"] != subnet_id:
                 continue
             pools = []
@@ -638,8 +642,53 @@ def get_subnet6_kea_data(subnet_id: int, server: dict = None) -> dict:
                 "renew_timer": s.get("renew-timer", global_renew) or "",
                 "rebind_timer": s.get("rebind-timer", global_rebind) or "",
                 "dns_servers": dns_servers,
+                # (Q280) the prefix delegation pools as the page's rows (`pd_pools6.rows_of`), and how many entries it cannot show
+                "pd_pools": _pd_pools6.rows_of(s.get("pd-pools")),
+                "pd_skipped": _pd_pools6.skipped(s.get("pd-pools")),
+                "shared_network": sn_name,
             }
     except Exception as e:
         logger.warning(f"get_subnet6_kea_data: {type(e).__name__}")
         return {**empty, "error": unreadable}
     return empty
+
+
+def get_layout6(server: dict = None) -> dict:
+    """(Q280) kea-dhcp6's shared networks and where each subnet sits, from ONE `config-get`, for the Subnets page and the Add form:
+    `{"networks": [{"name", "interface", "subnet_ids", "interface_id", "relay", "rapid_commit"}], "by_subnet": {subnet id: network name},
+    "ids": every subnet id the daemon has, "error": None | a sentence}`. The network's `interface-id`, `relay` and `rapid-commit` are shown, never
+    edited. A read that failed is `error` with nothing else: a page then shows no network and says why."""
+    empty = {"networks": [], "by_subnet": {}, "ids": set(), "error": None}
+    unreadable = "Kea's DHCPv6 configuration could not be read, so shared networks are not shown."
+    try:
+        result = kea6_command("config-get", server=server)
+        if result.get("result") != 0:
+            logger.warning(f"get_layout6: config-get answered {result.get('text')!r}")
+            return {**empty, "error": unreadable}
+        from jen.services import kea_config_view as view
+
+        cfg = result["arguments"].get("Dhcp6", {})
+        raw = {n.get("name"): n for n in view.shared_networks6_raw(cfg)}
+        networks = []
+        for summary in view.shared_networks6(cfg):
+            node = raw.get(summary["name"], {})
+            networks.append(
+                {
+                    "name": summary["name"],
+                    "interface": summary["interface"],
+                    "subnet_ids": summary["subnet_ids"],
+                    "interface_id": node.get("interface-id"),
+                    "relay": node.get("relay"),
+                    "rapid_commit": node.get("rapid-commit"),
+                }
+            )
+        by_subnet = {}
+        ids = set()
+        for s, sn_name in view.iter_subnet6(cfg):
+            ids.add(s.get("id"))
+            if sn_name is not None:
+                by_subnet[s.get("id")] = sn_name
+        return {"networks": networks, "by_subnet": by_subnet, "ids": ids, "error": None}
+    except Exception as e:
+        logger.warning(f"get_layout6: {type(e).__name__}")
+        return {**empty, "error": unreadable}

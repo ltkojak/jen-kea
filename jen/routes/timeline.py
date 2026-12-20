@@ -12,7 +12,7 @@ from flask import Blueprint, flash, render_template, request
 from flask_login import current_user, login_required
 
 import jen.services.auth as __auth
-from jen.services.access import diagnostic_surface, get_accessible_subnet_map
+from jen.services.access import diagnostic_surface, session_subnets
 from jen.services.timeline import build_timeline
 
 logger = logging.getLogger(__name__)
@@ -47,7 +47,7 @@ def timeline_page():
 
     result = None
     if mac or ip:
-        accessible_v4 = None if current_user.all_subnets else set(get_accessible_subnet_map())
+        accessible_v4 = session_subnets()  # (Q280) the IPv4 ids carrying the account's own IPv6 ids
         result = build_timeline(mac=mac, ip=ip, accessible_v4_ids=accessible_v4)
         # Rows with no subnet_id (audit_log/alert_log matches, or an
         # events row that predates a subnet, or a genuinely subnet-less

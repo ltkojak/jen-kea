@@ -22,6 +22,7 @@ import jen.services.client_subject as __client_subject
 import jen.services.kea as __kea
 import jen.services.kea_store as __store
 import jen.services.mfa as __mfa
+import jen.services.scope6_form as __scope6
 import jen.services.session_timeout as __session_timeout
 import jen.services.text as __text
 from jen import extensions
@@ -389,7 +390,7 @@ def users():
     try:
         with __db.jen_db() as db, db.cursor() as cur:
             cur.execute(
-                "SELECT id, username, role, session_timeout, created_at, subnet_access, "
+                "SELECT id, username, role, session_timeout, created_at, subnet_access, subnet6_access, "
                 "auth_provider, external_id, last_login_at FROM users ORDER BY username"
             )
             all_users = cur.fetchall()
@@ -416,6 +417,8 @@ def users():
                 # (Q249) the stored scope through the reader the account itself is read with (`read_subnet_scope`): NULL is every subnet, and a scope that cannot
                 # be read is no subnets - the list shows the dash and the Edit dialog ticks nothing. This page read it its own way, as every subnet.
                 u["subnet_ids"] = __user.read_subnet_scope(u["subnet_access"])
+                # (Q280) the IPv6 subnets the account is given by their own id, read the same way: a value that cannot be read is none
+                u["subnet6_ids"] = __user.read_subnet_scope(u["subnet6_access"]) or []
     except Exception as e:
         logger.error(f"Could not load users: {e}")
         flash("Could not load users. Check server logs for details.", "error")
@@ -427,12 +430,15 @@ def users():
     form_back = session.pop(USERS_FORM_KEY, None)
     if not (isinstance(form_back, dict) and form_back.get("form") in ("add", "edit")):
         form_back = None
+    # (Q280) the second list ("IPv6 subnets of their own") is offered with IPv6 on and at least one IPv6 subnet; without it the page is what it was
+    subnet6_choices = __scope6.choices(extensions.SUBNET6_MAP) if __scope6.offered() else []
     return render_template(
         "users.html",
         users=all_users,
         global_timeout=global_timeout,
         mfa_mode=mfa_mode,
         subnet_map=extensions.SUBNET_MAP,
+        subnet6_choices=subnet6_choices,
         form_back=form_back,
     )
 
@@ -444,7 +450,7 @@ def _keep_user_form(which, user_id=None):
     """(Q248, V3) Keep what a refused Add User ("add") or Edit User ("edit") form held, for the next render of the Users page: the username, the role, the ticked
     subnets and the timeout, so the dialog opens again with them and the message lands beside its field. NEVER a password. It travels in the session cookie, so every
     value is cut short; `users()` takes it out again on the next render."""
-    session[USERS_FORM_KEY] = {
+    kept = {
         "form": which,
         "id": user_id,
         "username": request.form.get("username", "").strip()[:100],
@@ -452,6 +458,9 @@ def _keep_user_form(which, user_id=None):
         "subnet_ids": [s[:12] for s in request.form.getlist("subnet_ids")[:64]],
         "timeout": request.form.get("timeout", "").strip()[:8],
     }
+    if __scope6.offered():  # (Q280) the IPv6 boxes ticked too, only where the page has them
+        kept["subnet6_ids"] = [s[:12] for s in request.form.getlist("subnet6_ids")[:64]]
+    session[USERS_FORM_KEY] = kept
     return redirect(url_for("users.users"))
 
 
@@ -465,7 +474,7 @@ def _stored_no_subnets(stored) -> bool:
     return stored is not None and __user.read_subnet_scope(stored) == []
 
 
-def _subnet_access_from_form(subnet_ids_raw, role):
+def _subnet_access_from_form(subnet_ids_raw, role, subnet6_ids_raw=()):
     """(Q248, V41, and BH1's rule carried to its siblings) What an account's subnet list of a form means: `(True, value)` with
     `value` None for every subnet or the JSON list of ids, or `(False, sentence)` for a form that is refused whole.
 
@@ -477,6 +486,9 @@ def _subnet_access_from_form(subnet_ids_raw, role):
 
     if role == "superadmin":
         return True, None
+    if not subnet_ids_raw and any(subnet6_ids_raw) and __scope6.offered():
+        # (Q280) an account given IPv6 subnets by their own id and no IPv4 subnet: its IPv4 list is the EMPTY list (none), never NULL (every subnet)
+        return True, _json.dumps([])
     if not subnet_ids_raw:
         return False, SUBNETS_NONE_TICKED
     if "all" in subnet_ids_raw:
@@ -486,6 +498,19 @@ def _subnet_access_from_form(subnet_ids_raw, role):
     if not all(is_whole(s) for s in subnet_ids_raw):
         return False, "Subnet ids must be numbers."
     return True, _json.dumps(sorted({int(s) for s in subnet_ids_raw}))
+
+
+def _subnet6_access_from_form(raw_ids, role, subnet_access, stored=None, oidc=False):
+    """(Q280) The ONE writer of an account's own IPv6 list (`users.subnet6_access`), beside `_subnet_access_from_form`: `(True, value)` with `value` None
+    or the JSON list of IPv6 subnet ids, or `(False, sentence)` for a list that is refused whole (an id that is not one of Jen's IPv6 subnets, subnet 0
+    included). `stored` is what the row holds now ("" for a new account). Kept as it is, never cleared: a single sign-on account (its subnets are the identity
+    provider's, which names IPv4 ids only) and any page that does not offer the list (IPv6 off in Jen, or no IPv6 subnet). None for an account that has every
+    subnet - a Superadmin, or All Subnets ticked - so a list hidden by a tick does not come back with the next untick."""
+    if oidc or not __scope6.offered():
+        return True, stored or None
+    if role == "superadmin" or subnet_access is None:
+        return True, None
+    return __scope6.read(raw_ids, extensions.SUBNET6_MAP)
 
 
 @bp.route("/users/add", methods=["POST"])
@@ -502,9 +527,13 @@ def add_user():
     # what is stored is only ever a list of the numbers submitted. (Q248) nothing ticked, or All Subnets beside a subnet, is refused the same way.
     # (Q248, V3) every refusal goes back to the Users page with the dialog open again, what was typed still in it (`_keep_user_form`: never the password) and the
     # message beside its field. The subnet list's refusal used to answer 400 with the page itself, which a reload would have posted again.
-    ok, subnet_access = _subnet_access_from_form(subnet_ids_raw, role)
+    ok, subnet_access = _subnet_access_from_form(subnet_ids_raw, role, request.form.getlist("subnet6_ids"))
     if not ok:
         flash_field("subnet_ids", subnet_access)
+        return _keep_user_form("add")
+    ok6, subnet6_access = _subnet6_access_from_form(request.form.getlist("subnet6_ids"), role, subnet_access)
+    if not ok6:
+        flash_field("subnet6_ids", subnet6_access)
         return _keep_user_form("add")
 
     if not username:
@@ -532,13 +561,18 @@ def add_user():
         with __db.jen_db() as db:
             with db.cursor() as cur:
                 cur.execute(
-                    "INSERT INTO users (username, password, role, subnet_access, session_timeout, must_change_password) "
-                    "VALUES (%s, %s, %s, %s, %s, 1)",
-                    (username, __user.hash_password(password), role, subnet_access, timeout_val),
+                    "INSERT INTO users (username, password, role, subnet_access, subnet6_access, session_timeout, must_change_password) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, 1)",
+                    (username, __user.hash_password(password), role, subnet_access, subnet6_access, timeout_val),
                 )
             db.commit()
         flash(f"User '{username}' created.", "success")
-        __user.audit("ADD_USER", username, f"Role={role} subnet_access={subnet_access or 'all'}")
+        __user.audit(
+            "ADD_USER",
+            username,
+            f"Role={role} subnet_access={subnet_access or 'all'}"
+            + (f" subnet6_access={subnet6_access}" if subnet6_access else ""),
+        )
     except pymysql.IntegrityError:
         flash_field("username", f"Username '{username}' already exists.")
         return _keep_user_form("add")
@@ -895,7 +929,10 @@ def edit_user(user_id):
     try:
         with __db.jen_db() as db:
             with db.cursor() as cur:
-                cur.execute("SELECT username, role, auth_provider, subnet_access FROM users WHERE id=%s", (user_id,))
+                cur.execute(
+                    "SELECT username, role, auth_provider, subnet_access, subnet6_access FROM users WHERE id=%s",
+                    (user_id,),
+                )
                 row = cur.fetchone()
                 if not row:
                     flash("User not found.", "error")
@@ -926,9 +963,22 @@ def edit_user(user_id):
                 elif not subnet_ids_raw and role != "superadmin" and _stored_no_subnets(row["subnet_access"]):
                     ok, subnet_access = True, "[]"
                 else:
-                    ok, subnet_access = _subnet_access_from_form(subnet_ids_raw, role)
+                    ok, subnet_access = _subnet_access_from_form(
+                        subnet_ids_raw, role, request.form.getlist("subnet6_ids")
+                    )
                 if not ok:
                     flash_field("edit-subnet_ids", subnet_access)
+                    return _keep_user_form("edit", user_id)
+                # (Q280) the account's own IPv6 list, written beside the IPv4 one in the same UPDATE (kept as stored where the page offers no list)
+                ok6, subnet6_access = _subnet6_access_from_form(
+                    request.form.getlist("subnet6_ids"),
+                    role,
+                    subnet_access,
+                    stored=row["subnet6_access"],
+                    oidc=row["auth_provider"] == "oidc",
+                )
+                if not ok6:
+                    flash_field("edit-subnet6_ids", subnet6_access)
                     return _keep_user_form("edit", user_id)
 
                 # Protect last superadmin from demotion
@@ -947,16 +997,18 @@ def edit_user(user_id):
                     saved = f"timeout={timeout_val} (single sign-on: role and subnets are the identity provider's, not changed)"
                 else:
                     saved = f"role={role} subnets={subnet_access or 'all'} timeout={timeout_val}"
+                    if subnet6_access:
+                        saved += f" subnets6={subnet6_access}"
 
                 # Apply all changes in one update
                 if new_pw:
                     cur.execute(
                         """
-                        UPDATE users SET role=%s, subnet_access=%s, session_timeout=%s, password=%s,
+                        UPDATE users SET role=%s, subnet_access=%s, subnet6_access=%s, session_timeout=%s, password=%s,
                                token_version=token_version+1
                         WHERE id=%s
                     """,
-                        (role, subnet_access, timeout_val, __user.hash_password(new_pw), user_id),
+                        (role, subnet_access, subnet6_access, timeout_val, __user.hash_password(new_pw), user_id),
                     )
                     __user.audit(
                         "EDIT_USER",
@@ -966,11 +1018,11 @@ def edit_user(user_id):
                 else:
                     cur.execute(
                         """
-                        UPDATE users SET role=%s, subnet_access=%s, session_timeout=%s,
+                        UPDATE users SET role=%s, subnet_access=%s, subnet6_access=%s, session_timeout=%s,
                                token_version=token_version+1
                         WHERE id=%s
                     """,
-                        (role, subnet_access, timeout_val, user_id),
+                        (role, subnet_access, subnet6_access, timeout_val, user_id),
                     )
                     __user.audit(
                         "EDIT_USER",

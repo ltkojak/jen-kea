@@ -19,7 +19,7 @@ from flask_login import current_user, login_required
 from jen import extensions
 from jen.services import client_problems as __cp
 from jen.services import client_subject as __subject
-from jen.services.access import add_subnet_restriction, diagnostic_surface, get_accessible_subnet_map
+from jen.services.access import add_subnet_restriction, diagnostic_surface, session_subnets
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("problems", __name__)
@@ -103,7 +103,7 @@ def problem_answer():
     if q:
         from jen.routes.client import _overview_line
 
-        accessible_ids = None if current_user.all_subnets else set(get_accessible_subnet_map())
+        accessible_ids = session_subnets()  # (Q280) the IPv4 ids carrying the account's own IPv6 ids
         subject = __subject.resolve(q, accessible_ids=accessible_ids, all_subnets=current_user.all_subnets)
         if subject.kind in ("mac", "ipv4") and subject.found:
             view = __subject.authorize(subject, rule="per_object", accessible_ids=accessible_ids)

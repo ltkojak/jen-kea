@@ -157,7 +157,7 @@ def build_spec(version: str, base_url: str = "") -> dict:
                 },
                 "Subnet6": {
                     "type": "object",
-                    "description": "An IPv6 subnet. A figure that could not be read, or that does not exist (a pool that is not finite has no capacity), is null, never 0; `not_read` holds the sentence for each figure that could not be read.",
+                    "description": "An IPv6 subnet. A figure that could not be read, or that does not exist (a pool that is not finite has no capacity), is null, never 0. `not_read` holds the sentence for each of `active` and `reserved` that could not be read. A pool figure (`na_*`, `pd_*`) is null both where the pool is not finite and where Jen could not read kea-dhcp6's configuration for it: the two are not told apart, and `not_read` says nothing for them.",
                     "properties": {
                         "id": {
                             "type": "integer",

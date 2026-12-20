@@ -176,6 +176,38 @@ class TestTheSourceHoldsTheRuleInOnePlace:
             "assert_subnet6_access / subnet6_visible (docs/ARCHITECTURE.md §2)"
         )
 
+    #: (Q280) the files that may name the COLUMN `subnet6_access` (an IPv6 subnet given by its own id): the one rule and its readers, the places an account or a
+    #: key row is loaded, the two form writers and the migration. A route that read it itself would be a second rule.
+    COLUMN_FILES = {
+        "jen/services/access.py",
+        "jen/models/user.py",
+        "jen/models/migrations.py",
+        "jen/services/api_auth.py",
+        "jen/services/scope6_form.py",  # the second list's shared parser: it reads no column, its docstring names them
+        "jen/__init__.py",  # the session user: the cache and the refresh of it
+        "jen/routes/auth.py",  # the sign-in's SELECT
+        "jen/services/oidc.py",  # the SSO sign-in's SELECTs and its cache; it never writes the column
+        "jen/routes/users.py",  # the Users page writer
+        "jen/routes/api.py",  # the API keys page writer
+    }
+
+    def test_the_column_subnet6_access_is_named_only_by_its_readers_and_writers(self):
+        import pathlib
+        import re
+
+        root = pathlib.Path(__file__).resolve().parent.parent
+        column = re.compile(r"\bsubnet6_access\b")
+        offenders = []
+        for sub in ("jen", "plugins"):
+            for path in sorted((root / sub).rglob("*.py")):
+                rel = path.relative_to(root).as_posix()
+                if rel not in self.COLUMN_FILES and column.search(path.read_text(encoding="utf-8")):
+                    offenders.append(rel)
+        assert not offenders, (
+            f"{offenders} name `subnet6_access` themselves - the own IPv6 list is read by `access.subnet6_visible` (users.subnet6_access_list, "
+            "api_auth.key_subnet6_ids) and nowhere else (docs/ARCHITECTURE.md section 2)"
+        )
+
     def test_no_route_hands_a_template_the_whole_v6_map(self):
         import pathlib
         import re

@@ -34,7 +34,7 @@ A target's address may be an IPv6 address (since 1.3.0). It is stored compressed
 
 A target's subnet is an IPv4 subnet id. An IPv6 address belongs to the IPv4 subnet its IPv6 subnet is **paired** with (Jen's `paired_subnet4_id`), and to no subnet when that IPv6 subnet has no pair or none holds the address. A target in no subnet is visible to accounts and API keys that see every subnet only, the same rule as an IPv4 address in no Kea subnet.
 
-An IPv6 ping is `ping -6 -c 1 -W 1 <address>`; a TCP probe connects to the address. On a Jen host with no IPv6 (the kernel has none, or there is no route or source address for it) an IPv6 target is *could not probe*, never *down*. With IPv6 on, the Add Target picker also lists each address of Kea's IPv6 reservations (never a delegated prefix), and when Jen could not read a half of the list the picker says so under the field with the sentence Jen's store gave.
+An IPv6 ping is `ping -6 -c 1 -W 1 <address>`; a TCP probe connects to the address. On a Jen host with no IPv6 (the kernel has none, or there is no route or source address for it) an IPv6 target is *could not probe*, never *down*. A router's answer ("no route to destination", "no route to host", "administratively prohibited") is a down host: since 1.3.1 a "network is unreachable" counts as this host's own only when a UDP connect to the address fails here too. With IPv6 on, the Add Target picker also lists each address of Kea's IPv6 reservations (never a delegated prefix), and when Jen could not read a half of the list the picker says so under the field with the sentence Jen's store gave.
 
 ## Probing budget
 

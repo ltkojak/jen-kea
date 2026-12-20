@@ -323,3 +323,33 @@ class TestCheckConfigDrift:
         monkeypatch.setattr(kea_module, "kea_command", fake_kea_command)
 
         assert check_config_drift() == []
+
+    def test_include_v6_false_never_asks_kea_dhcp6(self, monkeypatch):
+        """(Q280) The dashboard's run of the health checks leaves the IPv6 half out; the default keeps it."""
+        import jen.services.kea as kea_module
+        import jen.services.kea6 as kea6_module
+        from jen import extensions
+
+        monkeypatch.setattr(extensions, "SUBNET_MAP", {})
+        monkeypatch.setattr(extensions, "SUBNET6_MAP", {1: {"name": "V6LAN", "cidr": "2001:db8::/64"}})
+        monkeypatch.setattr(kea6_module, "is_ipv6_enabled", lambda: True)
+        monkeypatch.setattr(
+            kea_module,
+            "kea_command",
+            lambda command, service="dhcp4", arguments=None, server=None: {
+                "result": 0,
+                "arguments": {"Dhcp4": {"subnet4": []}},
+            },
+        )
+        asked = []
+
+        def fake_kea6_command(command, arguments=None, server=None):
+            asked.append(command)
+            return {"result": 0, "arguments": {"Dhcp6": {"subnet6": [{"id": 1, "subnet": "2001:db8:9999::/64"}]}}}
+
+        monkeypatch.setattr(kea6_module, "kea6_command", fake_kea6_command)
+
+        assert check_config_drift(include_v6=False) == []
+        assert asked == []
+        assert len(check_config_drift()) == 1  # the control: the default asks, and finds the drift
+        assert asked == ["config-get"]

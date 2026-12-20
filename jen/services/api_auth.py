@@ -43,7 +43,8 @@ def api_auth():
     try:
         with jen_db() as db, db.cursor() as cur:
             cur.execute(
-                "SELECT id, name, subnet_access, can_write FROM api_keys WHERE key_hash=%s AND active=1", (key_hash,)
+                "SELECT id, name, subnet_access, subnet6_access, can_write FROM api_keys WHERE key_hash=%s AND active=1",
+                (key_hash,),
             )
             row = cur.fetchone()
             if row:
@@ -72,6 +73,15 @@ def key_subnet_ids(key_row):
         return {int(i) for i in ids}
     except Exception:
         return set()
+
+
+def key_subnet6_ids(key_row) -> set:
+    """(Q280) The IPv6 subnet ids this key is given by their own id (`api_keys.subnet6_access`): a set, empty for NULL and for a value that
+    cannot be read (`user.read_subnet_scope`, the one reader). NULL is none here, never every IPv6 subnet: a key with every subnet is one
+    whose `subnet_access` is NULL."""
+    from jen.models.user import read_subnet_scope
+
+    return set(read_subnet_scope(key_row.get("subnet6_access") if key_row else None) or ())
 
 
 def filter_subnet_ids(key_row, subnet_ids):

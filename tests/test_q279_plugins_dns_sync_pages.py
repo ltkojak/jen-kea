@@ -145,32 +145,32 @@ class TestTheSwitchOnThePage:
 class TestTheSwitchRoute:
     def test_on_needs_ipv6_in_jen(self, pclient, db, target):
         _caller(pclient, db, "superadmin")
-        pclient.post(f"/network/dns-sync/targets/{TID}/ipv6")
+        pclient.post(f"/network/dns-sync/targets/{TID}/ipv6", data={"publish_ipv6": "1"})
         row = _row(db)
         assert row["publish_ipv6"] == 0 and row["previewed_at"] is not None
 
     def test_on_clears_the_preview_so_the_next_sync_waits_for_one(self, pclient, db, target, ipv6_flag_on):
         _caller(pclient, db, "superadmin")
-        pclient.post(f"/network/dns-sync/targets/{TID}/ipv6")
+        pclient.post(f"/network/dns-sync/targets/{TID}/ipv6", data={"publish_ipv6": "1"})
         row = _row(db)
         assert (row["publish_ipv6"], row["previewed_at"], row["enabled"]) == (1, None, 1)
 
     def test_off_needs_nothing_and_keeps_the_preview(self, pclient, db, target):
         _set(db, publish_ipv6=1)
         _caller(pclient, db, "superadmin")
-        pclient.post(f"/network/dns-sync/targets/{TID}/ipv6")
+        pclient.post(f"/network/dns-sync/targets/{TID}/ipv6", data={"publish_ipv6": "0"})
         row = _row(db)
         assert row["publish_ipv6"] == 0 and row["previewed_at"] is not None
 
     def test_a_server_the_caller_may_not_manage_is_left_alone(self, pclient, db, target, ipv6_flag_on):
         _caller(pclient, db, "admin_A")  # the server lists subnets 1 and 2; this account sees 1 only
-        pclient.post(f"/network/dns-sync/targets/{TID}/ipv6")
+        pclient.post(f"/network/dns-sync/targets/{TID}/ipv6", data={"publish_ipv6": "1"})
         row = _row(db)
         assert row["publish_ipv6"] == 0 and row["previewed_at"] is not None
 
     def test_a_viewer_is_refused(self, pclient, db, target, ipv6_flag_on):
         _caller(pclient, db, "viewer_A")
-        pclient.post(f"/network/dns-sync/targets/{TID}/ipv6")
+        pclient.post(f"/network/dns-sync/targets/{TID}/ipv6", data={"publish_ipv6": "1"})
         assert _row(db)["publish_ipv6"] == 0
 
 

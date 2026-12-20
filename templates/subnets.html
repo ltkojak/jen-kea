@@ -157,6 +157,23 @@ document.addEventListener('click', function(e) {
 })();
 {% endblock %}
 {% block content %}
+{# (Q280) The tools of an IPv6 card: Move to a shared network and Edit, for an administrator. The Move select is shown when a server takes a change to kea-dhcp6.conf. Delete is on the Edit page, as for IPv4. #}
+{% macro v6_tools(s6) %}
+{% if current_user.role in ('superadmin','admin') %}
+<span style="display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap;">
+    {% if ssh_ready6 and (networks6 or s6.shared_network) %}
+    <form method="POST" action="/subnets/move6/{{ s6.id }}" class="u-cccfa4">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <select name="shared_network" data-submit title="Move this IPv6 subnet" aria-label="Move {{ s6.name }} to a shared network" class="sel-sm">
+            <option value="" {% if not s6.shared_network %}selected{% endif %}>— top level —</option>
+            {% for n in networks6 %}<option value="{{ n.name }}" {% if s6.shared_network == n.name %}selected{% endif %}>{{ n.name }}</option>{% endfor %}
+        </select>
+    </form>
+    {% endif %}
+    <a href="/subnets/edit6/{{ s6.id }}" class="btn btn-sm btn-secondary">{{ icon("pencil") }} Edit</a>
+</span>
+{% endif %}
+{% endmacro %}
 {# Q248 (V44): the list. A row is the subnet's name (its largest text), badge and CIDR, the pool's bar with its figures, the lease time, the gateway and the number of options; the
    detail that was the whole card is under it, closed until the row is opened. On a phone the row is the name, the badge, the CIDR and the bar. #}
 <style>
@@ -211,6 +228,7 @@ document.addEventListener('click', function(e) {
         <a href="{{ url_for('subnets.import_isc') }}" class="btn btn-secondary">{{ icon("file-text") }} Import from ISC DHCP</a>
         {% endif %}
         {% if current_user.all_subnets %}<a href="/subnets/add" class="btn btn-primary">{{ icon("plus") }} Add Subnet</a>{% endif %}
+        {% if ipv6_on and current_user.all_subnets and ssh_ready6 %}<a href="/subnets/add6" class="btn btn-primary">{{ icon("plus") }} Add IPv6 subnet</a>{% endif %}
     </div>
     {% endif %}
 </div>
@@ -236,7 +254,7 @@ document.addEventListener('click', function(e) {
 {% if s.shared_network != grp.cur %}
     {% set grp.cur = s.shared_network %}
     {% if s.shared_network %}
-    <h2 style="margin:24px 0 8px;font-size:16px;">
+    <h2 class="u-68bab8">
         Shared network: {{ s.shared_network }}{% for n in shared_networks if n.name == s.shared_network and n.interface %} · {{ n.interface }}{% endfor %}
         {# Q248 (V44): an administrator's control - a viewer who sees every subnet was shown this button and the form below, and both routes refuse a viewer #}
         {% if can_manage_networks and ssh_ready and current_user.role in ('superadmin','admin') %}
@@ -440,10 +458,9 @@ document.addEventListener('click', function(e) {
             <div class="u-95fd83">
                 <span class="badge badge-tone-blue">IPv6</span>
                 <span class="mono u-433de3">{{ s6.cidr }}</span>
+                {% if s6.shared_network %}<span class="badge badge-tone-gray">{{ s6.shared_network }}</span>{% endif %}
             </div>
-            {% if current_user.role in ('superadmin','admin') %}
-            <a href="/subnets/edit6/{{ s6.id }}" class="btn btn-sm btn-secondary">{{ icon("pencil") }} Edit</a>
-            {% endif %}
+            {{ v6_tools(s6) }}
         </div>
         <div class="u-b62e37">
             <div>
@@ -480,7 +497,7 @@ document.addEventListener('click', function(e) {
     one. Same pattern as Q60's .al-tpl accordion. -#}
 <details class="card" {% if not shared_networks %}open{% endif %}>
     <summary class="card-header"><span class="card-title">{{ icon("plus") }} New shared network</span></summary>
-    <form method="POST" action="/subnets/shared-networks/add" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+    <form method="POST" action="/subnets/shared-networks/add" class="u-7d43ca">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-group u-116966">
             <label>Name</label>
@@ -496,7 +513,7 @@ document.addEventListener('click', function(e) {
 </details>
 {% endif %}
 
-{% for s6 in subnets6 if not s6.paired_v4_id %}
+{% for s6 in subnets6 if not s6.paired_v4_id and not s6.shared_network %}
 <div class="card">
     <div class="card-header">
         <div class="u-95fd83">
@@ -504,9 +521,7 @@ document.addEventListener('click', function(e) {
             <span class="mono u-de0080">{{ s6.cidr }}</span>
             <span class="u-aad8e6">{{ s6.name }}</span>
         </div>
-        {% if current_user.role in ('superadmin','admin') %}
-        <a href="/subnets/edit6/{{ s6.id }}" class="btn btn-sm btn-secondary">{{ icon("pencil") }} Edit</a>
-        {% endif %}
+        {{ v6_tools(s6) }}
     </div>
     <div class="u-b62e37">
         <div>
@@ -520,4 +535,65 @@ document.addEventListener('click', function(e) {
     </div>
 </div>
 {% endfor %}
+
+{# (Q280) The IPv6 shared networks, each with the subnets of it that are not nested under an IPv4 card. A network's interface-id, relay and rapid-commit are shown and are not edited in Jen. #}
+{% if ipv6_on and (networks6 or layout6_error) %}
+<h2 class="u-68bab8">IPv6 shared networks</h2>
+{% if layout6_error %}<div class="alert alert-warning">{{ icon("triangle-alert") }} {{ layout6_error }}</div>{% endif %}
+{% for n in networks6 %}
+<h3 style="margin:16px 0 8px;font-size:15px;">
+    Shared network: {{ n.name }}{% if n.interface %} · {{ n.interface }}{% endif %}{% if n.interface_id %} · interface-id {{ n.interface_id }}{% endif %}{% if n.relay %} · relay {{ n.relay|tojson }}{% endif %}{% if n.rapid_commit %} · rapid-commit{% endif %}
+    {% if can_manage_networks and ssh_ready6 and current_user.role in ('superadmin','admin') %}
+    <form method="POST" action="/subnets/shared-networks6/delete" class="u-2d191d" data-confirm="Delete IPv6 shared network '{{ n.name }}'? It must have no subnets left. Kea restarts." data-confirm-label="Delete">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="name" value="{{ n.name }}">
+        <button type="submit" class="btn btn-sm u-be83f6">{{ icon("trash") }} Delete network</button>
+    </form>
+    {% endif %}
+</h3>
+{% for s6 in subnets6 if s6.shared_network == n.name and not s6.paired_v4_id %}
+<div class="card">
+    <div class="card-header">
+        <div class="u-95fd83">
+            <span class="badge badge-tone-blue">IPv6</span>
+            <span class="mono u-de0080">{{ s6.cidr }}</span>
+            <span class="u-aad8e6">{{ s6.name }}</span>
+        </div>
+        {{ v6_tools(s6) }}
+    </div>
+    <div class="u-b62e37">
+        <div>
+            <div class="stat-label">Active Leases</div>
+            <div class="u-9aa3cd">{{ active_figure(s6) }}</div>
+        </div>
+        <div>
+            <div class="stat-label">Reservations</div>
+            <div class="u-9aa3cd">{{ reserved_figure(s6) }}</div>
+        </div>
+    </div>
+</div>
+{% else %}
+{% if not n.subnet_ids %}<p class="form-hint">No subnets in this network yet.</p>{% endif %}
+{% endfor %}
+{% endfor %}
+{% endif %}
+
+{% if ipv6_on and can_manage_networks and ssh_ready6 and current_user.role in ('superadmin','admin') %}
+<details class="card" {% if not networks6 %}open{% endif %}>
+    <summary class="card-header"><span class="card-title">{{ icon("plus") }} New IPv6 shared network</span></summary>
+    <form method="POST" action="/subnets/shared-networks6/add" class="u-7d43ca">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group u-116966">
+            <label for="f-name6">Name</label>
+            <input id="f-name6" type="text" name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}" placeholder="e.g. guest-wifi">
+        </div>
+        <div class="form-group u-116966">
+            <label for="f-interface6">Interface</label>
+            <input id="f-interface6" type="text" name="interface" placeholder="optional, e.g. eth1">
+        </div>
+        <button type="submit" class="btn btn-sm btn-primary">Create</button>
+    </form>
+    <p class="form-hint u-8a77e5">Empty to start. Add subnets to it from the Add IPv6 subnet form, or move existing ones in with the select on each IPv6 subnet.</p>
+</details>
+{% endif %}
 {% endblock %}

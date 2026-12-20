@@ -684,3 +684,204 @@ def test_35_an_ipv6_reservation_added_edited_and_deleted_in_jen_is_written_to_ke
         for node in nodes:
             _s35_up(node)
         _s34_switch(False)
+
+
+# ── 38. an IPv6 shared network and subnet added, moved and deleted in Jen, in kea-dhcp6's configuration FILE on both hosts (Q280) ──────
+
+S38_ID = 38
+S38_NAME = "Sys38Guest"
+S38_CIDR = "2001:db8:280::/64"
+S38_NETWORK = "sys38net"
+S38_PD = ("2001:db8:2800::", 48, 56)
+S38_POOL_FIRST = "2001:db8:280::100"
+
+
+def _s38_summary(dhcp6):
+    """What a kea-dhcp6 `Dhcp6` section says about the scenario's subnet and network, and nothing else: `{"top": [ids], "networks": {name: [ids]}, "pd": [(prefix, len, delegated)] or None,
+    "pools": number of address pools or None}`. The scenario's own subnet is looked up wherever it is; the stack's subnet 1 is reported in `top`/`networks` like any other."""
+    top = [s["id"] for s in dhcp6.get("subnet6") or []]
+    networks = {n["name"]: [s["id"] for s in n.get("subnet6") or []] for n in dhcp6.get("shared-networks") or []}
+    every = list(dhcp6.get("subnet6") or [])
+    for n in dhcp6.get("shared-networks") or []:
+        every += n.get("subnet6") or []
+    mine = next((s for s in every if s["id"] == S38_ID), None)
+    return {
+        "top": top,
+        "networks": networks,
+        "subnet": mine["subnet"] if mine else None,
+        "pd": [(p["prefix"], p["prefix-len"], p["delegated-len"]) for p in mine.get("pd-pools") or []]
+        if mine
+        else None,
+        "pools": len(mine.get("pools") or []) if mine else None,
+    }
+
+
+def _s38_in_daemon(node):
+    """The RUNNING kea-dhcp6 of that node, by its own `config-get`: the summary, or "unanswered". Only the summary is kept, never the reply."""
+    reply = st.kea_command(node.replace("sys-", ""), "config-get", st.KEA6_PORT)
+    if not reply or reply.get("result") != 0:
+        return "unanswered"
+    return _s38_summary(reply["arguments"]["Dhcp6"])
+
+
+def _s38_in_file(node):
+    return _s38_summary(json.loads(st.dexec(node, "cat", st.KEA6_CONF).stdout)["Dhcp6"])
+
+
+def _s38_jens_record():
+    """Jen's own `[subnets6]` as the live jen.config holds it (read as root: once Jen has written the file it is www-data's private file)."""
+    import configparser
+
+    parser = configparser.ConfigParser()
+    parser.read_string(st.dexec(st.JEN, "cat", "/etc/jen/jen.config", user="root").stdout)
+    return dict(parser.items("subnets6")) if parser.has_section("subnets6") else {}
+
+
+def _s38_states():
+    return {
+        node: {"daemon": _s38_in_daemon(node), "file": _s38_in_file(node), "running": _s35_running(node)}
+        for node in (st.KEA_A, st.KEA_B)
+    }
+
+
+def _s38_both_hosts(want, what):
+    """Wait until, on BOTH hosts, kea-dhcp6 runs and its own `config-get` and the file both satisfy `want(summary)`."""
+
+    def agree():
+        states = _s38_states()
+        return all(
+            s["running"] and s["daemon"] != "unanswered" and want(s["daemon"]) and want(s["file"])
+            for s in states.values()
+        )
+
+    try:
+        st.wait_for(agree, timeout=90, interval=3, what=what)
+    except AssertionError as e:
+        raise AssertionError(f"INVARIANT: {what}: {_s38_states()}") from e
+
+
+def _s38_jens_record_has(present):
+    got = str(S38_ID) in _s38_jens_record()
+    return got if present else not got
+
+
+def test_38_an_ipv6_shared_network_and_subnet_added_moved_and_deleted_in_jen_are_in_kea_dhcp6s_file_on_both_hosts(
+    stack,
+):
+    """INVARIANT (Q280): with no Kea database, an IPv6 shared network, then an IPv6 subnet with an address pool and a delegated-prefix pool added INTO it, the subnet moved to the top
+    level, the subnet deleted and the network deleted, each through Jen's own pages as a signed-in superadmin, are written by Jen's change set, over SSH, into /etc/kea/kea-dhcp6.conf on BOTH
+    Kea hosts, and kea-dhcp6 is restarted on both. The witness after each step is the running daemon's own `config-get` (asked of each node) beside the file, and that kea-dhcp6 runs; and Jen's
+    own `[subnets6]` (the live jen.config) holds the subnet from the add until the delete, written inside the same change set. The stack's own subnet 1 is there throughout.
+    STAND-INS: as scenario 35 (no systemd in a container: `compose/kea-node/systemctl` answers the helper's restart for a kea-dhcp6 unit with `keactl6`; no DHCPv6 client). The subnet has no
+    lease and no reservation, so Delete is not refused for either (the counts are read from the daemon's lease commands, which the lease-file stack loads). Both files and Jen's config are put back
+    as found afterward. NOT CHECKED BEFORE THE FIRST RUN: that the Subnets page lists the new subnet by name once the daemon has it (asserted below as the page's own evidence)."""
+    web = st.Web().login()
+    nodes = (st.KEA_A, st.KEA_B)
+    originals = {node: st.dexec(node, "cat", st.KEA6_CONF).stdout for node in nodes}
+    for node in nodes:
+        _s35_up(node)
+    try:
+        _s34_switch(True)
+        st.wait_for(
+            lambda: web.get("/subnets/add6", allow_redirects=False).status_code == 200,
+            timeout=90,
+            interval=3,
+            what="Jen's IPv6 gate open",
+        )
+        for node in nodes:
+            before = _s38_in_daemon(node)
+            assert before != "unanswered" and before["subnet"] is None and S38_NETWORK not in before["networks"], (
+                f"the scenario's premise: {node} has neither the network nor subnet {S38_ID}: {before}"
+            )
+            assert _s38_in_file(node) == before and 1 in before["top"], f"the file and the daemon agree on {node}"
+        assert _s38_jens_record_has(False), "the scenario's premise: Jen's [subnets6] has no subnet 38 yet"
+
+        # a shared network
+        r = web.post(
+            "/subnets/shared-networks6/add", data={"name": S38_NETWORK}, page="/subnets/add6", allow_redirects=False
+        )
+        assert r.status_code == 302, f"INVARIANT: the network add answers with a redirect: {r.status_code}"
+        _s38_both_hosts(
+            lambda s: s["networks"].get(S38_NETWORK) == [] and 1 in s["top"],
+            "after the network add, both hosts' kea-dhcp6 and file hold the empty shared network",
+        )
+
+        # a subnet in it, with an address pool and a delegated-prefix pool
+        r = web.post(
+            "/subnets/add6",
+            data={
+                "subnet_id": str(S38_ID),
+                "name": S38_NAME,
+                "cidr": S38_CIDR,
+                "pool": f"{S38_POOL_FIRST} - 2001:db8:280::1ff",
+                "pd_prefix": S38_PD[0],
+                "pd_prefix_len": str(S38_PD[1]),
+                "pd_delegated_len": str(S38_PD[2]),
+                "shared_network": S38_NETWORK,
+            },
+            page="/subnets/add6",
+            allow_redirects=False,
+        )
+        assert r.status_code == 302 and "add6" not in r.headers.get("Location", ""), (
+            f"INVARIANT: Jen accepted the subnet (a refusal goes back to the form): {r.status_code} {r.headers.get('Location')}"
+        )
+        _s38_both_hosts(
+            lambda s: (
+                s["networks"].get(S38_NETWORK) == [S38_ID]
+                and S38_ID not in s["top"]
+                and s["subnet"] == S38_CIDR
+                and s["pd"] == [S38_PD]
+                and s["pools"] == 1
+            ),
+            "after the add, both hosts' kea-dhcp6 and file hold the subnet in the network with its address pool and its delegated-prefix pool",
+        )
+        assert _s38_jens_record_has(True), "INVARIANT: Jen's [subnets6] holds the new subnet"
+        listed = re.sub(r"<[^>]+>", " ", web.get("/subnets").text)
+        assert S38_NAME in listed, f"INVARIANT: the Subnets page lists the new subnet: {listed[-800:]}"
+
+        # moved to the top level
+        r = web.post(
+            f"/subnets/move6/{S38_ID}", data={"shared_network": ""}, page="/subnets/add6", allow_redirects=False
+        )
+        assert r.status_code == 302, f"INVARIANT: the move answers with a redirect: {r.status_code}"
+        _s38_both_hosts(
+            lambda s: (
+                S38_ID in s["top"]
+                and s["networks"].get(S38_NETWORK) == []
+                and s["subnet"] == S38_CIDR
+                and s["pd"] == [S38_PD]
+                and s["pools"] == 1
+            ),
+            "after the move, both hosts' kea-dhcp6 and file hold the subnet at the top level, the network empty, the pools kept",
+        )
+        assert _s38_jens_record_has(True), "INVARIANT: a move leaves Jen's [subnets6] as it was"
+
+        # deleted
+        r = web.post(f"/subnets/delete6/{S38_ID}", page="/subnets/add6", allow_redirects=False)
+        assert r.status_code == 302, f"INVARIANT: the delete answers with a redirect: {r.status_code}"
+        _s38_both_hosts(
+            lambda s: s["subnet"] is None and 1 in s["top"] and s["networks"].get(S38_NETWORK) == [],
+            "after the delete, neither host's kea-dhcp6 nor file holds the subnet, the empty network is still there",
+        )
+        assert _s38_jens_record_has(False), (
+            "INVARIANT: the delete removed the subnet from Jen's [subnets6] in the same change set"
+        )
+
+        # the network deleted
+        r = web.post(
+            "/subnets/shared-networks6/delete", data={"name": S38_NETWORK}, page="/subnets/add6", allow_redirects=False
+        )
+        assert r.status_code == 302, f"INVARIANT: the network delete answers with a redirect: {r.status_code}"
+        _s38_both_hosts(
+            lambda s: S38_NETWORK not in s["networks"] and s["subnet"] is None and 1 in s["top"],
+            "after the network delete, neither host's kea-dhcp6 nor file holds the network",
+        )
+    finally:
+        # the files as found, the daemons on them, Jen's config as the stack wrote it, IPv6 off again
+        for node in nodes:
+            st.dexec(node, "sh", "-c", f"cat > {st.KEA6_CONF}", input=originals[node], check=False)
+            st.dexec(node, "/usr/local/bin/keactl6", "restart", check=False)
+        for node in nodes:
+            _s35_up(node)
+        st.write_jen_config(st.jen_config())
+        _s34_switch(False)

@@ -110,6 +110,14 @@ item that has actually mattered in practice.
 metrics scrape - each is shown only for the subnets the caller may see, through `current_user.filter_subnet_map` / `can_access_subnet`, or it is a WHOLE-CONFIG surface that needs `all_subnets` (the Doctor, config history, the drift
 check, the metrics token and its save) or a superadmin's. A row for a subnet the caller may not see is dropped, never renamed, and never counted into a visible row. Sweep S16 reads every use of the subnet map in the tree.
 
+**An IPv6 subnet is visible through its pair or by its own id (Q280, RBAC-007 and RBAC-008).** From 7.4.0-beta.3 an account (`users.subnet6_access`) and an API key (`api_keys.subnet6_access`) have a second list, of IPv6 subnet ids, beside
+the IPv4 list. The rule is still stated once, in `access.subnet6_visible`: an IPv6 subnet is visible to a caller with every subnet, or whose IPv4 list holds the IPv4 subnet it is paired with (as below), or whose own IPv6 list holds its id. NULL and `[]` are none, never every
+subnet; subnet 0 is never given by id; a value that cannot be read is none (`user.read_subnet_scope`, the one reader, also for a key: `api_auth.key_subnet6_ids`). An upgrade changes nobody's view: every stored list is NULL. The six layers: live (`subnet6_visible`, asked by every page,
+route and REST route named below), persisted (migration 46, two columns; written by the Users page and the API keys page alone), derived (the session cache carries the list and a change of it moves `token_version` as a change of the IPv4 list does; `CallerSubnets` carries it to
+`client_subject`, `timeline` and the Investigate page, and every copy of it keeps the type), delivered (the pages and the six IPv6 REST routes), restored (the Jen export is `SELECT *`, so the columns travel; an archive made before migration 46 has no such column and the restore leaves it NULL),
+exported (the same export; `/metrics` is a whole-config surface and scopes nothing). Not in this rule, by decision: alert channels (RBAC-006) and the plugins DNS Sync, Host Watchdog and Switch Port Locator judge IPv6 through the pair only, and a single sign-on account gets no list of its own
+(the claim map names IPv4 ids; the list an administrator set is never rewritten by a sign-in). The text below states the pair half, which is unchanged.
+
 **IPv6 subnets have no scope of their own: one rule, one place (v5.68.0-beta.8 / Q143).** A user's scope is a list of
 *IPv4* subnet ids, and IPv6 subnet ids are a separate numbering space, so a v6 subnet can only be judged through the v4 subnet
 it is paired with (the third field of a `[subnets6]` line) — never by comparing its own id with that list, which is meaningless
@@ -122,7 +130,7 @@ or loop may be given — never `extensions.SUBNET6_MAP`) and `assert_subnet6_acc
 the same answer, so a scoped user cannot probe which ids exist). A forbidden explicit `?subnet=` is a 404, never a fallback
 to an "all" view. `tests/test_ipv6_access.py` runs every v6 surface against one topology that includes the cases an id
 comparison gets wrong, and refuses the string `paired_subnet4_id` in `jen/routes` and `jen/services` except where the pairing
-is written or displayed as configuration. This is the same most-common-bug class as above: before beta.8 the v6 pages each
+is written or displayed as configuration (and, since Q280, the column `subnet6_access` outside its readers and its two form writers). This is the same most-common-bug class as above: before beta.8 the v6 pages each
 carried a private copy of the rule, and the ones that carried none (delete-reservation, the three subnet-edit routes, the
 dashboard totals, the Subnets page) leaked.
 
@@ -1346,7 +1354,7 @@ is a 401), then whether IPv6 is on (`kea6.is_ipv6_enabled()`: 404 `IPv6 is off
 in Jen.` while it is not, so an IPv4-only install is answered as it was). A
 key's list is a list of IPv4 subnet ids, so an IPv6 subnet is reached only
 through the IPv4 subnet it is paired with (`access.scope6_for_key`, built on the
-one rule `subnet6_visible`: RBAC-007); an unpaired IPv6 subnet and kea-dhcp6's
+one rule `subnet6_visible`: RBAC-007), or by the key's own list of IPv6 subnet ids (Q280); an IPv6 subnet with neither and kea-dhcp6's
 global reservations (subnet 0) are for a key with every subnet. A subnet the
 key may not see, a reservation of one, and an unknown one are answered alike
 (RBAC-002). A read that could not be made is a 503 with the store's own
@@ -2534,7 +2542,7 @@ Until Q278 nothing watched kea-dhcp6: no Health row, no alert, no pool figure. F
   remembers the answer beside kea-dhcp4's (`kea._HEALTH_CACHE`, key `("dhcp6", server id)`). A server Jen has no kea-dhcp6 address for is
   `configured` False and is never down; so is one whose Control Agent answers that its forwarding socket is not configured for dhcp6 (Q279: it runs no kea-dhcp6, and a condition already open for it is ended without a recovery alert). The alert text names the server only; Kea's own words, which can carry the control socket's address, go to Jen's log once per outage (Q279). The alert loop probes at kea-dhcp4's cadence, only with IPv6 on, and feeds the existing `kea_down` /
   `kea_up` condition under the state key `<server id>:dhcp6`; Health probes on demand (`kea6_reachable`, which has no row at all while IPv6 is off); a page render reads the remembered
-  answer and never probes, and neither does the dashboard's Needs attention data, whose Health run is told `probe_kea6` False (Q279). `version-get` does not name the daemon that answered (measured), so from 7.4.0-beta.2 the probe's request names kea-dhcp6 in direct mode too (`name_the_daemon`): on Kea 3.2 and 3.3 a kea-dhcp4 at that address refuses it and reads as down with Kea's words; 3.0 ignores the key, and there such an address still reads as up.
+  answer and never probes, and neither does the dashboard's Needs attention data, whose Health run is told `probe_kea6` False (Q279) and whose drift check leaves out the IPv6 half (Q280). `version-get` does not name the daemon that answered (measured), so from 7.4.0-beta.2 the probe's request names kea-dhcp6 in direct mode too (`name_the_daemon`): on Kea 3.2 and 3.3 a kea-dhcp4 at that address refuses it and reads as down with Kea's words; 3.0 ignores the key, and there such an address still reads as up.
   That is registered, not fixed: the cheap confirmation, `config-get`, returns the whole configuration with its database passwords.
 - **A pool has a size only when the size means something.** `jen/services/pools6.py` (pure) reads a subnet's `pools` and `pd-pools` as
   kea-dhcp6's `config-get` returns them. A capacity is FINITE up to `FINITE_MAX` (1,048,576) addresses or delegated prefixes, separately;

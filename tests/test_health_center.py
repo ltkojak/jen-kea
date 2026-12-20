@@ -186,14 +186,14 @@ class TestKeaTimeSync:
 
 class TestKeaConfigDrift:
     def test_no_drift_ok(self, monkeypatch):
-        monkeypatch.setattr("jen.services.config_drift.check_config_drift", list)
+        monkeypatch.setattr("jen.services.config_drift.check_config_drift", lambda **kw: [])
         c = health._kea_config_drift(_ctx())
         assert c.status == "ok"
 
     def test_drift_warns(self, monkeypatch):
         monkeypatch.setattr(
             "jen.services.config_drift.check_config_drift",
-            lambda: [{"message": "subnet 3 disagrees", "subnet_id": 3}],
+            lambda **kw: [{"message": "subnet 3 disagrees", "subnet_id": 3}],
         )
         c = health._kea_config_drift(_ctx())
         assert c.status == "warn" and "subnet 3 disagrees" in c.detail
@@ -1133,7 +1133,7 @@ class TestTheThreeChecksThatNameSubnetsAreForUnrestrictedAccounts:
         return _ctx(unrestricted=False, **over)
 
     def test_the_drift_check_skips_for_a_restricted_ctx_and_does_not_look(self, monkeypatch):
-        def boom():
+        def boom(**kw):
             raise AssertionError("a restricted caller's drift check must not even run the comparison")
 
         monkeypatch.setattr("jen.services.config_drift.check_config_drift", boom)
@@ -1143,7 +1143,7 @@ class TestTheThreeChecksThatNameSubnetsAreForUnrestrictedAccounts:
     def test_the_drift_check_runs_and_names_the_subnet_for_an_unrestricted_one(self, monkeypatch):
         monkeypatch.setattr(
             "jen.services.config_drift.check_config_drift",
-            lambda: [{"message": "Jen has subnet 2 ('Guest', 10.9.0.0/24)"}],
+            lambda **kw: [{"message": "Jen has subnet 2 ('Guest', 10.9.0.0/24)"}],
         )
         for ctx in (_ctx(), _ctx(unrestricted=True)):
             c = health._kea_config_drift(ctx)
@@ -1252,7 +1252,7 @@ class TestARunnerNeverShowsWhatACheckRaised:
         assert "kea-db.internal.example" in caplog.text
 
     def test_the_drift_checks_own_except_says_the_same_sentence(self, monkeypatch):
-        def boom():
+        def boom(**kw):
             raise self.DRIVER
 
         monkeypatch.setattr("jen.services.config_drift.check_config_drift", boom)

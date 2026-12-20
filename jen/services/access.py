@@ -368,16 +368,48 @@ def paired_v4_id(subnet6_id):
 
 
 def _as_int(value):
+    if isinstance(value, bool):  # (Q280) True is not subnet 1: a JSON `true` in a list of ids is no id
+        return None
     try:
         return int(value)
     except (TypeError, ValueError):
         return None
 
 
-def subnet6_visible(subnet6_id, accessible_v4_ids, *, all_subnets: bool = False) -> bool:
+class CallerSubnets(frozenset):
+    """(Q280) A caller's IPv4 subnet ids, carrying the IPv6 subnet ids the caller is given by their own id (`own6`). The services that are
+    handed a caller's subnets as one value (`client_subject`, `timeline`, `explain_context`) pass it on unchanged, and `subnet6_visible` reads
+    `own6` from it. A plain set, or a copy made with `set(...)`, carries none: the answer is then the pair rule alone, which is never wider."""
+
+    own6: frozenset = frozenset()
+
+    @classmethod
+    def of(cls, v4_ids, own6_ids=()):
+        made = cls(i for i in (_as_int(x) for x in (v4_ids or ())) if i is not None)
+        made.own6 = frozenset(i for i in (_as_int(x) for x in (own6_ids or ())) if i is not None)
+        return made
+
+
+def session_subnets():
+    """(Q280) The signed-in account's subnets as the one value the Flask-free services take: None for an account with every subnet, else its
+    IPv4 subnet ids carrying its own IPv6 ids (`CallerSubnets`)."""
+    from jen import extensions
+
+    if current_user.all_subnets:
+        return None
+    return CallerSubnets.of(
+        current_user.accessible_subnet_ids(extensions.SUBNET_MAP), getattr(current_user, "subnet6_access_list", ())
+    )
+
+
+def subnet6_visible(subnet6_id, accessible_v4_ids, *, all_subnets: bool = False, own6_ids=None) -> bool:
     """The policy as a pure function, for the services that stay Flask-free and are handed the caller's scope (`client_subject`,
     `timeline`): may a caller who sees `accessible_v4_ids` (an iterable of v4 subnet ids) - or everything, when `all_subnets` -
-    see something in v6 subnet `subnet6_id`? A subnet not in the v6 map is False for everyone."""
+    see something in v6 subnet `subnet6_id`? A subnet not in the v6 map is False for everyone.
+
+    (Q280) The rule has two halves and either is enough: the subnet is PAIRED with an IPv4 subnet the caller has, or the caller is given the
+    IPv6 subnet BY ITS OWN ID (`own6_ids`: `users.subnet6_access`, `api_keys.subnet6_access`; where it is not passed, the `own6` a
+    `CallerSubnets` carries, else none). Subnet 0, kea-dhcp6's global reservations, is in no map and is never given by id."""
     from jen import extensions
 
     sid = _as_int(subnet6_id)
@@ -385,6 +417,10 @@ def subnet6_visible(subnet6_id, accessible_v4_ids, *, all_subnets: bool = False)
     if info is None:
         return False
     if all_subnets:
+        return True
+    if own6_ids is None:
+        own6_ids = getattr(accessible_v4_ids, "own6", ())
+    if sid in {i for i in (_as_int(x) for x in (own6_ids or ())) if i is not None}:
         return True
     paired = _as_int(info.get("paired_subnet4_id"))
     return paired is not None and paired in {
@@ -402,6 +438,7 @@ def can_access_subnet6(subnet6_id) -> bool:
         subnet6_id,
         [] if current_user.all_subnets else current_user.accessible_subnet_ids(extensions.SUBNET_MAP),
         all_subnets=current_user.all_subnets,
+        own6_ids=getattr(current_user, "subnet6_access_list", ()),
     )
 
 
@@ -415,7 +452,8 @@ def accessible_subnet6_map() -> dict:
     if current_user.all_subnets:
         return dict(extensions.SUBNET6_MAP)
     ids = set(current_user.accessible_subnet_ids(extensions.SUBNET_MAP))
-    return {sid: info for sid, info in extensions.SUBNET6_MAP.items() if subnet6_visible(sid, ids)}
+    own6 = getattr(current_user, "subnet6_access_list", ())
+    return {sid: info for sid, info in extensions.SUBNET6_MAP.items() if subnet6_visible(sid, ids, own6_ids=own6)}
 
 
 def assert_subnet6_access(subnet6_id) -> None:
@@ -570,10 +608,10 @@ def scope6_for_user():
 
 def subnet6_map_for_key(key_row) -> dict:
     """(Q279) The IPv6 subnets an API key may be answered about, as `{id: info}` (a copy of `SUBNET6_MAP`'s entries): every IPv6 subnet for a
-    key with every subnet, else the PAIRED ones whose IPv4 subnet the key lists (`subnet6_visible`, the one rule); an unpaired IPv6 subnet is a
-    key with every subnet's alone. A key's own list is a list of IPv4 subnet ids, never of IPv6 ones (two numberings)."""
+    key with every subnet, else the PAIRED ones whose IPv4 subnet the key lists and (Q280) the ones the key is given by their own id
+    (`api_keys.subnet6_access`): `subnet6_visible`, the one rule. The two lists are two numberings and are never read as each other."""
     from jen import extensions
-    from jen.services.api_auth import key_subnet_ids
+    from jen.services.api_auth import key_subnet6_ids, key_subnet_ids
 
     if not isinstance(key_row, dict) or not key_row:
         raise TypeError(
@@ -583,7 +621,7 @@ def subnet6_map_for_key(key_row) -> dict:
     return {
         sid: dict(info)
         for sid, info in extensions.SUBNET6_MAP.items()
-        if subnet6_visible(sid, ids or (), all_subnets=ids is None)
+        if subnet6_visible(sid, ids or (), all_subnets=ids is None, own6_ids=key_subnet6_ids(key_row))
     }
 
 

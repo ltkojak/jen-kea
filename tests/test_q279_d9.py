@@ -34,6 +34,8 @@ from tests.test_q278_health_dash import _closed_port, _server, _version, daemon,
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
+V6_ONE = {1: {"name": "v6-one", "cidr": "2001:db8:1::/64", "paired_subnet4_id": None}}
+
 
 def _health_ids(client):
     return [c["id"] for c in client.get("/health-center/data").get_json()["checks"]]
@@ -90,12 +92,26 @@ class TestTheDashboardAsksNoKea6:
         assert health._kea6_reachable({}).status == "ok"
         assert len(up.seen) == 1
 
-    def test_the_needs_attention_request_asks_no_kea_dhcp6(self, logged_in_client, direct, ipv6_on, daemon):
+    def test_the_needs_attention_request_asks_no_kea_dhcp6(
+        self, logged_in_client, direct, ipv6_on, daemon, monkeypatch
+    ):
+        # (Q280) The server is in the shape an install has: kea-dhcp6's address is the global the drift check asks, and Jen has an IPv6 subnet.
         up = daemon(_version)
         extensions.KEA_SERVERS[:] = [_server(1, up.url)]
+        monkeypatch.setattr(extensions, "KEA6_API_URL", up.url)
+        monkeypatch.setattr(extensions, "SUBNET6_MAP", V6_ONE)
         resp = logged_in_client.get("/api/dashboard/catalog-data?widgets=attention")
         assert resp.status_code == 200
         assert up.seen == []
+
+    def test_health_itself_still_asks_the_drift_check(self, direct, ipv6_on, daemon, monkeypatch):
+        # (Q280) The control of the test above: this setup does reach the daemon, so the green above means something.
+        up = daemon(_version)
+        extensions.KEA_SERVERS[:] = [_server(1, up.url)]
+        monkeypatch.setattr(extensions, "KEA6_API_URL", up.url)
+        monkeypatch.setattr(extensions, "SUBNET6_MAP", V6_ONE)
+        health._kea_config_drift({"unrestricted": True})
+        assert any(body.get("command") == "config-get" for body in up.seen)
 
     def test_the_health_page_request_asks_it(self, logged_in_client, direct, ipv6_on, daemon):
         up = daemon(_version)

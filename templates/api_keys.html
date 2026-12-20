@@ -74,7 +74,16 @@
                 Tick one or more. Limited to the subnets your own account can access.
                 {% endif %}
             </div>
-        </div>
+        </div>{% if subnet6_choices %}
+        <div class="form-group">
+            <label id="f-subnet6_ids-label">IPv6 subnets of their own</label>
+            <div id="f-subnet6_ids" class="check-list" role="group" tabindex="-1" aria-labelledby="f-subnet6_ids-label" aria-describedby="f-subnet6_ids-hint">
+                {% for c in subnet6_choices %}
+                <label><input type="checkbox" name="subnet6_ids" value="{{ c.id }}"> {{ c.name }} ({{ c.cidr }}) - {% if c.paired %}paired with {{ c.paired }}{% else %}not paired{% endif %}</label>
+                {% endfor %}
+            </div>
+            <div class="form-hint" id="f-subnet6_ids-hint">An IPv6 subnet paired with an IPv4 subnet above is included already. Not used when All Subnets is ticked.</div>
+        </div>{% endif %}
         <button type="submit" class="btn btn-primary apikey-submit">{{ icon("key-round") }} Generate Key</button>
     </form>
 </div>
@@ -107,7 +116,8 @@
                 {{ k.subnet_names | join(', ') }}
                 {% else %}
                 <span class="u-5872de">All subnets</span>
-                {% endif %}
+                {% endif %}{% if subnet6_choices and k.subnet6_names %}
+                <div>IPv6: {{ k.subnet6_names | join(', ') }}</div>{% endif %}
             </td>
             <td data-m="secondary" class="u-6cb285">
                 {% if k.can_write %}<span class="u-52df2b">{{ icon("pencil") }} read/write</span>{% else %}<span class="u-5872de">read-only</span>{% endif %}

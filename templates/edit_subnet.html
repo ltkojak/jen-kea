@@ -4,7 +4,7 @@
 {% block content %}
 <div class="page-header">
     <h1>{{ icon("pencil", "ico-lg") }} Edit {{ 'IPv6 ' if family == 'v6' else '' }}Subnet</h1>
-    <p>{{ subnet.name }} — {{ subnet.cidr }}</p>
+    <p>{{ subnet.name }} — {{ subnet.cidr }}{% if family == 'v6' and kea.shared_network %} — shared network {{ kea.shared_network }}{% endif %}</p>
 </div>
 
 <div class="alert alert-warning">{{ icon("triangle-alert") }} Changes will modify <code>{{ 'kea-dhcp6.conf' if family == 'v6' else 'kea-dhcp4.conf' }}</code> on your Kea server and restart the Kea{{ ' IPv6' if family == 'v6' else '' }} service. Kea will be briefly unavailable during restart.{% if family != 'v6' %} If Jen runs on the same host as Kea, the Jen web UI may also briefly drop.{% endif %} <strong>Leave any field at its current value or blank to leave it unchanged.</strong></div>
@@ -125,6 +125,44 @@
             </div>
         </div>
 
+        {% if family == 'v6' %}
+        {# (Q280) The prefix delegation pools: the subnet's whole list, saved in the same change as the fields above. A page that could not read them, or that cannot show one of them, offers no rows and posts none, so a save never removes a pool it did not show. #}
+        <fieldset class="form-group u-af512e" id="pd-section">
+            <legend class="stat-label">Prefix delegation pools</legend>
+            {% if kea.error %}
+            <div class="form-hint u-52df2b">The pools could not be read, so they are not shown and are left as they are.</div>
+            {% elif kea.pd_skipped %}
+            <div class="form-hint u-52df2b">{{ icon("triangle-alert") }} This subnet has {{ kea.pd_skipped }} prefix delegation {{ 'pool' if kea.pd_skipped == 1 else 'pools' }} Jen cannot show here. The pools are left as they are; change them in kea-dhcp6.conf.</div>
+            {% else %}
+            <input type="hidden" name="pd_rows_present" value="1">
+            <div id="pd-rows">
+                {% for row in kea.pd_pools %}
+                <div class="form-row pd-row">
+                    <div class="form-group"><label>Prefix<input type="text" name="pd_prefix" value="{{ row.prefix }}" class="u-72126d"></label></div>
+                    <div class="form-group"><label>Prefix length<input type="number" name="pd_prefix_len" value="{{ row.prefix_len }}" min="1" max="128"></label></div>
+                    <div class="form-group"><label>Delegated length<input type="number" name="pd_delegated_len" value="{{ row.delegated_len }}" min="1" max="128"></label></div>
+                    <div class="form-group"><label>Excluded prefix<input type="text" name="pd_excluded_prefix" value="{{ row.excluded_prefix }}" placeholder="optional" class="u-72126d"></label></div>
+                    <div class="form-group"><label>Excluded length<input type="number" name="pd_excluded_len" value="{{ row.excluded_len }}" placeholder="optional" min="1" max="128"></label></div>
+                    <div class="form-group"><button type="button" class="btn btn-sm btn-secondary pd-remove">Remove</button></div>
+                </div>
+                {% endfor %}
+            </div>
+            <template id="pd-row-template">
+                <div class="form-row pd-row">
+                    <div class="form-group"><label>Prefix<input type="text" name="pd_prefix" class="u-72126d" placeholder="e.g. 2001:db8:8000::"></label></div>
+                    <div class="form-group"><label>Prefix length<input type="number" name="pd_prefix_len" min="1" max="128" placeholder="e.g. 48"></label></div>
+                    <div class="form-group"><label>Delegated length<input type="number" name="pd_delegated_len" min="1" max="128" placeholder="e.g. 56"></label></div>
+                    <div class="form-group"><label>Excluded prefix<input type="text" name="pd_excluded_prefix" placeholder="optional" class="u-72126d"></label></div>
+                    <div class="form-group"><label>Excluded length<input type="number" name="pd_excluded_len" min="1" max="128" placeholder="optional"></label></div>
+                    <div class="form-group"><button type="button" class="btn btn-sm btn-secondary pd-remove">Remove</button></div>
+                </div>
+            </template>
+            <button type="button" class="btn btn-sm btn-secondary" id="pd-add">{{ icon("plus") }} Add a pool</button>
+            <div class="form-hint">A client is delegated a prefix of the delegated length out of the pool, which need not lie inside the subnet prefix. An excluded prefix lies inside the pool and is longer than the delegated length. Pools of one subnet may not overlap; at most 100. Remove a pool to delete it. A pool's other settings in Kea (classes, options, its id) are kept while its prefix and lengths stay as they are.</div>
+            {% endif %}
+        </fieldset>
+        {% endif %}
+
         <div class="u-acb4b5">
             <button type="button" class="btn btn-danger" id="show-confirm-btn">{{ icon("zap") }} Apply &amp; Restart Kea{{ ' IPv6' if family == 'v6' else '' }}</button>
             <a href="/subnets" class="btn btn-secondary">Cancel</a>
@@ -157,8 +195,17 @@
     </div>
 </div>
 
-{# Q205 (AU6): the card's red Delete moved behind Edit - the same form, the same confirm, the same route (admin, SSH-ready, assert_subnet_access). IPv6 subnets have no delete route. #}
-{% if family != 'v6' %}
+{# Q205 (AU6): the card's red Delete moved behind Edit - the same form, the same confirm, the same route (admin, SSH-ready, assert_subnet_access). (Q280) An IPv6 subnet has its own route, /subnets/delete6. #}
+{% if family == 'v6' %}
+<div class="card danger-card" id="delete-subnet-section">
+    <div class="card-header"><span class="card-title">{{ icon("trash") }} Delete this subnet</span></div>
+    <p class="form-hint u-761d3a">Removes {{ subnet.name }} ({{ subnet.cidr }}) from kea-dhcp6.conf on every Kea server and from Jen's own record, and restarts Kea IPv6. A subnet that still has leases or reservations is refused. This cannot be undone.</p>
+    <form method="POST" action="/subnets/delete6/{{ subnet_id }}"
+          data-confirm="Delete IPv6 subnet '{{ subnet.name }}' ({{ subnet.cidr }})? This removes it from kea-dhcp6.conf and restarts Kea IPv6. This cannot be undone." data-confirm-label="Delete"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-sm u-be83f6">{{ icon("trash") }} Delete subnet</button>
+    </form>
+</div>
+{% else %}
 <div class="card danger-card" id="delete-subnet-section">
     <div class="card-header"><span class="card-title">{{ icon("trash") }} Delete this subnet</span></div>
     <p class="form-hint u-761d3a">Removes {{ subnet.name }} ({{ subnet.cidr }}) from Kea's config and restarts Kea. A subnet that still has leases or reservations is refused. This cannot be undone.</p>
@@ -240,6 +287,31 @@ var _fields = {
 };
 {% endif %}
 
+{% if family == 'v6' and not kea.error and not kea.pd_skipped %}
+// (Q280) the prefix delegation rows: add a row, remove a row, and a change line when the rows are not the ones the page opened with
+function pdRows() {
+    var rows = [];
+    document.querySelectorAll('#pd-rows .pd-row').forEach(function(r) {
+        var v = function(n) { return r.querySelector('[name=' + n + ']').value.trim(); };
+        var row = [v('pd_prefix'), v('pd_prefix_len'), v('pd_delegated_len'), v('pd_excluded_prefix'), v('pd_excluded_len')];
+        if (row.join('')) rows.push(row.join(' | '));
+    });
+    return rows.join('; ');
+}
+var _pdOrig = pdRows();
+document.getElementById('pd-add').addEventListener('click', function() {
+    var t = document.getElementById('pd-row-template');
+    document.getElementById('pd-rows').appendChild(t.content.cloneNode(true));
+});
+document.getElementById('pd-rows').addEventListener('click', function(e) {
+    var b = e.target.closest('.pd-remove');
+    if (!b) return;
+    var row = b.closest('.pd-row');
+    row.querySelectorAll('input').forEach(function(i) { i.value = ''; });
+    row.hidden = true;
+});
+{% endif %}
+
 function getChanges() {
     var changes = [];
     Object.keys(_fields).forEach(function(key) {
@@ -251,6 +323,11 @@ function getChanges() {
             changes.push({ label: _labels[key], from: oldVal || '(not set)', to: newVal });
         }
     });
+    {% if family == 'v6' and not kea.error and not kea.pd_skipped %}
+    if (pdRows() !== _pdOrig) {
+        changes.push({ label: 'Prefix Delegation Pools', from: _pdOrig || '(none)', to: pdRows() || '(none)' });
+    }
+    {% endif %}
     return changes;
 }
 

@@ -731,7 +731,8 @@ class TestARouteShowsOnlyTheStoresOwnSentence:
         # IPv6 leases it could not read as it does for the IPv4 ones: two in search
         # (Q277) the search page says it for the IPv6 reservations it could not read too (that read found nothing and said nothing): three in search
         # (Q278) linking and unlinking a DUID say it when the IPv6 leases that prove the caller may act could not be read: three in devices
-        assert counts == {"leases": 9, "subnets": 3, "devices": 3, "search": 3, "dashboard": 1}
+        # (Q280) deleting an IPv6 subnet says it when the leases or reservations that decide whether it may go could not be counted: four in subnets
+        assert counts == {"leases": 9, "subnets": 4, "devices": 3, "search": 3, "dashboard": 1}
 
 
 class TestAnUpgradeKeepsKeaDb:

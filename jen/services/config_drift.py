@@ -158,7 +158,7 @@ def fetch_live_subnet_map(family: str = "v4", server: dict = None) -> dict:
         return {}
 
 
-def check_config_drift() -> list:
+def check_config_drift(include_v6: bool = True) -> list:
     """
     Full drift check: compares Jen's SUBNET_MAP against Kea's live v4
     config, and — if IPv6 is enabled and Jen has any v6 subnets
@@ -168,6 +168,7 @@ def check_config_drift() -> list:
     if a family's live data can't be fetched, that family is silently
     skipped rather than reported as wholesale drift (an empty live_map
     would otherwise look identical to "Jen has subnets Kea doesn't").
+    (Q280) `include_v6` False leaves the IPv6 half out and sends kea-dhcp6 nothing: the dashboard's run of the health checks passes it.
     """
     from jen import extensions
 
@@ -180,7 +181,7 @@ def check_config_drift() -> list:
     try:
         from jen.services.kea6 import is_ipv6_enabled
 
-        if is_ipv6_enabled() and extensions.SUBNET6_MAP:
+        if include_v6 and is_ipv6_enabled() and extensions.SUBNET6_MAP:
             live_v6 = fetch_live_subnet_map("v6")
             if live_v6:
                 issues.extend(detect_subnet_drift(extensions.SUBNET6_MAP, live_v6, "v6"))

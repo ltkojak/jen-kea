@@ -1601,6 +1601,24 @@ def _m033_client_problems_scope_key(db):
     logger.info("Migration 33: client_problems.scope_key (rows and watermarks cleared)")
 
 
+def _m046_subnet6_access(db):
+    """
+    (Q280) - `users.subnet6_access` and `api_keys.subnet6_access` (JSON NULL): the IPv6 subnets an account or an API key is given by their OWN
+    id, beside the ones it reaches through an IPv4 subnet an IPv6 subnet is paired with. A JSON list of IPv6 subnet ids, read by
+    `jen.models.user.read_subnet_scope`. NULL is NONE (not every IPv6 subnet: every subnet is `subnet_access` NULL, as it was), so every row
+    there before this migration means what it meant and nobody sees a subnet they did not see. No row is touched.
+
+    TWO DDL statements, each with its own guard (a column is added only when missing): a crash between them is finished by the next start, and
+    a rerun over the final state changes nothing.
+    """
+    with db.cursor() as cur:
+        if _column_missing(cur, "users", "subnet6_access"):
+            cur.execute("ALTER TABLE users ADD COLUMN subnet6_access JSON NULL")
+        if _column_missing(cur, "api_keys", "subnet6_access"):
+            cur.execute("ALTER TABLE api_keys ADD COLUMN subnet6_access JSON NULL")
+    logger.info("Migration 46: users.subnet6_access, api_keys.subnet6_access")
+
+
 MIGRATIONS = [
     (1, "Baseline schema (all tables, current definitions)", _m001_baseline),
     (2, "users.avatar_url column", _m002_users_avatar),
@@ -1726,6 +1744,11 @@ MIGRATIONS = [
         45,
         "lease6_history pool columns and device_duids: IPv6 pool use and a DUID's device (Q278)",
         _m045_ipv6_pools_and_device_duids,
+    ),
+    (
+        46,
+        "users.subnet6_access and api_keys.subnet6_access: an IPv6 subnet given by its own id (Q280)",
+        _m046_subnet6_access,
     ),
 ]
 

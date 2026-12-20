@@ -30,6 +30,7 @@ import jen.services.kea_config_edit as __edit
 import jen.services.kea_config_view as __view
 import jen.services.kea_host as __host
 import jen.services.kea_store as __store
+import jen.services.pd_pools6 as __pd
 import jen.services.pools as __pools
 import jen.services.subnet_tones as __tones
 import jen.services.win_dhcp_import as __win
@@ -261,13 +262,24 @@ def subnets():
                 subnet_notes[row["subnet_id"]] = row["notes"] or ""  # (a row that holds only a badge tone has no note)
     except Exception:
         pass
+    subnets6 = _get_subnets6_data(accessible_subnet6_map())
+    # (Q280) where each IPv6 subnet sits: ONE `config-get` of kea-dhcp6, made only when there is an IPv6 card to place
+    layout6 = {"networks": [], "by_subnet": {}, "error": None}
+    if subnets6:
+        layout6 = __kea6.get_layout6()
+        for card in subnets6:
+            card["shared_network"] = layout6["by_subnet"].get(card["id"])
     return render_template(
         "subnets.html",
         subnets=subnet_data,
         ssh_ready=ssh_ready,
+        ipv6_on=__kea6.is_ipv6_enabled(),
+        ssh_ready6=_dhcp6_write_targets(),
+        networks6=layout6["networks"],
+        layout6_error=layout6["error"],
         subnet_notes=subnet_notes,
         badge_tones=__tones.TONES,
-        subnets6=_get_subnets6_data(accessible_subnet6_map()),
+        subnets6=subnets6,
         shared_networks=shared_networks,
         can_manage_networks=current_user.all_subnets,
         kea_config_error=kea_config_error,
@@ -1793,7 +1805,16 @@ def _parse_and_validate_subnet6_edit_form(form):
         except ValueError:
             pass  # already caught above
 
+    # (Q280) the prefix delegation rows: a page that shows them posts `pd_rows_present` and the rows are the subnet's whole list; a post without it
+    # leaves the PD pools as they are (None)
+    pd_pools = None
+    if form.get(__pd.PRESENT):
+        pd_pools, pd_error = __pd.validate(__pd.rows_from_form(form))
+        if pd_error:
+            return None, pd_error
+
     return {
+        "pd_pools": pd_pools,
         "new_pool": new_pool,
         "extra_pools": extra_pools,
         "new_preferred": new_preferred,
@@ -1841,7 +1862,57 @@ def _compute_subnet6_edit_diff(subnet_id, fields):
         )
     if fields["new_dns"]:
         diff.append({"field": "DNS Servers", "old": current.get("dns_servers") or "(unset)", "new": fields["new_dns"]})
+    if _pd_changed(fields, current):
+        diff.append(
+            {
+                "field": "Prefix Delegation Pools",
+                "old": __pd.describe(_pd_of(current)),
+                "new": __pd.describe(fields["pd_pools"]),
+            }
+        )
     return diff
+
+
+def _pd_of(current):
+    """The subnet's PD pools as `pd_pools6.validate` writes them, from the rows `get_subnet6_kea_data` made."""
+    pools = []
+    for row in current.get("pd_pools") or []:
+        pool = {
+            "prefix": row["prefix"],
+            "prefix-len": int(row["prefix_len"]),
+            "delegated-len": int(row["delegated_len"]),
+        }
+        if row.get("excluded_prefix"):
+            pool["excluded-prefix"] = row["excluded_prefix"]
+            pool["excluded-prefix-len"] = int(row["excluded_len"])
+        pools.append(pool)
+    return pools
+
+
+def _pd_changed(fields, current):
+    """True when the form carries a PD list that is not the one the subnet has now."""
+    return fields.get("pd_pools") is not None and not __pd.same(fields["pd_pools"], _pd_of(current))
+
+
+def _patch_subnet6_fields(cfg, subnet_id, fields):
+    """(Q280) The edit page's whole save on one config: the scalar fields (`patch_subnet6`), then the PD pool rows when the page posted them
+    (`set_pd_pools6`). `(cfg, changed, pd_changed)`; one change set carries both."""
+    cfg, changed = __edit.patch_subnet6(
+        cfg,
+        subnet_id,
+        fields["new_pool"],
+        fields["extra_pools"],
+        fields["new_preferred"],
+        fields["new_valid"],
+        fields["new_renew"],
+        fields["new_rebind"],
+        fields["new_dns"],
+    )
+    pd_changed = False
+    if fields.get("pd_pools") is not None:
+        cfg, code = __edit.set_pd_pools6(cfg, subnet_id, fields["pd_pools"])
+        pd_changed = code == "ok"
+    return cfg, changed or pd_changed, pd_changed
 
 
 def _require_ipv6():
@@ -1881,10 +1952,12 @@ def edit_subnet6_preview(subnet_id):
     if error:
         return jsonify({"ok": False, "error": error}), 400
 
-    if not any(fields.values()):
+    if not any(v for k, v in fields.items() if k != "pd_pools") and fields["pd_pools"] is None:
         return jsonify({"ok": True, "no_changes": True, "diff": [], "servers": [], "all_passed": True})
 
     diff = _compute_subnet6_edit_diff(subnet_id, fields)
+    if not diff:  # (Q280) a page that shows the PD rows posts them every time: the same rows are no change
+        return jsonify({"ok": True, "no_changes": True, "diff": [], "servers": [], "all_passed": True})
 
     server_results = []
     for server in extensions.KEA_SERVERS:
@@ -1900,17 +1973,7 @@ def edit_subnet6_preview(subnet_id):
             if base_sha and live_sha and base_sha != live_sha:
                 server_results.append({"name": name, "ok": False, "message": _conflict_flash(name)})
                 continue
-            cfg, changed = __edit.patch_subnet6(
-                cfg,
-                subnet_id,
-                fields["new_pool"],
-                fields["extra_pools"],
-                fields["new_preferred"],
-                fields["new_valid"],
-                fields["new_renew"],
-                fields["new_rebind"],
-                fields["new_dns"],
-            )
+            cfg, changed, _pd = _patch_subnet6_fields(cfg, subnet_id, fields)
             if not changed:
                 server_results.append({"name": name, "ok": True, "message": "No changes for this server"})
                 continue
@@ -1948,18 +2011,11 @@ def edit_subnet6_post(subnet_id):
         return redirect(url_for("subnets.edit_subnet6", subnet_id=subnet_id))
 
     def _mutate(cfg):
-        new_cfg, changed = __edit.patch_subnet6(
-            cfg,
-            subnet_id,
-            fields["new_pool"],
-            fields["extra_pools"],
-            fields["new_preferred"],
-            fields["new_valid"],
-            fields["new_renew"],
-            fields["new_rebind"],
-            fields["new_dns"],
-        )
+        new_cfg, changed, pd_changed = _patch_subnet6_fields(cfg, subnet_id, fields)
+        pd_done.append(pd_changed)
         return new_cfg, "ok" if changed else "nochange"
+
+    pd_done = []
 
     summary = f"subnet {subnet_id} updated"
     result = __changeset.apply_change(
@@ -1986,9 +2042,391 @@ def edit_subnet6_post(subnet_id):
         changes.append(f"rebind-timer={fields['new_rebind']}")
     if fields["new_dns"]:
         changes.append(f"dns={fields['new_dns']}")
+    if any(pd_done):
+        changes.append(f"pd-pools={__pd.describe(fields['pd_pools'])}")
     if result.last_code == "ok":
         __user.audit("EDIT_SUBNET6", str(subnet_id), ", ".join(changes) if changes else "no changes")
 
+    return redirect(url_for("subnets.subnets"))
+
+
+# ── v6 subnet add, delete, move, shared networks (Q280) ──────────────────────────────────────────────────────
+
+
+def _dhcp6_write_targets() -> bool:
+    """True when at least one Kea server takes a change to kea-dhcp6.conf (the transport asks, never the SSH flag)."""
+    return any(__changeset._transport(server, "dhcp6") != "off" for server in extensions.KEA_SERVERS)
+
+
+_NO_DHCP6_TARGET = "No Kea server takes a change to kea-dhcp6.conf: kea-dhcp6 is changed over SSH. Give a server an SSH host under Settings → Kea → SSH."
+_ADD_SUBNET6_REFUSED = "Adding an IPv6 subnet needs access to all subnets."
+
+
+def _overlap_message6(network, new_cidr):
+    """`_overlap_message` for IPv6: the refusal sentence for a prefix that overlaps an IPv6 subnet Jen already knows, or None. A subnet the caller
+    may not see is never named and its prefix is never printed."""
+    import ipaddress
+
+    hidden = False
+    for sid, info in extensions.SUBNET6_MAP.items():
+        try:
+            existing_net = ipaddress.IPv6Network(info["cidr"], strict=False)
+        except Exception:
+            continue
+        if not network.overlaps(existing_net):
+            continue
+        if can_access_subnet6(sid):
+            return f"Prefix {new_cidr} overlaps with existing IPv6 subnet '{info['name']}' ({info['cidr']})."
+        hidden = True
+    if hidden:
+        return f"Prefix {new_cidr} overlaps an IPv6 subnet you do not have access to."
+    return None
+
+
+def _apply_dhcp6_change(mutate_fn, done_phrase, code_messages, **kwargs):
+    """`_apply_dhcp4_change` for kea-dhcp6.conf: flashes every line, returns the ChangeSetResult."""
+    result = __changeset.apply_change(
+        "dhcp6",
+        mutate_fn,
+        done_phrase,
+        code_messages=code_messages,
+        conflict_phrase=_conflict_flash,
+        **kwargs,
+    )
+    for style, text in result.lines:
+        flash(text, style)
+    return result
+
+
+def _address_pool6(text, network):
+    """`(pool, None)` or `(None, sentence)` for the optional address pool of a new IPv6 subnet: a range `a-b` of two addresses inside the prefix,
+    or a prefix inside it. The pool is stored as the text of the range with no spaces, or as the prefix."""
+    import ipaddress
+
+    parts = [p.strip() for p in text.split("-")]
+    try:
+        if len(parts) == 2:
+            first, last = ipaddress.IPv6Address(parts[0]), ipaddress.IPv6Address(parts[1])
+            if first not in network or last not in network:
+                return None, f"The pool must fall within the prefix {network}."
+            if first > last:
+                return None, "The pool starts after it ends."
+            return f"{first}-{last}", None
+        if len(parts) == 1:
+            pool = ipaddress.IPv6Network(parts[0], strict=True)
+            if not pool.subnet_of(network):
+                return None, f"The pool must fall within the prefix {network}."
+            return str(pool), None
+    except ValueError:
+        pass
+    return None, "Pool must be a range (2001:db8::10-2001:db8::20) or a prefix (2001:db8::/80)."
+
+
+@bp.route("/subnets/add6")
+@login_required
+@_admin_required
+def add_subnet6():
+    _require_ipv6()
+    if not current_user.all_subnets:
+        flash(_ADD_SUBNET6_REFUSED, "error")
+        return redirect(url_for("subnets.subnets"))
+    if not _dhcp6_write_targets():
+        flash(_NO_DHCP6_TARGET, "error")
+        return redirect(url_for("subnets.subnets"))
+    layout = __kea6.get_layout6()
+    suggested_id = max(layout["ids"] | set(extensions.SUBNET6_MAP.keys()), default=0) + 1
+    return render_template(
+        "add_subnet6.html",
+        suggested_id=suggested_id,
+        shared_networks=[n["name"] for n in layout["networks"]],
+        layout_error=layout["error"],
+        subnets4=current_user.filter_subnet_map(extensions.SUBNET_MAP),
+    )
+
+
+@bp.route("/subnets/add6", methods=["POST"])
+@login_required
+@_admin_required
+def add_subnet6_post():
+    import ipaddress
+
+    _require_ipv6()
+    if not current_user.all_subnets:
+        flash(_ADD_SUBNET6_REFUSED, "error")
+        return redirect(url_for("subnets.subnets"))
+
+    def _again(field, message):
+        flash_field(field, message)
+        return redirect(url_for("subnets.add_subnet6"))
+
+    def _valid_ip6(addr):
+        try:
+            ipaddress.IPv6Address(addr.strip())
+            return True
+        except ValueError:
+            return False
+
+    new_id = request.form.get("subnet_id", "").strip()
+    new_name = request.form.get("name", "").strip()
+    new_cidr = request.form.get("cidr", "").strip()
+    new_pool = request.form.get("pool", "").strip()
+    preferred = request.form.get("preferred_lifetime", "").strip()
+    lifetime = request.form.get("valid_lifetime", "").strip()
+    renew = request.form.get("renew_timer", "").strip()
+    rebind = request.form.get("rebind_timer", "").strip()
+    dns = ",".join(s.strip() for s in request.form.get("dns_servers", "").split(",") if s.strip())
+    shared_network = request.form.get("shared_network", "").strip()
+    paired_text = request.form.get("paired_v4_id", "").strip()
+
+    # ── Validation: everything before Kea or Jen's config is touched ─────────
+    if shared_network and not __auth.valid_shared_network_name(shared_network):
+        flash("Invalid shared network name.", "error")
+        return redirect(url_for("subnets.add_subnet6"))
+    if not new_id or not is_whole(new_id) or int(new_id) <= 0 or int(new_id) >= 4294967295:
+        return _again("id", "Subnet ID must be a positive whole number below 4294967295.")
+    new_id = int(new_id)
+    if new_id in extensions.SUBNET6_MAP or new_id in __kea6.get_layout6()["ids"]:
+        return _again("id", f"Subnet ID {new_id} is already in use.")
+    name_reason = __config.invalid_subnet_name_reason(new_name)
+    if name_reason:
+        return _again("name", name_reason)
+    try:
+        network = ipaddress.IPv6Network(new_cidr, strict=True)
+    except ValueError:
+        return _again("cidr", f"Invalid prefix: {new_cidr} — e.g. 2001:db8:80::/64")
+    overlap = _overlap_message6(network, new_cidr)
+    if overlap:
+        return _again("cidr", overlap)
+
+    pool = None
+    if new_pool:
+        pool, why = _address_pool6(new_pool, network)
+        if why:
+            return _again("pool", why)
+
+    pd_pools, why = __pd.validate(__pd.rows_from_form(request.form))
+    if why:
+        return _again("pd_prefix", why)
+
+    if dns:
+        bad = [ip for ip in dns.split(",") if not _valid_ip6(ip)]
+        if bad:
+            return _again("dns", f"Invalid DNS server {'address' if len(bad) == 1 else 'addresses'}: {', '.join(bad)}")
+    for t, label in [
+        (preferred, "Preferred Lifetime"),
+        (lifetime, "Valid Lifetime"),
+        (renew, "Renew Timer"),
+        (rebind, "Rebind Timer"),
+    ]:
+        if t and (not is_whole(t) or int(t) <= 0):
+            flash(f"{label} must be a positive integer (seconds).", "error")
+            return redirect(url_for("subnets.add_subnet6"))
+    if preferred and lifetime and int(preferred) > int(lifetime):
+        flash("Preferred Lifetime cannot exceed Valid Lifetime.", "error")
+        return redirect(url_for("subnets.add_subnet6"))
+
+    paired = None
+    if paired_text:
+        if not is_whole(paired_text) or int(paired_text) not in extensions.SUBNET_MAP:
+            return _again("paired", "Choose one of the listed IPv4 subnets, or none.")
+        if not current_user.can_access_subnet(int(paired_text)):
+            return _again("paired", "Choose one of the listed IPv4 subnets, or none.")
+        paired = int(paired_text)
+    # ─────────────────────────────────────────────────────────────────────────
+
+    block = {"id": new_id, "subnet": new_cidr}
+    if pool:
+        block["pools"] = [{"pool": pool}]
+    if pd_pools:
+        block["pd-pools"] = pd_pools
+    if dns:
+        block["option-data"] = [{"name": "dns-servers", "code": 23, "space": "dhcp6", "csv-format": True, "data": dns}]
+    if preferred:
+        block["preferred-lifetime"] = int(preferred)
+    if lifetime:
+        block["valid-lifetime"] = int(lifetime)
+    if renew:
+        block["renew-timer"] = int(renew)
+    if rebind:
+        block["rebind-timer"] = int(rebind)
+
+    def _finalize(_result):
+        # (Q280, D7) Jen's own record is written INSIDE the change set: one that cannot be saved puts every server's file back
+        __config.write_subnets6_config(
+            __config.subnets6_with(dict(extensions.SUBNET6_MAP), new_id, new_name, new_cidr, paired)
+        )
+
+    result = __changeset.apply_change(
+        "dhcp6",
+        lambda cfg: __edit.add_subnet6(cfg, block, shared_network=shared_network or None),
+        f"subnet {new_id} created",
+        code_messages={
+            "idexists": f"subnet ID {new_id} already exists on this server",
+            "nonetwork": f'no shared network named "{shared_network}" on this server',
+        },
+        conflict_phrase=_conflict_flash,
+        finalize=_finalize,
+    )
+    for style, text in result.lines:
+        flash(text, style)
+    if result.status != "ok":
+        return redirect(url_for("subnets.add_subnet6"))
+
+    detail = f"name={new_name} cidr={new_cidr}"
+    if pool:
+        detail += f" pool={pool}"
+    if pd_pools:
+        detail += f" pd={__pd.describe(pd_pools)}"
+    if shared_network:
+        detail += f" network={shared_network}"
+    if paired is not None:
+        detail += f" paired={paired}"
+    __user.audit("ADD_SUBNET6", str(new_id), detail)
+    return redirect(url_for("subnets.subnets"))
+
+
+@bp.route("/subnets/delete6/<int:subnet_id>", methods=["POST"])
+@login_required
+@_admin_required
+def delete_subnet6(subnet_id):
+    _require_ipv6()
+    assert_subnet6_access(subnet_id)
+    subnet_name = extensions.SUBNET6_MAP[subnet_id]["name"]
+
+    # A subnet with a current lease or a reservation is not removed: the counts are the door's (`kea_store`), and a count that could not be made
+    # stops the delete, it is never read as zero.
+    try:
+        leases = sum(__kea6.count_lease6_by_subnet([subnet_id]).get(subnet_id, {}).values())
+        reservations = sum(__kea6.count_reservations6_by_subnet([subnet_id]).get(subnet_id, {}).values())
+    except __store.SAID_WHY as e:
+        logger.error(f"Could not verify IPv6 subnet {subnet_id} is safe to delete: {e}")
+        flash(e.sentence, "error")
+        return redirect(url_for("subnets.subnets"))
+    except Exception as e:
+        logger.error(f"Could not verify IPv6 subnet {subnet_id} is safe to delete: {e}")
+        flash("Could not verify subnet is safe to delete. Check server logs for details.", "error")
+        return redirect(url_for("subnets.subnets"))
+
+    if leases > 0 or reservations > 0:
+        parts = []
+        if leases:
+            parts.append(_plural(leases, "active lease"))
+        if reservations:
+            parts.append(_plural(reservations, "reservation"))
+        flash(
+            f"Cannot delete '{subnet_name}' — it still has {' and '.join(parts)}. "
+            f"Release the leases and remove the reservations first.",
+            "error",
+        )
+        return redirect(url_for("subnets.subnets"))
+
+    def _finalize(_result):
+        __config.write_subnets6_config(__config.subnets6_without(dict(extensions.SUBNET6_MAP), subnet_id))
+
+    result = __changeset.apply_change(
+        "dhcp6",
+        lambda cfg: __edit.delete_subnet6(cfg, subnet_id),
+        f"subnet {subnet_id} removed",
+        code_messages={"notfound": f"subnet {subnet_id} was not in Kea's config"},
+        conflict_phrase=_conflict_flash,
+        finalize=_finalize,
+    )
+    for style, text in result.lines:
+        flash(text, style)
+    if result.status == "nothing" and result.last_code == "notfound":
+        # every server already lacks the subnet: nothing to put back, Jen's record is what is stale
+        try:
+            _finalize(result)
+        except ValueError as e:
+            logger.error(f"Jen's record of IPv6 subnet {subnet_id} could not be removed: {e}")
+            flash(
+                f"Subnet {subnet_id} is not in Kea, but Jen's own record could not be removed. Check server logs for details.",
+                "error",
+            )
+            return redirect(url_for("subnets.subnets"))
+    elif result.status != "ok":
+        return redirect(url_for("subnets.subnets"))
+
+    __user.audit("DELETE_SUBNET6", str(subnet_id), f"name={subnet_name}")
+    return redirect(url_for("subnets.subnets"))
+
+
+@bp.route("/subnets/shared-networks6/add", methods=["POST"])
+@login_required
+@_admin_required
+def add_shared_network6():
+    _require_ipv6()
+    if not current_user.all_subnets:
+        flash("Creating a shared network needs access to all subnets.", "error")
+        return redirect(url_for("subnets.subnets"))
+    name = request.form.get("name", "").strip()
+    interface = request.form.get("interface", "").strip() or None
+    if not __auth.valid_shared_network_name(name):
+        flash("Invalid shared network name — letters, digits, and _.- only (1-64 chars).", "error")
+        return redirect(url_for("subnets.subnets"))
+    if interface and not re.match(r"^[A-Za-z0-9_.:-]{1,32}$", interface):
+        flash("Invalid interface name.", "error")
+        return redirect(url_for("subnets.subnets"))
+
+    result = _apply_dhcp6_change(
+        lambda cfg: __edit.create_shared_network6(cfg, name, interface),
+        f'IPv6 shared network "{name}" created',
+        {"exists": f'a shared network named "{name}" already exists'},
+    )
+    if result.last_code == "ok" and result.status == "ok":
+        __user.audit("ADD_SHARED_NETWORK6", name, f"interface={interface}" if interface else "")
+    return redirect(url_for("subnets.subnets"))
+
+
+@bp.route("/subnets/shared-networks6/delete", methods=["POST"])
+@login_required
+@_admin_required
+def delete_shared_network6():
+    _require_ipv6()
+    if not current_user.all_subnets:
+        flash("Deleting a shared network needs access to all subnets.", "error")
+        return redirect(url_for("subnets.subnets"))
+    name = request.form.get("name", "").strip()
+    if not __auth.valid_shared_network_name(name):
+        flash("Invalid shared network name.", "error")
+        return redirect(url_for("subnets.subnets"))
+
+    result = _apply_dhcp6_change(
+        lambda cfg: __edit.delete_shared_network6(cfg, name),
+        f'IPv6 shared network "{name}" deleted',
+        {
+            "notfound": f'no shared network named "{name}"',
+            "notempty": f'"{name}" still has subnets — move them out first',
+        },
+    )
+    if result.last_code == "ok" and result.status == "ok":
+        __user.audit("DELETE_SHARED_NETWORK6", name)
+    return redirect(url_for("subnets.subnets"))
+
+
+@bp.route("/subnets/move6/<int:subnet_id>", methods=["POST"])
+@login_required
+@_admin_required
+def move_subnet6(subnet_id):
+    _require_ipv6()
+    assert_subnet6_access(subnet_id)
+    target = request.form.get("shared_network", "").strip()
+    if target and not __auth.valid_shared_network_name(target):
+        flash("Invalid shared network name.", "error")
+        return redirect(url_for("subnets.subnets"))
+
+    where = f'to "{target}"' if target else "to the top level"
+    result = _apply_dhcp6_change(
+        lambda cfg: __edit.move_subnet6(cfg, subnet_id, target),
+        f"IPv6 subnet {subnet_id} moved {where}",
+        {
+            "notfound": f"subnet {subnet_id} is not in the live Kea config",
+            "nonetwork": f'no shared network named "{target}"',
+            "nochange": f"subnet {subnet_id} is already there",
+        },
+    )
+    if result.last_code == "ok" and result.status == "ok":
+        __user.audit("MOVE_SUBNET6", str(subnet_id), f"network={target or '(top level)'}")
     return redirect(url_for("subnets.subnets"))
 
 

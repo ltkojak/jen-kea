@@ -36,7 +36,12 @@ from jen.services import config_revisions as __rev
 from jen.services import dns_reconcile as __reconcile
 from jen.services import explain_context as __ctx
 from jen.services import investigation_providers as __providers
-from jen.services.access import accessible_subnet6_map, diagnostic_surface, get_accessible_subnet_map
+from jen.services.access import (
+    accessible_subnet6_map,
+    diagnostic_surface,
+    get_accessible_subnet_map,
+    session_subnets,
+)
 from jen.services.subnet_context import dhcp4_config
 from jen.services.text import is_whole
 
@@ -289,7 +294,9 @@ def client_page():
     view = None
     unsupported = ""
     if q:
-        accessible_ids = None if current_user.all_subnets else set(get_accessible_subnet_map())
+        accessible_ids = (
+            session_subnets()
+        )  # (Q280) None for every subnet, else the IPv4 ids carrying the account's own IPv6 ids
         subject = __subject.resolve(q, accessible_ids=accessible_ids, all_subnets=current_user.all_subnets)
         if subject.kind in ("ipv6", "duid") and not __kea6.is_ipv6_enabled():
             unsupported = (

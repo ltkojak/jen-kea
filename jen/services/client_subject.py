@@ -484,9 +484,18 @@ def _paired_v4_subnet(subnet6_id):
     return paired_v4_id(subnet6_id)
 
 
+def _ids_as_given(accessible_ids) -> frozenset:
+    """(Q280) `accessible_ids` as a set of whole v4 subnet ids, KEEPING the IPv6 subnet ids a `CallerSubnets` carries (`own6`): a plain
+    `{int(i) for i in ...}` is a copy that drops them, and the answer falls back to the pair rule."""
+    from jen.services.access import CallerSubnets
+
+    return CallerSubnets.of(accessible_ids, getattr(accessible_ids, "own6", ()))
+
+
 def _v6_visible(subnet6_id, ids) -> bool:
     """May a caller whose v4 subnet ids are `ids` see something in this v6 subnet? The one v6 rule (access.subnet6_visible,
-    v5.68.0-beta.8 / Q143): only through the v4 subnet it is paired to; an unpaired v6 subnet is for unrestricted callers only."""
+    v5.68.0-beta.8 / Q143, Q280): through the v4 subnet it is paired to, or by the v6 subnet's own id when `ids` carries it (`CallerSubnets`);
+    any other v6 subnet is for unrestricted callers only."""
     from jen.services.access import subnet6_visible
 
     return subnet6_visible(subnet6_id, ids)
@@ -922,7 +931,7 @@ def names_a_subnet(view: "ClientSubject") -> bool:
         return True
     if view.leases6 or view.reservations6:
         # (Q134) what `authorize` left of a v6 lease or reservation was kept because its v6 subnet is paired to a v4
-        # subnet the caller may see - for an unrestricted caller nothing is judged, and this question is not asked
+        # subnet the caller may see, or (Q280) is given to the caller by its own id - for an unrestricted caller nothing is judged, and this question is not asked
         return True
     return any(_is_global(row) for row in view.reservations)
 
@@ -958,7 +967,7 @@ def authorize(
     if rule == "per_object":
         if accessible_ids is None:
             return subject
-        ids = {int(i) for i in accessible_ids}
+        ids = _ids_as_given(accessible_ids)
         leases4 = [row for row in subject.leases4 if _subnet_ok(row.get("subnet_id"), ids)]
         reservations = [row for row in subject.reservations if _subnet_ok(row.get("subnet_id"), ids) or _is_global(row)]
         device = subject.device

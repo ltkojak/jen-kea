@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% block title %}Add IPv6 Subnet{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>{{ icon("plus", "ico-lg") }} Add IPv6 Subnet</h1>
+    <p>Create a new DHCPv6 scope in Kea</p>
+</div>
+
+<div class="alert alert-warning">{{ icon("triangle-alert") }} This creates a brand new subnet in <code>kea-dhcp6.conf</code> on every Kea server that takes the change, and restarts the Kea IPv6 service. Kea will be briefly unavailable during restart. Jen records the subnet in the same step: if that cannot be saved, every server is put back as it was.</div>
+{% if layout_error %}<div class="alert alert-warning">{{ icon("triangle-alert") }} {{ layout_error }}</div>{% endif %}
+
+<div class="card u-48a0d2">
+    <form data-guard-unsaved method="POST" id="add-subnet-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="form-row">
+            <div class="form-group">
+                <label for="f-id">Subnet ID</label>
+                <input type="number" name="subnet_id" id="f-id" value="{{ suggested_id }}" min="1" class="u-72126d" aria-describedby="f-id-hint">
+                <div class="form-hint" id="f-id-hint">Next available: <code class="u-f045bb">{{ suggested_id }}</code> &nbsp;·&nbsp; Must be unique across the IPv6 subnets in Kea. IPv6 subnet IDs are a separate numbering from IPv4.</div>
+            </div>
+            <div class="form-group">
+                <label for="f-name">Friendly Name</label>
+                <input type="text" name="name" id="f-name" placeholder="e.g. Guest WiFi" maxlength="50" aria-describedby="f-name-hint">
+                <div class="form-hint" id="f-name-hint">Shown throughout Jen instead of the raw subnet ID</div>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label for="f-cidr">Prefix</label>
+            <input type="text" name="cidr" id="f-cidr" placeholder="e.g. 2001:db8:80::/64" class="u-72126d" aria-describedby="f-cidr-hint">
+            <div class="form-hint" id="f-cidr-hint">The full IPv6 network for this subnet, as a network address with its length</div>
+        </div>
+
+        <div class="form-group">
+            <label for="f-pool">Address Pool</label>
+            <input type="text" name="pool" id="f-pool" placeholder="e.g. 2001:db8:80::100-2001:db8:80::1ff or 2001:db8:80::/112" class="u-72126d" aria-describedby="f-pool-hint">
+            <div class="form-hint" id="f-pool-hint">Optional &nbsp;·&nbsp; Must fall within the prefix above &nbsp;·&nbsp; A range or a prefix. A subnet with no pool hands out only reservations and delegated prefixes.</div>
+        </div>
+
+        <fieldset class="form-group u-af512e">
+            <legend class="stat-label">Prefix delegation pool (optional, one here, more on the Edit page)</legend>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="f-pd_prefix">Prefix</label>
+                    <input type="text" name="pd_prefix" id="f-pd_prefix" placeholder="e.g. 2001:db8:8000::" class="u-72126d">
+                </div>
+                <div class="form-group">
+                    <label for="f-pd_prefix_len">Prefix length</label>
+                    <input type="number" name="pd_prefix_len" id="f-pd_prefix_len" placeholder="e.g. 48" min="1" max="128">
+                </div>
+                <div class="form-group">
+                    <label for="f-pd_delegated_len">Delegated length</label>
+                    <input type="number" name="pd_delegated_len" id="f-pd_delegated_len" placeholder="e.g. 56" min="1" max="128">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="f-pd_excluded_prefix">Excluded prefix</label>
+                    <input type="text" name="pd_excluded_prefix" id="f-pd_excluded_prefix" placeholder="optional" class="u-72126d">
+                </div>
+                <div class="form-group">
+                    <label for="f-pd_excluded_len">Excluded prefix length</label>
+                    <input type="number" name="pd_excluded_len" id="f-pd_excluded_len" placeholder="optional" min="1" max="128">
+                </div>
+            </div>
+            <div class="form-hint">Each client is delegated a prefix of the delegated length out of the pool. The pool need not lie inside the subnet prefix. An excluded prefix lies inside the pool and is longer than the delegated length.</div>
+        </fieldset>
+
+        <div class="form-row">
+            <div class="form-group">
+                <label for="f-preferred">Preferred Lifetime (seconds)</label>
+                <input type="number" name="preferred_lifetime" id="f-preferred" placeholder="e.g. 3600" min="1" aria-describedby="f-preferred-hint">
+                <div class="form-hint" id="f-preferred-hint">Optional</div>
+            </div>
+            <div class="form-group">
+                <label for="f-lifetime">Valid Lifetime (seconds)</label>
+                <input type="number" name="valid_lifetime" id="f-lifetime" placeholder="e.g. 7200" min="1" aria-describedby="f-lifetime-hint">
+                <div class="form-hint" id="f-lifetime-hint">Optional &nbsp;·&nbsp; Must be at least the Preferred Lifetime</div>
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label for="f-renew">Renew Timer / T1 (seconds)</label>
+                <input type="number" name="renew_timer" id="f-renew" placeholder="e.g. 1000" min="0" aria-describedby="f-renew-hint">
+                <div class="form-hint" id="f-renew-hint">Optional</div>
+            </div>
+            <div class="form-group">
+                <label for="f-rebind">Rebind Timer / T2 (seconds)</label>
+                <input type="number" name="rebind_timer" id="f-rebind" placeholder="e.g. 2000" min="0" aria-describedby="f-rebind-hint">
+                <div class="form-hint" id="f-rebind-hint">Optional</div>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label for="f-dns">DNS Servers</label>
+            <input type="text" name="dns_servers" id="f-dns" placeholder="e.g. 2001:4860:4860::8888,2001:4860:4860::8844" class="u-72126d" aria-describedby="f-dns-hint">
+            <div class="form-hint" id="f-dns-hint">Optional &nbsp;·&nbsp; Comma-separated &nbsp;·&nbsp; DHCPv6 carries no default-gateway option; that comes from Router Advertisement.</div>
+        </div>
+
+        <div class="form-row">
+            <div class="form-group">
+                <label for="f-network">Shared Network</label>
+                <select name="shared_network" id="f-network" aria-describedby="f-network-hint">
+                    <option value="">— none (top-level subnet) —</option>
+                    {% for n in shared_networks %}<option value="{{ n }}">{{ n }}</option>{% endfor %}
+                </select>
+                <div class="form-hint" id="f-network-hint">Optional. Subnets in one shared network share pool space and client classification.</div>
+            </div>
+            <div class="form-group">
+                <label for="f-paired">Paired IPv4 subnet</label>
+                <select name="paired_v4_id" id="f-paired" aria-describedby="f-paired-hint">
+                    <option value="">— none —</option>
+                    {% for sid, info in subnets4.items() %}<option value="{{ sid }}">{{ info.name }} ({{ info.cidr }})</option>{% endfor %}
+                </select>
+                <div class="form-hint" id="f-paired-hint">Optional. A paired subnet shows beside its IPv4 subnet, and an account that may see the IPv4 subnet may see this one.</div>
+            </div>
+        </div>
+
+        <div class="u-acb4b5">
+            <button type="button" class="btn btn-primary" id="create-subnet-btn">{{ icon("plus") }} Create Subnet</button>
+            <a href="/subnets" class="btn btn-secondary">Cancel</a>
+        </div>
+    </form>
+
+    <!-- In-page confirmation panel: no native dialogs, works on iOS -->
+    <div id="confirm-panel" style="display:none;margin-top:16px;
+         background:var(--surface2);border:1px solid var(--warning);
+         border-radius:var(--radius);padding:16px;">
+        <div class="u-bae250">
+            <span class="u-6745f5">{{ icon("triangle-alert") }}</span>
+            <div class="u-97445a">
+                <div class="u-a27006">Create this subnet and restart Kea IPv6?</div>
+                <div class="u-c0a2eb">
+                    kea-dhcp6 will be briefly unavailable while it restarts. Existing leases are not affected.
+                </div>
+                <div id="change-summary" class="u-1306cf"></div>
+                <div class="u-a76d59">
+                    <button type="button" class="btn btn-primary" id="confirm-create-btn">{{ icon("circle-check") }} Yes, create it</button>
+                    <button type="button" class="btn btn-secondary" id="confirm-cancel-btn">✕ Cancel</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script nonce="{{ csp_nonce }}">
+document.getElementById('add-subnet-form').addEventListener('submit', function(e) { e.preventDefault(); });
+document.getElementById('create-subnet-btn').addEventListener('click', showConfirm);
+document.getElementById('confirm-create-btn').addEventListener('click', submitForm);
+document.getElementById('confirm-cancel-btn').addEventListener('click', hideConfirm);
+
+function showConfirm() {
+    var id     = document.getElementById('f-id').value.trim();
+    var name   = document.getElementById('f-name').value.trim();
+    var cidr   = document.getElementById('f-cidr').value.trim();
+    var pool   = document.getElementById('f-pool').value.trim();
+    var pd     = document.getElementById('f-pd_prefix').value.trim();
+    var errs   = [];
+
+    if (!id) errs.push('Subnet ID is required.');
+    if (!name) errs.push('Friendly name is required.');
+    if (!cidr) errs.push('Prefix is required.');
+
+    var summary = document.getElementById('change-summary');
+    var okBtn = document.getElementById('confirm-create-btn');
+    if (errs.length) {
+        summary.innerHTML = '<span class="u-497726">' + errs.join('<br>') + '</span>';
+        okBtn.disabled = true;
+    } else {
+        var net = document.getElementById('f-network').value;
+        summary.innerHTML =
+            '<div><span class="u-5872de">Subnet ID:</span> <span class="u-dc2e42">' + escapeHtml(id) + '</span></div>' +
+            '<div><span class="u-5872de">Name:</span> <span class="u-dc2e42">' + escapeHtml(name) + '</span></div>' +
+            '<div><span class="u-5872de">Prefix:</span> <span class="u-dc2e42">' + escapeHtml(cidr) + '</span></div>' +
+            (pool ? '<div><span class="u-5872de">Pool:</span> <span class="u-dc2e42">' + escapeHtml(pool) + '</span></div>' : '') +
+            (pd ? '<div><span class="u-5872de">Delegation pool:</span> <span class="u-dc2e42">' + escapeHtml(pd) + '/' + escapeHtml(document.getElementById('f-pd_prefix_len').value) + ' to /' + escapeHtml(document.getElementById('f-pd_delegated_len').value) + '</span></div>' : '') +
+            (net ? '<div><span class="u-5872de">Shared network:</span> <span class="u-dc2e42">' + escapeHtml(net) + '</span></div>' : '');
+        okBtn.disabled = false;
+    }
+    document.getElementById('confirm-panel').style.display = '';
+    document.getElementById('confirm-panel').scrollIntoView({behavior:'smooth', block:'nearest'});
+}
+
+function hideConfirm() {
+    document.getElementById('confirm-panel').style.display = 'none';
+}
+
+function submitForm() {
+    document.getElementById('add-subnet-form').onsubmit = null;
+    document.getElementById('add-subnet-form').submit();
+}
+</script>
+{% endblock %}

@@ -186,7 +186,7 @@
   {
     "id": "watchdog",
     "name": "Host Watchdog",
-    "version": "1.3.0",
+    "version": "1.3.1",
     "description": "Probes chosen hosts on a schedule and alerts when one stops answering, and again when it comes back — the gap Network Discovery leaves, since it only alerts on a new unknown host appearing. Ping (unprivileged ICMP) or TCP connect, added from a Kea reservation, an IPAM Lite entry, or any IP. 7-day uptime, per-target history, a JSON API.",
     "author": "Matthew Thibodeau",
     "requires_jen": "7.4.0",
@@ -230,8 +230,8 @@
         "sql": "ALTER TABLE wd_targets MODIFY COLUMN ip VARCHAR(45) NOT NULL"
       }
     ],
-    "download_url": "https://github.com/ltkojak/jen-plugin-watchdog/raw/v1.3.0",
-    "sha256": "6203194c9c3675edafba1ebab8427b4a00e8af30f365f552a8761a78f08aca5d",
+    "download_url": "https://github.com/ltkojak/jen-plugin-watchdog/raw/v1.3.1",
+    "sha256": "bfb97ebcb37a190d895cf17651772eaf834eec99f700c0926414af06119c345f",
     "changelog_url": "https://github.com/ltkojak/jen-plugin-watchdog/blob/main/CHANGELOG.md",
     "source_url": "https://github.com/ltkojak/jen-plugin-watchdog",
     "os_packages": [
@@ -242,7 +242,7 @@
   {
     "id": "dns-sync",
     "name": "Local DNS Sync",
-    "version": "1.3.0",
+    "version": "1.3.1",
     "description": "Pushes DHCP names into Pi-hole or AdGuard Home local DNS so hostnames like nas.lan resolve without Kea DDNS — Jen only ever touches records it created itself (a ledger), and an Unbound export is offered for setups with no API. AAAA records for IPv6 addresses are an option per DNS server, off until chosen.",
     "author": "Matthew Thibodeau",
     "requires_jen": "7.4.0",
@@ -296,8 +296,8 @@
         "sql": "ALTER TABLE ds_targets ADD COLUMN publish_ipv6 TINYINT(1) NOT NULL DEFAULT 0"
       }
     ],
-    "download_url": "https://github.com/ltkojak/jen-plugin-dns-sync/raw/v1.3.0",
-    "sha256": "c01699204d2377052a6c8d0e67277761b9fb31204e2c5189e72d9410e83a91b8",
+    "download_url": "https://github.com/ltkojak/jen-plugin-dns-sync/raw/v1.3.1",
+    "sha256": "bea2c27fd53b6ff13bac0d0752125e365aea9dbaa6a75054c332858c6dcf7c0e",
     "changelog_url": "https://github.com/ltkojak/jen-plugin-dns-sync/blob/main/CHANGELOG.md",
     "source_url": "https://github.com/ltkojak/jen-plugin-dns-sync",
     "plugin_api": 3

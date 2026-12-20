@@ -110,7 +110,14 @@ def _get_subnets6_data(accessible_v4_ids) -> list:
     visible = {
         subnet_id: info
         for subnet_id, info in extensions.SUBNET6_MAP.items()
-        if subnet6_visible(subnet_id, accessible_v4_ids, all_subnets=current_user.all_subnets)
+        if subnet6_visible(
+            subnet_id,
+            accessible_v4_ids,
+            all_subnets=current_user.all_subnets,
+            own6_ids=getattr(
+                current_user, "subnet6_access_list", ()
+            ),  # (Q280) the IPv6 subnets the account is given by their own id
+        )
     }
     return __cards.subnet6_cards(visible)
 

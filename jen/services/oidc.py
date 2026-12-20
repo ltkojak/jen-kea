@@ -263,7 +263,7 @@ def find_or_create_user(claims: dict) -> tuple[dict | None, str]:
 
     with jen_db() as db, db.cursor() as cur:
         cur.execute(
-            "SELECT id, username, role, session_timeout, subnet_access, "
+            "SELECT id, username, role, session_timeout, subnet_access, subnet6_access, "
             "token_version, must_change_password, auth_provider, external_id "
             "FROM users WHERE auth_provider='oidc' AND external_id=%s",
             (sub,),
@@ -321,7 +321,7 @@ def find_or_create_user(claims: dict) -> tuple[dict | None, str]:
         audit("oidc_create", username, f"role={role} sub={sub} subnet_access={subnet_access or 'all'}")
 
         cur.execute(
-            "SELECT id, username, role, session_timeout, subnet_access, "
+            "SELECT id, username, role, session_timeout, subnet_access, subnet6_access, "
             "token_version, must_change_password, auth_provider, external_id "
             "FROM users WHERE id=%s",
             (new_id,),
@@ -348,6 +348,7 @@ def establish_session(row: dict, detail: str) -> None:
         row.get("session_timeout"),
         row.get("subnet_access"),
         row.get("must_change_password"),
+        row.get("subnet6_access"),
     )
     session.clear()
     login_user(user)
@@ -363,6 +364,8 @@ def establish_session(row: dict, detail: str) -> None:
         "role": user.role,
         "session_timeout": user.session_timeout,
         "subnet_access": row.get("subnet_access"),
+        # (Q280) the IPv6 subnets the account is given by their own id; an SSO sign-in never writes it (the claim map names IPv4 ids), so an administrator's list stays
+        "subnet6_access": row.get("subnet6_access"),
         "token_version": row.get("token_version", 0),
         "must_change_password": bool(row.get("must_change_password")),
         # v5.69.0-beta.2 (Q171): the password this session was opened under (`load_user` ends the session when it changes); "" for an SSO row, which never selected one

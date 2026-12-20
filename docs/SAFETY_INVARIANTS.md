@@ -1870,7 +1870,7 @@ IPv6 reservation carries its family (`6~<subnet>~<type>~<hex>`), so it is never 
 **Rule.** `kea_store.reservations6` and `reservation6_page` return the rows with `config_read`: on an install whose hosts rows come from `[kea6_db]`, the reservations of kea-dhcp6's configuration FILE
 are asked of kea-dhcp6 and may be missing (`CONFIG6_NOT_SHOWN`). A page that only LISTS may show Kea's tables alone and must print that sentence. Every other reader must not take a partial reading
 for the whole: a caller in `jen/` or `plugins/` either passes `whole=True` (asked of kea-dhcp6 now; raises when it does not answer: anything that leaves Jen or decides a write), or `complete=True`
-(the reading the door already has, a few seconds old at most; raises the kept refusal and asks nothing again: a count, a filter, a stored figure), or keeps the answer and reads its `config_read` or
+(the reading the door already has, a few seconds old at most; raises the kept refusal and asks nothing again: a count, a filter, a stored figure, and the REST list of reservations (`GET /api/v1/reservations6`), which refuses a partial list exactly as `whole=True` does and answers from a reading at most `CONFIG_TTL` seconds old), or keeps the answer and reads its `config_read` or
 `config_sentence`. `reservation6_counts`, `reserved6_clients` and `reservation6_by_key` are complete by construction. A count that was not read is `None` with the sentence, never the number of the
 rows that happened to be read; a single edit or delete reads fresh and whole before it decides.
 **Established.** Q278 (the pass on 7.4.0-beta.1, row BZ10, its one P1: with kea-dhcp6 stopped the dashboard cards, `/metrics`, the history snapshot, the Reserved filter and Search counted the
@@ -1912,11 +1912,11 @@ its scope, and an IPv6 subnet with no pair is heard by channels with no scope on
 - `tests/test_q278_alerts.py::TestWhichChannelsHearAnIpv6Subnet`
 - `tests/test_q279_api6.py::TestAKeyReachesIpv6OnlyThroughThePair`
 
-### RBAC-007 - An API key reaches an IPv6 subnet only through the IPv4 subnet it is paired with
-**Rule.** An API key's subnet list is a list of IPv4 subnet ids. What a key may be answered about in IPv6 is `access.scope6_for_key(key)`: the IPv6 subnets `subnet6_visible` allows for it, which are
-every IPv6 subnet for a key with every subnet and otherwise only those whose paired IPv4 subnet id is in the key's list. An IPv6 subnet with no pair, and kea-dhcp6's global reservations (subnet 0,
-`scope6_for_key(key, with_global=True)`), are for a key with every subnet only. An IPv6 subnet id is never compared with the key's IPv4 ids (the two are separate numbering spaces), a stored list that
-cannot be read is no subnet, and an IPv6 subnet, lease or reservation the key may not see is answered as one that does not exist (RBAC-002): the `subnet` filter of a list names no subnet, an object is a 404.
+### RBAC-007 - An API key reaches an IPv6 subnet through the IPv4 subnet it is paired with, or by the IPv6 subnet's own id
+**Rule.** An API key has two lists: `subnet_access`, a list of IPv4 subnet ids, and (from Q280) `subnet6_access`, a list of IPv6 subnet ids. What a key may be answered about in IPv6 is `access.scope6_for_key(key)`: the IPv6 subnets `subnet6_visible` allows for it, which are
+every IPv6 subnet for a key with every subnet and otherwise those whose paired IPv4 subnet id is in the key's IPv4 list and those whose own id is in the key's IPv6 list. An IPv6 subnet with neither, and kea-dhcp6's global reservations (subnet 0,
+`scope6_for_key(key, with_global=True)`, which no list can give), are for a key with every subnet only. An IPv6 subnet id is never compared with the key's IPv4 ids (the two are separate numbering spaces), NULL, `[]` and a stored list that
+cannot be read are no subnet (`api_auth.key_subnet6_ids`, on the one reader `user.read_subnet_scope`), a key is given only IPv6 subnets its creator can see (`accessible_subnet6_map()`), and an IPv6 subnet, lease or reservation the key may not see is answered as one that does not exist (RBAC-002): the `subnet` filter of a list names no subnet, an object is a 404.
 Every IPv6 route of the REST API reads through the door with that scope, and answers 404 while IPv6 is off, after the key is checked.
 **Established.** Q279 (the REST API's IPv6 routes, 7.4.0-beta.2).
 **Enforced at.** `jen/services/access.py` (`subnet6_map_for_key`, `scope6_for_key`), `jen/routes/api.py` (`api_v1_subnets6`, `api_v1_leases6`, `api_v1_leases6_by_duid`, `api_v1_reservations6`, `api_v1_reservation6_create`, `api_v1_reservation6_delete_by_key`).
@@ -1925,6 +1925,27 @@ Every IPv6 route of the REST API reads through the door with that scope, and ans
 - `tests/test_q279_api6.py::TestIpv6Off`
 - `tests/test_q279_api6.py::TestCreate`
 - `tests/test_q279_api6.py::TestDelete`
+- `tests/test_q280_scope6_api.py::TestAnApiKey`
+- `tests/test_q280_scope6.py::TestTheApiKeysPage`
+
+### RBAC-008 - An IPv6 subnet is visible to an account through its pair or by its own id, and nowhere else
+**Rule.** An IPv6 subnet is visible to a caller who has every subnet, or whose IPv4 list holds the IPv4 subnet it is paired with, or whose own IPv6 list (`users.subnet6_access`, `api_keys.subnet6_access`, migration 46) holds its id: ONE rule,
+`access.subnet6_visible(subnet6_id, v4_ids, *, all_subnets, own6_ids)`. NULL, `[]` and a stored value that cannot be read are no IPv6 subnet (`user.read_subnet_scope`); NULL is never every subnet (that is `subnet_access` NULL); subnet 0, kea-dhcp6's global
+reservations, is in no list and is for an account with every subnet only; an upgrade changes nobody's view because every stored list is NULL. The own ids travel to the Flask-free services in one value, `access.CallerSubnets` (`access.session_subnets()`), and
+every copy of it keeps the type (`client_subject._ids_as_given`): a plain `set(...)` of it is the pair rule alone, which is never wider. The own list is set only by the Users page and the API keys page (`users._subnet6_access_from_form`, `scope6_form`), an unknown
+id refuses the form whole, a single sign-on account keeps the list as stored, and a page that does not offer the list (IPv6 off, no IPv6 subnet) neither shows nor changes a stored one. Alert channels and the three plugins judge IPv6 through the pair only (RBAC-006).
+**Established.** Q280 (decisions D3 to D5).
+**Enforced at.** `jen/services/access.py` (`subnet6_visible`, `CallerSubnets`, `session_subnets`, `can_access_subnet6`, `accessible_subnet6_map`, `subnet6_map_for_key`); the column is named by no other reader (`tests/test_ipv6_access.py`).
+**Tests.**
+- `tests/test_q280_rule.py::TestTheRule`
+- `tests/test_q280_rule.py::TestACallerSubnetsValueCarriesTheOwnList`
+- `tests/test_q280_rule.py::TestTheReadersOfAStoredList`
+- `tests/test_q280_rule.py::TestAuthorizeKeepsTheOwnList`
+- `tests/test_q280_scope6.py::TestASessionAccount`
+- `tests/test_q280_scope6.py::TestTheUsersPage`
+- `tests/test_q280_scope6.py::TestTheAccountIsLoaded`
+- `tests/test_ipv6_access.py::TestTheSourceHoldsTheRuleInOnePlace`
+- `tests/test_migrations.py::TestMigration46Subnet6Access`
 
 ### KEASTORE-033 - A DUID is linked to a device from what kea-dhcp6 captured or by hand, and only for a DUID the caller can see
 **Rule.** `device_duids` holds which device a DUID belongs to. A row is written in two ways only: `device_duids.learn`, from a lease on which

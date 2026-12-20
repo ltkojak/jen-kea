@@ -58,7 +58,11 @@
                     {% endif %}
                 {% endfor %}
                 {{ names | join(', ') or '—' }}
-            {% endif %}
+            {% endif %}{% if subnet6_choices and u.role != 'superadmin' and u.subnet_ids is not none and u.subnet6_ids %}
+            {# (Q280) the IPv6 subnets this account is given by their own id, beside the IPv4 subnets above #}
+            {% set names6 = [] %}
+            {% for c in subnet6_choices %}{% if c.id in u.subnet6_ids %}{% set _ = names6.append(c.name) %}{% endif %}{% endfor %}
+            <div class="subnet6-own">IPv6: {{ names6 | join(', ') or '—' }}</div>{% endif %}
         </td>
         {# Q248 (addition 8) - the account's second factor in words: each method it has, or "None" (a phone row has no column heading, so it says what the words are about) #}
         <td data-m="secondary" class="u-6cb285">
@@ -78,7 +82,7 @@
         </td>
         <td data-m="trailing">
             <button type="button" class="btn btn-sm btn-secondary edit-user-btn" data-user-id="{{ u.id }}" aria-haspopup="dialog"
-                data-user='{{ {"id": u.id, "username": u.username, "role": u.role, "subnet_ids": u.subnet_ids, "timeout": u.session_timeout, "mfa": u.mfa_enrolled, "is_self": (u.id == current_user.id), "is_oidc": (u.auth_provider == "oidc"), "external_id": (u.external_id or "")} | tojson }}'>{{ icon("pencil") }} Edit</button>
+                data-user='{{ {"id": u.id, "username": u.username, "role": u.role, "subnet_ids": u.subnet_ids, "timeout": u.session_timeout, "mfa": u.mfa_enrolled, "is_self": (u.id == current_user.id), "is_oidc": (u.auth_provider == "oidc"), "external_id": (u.external_id or "")} | tojson }}'{% if subnet6_choices %} data-subnet6='{{ u.subnet6_ids | tojson }}'{% endif %}>{{ icon("pencil") }} Edit</button>
         </td>
     </tr>
     {% endfor %}
@@ -134,7 +138,16 @@
                 {% endfor %}
             </div>
             <div class="form-hint" id="f-subnet_ids-hint">Tick All Subnets, or the subnets this account may use - not both.</div>
-        </div>
+        </div>{% if subnet6_choices %}
+        <div class="form-group" id="add-subnet6-group">
+            <label id="f-subnet6_ids-label">IPv6 subnets of their own</label>
+            <div id="f-subnet6_ids" class="check-list" role="group" tabindex="-1" aria-labelledby="f-subnet6_ids-label" aria-describedby="f-subnet6_ids-hint">
+                {% for c in subnet6_choices %}
+                <label><input type="checkbox" name="subnet6_ids" value="{{ c.id }}"> {{ c.name }} ({{ c.cidr }}) - {% if c.paired %}paired with {{ c.paired }}{% else %}not paired{% endif %}</label>
+                {% endfor %}
+            </div>
+            <div class="form-hint" id="f-subnet6_ids-hint">An IPv6 subnet paired with an IPv4 subnet above is included already.</div>
+        </div>{% endif %}
         <div class="form-group">
             <label for="f-timeout">Session Timeout (minutes)</label>
             <input id="f-timeout" type="number" name="timeout" placeholder="{{ global_timeout }} (global default)" min="1" max="1440" class="u-046678" aria-describedby="f-timeout-hint">
@@ -180,7 +193,16 @@
             </div>
             <div class="form-hint" id="f-edit-subnet_ids-hint">Tick All Subnets, or the subnets this account may use - not both.</div>
             <div class="form-hint warn" id="edit-subnet-oidc-hint" hidden>Set by the identity provider at every sign-in (Subnet Mapping under Settings → Access &amp; Security → Single Sign-On), so it is not edited here.</div>
-        </div>
+        </div>{% if subnet6_choices %}
+        <div class="form-group" id="edit-subnet6-group">
+            <label id="f-edit-subnet6_ids-label">IPv6 subnets of their own</label>
+            <div id="f-edit-subnet6_ids" class="check-list" role="group" tabindex="-1" aria-labelledby="f-edit-subnet6_ids-label" aria-describedby="f-edit-subnet6_ids-hint">
+                {% for c in subnet6_choices %}
+                <label><input type="checkbox" name="subnet6_ids" value="{{ c.id }}"> {{ c.name }} ({{ c.cidr }}) - {% if c.paired %}paired with {{ c.paired }}{% else %}not paired{% endif %}</label>
+                {% endfor %}
+            </div>
+            <div class="form-hint" id="f-edit-subnet6_ids-hint">An IPv6 subnet paired with an IPv4 subnet above is included already.</div>
+        </div>{% endif %}
 
         <!-- Timeout -->
         <div class="form-group">
@@ -357,7 +379,39 @@ document.querySelectorAll('.edit-user-btn').forEach(function(btn) {
 document.getElementById('add-role').addEventListener('change', toggleAddSubnets);
 document.getElementById('edit-role').addEventListener('change', toggleEditSubnets);
 
-// A form the server refused: its dialog opens again with what was typed (the username, the role, the ticked subnets, the timeout - never a password). This runs while the
+{% if subnet6_choices %}
+// (Q280) the second list, "IPv6 subnets of their own": hidden with the Subnet Access list for a Superadmin and while All Subnets is ticked (the server stores none then), hidden for
+// a single sign-on account (its subnets are the identity provider's: the server keeps the list as stored), and ticked from what the account stores or what a refused form held.
+function tickSubnets6(listId, ids) {
+    var wanted = (ids || []).map(String);
+    document.querySelectorAll('#' + listId + ' input[name="subnet6_ids"]').forEach(function(box) { box.checked = wanted.indexOf(box.value) !== -1; });
+}
+
+function syncSubnets6(prefix, roleId, sso) {
+    var all = document.querySelector('#' + prefix + 'subnet_ids input[value="all"]');
+    var hide = !!sso || document.getElementById(roleId).value === 'superadmin' || !all || all.checked;
+    document.getElementById(prefix === 'f-' ? 'add-subnet6-group' : 'edit-subnet6-group').hidden = hide;
+    document.querySelectorAll('#' + prefix + 'subnet6_ids input[name="subnet6_ids"]').forEach(function(box) { box.disabled = hide; });
+}
+
+var openAddModal4 = openAddModal;
+openAddModal = function(opener) {
+    tickSubnets6('f-subnet6_ids', FORM_BACK && FORM_BACK.form === 'add' ? FORM_BACK.subnet6_ids : []);
+    openAddModal4(opener);
+    syncSubnets6('f-', 'add-role', false);
+};
+var openEditModal4 = openEditModal;
+openEditModal = function(u, opener) {
+    var back = FORM_BACK && FORM_BACK.form === 'edit' && String(FORM_BACK.id) === String(u.id) && FORM_BACK.subnet6_ids;
+    tickSubnets6('f-edit-subnet6_ids', back ? FORM_BACK.subnet6_ids : JSON.parse((opener && opener.dataset.subnet6) || '[]'));
+    openEditModal4(u, opener);
+    syncSubnets6('f-edit-', 'edit-role', !!u.is_oidc);
+};
+document.getElementById('f-subnet_ids').addEventListener('change', function() { syncSubnets6('f-', 'add-role', false); });
+document.getElementById('f-edit-subnet_ids').addEventListener('change', function() { syncSubnets6('f-edit-', 'edit-role', document.getElementById('f-edit-subnet_ids').hidden); });
+document.getElementById('add-role').addEventListener('change', function() { syncSubnets6('f-', 'add-role', false); });
+document.getElementById('edit-role').addEventListener('change', function() { syncSubnets6('f-edit-', 'edit-role', document.getElementById('f-edit-subnet_ids').hidden); });
+{% endif %}// A form the server refused: its dialog opens again with what was typed (the username, the role, the ticked subnets, the timeout - never a password). This runs while the
 // page is still loading, so base.html's field-error script, which runs once the page has loaded, finds the field on screen and puts the message beside it.
 (function() {
     if (!FORM_BACK) return;

@@ -392,6 +392,7 @@ class TestWritersAreSerialized:
             t.start()
         for t in threads:
             t.join(60)
+            assert not t.is_alive(), "a writer was still running 60 s after it started: a slow disk, not a lost write"
         assert not errors, errors
 
     def _writers(self):

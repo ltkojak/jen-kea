@@ -537,6 +537,15 @@ class TestLeases6:
             _get(client, "/api/v1/leases6", limit="x", page="y").status_code == 200
         )  # as the IPv4 route: a bad number is the default
 
+    def test_a_huge_page_is_an_empty_page_on_both_engines(self, client, either, keys):
+        # (Q280) `page` is capped as `limit` is: the SQL engine's OFFSET never leaves the database's range
+        for path in ("/api/v1/leases6", "/api/v1/reservations6"):
+            normal = _get(client, path).get_json()
+            r = _get(client, path, page="99999999999999999999")
+            assert r.status_code == 200
+            body = r.get_json()
+            assert body["count"] == 0 and body["total"] == normal["total"] and normal["total"] > 0
+
     def test_a_key_sees_only_the_leases_of_its_subnets(self, client, either, keys):
         body = _get(client, "/api/v1/leases6", "scoped12").get_json()
         assert body["total"] == 3 and {r["subnet_id"] for r in body["leases"]} == {10, 3}
@@ -828,6 +837,19 @@ class TestDelete:
         sent = api_world.kea.sent("reservation-del")
         assert len(sent) == 1 and sent[0]["operation-target"] == "database" and sent[0]["subnet-id"] == 10
         assert "beta" not in [x["hostname"] for x in _get(client, "/api/v1/reservations6").get_json()["reservations"]]
+        assert _audits(db, "DELETE_RESERVATION6") == [f"[api-key:q279r_rw] key={K_BETA}"]
+
+    def test_a_note_clean_up_that_fails_after_kea_deleted_is_a_200_with_its_audit_row(
+        self, client, api_world, keys, db, monkeypatch
+    ):
+        # (Q280) the delete already happened in kea-dhcp6; the note is Jen's own annotation and the next delete cleans it
+        def boom(*args, **kwargs):
+            raise RuntimeError("Jen's database refused the note")
+
+        monkeypatch.setattr("jen.services.reservation_notes.forget", boom)
+        r = _delete(client, K_BETA)
+        assert r.status_code == 200 and r.get_json() == {"deleted": K_BETA}
+        assert len(api_world.kea.sent("reservation-del")) == 1
         assert _audits(db, "DELETE_RESERVATION6") == [f"[api-key:q279r_rw] key={K_BETA}"]
 
     def test_a_reservation_of_the_file_is_one_change_set_and_a_database_copy_that_remains_is_said(

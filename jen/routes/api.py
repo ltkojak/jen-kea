@@ -25,7 +25,9 @@ from jen.services import kea_store as __store
 from jen.services import pools as __pools
 from jen.services import reservation_notes as __notes
 from jen.services import reservations6_ops as __ops
+from jen.services import scope6_form as __scope6
 from jen.services.access import (
+    accessible_subnet6_map,
     diagnostic_surface,
     refusal_sentence,
     scope6_for_key,
@@ -892,7 +894,7 @@ def _page_of(args) -> tuple:
     except ValueError:
         limit = 200
     try:
-        page = max(1, int(args.get("page", 1)))
+        page = max(1, min(int(args.get("page", 1)), 1_000_000))  # (Q280) with `limit` 1000 the largest offset is 10^9
     except ValueError:
         page = 1
     return limit, page
@@ -1513,14 +1515,14 @@ def api_keys():
             if current_user.is_superadmin:
                 cur.execute(
                     "SELECT k.id, k.name, k.key_prefix, k.created_at, k.last_used, k.active, k.can_write, "
-                    "k.subnet_access, k.created_by, u.username as created_by_name "
+                    "k.subnet_access, k.subnet6_access, k.created_by, u.username as created_by_name "
                     "FROM api_keys k LEFT JOIN users u ON u.id = k.created_by "
                     "ORDER BY k.created_at DESC"
                 )
             else:
                 cur.execute(
                     "SELECT k.id, k.name, k.key_prefix, k.created_at, k.last_used, k.active, k.can_write, "
-                    "k.subnet_access, k.created_by, u.username as created_by_name "
+                    "k.subnet_access, k.subnet6_access, k.created_by, u.username as created_by_name "
                     "FROM api_keys k LEFT JOIN users u ON u.id = k.created_by "
                     "WHERE k.created_by = %s "
                     "ORDER BY k.created_at DESC",
@@ -1538,12 +1540,26 @@ def api_keys():
                     k["subnet_names"] = None
             else:
                 k["subnet_names"] = None
+            # (Q280) the IPv6 subnets the key is given by their own id, read as an account's is (a value that cannot be read is none); shown only where the page offers the list
+            if __scope6.offered():
+                from jen.models.user import read_subnet_scope
+
+                k["subnet6_names"] = [
+                    extensions.SUBNET6_MAP.get(i, {}).get("name", str(i))
+                    for i in (read_subnet_scope(k.get("subnet6_access")) or [])
+                ]
     except Exception as e:
         logger.error(f"Could not load API keys: {e}")
         flash("Could not load API keys. Check server logs for details.", "error")
     accessible_subnet_map = current_user.filter_subnet_map(extensions.SUBNET_MAP)
+    # (Q280) the second list: the IPv6 subnets the creator can see (every one for an account with every subnet), offered with IPv6 on and one IPv6 subnet in the config
+    subnet6_choices = __scope6.choices(accessible_subnet6_map()) if __scope6.offered() else []
     return render_template(
-        "api_keys.html", keys=keys, subnet_map=accessible_subnet_map, can_grant_all_subnets=current_user.all_subnets
+        "api_keys.html",
+        keys=keys,
+        subnet_map=accessible_subnet_map,
+        subnet6_choices=subnet6_choices,
+        can_grant_all_subnets=current_user.all_subnets,
     )
 
 
@@ -1569,15 +1585,19 @@ def api_keys_create():
     import json as _json
 
     subnet_ids_raw = request.form.getlist("subnet_ids")
+    # (Q280) a key may be given IPv6 subnets by their own id and no IPv4 subnet: its IPv4 list is then the EMPTY list (none), never NULL (every subnet)
+    raw6_all = [s for s in request.form.getlist("subnet6_ids") if s] if __scope6.offered() else []
     if current_user.all_subnets:
         # (Q248, BH1 and BH2) an unrestricted key is made ONLY by "all" alone. Nothing ticked used to read as "all" (one
         # click on the form: untick All Subnets, tick nothing), and "all" beside a subnet id read as "all" too (what a
         # browser sends when the page's script did not run and a subnet was ticked). Both are refused: the key a person
         # gets is never wider than the boxes that were ticked.
-        if not subnet_ids_raw:
+        if not subnet_ids_raw and not raw6_all:
             flash_field("subnet_ids", "Tick All Subnets or at least one subnet. No key was created.")
             return redirect(url_for("api.api_keys"))
-        if "all" in subnet_ids_raw:
+        if not subnet_ids_raw:
+            subnet_access = _json.dumps([])
+        elif "all" in subnet_ids_raw:
             if any(s != "all" for s in subnet_ids_raw):
                 flash_field("subnet_ids", "Tick All Subnets or named subnets, not both. No key was created.")
                 return redirect(url_for("api.api_keys"))
@@ -1591,10 +1611,23 @@ def api_keys_create():
     else:
         allowed = set(current_user.accessible_subnet_ids(extensions.SUBNET_MAP))
         ids = sorted({int(s) for s in subnet_ids_raw if is_whole(s) and int(s) in allowed})
-        if not ids:
+        if not ids and not any(is_whole(s) and int(s) in accessible_subnet6_map() for s in raw6_all):
             flash_field("subnet_ids", "Select at least one subnet this key should have access to.")
             return redirect(url_for("api.api_keys"))
         subnet_access = _json.dumps(ids)
+
+    # (Q280) the key's own IPv6 list, beside the IPv4 one: None where the key has every subnet or the page offers no list. A creator may give only the IPv6 subnets they
+    # can see: an unrestricted creator is refused for an id that is not an IPv6 subnet of Jen's; a restricted one has the ids outside its own scope dropped, as the IPv4 list is.
+    subnet6_access = None
+    if subnet_access is not None and __scope6.offered():
+        visible6 = accessible_subnet6_map()
+        raw6 = request.form.getlist("subnet6_ids")
+        if not current_user.all_subnets:
+            raw6 = [s for s in raw6 if is_whole(s) and int(s) in visible6]
+        ok6, subnet6_access = __scope6.read(raw6, visible6, __scope6.NOT_YOURS)
+        if not ok6:
+            flash_field("subnet6_ids", subnet6_access)
+            return redirect(url_for("api.api_keys"))
 
     # v5.34.0 (Q33) — write access is opt-in per key, off by default.
     can_write = 1 if request.form.get("can_write") == "1" else 0
@@ -1604,12 +1637,14 @@ def api_keys_create():
         with jen_db() as db:
             with db.cursor() as cur:
                 cur.execute(
-                    "INSERT INTO api_keys (name, key_hash, key_prefix, created_by, subnet_access, can_write) "
-                    "VALUES (%s,%s,%s,%s,%s,%s)",
-                    (name, key_hash, raw_key[:8], current_user.id, subnet_access, can_write),
+                    "INSERT INTO api_keys (name, key_hash, key_prefix, created_by, subnet_access, subnet6_access, can_write) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                    (name, key_hash, raw_key[:8], current_user.id, subnet_access, subnet6_access, can_write),
                 )
             db.commit()
         scope_desc = "all subnets" if subnet_access is None else f"subnets {subnet_access}"
+        if subnet6_access:
+            scope_desc += f", IPv6 subnets {subnet6_access}"
         audit(
             "API_KEY_CREATE",
             "api_keys",

@@ -1076,6 +1076,19 @@ def write_subnets6_config(subnet_dict: dict) -> None:
     app_config.write_subnets6(subnet_dict)
 
 
+def subnets6_with(subnet_dict: dict, subnet_id: int, name: str, cidr: str, paired_subnet4_id=None) -> dict:
+    """(Q280) A copy of the `[subnets6]` map with one entry added: the ONE place a route builds Jen's record of a new IPv6 subnet, so the pairing
+    key stays in this module (`tests/test_ipv6_access.py`). `paired_subnet4_id` None is an unpaired subnet."""
+    out = dict(subnet_dict)
+    out[subnet_id] = {"name": name, "cidr": cidr, "paired_subnet4_id": paired_subnet4_id}
+    return out
+
+
+def subnets6_without(subnet_dict: dict, subnet_id: int) -> dict:
+    """(Q280) A copy of the `[subnets6]` map without one entry."""
+    return {sid: info for sid, info in subnet_dict.items() if sid != subnet_id}
+
+
 def load_kea_servers(cfg: configparser.ConfigParser) -> list:
     return AppConfig.derive_kea_servers(cfg)
 

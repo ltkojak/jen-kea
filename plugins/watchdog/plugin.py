@@ -108,9 +108,24 @@ _DUE_SLACK_S = 60
 COULD_NOT_PROBE = "could not probe"
 _LOCAL_ERRNOS = frozenset({errno.EMFILE, errno.ENFILE, errno.ENOBUFS, errno.ENOMEM})
 # v1.3.0 - and, for an IPv6 target only, the errors that say THIS HOST has no IPv6 to ask with (the kernel has none, or there is
-# no route or no source address for it). Those are not an answer of the target. For an IPv4 target they stay a down host, as they
-# have been.
-_NO_IPV6_HERE_ERRNOS = frozenset({errno.EAFNOSUPPORT, errno.ENETUNREACH, errno.EADDRNOTAVAIL})
+# no source address for it). Those are not an answer of the target. For an IPv4 target they stay a down host, as they have been.
+# v1.3.1 - ENETUNREACH is not in the set: a router's "no route to destination" (ICMPv6 type 1 code 0) reaches a connecting socket
+# as ENETUNREACH as well, and that is the network's answer. It is "could not probe" only when this host has no route itself
+# (`_this_host_has_a_route6`).
+_NO_IPV6_HERE_ERRNOS = frozenset({errno.EAFNOSUPPORT, errno.EADDRNOTAVAIL})
+
+
+def _this_host_has_a_route6(address):
+    """v1.3.1 - Does THIS host have a route and a source address for the IPv6 `address`? A UDP `connect()` asks the kernel and
+    sends nothing. False for no IPv6 in the kernel, no route, no source address; True where the lookup succeeds, so an
+    ENETUNREACH of a TCP connect that came after it came from the network."""
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as probe:
+            probe.connect((address, 9))
+        return True
+    except OSError:
+        return False
+
 
 # History retention.
 _KEEP_CHECKS_DAYS = 7
@@ -570,7 +585,13 @@ def _probe_target(target):
                 with socket.create_connection((target["ip"], port), timeout=_TCP_CONNECT_TIMEOUT_S):
                     return True, round((time.monotonic() - start) * 1000), ""
             except OSError as e:
-                if e.errno in _LOCAL_ERRNOS or (v6 and e.errno in _NO_IPV6_HERE_ERRNOS):
+                if e.errno in _LOCAL_ERRNOS or (
+                    v6
+                    and (
+                        e.errno in _NO_IPV6_HERE_ERRNOS
+                        or (e.errno == errno.ENETUNREACH and not _this_host_has_a_route6(target["ip"]))
+                    )
+                ):
                     return _could_not_probe(e.strerror or e)
                 last_err = str(e)[:150]
                 continue

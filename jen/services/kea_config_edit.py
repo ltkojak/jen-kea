@@ -138,27 +138,42 @@ def patch_subnet6(cfg, subnet_id, new_pool, extra_pools, new_preferred, new_vali
     return cfg, changed
 
 
-def add_subnet4(cfg, block, shared_network=None):
-    """Append a new subnet4 block. Into the named shared network when
-    `shared_network` is given (must already exist). Returns
-    (new_cfg, "ok"|"idexists"|"nonetwork"). The new id must be unique
-    across every subnet, top-level or nested."""
+#: (Q280) the two families a subnet or shared-network mutator works on: (the daemon's section, the key a subnet list is under)
+_FAM4 = ("Dhcp4", "subnet4")
+_FAM6 = ("Dhcp6", "subnet6")
+
+
+def _add_subnet(cfg, fam, block, shared_network):
+    dhcp_key, subnet_key = fam
     cfg = copy.deepcopy(cfg)
     block = copy.deepcopy(
         block
     )  # the caller keeps its own object (Q174): editing it afterward must not edit the returned config
     new_id = block.get("id")
-    d4 = cfg.setdefault("Dhcp4", {})
-    if any(s.get("id") == new_id for s in _iter_subnets(cfg, "Dhcp4", "subnet4")):
+    section = cfg.setdefault(dhcp_key, {})
+    if any(s.get("id") == new_id for s in _iter_subnets(cfg, dhcp_key, subnet_key)):
         return cfg, "idexists"
     if shared_network:
-        for sn in d4.get("shared-networks") or []:
+        for sn in section.get("shared-networks") or []:
             if isinstance(sn, dict) and sn.get("name") == shared_network:
-                sn.setdefault("subnet4", []).append(block)
+                sn.setdefault(subnet_key, []).append(block)
                 return cfg, "ok"
         return cfg, "nonetwork"
-    d4.setdefault("subnet4", []).append(block)
+    section.setdefault(subnet_key, []).append(block)
     return cfg, "ok"
+
+
+def add_subnet4(cfg, block, shared_network=None):
+    """Append a new subnet4 block. Into the named shared network when
+    `shared_network` is given (must already exist). Returns
+    (new_cfg, "ok"|"idexists"|"nonetwork"). The new id must be unique
+    across every subnet, top-level or nested."""
+    return _add_subnet(cfg, _FAM4, block, shared_network)
+
+
+def add_subnet6(cfg, block, shared_network=None):
+    """(Q280) `add_subnet4` for kea-dhcp6: append a new subnet6 block to `Dhcp6`, or to the named shared network of `Dhcp6`. Same codes."""
+    return _add_subnet(cfg, _FAM6, block, shared_network)
 
 
 def add_hook_library(cfg, library: str):
@@ -184,76 +199,111 @@ def add_hook_library(cfg, library: str):
     return cfg, "ok"
 
 
-def delete_subnet4(cfg, subnet_id):
-    """Remove a subnet4 block by id, wherever it lives (top-level or
-    inside a shared network). Returns (new_cfg, "ok"|"notfound")."""
+def _delete_subnet(cfg, fam, subnet_id):
+    dhcp_key, subnet_key = fam
     cfg = copy.deepcopy(cfg)
-    d4 = cfg.get("Dhcp4")
-    if not isinstance(d4, dict):
+    section = cfg.get(dhcp_key)
+    if not isinstance(section, dict):
         return cfg, "notfound"
-    for container in (d4, *(sn for sn in (d4.get("shared-networks") or []) if isinstance(sn, dict))):
-        subs = container.get("subnet4")
+    for container in (section, *(sn for sn in (section.get("shared-networks") or []) if isinstance(sn, dict))):
+        subs = container.get(subnet_key)
         if not isinstance(subs, list):
             continue
         kept = [s for s in subs if s.get("id") != subnet_id]
         if len(kept) != len(subs):
-            container["subnet4"] = kept
+            container[subnet_key] = kept
             return cfg, "ok"
     return cfg, "notfound"
 
 
+def delete_subnet4(cfg, subnet_id):
+    """Remove a subnet4 block by id, wherever it lives (top-level or
+    inside a shared network). Returns (new_cfg, "ok"|"notfound")."""
+    return _delete_subnet(cfg, _FAM4, subnet_id)
+
+
+def delete_subnet6(cfg, subnet_id):
+    """(Q280) `delete_subnet4` for kea-dhcp6. Same codes."""
+    return _delete_subnet(cfg, _FAM6, subnet_id)
+
+
+def _shared_networks_of(cfg, dhcp_key):
+    section = cfg.get(dhcp_key)
+    return (
+        section.get("shared-networks")
+        if isinstance(section, dict) and isinstance(section.get("shared-networks"), list)
+        else None
+    )
+
+
 def _shared_networks4(cfg):
-    d4 = cfg.get("Dhcp4")
-    return d4.get("shared-networks") if isinstance(d4, dict) and isinstance(d4.get("shared-networks"), list) else None
+    return _shared_networks_of(cfg, "Dhcp4")
 
 
-def create_shared_network4(cfg, name, interface=None):
-    """Add an empty shared network. Returns (new_cfg, "ok"|"exists")."""
+def _create_shared_network(cfg, fam, name, interface):
+    dhcp_key, subnet_key = fam
     cfg = copy.deepcopy(cfg)
-    nets = cfg.setdefault("Dhcp4", {}).setdefault("shared-networks", [])
+    nets = cfg.setdefault(dhcp_key, {}).setdefault("shared-networks", [])
     if any(isinstance(n, dict) and n.get("name") == name for n in nets):
         return cfg, "exists"
-    block = {"name": name, "subnet4": []}
+    block = {"name": name, subnet_key: []}
     if interface:
         block["interface"] = interface
     nets.append(block)
     return cfg, "ok"
 
 
-def delete_shared_network4(cfg, name):
-    """Remove a shared network. Refuses when it still has subnets (moving
-    them out is a separate step). Returns
-    (new_cfg, "ok"|"notfound"|"notempty")."""
+def create_shared_network4(cfg, name, interface=None):
+    """Add an empty shared network. Returns (new_cfg, "ok"|"exists")."""
+    return _create_shared_network(cfg, _FAM4, name, interface)
+
+
+def create_shared_network6(cfg, name, interface=None):
+    """(Q280) `create_shared_network4` for kea-dhcp6: `{"name": name, "subnet6": []}` in `Dhcp6.shared-networks`. Same codes."""
+    return _create_shared_network(cfg, _FAM6, name, interface)
+
+
+def _delete_shared_network(cfg, fam, name):
+    dhcp_key, subnet_key = fam
     cfg = copy.deepcopy(cfg)
-    nets = _shared_networks4(cfg)
+    nets = _shared_networks_of(cfg, dhcp_key)
     if nets is None:
         return cfg, "notfound"
     for i, n in enumerate(nets):
         if isinstance(n, dict) and n.get("name") == name:
-            if n.get("subnet4"):
+            if n.get(subnet_key):
                 return cfg, "notempty"
             nets.pop(i)
             return cfg, "ok"
     return cfg, "notfound"
 
 
-def move_subnet4(cfg, subnet_id, to_network):
-    """Move a subnet between containers. `to_network` is a shared network
-    name, or "" / None for top-level. The subnet dict is carried across
-    byte-identical. Returns
-    (new_cfg, "ok"|"notfound"|"nonetwork"|"nochange")."""
+def delete_shared_network4(cfg, name):
+    """Remove a shared network. Refuses when it still has subnets (moving
+    them out is a separate step). Returns
+    (new_cfg, "ok"|"notfound"|"notempty")."""
+    return _delete_shared_network(cfg, _FAM4, name)
+
+
+def delete_shared_network6(cfg, name):
+    """(Q280) `delete_shared_network4` for kea-dhcp6. Same codes."""
+    return _delete_shared_network(cfg, _FAM6, name)
+
+
+def _move_subnet(cfg, fam, subnet_id, to_network):
+    dhcp_key, subnet_key = fam
     cfg = copy.deepcopy(cfg)
-    d4 = cfg.get("Dhcp4")
-    if not isinstance(d4, dict):
+    section = cfg.get(dhcp_key)
+    if not isinstance(section, dict):
         return cfg, "notfound"
     target = to_network or None
 
     src = None  # (container_dict, index, current_network_name)
     for container, cur_name in (
-        (d4, None),
-        *((sn, sn.get("name")) for sn in (d4.get("shared-networks") or []) if isinstance(sn, dict)),
+        (section, None),
+        *((sn, sn.get("name")) for sn in (section.get("shared-networks") or []) if isinstance(sn, dict)),
     ):
-        subs = container.get("subnet4")
+        subs = container.get(subnet_key)
         if not isinstance(subs, list):
             continue
         for idx, s in enumerate(subs):
@@ -271,18 +321,91 @@ def move_subnet4(cfg, subnet_id, to_network):
     dest = None
     if target is not None:
         dest = next(
-            (sn for sn in (d4.get("shared-networks") or []) if isinstance(sn, dict) and sn.get("name") == target),
+            (sn for sn in (section.get("shared-networks") or []) if isinstance(sn, dict) and sn.get("name") == target),
             None,
         )
         if dest is None:
             return cfg, "nonetwork"
 
-    subnet = container["subnet4"].pop(idx)
+    subnet = container[subnet_key].pop(idx)
     if target is None:
-        d4.setdefault("subnet4", []).append(subnet)
+        section.setdefault(subnet_key, []).append(subnet)
     else:
-        dest.setdefault("subnet4", []).append(subnet)
+        dest.setdefault(subnet_key, []).append(subnet)
     return cfg, "ok"
+
+
+def move_subnet4(cfg, subnet_id, to_network):
+    """Move a subnet between containers. `to_network` is a shared network
+    name, or "" / None for top-level. The subnet dict is carried across
+    byte-identical. Returns
+    (new_cfg, "ok"|"notfound"|"nonetwork"|"nochange")."""
+    return _move_subnet(cfg, _FAM4, subnet_id, to_network)
+
+
+def move_subnet6(cfg, subnet_id, to_network):
+    """(Q280) `move_subnet4` for kea-dhcp6. Same codes."""
+    return _move_subnet(cfg, _FAM6, subnet_id, to_network)
+
+
+#: (Q280) the keys of a `pd-pools` entry Jen edits; every key beside them is kept on an entry whose three identity keys are unchanged
+PD_POOL_IDENTITY = ("prefix", "prefix-len", "delegated-len")
+PD_POOL_EDITED = (*PD_POOL_IDENTITY, "excluded-prefix", "excluded-prefix-len")
+
+
+def _pd_identity(entry):
+    import ipaddress
+
+    try:
+        return (
+            str(ipaddress.IPv6Address(str(entry.get("prefix")).strip())),
+            int(entry.get("prefix-len")),
+            int(entry.get("delegated-len")),
+        )
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+def set_pd_pools6(cfg, subnet_id, pd_pools):
+    """(Q280) Make the prefix-delegation pools of subnet6 `subnet_id` the list `pd_pools`, each `{"prefix", "prefix-len", "delegated-len"}` with an
+    optional `excluded-prefix` and `excluded-prefix-len`. Returns (new_cfg, "ok"|"nochange"|"notfound"). An entry the subnet already has under the
+    same prefix, prefix length and delegated length keeps every key Jen does not edit (`pool-id`, `option-data`, the class keys, `user-context`,
+    `comment`); its excluded prefix becomes the one given, or goes when none is given. An empty list removes `pd-pools`. The prefix is compared as an
+    address, so `2001:DB8::` and `2001:db8:0::` are one pool."""
+    cfg = copy.deepcopy(cfg)
+    for s in _iter_subnets(cfg, "Dhcp6", "subnet6"):
+        if s.get("id") != subnet_id:
+            continue
+        before = s.get("pd-pools")
+        kept = {}
+        for old in before if isinstance(before, list) else []:
+            if isinstance(old, dict) and _pd_identity(old) is not None:
+                kept.setdefault(_pd_identity(old), old)
+        after = []
+        for new in pd_pools or []:
+            entry = {k: new[k] for k in PD_POOL_EDITED if new.get(k) not in (None, "")}
+            old = kept.get(_pd_identity(new))
+            if old is not None:
+                merged = {k: v for k, v in old.items() if k not in PD_POOL_EDITED}
+                # the identity keys keep the spelling the file has, so an unchanged pool is an unchanged entry
+                merged = {**{k: old[k] for k in PD_POOL_IDENTITY}, **merged}
+                for k in ("excluded-prefix", "excluded-prefix-len"):
+                    if k in entry:
+                        merged[k] = entry[k]
+                if merged.get("excluded-prefix") == old.get("excluded-prefix") and merged.get(
+                    "excluded-prefix-len"
+                ) == old.get("excluded-prefix-len"):
+                    merged = old
+                entry = merged
+            after.append(entry)
+        if (before if isinstance(before, list) else []) == after:
+            return cfg, "nochange"
+        if after:
+            s["pd-pools"] = after
+        else:
+            s.pop("pd-pools", None)
+        return cfg, "ok"
+    return cfg, "notfound"
 
 
 # ── DHCP options hierarchy (v5.18.0 — Q12) ──────────────────────────────────

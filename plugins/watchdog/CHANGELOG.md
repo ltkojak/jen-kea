@@ -1,5 +1,15 @@
 # Host Watchdog Plugin — Changelog
 
+## [1.3.1] - 2026-12-20
+
+An IPv6 target behind a router that says "no route to destination" is a host that is down, not one that could not be probed. `requires_jen` (7.4.0) and `plugin_api` (3) are unchanged. No migration.
+
+### Fixed: "network is unreachable" from a router is the network's answer
+
+1.3.0 read every "network is unreachable" (`ENETUNREACH`) of a TCP connect to an IPv6 target as "this host has no IPv6", and stored no check. A router that answers a connect with an ICMPv6 "no route to destination" (type 1, code 0) reaches the socket as the same error, so a target behind such a router was *could not probe* for as long as the router said so: no check, no failure count, no down alert. Now the plugin asks the kernel whether this host itself has a route and a source address for the address (a UDP `connect()` to it, which sends nothing). When this host has none, the target is *could not probe*, as before. When it has one, the error came from the network and the check failed, so the target counts toward down after its failure threshold. "Address family not supported" and "cannot assign requested address" are still this host's own answer. An IPv4 target is unchanged. A ping is unchanged: `ping -6` exits 1 for a received unreachable (a failed check) and 2 only for an error of its own.
+
+The sentence of 1.3.0 that said so is corrected: on a Jen host with no IPv6 an IPv6 target is *could not probe*, and a TCP connect that fails with "address family not supported" or "cannot assign requested address", or with "network is unreachable" while this host itself has no route to the address (a UDP connect to it fails the same way), says so for an IPv6 target too. A router's answer is a down host, whichever of its codes it uses: "no route to destination", "no route to host", "administratively prohibited".
+
 ## [1.3.0] - 2026-12-19
 
 A target may be an IPv6 address, a probe that broke inside Jen is no longer a host that is down (BU19), and the Add Target picker says why it is empty when Jen could not read Kea's reservations (BV12). `requires_jen` is now 7.4.0, because the plugin imports the IPv6 names Jen 7.4.0 adds to `jen.plugin_api` (`ipv6_enabled`, `subnet6_map`, `reservations6`). `plugin_api` (3) is unchanged. One migration (5) widens a column.

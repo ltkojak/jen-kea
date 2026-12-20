@@ -745,5 +745,7 @@ class TestASingleSignOnAccountsRoleComesFirst:
         body = _src("jen/routes/users.py").split("def edit_user(", 1)[1]
         stored_role = body.index('if role is None:\n                    role = row["role"]')
         sso = body.index('if row["auth_provider"] == "oidc":')
-        scope = body.index("_subnet_access_from_form(subnet_ids_raw, role)")
+        scope = body.index(
+            "ok, subnet_access = _subnet_access_from_form("
+        )  # (Q280) the call carries the IPv6 list too and wraps
         assert stored_role < sso < scope
