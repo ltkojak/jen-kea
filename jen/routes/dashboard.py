@@ -222,6 +222,10 @@ def dashboard():
     subnets6 = _get_subnets6_data(
         set(accessible_subnet_map.keys())
     )  # (Q277, BY8) read once: the summary is computed from these cards
+    for (
+        _card
+    ) in subnets6:  # (Q281) a paired IPv6 subnet nests in its IPv4 card only where that card is drawn for this caller
+        _card["pair_drawn"] = _card["paired_v4_id"] in stats
     template_vars = {
         "stats": stats,
         "recent": recent,

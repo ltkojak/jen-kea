@@ -885,3 +885,260 @@ def test_38_an_ipv6_shared_network_and_subnet_added_moved_and_deleted_in_jen_are
             _s35_up(node)
         st.write_jen_config(st.jen_config())
         _s34_switch(False)
+
+
+# ── 39. IPv6 options, a client class and DDNS naming set in Jen, in kea-dhcp6's configuration FILE on both hosts (Q281) ──────────────────
+
+S39_SUBNET = 1
+S39_CLASS = "sys39cls"
+S39_IFACE = "eth39"
+S39_TEST = f"pkt.iface == '{S39_IFACE}'"
+S39_SUBNET_CODE, S39_SUBNET_DATA = 24, "sys39.example.com"
+S39_GLOBAL_CODE, S39_GLOBAL_DATA = 32, "3600"
+S39_SUFFIX = "sys39.example.com"
+S39_CODES = (S39_SUBNET_CODE, S39_GLOBAL_CODE)
+
+
+def _s39_summary(dhcp6):
+    """What a kea-dhcp6 `Dhcp6` section says about what the scenario sets, and nothing else: `{"subnet": [(code, data)], "global": [(code, data)], "class": its test or None,
+    "attached": the subnet's client classes, "suffix": the qualifying suffix, "updates": whether dhcp-ddns sends}`. Only the scenario's own option codes are kept."""
+    subnet = next(s for s in dhcp6["subnet6"] if s["id"] == S39_SUBNET)
+
+    def mine(options):
+        return sorted(
+            (o.get("code"), o.get("data"))
+            for o in options or []
+            if o.get("code") in S39_CODES and o.get("space", "dhcp6") == "dhcp6"
+        )
+
+    cls = next((c for c in dhcp6.get("client-classes") or [] if c.get("name") == S39_CLASS), None)
+    return {
+        "subnet": mine(subnet.get("option-data")),
+        "global": mine(dhcp6.get("option-data")),
+        "class": cls.get("test") if cls else None,
+        "attached": sorted(subnet.get("client-classes") or []),
+        "suffix": dhcp6.get("ddns-qualifying-suffix") or "",
+        "updates": bool((dhcp6.get("dhcp-ddns") or {}).get("enable-updates")),
+    }
+
+
+def _s39_in_daemon(node):
+    """The RUNNING kea-dhcp6 of that node, by its own `config-get`: the summary, or "unanswered". Only the summary is kept, never the reply."""
+    reply = st.kea_command(node.replace("sys-", ""), "config-get", st.KEA6_PORT)
+    if not reply or reply.get("result") != 0:
+        return "unanswered"
+    return _s39_summary(reply["arguments"]["Dhcp6"])
+
+
+def _s39_in_file(node):
+    return _s39_summary(json.loads(st.dexec(node, "cat", st.KEA6_CONF).stdout)["Dhcp6"])
+
+
+def _s39_states():
+    return {
+        node: {"daemon": _s39_in_daemon(node), "file": _s39_in_file(node), "running": _s35_running(node)}
+        for node in (st.KEA_A, st.KEA_B)
+    }
+
+
+def _s39_both_hosts(want, what):
+    """Wait until, on BOTH hosts, kea-dhcp6 runs and its own `config-get` and the file both satisfy `want(summary)`."""
+
+    def agree():
+        states = _s39_states()
+        return all(
+            s["running"] and s["daemon"] != "unanswered" and want(s["daemon"]) and want(s["file"])
+            for s in states.values()
+        )
+
+    try:
+        st.wait_for(agree, timeout=90, interval=3, what=what)
+    except AssertionError as e:
+        raise AssertionError(f"INVARIANT: {what}: {_s39_states()}") from e
+
+
+def _s39_nothing(s):
+    return (
+        s["subnet"] == []
+        and s["global"] == []
+        and s["class"] is None
+        and s["attached"] == []
+        and s["suffix"] == ""
+        and not s["updates"]
+    )
+
+
+def test_39_ipv6_options_a_class_and_ddns_naming_set_in_jen_are_in_kea_dhcp6s_file_on_both_hosts(stack):
+    """INVARIANT (Q281): with no Kea database, an IPv6 option set at subnet level and one at global level, an IPv6 client class made from the rule builder, attached to the subnet,
+    detached and deleted, and the DDNS naming of kea-dhcp6 saved (a qualifying suffix, `enable-updates` left false), then the two options removed, each through Jen's own pages as a
+    signed-in superadmin (the Subnets pages with `family=v6` and the DDNS Naming tab with `family=v6`), are written by Jen's change set, over SSH, into /etc/kea/kea-dhcp6.conf on BOTH
+    Kea hosts, and kea-dhcp6 is restarted on both. The witness after each step is the running daemon's own `config-get` (asked of each node) beside the file, and that kea-dhcp6 runs.
+    STAND-INS: as scenarios 35 and 38 (no systemd in a container: `compose/kea-node/systemctl` answers the helper's restart for a kea-dhcp6 unit with `keactl6`; no DHCPv6 client).
+    No D2 runs and `enable-updates` stays false, so the daemon sends nothing. Both files are put back as found afterward. NOT CHECKED BEFORE THE FIRST RUN: that the class page's
+    redirect for a save is a 302 on this stack (asserted below) and that the daemon holds the suffix under `ddns-qualifying-suffix` (asserted below as the daemon's own evidence)."""
+    web = st.Web().login()
+    nodes = (st.KEA_A, st.KEA_B)
+    originals = {node: st.dexec(node, "cat", st.KEA6_CONF).stdout for node in nodes}
+    for node in nodes:
+        _s35_up(node)
+    options_page = f"/subnets/options?family=v6&level=subnet&key={S39_SUBNET}"
+    class_page = "/subnets/classes/new?family=v6"
+    naming_page = "/ddns?tab=naming&family=v6"
+    try:
+        _s34_switch(True)
+        st.wait_for(
+            lambda: web.get(options_page, allow_redirects=False).status_code == 200,
+            timeout=90,
+            interval=3,
+            what="Jen's IPv6 gate open",
+        )
+        for node in nodes:
+            before = _s39_in_daemon(node)
+            assert before != "unanswered" and _s39_nothing(before), (
+                f"the scenario's premise: {node} holds none of what the scenario sets: {before}"
+            )
+            assert _s39_in_file(node) == before, f"the file and the daemon agree on {node}"
+
+        # an option at subnet level
+        r = web.post(
+            "/subnets/options/set",
+            data={
+                "family": "v6",
+                "level": "subnet",
+                "key": str(S39_SUBNET),
+                "code": str(S39_SUBNET_CODE),
+                "data": S39_SUBNET_DATA,
+            },
+            page=options_page,
+            allow_redirects=False,
+        )
+        assert r.status_code == 302, f"INVARIANT: the option set answers with a redirect: {r.status_code}"
+        _s39_both_hosts(
+            lambda s: s["subnet"] == [(S39_SUBNET_CODE, S39_SUBNET_DATA)] and s["global"] == [],
+            "after the subnet option, both hosts' kea-dhcp6 and file hold domain-search at subnet 1 and no global option",
+        )
+
+        # an option at global level
+        r = web.post(
+            "/subnets/options/set",
+            data={"family": "v6", "level": "global", "key": "", "code": str(S39_GLOBAL_CODE), "data": S39_GLOBAL_DATA},
+            page="/subnets/options?family=v6&level=global",
+            allow_redirects=False,
+        )
+        assert r.status_code == 302, f"INVARIANT: the option set answers with a redirect: {r.status_code}"
+        _s39_both_hosts(
+            lambda s: (
+                s["subnet"] == [(S39_SUBNET_CODE, S39_SUBNET_DATA)]
+                and s["global"] == [(S39_GLOBAL_CODE, S39_GLOBAL_DATA)]
+            ),
+            "after the global option, both hosts' kea-dhcp6 and file hold both options",
+        )
+
+        # a class from the rule builder
+        r = web.post(
+            "/subnets/classes/save",
+            data={
+                "family": "v6",
+                "is_new": "1",
+                "name": S39_CLASS,
+                "mode": "guided",
+                "combinator": "all",
+                "rule_field": "iface",
+                "rule_op": "equals",
+                "rule_value": S39_IFACE,
+            },
+            page=class_page,
+            allow_redirects=False,
+        )
+        assert r.status_code == 302, f"INVARIANT: the class save answers with a redirect: {r.status_code}"
+        _s39_both_hosts(
+            lambda s: s["class"] == S39_TEST and s["attached"] == [],
+            "after the class save, both hosts' kea-dhcp6 and file hold the class with the rule builder's expression and attach it nowhere",
+        )
+
+        # attached to the subnet, then detached
+        attach = {
+            "family": "v6",
+            "name": S39_CLASS,
+            "scope_level": "subnet",
+            "scope_key": str(S39_SUBNET),
+            "mode": "guard",
+        }
+        r = web.post("/subnets/classes/attach", data={**attach, "attach": "1"}, page=class_page, allow_redirects=False)
+        assert r.status_code == 302, f"INVARIANT: the attach answers with a redirect: {r.status_code}"
+        _s39_both_hosts(
+            lambda s: s["attached"] == [S39_CLASS] and s["class"] == S39_TEST,
+            "after the attach, both hosts' kea-dhcp6 and file name the class on subnet 1",
+        )
+        r = web.post("/subnets/classes/attach", data=attach, page=class_page, allow_redirects=False)
+        assert r.status_code == 302, f"INVARIANT: the detach answers with a redirect: {r.status_code}"
+        _s39_both_hosts(
+            lambda s: s["attached"] == [] and s["class"] == S39_TEST,
+            "after the detach, neither host's kea-dhcp6 nor file names the class on subnet 1 and the class is still defined",
+        )
+
+        # deleted
+        r = web.post(
+            "/subnets/classes/delete",
+            data={"family": "v6", "name": S39_CLASS},
+            page=class_page,
+            allow_redirects=False,
+        )
+        assert r.status_code == 302, f"INVARIANT: the class delete answers with a redirect: {r.status_code}"
+        _s39_both_hosts(
+            lambda s: s["class"] is None and s["attached"] == [],
+            "after the delete, neither host's kea-dhcp6 nor file holds the class",
+        )
+
+        # DDNS naming: a qualifying suffix, enable-updates left false
+        r = web.post(
+            "/ddns/naming/save",
+            data={
+                "family": "v6",
+                "server-ip": "",
+                "server-port": "",
+                "ncr-protocol": "UDP",
+                "ncr-format": "JSON",
+                "ddns-replace-client-name": "never",
+                "ddns-generated-prefix": "",
+                "ddns-qualifying-suffix": S39_SUFFIX,
+                "ddns-conflict-resolution-mode": "check-with-dhcid",
+                "hostname-char-set": "",
+                "hostname-char-replacement": "x",
+            },
+            page=naming_page,
+            allow_redirects=False,
+        )
+        assert r.status_code == 302, f"INVARIANT: the naming save answers with a redirect: {r.status_code}"
+        _s39_both_hosts(
+            lambda s: s["suffix"] == S39_SUFFIX and not s["updates"],
+            "after the naming save, both hosts' kea-dhcp6 and file hold the qualifying suffix and send no updates",
+        )
+
+        # the two options removed
+        r = web.post(
+            "/subnets/options/remove",
+            data={"family": "v6", "level": "subnet", "key": str(S39_SUBNET), "code": str(S39_SUBNET_CODE)},
+            page=options_page,
+            allow_redirects=False,
+        )
+        assert r.status_code == 302, f"INVARIANT: the option remove answers with a redirect: {r.status_code}"
+        r = web.post(
+            "/subnets/options/remove",
+            data={"family": "v6", "level": "global", "key": "", "code": str(S39_GLOBAL_CODE)},
+            page="/subnets/options?family=v6&level=global",
+            allow_redirects=False,
+        )
+        assert r.status_code == 302, f"INVARIANT: the option remove answers with a redirect: {r.status_code}"
+        _s39_both_hosts(
+            lambda s: s["subnet"] == [] and s["global"] == [] and s["suffix"] == S39_SUFFIX,
+            "after the two removals, neither host's kea-dhcp6 nor file holds either option, the suffix is still there",
+        )
+    finally:
+        # the files as found, the daemons on them, IPv6 off again
+        for node in nodes:
+            st.dexec(node, "sh", "-c", f"cat > {st.KEA6_CONF}", input=originals[node], check=False)
+            st.dexec(node, "/usr/local/bin/keactl6", "restart", check=False)
+        for node in nodes:
+            _s35_up(node)
+        _s34_switch(False)

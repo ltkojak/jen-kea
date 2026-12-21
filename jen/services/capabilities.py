@@ -232,6 +232,16 @@ def _needs_helper(what: str, minimum: int):
     return _why
 
 
+def _ddns_daemons() -> str:
+    """(Q281) "kea-dhcp4", or "kea-dhcp4 and kea-dhcp6" while IPv6 is on: the daemons the DDNS reason speaks of."""
+    try:
+        from jen.services import kea6 as _kea6
+
+        return "kea-dhcp4 and kea-dhcp6" if _kea6.is_ipv6_enabled() else "kea-dhcp4"
+    except Exception:
+        return "kea-dhcp4"
+
+
 def _hook(what: str, lib: str):
     def _why(c: ServerCapabilities) -> str:
         if not c.hooks_known:
@@ -301,7 +311,7 @@ _WHY = {
     "lease_cmds": _hook("Lease commands", HOOK_LEASE_CMDS),
     "host_cmds": _hook("Reservation commands", HOOK_HOST_CMDS),
     "ddns": lambda c: (
-        "DDNS updates are off in kea-dhcp4 (dhcp-ddns enable-updates) — Network → DDNS."
+        f"DDNS updates are off in {_ddns_daemons()} (dhcp-ddns enable-updates) — Network → DDNS."
         if c.hooks_known
         else "Jen has no config for this server to read the DDNS setting from (only the active server's is read)."
     ),
@@ -428,12 +438,16 @@ def config_inputs(server: dict | None) -> dict:
 # ── gathering the inputs ─────────────────────────────────────────────────────
 
 
-def _hooks_and_ddns(cfg: dict | None):
+def _hooks_and_ddns(cfg: dict | None, cfg6: dict | None = None):
+    """`(hook library names, DDNS on)` of a server's `Dhcp4` map. (Q281) `cfg6`, the `Dhcp6` map (handed in only while IPv6 is on), makes DDNS on when kea-dhcp6 sends updates too;
+    the hooks stay kea-dhcp4's own, and a `cfg6` alone says nothing (no `Dhcp4` map is no answer)."""
     if not isinstance(cfg, dict):
         return None, None
     libs = cfg.get("hooks-libraries") or []
     names = {str(h.get("library", "")).rsplit("/", 1)[-1] for h in libs if isinstance(h, dict)}
     ddns = bool((cfg.get("dhcp-ddns") or {}).get("enable-updates"))
+    if isinstance(cfg6, dict) and (cfg6.get("dhcp-ddns") or {}).get("enable-updates"):
+        ddns = True
     return frozenset(names), ddns
 
 
@@ -568,11 +582,11 @@ def for_server(
     return caps
 
 
-def from_status(status: dict, *, dhcp4_cfg: dict | None = None) -> ServerCapabilities:
+def from_status(status: dict, *, dhcp4_cfg: dict | None = None, dhcp6_cfg: dict | None = None) -> ServerCapabilities:
     """Capabilities from a row `kea.get_all_server_status()` already
     produced (`{server, up, version, …}`) — no new Kea call. The Health
     Center uses this so its capabilities row costs nothing extra;
-    `dhcp4_cfg` is passed only for the server that config belongs to."""
+    `dhcp4_cfg` is passed only for the server that config belongs to. (Q281) So is `dhcp6_cfg`, while IPv6 is on."""
     from jen.services import kea as __kea
     from jen.services import kea_host
 
@@ -580,7 +594,7 @@ def from_status(status: dict, *, dhcp4_cfg: dict | None = None) -> ServerCapabil
     key = str(server.get("id"))
     text = status.get("version") or ""
     st = kea_host.helper_status().get(key)
-    hooks, ddns = _hooks_and_ddns(dhcp4_cfg)
+    hooks, ddns = _hooks_and_ddns(dhcp4_cfg, dhcp6_cfg)
     return derive(
         server_id=server.get("id"),
         kea_version=__kea.parse_kea_version(text),

@@ -603,6 +603,10 @@ def get_subnet6_kea_data(subnet_id: int, server: dict = None) -> dict:
         "valid_lifetime": "",
         "renew_timer": "",
         "rebind_timer": "",
+        "own_preferred_lifetime": "",
+        "own_valid_lifetime": "",
+        "own_renew_timer": "",
+        "own_rebind_timer": "",
         "dns_servers": "",
         "pd_pools": [],
         "pd_skipped": 0,
@@ -641,6 +645,12 @@ def get_subnet6_kea_data(subnet_id: int, server: dict = None) -> dict:
                 "valid_lifetime": s.get("valid-lifetime", global_valid) or "",
                 "renew_timer": s.get("renew-timer", global_renew) or "",
                 "rebind_timer": s.get("rebind-timer", global_rebind) or "",
+                # (Q281) what the SUBNET sets itself: the edit page shows these in its fields and the inherited value as a placeholder, so a save
+                # of one field never pins the others (DM)
+                "own_preferred_lifetime": s.get("preferred-lifetime") or "",
+                "own_valid_lifetime": s.get("valid-lifetime") or "",
+                "own_renew_timer": s.get("renew-timer") or "",
+                "own_rebind_timer": s.get("rebind-timer") or "",
                 "dns_servers": dns_servers,
                 # (Q280) the prefix delegation pools as the page's rows (`pd_pools6.rows_of`), and how many entries it cannot show
                 "pd_pools": _pd_pools6.rows_of(s.get("pd-pools")),

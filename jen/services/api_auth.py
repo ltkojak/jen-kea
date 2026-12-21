@@ -70,6 +70,8 @@ def key_subnet_ids(key_row):
         return None
     try:
         ids = json.loads(raw) if isinstance(raw, str) else raw
+        if any(isinstance(i, bool) for i in ids):
+            return set()  # (Q281, DR) `true` is no subnet 1: a list with a bool in it is not a list of ids, as the accounts' reader (`read_subnet_scope`) and `key_subnet6_ids` read it
         return {int(i) for i in ids}
     except Exception:
         return set()

@@ -62,10 +62,10 @@ SUBNET6_MAP = {
     S6_B: {"name": "q279d-b", "cidr": f"{PREFIX_B}::/64", "paired_subnet4_id": SUBNET_B},
     S6_U: {"name": "q279d-u", "cidr": f"{PREFIX_U}::/64", "paired_subnet4_id": None},
 }
-DUID_ONE = "000300012790000000a1"
-DUID_TWO = "000300012790000000a2"
-DUID_RES = "000300012790000000a3"
-DUID_FAR = "000300012790000000a4"
+DUID_ONE = "000200012790000000a1"
+DUID_TWO = "000200012790000000a2"
+DUID_RES = "000200012790000000a3"
+DUID_FAR = "000200012790000000a4"
 
 V4_WORLD = {"one-a": f"{NET_A}.10", "res-a": f"{NET_A}.50"}
 V6_WORLD = {"one-a": f"{PREFIX_A}::10", "res-a": f"{PREFIX_A}::50", "v6only": f"{PREFIX_A}::30"}

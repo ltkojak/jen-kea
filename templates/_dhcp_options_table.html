@@ -3,6 +3,8 @@
    scoped to level='class'. Expects `level`, `key`, `rows`, `catalog` in
    context. Assumes it's included at most once per page — the element ids
    below (opt-select, opt-custom, …) aren't namespaced per-inclusion. #}
+{% set fam = family|default('v4') %}
+{% set read_only = read_only|default(false) %}
 <div class="card">
     <div class="card-header">
         <span class="card-title">
@@ -35,14 +37,18 @@
             </td>
             <td  class="mono u-6259b6">{{ r.data }}</td>
             <td style="padding:6px;white-space:nowrap;">
-                {% if r.managed %}
-                <a href="/subnets/edit/{{ key }}" class="btn btn-sm btn-secondary">Edit form →</a>
+                {% if r.space is defined and r.space != 'dhcp6' %}
+                <span class="muted">option space {{ r.space }}, not edited here</span>
+                {% elif r.managed %}
+                <a href="/subnets/{{ 'edit6' if fam == 'v6' else 'edit' }}/{{ key }}" class="btn btn-sm btn-secondary">Edit form →</a>
+                {% elif read_only %}
                 {% else %}
                 <form method="POST" action="{{ url_for('subnets.dhcp_options_remove') }}" class="u-cccfa4"
                       data-confirm="Remove {{ r.name }} (code {{ r.code }}) from this level? Kea restarts." data-confirm-label="Remove">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="level" value="{{ level }}">
                     <input type="hidden" name="key" value="{{ key }}">
+                    {% if fam == 'v6' %}<input type="hidden" name="family" value="v6">{% endif %}
                     <input type="hidden" name="code" value="{{ r.code }}">
                     <button type="submit" class="btn btn-sm btn-danger">Delete</button>
                 </form>
@@ -57,12 +63,14 @@
     {% endif %}
 </div>
 
+{% if not read_only %}
 <div class="card">
     <div class="card-header"><span class="card-title">{{ icon("plus") }} Add option</span></div>
     <form method="POST" action="{{ url_for('subnets.dhcp_options_set') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="level" value="{{ level }}">
         <input type="hidden" name="key" value="{{ key }}">
+        {% if fam == 'v6' %}<input type="hidden" name="family" value="v6">{% endif %}
         <input type="hidden" name="custom" id="opt-custom" value="0">
         <div class="form-row">
             <div class="form-group">
@@ -76,24 +84,28 @@
                 {% if catalog %}
                 <input type="hidden" name="code" id="opt-code-catalog" value="{{ catalog[0].code }}">
                 {% endif %}
-                <input type="number" name="code" id="opt-code-custom" min="1" max="254"
-                       placeholder="Code (1-254)" style="display:none;margin-top:6px;" disabled>
+                <input type="number" name="code" id="opt-code-custom" min="1" max="{{ 65535 if fam == 'v6' else 254 }}"
+                       placeholder="Code (1-{{ 65535 if fam == 'v6' else 254 }})" style="display:none;margin-top:6px;" disabled>
             </div>
+            {% if fam != 'v6' %}
             <div class="form-group">
                 <label for="opt-custom-name">Custom name</label>
                 <input type="text" name="name" id="opt-custom-name" placeholder="e.g. my-custom-option"
                        style="display:none;" disabled>
             </div>
+            {% endif %}
             <div class="form-group">
                 <label for="f-data">Value</label>
-                <input id="f-data" type="text" name="data" placeholder="Value for the selected option" aria-describedby="opt-hint">
+                <input id="f-data" type="text" name="data" placeholder="{{ 'Value for the selected option, e.g. 2001:db8::53 or example.com' if fam == 'v6' else 'Value for the selected option' }}" aria-describedby="opt-hint">
                 <div class="form-hint" id="opt-hint"></div>
             </div>
         </div>
         <button type="submit" class="btn btn-primary">Set option</button>
     </form>
 </div>
+{% endif %}
 
+{% if not read_only %}
 <script nonce="{{ csp_nonce }}">
 function jenOptSelectChanged() {
     var sel = document.getElementById('opt-select');
@@ -108,8 +120,10 @@ function jenOptSelectChanged() {
     if (codeCatalog) codeCatalog.disabled = isCustom;
     codeCustom.disabled = !isCustom;
     codeCustom.style.display = isCustom ? '' : 'none';
-    nameCustom.disabled = !isCustom;
-    nameCustom.style.display = isCustom ? '' : 'none';
+    if (nameCustom) {
+        nameCustom.disabled = !isCustom;
+        nameCustom.style.display = isCustom ? '' : 'none';
+    }
 
     if (!isCustom) {
         if (codeCatalog) codeCatalog.value = sel.value;
@@ -121,3 +135,4 @@ function jenOptSelectChanged() {
 }
 document.getElementById('opt-select').addEventListener('change', jenOptSelectChanged);
 </script>
+{% endif %}

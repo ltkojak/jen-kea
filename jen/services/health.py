@@ -106,6 +106,26 @@ def _fetch_dhcp4_config(server) -> dict | None:
     return None
 
 
+def _fetch_dhcp6_config(server) -> dict | None:
+    """(Q281) `_fetch_dhcp4_config` for kea-dhcp6: the `Dhcp6` section of its `config-get`, None when it could not be read (never an empty map, which would read as "updates off")."""
+    try:
+        from jen.services import kea6 as _kea6
+
+        r = _kea6.kea6_command("config-get", server=server)
+        if r.get("result") == 0:
+            section = (r.get("arguments") or {}).get("Dhcp6")
+            return section if isinstance(section, dict) else None
+    except Exception as e:
+        logger.warning(f"health: kea-dhcp6 config-get failed: {e}")
+    return None
+
+
+def _ipv6_on() -> bool:
+    from jen.services import kea6 as _kea6
+
+    return _kea6.is_ipv6_enabled()
+
+
 def _build_ctx(ctx: dict | None) -> dict:
     ctx = dict(ctx or {})
     ctx.setdefault("subnet_filter", lambda _sid: True)
@@ -127,6 +147,10 @@ def _build_ctx(ctx: dict | None) -> dict:
             ctx["active_server"] = None
     if "dhcp4_config" not in ctx:
         ctx["dhcp4_config"] = _fetch_dhcp4_config(ctx["active_server"])
+    # (Q281) while IPv6 is on, kea-dhcp6's own config is read ONCE beside dhcp4's (the active server's, as dhcp4's is); with IPv6 off nothing is read and the key is absent.
+    # A caller that asks no kea-dhcp6 (`probe_kea6` False, the dashboard's Needs attention data) is not made to wait for one: the key stays absent and its checks keep their IPv4 answer.
+    if "dhcp6_config" not in ctx and ctx.get("probe_kea6", True) and _ipv6_on():
+        ctx["dhcp6_config"] = _fetch_dhcp6_config(ctx["active_server"])
     return ctx
 
 
@@ -250,7 +274,11 @@ def _capabilities(ctx) -> Check:
     parts = []
     for s in statuses:
         is_active = active_id is not None and (s.get("server") or {}).get("id") == active_id
-        caps = __caps.from_status(s, dhcp4_cfg=ctx.get("dhcp4_config") if is_active else None)
+        caps = __caps.from_status(
+            s,
+            dhcp4_cfg=ctx.get("dhcp4_config") if is_active else None,
+            **({"dhcp6_cfg": ctx["dhcp6_config"]} if is_active and isinstance(ctx.get("dhcp6_config"), dict) else {}),
+        )
         rows = caps.as_rows()
         on = [label for _n, label, is_on in rows if is_on]
         off = [label for _n, label, is_on in rows if not is_on]
@@ -826,7 +854,12 @@ def _config_doctor(ctx) -> Check:
         return c
 
     hosts = _doctor_hosts()
-    findings = config_doctor.diagnose(cfg, hosts, ha_configs=_doctor_ha_configs(), reservations_read=hosts is not None)
+    extra6 = (
+        {"dhcp6_cfg": ctx["dhcp6_config"]} if isinstance(ctx.get("dhcp6_config"), dict) else {}
+    )  # (Q281) only while IPv6 is on and read
+    findings = config_doctor.diagnose(
+        cfg, hosts, ha_configs=_doctor_ha_configs(), reservations_read=hosts is not None, **extra6
+    )
     if hosts is None:
         # (Q269, BR18) the findings that need no reservation still show; the result is never better than a warning
         if not findings:
@@ -1229,9 +1262,25 @@ def _lease_snapshot_fresh(ctx) -> Check:
 # ── ddns group ─────────────────────────────────────────────────────────────
 
 
+def _ddns_senders(ctx) -> list[str]:
+    """(Q281) The daemons whose `dhcp-ddns.enable-updates` is on, as the page names them: `kea-dhcp4`, and `kea-dhcp6` when the context carries its config (IPv6 on and the
+    read answered). A kea-dhcp6 whose config could not be read is no sender here: the three checks keep their IPv4 answer."""
+    out = []
+    if ((ctx["dhcp4_config"] or {}).get("dhcp-ddns") or {}).get("enable-updates"):
+        out.append("kea-dhcp4")
+    cfg6 = ctx.get("dhcp6_config")
+    if isinstance(cfg6, dict) and (cfg6.get("dhcp-ddns") or {}).get("enable-updates"):
+        out.append("kea-dhcp6")
+    return out
+
+
 def _ddns_updates_enabled(ctx) -> bool:
-    cfg = ctx["dhcp4_config"] or {}
-    return bool(cfg.get("dhcp-ddns", {}).get("enable-updates"))
+    return bool(_ddns_senders(ctx))
+
+
+def _ddns_off_phrase(ctx) -> str:
+    """(Q281) "dhcp4", or "dhcp4 and dhcp6" while the context carries kea-dhcp6's config: the daemons the "updates disabled" details speak of."""
+    return "dhcp4 and dhcp6" if isinstance(ctx.get("dhcp6_config"), dict) else "dhcp4"
 
 
 def _d2_reachable(ctx) -> Check:
@@ -1240,7 +1289,7 @@ def _d2_reachable(ctx) -> Check:
         c.status, c.detail = "skip", "config-get unavailable"
         return c
     if not _ddns_updates_enabled(ctx):
-        c.status, c.detail = "skip", "DDNS updates disabled in dhcp4"
+        c.status, c.detail = "skip", f"DDNS updates disabled in {_ddns_off_phrase(ctx)}"
         return c
     if extensions.KEA_CONNECTION_MODE == "direct":
         c.status, c.detail = "skip", "direct mode needs a D2 control-socket URL ([d2] api_url — 5.22.0)"
@@ -1249,6 +1298,10 @@ def _d2_reachable(ctx) -> Check:
     if r.get("result") == 0:
         ver = __kea.parse_kea_version((r.get("arguments") or {}).get("extended", "") or r.get("text", ""))
         c.status, c.detail = "ok", f"D2 answered{' v' + _vstr(ver) if ver else ''}"
+        if isinstance(ctx.get("dhcp6_config"), dict):  # (Q281) the detail names who sends
+            c.detail += (
+                f" ({' and '.join(_ddns_senders(ctx))} send{'s' if len(_ddns_senders(ctx)) == 1 else ''} updates)"
+            )
     else:
         logger.warning(f"health check d2_reachable: {r.get('text', '')}")
         c.status, c.detail = "warn", "D2 did not answer version-get"
@@ -1276,6 +1329,10 @@ def _d2_errors(ctx) -> Check:
         c.detail = f"ncr-error={ncr}, update-error={upd} — DNS updates are failing"
     else:
         c.status, c.detail = "ok", "no NCR or update errors"
+    if isinstance(
+        ctx.get("dhcp6_config"), dict
+    ):  # (Q281) D2's counters are one set for both daemons: the detail says who sends
+        c.detail += f" ({' and '.join(_ddns_senders(ctx))} send{'s' if len(_ddns_senders(ctx)) == 1 else ''} updates)"
     return c
 
 
@@ -2296,7 +2353,7 @@ def _kea32_d2_socket(ctx) -> Check:
         c.status, c.detail = "skip", "config-get unavailable"
         return c
     if not _ddns_updates_enabled(ctx):
-        c.status, c.detail = "skip", "DDNS updates disabled in dhcp4"
+        c.status, c.detail = "skip", f"DDNS updates disabled in {_ddns_off_phrase(ctx)}"
         return c
     if extensions.KEA_CONNECTION_MODE != "direct":
         c.status = "warn"

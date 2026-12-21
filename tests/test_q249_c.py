@@ -70,13 +70,14 @@ class TestAScriptValueIsFilteredWhole:
         lines = re.findall(
             r"^\s+\w+:\s+(\{\{ \(kea\.(\w+) if kea\.\w+ is not none else \"\"\) \| tojson \}\}),$", src, re.M
         )
+        # (Q281) the IPv6 page's `_orig` is what the subnet sets ITSELF (`own_*`), so a value it inherits is not "what the field was opened with"
         assert sorted(name for _expr, name in lines) == [
-            "preferred_lifetime",
-            "rebind_timer",
+            "own_preferred_lifetime",
+            "own_rebind_timer",
+            "own_renew_timer",
+            "own_valid_lifetime",
             "rebind_timer",
             "renew_timer",
-            "renew_timer",
-            "valid_lifetime",
             "valid_lifetime",
         ]
         env = Environment(autoescape=True)

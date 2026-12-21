@@ -572,7 +572,10 @@ class TestPrefixDelegationRowsOnTheEditPage:
         [
             ({"pd_delegated_len": ["40"]}, "cannot be shorter"),
             ({"pd_prefix": ["2001:db8:6000::5"]}, "not an IPv6 network address"),
-            ({"pd_excluded_prefix": ["2001:db8:9::"], "pd_excluded_len": ["64"]}, "is not inside the pool"),
+            (
+                {"pd_excluded_prefix": ["2001:db8:9::"], "pd_excluded_len": ["64"]},
+                "is not inside the first delegated prefix",
+            ),
             ({"pd_excluded_prefix": ["2001:db8:6000::"], "pd_excluded_len": ["56"]}, "must be longer"),
             (
                 {

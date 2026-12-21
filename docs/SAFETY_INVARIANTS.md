@@ -1986,6 +1986,30 @@ a plugin asks first. A spelling of a DUID that is not hex answers `[]` (and rais
 - `tests/test_q278_door.py::TestEveryReaderOfIpv6ReservationsAnswersForTheFile`
 - `tests/test_q271.py::TestTheBundledPlugins`
 
+### FORM-001 - A control that submits its form posts its own value: the dispatcher never disables the control it was handed, and each such control has a browser test that uses it
+**Rule.** A `[data-submit]` control (a select, a file input, a checkbox or a form) submits its form through `base.html`'s dispatcher. A disabled control is not posted by a browser, so `jenBeginFullPageSubmit`
+disables its submitter only when that is a BUTTON or an `input` of type submit, button or image; anything else is marked `aria-busy` and stays enabled. A route test posts the value itself and cannot see this:
+every `data-submit` control in `templates/` and `plugins/*/templates` is listed, by template, with the browser test that changes it in Chromium and reads what reached the server or the Kea hosts' files.
+A new control without one fails the list.
+**Established.** Q281 (row DV of the pass on Q280: the Move selects moved a subnet to the top level, the CSV imports sent no file; in 7.3.2 too).
+**Enforced at.** `templates/base.html` (`jenBeginFullPageSubmit`, the `[data-submit]` dispatcher); `tests/e2e/test_q281_data_submit.py` (`CONTROLS`), counted against the templates by `tests/test_q281_data_submit_src.py`.
+**Tests.**
+- `tests/test_q281_data_submit_src.py::test_every_data_submit_control_has_a_browser_test`
+- `tests/test_q281_data_submit_src.py::test_the_dispatcher_never_disables_the_control_it_was_handed`
+- `tests/e2e/test_q281_data_submit.py::test_the_ipv6_move_select_puts_the_subnet_in_the_network_chosen`
+- `tests/e2e/test_q281_data_submit.py::test_the_ipv4_import_sends_its_file`
+
+### FORM-002 - The IPv6 subnet's Edit page writes only what the operator changed
+**Rule.** The page is drawn from ONE server's answer and its save goes to every server. A field whose posted value equals the value the page opened with (the hidden `opened` list, `_opened_values6`) is
+"leave as is" and is written to no server; an inherited lifetime is a placeholder, never a value; a save that changes nothing sends nothing and restarts nothing. A pool list that IS changed is written to
+every server as the page shows it, and the page says so beside the rows (Jen's servers hold the same subnets and pools: `docs/admin-guide.md`, "Servers that hold the same subnets and pools"). The `opened`
+list is not trusted for anything but this comparison: a missing or unreadable one gives the earlier meaning (every posted value is a change), which Kea's own test and the preview then judge.
+**Established.** Q281 (row DN of the pass on Q280: a lifetime save wrote one server's delegated-prefix pools and address pool onto every server).
+**Enforced at.** `jen/routes/subnets.py` (`_opened_values6`, `_opened_json6`, `_patch_subnet6_fields`, `_compute_subnet6_edit_diff`).
+**Tests.**
+- `tests/test_q281_f2.py::TestTheEditPageWritesOnlyWhatWasChanged`
+- `tests/e2e/test_q281_edit6.py::TestTheIpv6EditPage`
+
 ## Retired ids
 
 An id that is retired stays here, with the reason, so it is never given to a different rule. (None yet.)

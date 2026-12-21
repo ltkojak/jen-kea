@@ -9,35 +9,38 @@
 
 {{ ddns_tabs(tab) }}
 
-{% if tab == 'naming' %}
+{% if tab == 'naming' %}{% from '_ip_version_control.html' import ip_family_control with context %}{% set dn = 'dhcp6' if family == 'v6' else 'dhcp4' %}
 
-<div class="card">
+{{ ip_family_control('/ddns?tab=naming') }}<div class="card">
     <div class="card-header"><span class="card-title">{{ icon("pencil") }} DDNS Naming</span></div>
     <div class="form-hint u-da12f2">
-        Whether dhcp4 tells D2 about a lease, and how the hostname it sends is built.
+        Whether {{ dn }} tells D2 about a lease, and how the hostname it sends is built.
         Saved here and pushed to every SSH-configured Kea server, then each one restarts.
     </div>
+    {% if read_only_reason %}
+    <div class="alert alert-warning">{{ icon("triangle-alert") }} {{ read_only_reason }}</div>
+    {% endif %}
     {% if hook_loaded %}
     <div class="alert alert-warning">{{ icon("triangle-alert") }} A <span class="mono">libdhcp_run_script.so</span> hook is loaded on this server. If it writes DNS names and updates are on, that is two writers: {{ two_writers_sentence }}</div>
     {% endif %}
     {% if config_unavailable %}
-    <div class="alert alert-error">Could not read kea-dhcp4.conf from the active server — check SSH configuration in Settings → Kea.</div>
+    <div class="alert alert-error">Could not read {{ daemon_conf }} from the active server — check SSH configuration in Settings → Kea.</div>
     {% else %}
-    <form data-guard-unsaved method="POST" action="/ddns/naming/save"{% if hook_loaded and not ddns_block.get('enable-updates') %} data-confirm="{{ two_writers_sentence }} Save anyway?"{% endif %}><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <form data-guard-unsaved method="POST" action="/ddns/naming/save"{% if hook_loaded and not ddns_block.get('enable-updates') %} data-confirm="{{ two_writers_sentence }} Save anyway?"{% endif %}><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if family == 'v6' %}<input type="hidden" name="family" value="v6">{% endif %}{% if read_only_reason %}<fieldset disabled class="fieldset-plain">{% endif %}
         <div class="form-row">
             <div class="form-group">
                 <label>
                     <input type="checkbox" name="enable-updates" value="1" {% if ddns_block.get('enable-updates') %}checked{% endif %}>
                     Send DNS updates to D2
                 </label>
-                <div class="form-hint">Master switch — dhcp4's own <span class="mono">dhcp-ddns.enable-updates</span>.</div>
+                <div class="form-hint">Master switch — {{ dn }}'s own <span class="mono">dhcp-ddns.enable-updates</span>.</div>
             </div>
         </div>
         <div class="form-row">
             <div class="form-group">
                 <label for="f-server-ip">D2 server IP</label>
-                <input id="f-server-ip" type="text" name="server-ip" value="{{ ddns_block.get('server-ip', '127.0.0.1') }}" aria-describedby="f-server-ip-hint">
-                <div class="form-hint" id="f-server-ip-hint">Where dhcp4 sends update requests — almost always D2 on the same host.</div>
+                <input id="f-server-ip" type="text" name="server-ip" value="{{ server_ip_shown }}" aria-describedby="f-server-ip-hint">
+                <div class="form-hint" id="f-server-ip-hint">Where {{ dn }} sends update requests — almost always D2 on the same host.</div>
             </div>
             <div class="form-group">
                 <label for="f-server-port">D2 server port</label>
@@ -48,9 +51,9 @@
                 <label for="f-ncr-protocol">NCR protocol</label>
                 <select id="f-ncr-protocol" name="ncr-protocol" aria-describedby="f-ncr-protocol-hint">
                     <option value="UDP" {% if ddns_block.get('ncr-protocol', 'UDP') == 'UDP' %}selected{% endif %}>UDP</option>
-                    <option value="TCP" {% if ddns_block.get('ncr-protocol') == 'TCP' %}selected{% endif %}>TCP</option>
+                    {% if family != 'v6' %}<option value="TCP" {% if ddns_block.get('ncr-protocol') == 'TCP' %}selected{% endif %}>TCP</option>{% endif %}
                 </select>
-                <div class="form-hint" id="f-ncr-protocol-hint">How dhcp4 talks to D2 — UDP unless you have a specific reason to pick TCP.</div>
+                <div class="form-hint" id="f-ncr-protocol-hint">How {{ dn }} talks to D2 — UDP unless you have a specific reason to pick TCP.</div>
             </div>
         </div>
 
@@ -132,7 +135,8 @@
                 <div class="form-hint" id="f-hostname-char-replacement-hint">What a disallowed character becomes — blank deletes it instead.</div>
             </div>
         </div>
-        <button type="submit" class="btn btn-primary">Save DDNS Naming</button>
+        {% if not read_only_reason %}<button type="submit" class="btn btn-primary">Save DDNS Naming</button>{% endif %}{% if read_only_reason %}
+        </fieldset>{% endif %}
     </form>
     {% endif %}
 </div>
@@ -452,7 +456,26 @@
     {% endif %}
 </div>
 
-{% if show_log %}
+{% if ipv6_enabled %}<div class="card">
+    <div class="card-header"><span class="card-title">{{ icon("radio-tower") }} dhcp6 → D2</span></div>
+    <table class="u-80496c">
+        <thead><tr><th>Server</th><th>Sends updates</th></tr></thead>
+        <tbody>
+        {% for s in server_updates6 %}
+        <tr>
+            <td>{{ s.name }}</td>
+            <td>
+                {% if s.enabled is none %}<span class="u-5872de">Not read.</span>
+                {% elif s.enabled %}<span class="u-5a4529">✓ Enabled</span>
+                {% else %}<span class="u-5872de">Disabled</span>{% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% endif %}{% if show_log %}
 <div class="card">
     <div class="card-header"><span class="card-title">{{ icon("file-text") }} Recent Log Activity</span></div>
     {% if lines %}

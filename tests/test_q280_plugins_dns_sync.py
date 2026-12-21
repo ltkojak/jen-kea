@@ -43,7 +43,7 @@ from tests.test_q279_plugins_dns_sync import (  # noqa: F401
 
 MAC_B = "0200000280B1"  # the client with the lower IPv4 address of the name `nas`
 MAC_A = "0200000280A1"  # the client with the higher IPv4 address, and the only IPv6 lease
-DUID_NAS = "000300010200000280a1"
+DUID_NAS = "000200010200000280a1"
 REASON = "its name is shared by more than one client"
 
 

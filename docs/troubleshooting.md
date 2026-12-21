@@ -777,7 +777,7 @@ Every sentence below comes before anything is written, except the last two, whic
 
 - **"Cannot delete ... it still has N active leases and M reservations."** The subnet is in use. Release the leases (Leases page) and remove the reservations, then delete it. **"Could not verify subnet is safe to delete"**, or a sentence about IPv6 leases or reservations that could not be read, means a count could not be made (kea-dhcp6 or its database did not answer): the subnet is never deleted on a count that was not read. Fix the read, then try again.
 - **"Subnet ID N is already in use"** is a subnet Jen records or kea-dhcp6 already has. **"Prefix ... overlaps ..."** names the subnet it overlaps, or says it overlaps one you may not see.
-- **"Prefix delegation pool N: ..."** names the row. The prefix must be a network address of its length (no bits set past it), the delegated length not shorter than the prefix length, an excluded prefix inside the pool and longer than the delegated length, and no two pools may overlap.
+- **"Prefix delegation pool N: ..."** names the row. The prefix must be a network address of its length (no bits set past it), the delegated length not shorter than the prefix length, an excluded prefix inside the first delegated prefix of the pool (the prefix with the delegated length) and longer than the delegated length, and no two pools may overlap.
 - **"Adding an IPv6 subnet needs access to all subnets"** and the same for shared networks: those are for an administrator with every subnet. A restricted administrator can move and delete a subnet they may see.
 - **"No Kea server takes a change to kea-dhcp6.conf"**: no server has an SSH host and a write mode that is not Read-only. dhcp6 is changed over SSH.
 - **"kea-dhcp6.conf not found on this server"** stops the whole change: every target must have the file.
@@ -1357,6 +1357,10 @@ Go to **Settings → Infrastructure → High Availability** and set the HA mode 
 1. `dhcp-ddns.enable-updates` must be `true` on the Naming tab first — D2 status is skipped entirely while it's off.
 2. In `direct` connection mode, confirm **Settings → Kea → DDNS → D2 Control Socket** (`[d2] api_url`) is set and points at D2's real control socket (conventionally port 53001) — without it, D2 has no endpoint to answer on.
 3. Confirm `kea-dhcp-ddns` is actually running: `sudo systemctl status isc-kea-dhcp-ddns-server` (or `kea-dhcp-ddns-server` on the distribution's own, older Kea package).
+
+### The IPv6 Naming form is read-only, or says "Could not read kea-dhcp6.conf"
+
+The IPv6 half of the Naming tab (`/ddns?tab=naming&family=v6`) is written over SSH like every IPv6 change. A grayed form with the sentence "No Kea server takes a change to kea-dhcp6.conf" means no server has an SSH host: set one under Settings → Kea → SSH. "Could not read kea-dhcp6.conf from the active server" means the active server has no readable kea-dhcp6.conf (the SSH host is wrong, or the helper cannot reach the file). The page is not there at all (404) while IPv6 is off. D2's own errors on the Status tab are one set for both families: when they climb, the Health Center's D2 checks say whether kea-dhcp4, kea-dhcp6 or both send updates.
 
 ### D2 Configuration tab says "Could not read kea-dhcp-ddns.conf"
 

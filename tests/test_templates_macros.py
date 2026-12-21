@@ -27,7 +27,7 @@ OLD_DDNS_TABS = """{% from '_settings_subtabs.html' import subtabs %}
 {% set ddns_tabs = [{'id': 'status', 'label': 'Status', 'url': '/ddns?tab=status'}] %}
 {% if current_user.role != 'viewer' %}
 {% set ddns_tabs = ddns_tabs + [
-    {'id': 'naming', 'label': 'Naming (dhcp4)', 'url': '/ddns?tab=naming'},
+    {'id': 'naming', 'label': 'Naming', 'url': '/ddns?tab=naming'},
     {'id': 'd2config', 'label': 'D2 Configuration', 'url': '/ddns?tab=d2config'},
 ] + ([{'id': 'verify', 'label': 'Verify', 'url': '/ddns?tab=verify'}] if current_user.all_subnets else []) + [
     {'id': 'reconcile', 'label': 'Reconcile', 'url': '/ddns/reconcile'},

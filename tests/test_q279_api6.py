@@ -840,17 +840,21 @@ class TestDelete:
         assert _audits(db, "DELETE_RESERVATION6") == [f"[api-key:q279r_rw] key={K_BETA}"]
 
     def test_a_note_clean_up_that_fails_after_kea_deleted_is_a_200_with_its_audit_row(
-        self, client, api_world, keys, db, monkeypatch
+        self, client, api_world, keys, db, monkeypatch, caplog
     ):
         # (Q280) the delete already happened in kea-dhcp6; the note is Jen's own annotation and the next delete cleans it
         def boom(*args, **kwargs):
             raise RuntimeError("Jen's database refused the note")
 
         monkeypatch.setattr("jen.services.reservation_notes.forget", boom)
-        r = _delete(client, K_BETA)
+        with caplog.at_level("ERROR"):
+            r = _delete(client, K_BETA)
         assert r.status_code == 200 and r.get_json() == {"deleted": K_BETA}
         assert len(api_world.kea.sent("reservation-del")) == 1
         assert _audits(db, "DELETE_RESERVATION6") == [f"[api-key:q279r_rw] key={K_BETA}"]
+        # (Q281, M63) the failure is not silent: the log says which note stayed, by its key and the kind of error, with no text of the error
+        assert f"The note of {K_BETA} was not removed: RuntimeError" in caplog.text
+        assert "Jen's database refused the note" not in caplog.text
 
     def test_a_reservation_of_the_file_is_one_change_set_and_a_database_copy_that_remains_is_said(
         self, client, api_world, keys

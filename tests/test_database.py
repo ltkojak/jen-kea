@@ -585,11 +585,20 @@ class TestBundleDownloadsAreNoStore:
         system_page = logged_in_client.get("/settings/system").data.decode()
         assert "redacted</strong> one" in system_page
 
-    def test_no_plugin_backup_notice_with_no_plugins_installed(self, logged_in_client, db):
+    def test_no_plugin_backup_notice_with_no_plugins_installed(self, logged_in_client, db, monkeypatch):
+        # (Q281) The test makes its own premise true. The notice needs the setting empty AND some plugin-owned table to exist, and in a whole run the
+        # database holds the tables of earlier files (17 recorded in `plugin_tables`); the setting is read through a 30 second cache that may still
+        # hold the "1" an earlier export wrote. So: the box has no plugin tables (the export's own listing is patched, no table is dropped, so no later
+        # file loses one), and the cache is dropped after the DELETE. Before this the test passed only while the cache was warm.
+        from jen.models.user import _invalidate_settings_cache
+        from jen.services import dbexport
+
+        monkeypatch.setattr(dbexport, "export_table_groups", lambda conn=None: {})
         with db.cursor() as cur:
             cur.execute("DELETE FROM settings WHERE setting_key='plugin_backup_notice_seen'")
             cur.execute("DELETE FROM plugins")
         db.commit()
+        _invalidate_settings_cache()
         page = logged_in_client.get("/settings/databases?tab=recovery").data.decode()
         assert "Plugin data is now part of every recovery bundle" not in page
 

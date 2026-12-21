@@ -112,18 +112,23 @@ def remove_tsig_key(cfg: dict, name: str):
 
 
 def suggest_reverse_zone(cidr: str) -> str | None:
-    """The in-addr.arpa. zone name for a classful /8, /16, or /24 IPv4
-    CIDR — the only prefix lengths that map onto a single reverse zone
-    without RFC 2317 classless delegation. Returns None for anything
-    else (including IPv6 and unparsable input) so the caller can hint
-    the operator to name a classless /25-/30 zone by hand — out of
-    scope here."""
+    """The reverse zone name for a CIDR that maps onto a single reverse zone.
+    IPv4: the in-addr.arpa. zone of a classful /8, /16, or /24 - the only prefix
+    lengths that map onto a single zone without RFC 2317 classless delegation;
+    None for any other IPv4 length, so the caller can hint the operator to name
+    a classless /25-/30 zone by hand (out of scope here). (Q281) IPv6: the
+    ip6.arpa. zone of a prefix whose length is a multiple of 4 (a nibble boundary,
+    the only lengths a reverse zone can be cut at: /32, /48, /56, /64 and so on),
+    None for any other length. Unparsable input is None."""
     try:
         net = ipaddress.ip_network((cidr or "").strip(), strict=False)
     except ValueError:
         return None
-    if net.version != 4:
-        return None
+    if net.version == 6:
+        if net.prefixlen % 4:
+            return None
+        nibbles = net.network_address.exploded.replace(":", "")[: net.prefixlen // 4]
+        return ".".join(reversed(nibbles)) + (".ip6.arpa." if nibbles else "ip6.arpa.")
     octets = str(net.network_address).split(".")
     if net.prefixlen == 24:
         return f"{octets[2]}.{octets[1]}.{octets[0]}.in-addr.arpa."

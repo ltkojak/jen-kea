@@ -81,7 +81,7 @@ class TestValidate:
                 "excluded prefix length must be a whole number",
             ),
             (_row(excluded_prefix="2001:db8:8000::1", excluded_len="64"), "not an IPv6 network address"),
-            (_row(excluded_prefix="2001:db8:9000::", excluded_len="64"), "is not inside the pool"),
+            (_row(excluded_prefix="2001:db8:9000::", excluded_len="64"), "is not inside the first delegated prefix"),
         ],
     )
     def test_each_refusal_has_its_sentence(self, row, fragment):
@@ -113,6 +113,41 @@ class TestValidate:
 
     def test_no_rows_is_an_empty_list_not_a_refusal(self):
         assert pd.validate([]) == ([], None)
+
+    @pytest.mark.parametrize("prefix", ["2001:db8:8000:100::", "2001:db8:8000:ff00::"])
+    def test_an_excluded_prefix_outside_the_first_delegated_prefix_is_refused(self, prefix):
+        # (Q281, DL) real Kea 3.0.5, 3.2.1 and 3.3.4 refuse these ("must have the same common prefix part of 56 as the delegated prefix"): inside the
+        # pool (a /48) but outside its first /56
+        pools, why = pd.validate([_row(excluded_prefix=prefix, excluded_len="64")])
+        assert pools is None
+        assert "is not inside the first delegated prefix 2001:db8:8000::/56 of the pool 2001:db8:8000::/48" in why
+
+    def test_an_excluded_prefix_inside_the_first_delegated_prefix_is_accepted(self):
+        pools, why = pd.validate([_row(excluded_prefix="2001:db8:8000::", excluded_len="64")])
+        assert why is None and pools[0]["excluded-prefix"] == "2001:db8:8000::"
+        pools, why = pd.validate([_row(excluded_prefix="2001:db8:8000:ff::", excluded_len="64")])
+        assert why is None, "the last /64 of the first /56 is inside it"
+
+    @pytest.mark.parametrize(
+        "row",
+        [
+            _row(prefix="fe80::%eth0", prefix_len="64", delegated_len="64"),
+            _row(excluded_prefix="2001:db8:8000::%eth0", excluded_len="64"),
+        ],
+    )
+    def test_a_zone_id_is_refused_in_a_prefix_and_an_excluded_prefix(self, row):
+        # (Q281, DL) `ipaddress` keeps `%eth0`; Kea reads `fe80::`: the file, Jen's record and the daemon would spell it three ways
+        pools, why = pd.validate([row])
+        assert pools is None and "is not an IPv6 network address" in why
+
+    @pytest.mark.parametrize("text", ["+48", "4_8", "\uff14\uff18", "\u0664\u0668", "-48", "48.0", "0x30"])
+    def test_a_length_that_int_would_read_but_is_not_ascii_digits_is_refused(self, text):
+        # (Q281, M56) `int("+48")`, `int("4_8")` and `int("\uff14\uff18")` are 48 in Python: a length is ASCII digits only
+        for field in ("prefix_len", "delegated_len"):
+            pools, why = pd.validate([_row(**{field: text})])
+            assert pools is None and "must be a whole number" in why, (field, text)
+        pools, why = pd.validate([_row(excluded_prefix="2001:db8:8000::", excluded_len=text)])
+        assert pools is None and "excluded prefix length must be a whole number" in why
 
 
 class TestRowsOfAndSame:

@@ -11,3 +11,15 @@
 </div>
 {% endif %}
 {%- endmacro %}
+
+{# (Q281) The same switch for a page that takes `family=v6` on its query string (DHCP options, client classes, the DDNS Naming tab): `path` is the page's URL, with its own
+   query if it has one (`/ddns?tab=naming`); the active half is the page's `family` ("v6", or anything else = IPv4). Drawn while IPv6 is on (the page passes `ipv6_on` or
+   `ipv6_enabled`), nothing at all otherwise. Import WITH CONTEXT. IPv4 is the bare `path`: an IPv4 URL is what it always was. #}
+{% macro ip_family_control(path) -%}
+{% if (ipv6_on is defined and ipv6_on) or (ipv6_enabled is defined and ipv6_enabled) %}
+<div class="segmented-control segmented">
+    <a href="{{ path }}" class="btn btn-sm {{ 'btn-primary' if family != 'v6' else 'btn-secondary' }}">IPv4</a>
+    <a href="{{ path }}{{ ('&' if '?' in path else '?') | safe }}family=v6" class="btn btn-sm {{ 'btn-primary' if family == 'v6' else 'btn-secondary' }}">IPv6</a>
+</div>
+{% endif %}
+{%- endmacro %}

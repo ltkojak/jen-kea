@@ -222,11 +222,11 @@ class TestDdnsStatusIsScoped:
     def test_a_viewer_sees_no_tab_strip_and_an_admin_sees_all_five(self, client, db, mock_kea, log):
         v, _ = restricted_client(client, db, [1], role="viewer", username="q171_ddns_strip_v")
         body = v.get("/ddns").get_data(as_text=True)
-        for label in ("Naming (dhcp4)", "D2 Configuration", "Reconcile"):
+        for label in ("Naming", "D2 Configuration", "Reconcile"):
             assert label not in body
         a, _ = restricted_client(client, db, None, role="admin", username="q171_ddns_strip_a")
         body = a.get("/ddns").get_data(as_text=True)
-        for label in ("Naming (dhcp4)", "D2 Configuration", "Verify", "Reconcile"):
+        for label in ("Naming", "D2 Configuration", "Verify", "Reconcile"):
             assert label in body
 
     def test_an_unrestricted_caller_still_has_the_log_and_the_lookup(self, logged_in_client, mock_kea, log):

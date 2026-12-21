@@ -10,7 +10,7 @@
 <div class="alert alert-warning">{{ icon("triangle-alert") }} Changes will modify <code>{{ 'kea-dhcp6.conf' if family == 'v6' else 'kea-dhcp4.conf' }}</code> on your Kea server and restart the Kea{{ ' IPv6' if family == 'v6' else '' }} service. Kea will be briefly unavailable during restart.{% if family != 'v6' %} If Jen runs on the same host as Kea, the Jen web UI may also briefly drop.{% endif %} <strong>Leave any field at its current value or blank to leave it unchanged.</strong></div>
 
 <div class="card u-48a0d2">
-    <form data-guard-unsaved method="POST" id="edit-subnet-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% for sid, sha in kea.base_shas.items() %}<input type="hidden" name="base_sha_{{ sid }}" value="{{ sha or '' }}">{% endfor %}
+    <form data-guard-unsaved method="POST" id="edit-subnet-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% for sid, sha in kea.base_shas.items() %}<input type="hidden" name="base_sha_{{ sid }}" value="{{ sha or '' }}">{% endfor %}{% if family == 'v6' %}<input type="hidden" name="opened" value="{{ kea.opened }}">{% endif %}
 
         <!-- Address Pool -->
         <div class="form-group">
@@ -39,9 +39,9 @@
             <div class="form-group">
                 <label for="f-preferred">Preferred Lifetime (seconds)</label>
                 <input type="number" name="preferred_lifetime" id="f-preferred"
-                       value="{{ kea.preferred_lifetime }}" placeholder="e.g. 3600" min="60" aria-describedby="f-preferred-hint f-preferred-hint2">
+                       value="{{ kea.own_preferred_lifetime }}" placeholder="{{ 'inherited: ' ~ kea.preferred_lifetime if kea.preferred_lifetime and not kea.own_preferred_lifetime else 'e.g. 3600' }}" min="60" aria-describedby="f-preferred-hint f-preferred-hint2">
                 {% if kea.preferred_lifetime %}
-                <div class="form-hint" id="f-preferred-hint">Current: <code class="u-f045bb">{{ kea.preferred_lifetime }}</code></div>
+                <div class="form-hint" id="f-preferred-hint">Current: <code class="u-f045bb">{{ kea.preferred_lifetime }}</code>{% if not kea.own_preferred_lifetime %} (inherited, left as it is unless you enter a value){% endif %}</div>
                 {% else %}
                 <div class="form-hint u-52df2b" id="f-preferred-hint2">Not currently set</div>
                 {% endif %}
@@ -49,9 +49,9 @@
             <div class="form-group">
                 <label for="f-valid">Valid Lifetime (seconds)</label>
                 <input type="number" name="valid_lifetime" id="f-valid"
-                       value="{{ kea.valid_lifetime }}" placeholder="e.g. 7200" min="60" aria-describedby="f-valid-hint f-valid-hint2">
+                       value="{{ kea.own_valid_lifetime }}" placeholder="{{ 'inherited: ' ~ kea.valid_lifetime if kea.valid_lifetime and not kea.own_valid_lifetime else 'e.g. 7200' }}" min="60" aria-describedby="f-valid-hint f-valid-hint2">
                 {% if kea.valid_lifetime %}
-                <div class="form-hint" id="f-valid-hint">Current: <code class="u-f045bb">{{ kea.valid_lifetime }}</code> &nbsp;·&nbsp; Must be ≥ Preferred Lifetime</div>
+                <div class="form-hint" id="f-valid-hint">Current: <code class="u-f045bb">{{ kea.valid_lifetime }}</code>{% if not kea.own_valid_lifetime %} (inherited, left as it is unless you enter a value){% endif %} &nbsp;·&nbsp; Must be ≥ Preferred Lifetime</div>
                 {% else %}
                 <div class="form-hint u-52df2b" id="f-valid-hint2">Not currently set &nbsp;·&nbsp; Must be ≥ Preferred Lifetime</div>
                 {% endif %}
@@ -75,7 +75,7 @@
             <div class="form-group">
                 <label for="f-renew">Renew Timer / T1 (seconds)</label>
                 <input type="number" name="renew_timer" id="f-renew"
-                       value="{{ kea.renew_timer }}" placeholder="{{ 'e.g. 1000' if family == 'v6' else 'e.g. 43200' }}" min="0" aria-describedby="f-renew-hint f-renew-hint2">
+                       value="{{ kea.own_renew_timer if family == 'v6' else kea.renew_timer }}" placeholder="{{ ('inherited: ' ~ kea.renew_timer if kea.renew_timer and not kea.own_renew_timer else 'e.g. 1000') if family == 'v6' else 'e.g. 43200' }}" min="0" aria-describedby="f-renew-hint f-renew-hint2">
                 {% if kea.renew_timer %}
                 <div class="form-hint" id="f-renew-hint">Current: <code class="u-f045bb">{{ kea.renew_timer }}</code>{% if family != 'v6' %} &nbsp;·&nbsp; Typically ½ of valid lifetime{% endif %}</div>
                 {% else %}
@@ -85,7 +85,7 @@
             <div class="form-group">
                 <label for="f-rebind">Rebind Timer / T2 (seconds)</label>
                 <input type="number" name="rebind_timer" id="f-rebind"
-                       value="{{ kea.rebind_timer }}" placeholder="{{ 'e.g. 2000' if family == 'v6' else 'e.g. 75600' }}" min="0" aria-describedby="f-rebind-hint f-rebind-hint2">
+                       value="{{ kea.own_rebind_timer if family == 'v6' else kea.rebind_timer }}" placeholder="{{ ('inherited: ' ~ kea.rebind_timer if kea.rebind_timer and not kea.own_rebind_timer else 'e.g. 2000') if family == 'v6' else 'e.g. 75600' }}" min="0" aria-describedby="f-rebind-hint f-rebind-hint2">
                 {% if kea.rebind_timer %}
                 <div class="form-hint" id="f-rebind-hint">Current: <code class="u-f045bb">{{ kea.rebind_timer }}</code>{% if family != 'v6' %} &nbsp;·&nbsp; Typically ⅞ of valid lifetime{% endif %}</div>
                 {% else %}
@@ -128,13 +128,15 @@
         {% if family == 'v6' %}
         {# (Q280) The prefix delegation pools: the subnet's whole list, saved in the same change as the fields above. A page that could not read them, or that cannot show one of them, offers no rows and posts none, so a save never removes a pool it did not show. #}
         <fieldset class="form-group u-af512e" id="pd-section">
-            <legend class="stat-label">Prefix delegation pools</legend>
+            <legend class="stat-label u-fdf33f">Prefix delegation pools</legend>
             {% if kea.error %}
             <div class="form-hint u-52df2b">The pools could not be read, so they are not shown and are left as they are.</div>
             {% elif kea.pd_skipped %}
             <div class="form-hint u-52df2b">{{ icon("triangle-alert") }} This subnet has {{ kea.pd_skipped }} prefix delegation {{ 'pool' if kea.pd_skipped == 1 else 'pools' }} Jen cannot show here. The pools are left as they are; change them in kea-dhcp6.conf.</div>
             {% else %}
             <input type="hidden" name="pd_rows_present" value="1">
+            {# (Q281, DN) said where the list is edited: a list that is changed is written to every server as it is shown here (the servers hold the same pools: admin guide, "Servers that hold the same subnets and pools"). #}
+            <div class="form-hint u-52df2b">A pool list you change here is written to every Kea server as this page shows it. A list you leave as it is stays as each server has it.</div>
             <div id="pd-rows">
                 {% for row in kea.pd_pools %}
                 <div class="form-row pd-row">
@@ -158,7 +160,7 @@
                 </div>
             </template>
             <button type="button" class="btn btn-sm btn-secondary" id="pd-add">{{ icon("plus") }} Add a pool</button>
-            <div class="form-hint">A client is delegated a prefix of the delegated length out of the pool, which need not lie inside the subnet prefix. An excluded prefix lies inside the pool and is longer than the delegated length. Pools of one subnet may not overlap; at most 100. Remove a pool to delete it. A pool's other settings in Kea (classes, options, its id) are kept while its prefix and lengths stay as they are.</div>
+            <div class="form-hint">A client is delegated a prefix of the delegated length out of the pool, which need not lie inside the subnet prefix. An excluded prefix lies inside the first delegated prefix of the pool (the prefix and the delegated length) and is longer than the delegated length. Pools of one subnet may not overlap; at most 100. Remove a pool to delete it. A pool's other settings in Kea (classes, options, its id) are kept while its prefix and lengths stay as they are.</div>
             {% endif %}
         </fieldset>
         {% endif %}
@@ -234,10 +236,10 @@ document.getElementById('confirm-cancel-btn').addEventListener('click', hideConf
 {% if family == 'v6' %}
 var _orig = {
     pool:               {{ kea.pool_str | tojson }},
-    preferred_lifetime: {{ (kea.preferred_lifetime if kea.preferred_lifetime is not none else "") | tojson }},
-    valid_lifetime:     {{ (kea.valid_lifetime if kea.valid_lifetime is not none else "") | tojson }},
-    renew_timer:        {{ (kea.renew_timer if kea.renew_timer is not none else "") | tojson }},
-    rebind_timer:       {{ (kea.rebind_timer if kea.rebind_timer is not none else "") | tojson }},
+    preferred_lifetime: {{ (kea.own_preferred_lifetime if kea.own_preferred_lifetime is not none else "") | tojson }},
+    valid_lifetime:     {{ (kea.own_valid_lifetime if kea.own_valid_lifetime is not none else "") | tojson }},
+    renew_timer:        {{ (kea.own_renew_timer if kea.own_renew_timer is not none else "") | tojson }},
+    rebind_timer:       {{ (kea.own_rebind_timer if kea.own_rebind_timer is not none else "") | tojson }},
     dns_servers:        {{ kea.dns_servers | tojson }},
 };
 

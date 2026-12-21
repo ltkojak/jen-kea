@@ -46,3 +46,23 @@ def mark_match(text, q) -> Markup:
         last = m.end()
     out.append(str(escape(s[last:])))
     return Markup("".join(out))  # nosec B704 - every piece in `out` is escape()d above, the only markup is the <mark> written here
+
+
+#: (Q281) Kea holds a lifetime or a timer in 32 bits: kea-dhcp6 3.0.5 STARTS with a larger value wrapped to its low 32 bits, 3.2.1 and 3.3.4 refuse it.
+MAX_LIFETIME = 4294967295
+
+
+def lifetime_error(text, label):
+    """(Q281) The one check of every lifetime and timer field of the subnet add and edit pages (IPv4 and IPv6): None when `text` is empty (the field is left as it is)
+    or a whole number from 1 to 4294967295; else the sentence that refuses it."""
+    if not text:
+        return None
+    if is_whole(text):
+        if int(text) <= 0:
+            return f"{label} must be a positive integer (seconds)."
+        if int(text) > MAX_LIFETIME:
+            return f"A lifetime is at most {MAX_LIFETIME} seconds."
+        return None
+    if isinstance(text, str) and re.fullmatch(r"[0-9]+", text):
+        return f"A lifetime is at most {MAX_LIFETIME} seconds."  # nineteen digits or more
+    return f"{label} must be a positive integer (seconds)."

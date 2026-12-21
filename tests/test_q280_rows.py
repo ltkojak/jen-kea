@@ -1,16 +1,42 @@
 """Q280, lane B: the rows of the pass on 7.4.0-beta.2 that are small and core. Pure tests (no database, no Kea) unless the class says so."""
 
+import pytest
+
 from jen.services import reservations6_ops as ops
 
 # -- R2 -----------------------------------------------------------------------------------------------------------------------------
 
 
 class TestWords6IsLinearAndCapped:
+    #: (Q281, M60) the long box runs in its own process under this bound: linear it takes well under a second, quadratic it takes hours, and the test must FAIL
+    #: in seconds then (the process is killed), never hang the run
+    LONG_BOX_SECONDS = 10
+
     def test_a_long_box_is_read_once_each_in_the_order_typed(self):
-        text = " ".join(f"x{n}" for n in range(400_000)) + " x0 x399999"
-        out = ops.words6(text)
-        assert len(out) == 400_000
-        assert out[0] == "x0" and out[-1] == "x399999" and out[12345] == "x12345"
+        import pathlib
+        import subprocess
+        import sys
+
+        script = (
+            "from jen.services import reservations6_ops as ops\n"
+            'text = " ".join(f"x{n}" for n in range(400_000)) + " x0 x399999"\n'
+            "out = ops.words6(text)\n"
+            "assert len(out) == 400_000, len(out)\n"
+            'assert out[0] == "x0" and out[-1] == "x399999" and out[12345] == "x12345"\n'
+            'print("done")\n'
+        )
+        root = pathlib.Path(__file__).resolve().parent.parent
+        try:
+            done = subprocess.run(
+                [sys.executable, "-c", script],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                timeout=self.LONG_BOX_SECONDS,
+            )
+        except subprocess.TimeoutExpired:
+            pytest.fail(f"words6 did not read a box of 400 000 items in {self.LONG_BOX_SECONDS} s: it is not linear")
+        assert done.returncode == 0 and done.stdout.strip() == "done", done.stderr[-500:]
 
     def test_order_and_de_duplication_are_as_they_were(self):
         assert ops.words6("a b a, c\nb") == ["a", "b", "c"]

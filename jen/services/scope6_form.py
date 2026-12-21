@@ -30,6 +30,8 @@ def offered() -> bool:
 def choices(subnet6_map) -> list:
     """The checkboxes: `[{"id", "name", "cidr", "paired"}]` of `subnet6_map`, `paired` the NAME of the IPv4 subnet it is paired with, or None for
     one that is not paired (a pairing to a subnet Jen does not list is not paired for the page's words)."""
+    from flask_login import current_user
+
     from jen import extensions
     from jen.services.access import paired_v4_id
 
@@ -37,12 +39,17 @@ def choices(subnet6_map) -> list:
     for sid, info in sorted(subnet6_map.items()):
         paired = paired_v4_id(sid)
         v4 = extensions.SUBNET_MAP.get(paired) if paired is not None else None
+        # (Q281) naming a subnet is access to it: a pair the caller may not see is not named, and with no caller at all (outside a request) none is
+        caller = current_user._get_current_object()
+        hidden = v4 is not None and not (caller is not None and caller.can_access_subnet(paired))
         out.append(
             {
                 "id": sid,
                 "name": info.get("name") or f"IPv6 subnet {sid}",
                 "cidr": info.get("cidr") or "",
-                "paired": (v4.get("name") or f"subnet {paired}") if v4 else None,
+                "paired": ("an IPv4 subnet you do not have" if hidden else (v4.get("name") or f"subnet {paired}"))
+                if v4
+                else None,
             }
         )
     return out

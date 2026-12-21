@@ -570,6 +570,8 @@ window.jenDialog = (function() {
         }
         input:focus, select:focus, textarea:focus { border-color: var(--primary); }
         .form-hint { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+        /* (Q281) a fieldset that only groups or disables its controls: no frame of its own */
+        .fieldset-plain { border: 0; padding: 0; margin: 0; min-width: 0; }
         .form-note { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
         input[type=checkbox] { width: auto; margin-right: 6px; }
         /* one checkbox and its sentence: the text is ONE flex item (a <span>), in sentence case, not the uppercase field-label style (Q247, U10) */
@@ -2734,7 +2736,15 @@ function sortTable(table, col, th) {
             return;
         }
         var btn = submitter || form.querySelector('[type=submit], button:not([type=button])');
-        if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+        if (btn) {
+            // (Q281) a disabled control is not part of the form's data: a SELECT, a file or checkbox INPUT, or the FORM itself
+            // that submits the form is marked busy and never disabled, or its own value is not sent
+            var tag = btn.tagName;
+            var kind = (btn.getAttribute('type') || '').toLowerCase();
+            var pressable = tag === 'BUTTON' || (tag === 'INPUT' && (kind === 'submit' || kind === 'button' || kind === 'image'));
+            if (pressable) btn.disabled = true;
+            btn.setAttribute('aria-busy', 'true');
+        }
         jenProgress.start();
     }
     function jenResetFullPageSubmits() {

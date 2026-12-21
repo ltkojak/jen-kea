@@ -1,0 +1,10385 @@
+{
+ "note": "(Q281) The calls Jen's IPv6 options, client-class and DDNS routes make, replayed on a real kea-dhcp6. See tests/kea_compat/q281_vector.py for the shape.",
+ "base": {
+  "interfaces-config": {
+   "interfaces": []
+  },
+  "server-id": {
+   "type": "LL",
+   "htype": 1,
+   "identifier": "02aa00000001",
+   "persist": false
+  },
+  "lease-database": {
+   "type": "memfile",
+   "persist": false
+  },
+  "valid-lifetime": 4000,
+  "client-classes": [
+   {
+    "name": "cpe",
+    "test": "vendor-class[4491].exists"
+   },
+   {
+    "name": "voip",
+    "test": "option[16].exists"
+   }
+  ],
+  "subnet6": [
+   {
+    "id": 5,
+    "subnet": "2001:db8:5::/64",
+    "pools": [
+     {
+      "pool": "2001:db8:5::100-2001:db8:5::1ff"
+     }
+    ]
+   },
+   {
+    "id": 7,
+    "subnet": "2001:db8:7::/64"
+   }
+  ],
+  "shared-networks": [
+   {
+    "name": "campus",
+    "interface-id": "vlan70",
+    "subnet6": [
+     {
+      "id": 6,
+      "subnet": "2001:db8:6::/64",
+      "pd-pools": [
+       {
+        "prefix": "2001:db8:6000::",
+        "prefix-len": 48,
+        "delegated-len": 56,
+        "pool-id": 4
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "name": "lab",
+    "subnet6": []
+   }
+  ]
+ },
+ "options": [
+  {
+   "name": "set-global-7-preference",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "7",
+    "data": "5"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      7,
+      "preference",
+      "5"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "preference",
+       "code": 7,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "5"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-global-12-unicast",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "12",
+    "data": "2001:DB8::1"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      12,
+      "unicast",
+      "2001:db8::1"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "unicast",
+       "code": 12,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "2001:db8::1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-global-21-sip-server-dns",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "21",
+    "data": "sip1.example.com, sip2.example.com"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      21,
+      "sip-server-dns",
+      "sip1.example.com,sip2.example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "sip-server-dns",
+       "code": 21,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "sip1.example.com,sip2.example.com"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-global-22-sip-server-addr",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "22",
+    "data": "2001:db8::1, 2001:db8::2"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      22,
+      "sip-server-addr",
+      "2001:db8::1,2001:db8::2"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "sip-server-addr",
+       "code": 22,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "2001:db8::1,2001:db8::2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-global-23-dns-servers",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "23",
+    "data": "2001:db8::1, 2001:db8::2"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      23,
+      "dns-servers",
+      "2001:db8::1,2001:db8::2"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "dns-servers",
+       "code": 23,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "2001:db8::1,2001:db8::2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-global-24-domain-search",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "24",
+    "data": "example.com, example.org"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      24,
+      "domain-search",
+      "example.com,example.org"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "domain-search",
+       "code": 24,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "example.com,example.org"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-global-27-nis-servers",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "27",
+    "data": "2001:db8::1, 2001:db8::2"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      27,
+      "nis-servers",
+      "2001:db8::1,2001:db8::2"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "nis-servers",
+       "code": 27,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "2001:db8::1,2001:db8::2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-global-28-nisp-servers",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "28",
+    "data": "2001:db8::1, 2001:db8::2"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      28,
+      "nisp-servers",
+      "2001:db8::1,2001:db8::2"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "nisp-servers",
+       "code": 28,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "2001:db8::1,2001:db8::2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-global-29-nis-domain-name",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "29",
+    "data": "nis.example.com"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      29,
+      "nis-domain-name",
+      "nis.example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "nis-domain-name",
+       "code": 29,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "nis.example.com"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-global-30-nisp-domain-name",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "30",
+    "data": "nisp.example.com"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      30,
+      "nisp-domain-name",
+      "nisp.example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "nisp-domain-name",
+       "code": 30,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "nisp.example.com"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-global-31-sntp-servers",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "31",
+    "data": "2001:db8::1, 2001:db8::2"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      31,
+      "sntp-servers",
+      "2001:db8::1,2001:db8::2"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "sntp-servers",
+       "code": 31,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "2001:db8::1,2001:db8::2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-global-32-information-refresh-time",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "32",
+    "data": "600"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      32,
+      "information-refresh-time",
+      "600"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "information-refresh-time",
+       "code": 32,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "600"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-global-41-new-posix-timezone",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "41",
+    "data": "EST5EDT4"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      41,
+      "new-posix-timezone",
+      "EST5EDT4"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "new-posix-timezone",
+       "code": 41,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "EST5EDT4"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-global-42-new-tzdb-timezone",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "42",
+    "data": "Europe/Zurich"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      42,
+      "new-tzdb-timezone",
+      "Europe/Zurich"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "new-tzdb-timezone",
+       "code": 42,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "Europe/Zurich"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-global-59-bootfile-url",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "59",
+    "data": "http://boot.example.com/boot.img"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      59,
+      "bootfile-url",
+      "http://boot.example.com/boot.img"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "bootfile-url",
+       "code": 59,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "http://boot.example.com/boot.img"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-global-64-aftr-name",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "64",
+    "data": "aftr.example.com"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      64,
+      "aftr-name",
+      "aftr.example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "aftr-name",
+       "code": 64,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "aftr.example.com"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-global-103-v6-captive-portal",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "103",
+    "data": "https://portal.example.com/api"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      103,
+      "v6-captive-portal",
+      "https://portal.example.com/api"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "v6-captive-portal",
+       "code": 103,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "https://portal.example.com/api"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-network-7-preference",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "shared-network",
+    "key": "campus",
+    "code": "7",
+    "data": "5"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "shared-network",
+      "campus",
+      7,
+      "preference",
+      "5"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "shared-networks",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "preference",
+       "code": 7,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "5"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-network-12-unicast",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "shared-network",
+    "key": "campus",
+    "code": "12",
+    "data": "2001:DB8::1"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "shared-network",
+      "campus",
+      12,
+      "unicast",
+      "2001:db8::1"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "shared-networks",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "unicast",
+       "code": 12,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "2001:db8::1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-network-24-domain-search",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "shared-network",
+    "key": "campus",
+    "code": "24",
+    "data": "example.com, example.org"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "shared-network",
+      "campus",
+      24,
+      "domain-search",
+      "example.com,example.org"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "shared-networks",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "domain-search",
+       "code": 24,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "example.com,example.org"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-network-22-sip-server-addr",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "shared-network",
+    "key": "campus",
+    "code": "22",
+    "data": "2001:db8::1, 2001:db8::2"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "shared-network",
+      "campus",
+      22,
+      "sip-server-addr",
+      "2001:db8::1,2001:db8::2"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "shared-networks",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "sip-server-addr",
+       "code": 22,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "2001:db8::1,2001:db8::2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-network-29-nis-domain-name",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "shared-network",
+    "key": "campus",
+    "code": "29",
+    "data": "nis.example.com"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "shared-network",
+      "campus",
+      29,
+      "nis-domain-name",
+      "nis.example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "shared-networks",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "nis-domain-name",
+       "code": 29,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "nis.example.com"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-network-32-information-refresh-time",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "shared-network",
+    "key": "campus",
+    "code": "32",
+    "data": "600"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "shared-network",
+      "campus",
+      32,
+      "information-refresh-time",
+      "600"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "shared-networks",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "information-refresh-time",
+       "code": 32,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "600"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-network-59-bootfile-url",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "shared-network",
+    "key": "campus",
+    "code": "59",
+    "data": "http://boot.example.com/boot.img"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "shared-network",
+      "campus",
+      59,
+      "bootfile-url",
+      "http://boot.example.com/boot.img"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "shared-networks",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "bootfile-url",
+       "code": 59,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "http://boot.example.com/boot.img"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-subnet-7-preference",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "subnet",
+    "key": "5",
+    "code": "7",
+    "data": "5"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "subnet",
+      5,
+      7,
+      "preference",
+      "5"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "preference",
+       "code": 7,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "5"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-subnet-12-unicast",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "subnet",
+    "key": "5",
+    "code": "12",
+    "data": "2001:DB8::1"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "subnet",
+      5,
+      12,
+      "unicast",
+      "2001:db8::1"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "unicast",
+       "code": 12,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "2001:db8::1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-subnet-24-domain-search",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "subnet",
+    "key": "5",
+    "code": "24",
+    "data": "example.com, example.org"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "subnet",
+      5,
+      24,
+      "domain-search",
+      "example.com,example.org"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "domain-search",
+       "code": 24,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "example.com,example.org"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-subnet-22-sip-server-addr",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "subnet",
+    "key": "5",
+    "code": "22",
+    "data": "2001:db8::1, 2001:db8::2"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "subnet",
+      5,
+      22,
+      "sip-server-addr",
+      "2001:db8::1,2001:db8::2"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "sip-server-addr",
+       "code": 22,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "2001:db8::1,2001:db8::2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-subnet-29-nis-domain-name",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "subnet",
+    "key": "5",
+    "code": "29",
+    "data": "nis.example.com"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "subnet",
+      5,
+      29,
+      "nis-domain-name",
+      "nis.example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "nis-domain-name",
+       "code": 29,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "nis.example.com"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-subnet-32-information-refresh-time",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "subnet",
+    "key": "5",
+    "code": "32",
+    "data": "600"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "subnet",
+      5,
+      32,
+      "information-refresh-time",
+      "600"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "information-refresh-time",
+       "code": 32,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "600"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-subnet-59-bootfile-url",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "subnet",
+    "key": "5",
+    "code": "59",
+    "data": "http://boot.example.com/boot.img"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "subnet",
+      5,
+      59,
+      "bootfile-url",
+      "http://boot.example.com/boot.img"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "bootfile-url",
+       "code": 59,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "http://boot.example.com/boot.img"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-subnet-in-network-7-preference",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "subnet",
+    "key": "6",
+    "code": "7",
+    "data": "5"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "subnet",
+      6,
+      7,
+      "preference",
+      "5"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "shared-networks",
+      0,
+      "subnet6",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "preference",
+       "code": 7,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "5"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-subnet-in-network-24-domain-search",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "subnet",
+    "key": "6",
+    "code": "24",
+    "data": "example.com, example.org"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "subnet",
+      6,
+      24,
+      "domain-search",
+      "example.com,example.org"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "shared-networks",
+      0,
+      "subnet6",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "domain-search",
+       "code": 24,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "example.com,example.org"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-subnet-in-network-32-information-refresh-time",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "subnet",
+    "key": "6",
+    "code": "32",
+    "data": "600"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "subnet",
+      6,
+      32,
+      "information-refresh-time",
+      "600"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "shared-networks",
+      0,
+      "subnet6",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "information-refresh-time",
+       "code": 32,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "600"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-pool-7-preference",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "pool",
+    "key": "5:2001:db8:5::100-2001:db8:5::1ff",
+    "code": "7",
+    "data": "5"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "pool",
+      {
+       "tuple": [
+        5,
+        "2001:db8:5::100-2001:db8:5::1ff"
+       ]
+      },
+      7,
+      "preference",
+      "5"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "pools",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "preference",
+       "code": 7,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "5"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-pool-12-unicast",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "pool",
+    "key": "5:2001:db8:5::100-2001:db8:5::1ff",
+    "code": "12",
+    "data": "2001:DB8::1"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "pool",
+      {
+       "tuple": [
+        5,
+        "2001:db8:5::100-2001:db8:5::1ff"
+       ]
+      },
+      12,
+      "unicast",
+      "2001:db8::1"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "pools",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "unicast",
+       "code": 12,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "2001:db8::1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-pool-24-domain-search",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "pool",
+    "key": "5:2001:db8:5::100-2001:db8:5::1ff",
+    "code": "24",
+    "data": "example.com, example.org"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "pool",
+      {
+       "tuple": [
+        5,
+        "2001:db8:5::100-2001:db8:5::1ff"
+       ]
+      },
+      24,
+      "domain-search",
+      "example.com,example.org"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "pools",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "domain-search",
+       "code": 24,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "example.com,example.org"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-pool-22-sip-server-addr",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "pool",
+    "key": "5:2001:db8:5::100-2001:db8:5::1ff",
+    "code": "22",
+    "data": "2001:db8::1, 2001:db8::2"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "pool",
+      {
+       "tuple": [
+        5,
+        "2001:db8:5::100-2001:db8:5::1ff"
+       ]
+      },
+      22,
+      "sip-server-addr",
+      "2001:db8::1,2001:db8::2"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "pools",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "sip-server-addr",
+       "code": 22,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "2001:db8::1,2001:db8::2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-pool-29-nis-domain-name",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "pool",
+    "key": "5:2001:db8:5::100-2001:db8:5::1ff",
+    "code": "29",
+    "data": "nis.example.com"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "pool",
+      {
+       "tuple": [
+        5,
+        "2001:db8:5::100-2001:db8:5::1ff"
+       ]
+      },
+      29,
+      "nis-domain-name",
+      "nis.example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "pools",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "nis-domain-name",
+       "code": 29,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "nis.example.com"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-pool-32-information-refresh-time",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "pool",
+    "key": "5:2001:db8:5::100-2001:db8:5::1ff",
+    "code": "32",
+    "data": "600"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "pool",
+      {
+       "tuple": [
+        5,
+        "2001:db8:5::100-2001:db8:5::1ff"
+       ]
+      },
+      32,
+      "information-refresh-time",
+      "600"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "pools",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "information-refresh-time",
+       "code": 32,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "600"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-pool-59-bootfile-url",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "pool",
+    "key": "5:2001:db8:5::100-2001:db8:5::1ff",
+    "code": "59",
+    "data": "http://boot.example.com/boot.img"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "pool",
+      {
+       "tuple": [
+        5,
+        "2001:db8:5::100-2001:db8:5::1ff"
+       ]
+      },
+      59,
+      "bootfile-url",
+      "http://boot.example.com/boot.img"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "pools",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "bootfile-url",
+       "code": 59,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "http://boot.example.com/boot.img"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-class-7-preference",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "class",
+    "key": "cpe",
+    "code": "7",
+    "data": "5"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "class",
+      "cpe",
+      7,
+      "preference",
+      "5"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "preference",
+       "code": 7,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "5"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-class-12-unicast",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "class",
+    "key": "cpe",
+    "code": "12",
+    "data": "2001:DB8::1"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "class",
+      "cpe",
+      12,
+      "unicast",
+      "2001:db8::1"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "unicast",
+       "code": 12,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "2001:db8::1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-class-24-domain-search",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "class",
+    "key": "cpe",
+    "code": "24",
+    "data": "example.com, example.org"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "class",
+      "cpe",
+      24,
+      "domain-search",
+      "example.com,example.org"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "domain-search",
+       "code": 24,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "example.com,example.org"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-class-22-sip-server-addr",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "class",
+    "key": "cpe",
+    "code": "22",
+    "data": "2001:db8::1, 2001:db8::2"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "class",
+      "cpe",
+      22,
+      "sip-server-addr",
+      "2001:db8::1,2001:db8::2"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "sip-server-addr",
+       "code": 22,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "2001:db8::1,2001:db8::2"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-class-29-nis-domain-name",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "class",
+    "key": "cpe",
+    "code": "29",
+    "data": "nis.example.com"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "class",
+      "cpe",
+      29,
+      "nis-domain-name",
+      "nis.example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "nis-domain-name",
+       "code": 29,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "nis.example.com"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-class-32-information-refresh-time",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "class",
+    "key": "cpe",
+    "code": "32",
+    "data": "600"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "class",
+      "cpe",
+      32,
+      "information-refresh-time",
+      "600"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "information-refresh-time",
+       "code": 32,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "600"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-class-59-bootfile-url",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "class",
+    "key": "cpe",
+    "code": "59",
+    "data": "http://boot.example.com/boot.img"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "class",
+      "cpe",
+      59,
+      "bootfile-url",
+      "http://boot.example.com/boot.img"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "bootfile-url",
+       "code": 59,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "http://boot.example.com/boot.img"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "custom-hex-global-250",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "250",
+    "data": "01:02:AB",
+    "custom": "1"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      250,
+      null,
+      "0102ab"
+     ],
+     "kwargs": {
+      "csv_format": false
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "code": 250,
+       "space": "dhcp6",
+       "csv-format": false,
+       "data": "0102ab"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "custom-hex-network-250",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "shared-network",
+    "key": "campus",
+    "code": "250",
+    "data": "01:02:AB",
+    "custom": "1"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "shared-network",
+      "campus",
+      250,
+      null,
+      "0102ab"
+     ],
+     "kwargs": {
+      "csv_format": false
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "shared-networks",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "code": 250,
+       "space": "dhcp6",
+       "csv-format": false,
+       "data": "0102ab"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "custom-hex-subnet-250",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "subnet",
+    "key": "5",
+    "code": "250",
+    "data": "01:02:AB",
+    "custom": "1"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "subnet",
+      5,
+      250,
+      null,
+      "0102ab"
+     ],
+     "kwargs": {
+      "csv_format": false
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "code": 250,
+       "space": "dhcp6",
+       "csv-format": false,
+       "data": "0102ab"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "custom-hex-pool-250",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "pool",
+    "key": "5:2001:db8:5::100-2001:db8:5::1ff",
+    "code": "250",
+    "data": "01:02:AB",
+    "custom": "1"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "pool",
+      {
+       "tuple": [
+        5,
+        "2001:db8:5::100-2001:db8:5::1ff"
+       ]
+      },
+      250,
+      null,
+      "0102ab"
+     ],
+     "kwargs": {
+      "csv_format": false
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "pools",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "code": 250,
+       "space": "dhcp6",
+       "csv-format": false,
+       "data": "0102ab"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "custom-hex-class-250",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "class",
+    "key": "cpe",
+    "code": "250",
+    "data": "01:02:AB",
+    "custom": "1"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "class",
+      "cpe",
+      250,
+      null,
+      "0102ab"
+     ],
+     "kwargs": {
+      "csv_format": false
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "code": 250,
+       "space": "dhcp6",
+       "csv-format": false,
+       "data": "0102ab"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-pool-spelled-as-prefix-is-the-same-pool",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "pool",
+    "key": "5:2001:db8:5::100/120",
+    "code": "24",
+    "data": "example.com"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "pool",
+      {
+       "tuple": [
+        5,
+        "2001:db8:5::100/120"
+       ]
+      },
+      24,
+      "domain-search",
+      "example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "pools",
+      0,
+      "pool"
+     ],
+     "equals": "2001:db8:5::100-2001:db8:5::1ff"
+    },
+    {
+     "at": [
+      "subnet6",
+      0,
+      "pools",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "domain-search",
+       "code": 24,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "example.com"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-replaces-in-place-and-keeps-always-send",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "subnet",
+    "key": "5",
+    "code": "7",
+    "data": "2"
+   },
+   "calls": [
+    {
+     "raw": "set",
+     "path": [
+      "subnet6",
+      0,
+      "option-data"
+     ],
+     "value": [
+      {
+       "name": "preference",
+       "code": 7,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "1",
+       "always-send": true
+      }
+     ]
+    },
+    {
+     "function": "set_option6",
+     "args": [
+      "subnet",
+      5,
+      7,
+      "preference",
+      "2"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "preference",
+       "code": 7,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "2",
+       "always-send": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-two-options-at-one-level",
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      24,
+      "domain-search",
+      "example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    },
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      22,
+      "sip-server-addr",
+      "2001:db8::1"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok",
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "domain-search",
+       "code": 24,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "example.com"
+      },
+      {
+       "name": "sip-server-addr",
+       "code": 22,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "2001:db8::1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-dns-servers-at-subnet-is-managed",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "subnet",
+    "key": "5",
+    "code": "23",
+    "data": "2001:db8::1"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "subnet",
+      5,
+      23,
+      "dns-servers",
+      "2001:db8::1"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "managed"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "option-data"
+     ],
+     "absent": true
+    }
+   ]
+  },
+  {
+   "name": "set-at-a-network-the-document-lacks-is-notfound",
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "shared-network",
+      "nosuch",
+      24,
+      "domain-search",
+      "example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "notfound"
+   ],
+   "expect": [
+    {
+     "at": [
+      "shared-networks",
+      0,
+      "option-data"
+     ],
+     "absent": true
+    }
+   ]
+  },
+  {
+   "name": "set-at-a-subnet-the-document-lacks-is-notfound",
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "subnet",
+      99,
+      7,
+      "preference",
+      "5"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "notfound"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "option-data"
+     ],
+     "absent": true
+    }
+   ]
+  },
+  {
+   "name": "remove-global-24",
+   "route": "options-remove",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "24"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      24,
+      "domain-search",
+      "example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    },
+    {
+     "function": "remove_option6",
+     "args": [
+      "global",
+      null,
+      24
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok",
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": []
+    }
+   ]
+  },
+  {
+   "name": "remove-network-24",
+   "route": "options-remove",
+   "form": {
+    "family": "v6",
+    "level": "shared-network",
+    "key": "campus",
+    "code": "24"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "shared-network",
+      "campus",
+      24,
+      "domain-search",
+      "example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    },
+    {
+     "function": "remove_option6",
+     "args": [
+      "shared-network",
+      "campus",
+      24
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok",
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "shared-networks",
+      0,
+      "option-data"
+     ],
+     "equals": []
+    }
+   ]
+  },
+  {
+   "name": "remove-subnet-24",
+   "route": "options-remove",
+   "form": {
+    "family": "v6",
+    "level": "subnet",
+    "key": "5",
+    "code": "24"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "subnet",
+      5,
+      24,
+      "domain-search",
+      "example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    },
+    {
+     "function": "remove_option6",
+     "args": [
+      "subnet",
+      5,
+      24
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok",
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "option-data"
+     ],
+     "equals": []
+    }
+   ]
+  },
+  {
+   "name": "remove-pool-24",
+   "route": "options-remove",
+   "form": {
+    "family": "v6",
+    "level": "pool",
+    "key": "5:2001:db8:5::100-2001:db8:5::1ff",
+    "code": "24"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "pool",
+      {
+       "tuple": [
+        5,
+        "2001:db8:5::100-2001:db8:5::1ff"
+       ]
+      },
+      24,
+      "domain-search",
+      "example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    },
+    {
+     "function": "remove_option6",
+     "args": [
+      "pool",
+      {
+       "tuple": [
+        5,
+        "2001:db8:5::100-2001:db8:5::1ff"
+       ]
+      },
+      24
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok",
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "pools",
+      0,
+      "option-data"
+     ],
+     "equals": []
+    }
+   ]
+  },
+  {
+   "name": "remove-class-24",
+   "route": "options-remove",
+   "form": {
+    "family": "v6",
+    "level": "class",
+    "key": "cpe",
+    "code": "24"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "class",
+      "cpe",
+      24,
+      "domain-search",
+      "example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    },
+    {
+     "function": "remove_option6",
+     "args": [
+      "class",
+      "cpe",
+      24
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok",
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      0,
+      "option-data"
+     ],
+     "equals": []
+    }
+   ]
+  },
+  {
+   "name": "remove-an-option-that-is-not-there-is-notfound",
+   "route": "options-remove",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "24"
+   },
+   "calls": [
+    {
+     "function": "remove_option6",
+     "args": [
+      "global",
+      null,
+      24
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "notfound"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "absent": true
+    }
+   ]
+  },
+  {
+   "name": "remove-dns-servers-at-subnet-is-managed",
+   "route": "options-remove",
+   "form": {
+    "family": "v6",
+    "level": "subnet",
+    "key": "5",
+    "code": "23"
+   },
+   "calls": [
+    {
+     "function": "remove_option6",
+     "args": [
+      "subnet",
+      5,
+      23
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "managed"
+   ],
+   "expect": []
+  },
+  {
+   "name": "remove-keeps-the-other-option",
+   "route": "options-remove",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "24"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      24,
+      "domain-search",
+      "example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    },
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      22,
+      "sip-server-addr",
+      "2001:db8::1"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    },
+    {
+     "function": "remove_option6",
+     "args": [
+      "global",
+      null,
+      24
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok",
+    "ok",
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "sip-server-addr",
+       "code": 22,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "2001:db8::1"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "classes": [
+  {
+   "name": "save-vendor-class-enterprise",
+   "route": "class-save",
+   "form": {
+    "family": "v6",
+    "is_new": "1",
+    "name": "c-vendor-class-enterprise",
+    "mode": "guided",
+    "combinator": "all",
+    "negate": "",
+    "rule_field": [
+     "vendor_class_ent"
+    ],
+    "rule_op": [
+     "equals"
+    ],
+    "rule_value": [
+     "4491"
+    ]
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "c-vendor-class-enterprise",
+       "test": "vendor-class[4491].exists",
+       "user-context": {
+        "jen": {
+         "builder": {
+          "rules": [
+           {
+            "field": "vendor_class_ent",
+            "op": "equals",
+            "value": "4491"
+           }
+          ],
+          "combinator": "all",
+          "negate": false
+         },
+         "v": 1
+        }
+       }
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "test"
+     ],
+     "equals": "vendor-class[4491].exists"
+    },
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "name"
+     ],
+     "equals": "c-vendor-class-enterprise"
+    }
+   ]
+  },
+  {
+   "name": "save-vendor-class-data-equals",
+   "route": "class-save",
+   "form": {
+    "family": "v6",
+    "is_new": "1",
+    "name": "c-vendor-class-data-equals",
+    "mode": "guided",
+    "combinator": "all",
+    "negate": "",
+    "rule_field": [
+     "vendor_class_data"
+    ],
+    "rule_op": [
+     "equals"
+    ],
+    "rule_value": [
+     "4491:docsis3.0"
+    ]
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "c-vendor-class-data-equals",
+       "test": "vendor-class[4491].data == 'docsis3.0'",
+       "user-context": {
+        "jen": {
+         "builder": {
+          "rules": [
+           {
+            "field": "vendor_class_data",
+            "op": "equals",
+            "value": "4491:docsis3.0"
+           }
+          ],
+          "combinator": "all",
+          "negate": false
+         },
+         "v": 1
+        }
+       }
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "test"
+     ],
+     "equals": "vendor-class[4491].data == 'docsis3.0'"
+    },
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "name"
+     ],
+     "equals": "c-vendor-class-data-equals"
+    }
+   ]
+  },
+  {
+   "name": "save-vendor-class-data-starts",
+   "route": "class-save",
+   "form": {
+    "family": "v6",
+    "is_new": "1",
+    "name": "c-vendor-class-data-starts",
+    "mode": "guided",
+    "combinator": "all",
+    "negate": "",
+    "rule_field": [
+     "vendor_class_data"
+    ],
+    "rule_op": [
+     "starts_with"
+    ],
+    "rule_value": [
+     "4491:docsis3"
+    ]
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "c-vendor-class-data-starts",
+       "test": "substring(vendor-class[4491].data,0,7) == 'docsis3'",
+       "user-context": {
+        "jen": {
+         "builder": {
+          "rules": [
+           {
+            "field": "vendor_class_data",
+            "op": "starts_with",
+            "value": "4491:docsis3"
+           }
+          ],
+          "combinator": "all",
+          "negate": false
+         },
+         "v": 1
+        }
+       }
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "test"
+     ],
+     "equals": "substring(vendor-class[4491].data,0,7) == 'docsis3'"
+    },
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "name"
+     ],
+     "equals": "c-vendor-class-data-starts"
+    }
+   ]
+  },
+  {
+   "name": "save-user-class-equals",
+   "route": "class-save",
+   "form": {
+    "family": "v6",
+    "is_new": "1",
+    "name": "c-user-class-equals",
+    "mode": "guided",
+    "combinator": "all",
+    "negate": "",
+    "rule_field": [
+     "user_class6"
+    ],
+    "rule_op": [
+     "equals"
+    ],
+    "rule_value": [
+     "lab"
+    ]
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "c-user-class-equals",
+       "test": "option[15].hex == 0x00036c6162",
+       "user-context": {
+        "jen": {
+         "builder": {
+          "rules": [
+           {
+            "field": "user_class6",
+            "op": "equals",
+            "value": "lab"
+           }
+          ],
+          "combinator": "all",
+          "negate": false
+         },
+         "v": 1
+        }
+       }
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "test"
+     ],
+     "equals": "option[15].hex == 0x00036c6162"
+    },
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "name"
+     ],
+     "equals": "c-user-class-equals"
+    }
+   ]
+  },
+  {
+   "name": "save-user-class-starts",
+   "route": "class-save",
+   "form": {
+    "family": "v6",
+    "is_new": "1",
+    "name": "c-user-class-starts",
+    "mode": "guided",
+    "combinator": "all",
+    "negate": "",
+    "rule_field": [
+     "user_class6"
+    ],
+    "rule_op": [
+     "starts_with"
+    ],
+    "rule_value": [
+     "lab"
+    ]
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "c-user-class-starts",
+       "test": "substring(option[15].hex,2,3) == 'lab'",
+       "user-context": {
+        "jen": {
+         "builder": {
+          "rules": [
+           {
+            "field": "user_class6",
+            "op": "starts_with",
+            "value": "lab"
+           }
+          ],
+          "combinator": "all",
+          "negate": false
+         },
+         "v": 1
+        }
+       }
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "test"
+     ],
+     "equals": "substring(option[15].hex,2,3) == 'lab'"
+    },
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "name"
+     ],
+     "equals": "c-user-class-starts"
+    }
+   ]
+  },
+  {
+   "name": "save-duid-equals",
+   "route": "class-save",
+   "form": {
+    "family": "v6",
+    "is_new": "1",
+    "name": "c-duid-equals",
+    "mode": "guided",
+    "combinator": "all",
+    "negate": "",
+    "rule_field": [
+     "duid"
+    ],
+    "rule_op": [
+     "equals"
+    ],
+    "rule_value": [
+     "00:03:00:01:aa:bb:cc:dd:ee:ff"
+    ]
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "c-duid-equals",
+       "test": "option[1].hex == 0x00030001aabbccddeeff",
+       "user-context": {
+        "jen": {
+         "builder": {
+          "rules": [
+           {
+            "field": "duid",
+            "op": "equals",
+            "value": "00:03:00:01:aa:bb:cc:dd:ee:ff"
+           }
+          ],
+          "combinator": "all",
+          "negate": false
+         },
+         "v": 1
+        }
+       }
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "test"
+     ],
+     "equals": "option[1].hex == 0x00030001aabbccddeeff"
+    },
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "name"
+     ],
+     "equals": "c-duid-equals"
+    }
+   ]
+  },
+  {
+   "name": "save-duid-starts",
+   "route": "class-save",
+   "form": {
+    "family": "v6",
+    "is_new": "1",
+    "name": "c-duid-starts",
+    "mode": "guided",
+    "combinator": "all",
+    "negate": "",
+    "rule_field": [
+     "duid"
+    ],
+    "rule_op": [
+     "starts_with"
+    ],
+    "rule_value": [
+     "0003"
+    ]
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "c-duid-starts",
+       "test": "substring(option[1].hex,0,2) == 0x0003",
+       "user-context": {
+        "jen": {
+         "builder": {
+          "rules": [
+           {
+            "field": "duid",
+            "op": "starts_with",
+            "value": "0003"
+           }
+          ],
+          "combinator": "all",
+          "negate": false
+         },
+         "v": 1
+        }
+       }
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "test"
+     ],
+     "equals": "substring(option[1].hex,0,2) == 0x0003"
+    },
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "name"
+     ],
+     "equals": "c-duid-starts"
+    }
+   ]
+  },
+  {
+   "name": "save-relay-interface-id",
+   "route": "class-save",
+   "form": {
+    "family": "v6",
+    "is_new": "1",
+    "name": "c-relay-interface-id",
+    "mode": "guided",
+    "combinator": "all",
+    "negate": "",
+    "rule_field": [
+     "relay_interface_id"
+    ],
+    "rule_op": [
+     "equals"
+    ],
+    "rule_value": [
+     "eth1"
+    ]
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "c-relay-interface-id",
+       "test": "relay6[0].option[18].hex == 'eth1'",
+       "user-context": {
+        "jen": {
+         "builder": {
+          "rules": [
+           {
+            "field": "relay_interface_id",
+            "op": "equals",
+            "value": "eth1"
+           }
+          ],
+          "combinator": "all",
+          "negate": false
+         },
+         "v": 1
+        }
+       }
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "test"
+     ],
+     "equals": "relay6[0].option[18].hex == 'eth1'"
+    },
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "name"
+     ],
+     "equals": "c-relay-interface-id"
+    }
+   ]
+  },
+  {
+   "name": "save-relay-link",
+   "route": "class-save",
+   "form": {
+    "family": "v6",
+    "is_new": "1",
+    "name": "c-relay-link",
+    "mode": "guided",
+    "combinator": "all",
+    "negate": "",
+    "rule_field": [
+     "relay_link"
+    ],
+    "rule_op": [
+     "equals"
+    ],
+    "rule_value": [
+     "2001:0DB8::1"
+    ]
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "c-relay-link",
+       "test": "relay6[0].linkaddr == 2001:db8::1",
+       "user-context": {
+        "jen": {
+         "builder": {
+          "rules": [
+           {
+            "field": "relay_link",
+            "op": "equals",
+            "value": "2001:0DB8::1"
+           }
+          ],
+          "combinator": "all",
+          "negate": false
+         },
+         "v": 1
+        }
+       }
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "test"
+     ],
+     "equals": "relay6[0].linkaddr == 2001:db8::1"
+    },
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "name"
+     ],
+     "equals": "c-relay-link"
+    }
+   ]
+  },
+  {
+   "name": "save-iface",
+   "route": "class-save",
+   "form": {
+    "family": "v6",
+    "is_new": "1",
+    "name": "c-iface",
+    "mode": "guided",
+    "combinator": "all",
+    "negate": "",
+    "rule_field": [
+     "iface"
+    ],
+    "rule_op": [
+     "equals"
+    ],
+    "rule_value": [
+     "eth0"
+    ]
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "c-iface",
+       "test": "pkt.iface == 'eth0'",
+       "user-context": {
+        "jen": {
+         "builder": {
+          "rules": [
+           {
+            "field": "iface",
+            "op": "equals",
+            "value": "eth0"
+           }
+          ],
+          "combinator": "all",
+          "negate": false
+         },
+         "v": 1
+        }
+       }
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "test"
+     ],
+     "equals": "pkt.iface == 'eth0'"
+    },
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "name"
+     ],
+     "equals": "c-iface"
+    }
+   ]
+  },
+  {
+   "name": "save-known",
+   "route": "class-save",
+   "form": {
+    "family": "v6",
+    "is_new": "1",
+    "name": "c-known",
+    "mode": "guided",
+    "combinator": "all",
+    "negate": "",
+    "rule_field": [
+     "known"
+    ],
+    "rule_op": [
+     "equals"
+    ],
+    "rule_value": [
+     ""
+    ]
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "c-known",
+       "test": "member('KNOWN')",
+       "user-context": {
+        "jen": {
+         "builder": {
+          "rules": [
+           {
+            "field": "known",
+            "op": "equals",
+            "value": ""
+           }
+          ],
+          "combinator": "all",
+          "negate": false
+         },
+         "v": 1
+        }
+       }
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "test"
+     ],
+     "equals": "member('KNOWN')"
+    },
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "name"
+     ],
+     "equals": "c-known"
+    }
+   ]
+  },
+  {
+   "name": "save-unknown",
+   "route": "class-save",
+   "form": {
+    "family": "v6",
+    "is_new": "1",
+    "name": "c-unknown",
+    "mode": "guided",
+    "combinator": "all",
+    "negate": "",
+    "rule_field": [
+     "unknown"
+    ],
+    "rule_op": [
+     "equals"
+    ],
+    "rule_value": [
+     ""
+    ]
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "c-unknown",
+       "test": "not member('KNOWN')",
+       "user-context": {
+        "jen": {
+         "builder": {
+          "rules": [
+           {
+            "field": "unknown",
+            "op": "equals",
+            "value": ""
+           }
+          ],
+          "combinator": "all",
+          "negate": false
+         },
+         "v": 1
+        }
+       }
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "test"
+     ],
+     "equals": "not member('KNOWN')"
+    },
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "name"
+     ],
+     "equals": "c-unknown"
+    }
+   ]
+  },
+  {
+   "name": "save-member",
+   "route": "class-save",
+   "form": {
+    "family": "v6",
+    "is_new": "1",
+    "name": "c-member",
+    "mode": "guided",
+    "combinator": "all",
+    "negate": "",
+    "rule_field": [
+     "member"
+    ],
+    "rule_op": [
+     "equals"
+    ],
+    "rule_value": [
+     "cpe"
+    ]
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "c-member",
+       "test": "member('cpe')",
+       "user-context": {
+        "jen": {
+         "builder": {
+          "rules": [
+           {
+            "field": "member",
+            "op": "equals",
+            "value": "cpe"
+           }
+          ],
+          "combinator": "all",
+          "negate": false
+         },
+         "v": 1
+        }
+       }
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "test"
+     ],
+     "equals": "member('cpe')"
+    },
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "name"
+     ],
+     "equals": "c-member"
+    }
+   ]
+  },
+  {
+   "name": "save-two-rules-all",
+   "route": "class-save",
+   "form": {
+    "family": "v6",
+    "is_new": "1",
+    "name": "c-two-rules-all",
+    "mode": "guided",
+    "combinator": "all",
+    "negate": "",
+    "rule_field": [
+     "vendor_class_ent",
+     "iface"
+    ],
+    "rule_op": [
+     "equals",
+     "equals"
+    ],
+    "rule_value": [
+     "4491",
+     "eth0"
+    ]
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "c-two-rules-all",
+       "test": "(vendor-class[4491].exists) and (pkt.iface == 'eth0')",
+       "user-context": {
+        "jen": {
+         "builder": {
+          "rules": [
+           {
+            "field": "vendor_class_ent",
+            "op": "equals",
+            "value": "4491"
+           },
+           {
+            "field": "iface",
+            "op": "equals",
+            "value": "eth0"
+           }
+          ],
+          "combinator": "all",
+          "negate": false
+         },
+         "v": 1
+        }
+       }
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "test"
+     ],
+     "equals": "(vendor-class[4491].exists) and (pkt.iface == 'eth0')"
+    }
+   ]
+  },
+  {
+   "name": "save-two-rules-any",
+   "route": "class-save",
+   "form": {
+    "family": "v6",
+    "is_new": "1",
+    "name": "c-two-rules-any",
+    "mode": "guided",
+    "combinator": "any",
+    "negate": "",
+    "rule_field": [
+     "vendor_class_ent",
+     "iface"
+    ],
+    "rule_op": [
+     "equals",
+     "equals"
+    ],
+    "rule_value": [
+     "4491",
+     "eth0"
+    ]
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "c-two-rules-any",
+       "test": "(vendor-class[4491].exists) or (pkt.iface == 'eth0')",
+       "user-context": {
+        "jen": {
+         "builder": {
+          "rules": [
+           {
+            "field": "vendor_class_ent",
+            "op": "equals",
+            "value": "4491"
+           },
+           {
+            "field": "iface",
+            "op": "equals",
+            "value": "eth0"
+           }
+          ],
+          "combinator": "any",
+          "negate": false
+         },
+         "v": 1
+        }
+       }
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "test"
+     ],
+     "equals": "(vendor-class[4491].exists) or (pkt.iface == 'eth0')"
+    }
+   ]
+  },
+  {
+   "name": "save-negated",
+   "route": "class-save",
+   "form": {
+    "family": "v6",
+    "is_new": "1",
+    "name": "c-negated",
+    "mode": "guided",
+    "combinator": "all",
+    "negate": "1",
+    "rule_field": [
+     "iface"
+    ],
+    "rule_op": [
+     "equals"
+    ],
+    "rule_value": [
+     "eth0"
+    ]
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "c-negated",
+       "test": "not (pkt.iface == 'eth0')",
+       "user-context": {
+        "jen": {
+         "builder": {
+          "rules": [
+           {
+            "field": "iface",
+            "op": "equals",
+            "value": "eth0"
+           }
+          ],
+          "combinator": "all",
+          "negate": true
+         },
+         "v": 1
+        }
+       }
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "test"
+     ],
+     "equals": "not (pkt.iface == 'eth0')"
+    }
+   ]
+  },
+  {
+   "name": "save-only-in-additional-list",
+   "route": "class-save",
+   "form": {
+    "family": "v6",
+    "is_new": "1",
+    "name": "c-only-in-additional-list",
+    "mode": "guided",
+    "combinator": "all",
+    "negate": "",
+    "rule_field": [
+     "iface"
+    ],
+    "rule_op": [
+     "equals"
+    ],
+    "rule_value": [
+     "eth0"
+    ],
+    "only_additional": "1"
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "c-only-in-additional-list",
+       "test": "pkt.iface == 'eth0'",
+       "user-context": {
+        "jen": {
+         "builder": {
+          "rules": [
+           {
+            "field": "iface",
+            "op": "equals",
+            "value": "eth0"
+           }
+          ],
+          "combinator": "all",
+          "negate": false
+         },
+         "v": 1
+        }
+       },
+       "only-in-additional-list": true
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "only-in-additional-list"
+     ],
+     "equals": true
+    }
+   ]
+  },
+  {
+   "name": "save-edit-voip-keeps-its-place",
+   "route": "class-save",
+   "form": {
+    "family": "v6",
+    "is_new": "0",
+    "name": "voip",
+    "mode": "guided",
+    "combinator": "all",
+    "negate": "",
+    "rule_field": [
+     "iface"
+    ],
+    "rule_op": [
+     "equals"
+    ],
+    "rule_value": [
+     "eth2"
+    ],
+    "orig_name": "voip"
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "voip",
+       "test": "pkt.iface == 'eth2'",
+       "user-context": {
+        "jen": {
+         "builder": {
+          "rules": [
+           {
+            "field": "iface",
+            "op": "equals",
+            "value": "eth2"
+           }
+          ],
+          "combinator": "all",
+          "negate": false
+         },
+         "v": 1
+        }
+       }
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      1,
+      "name"
+     ],
+     "equals": "voip"
+    },
+    {
+     "at": [
+      "client-classes",
+      1,
+      "test"
+     ],
+     "equals": "pkt.iface == 'eth2'"
+    },
+    {
+     "at": [
+      "client-classes",
+      0,
+      "name"
+     ],
+     "equals": "cpe"
+    }
+   ]
+  },
+  {
+   "name": "save-advanced-expression",
+   "route": "class-save",
+   "form": {
+    "family": "v6",
+    "is_new": "1",
+    "name": "c-advanced",
+    "mode": "advanced",
+    "test": "option[16].exists and not member('KNOWN')"
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "c-advanced",
+       "test": "option[16].exists and not member('KNOWN')"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "test"
+     ],
+     "equals": "option[16].exists and not member('KNOWN')"
+    },
+    {
+     "at": [
+      "client-classes",
+      -1,
+      "user-context"
+     ],
+     "absent": true
+    }
+   ]
+  },
+  {
+   "name": "attach-guard-subnet",
+   "route": "class-attach",
+   "form": {
+    "family": "v6",
+    "name": "cpe",
+    "scope_level": "subnet",
+    "scope_key": "5",
+    "mode": "guard",
+    "attach": "1"
+   },
+   "calls": [
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "subnet",
+      5
+     ],
+     "kwargs": {
+      "mode": "guard",
+      "attach": true,
+      "version": null
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "client-classes"
+     ],
+     "equals": [
+      "cpe"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "detach-guard-subnet",
+   "route": "class-attach",
+   "form": {
+    "family": "v6",
+    "name": "cpe",
+    "scope_level": "subnet",
+    "scope_key": "5",
+    "mode": "guard"
+   },
+   "calls": [
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "subnet",
+      5
+     ],
+     "kwargs": {
+      "mode": "guard",
+      "attach": true,
+      "version": null
+     }
+    },
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "subnet",
+      5
+     ],
+     "kwargs": {
+      "mode": "guard",
+      "attach": false,
+      "version": null
+     }
+    }
+   ],
+   "codes": [
+    "ok",
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "client-classes"
+     ],
+     "absent": true
+    }
+   ]
+  },
+  {
+   "name": "attach-additional-subnet",
+   "route": "class-attach",
+   "form": {
+    "family": "v6",
+    "name": "cpe",
+    "scope_level": "subnet",
+    "scope_key": "5",
+    "mode": "additional",
+    "attach": "1"
+   },
+   "calls": [
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "subnet",
+      5
+     ],
+     "kwargs": {
+      "mode": "additional",
+      "attach": true,
+      "version": null
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "evaluate-additional-classes"
+     ],
+     "equals": [
+      "cpe"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "detach-additional-subnet",
+   "route": "class-attach",
+   "form": {
+    "family": "v6",
+    "name": "cpe",
+    "scope_level": "subnet",
+    "scope_key": "5",
+    "mode": "additional"
+   },
+   "calls": [
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "subnet",
+      5
+     ],
+     "kwargs": {
+      "mode": "additional",
+      "attach": true,
+      "version": null
+     }
+    },
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "subnet",
+      5
+     ],
+     "kwargs": {
+      "mode": "additional",
+      "attach": false,
+      "version": null
+     }
+    }
+   ],
+   "codes": [
+    "ok",
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "evaluate-additional-classes"
+     ],
+     "absent": true
+    }
+   ]
+  },
+  {
+   "name": "attach-additional-subnet-in-network",
+   "route": "class-attach",
+   "form": {
+    "family": "v6",
+    "name": "cpe",
+    "scope_level": "subnet",
+    "scope_key": "6",
+    "mode": "additional",
+    "attach": "1"
+   },
+   "calls": [
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "subnet",
+      6
+     ],
+     "kwargs": {
+      "mode": "additional",
+      "attach": true,
+      "version": null
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "shared-networks",
+      0,
+      "subnet6",
+      0,
+      "evaluate-additional-classes"
+     ],
+     "equals": [
+      "cpe"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "detach-additional-subnet-in-network",
+   "route": "class-attach",
+   "form": {
+    "family": "v6",
+    "name": "cpe",
+    "scope_level": "subnet",
+    "scope_key": "6",
+    "mode": "additional"
+   },
+   "calls": [
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "subnet",
+      6
+     ],
+     "kwargs": {
+      "mode": "additional",
+      "attach": true,
+      "version": null
+     }
+    },
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "subnet",
+      6
+     ],
+     "kwargs": {
+      "mode": "additional",
+      "attach": false,
+      "version": null
+     }
+    }
+   ],
+   "codes": [
+    "ok",
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "shared-networks",
+      0,
+      "subnet6",
+      0,
+      "evaluate-additional-classes"
+     ],
+     "absent": true
+    }
+   ]
+  },
+  {
+   "name": "attach-guard-pool",
+   "route": "class-attach",
+   "form": {
+    "family": "v6",
+    "name": "cpe",
+    "scope_level": "pool",
+    "scope_key": "5:2001:db8:5::100-2001:db8:5::1ff",
+    "mode": "guard",
+    "attach": "1"
+   },
+   "calls": [
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "pool",
+      {
+       "tuple": [
+        5,
+        "2001:db8:5::100-2001:db8:5::1ff"
+       ]
+      }
+     ],
+     "kwargs": {
+      "mode": "guard",
+      "attach": true,
+      "version": null
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "pools",
+      0,
+      "client-classes"
+     ],
+     "equals": [
+      "cpe"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "detach-guard-pool",
+   "route": "class-attach",
+   "form": {
+    "family": "v6",
+    "name": "cpe",
+    "scope_level": "pool",
+    "scope_key": "5:2001:db8:5::100-2001:db8:5::1ff",
+    "mode": "guard"
+   },
+   "calls": [
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "pool",
+      {
+       "tuple": [
+        5,
+        "2001:db8:5::100-2001:db8:5::1ff"
+       ]
+      }
+     ],
+     "kwargs": {
+      "mode": "guard",
+      "attach": true,
+      "version": null
+     }
+    },
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "pool",
+      {
+       "tuple": [
+        5,
+        "2001:db8:5::100-2001:db8:5::1ff"
+       ]
+      }
+     ],
+     "kwargs": {
+      "mode": "guard",
+      "attach": false,
+      "version": null
+     }
+    }
+   ],
+   "codes": [
+    "ok",
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "pools",
+      0,
+      "client-classes"
+     ],
+     "absent": true
+    }
+   ]
+  },
+  {
+   "name": "attach-additional-pool",
+   "route": "class-attach",
+   "form": {
+    "family": "v6",
+    "name": "cpe",
+    "scope_level": "pool",
+    "scope_key": "5:2001:db8:5::100-2001:db8:5::1ff",
+    "mode": "additional",
+    "attach": "1"
+   },
+   "calls": [
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "pool",
+      {
+       "tuple": [
+        5,
+        "2001:db8:5::100-2001:db8:5::1ff"
+       ]
+      }
+     ],
+     "kwargs": {
+      "mode": "additional",
+      "attach": true,
+      "version": null
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "pools",
+      0,
+      "evaluate-additional-classes"
+     ],
+     "equals": [
+      "cpe"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "detach-additional-pool",
+   "route": "class-attach",
+   "form": {
+    "family": "v6",
+    "name": "cpe",
+    "scope_level": "pool",
+    "scope_key": "5:2001:db8:5::100-2001:db8:5::1ff",
+    "mode": "additional"
+   },
+   "calls": [
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "pool",
+      {
+       "tuple": [
+        5,
+        "2001:db8:5::100-2001:db8:5::1ff"
+       ]
+      }
+     ],
+     "kwargs": {
+      "mode": "additional",
+      "attach": true,
+      "version": null
+     }
+    },
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "pool",
+      {
+       "tuple": [
+        5,
+        "2001:db8:5::100-2001:db8:5::1ff"
+       ]
+      }
+     ],
+     "kwargs": {
+      "mode": "additional",
+      "attach": false,
+      "version": null
+     }
+    }
+   ],
+   "codes": [
+    "ok",
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "pools",
+      0,
+      "evaluate-additional-classes"
+     ],
+     "absent": true
+    }
+   ]
+  },
+  {
+   "name": "attach-guard-network",
+   "route": "class-attach",
+   "form": {
+    "family": "v6",
+    "name": "cpe",
+    "scope_level": "shared-network",
+    "scope_key": "campus",
+    "mode": "guard",
+    "attach": "1"
+   },
+   "calls": [
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "shared-network",
+      "campus"
+     ],
+     "kwargs": {
+      "mode": "guard",
+      "attach": true,
+      "version": null
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "shared-networks",
+      0,
+      "client-classes"
+     ],
+     "equals": [
+      "cpe"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "detach-guard-network",
+   "route": "class-attach",
+   "form": {
+    "family": "v6",
+    "name": "cpe",
+    "scope_level": "shared-network",
+    "scope_key": "campus",
+    "mode": "guard"
+   },
+   "calls": [
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "shared-network",
+      "campus"
+     ],
+     "kwargs": {
+      "mode": "guard",
+      "attach": true,
+      "version": null
+     }
+    },
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "shared-network",
+      "campus"
+     ],
+     "kwargs": {
+      "mode": "guard",
+      "attach": false,
+      "version": null
+     }
+    }
+   ],
+   "codes": [
+    "ok",
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "shared-networks",
+      0,
+      "client-classes"
+     ],
+     "absent": true
+    }
+   ]
+  },
+  {
+   "name": "attach-additional-network",
+   "route": "class-attach",
+   "form": {
+    "family": "v6",
+    "name": "cpe",
+    "scope_level": "shared-network",
+    "scope_key": "campus",
+    "mode": "additional",
+    "attach": "1"
+   },
+   "calls": [
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "shared-network",
+      "campus"
+     ],
+     "kwargs": {
+      "mode": "additional",
+      "attach": true,
+      "version": null
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "shared-networks",
+      0,
+      "evaluate-additional-classes"
+     ],
+     "equals": [
+      "cpe"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "detach-additional-network",
+   "route": "class-attach",
+   "form": {
+    "family": "v6",
+    "name": "cpe",
+    "scope_level": "shared-network",
+    "scope_key": "campus",
+    "mode": "additional"
+   },
+   "calls": [
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "shared-network",
+      "campus"
+     ],
+     "kwargs": {
+      "mode": "additional",
+      "attach": true,
+      "version": null
+     }
+    },
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "shared-network",
+      "campus"
+     ],
+     "kwargs": {
+      "mode": "additional",
+      "attach": false,
+      "version": null
+     }
+    }
+   ],
+   "codes": [
+    "ok",
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "shared-networks",
+      0,
+      "evaluate-additional-classes"
+     ],
+     "absent": true
+    }
+   ]
+  },
+  {
+   "name": "attach-moves-the-old-client-class-key-to-the-new-one",
+   "route": "class-attach",
+   "form": {
+    "family": "v6",
+    "name": "cpe",
+    "scope_level": "subnet",
+    "scope_key": "7",
+    "mode": "guard",
+    "attach": "1"
+   },
+   "calls": [
+    {
+     "raw": "set",
+     "path": [
+      "subnet6",
+      1,
+      "client-class"
+     ],
+     "value": "voip"
+    },
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "subnet",
+      7
+     ],
+     "kwargs": {
+      "mode": "guard",
+      "attach": true,
+      "version": null
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      1,
+      "client-classes"
+     ],
+     "equals": [
+      "voip",
+      "cpe"
+     ]
+    },
+    {
+     "at": [
+      "subnet6",
+      1,
+      "client-class"
+     ],
+     "absent": true
+    }
+   ]
+  },
+  {
+   "name": "attach-additional-moves-the-old-require-client-classes-key",
+   "route": "class-attach",
+   "form": {
+    "family": "v6",
+    "name": "cpe",
+    "scope_level": "subnet",
+    "scope_key": "7",
+    "mode": "additional",
+    "attach": "1"
+   },
+   "calls": [
+    {
+     "raw": "set",
+     "path": [
+      "subnet6",
+      1,
+      "require-client-classes"
+     ],
+     "value": [
+      "voip"
+     ]
+    },
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "subnet",
+      7
+     ],
+     "kwargs": {
+      "mode": "additional",
+      "attach": true,
+      "version": null
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      1,
+      "evaluate-additional-classes"
+     ],
+     "equals": [
+      "voip",
+      "cpe"
+     ]
+    },
+    {
+     "at": [
+      "subnet6",
+      1,
+      "require-client-classes"
+     ],
+     "absent": true
+    }
+   ]
+  },
+  {
+   "name": "detach-a-dead-name-cleans-it-up",
+   "route": "class-attach",
+   "form": {
+    "family": "v6",
+    "name": "ghost",
+    "scope_level": "subnet",
+    "scope_key": "7",
+    "mode": "guard"
+   },
+   "calls": [
+    {
+     "raw": "set",
+     "path": [
+      "subnet6",
+      1,
+      "client-classes"
+     ],
+     "value": [
+      "ghost"
+     ]
+    },
+    {
+     "function": "attach_class6",
+     "args": [
+      "ghost",
+      "subnet",
+      7
+     ],
+     "kwargs": {
+      "mode": "guard",
+      "attach": false,
+      "version": null
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      1,
+      "client-classes"
+     ],
+     "absent": true
+    }
+   ]
+  },
+  {
+   "name": "attach-a-class-the-document-lacks-is-noclass",
+   "route": "class-attach",
+   "form": {
+    "family": "v6",
+    "name": "nosuch",
+    "scope_level": "subnet",
+    "scope_key": "5",
+    "mode": "guard",
+    "attach": "1"
+   },
+   "calls": [
+    {
+     "function": "attach_class6",
+     "args": [
+      "nosuch",
+      "subnet",
+      5
+     ],
+     "kwargs": {
+      "mode": "guard",
+      "attach": true,
+      "version": null
+     }
+    }
+   ],
+   "codes": [
+    "noclass"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "client-classes"
+     ],
+     "absent": true
+    }
+   ]
+  },
+  {
+   "name": "attach-to-a-subnet-the-document-lacks-is-notfound",
+   "route": "class-attach",
+   "form": {
+    "family": "v6",
+    "name": "cpe",
+    "scope_level": "subnet",
+    "scope_key": "99",
+    "mode": "guard",
+    "attach": "1"
+   },
+   "calls": [
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "subnet",
+      99
+     ],
+     "kwargs": {
+      "mode": "guard",
+      "attach": true,
+      "version": null
+     }
+    }
+   ],
+   "codes": [
+    "notfound"
+   ],
+   "expect": []
+  },
+  {
+   "name": "reorder-cpe-down",
+   "route": "class-reorder",
+   "form": {
+    "family": "v6",
+    "name": "cpe",
+    "direction": "down"
+   },
+   "calls": [
+    {
+     "function": "reorder_class6",
+     "args": [
+      "cpe",
+      "down"
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      0,
+      "name"
+     ],
+     "equals": "voip"
+    },
+    {
+     "at": [
+      "client-classes",
+      1,
+      "name"
+     ],
+     "equals": "cpe"
+    }
+   ]
+  },
+  {
+   "name": "reorder-voip-up",
+   "route": "class-reorder",
+   "form": {
+    "family": "v6",
+    "name": "voip",
+    "direction": "up"
+   },
+   "calls": [
+    {
+     "function": "reorder_class6",
+     "args": [
+      "voip",
+      "up"
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      0,
+      "name"
+     ],
+     "equals": "voip"
+    },
+    {
+     "at": [
+      "client-classes",
+      1,
+      "name"
+     ],
+     "equals": "cpe"
+    }
+   ]
+  },
+  {
+   "name": "reorder-cpe-up-is-boundary",
+   "route": "class-reorder",
+   "form": {
+    "family": "v6",
+    "name": "cpe",
+    "direction": "up"
+   },
+   "calls": [
+    {
+     "function": "reorder_class6",
+     "args": [
+      "cpe",
+      "up"
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "boundary"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      0,
+      "name"
+     ],
+     "equals": "cpe"
+    },
+    {
+     "at": [
+      "client-classes",
+      1,
+      "name"
+     ],
+     "equals": "voip"
+    }
+   ]
+  },
+  {
+   "name": "reorder-voip-down-is-boundary",
+   "route": "class-reorder",
+   "form": {
+    "family": "v6",
+    "name": "voip",
+    "direction": "down"
+   },
+   "calls": [
+    {
+     "function": "reorder_class6",
+     "args": [
+      "voip",
+      "down"
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "boundary"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      0,
+      "name"
+     ],
+     "equals": "cpe"
+    },
+    {
+     "at": [
+      "client-classes",
+      1,
+      "name"
+     ],
+     "equals": "voip"
+    }
+   ]
+  },
+  {
+   "name": "reorder-nosuch-is-notfound",
+   "route": "class-reorder",
+   "form": {
+    "family": "v6",
+    "name": "nosuch",
+    "direction": "up"
+   },
+   "calls": [
+    {
+     "function": "reorder_class6",
+     "args": [
+      "nosuch",
+      "up"
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "notfound"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      0,
+      "name"
+     ],
+     "equals": "cpe"
+    },
+    {
+     "at": [
+      "client-classes",
+      1,
+      "name"
+     ],
+     "equals": "voip"
+    }
+   ]
+  },
+  {
+   "name": "delete-voip-unreferenced",
+   "route": "class-delete",
+   "form": {
+    "family": "v6",
+    "name": "voip"
+   },
+   "calls": [
+    {
+     "function": "delete_class6",
+     "args": [
+      "voip"
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      0,
+      "name"
+     ],
+     "equals": "cpe"
+    },
+    {
+     "at": [
+      "client-classes",
+      1
+     ],
+     "absent": true
+    }
+   ]
+  },
+  {
+   "name": "delete-cpe-attached-to-a-subnet-is-referenced",
+   "route": "class-delete",
+   "form": {
+    "family": "v6",
+    "name": "cpe"
+   },
+   "calls": [
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "subnet",
+      5
+     ],
+     "kwargs": {
+      "mode": "guard",
+      "attach": true,
+      "version": null
+     }
+    },
+    {
+     "function": "delete_class6",
+     "args": [
+      "cpe"
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok",
+    "referenced"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      0,
+      "name"
+     ],
+     "equals": "cpe"
+    }
+   ]
+  },
+  {
+   "name": "delete-cpe-attached-to-a-pool-is-referenced",
+   "route": "class-delete",
+   "form": {
+    "family": "v6",
+    "name": "cpe"
+   },
+   "calls": [
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "pool",
+      {
+       "tuple": [
+        5,
+        "2001:db8:5::100-2001:db8:5::1ff"
+       ]
+      }
+     ],
+     "kwargs": {
+      "mode": "additional",
+      "attach": true,
+      "version": null
+     }
+    },
+    {
+     "function": "delete_class6",
+     "args": [
+      "cpe"
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok",
+    "referenced"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      0,
+      "name"
+     ],
+     "equals": "cpe"
+    }
+   ]
+  },
+  {
+   "name": "delete-cpe-named-by-another-class-is-referenced",
+   "route": "class-delete",
+   "form": {
+    "family": "v6",
+    "name": "cpe"
+   },
+   "calls": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "child",
+       "test": "member('cpe')"
+      }
+     ],
+     "kwargs": {}
+    },
+    {
+     "function": "delete_class6",
+     "args": [
+      "cpe"
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok",
+    "referenced"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      0,
+      "name"
+     ],
+     "equals": "cpe"
+    }
+   ]
+  },
+  {
+   "name": "delete-known-is-builtin",
+   "route": "class-delete",
+   "form": {
+    "family": "v6",
+    "name": "KNOWN"
+   },
+   "calls": [
+    {
+     "function": "delete_class6",
+     "args": [
+      "KNOWN"
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "builtin"
+   ],
+   "expect": []
+  },
+  {
+   "name": "delete-nosuch-is-notfound",
+   "route": "class-delete",
+   "form": {
+    "family": "v6",
+    "name": "nosuch"
+   },
+   "calls": [
+    {
+     "function": "delete_class6",
+     "args": [
+      "nosuch"
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "notfound"
+   ],
+   "expect": []
+  },
+  {
+   "name": "delete-after-detach-is-ok",
+   "route": "class-delete",
+   "form": {
+    "family": "v6",
+    "name": "cpe"
+   },
+   "calls": [
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "subnet",
+      5
+     ],
+     "kwargs": {
+      "mode": "guard",
+      "attach": true,
+      "version": null
+     }
+    },
+    {
+     "function": "attach_class6",
+     "args": [
+      "cpe",
+      "subnet",
+      5
+     ],
+     "kwargs": {
+      "mode": "guard",
+      "attach": false,
+      "version": null
+     }
+    },
+    {
+     "function": "delete_class6",
+     "args": [
+      "cpe"
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok",
+    "ok",
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "client-classes",
+      0,
+      "name"
+     ],
+     "equals": "voip"
+    }
+   ]
+  }
+ ],
+ "ddns": [
+  {
+   "name": "form-as-first-shown",
+   "calls": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "127.0.0.1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "never"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "myhost"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "check-with-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^A-Za-z0-9.-]"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": "x"
+    }
+   ],
+   "route": "ddns-save"
+  },
+  {
+   "name": "qualifying-suffix-enable-updates-false",
+   "calls": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "lan.example.com",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": "lan.example.com"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "127.0.0.1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "never"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "myhost"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "check-with-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^A-Za-z0-9.-]"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": "x"
+    }
+   ],
+   "route": "ddns-save"
+  },
+  {
+   "name": "enable-updates-ipv6-server",
+   "calls": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": true,
+       "server-ip": "::1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": true,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": true
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "::1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": true
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "never"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "myhost"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "check-with-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^A-Za-z0-9.-]"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": "x"
+    }
+   ],
+   "route": "ddns-save"
+  },
+  {
+   "name": "enable-updates-ipv4-server",
+   "calls": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": true,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": true,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": true
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "127.0.0.1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": true
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "never"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "myhost"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "check-with-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^A-Za-z0-9.-]"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": "x"
+    }
+   ],
+   "route": "ddns-save"
+  },
+  {
+   "name": "global-ipv6-server-address",
+   "calls": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": true,
+       "server-ip": "2001:db8::53",
+       "server-port": 53002,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": true
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "2001:db8::53"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53002
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "never"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "myhost"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "check-with-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^A-Za-z0-9.-]"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": "x"
+    }
+   ],
+   "route": "ddns-save"
+  },
+  {
+   "name": "every-boolean-on",
+   "calls": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": true,
+       "ddns-override-no-update": true,
+       "ddns-override-client-update": true,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": true,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "127.0.0.1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": true
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": true
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": true
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "never"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "myhost"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": true
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "check-with-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^A-Za-z0-9.-]"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": "x"
+    }
+   ],
+   "route": "ddns-save"
+  },
+  {
+   "name": "generated-prefix",
+   "calls": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "guest",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "127.0.0.1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "never"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "guest"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "check-with-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^A-Za-z0-9.-]"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": "x"
+    }
+   ],
+   "route": "ddns-save"
+  },
+  {
+   "name": "hostname-char-set-and-replacement",
+   "calls": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^a-z0-9.-]+",
+       "hostname-char-replacement": "-"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "127.0.0.1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "never"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "myhost"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "check-with-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^a-z0-9.-]+"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": "-"
+    }
+   ],
+   "route": "ddns-save"
+  },
+  {
+   "name": "hostname-char-replacement-blank",
+   "calls": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": ""
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "127.0.0.1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "never"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "myhost"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "check-with-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^A-Za-z0-9.-]"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": ""
+    }
+   ],
+   "route": "ddns-save"
+  },
+  {
+   "name": "conflict-mode-check-with-dhcid",
+   "calls": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "127.0.0.1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "never"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "myhost"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "check-with-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^A-Za-z0-9.-]"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": "x"
+    }
+   ],
+   "route": "ddns-save"
+  },
+  {
+   "name": "conflict-mode-no-check-with-dhcid",
+   "calls": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "no-check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "127.0.0.1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "never"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "myhost"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "no-check-with-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^A-Za-z0-9.-]"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": "x"
+    }
+   ],
+   "route": "ddns-save"
+  },
+  {
+   "name": "conflict-mode-check-exists-with-dhcid",
+   "calls": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-exists-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "127.0.0.1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "never"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "myhost"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "check-exists-with-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^A-Za-z0-9.-]"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": "x"
+    }
+   ],
+   "route": "ddns-save"
+  },
+  {
+   "name": "conflict-mode-no-check-without-dhcid",
+   "calls": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "no-check-without-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "127.0.0.1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "never"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "myhost"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "no-check-without-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^A-Za-z0-9.-]"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": "x"
+    }
+   ],
+   "route": "ddns-save"
+  },
+  {
+   "name": "replace-client-name-never",
+   "calls": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "127.0.0.1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "never"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "myhost"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "check-with-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^A-Za-z0-9.-]"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": "x"
+    }
+   ],
+   "route": "ddns-save"
+  },
+  {
+   "name": "replace-client-name-always",
+   "calls": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "always",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "127.0.0.1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "always"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "myhost"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "check-with-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^A-Za-z0-9.-]"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": "x"
+    }
+   ],
+   "route": "ddns-save"
+  },
+  {
+   "name": "replace-client-name-when-present",
+   "calls": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "when-present",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "127.0.0.1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "when-present"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "myhost"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "check-with-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^A-Za-z0-9.-]"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": "x"
+    }
+   ],
+   "route": "ddns-save"
+  },
+  {
+   "name": "replace-client-name-when-not-present",
+   "calls": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "when-not-present",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "127.0.0.1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "when-not-present"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "myhost"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "check-with-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^A-Za-z0-9.-]"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": "x"
+    }
+   ],
+   "route": "ddns-save"
+  },
+  {
+   "name": "every-key-at-once",
+   "calls": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": true,
+       "server-ip": "::1",
+       "server-port": 53010,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": true,
+       "ddns-override-no-update": true,
+       "ddns-override-client-update": true,
+       "ddns-replace-client-name": "when-present",
+       "ddns-generated-prefix": "dyn",
+       "ddns-qualifying-suffix": "lan.example.com",
+       "ddns-update-on-renew": true,
+       "ddns-conflict-resolution-mode": "check-exists-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": "lan.example.com"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": true
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "::1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53010
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": true
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": true
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": true
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "when-present"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "dyn"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": true
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "check-exists-with-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^A-Za-z0-9.-]"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": "x"
+    }
+   ],
+   "route": "ddns-save"
+  },
+  {
+   "name": "older-conflict-key-with-the-mode-is-removed",
+   "calls": [
+    {
+     "raw": "set",
+     "path": [
+      "ddns-use-conflict-resolution"
+     ],
+     "value": false
+    },
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "no-check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "127.0.0.1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "never"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "myhost"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "no-check-with-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^A-Za-z0-9.-]"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": "x"
+    },
+    {
+     "at": [
+      "ddns-use-conflict-resolution"
+     ],
+     "absent": true
+    }
+   ],
+   "route": "ddns-save"
+  },
+  {
+   "name": "older-conflict-key-alone-is-left-as-it-is",
+   "calls": [
+    {
+     "raw": "set",
+     "path": [
+      "ddns-use-conflict-resolution"
+     ],
+     "value": false
+    },
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "ddns-qualifying-suffix": "lan.example.com"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": "lan.example.com"
+    },
+    {
+     "at": [
+      "ddns-use-conflict-resolution"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "absent": true
+    }
+   ],
+   "by": "file",
+   "by_why": "The file parser accepts it (kea-dhcp6 -t, a start) and the control socket's config-test refuses it: invalid global parameter name 'ddns-use-conflict-resolution' (measured on 3.0.5, 3.2.1 and 3.3.4, 2026-12-21)."
+  },
+  {
+   "name": "keys-the-form-does-not-own-are-kept",
+   "calls": [
+    {
+     "raw": "set",
+     "path": [
+      "dhcp-ddns"
+     ],
+     "value": {
+      "enable-updates": false,
+      "server-ip": "::1",
+      "server-port": 53001,
+      "sender-ip": "::",
+      "sender-port": 0,
+      "max-queue-size": 2048
+     }
+    },
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": true,
+       "server-ip": "::1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": true
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "::1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-no-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-override-client-update"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-replace-client-name"
+     ],
+     "equals": "never"
+    },
+    {
+     "at": [
+      "ddns-generated-prefix"
+     ],
+     "equals": "myhost"
+    },
+    {
+     "at": [
+      "ddns-update-on-renew"
+     ],
+     "equals": false
+    },
+    {
+     "at": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "equals": "check-with-dhcid"
+    },
+    {
+     "at": [
+      "hostname-char-set"
+     ],
+     "equals": "[^A-Za-z0-9.-]"
+    },
+    {
+     "at": [
+      "hostname-char-replacement"
+     ],
+     "equals": "x"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "sender-ip"
+     ],
+     "equals": "::"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "max-queue-size"
+     ],
+     "equals": 2048
+    }
+   ],
+   "route": "ddns-save"
+  }
+ ],
+ "refused": [
+  {
+   "name": "ipv4-address-in-a-list-of-ipv6",
+   "why": "FACTS A3: Option 23 malformed: len=4 is not divisible by 16. The page checks the address family.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      23,
+      "dns-servers",
+      "192.0.2.1"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "ipv4-address-in-unicast",
+   "why": "FACTS A3: option buffer truncated.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      12,
+      "unicast",
+      "192.0.2.1"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "not-an-address",
+   "why": "FACTS A3: Failed to convert string to address.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "subnet",
+      5,
+      22,
+      "sip-server-addr",
+      "not-an-address"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "mixed-ipv6-then-ipv4-list",
+   "why": "FACTS A3: len=20 is not divisible by 16.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      31,
+      "sntp-servers",
+      "2001:db8::1,192.0.2.1"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "uint8-256",
+   "why": "FACTS A3: unable to convert '256'. 0..255.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      7,
+      "preference",
+      "256"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "uint8-not-a-number",
+   "why": "FACTS A3.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      7,
+      "preference",
+      "abc"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "uint32-over-range",
+   "why": "FACTS A3: 0..4294967295.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      32,
+      "information-refresh-time",
+      "4294967296"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "empty-data-uint8",
+   "why": "FACTS A3: no option value specified. The page needs a value.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      7,
+      "preference",
+      ""
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "empty-data-unicast",
+   "why": "FACTS A3.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      12,
+      "unicast",
+      ""
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "empty-data-string",
+   "why": "FACTS A3.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      59,
+      "bootfile-url",
+      ""
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "hex-for-a-known-list-option",
+   "why": "FACTS A4: Option 23 malformed: len=2. A known code is chosen from the list, never written as hex.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      23,
+      "dns-servers",
+      "0102"
+     ],
+     "kwargs": {
+      "csv_format": false
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "name-and-code-disagree",
+   "why": "FACTS A2: specified option name 'dns-servers' does not match the option definition.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      24,
+      "dns-servers",
+      "example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "ipv4-option-name",
+   "why": "FACTS A2: definition for the option 'dhcp6.routers' does not exist.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      3,
+      "routers",
+      "2001:db8::1"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "space-dhcp4",
+   "why": "FACTS A2: 'dhcp4' option space name is reserved for DHCPv4 server. The engine always writes dhcp6.",
+   "ops": [
+    {
+     "raw": "append",
+     "path": [
+      "option-data"
+     ],
+     "value": {
+      "name": "preference",
+      "code": 7,
+      "space": "dhcp4",
+      "csv-format": true,
+      "data": "5"
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "custom-code-with-csv-format-true",
+   "why": "FACTS A4: definition for the option 'dhcp6.' having code '250' does not exist.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      250,
+      null,
+      "0102"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "code-zero",
+   "why": "FACTS A4: reserved value.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      0,
+      null,
+      "0102"
+     ],
+     "kwargs": {
+      "csv_format": false
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "code-over-65535",
+   "why": "FACTS A4: must not exceed 65535.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      70000,
+      null,
+      "0102"
+     ],
+     "kwargs": {
+      "csv_format": false
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "hex-not-hex",
+   "why": "FACTS A4: not a valid string of hexadecimal digits.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      250,
+      null,
+      "zz"
+     ],
+     "kwargs": {
+      "csv_format": false
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "class-all-with-a-test",
+   "why": "FACTS B3: built-in class 'ALL' test expression must be empty.",
+   "ops": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "ALL",
+       "test": "option[16].exists"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "class-known-with-a-test",
+   "why": "FACTS B3.",
+   "ops": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "KNOWN",
+       "test": "option[16].exists"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "class-empty-name",
+   "why": "FACTS B2: not empty parameter 'name' is required.",
+   "ops": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "",
+       "test": "option[16].exists"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "class-name-twice",
+   "why": "FACTS B2: Client Class has already been defined. The page refuses a new class named as one there.",
+   "ops": [
+    {
+     "raw": "append",
+     "path": [
+      "client-classes"
+     ],
+     "value": {
+      "name": "cpe",
+      "test": "option[16].exists"
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "class-member-of-an-undefined-class",
+   "why": "FACTS B1: Not defined client class.",
+   "ops": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "x",
+       "test": "member('nosuch')"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "class-member-of-a-class-defined-later",
+   "why": "FACTS B1: the class must be defined EARLIER.",
+   "ops": [
+    {
+     "raw": "append",
+     "path": [
+      "client-classes"
+     ],
+     "value": {
+      "name": "early",
+      "test": "member('late')"
+     }
+    },
+    {
+     "raw": "append",
+     "path": [
+      "client-classes"
+     ],
+     "value": {
+      "name": "late",
+      "test": "option[16].exists"
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "class-removed-while-another-names-it",
+   "why": "FACTS B5: Not defined client class 'cpe'. The page says referenced.",
+   "ops": [
+    {
+     "raw": "set",
+     "path": [
+      "client-classes"
+     ],
+     "value": [
+      {
+       "name": "voip",
+       "test": "option[16].exists"
+      },
+      {
+       "name": "child",
+       "test": "member('cpe')"
+      }
+     ]
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "class-expression-pkt4",
+   "why": "FACTS B1: pkt4 can only be used in DHCPv4.",
+   "ops": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "x",
+       "test": "pkt4.mac == 0x010203040506"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "class-expression-relay4",
+   "why": "FACTS B1: relay4 can only be used in DHCPv4.",
+   "ops": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "x",
+       "test": "relay4[1].hex == 0x01"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "class-expression-client-id-spelled-for-v4",
+   "why": "FACTS B1: option 'client-id' is not defined.",
+   "ops": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "x",
+       "test": "option[client-id].hex == 0x01"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "class-expression-true",
+   "why": "FACTS B1: Invalid character.",
+   "ops": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "x",
+       "test": "true"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "class-expression-empty",
+   "why": "FACTS B1: syntax error.",
+   "ops": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "x",
+       "test": ""
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "class-expression-ends-in-or",
+   "why": "FACTS B1.",
+   "ops": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "x",
+       "test": "option[16].exists or"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "class-expression-double-ampersand",
+   "why": "FACTS B1.",
+   "ops": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "x",
+       "test": "option[16].exists &&"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "class-expression-transid-not-compared",
+   "why": "FACTS B1.",
+   "ops": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "x",
+       "test": "pkt6.transid"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "class-key-next-server",
+   "why": "FACTS B2: no next-server in a kea-dhcp6 class. The page never writes it.",
+   "ops": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "x",
+       "test": "option[16].exists",
+       "next-server": "192.0.2.1"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all",
+   "by": "file",
+   "by_why": "Only the file parser refuses it (kea-dhcp6 -t, a start): the control socket's config-test does not run its keyword and value checks (measured on 3.0.5, 3.2.1 and 3.3.4, 2026-12-21)."
+  },
+  {
+   "name": "class-unknown-key",
+   "why": "FACTS B2.",
+   "ops": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "x",
+       "test": "option[16].exists",
+       "unknown-key": 1
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all",
+   "by": "file",
+   "by_why": "Only the file parser refuses it (kea-dhcp6 -t, a start): the control socket's config-test does not run its keyword and value checks (measured on 3.0.5, 3.2.1 and 3.3.4, 2026-12-21)."
+  },
+  {
+   "name": "class-test-and-template-test",
+   "why": "FACTS B2: can not use both 'test' and 'template-test'.",
+   "ops": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "x",
+       "test": "option[16].exists",
+       "template-test": "option[16].exists"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "subnet-client-class-and-client-classes-together",
+   "why": "FACTS B4: cannot specify both (3.0, 3.2) and client-class unknown keyword (3.3). The engine drops the old key.",
+   "ops": [
+    {
+     "raw": "set",
+     "path": [
+      "subnet6",
+      0,
+      "client-class"
+     ],
+     "value": "cpe"
+    },
+    {
+     "raw": "set",
+     "path": [
+      "subnet6",
+      0,
+      "client-classes"
+     ],
+     "value": [
+      "cpe"
+     ]
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "subnet-client-classes-as-a-string",
+   "why": "FACTS B4: expecting [.",
+   "ops": [
+    {
+     "raw": "set",
+     "path": [
+      "subnet6",
+      0,
+      "client-classes"
+     ],
+     "value": "cpe"
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "global-client-classes-names-a-class-as-a-string",
+   "why": "FACTS B4: the global list is the definition list.",
+   "ops": [
+    {
+     "raw": "append",
+     "path": [
+      "client-classes"
+     ],
+     "value": "cpe"
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "ddns-ncr-protocol-tcp",
+   "why": "FACTS C2: NCR Protocol: TCP is not supported. The page refuses it.",
+   "ops": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": true,
+       "server-ip": "::1",
+       "server-port": 53001,
+       "ncr-protocol": "TCP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "ddns-ncr-protocol-sctp",
+   "why": "FACTS C2.",
+   "ops": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "SCTP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "ddns-ncr-format-xml",
+   "why": "FACTS C2.",
+   "ops": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "XML",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "ddns-server-ip-a-name",
+   "why": "FACTS C2: Failed to convert 'localhost' to address. The page needs an address.",
+   "ops": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "localhost",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "ddns-server-port-negative",
+   "why": "FACTS C2: out of range value (-1).",
+   "ops": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": -1,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "ddns-conflict-mode-bogus",
+   "why": "FACTS C3.",
+   "ops": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "bogus",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "versions": "all",
+   "by": "file",
+   "by_why": "Only the file parser refuses it (kea-dhcp6 -t, a start): the control socket's config-test does not run its keyword and value checks (measured on 3.0.5, 3.2.1 and 3.3.4, 2026-12-21)."
+  },
+  {
+   "name": "ddns-replace-client-name-as-a-boolean",
+   "why": "FACTS C3: boolean values are no longer supported. The page maps anything else to never.",
+   "ops": [
+    {
+     "raw": "set",
+     "path": [
+      "ddns-replace-client-name"
+     ],
+     "value": true
+    }
+   ],
+   "versions": "all",
+   "by": "file",
+   "by_why": "Only the file parser refuses it (kea-dhcp6 -t, a start): the control socket's config-test does not run its keyword and value checks (measured on 3.0.5, 3.2.1 and 3.3.4, 2026-12-21)."
+  },
+  {
+   "name": "ddns-send-updates-as-a-string",
+   "why": "FACTS C3.",
+   "ops": [
+    {
+     "raw": "set",
+     "path": [
+      "ddns-send-updates"
+     ],
+     "value": "yes"
+    }
+   ],
+   "versions": "all",
+   "by": "file",
+   "by_why": "Only the file parser refuses it (kea-dhcp6 -t, a start): the control socket's config-test does not run its keyword and value checks (measured on 3.0.5, 3.2.1 and 3.3.4, 2026-12-21)."
+  },
+  {
+   "name": "ddns-both-conflict-spellings",
+   "why": "FACTS C3: duplicate ddns-conflict-resolution-mode entries. set_ddns6 removes the older key when it writes the mode.",
+   "ops": [
+    {
+     "raw": "set",
+     "path": [
+      "ddns-use-conflict-resolution"
+     ],
+     "value": false
+    },
+    {
+     "raw": "set",
+     "path": [
+      "ddns-conflict-resolution-mode"
+     ],
+     "value": "check-with-dhcid"
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "ddns-sender-ip-of-the-other-family",
+   "why": "FACTS C2: address family mismatch. The page never writes sender-ip.",
+   "ops": [
+    {
+     "raw": "set",
+     "path": [
+      "dhcp-ddns"
+     ],
+     "value": {
+      "enable-updates": true,
+      "server-ip": "::1",
+      "sender-ip": "127.0.0.1"
+     }
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "ddns-block-unknown-key",
+   "why": "FACTS C2.",
+   "ops": [
+    {
+     "raw": "set",
+     "path": [
+      "dhcp-ddns"
+     ],
+     "value": {
+      "enable-updates": true,
+      "unknown-key": 1
+     }
+    }
+   ],
+   "versions": "all",
+   "by": "file",
+   "by_why": "Only the file parser refuses it (kea-dhcp6 -t, a start): the control socket's config-test does not run its keyword and value checks (measured on 3.0.5, 3.2.1 and 3.3.4, 2026-12-21)."
+  },
+  {
+   "name": "ddns-ttl-and-percent-together",
+   "why": "FACTS C3. The page never writes ddns-ttl.",
+   "ops": [
+    {
+     "raw": "set",
+     "path": [
+      "ddns-ttl"
+     ],
+     "value": 3600
+    },
+    {
+     "raw": "set",
+     "path": [
+      "ddns-ttl-percent"
+     ],
+     "value": 0.5
+    }
+   ],
+   "versions": "all"
+  },
+  {
+   "name": "ddns-ttl-min-above-max",
+   "why": "FACTS C3.",
+   "ops": [
+    {
+     "raw": "set",
+     "path": [
+      "ddns-ttl-min"
+     ],
+     "value": 7200
+    },
+    {
+     "raw": "set",
+     "path": [
+      "ddns-ttl-max"
+     ],
+     "value": 600
+    }
+   ],
+   "versions": "all"
+  }
+ ],
+ "page_only": [
+  {
+   "name": "empty-data-list-of-ipv6",
+   "why": "FACTS A3: held as an empty option. The page needs a value.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      23,
+      "dns-servers",
+      ""
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "empty-data-domain-search",
+   "why": "FACTS A3.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      24,
+      "domain-search",
+      ""
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "a-name-that-is-not-a-name-in-domain-search",
+   "why": "FACTS A3: Kea checks no name. The page does.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      24,
+      "domain-search",
+      "bad name!.example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "a-name-that-is-not-a-name-in-aftr",
+   "why": "FACTS A3 DIFF: 3.0.5 and 3.2.1 refuse (option buffer truncated), 3.3.4 accepts.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      64,
+      "aftr-name",
+      "bad name!.example.com"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "kea": {
+    "3.0": "refused",
+    "3.2": "refused",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "a-list-with-a-space-after-the-comma",
+   "why": "FACTS A3: held with the space. Jen writes none.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      23,
+      "dns-servers",
+      "2001:db8::1, 2001:db8::2"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "a-list-with-a-trailing-comma",
+   "why": "FACTS A3.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      24,
+      "domain-search",
+      "example.com,"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "odd-length-hex",
+   "why": "FACTS A4: padded on the left.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      250,
+      null,
+      "010"
+     ],
+     "kwargs": {
+      "csv_format": false
+     }
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "custom-code-with-a-name",
+   "why": "FACTS A4: the name is dropped. Jen writes none.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      250,
+      "my-opt",
+      "0102"
+     ],
+     "kwargs": {
+      "csv_format": false
+     }
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "custom-hex-for-code-7",
+   "why": "FACTS A4: cut to one byte. The page sends a known code from the list.",
+   "ops": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      7,
+      "preference",
+      "0102"
+     ],
+     "kwargs": {
+      "csv_format": false
+     }
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "class-name-with-a-space",
+   "why": "FACTS B3: accepted on all three; 3.3.4 logs a warning.",
+   "ops": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "a b",
+       "test": "option[16].exists"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "class-without-a-test",
+   "why": "FACTS B2: held with a name only. The page needs an expression.",
+   "ops": [
+    {
+     "function": "upsert_class6",
+     "args": [
+      {
+       "name": "notest"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "subnet-names-a-class-that-is-not-defined",
+   "why": "FACTS B5: accepted with no word. The page refuses to attach one.",
+   "ops": [
+    {
+     "raw": "set",
+     "path": [
+      "subnet6",
+      0,
+      "client-classes"
+     ],
+     "value": [
+      "nosuch"
+     ]
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "class-removed-while-a-subnet-names-it",
+   "why": "FACTS B5: accepted with no word. The page says referenced.",
+   "ops": [
+    {
+     "raw": "set",
+     "path": [
+      "subnet6",
+      0,
+      "client-classes"
+     ],
+     "value": [
+      "cpe"
+     ]
+    },
+    {
+     "raw": "set",
+     "path": [
+      "client-classes"
+     ],
+     "value": [
+      {
+       "name": "voip",
+       "test": "option[16].exists"
+      }
+     ]
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "subnet-with-the-older-client-class-key",
+   "why": "FACTS B4: 3.0 and 3.2 accept it and hold the new key; 3.3 refuses. The page writes the new key only.",
+   "ops": [
+    {
+     "raw": "set",
+     "path": [
+      "subnet6",
+      0,
+      "client-class"
+     ],
+     "value": "cpe"
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "refused"
+   }
+  },
+  {
+   "name": "subnet-with-the-older-require-client-classes-key",
+   "why": "FACTS B4: same.",
+   "ops": [
+    {
+     "raw": "set",
+     "path": [
+      "subnet6",
+      0,
+      "require-client-classes"
+     ],
+     "value": [
+      "cpe"
+     ]
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "refused"
+   }
+  },
+  {
+   "name": "class-with-the-older-only-if-required-key",
+   "why": "FACTS B4: same.",
+   "ops": [
+    {
+     "raw": "append",
+     "path": [
+      "client-classes"
+     ],
+     "value": {
+      "name": "x",
+      "test": "option[16].exists",
+      "only-if-required": true
+     }
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "refused"
+   },
+   "by": "file",
+   "by_why": "Only the file parser refuses it (kea-dhcp6 -t, a start): the control socket's config-test does not run its keyword and value checks (measured on 3.0.5, 3.2.1 and 3.3.4, 2026-12-21)."
+  },
+  {
+   "name": "ddns-max-queue-size-zero",
+   "why": "FACTS C2: -t accepts it and the daemon does NOT start. The page never writes it.",
+   "ops": [
+    {
+     "raw": "set",
+     "path": [
+      "dhcp-ddns"
+     ],
+     "value": {
+      "enable-updates": true,
+      "server-ip": "127.0.0.1",
+      "max-queue-size": 0
+     }
+    }
+   ],
+   "kea": {
+    "3.0": "accepted-not-started",
+    "3.2": "accepted-not-started",
+    "3.3": "accepted-not-started"
+   }
+  },
+  {
+   "name": "ddns-server-port-65536",
+   "why": "FACTS C2: held as 65536. The page refuses a port over 65535.",
+   "ops": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 65536,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "ddns-ncr-protocol-lower-case",
+   "why": "FACTS C2: held as UDP. The page upper-cases.",
+   "ops": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "udp",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "ddns-hostname-char-set-not-a-regex-at-global",
+   "why": "FACTS C3: accepted at global level, refused below it.",
+   "ops": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "ddns-hostname-char-replacement-two-characters",
+   "why": "FACTS C3: Kea keeps it.",
+   "ops": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "xy"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "ddns-qualifying-suffix-with-a-space",
+   "why": "FACTS C3: Kea checks nothing.",
+   "ops": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "bad name",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "ddns-qualifying-suffix-with-a-leading-dot",
+   "why": "FACTS C3.",
+   "ops": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": ".example.com",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "ddns-generated-prefix-with-a-space",
+   "why": "FACTS C3.",
+   "ops": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": false,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": false,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "my host",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   }
+  },
+  {
+   "name": "ddns-older-conflict-key-false-alone",
+   "why": "FACTS C3: accepted, held as the mode no-check-with-dhcid. The page writes the mode.",
+   "ops": [
+    {
+     "raw": "set",
+     "path": [
+      "ddns-use-conflict-resolution"
+     ],
+     "value": false
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   },
+   "by": "file",
+   "by_why": "The file parser accepts it (kea-dhcp6 -t, a start) and the control socket's config-test refuses it: invalid global parameter name 'ddns-use-conflict-resolution' (measured on 3.0.5, 3.2.1 and 3.3.4, 2026-12-21)."
+  },
+  {
+   "name": "ddns-older-conflict-key-true-alone",
+   "why": "FACTS C3.",
+   "ops": [
+    {
+     "raw": "set",
+     "path": [
+      "ddns-use-conflict-resolution"
+     ],
+     "value": true
+    }
+   ],
+   "kea": {
+    "3.0": "accepted",
+    "3.2": "accepted",
+    "3.3": "accepted"
+   },
+   "by": "file",
+   "by_why": "The file parser accepts it (kea-dhcp6 -t, a start) and the control socket's config-test refuses it: invalid global parameter name 'ddns-use-conflict-resolution' (measured on 3.0.5, 3.2.1 and 3.3.4, 2026-12-21)."
+  }
+ ]
+}

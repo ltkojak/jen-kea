@@ -1532,14 +1532,24 @@ def api_keys():
         import json as _json
 
         for k in keys:
-            if k.get("subnet_access"):
-                try:
-                    ids = _json.loads(k["subnet_access"])
-                    k["subnet_names"] = [extensions.SUBNET_MAP.get(i, {}).get("name", str(i)) for i in ids]
-                except Exception:
-                    k["subnet_names"] = None
+            # (Q281, R3) "all" is a stored NULL and nothing else. Every other value is read by the reader the key's own access check uses
+            # (`key_subnet_ids`), so the page can never name a scope the key does not have: ids it reads are "some", a stored `[]` is "none",
+            # and anything it reads as no subnet is "unreadable".
+            k["subnet_names"] = None
+            stored = k.get("subnet_access")
+            if stored is None:
+                k["scope_state"] = "all"
             else:
-                k["subnet_names"] = None
+                scope = _api_key_subnet_ids(k)
+                if scope:
+                    k["scope_state"] = "some"
+                    k["subnet_names"] = [extensions.SUBNET_MAP.get(i, {}).get("name", str(i)) for i in sorted(scope)]
+                else:
+                    try:
+                        parsed = _json.loads(stored) if isinstance(stored, (str, bytes, bytearray)) else stored
+                    except Exception:
+                        parsed = None
+                    k["scope_state"] = "none" if parsed == [] else "unreadable"
             # (Q280) the IPv6 subnets the key is given by their own id, read as an account's is (a value that cannot be read is none); shown only where the page offers the list
             if __scope6.offered():
                 from jen.models.user import read_subnet_scope

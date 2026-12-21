@@ -157,7 +157,7 @@ document.addEventListener('click', function(e) {
 })();
 {% endblock %}
 {% block content %}
-{# (Q280) The tools of an IPv6 card: Move to a shared network and Edit, for an administrator. The Move select is shown when a server takes a change to kea-dhcp6.conf. Delete is on the Edit page, as for IPv4. #}
+{# (Q280) The tools of an IPv6 card: Move to a shared network and Edit, for an administrator. The Move select is shown when a server takes a change to kea-dhcp6.conf. Delete is on the Edit page, as for IPv4. (Q281) Options opens the options page on its IPv6 half. #}
 {% macro v6_tools(s6) %}
 {% if current_user.role in ('superadmin','admin') %}
 <span style="display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -170,6 +170,7 @@ document.addEventListener('click', function(e) {
         </select>
     </form>
     {% endif %}
+    <a href="{{ url_for('subnets.dhcp_options_page', level='subnet', key=s6.id, family='v6') }}" class="btn btn-sm btn-secondary">{{ icon("wrench") }} Options</a>
     <a href="/subnets/edit6/{{ s6.id }}" class="btn btn-sm btn-secondary">{{ icon("pencil") }} Edit</a>
 </span>
 {% endif %}
@@ -513,7 +514,7 @@ document.addEventListener('click', function(e) {
 </details>
 {% endif %}
 
-{% for s6 in subnets6 if not s6.paired_v4_id and not s6.shared_network %}
+{% for s6 in subnets6 if not s6.pair_drawn and not s6.shared_network %}
 <div class="card">
     <div class="card-header">
         <div class="u-95fd83">
@@ -542,7 +543,7 @@ document.addEventListener('click', function(e) {
 {% if layout6_error %}<div class="alert alert-warning">{{ icon("triangle-alert") }} {{ layout6_error }}</div>{% endif %}
 {% for n in networks6 %}
 <h3 style="margin:16px 0 8px;font-size:15px;">
-    Shared network: {{ n.name }}{% if n.interface %} · {{ n.interface }}{% endif %}{% if n.interface_id %} · interface-id {{ n.interface_id }}{% endif %}{% if n.relay %} · relay {{ n.relay|tojson }}{% endif %}{% if n.rapid_commit %} · rapid-commit{% endif %}
+    Shared network: {{ n.name }}{% if n.interface %} · {{ n.interface }}{% endif %}{% if n.interface_id %} · interface-id {{ n.interface_id }}{% endif %}{% if n.relay_text %} · relay {{ n.relay_text }}{% endif %}{% if n.rapid_commit %} · rapid-commit{% endif %}
     {% if can_manage_networks and ssh_ready6 and current_user.role in ('superadmin','admin') %}
     <form method="POST" action="/subnets/shared-networks6/delete" class="u-2d191d" data-confirm="Delete IPv6 shared network '{{ n.name }}'? It must have no subnets left. Kea restarts." data-confirm-label="Delete">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -551,7 +552,7 @@ document.addEventListener('click', function(e) {
     </form>
     {% endif %}
 </h3>
-{% for s6 in subnets6 if s6.shared_network == n.name and not s6.paired_v4_id %}
+{% for s6 in subnets6 if s6.shared_network == n.name and not s6.pair_drawn %}
 <div class="card">
     <div class="card-header">
         <div class="u-95fd83">

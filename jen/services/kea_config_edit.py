@@ -366,6 +366,18 @@ def _pd_identity(entry):
         return None
 
 
+def _same_address(left, right):
+    """(Q281) True when two excluded-prefix values are one address (`2001:DB8:6000:0::` and `2001:db8:6000::`), or both absent."""
+    import ipaddress
+
+    if left in (None, "") and right in (None, ""):
+        return True
+    try:
+        return ipaddress.IPv6Address(str(left).strip()) == ipaddress.IPv6Address(str(right).strip())
+    except ValueError:
+        return left == right
+
+
 def set_pd_pools6(cfg, subnet_id, pd_pools):
     """(Q280) Make the prefix-delegation pools of subnet6 `subnet_id` the list `pd_pools`, each `{"prefix", "prefix-len", "delegated-len"}` with an
     optional `excluded-prefix` and `excluded-prefix-len`. Returns (new_cfg, "ok"|"nochange"|"notfound"). An entry the subnet already has under the
@@ -392,7 +404,8 @@ def set_pd_pools6(cfg, subnet_id, pd_pools):
                 for k in ("excluded-prefix", "excluded-prefix-len"):
                     if k in entry:
                         merged[k] = entry[k]
-                if merged.get("excluded-prefix") == old.get("excluded-prefix") and merged.get(
+                # (Q281) compared as an address: a respelled excluded prefix is the same pool (nochange), as the identity is
+                if _same_address(merged.get("excluded-prefix"), old.get("excluded-prefix")) and merged.get(
                     "excluded-prefix-len"
                 ) == old.get("excluded-prefix-len"):
                     merged = old
@@ -411,58 +424,75 @@ def set_pd_pools6(cfg, subnet_id, pd_pools):
 # ── DHCP options hierarchy (v5.18.0 — Q12) ──────────────────────────────────
 
 
-def _container_for_level4(cfg, level, key):
+def _container_for_level(cfg, fam, level, key):
     """(container_dict, "ok") for `level`/`key`, or (None, "notfound").
     level ∈ {"global", "shared-network", "subnet", "pool", "class"}; key
     is None / a shared-network name / a subnet id / a
-    (subnet_id, pool_str) pair / a class name."""
-    d4 = cfg.get("Dhcp4")
-    if not isinstance(d4, dict):
+    (subnet_id, pool_str) pair / a class name. (Q281) `fam` is `_FAM4` or `_FAM6`."""
+    dhcp_key, subnet_key = fam
+    d = cfg.get(dhcp_key)
+    if not isinstance(d, dict):
         return None, "notfound"
+    subnet_by_id = _view.subnet4_by_id if subnet_key == "subnet4" else _view.subnet6_by_id
     if level == "global":
-        return d4, "ok"
+        return d, "ok"
     if level == "shared-network":
-        for sn in d4.get("shared-networks") or []:
+        for sn in d.get("shared-networks") or []:
             if isinstance(sn, dict) and sn.get("name") == key:
                 return sn, "ok"
         return None, "notfound"
     if level == "subnet":
-        found = _view.subnet4_by_id(d4, key)
+        found = subnet_by_id(d, key)
         return (found[0], "ok") if found else (None, "notfound")
     if level == "pool":
         subnet_id, pool_str = key
-        found = _view.subnet4_by_id(d4, subnet_id)
+        found = subnet_by_id(d, subnet_id)
         if found is None:
             return None, "notfound"
         for p in found[0].get("pools") or []:
-            if isinstance(p, dict) and p.get("pool") == pool_str:
+            if isinstance(p, dict) and (
+                _opts_catalog.same_pool(p.get("pool"), pool_str)
+                if subnet_key == "subnet6"
+                else p.get("pool") == pool_str
+            ):
                 return p, "ok"
         return None, "notfound"
     if level == "class":
         # v5.19.0 (Q13) — a client-class's own option-data.
-        for c in d4.get("client-classes") or []:
+        for c in d.get("client-classes") or []:
             if isinstance(c, dict) and c.get("name") == key:
                 return c, "ok"
         return None, "notfound"
     return None, "notfound"
 
 
-def _match_option_index(opts, code, name=None):
+def _container_for_level4(cfg, level, key):
+    """The IPv4 wrapper of `_container_for_level` (the name every IPv4 caller uses)."""
+    return _container_for_level(cfg, _FAM4, level, key)
+
+
+def _match_option_index(opts, code, name=None, family="v4"):
     """Index of the option-data entry matching `code` (resolving a
     name-only entry's code through the catalog first) else `name`. -1 if
-    nothing matches."""
+    nothing matches. (Q281) For `family="v6"` the dhcp6 catalog is used and an entry in
+    another option space never matches: it is not an option Jen writes."""
+    names = _opts_catalog.NAME_TO_CODE6 if family == "v6" else _opts_catalog.NAME_TO_CODE
+
+    def in_space(o):
+        return family != "v6" or (o.get("space") or "dhcp6") == "dhcp6"
+
     if code is not None:
         for i, o in enumerate(opts):
-            if not isinstance(o, dict):
+            if not isinstance(o, dict) or not in_space(o):
                 continue
             o_code = o.get("code")
-            if o_code is None and o.get("name") in _opts_catalog.NAME_TO_CODE:
-                o_code = _opts_catalog.NAME_TO_CODE[o["name"]]
+            if o_code is None and o.get("name") in names:
+                o_code = names[o["name"]]
             if o_code == code:
                 return i
     if name is not None:
         for i, o in enumerate(opts):
-            if isinstance(o, dict) and o.get("name") == name:
+            if isinstance(o, dict) and in_space(o) and o.get("name") == name:
                 return i
     return -1
 
@@ -509,27 +539,68 @@ def remove_option4(cfg, level, key, code):
     return cfg, "ok"
 
 
+def set_option6(cfg, level, key, code, name, data, csv_format=True):
+    """(Q281) `set_option4` for kea-dhcp6: create or update the option-data entry of space `dhcp6` at `level`/`key` of `Dhcp6`.
+    A new entry is `{name, code, space, csv-format, data}`; an entry that is already there keeps every other key it has
+    (`always-send`, `never-send`, `user-context`, `client-classes`) and only these five are written. An entry in another
+    option space, and any entry that is not a dict, is never matched and is kept as it was. Returns
+    (new_cfg, "ok"|"notfound"|"managed"): "managed" for code 23 (dns-servers) at subnet level, the Edit page's field."""
+    cfg = copy.deepcopy(cfg)
+    if level == "subnet" and code in _opts_catalog.MANAGED_AT_SUBNET6:
+        return cfg, "managed"
+    container, status = _container_for_level(cfg, _FAM6, level, key)
+    if status != "ok":
+        return cfg, "notfound"
+    opts = container.setdefault("option-data", [])
+    idx = _match_option_index(opts, code, name, family="v6")
+    written = {"name": name, "code": code, "space": "dhcp6", "csv-format": bool(csv_format), "data": data}
+    if not name:
+        # (Q281, FACTS A4) a custom code is written with no name: Kea drops the name of an option it has no definition for
+        del written["name"]
+    if idx >= 0:
+        opts[idx].update(written)
+    else:
+        opts.append(written)
+    return cfg, "ok"
+
+
+def remove_option6(cfg, level, key, code):
+    """(Q281) `remove_option4` for kea-dhcp6: remove the dhcp6-space entry with this code. Returns (new_cfg, "ok"|"notfound"|"managed")."""
+    cfg = copy.deepcopy(cfg)
+    if level == "subnet" and code in _opts_catalog.MANAGED_AT_SUBNET6:
+        return cfg, "managed"
+    container, status = _container_for_level(cfg, _FAM6, level, key)
+    if status != "ok":
+        return cfg, "notfound"
+    opts = container.get("option-data")
+    if not isinstance(opts, list):
+        return cfg, "notfound"
+    idx = _match_option_index(opts, code, family="v6")
+    if idx < 0:
+        return cfg, "notfound"
+    opts.pop(idx)
+    return cfg, "ok"
+
+
 # ── Client classes (v5.19.0 — Q13) ──────────────────────────────────────────
 
 
-def _classes_of(cfg):
-    return cfg.setdefault("Dhcp4", {}).setdefault("client-classes", [])
+def _classes_of(cfg, fam=_FAM4):
+    return cfg.setdefault(fam[0], {}).setdefault("client-classes", [])
 
 
 def _find_class(classes, name):
     return next((i for i, c in enumerate(classes) if isinstance(c, dict) and c.get("name") == name), None)
 
 
-def upsert_class4(cfg, class_dict, position=None):
-    """Insert a new class, or replace an existing one (matched by
-    `class_dict["name"]`) in place. `position` only applies to a NEW
-    class — an update keeps its current position; reordering is
-    reorder_class4's job. Returns (new_cfg, "ok") — always succeeds,
-    matching the mutate_fn(cfg) -> (cfg, code) shape _apply_dhcp4_change
-    expects of every caller."""
+def _family_name(fam):
+    return "v6" if fam == _FAM6 else "v4"
+
+
+def _upsert_class(cfg, fam, class_dict, position=None):
     cfg = copy.deepcopy(cfg)
     class_dict = copy.deepcopy(class_dict)  # not aliased into the returned config (Q174)
-    classes = _classes_of(cfg)
+    classes = _classes_of(cfg, fam)
     name = class_dict.get("name")
     idx = _find_class(classes, name)
     if idx is not None:
@@ -541,34 +612,55 @@ def upsert_class4(cfg, class_dict, position=None):
     return cfg, "ok"
 
 
-def delete_class4(cfg, name):
-    """Returns (new_cfg, "ok"|"notfound"|"referenced"|"builtin"). Refuses
-    a built-in class outright, and any class still referenced by a
-    subnet/pool/shared-network attachment or another class's member()."""
+def upsert_class4(cfg, class_dict, position=None):
+    """Insert a new class, or replace an existing one (matched by
+    `class_dict["name"]`) in place. `position` only applies to a NEW
+    class — an update keeps its current position; reordering is
+    reorder_class4's job. Returns (new_cfg, "ok") — always succeeds,
+    matching the mutate_fn(cfg) -> (cfg, code) shape _apply_dhcp4_change
+    expects of every caller."""
+    return _upsert_class(cfg, _FAM4, class_dict, position)
+
+
+def upsert_class6(cfg, class_dict, position=None):
+    """(Q281) `upsert_class4` for `Dhcp6.client-classes`."""
+    return _upsert_class(cfg, _FAM6, class_dict, position)
+
+
+def _delete_class(cfg, fam, name):
     cfg = copy.deepcopy(cfg)
-    if _classes.is_builtin(name):
+    family = _family_name(fam)
+    if _classes.is_builtin(name, family):
         return cfg, "builtin"
-    d4 = cfg.get("Dhcp4")
-    classes = d4.get("client-classes") if isinstance(d4, dict) else None
+    section = cfg.get(fam[0])
+    classes = section.get("client-classes") if isinstance(section, dict) else None
     if not isinstance(classes, list):
         return cfg, "notfound"
     idx = _find_class(classes, name)
     if idx is None:
         return cfg, "notfound"
-    if _classes.references(d4, name):
+    if _classes.references(section, name, family):
         return cfg, "referenced"
     classes.pop(idx)
     return cfg, "ok"
 
 
-def reorder_class4(cfg, name, direction):
-    """direction ∈ {"up", "down"}. Returns
-    (new_cfg, "ok"|"notfound"|"boundary") — evaluation order is list
-    order, so this swaps the class with its neighbor; "boundary" when
-    there's no neighbor that way."""
+def delete_class4(cfg, name):
+    """Returns (new_cfg, "ok"|"notfound"|"referenced"|"builtin"). Refuses
+    a built-in class outright, and any class still referenced by a
+    subnet/pool/shared-network attachment or another class's member()."""
+    return _delete_class(cfg, _FAM4, name)
+
+
+def delete_class6(cfg, name):
+    """(Q281) `delete_class4` for kea-dhcp6: a subnet, an address pool, a prefix-delegation pool, a shared network or another class's member() that still names it is "referenced"."""
+    return _delete_class(cfg, _FAM6, name)
+
+
+def _reorder_class(cfg, fam, name, direction):
     cfg = copy.deepcopy(cfg)
-    d4 = cfg.get("Dhcp4")
-    classes = d4.get("client-classes") if isinstance(d4, dict) else None
+    section = cfg.get(fam[0])
+    classes = section.get("client-classes") if isinstance(section, dict) else None
     if not isinstance(classes, list):
         return cfg, "notfound"
     idx = _find_class(classes, name)
@@ -581,21 +673,59 @@ def reorder_class4(cfg, name, direction):
     return cfg, "ok"
 
 
-def attach_class4(cfg, name, scope_level, scope_key, mode="guard", attach=True, version=None):
-    """Attach/detach `name` as a guard ("must match one of these to be
-    selected") or an additional class ("also evaluated for this scope
-    after selection") on a subnet, pool, or shared network. Returns
-    (new_cfg, "ok"|"notfound"). Writes whichever key spelling
-    attachment_keys() resolves for this config (reading elsewhere always
-    checks both)."""
+def reorder_class4(cfg, name, direction):
+    """direction ∈ {"up", "down"}. Returns
+    (new_cfg, "ok"|"notfound"|"boundary") — evaluation order is list
+    order, so this swaps the class with its neighbor; "boundary" when
+    there's no neighbor that way."""
+    return _reorder_class(cfg, _FAM4, name, direction)
+
+
+def reorder_class6(cfg, name, direction):
+    """(Q281) `reorder_class4` for `Dhcp6.client-classes`."""
+    return _reorder_class(cfg, _FAM6, name, direction)
+
+
+def _attach_class6(cfg, section, container, name, mode, attach):
+    """(Q281) The IPv6 write of an attachment. It reads the list under either spelling (3.0.5 and 3.2.1 still accept the old keys, 3.3.4 refuses them),
+    writes it under the new key, in the key's own place when it has one, and drops the old key of THIS container: a container with both is refused by Kea."""
+    if mode == "guard":
+        new_key, old_key, current = _classes.NEW_GUARD, _classes.OLD_GUARD, _classes.guard_classes(container)
+    else:
+        new_key, old_key, current = (
+            _classes.NEW_ADDITIONAL,
+            _classes.OLD_ADDITIONAL,
+            _classes.additional_classes(container),
+        )
+    lst = list(current)
+    if attach:
+        if name not in lst:
+            lst.append(name)
+    else:
+        lst = [c for c in lst if c != name]
+    container.pop(old_key, None)
+    if lst:
+        container[new_key] = lst
+    else:
+        container.pop(new_key, None)
+    return "ok"
+
+
+def _attach_class(cfg, fam, name, scope_level, scope_key, mode, attach, version):
     cfg = copy.deepcopy(cfg)
-    d4 = cfg.get("Dhcp4")
-    if not isinstance(d4, dict):
+    section = cfg.get(fam[0])
+    if not isinstance(section, dict):
         return cfg, "notfound"
-    container, status = _container_for_level4(cfg, scope_level, scope_key)
+    container, status = _container_for_level(cfg, fam, scope_level, scope_key)
     if status != "ok":
         return cfg, "notfound"
-    keys = _classes.attachment_keys(d4, version)
+    if fam == _FAM6:
+        # Kea accepts a class that is attached and not defined without a word (FACTS B5): attaching one is refused here
+        defined = {c.get("name") for c in section.get("client-classes") or [] if isinstance(c, dict)}
+        if attach and name not in defined:
+            return cfg, "noclass"
+        return cfg, _attach_class6(cfg, section, container, name, mode, attach)
+    keys = _classes.attachment_keys(section, version, _family_name(fam))
 
     if mode == "guard":
         key = keys["guard"]
@@ -630,6 +760,23 @@ def attach_class4(cfg, name, scope_level, scope_key, mode="guard", attach=True, 
     return cfg, "ok"
 
 
+def attach_class4(cfg, name, scope_level, scope_key, mode="guard", attach=True, version=None):
+    """Attach/detach `name` as a guard ("must match one of these to be
+    selected") or an additional class ("also evaluated for this scope
+    after selection") on a subnet, pool, or shared network. Returns
+    (new_cfg, "ok"|"notfound"). Writes whichever key spelling
+    attachment_keys() resolves for this config (reading elsewhere always
+    checks both)."""
+    return _attach_class(cfg, _FAM4, name, scope_level, scope_key, mode, attach, version)
+
+
+def attach_class6(cfg, name, scope_level, scope_key, mode="guard", attach=True, version=None):
+    """(Q281) `attach_class4` for kea-dhcp6: `scope_level` is "subnet", "pool" (an address pool; key `(subnet id, pool string)`) or "shared-network". A
+    prefix-delegation pool is never a scope here: its attachment is kept as it is. Returns (new_cfg, "ok"|"notfound"|"noclass"); "noclass" is an attach of a name the
+    document does not define (a detach of one is allowed: it cleans up a dead name). The key written is always the new spelling; `version` is not read."""
+    return _attach_class(cfg, _FAM6, name, scope_level, scope_key, mode, attach, version)
+
+
 # ── DDNS naming (v5.23.0 — Q19) ──────────────────────────────────────────────
 
 # Dhcp4.dhcp-ddns's own fields (whether Kea talks to D2 at all, and how).
@@ -654,26 +801,45 @@ DDNS_NAMING_KEYS = frozenset(
 )
 
 
-def set_ddns4(cfg, values: dict):
-    """Write the `Dhcp4.dhcp-ddns` block plus the global naming knobs.
+#: (Q281, FACTS C3) the older spelling of `ddns-conflict-resolution-mode`: `false` is held as `no-check-with-dhcid`, `true` as the default
+_OLD_CONFLICT_KEY = "ddns-use-conflict-resolution"
+
+
+def _set_ddns(cfg, fam, values: dict):
+    """(Q281) `set_ddns4` for either family: `fam` is `_FAM4` or `_FAM6`, and the block written is `<Dhcp4|Dhcp6>.dhcp-ddns` plus that daemon's own global naming knobs.
     `values` carries whichever of _DDNS_BLOCK_KEYS / DDNS_NAMING_KEYS the
-    Naming form submitted — a key simply absent from `values` is left
+    Naming form submitted - a key simply absent from `values` is left
     untouched rather than cleared, since the form always submits every
     field it renders and a missing key only ever means "this caller isn't
-    touching that knob," never "clear it." Always succeeds — there's no
-    managed/notfound case here, unlike the option/class editors — but
+    touching that knob," never "clear it." Always succeeds - there's no
+    managed/notfound case here, unlike the option/class editors - but
     returns the (cfg, "ok") shape those use, for a consistent call site
     in the route."""
     cfg = copy.deepcopy(cfg)
     values = copy.deepcopy(values)  # not aliased into the returned config (Q174)
-    dhcp4 = cfg.setdefault("Dhcp4", {})
+    daemon = cfg.setdefault(fam[0], {})
+    # only the five keys the form offers are ever written: `max-queue-size` (0 passes `-t` and the daemon then does not start), `sender-ip`, `sender-port` and the
+    # `ddns-ttl*` keys (Kea wraps an out-of-range one silently) are kept as the file has them and never written from here (FACTS C4 rows 1, 2, 6)
     block_values = {k: v for k, v in values.items() if k in _DDNS_BLOCK_KEYS}
     if block_values:
-        dhcp4.setdefault("dhcp-ddns", {}).update(block_values)
+        daemon.setdefault("dhcp-ddns", {}).update(block_values)
     for k in DDNS_NAMING_KEYS:
         if k in values:
-            dhcp4[k] = values[k]
+            daemon[k] = values[k]
+    if fam == _FAM6 and "ddns-conflict-resolution-mode" in values:
+        # (Q281, FACTS C3) the older spelling at global level is never kept beside the mode: Kea refuses a file that holds both ("duplicate ddns-conflict-resolution-mode entries")
+        daemon.pop(_OLD_CONFLICT_KEY, None)
     return cfg, "ok"
+
+
+def set_ddns4(cfg, values: dict):
+    """Write the `Dhcp4.dhcp-ddns` block plus the global naming knobs (`_set_ddns`)."""
+    return _set_ddns(cfg, _FAM4, values)
+
+
+def set_ddns6(cfg, values: dict):
+    """(Q281) Write the `Dhcp6.dhcp-ddns` block plus the global naming knobs (`_set_ddns`); the same keys as IPv4."""
+    return _set_ddns(cfg, _FAM6, values)
 
 
 # ── Direct control sockets (v5.29.0, Q29) ────────────────────────────────────

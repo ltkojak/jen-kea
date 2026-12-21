@@ -1,14 +1,20 @@
 {% extends "base.html" %}
 {% block title %}{{ 'New class' if is_new else name }} — Client Class{% endblock %}
 {% block content %}
+{# (Q281) `family` is "v4" or "v6": the IPv6 page edits Dhcp6.client-classes, draws the IPv6 rule fields and no boot fields, and every form carries family=v6. #}
+{% set fq = {'family': 'v6'} if family == 'v6' else {} %}
 <div class="page-header">
     <h1>{{ icon("tag", "ico-lg") }} {{ 'New client class' if is_new else name }}</h1>
-    <p>Kea's <span class="mono">Dhcp4.client-classes</span> — a guided rule builder, or a raw expression for anything the builder can't express.</p>
+    <p>Kea's <span class="mono">{{ 'Dhcp6' if family == 'v6' else 'Dhcp4' }}.client-classes</span> — a guided rule builder, or a raw expression for anything the builder can't express.</p>
 </div>
 
 <div class="u-87c136">
-    <a href="{{ url_for('subnets.dhcp_classes_page') }}" class="btn btn-secondary btn-sm">← Back to Classes</a>
+    <a href="{{ url_for('subnets.dhcp_classes_page', **fq) }}" class="btn btn-secondary btn-sm">← Back to Classes</a>
 </div>
+
+{% if read_only_note %}
+<div class="alert alert-warning" role="status">{{ read_only_note }}</div>
+{% endif %}
 
 {% if advanced_notice %}
 <div class="card u-fd6601">
@@ -20,6 +26,7 @@
       hx-post="{{ url_for('subnets.dhcp_class_preview') }}" hx-target="#class-preview" hx-swap="innerHTML"
       hx-trigger="change, keyup delay:500ms changed">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if family == 'v6' %}<input type="hidden" name="family" value="v6">{% endif %}
     <input type="hidden" name="is_new" value="{{ '1' if is_new else '0' }}">
     <input type="hidden" name="orig_name" value="{{ name }}">
     <input type="hidden" name="mode" id="mode-input" value="{{ initial_mode }}">
@@ -65,12 +72,13 @@
                 </div>
                 <div id="rule-rows" role="group" aria-label="Match rules" aria-describedby="user-class-note"></div>
                 <button type="button" id="add-rule-btn" class="btn btn-sm btn-secondary u-8a77e5">+ Add rule</button>
-                <p class="form-hint u-8a77e5" id="user-class-note">User class (option 77): a client sends it either as the bare string (dhclient with <span class="mono">send user-class</span> and most Linux clients) or, as RFC 3004 says and Windows does, with a length byte in front. Kea compares the bytes, so a rule written for one form does not match clients that send the second: pick <strong>plain text</strong> or <strong>length-prefixed</strong> to match the clients you mean. An Explain run on a client shows which form it really sent.</p>
+                {% if family == 'v6' %}<p class="form-hint u-8a77e5" id="user-class-note">User class (option 15) is compared as the text of the FIRST entry the client sends: every entry carries a two-byte length in front, and the rule writes that length for you. Vendor class data takes the enterprise number, a colon and the text, for example <span class="mono">4491:docsis3.0</span>. Only the first relay in the chain is read by the relay rules. Known client and No reservation take no value.</p>
+                {% else %}<p class="form-hint u-8a77e5" id="user-class-note">User class (option 77): a client sends it either as the bare string (dhclient with <span class="mono">send user-class</span> and most Linux clients) or, as RFC 3004 says and Windows does, with a length byte in front. Kea compares the bytes, so a rule written for one form does not match clients that send the second: pick <strong>plain text</strong> or <strong>length-prefixed</strong> to match the clients you mean. An Explain run on a client shows which form it really sent.</p>{% endif %}
             </div>
 
             <div id="advanced-panel" style="display:none;">
                 <textarea name="test" id="advanced-test" rows="3" style="width:100%;font-family:monospace;"
-                          placeholder="e.g. option[60].hex == 'PXEClient'">{{ advanced_test }}</textarea>
+                          placeholder="{{ 'e.g. option[16].exists' if family == 'v6' else "e.g. option[60].hex == 'PXEClient'" }}">{{ advanced_test }}</textarea>
                 <div class="form-hint">Kea classification expression. Single-quoted strings only — no escape sequence.</div>
             </div>
 
@@ -81,6 +89,7 @@
     </div>
 
     <div class="card">
+        {% if family != 'v6' %}
         <div class="card-header"><span class="card-title">Boot / next-server</span></div>
         <div class="form-row u-e2c960">
             <div class="form-group">
@@ -96,6 +105,9 @@
                 <input id="f-boot_file_name" type="text" name="boot_file_name" value="{{ existing.get('boot-file-name', '') if existing else '' }}" placeholder="e.g. pxelinux.0">
             </div>
         </div>
+        {% else %}
+        <div class="card-header"><span class="card-title">Evaluation</span></div>
+        {% endif %}
         <div style="padding:0 8px 8px;">
             <label>
                 <input type="checkbox" name="only_additional" value="1" {% if only_additional %}checked{% endif %}>
@@ -104,7 +116,7 @@
         </div>
     </div>
 
-    <button type="submit" class="btn btn-primary">Save class</button>
+    {% if not read_only %}<button type="submit" class="btn btn-primary">Save class</button>{% endif %}
 </form>
 
 {% if not is_new %}
@@ -132,21 +144,23 @@
             <td class="u-492c8f">
                 <form method="POST" action="{{ url_for('subnets.dhcp_class_attach') }}" data-submit>
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    {% if family == 'v6' %}<input type="hidden" name="family" value="v6">{% endif %}
                     <input type="hidden" name="name" value="{{ name }}">
                     <input type="hidden" name="scope_level" value="{{ row.level }}">
                     <input type="hidden" name="scope_key" value="{{ row.key }}">
                     <input type="hidden" name="mode" value="guard">
-                    <input type="checkbox" name="attach" value="1" {% if row.guard %}checked{% endif %}>
+                    <input type="checkbox" name="attach" value="1" aria-label="Guard: {{ row.label }}" {% if row.guard %}checked{% endif %}{% if read_only %} disabled{% endif %}>
                 </form>
             </td>
             <td class="u-492c8f">
                 <form method="POST" action="{{ url_for('subnets.dhcp_class_attach') }}" data-submit>
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    {% if family == 'v6' %}<input type="hidden" name="family" value="v6">{% endif %}
                     <input type="hidden" name="name" value="{{ name }}">
                     <input type="hidden" name="scope_level" value="{{ row.level }}">
                     <input type="hidden" name="scope_key" value="{{ row.key }}">
                     <input type="hidden" name="mode" value="additional">
-                    <input type="checkbox" name="attach" value="1" {% if row.additional %}checked{% endif %}>
+                    <input type="checkbox" name="attach" value="1" aria-label="Additional: {{ row.label }}" {% if row.additional %}checked{% endif %}{% if read_only %} disabled{% endif %}>
                 </form>
             </td>
         </tr>
@@ -227,6 +241,7 @@
         valInput.name = 'rule_value';
         valInput.setAttribute('aria-label', 'Value');
         valInput.value = rule.value || '';
+        if ((FIELDS[rule.field] || {}).no_value) { valInput.readOnly = true; valInput.value = ''; }
         valGroup.appendChild(valLbl);
         valGroup.appendChild(valInput);
 
@@ -247,6 +262,10 @@
             var newOpSel = buildOpSelect(fieldSel.value, null);
             opGroup.replaceChild(newOpSel, opSel);
             opSel = newOpSel;
+            // (Q281) a field that takes no value (known client) posts an empty one: read-only, not disabled, so the three rule lists stay the same length
+            var noValue = !!(FIELDS[fieldSel.value] || {}).no_value;
+            valInput.readOnly = noValue;
+            if (noValue) valInput.value = '';
         });
 
         row.appendChild(fieldGroup);

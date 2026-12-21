@@ -22,8 +22,19 @@ TWO_WRITERS_SENTENCE = (
 )
 
 
+def two_writers_sentence(daemons) -> str:
+    """(Q281) The two-writers sentence for the daemons that have both a hook and updates on: `["dhcp4"]` is `TWO_WRITERS_SENTENCE` word for word; it names `kea-dhcp6`
+    when that daemon is one of them (the callers hand in `dhcp4` and `dhcp6`, in that order)."""
+    names = [d for d in ("dhcp4", "dhcp6") if d in daemons]
+    if names == ["dhcp4"] or not names:
+        return TWO_WRITERS_SENTENCE
+    who = " and ".join(names)
+    verb = "sends" if len(names) == 1 else "send"
+    return TWO_WRITERS_SENTENCE.replace("dhcp4 sends", f"{who} {verb}", 1)
+
+
 def hook_loaded(dhcp4) -> bool:
-    """True when `Dhcp4.hooks-libraries` has an entry whose `library` ends in `libdhcp_run_script.so` (any path to it)."""
+    """True when `Dhcp4.hooks-libraries` (the section handed in; (Q281) a `Dhcp6` section is read the same way) has an entry whose `library` ends in `libdhcp_run_script.so` (any path to it)."""
     libraries = dhcp4.get("hooks-libraries") if isinstance(dhcp4, dict) else None
     for entry in libraries if isinstance(libraries, list) else []:
         library = entry.get("library") if isinstance(entry, dict) else None

@@ -1,14 +1,30 @@
 {% extends "base.html" %}
 {% block title %}DHCP Options{% endblock %}
 {% block content %}
+{# (Q281) `family` is "v4" or "v6". The links of the page carry family=v6 on the IPv6 half and nothing on the IPv4 half, so an IPv4 URL is what it always was. #}
+{% set fq = {'family': 'v6'} if family == 'v6' else {} %}
 <div class="page-header">
     <h1>{{ icon("wrench", "ico-lg") }} DHCP Options</h1>
+    {% if family == 'v6' %}
+    <p>Global, shared-network, subnet, and address-pool option-data of kea-dhcp6. DNS servers (23) at the subnet level stay on the <a href="/subnets">Edit Subnet</a> form. The options of a prefix-delegation pool are kept as they are and are not edited here.</p>
+    {% else %}
     <p>Global, shared-network, subnet, and pool-level option-data. Routers (3) and DNS servers (6) at the subnet level stay on the <a href="/subnets">Edit Subnet</a> form.</p>
+    {% endif %}
 </div>
+
+{% from '_ip_version_control.html' import ip_family_control with context %}
+{{ ip_family_control('/subnets/options') }}
 
 <div class="u-87c136">
     <a href="/subnets" class="btn btn-secondary btn-sm">← Back to Subnets</a>
 </div>
+
+{% if read_error %}
+<div class="alert alert-error" role="alert">{{ read_error }}</div>
+{% endif %}
+{% if read_only_note %}
+<div class="alert alert-warning" role="status">{{ read_only_note }}</div>
+{% endif %}
 
 <div class="dhcp-opt-grid">
 
@@ -18,24 +34,24 @@
         <div style="padding:6px;max-height:70vh;overflow-y:auto;">
             {% for item in picker %}
                 {% if item.kind == 'global' %}
-                <a href="{{ url_for('subnets.dhcp_options_page', level='global') }}"
+                <a href="{{ url_for('subnets.dhcp_options_page', level='global', **fq) }}"
                    style="display:block;padding:6px 8px;border-radius:var(--radius);font-size:13px;{% if level=='global' %}background:var(--surface2);color:var(--primary);font-weight:600;{% endif %}">
                     {{ icon("globe") }} Global
                 </a>
                 {% elif item.kind == 'shared-network' %}
-                <a href="{{ url_for('subnets.dhcp_options_page', level='shared-network', key=item.name) }}"
+                <a href="{{ url_for('subnets.dhcp_options_page', level='shared-network', key=item.name, **fq) }}"
                    style="display:block;padding:6px 8px;border-radius:var(--radius);font-size:13px;{% if level=='shared-network' and key==item.name %}background:var(--surface2);color:var(--primary);font-weight:600;{% endif %}">
                     {{ icon("link") }} {{ item.name }}
                 </a>
                 {% elif item.kind == 'subnet' %}
                 <div class="u-96ad60">
-                    <a href="{{ url_for('subnets.dhcp_options_page', level='subnet', key=item.id) }}"
+                    <a href="{{ url_for('subnets.dhcp_options_page', level='subnet', key=item.id, **fq) }}"
                        style="display:block;padding:6px 8px;border-radius:var(--radius);font-size:13px;{% if level=='subnet' and key==item.id|string %}background:var(--surface2);color:var(--primary);font-weight:600;{% endif %}">
                         {{ item.name }} <span class="mono u-5694e6">{{ item.cidr }}</span>
                     </a>
                     {% for pool in item.pools %}
                     {% set pool_key = item.id|string ~ ':' ~ pool %}
-                    <a href="{{ url_for('subnets.dhcp_options_page', level='pool', key=pool_key) }}"
+                    <a href="{{ url_for('subnets.dhcp_options_page', level='pool', key=pool_key, **fq) }}"
                        style="display:block;padding:4px 8px 4px 22px;border-radius:var(--radius);font-size:12px;color:var(--text-muted);{% if level=='pool' and key==pool_key %}background:var(--surface2);color:var(--primary);font-weight:600;{% endif %}">
                         ↳ Pool: {{ pool }}
                     </a>
@@ -43,7 +59,7 @@
                 </div>
                 {% endif %}
             {% endfor %}
-            {% if not picker %}
+            {% if not picker and not read_error %}
             <div style="padding:8px;color:var(--text-muted);font-size:13px;">No subnets you can manage options for.</div>
             {% endif %}
         </div>
@@ -51,7 +67,9 @@
 
     <!-- Main -->
     <div>
+        {% if not read_error %}
         {% include "_dhcp_options_table.html" %}
+        {% endif %}
 
         {% if show_effective %}
         <div class="card">
@@ -105,7 +123,7 @@
                     <td  class="mono u-492c8f">{{ d.code }}</td>
                     <td class="u-492c8f">{{ d.name }}</td>
                     <td class="u-492c8f">{{ d.type }}</td>
-                    <td class="u-492c8f">{{ d.space or 'dhcp4' }}</td>
+                    <td class="u-492c8f">{{ d.space or ('dhcp6' if family == 'v6' else 'dhcp4') }}</td>
                 </tr>
                 {% endfor %}
                 </tbody>

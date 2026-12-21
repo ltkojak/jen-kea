@@ -186,10 +186,33 @@ class TestTheFormParser:
     def test_the_key_sentence_is_its_own(self):
         assert form.read(["7"], self.ALLOWED, form.NOT_YOURS) == (False, form.NOT_YOURS)
 
-    def test_the_choices_say_what_each_subnet_is_paired_with(self):
+    def test_the_choices_say_what_each_subnet_is_paired_with(self, monkeypatch):
+        # (Q281) a pair is named for a caller who may see it; this caller sees every subnet
+        import types
+
+        monkeypatch.setattr(
+            "flask_login.utils._get_user", lambda: types.SimpleNamespace(can_access_subnet=lambda _sid: True)
+        )
         got = {c["id"]: c["paired"] for c in form.choices(extensions.SUBNET6_MAP)}
         assert got == {10: "LAN-A", 3: "LAN-B", 2: "LAN-C", 1: None, 5: None}
         assert [c["id"] for c in form.choices(extensions.SUBNET6_MAP)] == [1, 2, 3, 5, 10]
+
+    def test_the_choices_name_no_pair_the_caller_may_not_see_and_none_with_no_caller(self, monkeypatch):
+        import types
+
+        hidden = "an IPv4 subnet you do not have"
+        monkeypatch.setattr("flask_login.utils._get_user", lambda: None)
+        assert {c["id"]: c["paired"] for c in form.choices(extensions.SUBNET6_MAP)} == {
+            10: hidden,
+            3: hidden,
+            2: hidden,
+            1: None,
+            5: None,
+        }
+        only_one = types.SimpleNamespace(can_access_subnet=lambda sid: sid == 1)
+        monkeypatch.setattr("flask_login.utils._get_user", lambda: only_one)
+        got = {c["id"]: c["paired"] for c in form.choices(extensions.SUBNET6_MAP)}
+        assert got[10] == "LAN-A" and got[3] == hidden and got[2] == hidden
 
     def test_a_pairing_to_a_subnet_jen_does_not_list_reads_as_not_paired(self, monkeypatch):
         monkeypatch.setattr(

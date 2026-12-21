@@ -786,7 +786,7 @@ copy of the primary's password with the label "shared copy", an audit row (`CONF
 Servers & HA card does that on purpose. A saved password also does not move with its endpoint: changing a host and leaving the password box empty is refused, and so is saving the same password for two hosts in a save where you typed neither
 (a password you type in a save is yours to put on both). A Kea with no authentication takes a daemon's "No password" box, which is an explicit blank: nothing is withheld and nothing is sent.
 
-**What a subnet-scoped account sees of IPv6.** The subnet list of an account is a list of IPv4 subnets, so an IPv6 subnet is judged through the IPv4 subnet it is paired with (the third field of its `[subnets6]` line). A paired IPv6 subnet is visible to the accounts that can see its IPv4 subnet. From 7.4.0-beta.3 an account can also be given an IPv6 subnet by its own id: with IPv6 on in Jen and at least one IPv6 subnet, the Add User and Edit User dialogs show a second list, **IPv6 subnets of their own**, under the subnet list, saying for each which IPv4 subnet it is paired with or that it is not paired. A subnet ticked there is visible to the account whether it is paired or not, and a paired subnet whose IPv4 subnet is ticked above needs no second tick. The list is hidden for a Superadmin and while All Subnets is ticked (such an account has every IPv6 subnet already), a single sign-on account keeps the list an administrator set (the identity provider names IPv4 subnets only), and an account still needs All Subnets or at least one IPv4 subnet ticked in the list above. Nothing changes on upgrade: an account's list starts empty. With IPv6 off in Jen the list is not on the page and a list saved earlier is kept. An IPv6 subnet that is neither paired with an IPv4 subnet of the account nor in its own list is visible only to accounts with no subnet restriction. This holds for the IPv6 views of Leases, Devices and Reservations, the add and delete reservation forms, the Subnets page and its edit pages, the Dashboard's IPv6 numbers, global search and the Investigation page. Asking for an IPv6 subnet the account cannot see, by hand-typing its id, returns "not found", the same as an id that does not exist. If a scoped account is missing IPv6 data you expect it to have, check that the subnet has a pairing.
+**What a subnet-scoped account sees of IPv6.** The subnet list of an account is a list of IPv4 subnets, so an IPv6 subnet is judged through the IPv4 subnet it is paired with (the third field of its `[subnets6]` line). A paired IPv6 subnet is visible to the accounts that can see its IPv4 subnet. From 7.4.0-beta.3 an account can also be given an IPv6 subnet by its own id: with IPv6 on in Jen and at least one IPv6 subnet, the Add User and Edit User dialogs show a second list, **IPv6 subnets of their own**, under the subnet list, saying for each which IPv4 subnet it is paired with or that it is not paired. A subnet ticked there is visible to the account whether it is paired or not, and a paired subnet whose IPv4 subnet is ticked above needs no second tick. The list is hidden for a Superadmin and while All Subnets is ticked (such an account has every IPv6 subnet already), a single sign-on account keeps the list an administrator set (the identity provider names IPv4 subnets only), and an account may have no IPv4 subnet at all when it has an IPv6 subnet of its own (it then sees no IPv4 data). Nothing changes on upgrade: an account's list starts empty. With IPv6 off in Jen the list is not on the page and a list saved earlier is kept. An IPv6 subnet that is neither paired with an IPv4 subnet of the account nor in its own list is visible only to accounts with no subnet restriction. This holds for the IPv6 views of Leases, Devices and Reservations, the add and delete reservation forms, the Subnets page and its edit pages, the Dashboard's IPv6 numbers, global search and the Investigation page. On the Subnets page and the Dashboard an IPv6 subnet is drawn inside its IPv4 subnet's card only when the account sees that IPv4 subnet; otherwise it has a card of its own, with its Edit, Move and Delete, and the IPv4 subnet is not named. Asking for an IPv6 subnet the account cannot see, by hand-typing its id, returns "not found", the same as an id that does not exist. If a scoped account is missing IPv6 data you expect it to have, check that the subnet has a pairing.
 
 ### Adding a reservation: Use next free
 
@@ -1203,9 +1203,9 @@ Configure in **Settings → Alerts & Integrations**.
 With IPv6 on, the Subnets page adds, edits, moves and deletes IPv6 subnets the way it does IPv4 ones. Every action changes `kea-dhcp6.conf` over SSH on every Kea server that takes the change (a server set to Read-only, or with no SSH host, is not a target), validates it with `kea-dhcp6 -t` on each server before the first write, and puts every server back when a later one refuses. A server with no `kea-dhcp6.conf` stops the whole change. While IPv6 is off every route here answers 404 and changes nothing.
 
 - **Add IPv6 subnet** (an administrator with access to all subnets): a subnet ID (a separate numbering from IPv4, free in Jen and in kea-dhcp6), a name, a prefix (a network address with its length, not overlapping a subnet Jen knows), an optional address pool (a range or a prefix inside the subnet), an optional prefix delegation pool, the lifetimes, DNS servers, a shared network and a paired IPv4 subnet. A subnet with no pool hands out only reservations and delegated prefixes. Jen's own record of the subnet (`[subnets6]`, with the pairing as its third field) is written in the same change: when it cannot be saved, every server is put back as it was and nothing is recorded. IPv4 writes its record after the change instead.
-- **Delete this subnet** (Edit page, an administrator who may see the subnet): refused while the subnet has a current lease or a reservation, and refused when either count could not be read; a count that was not read is never taken as none. It removes the subnet from every server's file and from Jen's record. An account's or API key's own list of IPv6 subnets is not rewritten: an id that is no longer in Jen's map is visible to nobody.
-- **IPv6 shared networks** (an administrator with access to all subnets): New IPv6 shared network, Delete network (refused while it holds subnets), and a select on each IPv6 subnet that moves it into a network or to the top level. A network's `interface-id`, `relay` and `rapid-commit` are shown on its heading and kept as they are; Jen does not edit them. A subnet paired with an IPv4 subnet stays nested under the IPv4 card and carries its network's name as a badge.
-- **Prefix delegation pools** are rows on the IPv6 subnet's Edit page, saved in the same change as the rest of the form: prefix, prefix length, delegated length, and an optional excluded prefix with its length. Jen checks that the prefix has no bits set beyond its length, that the delegated length is not shorter than the prefix length and at most 128, that an excluded prefix lies inside the pool and is longer than the delegated length, that no two pools of the subnet overlap, and that there are at most 100 rows; Kea's own test judges the rest, and the preview runs it. A pool whose prefix and lengths are unchanged keeps its remaining settings in Kea (its id, classes, options, comments). A pool Jen cannot show, or a configuration Jen could not read, leaves the rows out and the pools as they are.
+- **Delete this subnet** (Edit page, an administrator who may see the subnet): refused while the subnet has a current lease or a reservation, and refused when either count could not be read; a count that was not read is never taken as none. It removes the subnet from every server's file and from Jen's record. An account's or API key's own list of IPv6 subnets is not rewritten: an id that is no longer in Jen's map is visible to nobody until Add gives that id to a new subnet, when the accounts and keys that still list it see the new one.
+- **IPv6 shared networks** (an administrator with access to all subnets): New IPv6 shared network, Delete network (refused while it holds subnets), and a select on each IPv6 subnet that moves it into a network or to the top level. A network's `interface-id`, `relay` and `rapid-commit` are shown on its heading and kept as they are; Jen does not edit them. A subnet paired with an IPv4 subnet stays nested under the IPv4 card and carries its network's name as a badge; an account that does not see the IPv4 subnet sees the IPv6 subnet on a card of its own. An account without every subnet sees a network's heading only when the network holds an IPv6 subnet it sees, and the Move select offers only those networks.
+- **Prefix delegation pools** are rows on the IPv6 subnet's Edit page, saved in the same change as the rest of the form: prefix, prefix length, delegated length, and an optional excluded prefix with its length. Jen checks that the prefix has no bits set beyond its length, that the delegated length is not shorter than the prefix length and at most 128, that an excluded prefix lies inside the first delegated prefix of the pool (the prefix with the delegated length, which is where Kea takes it from) and is longer than the delegated length, that no prefix carries a zone id (`%eth0`), that no two pools of the subnet overlap, and that there are at most 100 rows; Kea's own test judges the rest, and the preview runs it. A pool whose prefix and lengths are unchanged keeps its remaining settings in Kea (its id, classes, options, comments). A pool Jen cannot show, or a configuration Jen could not read, leaves the rows out and the pools as they are.
 
 The Kea IPv6 configuration is read once per Subnets page view to place each subnet; when it cannot be read the page says so and shows the cards without networks.
 
@@ -1246,6 +1246,16 @@ never "server A has the new subnet, server B doesn't." A restart
 failure after a successful write is reported per-server instead
 ("restart Kea manually") since the config on disk is already valid at
 that point.
+
+**Servers that hold the same subnets and pools (7.4.0).** Jen manages Kea
+servers that hold the SAME subnets and pools: an HA pair, or copies of one
+configuration. It reads ONE server (the page you open shows what that
+server has) and writes EVERY server. A form that posts a whole list, such
+as an address pool or the prefix delegation rows of an IPv6 subnet, writes
+that list to every server only when you changed it; a field you left as it
+was is not written to any server. Two servers that serve different pools
+of one subnet, with no HA between them, are not a supported setup: a
+change that does name a pool puts the list you saw onto both.
 
 ---
 
@@ -1295,8 +1305,38 @@ more `network/prefix - router` pairs, comma-separated:
 **Not covered by this page:** per-client-class options (see **Client
 Classes** below), reservation-level options beyond the existing DNS
 field, `option-def` (custom option *definitions* — listed read-only at
-the bottom of the page), IPv6 options, and vendor-space options (e.g.
-`vendor-4491`) — those still require hand-editing `kea-dhcp4.conf`.
+the bottom of the page), and vendor-space options (e.g. `vendor-4491`)
+— those still require hand-editing `kea-dhcp4.conf`.
+
+**IPv6 options (7.4.0).** While IPv6 is on, the page has an **IPv4 /
+IPv6** switch at the top, and each IPv6 subnet's row on the Subnets
+page has an **Options** button. The IPv6 half is the same page with
+`family=v6`: the same levels (global, shared network, subnet, address
+pool, and a client class's own options), the same precedence, and an
+Effective options view. The Add option form offers the standard
+DHCPv6 options an operator sets by hand: preference (7), unicast (12),
+SIP servers (21, 22), DNS servers (23), domain search (24), NIS and
+NIS+ (27 to 30), SNTP servers (31), information refresh time (32), the
+time zone options (41, 42), bootfile URL (59), AFTR name (64) and the
+captive portal URL (103). A **Custom code** (1 to 65535) is raw hex, as
+for IPv4. A list of addresses takes IPv6 addresses only: an IPv4
+address or an address with a zone id (`%eth0`) is refused, and an
+address is stored in its compressed form.
+
+DNS servers (23) at the **subnet** level of an IPv6 subnet stay on the
+**Edit** form of that subnet, as routers and DNS do for IPv4; the page
+shows them as managed and refuses a write there. The options of a
+prefix-delegation pool are kept as they are and are not edited on this
+page. A write goes to the kea-dhcp6 configuration file over SSH on
+every server that takes the change, the way every IPv6 write does, and
+restarts kea-dhcp6. With no such server the page is read-only and says
+so. The page reads one kea-dhcp6 and writes every server, which assumes
+Kea servers that hold the same subnets and pools (an HA pair or copies):
+two independent servers with split pools and no HA are not supported.
+If kea-dhcp6 cannot be read, the page says why and offers nothing to
+change. An account that is limited to some subnets sets options on the
+IPv6 subnets it can see and on their pools; the global, shared network
+and class levels need access to all subnets.
 
 ---
 
@@ -1362,7 +1402,7 @@ what's still using it — detach or edit those first.
 up grayed-out if Kea's config authors option-data against them, but
 Jen never creates, edits, or deletes them.
 
-**Not covered by this page:** IPv6 classes, custom `option-def`s for
+**Not covered by this page:** custom `option-def`s for
 vendor spaces, per-class lease limits, and pool selection driven by class
 beyond guard/additional attachment — those still require hand-editing
 `kea-dhcp4.conf`. There's also no way to test a class against a
@@ -1370,6 +1410,8 @@ simulated packet — the config-test preview above is the closest Jen
 gets; anything more needs a real DHCP exchange against a test client.
 (Importing an existing Windows DHCP policy set as classes is covered
 separately — see [Migrating from Windows DHCP](#migrating-from-windows-dhcp-v5240).)
+
+**IPv6 classes (7.4.0).** While IPv6 is on, the page has an **IPv4 / IPv6** switch at the top. The IPv6 half is the same page with `family=v6`: it manages kea-dhcp6's `Dhcp6.client-classes` with the same list, the same preview (Kea's own `kea-dhcp6 -t` on a copy of the live file with the class inserted), the same **Applies to** checklist and the same deletion rule. The guided builder offers the fields of an IPv6 client: whether the vendor class option (16) names an enterprise number, the vendor class data (the enterprise number, a colon and the text, for example `4491:docsis3.0`), the user class (option 15, compared as the text of the first entry, the two-byte length in front of it written for you), the client DUID (option 1) in hex, equal or starting with, the relay's interface-id (option 18) and link address (first relay in the chain), the interface a packet arrived on, a client that has a reservation (`member('KNOWN')`) and one that has none. A class attaches to an IPv6 subnet, an address pool or a shared network. The options of a class are the options page's, with the IPv6 catalog. kea-dhcp6 has no `next-server`, `server-hostname` or `boot-file-name`, so the page draws no boot fields. A prefix-delegation pool's own class list is kept as it is: it is not edited here, but a class it names counts as still in use. So does a class a reservation in the file names. Kea itself accepts the deletion of a class that something still names and the attachment of one that does not exist, without a word, so Jen refuses both: delete is refused with what still names the class, and an attach of a class the file does not define is refused. A class the daemon defines itself (`ALL`, `KNOWN`, `UNKNOWN`, `BOOTP`) takes no expression and is never edited; `DROP`, `SKIP_DDNS` and the `VENDOR_CLASS_`, `HA_` and `AFTER_` names are ordinary names for IPv6. Jen writes only the current key names (`client-classes`, `evaluate-additional-classes`, `only-in-additional-list`), which Kea 3.0, 3.2 and 3.3 all take; Kea 3.3 refuses the older `client-class`, `require-client-classes` and `only-if-required`, so a list Jen changes under an older name is rewritten under the new one. A write goes to the kea-dhcp6 configuration file over SSH on every server that takes the change and restarts kea-dhcp6; with no such server the page is read-only and says so, and every button that would write says the same sentence. The page reads one kea-dhcp6 and writes every server, which assumes Kea servers that hold the same subnets and pools (an HA pair or copies); two independent servers with split pools and no HA are not supported. If kea-dhcp6 cannot be read, the page says why and offers nothing to change. Classes are global, so every IPv6 class page needs access to all subnets, as the IPv4 half does.
 
 ---
 
@@ -2619,6 +2661,8 @@ The **DDNS** page (Network → DDNS) has five tabs: **Status**, **Naming**, **D2
 The **DNS provider** setting (Technitium, Pi-hole, AdGuard Home, or `dig`/`host` over SSH) is only where Jen *reads*: the Status tab's Lookup card, Verify and Reconcile. The same server can be D2's update target and Jen's lookup provider at once. The one thing besides D2 and your hook that writes DNS is the Local DNS Sync plugin, which pushes rewrites to Pi-hole or AdGuard Home from its own target list.
 
 `[ddns] mode` picks what the Status tab reports, and takes one of five values: `provider`, `d2`, `both`, `none` or `hook`. Left out, it is derived and never written back: `d2` when dhcp4 sends updates to D2; else `hook` when a `libdhcp_run_script.so` hook is loaded (Jen cannot see what it writes, and it is not a DNS provider, so the tab says so in those words); else `provider` when a DNS provider is set; else `none` - a fresh install, which the Status tab calls "Not configured" and points at Settings → Kea → DDNS - or `unknown` when Kea's config could not be read at all. It is display-only. The D2, hook and provider rows stay separate facts: a box with D2 on and a hook loaded reads `d2`, and the two-writers warning is its own line. Running a hook and D2 against the same records is an operator choice Jen does not block - it warns instead (Doctor's `ddns-two-writers`, a row and a sentence on the Status tab, a confirmation on the Naming tab), because with both on every lease is written twice by two writers that do not know each other, and D2's DHCID conflict check refuses a name the script wrote.
+
+**IPv6 (kea-dhcp6).** While IPv6 is on (Settings → Kea), the Naming tab has an IPv4 / IPv6 switch at the top, the same two links the Leases page has; `/ddns?tab=naming&family=v6` is the IPv6 half. It is one page, not two: the IPv6 form reads kea-dhcp6.conf from the active server, shows the same fields (D2 address and port, the naming keys, the qualifying suffix) with kea-dhcp6's own values, and saves to `Dhcp6` only, on every server that takes a change to kea-dhcp6.conf, through the same change set as every IPv6 write (kea-dhcp4.conf and D2's file are not touched). With no such server the form is shown read-only with the sentence that says so. The Status tab gets a second table, dhcp6 → D2, with each server's kea-dhcp6 switch (Enabled, Disabled, or Not read. when Jen could not ask); D2 itself is one daemon for both families, so its zones and TSIG keys on the D2 Configuration tab are shared and do not change, and that tab's reverse-zone hints now include the `ip6.arpa.` zone of each IPv6 subnet you may see whose prefix length is a multiple of 4 (a prefix such as /63 has no single reverse zone and gets no hint). The Health Center, the capabilities row and the Doctor read kea-dhcp6 beside kea-dhcp4: D2 checks run when either sends updates, and the two-writers warning names kea-dhcp6 when it is the one with the hook. Reconcile compares IPv4 records only; while kea-dhcp6 sends updates the page says AAAA records are not compared yet. The Servers must hold the same subnets and pools (a pair or copies): the IPv6 form reads one kea-dhcp6 and writes every server.
 
 ### DNS provider (lookups)
 

@@ -146,7 +146,7 @@
                 <label><input type="checkbox" name="subnet6_ids" value="{{ c.id }}"> {{ c.name }} ({{ c.cidr }}) - {% if c.paired %}paired with {{ c.paired }}{% else %}not paired{% endif %}</label>
                 {% endfor %}
             </div>
-            <div class="form-hint" id="f-subnet6_ids-hint">An IPv6 subnet paired with an IPv4 subnet above is included already.</div>
+            <div class="form-hint" id="f-subnet6_ids-hint">An IPv6 subnet paired with an IPv4 subnet above is included already. IPv6 boxes alone make an account with no IPv4 subnet.</div>
         </div>{% endif %}
         <div class="form-group">
             <label for="f-timeout">Session Timeout (minutes)</label>
@@ -201,7 +201,7 @@
                 <label><input type="checkbox" name="subnet6_ids" value="{{ c.id }}"> {{ c.name }} ({{ c.cidr }}) - {% if c.paired %}paired with {{ c.paired }}{% else %}not paired{% endif %}</label>
                 {% endfor %}
             </div>
-            <div class="form-hint" id="f-edit-subnet6_ids-hint">An IPv6 subnet paired with an IPv4 subnet above is included already.</div>
+            <div class="form-hint" id="f-edit-subnet6_ids-hint">An IPv6 subnet paired with an IPv4 subnet above is included already. IPv6 boxes alone make an account with no IPv4 subnet.</div>
         </div>{% endif %}
 
         <!-- Timeout -->

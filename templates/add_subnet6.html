@@ -63,7 +63,7 @@
                     <input type="number" name="pd_excluded_len" id="f-pd_excluded_len" placeholder="optional" min="1" max="128">
                 </div>
             </div>
-            <div class="form-hint">Each client is delegated a prefix of the delegated length out of the pool. The pool need not lie inside the subnet prefix. An excluded prefix lies inside the pool and is longer than the delegated length.</div>
+            <div class="form-hint">Each client is delegated a prefix of the delegated length out of the pool. The pool need not lie inside the subnet prefix. An excluded prefix lies inside the first delegated prefix of the pool (the prefix and the delegated length) and is longer than the delegated length.</div>
         </fieldset>
 
         <div class="form-row">

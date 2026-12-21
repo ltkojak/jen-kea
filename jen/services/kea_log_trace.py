@@ -36,7 +36,7 @@ EXCHANGE_GAP_SECONDS = 2.0
 _LINE_RE = re.compile(
     r"^(?P<ts>\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?)\s+"
     r"(?P<level>[A-Z]+)\s+\[[^\]]*\]\s+"
-    r"(?P<id>DHCP4_[A-Z0-9_]+)\s*(?P<rest>.*)$"
+    r"(?P<id>DHCP[46]_[A-Z0-9_]+)\s*(?P<rest>.*)$"
 )
 _IP_RE = re.compile(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b")
 _LEASE_RE = re.compile(r"lease (\d{1,3}(?:\.\d{1,3}){3})")
@@ -80,7 +80,12 @@ MESSAGES: dict[str, tuple[str, str]] = {
     "DHCP4_PACKET_DROP_0007": ("DEBUG", "problem"),
     "DHCP4_PACKET_DROP_0008": ("DEBUG", "problem"),
     "DHCP4_DDNS_REQUEST_SEND_FAILED": ("ERROR", "problem"),
+    # (Q281) kea-dhcp6's twin of the line above: the same words, the same level, read the same way
+    "DHCP6_DDNS_REQUEST_SEND_FAILED": ("ERROR", "problem"),
 }
+
+#: (Q281) the two ids of a failed send to D2 (kea-dhcp4's and kea-dhcp6's)
+_DDNS_SEND_FAILED = ("DHCP4_DDNS_REQUEST_SEND_FAILED", "DHCP6_DDNS_REQUEST_SEND_FAILED")
 
 # What a server at each log level can and cannot show for this trace.
 DEBUG_ONLY_IDS = sorted(i for i, (lvl, _o) in MESSAGES.items() if lvl == "DEBUG")
@@ -162,7 +167,7 @@ def _summarize(msg_id: str, rest: str) -> tuple[str, str]:
         return f"subnet {m.group(1)} selected" if m else "subnet selected", ip
     if msg_id == "DHCP4_SUBNET_SELECTION_FAILED":
         return "no subnet could be selected for this client", ip
-    if msg_id == "DHCP4_DDNS_REQUEST_SEND_FAILED":
+    if msg_id in _DDNS_SEND_FAILED:
         return "sending a DNS update request to kea-dhcp-ddns failed", ip
     if msg_id.startswith("DHCP4_PACKET_DROP"):
         return "packet dropped", ip
@@ -222,15 +227,15 @@ def parse_lines(lines: list[str], mac: str, client_id: str = "") -> list[dict]:
             }
         )
     for p in parsed:
-        if p["m"].group("id") != "DHCP4_DDNS_REQUEST_SEND_FAILED" or _names_client(p["low"]):
+        if p["m"].group("id") not in _DDNS_SEND_FAILED or _names_client(p["low"]):
             continue
         if own_ips & set(_IP_RE.findall(p["m"].group("rest"))):
-            summary, ip = _summarize("DHCP4_DDNS_REQUEST_SEND_FAILED", p["m"].group("rest"))
+            summary, ip = _summarize(p["m"].group("id"), p["m"].group("rest"))
             events.append(
                 {
                     "ts": _parse_ts(p["m"].group("ts")),
                     "level": p["m"].group("level"),
-                    "id": "DHCP4_DDNS_REQUEST_SEND_FAILED",
+                    "id": p["m"].group("id"),
                     "kind": "problem",
                     "summary": summary,
                     "ip": ip,
@@ -303,6 +308,7 @@ _PROBLEM_KIND_OF_ID = {
     "DHCP4_PACKET_DROP_0008": "drop",
     "DHCP4_SUBNET_SELECTION_FAILED": "subnet-selection-failed",
     "DHCP4_DDNS_REQUEST_SEND_FAILED": "ddns-failed",
+    "DHCP6_DDNS_REQUEST_SEND_FAILED": "ddns-failed",  # (Q281)
 }
 
 

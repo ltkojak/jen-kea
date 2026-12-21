@@ -69,7 +69,7 @@
             </div>
             <div class="form-hint" id="f-subnet_ids-hint">
                 {% if can_grant_all_subnets %}
-                Tick All Subnets for an unrestricted key, or the subnets this key may use - not both. With nothing ticked no key is created. A key's access is set here, independent of who creates it.
+                Tick All Subnets for an unrestricted key, or the subnets this key may use - not both. With nothing ticked{% if subnet6_choices %} in either list{% endif %} no key is created. A key's access is set here, independent of who creates it.
                 {% else %}
                 Tick one or more. Limited to the subnets your own account can access.
                 {% endif %}
@@ -82,7 +82,7 @@
                 <label><input type="checkbox" name="subnet6_ids" value="{{ c.id }}"> {{ c.name }} ({{ c.cidr }}) - {% if c.paired %}paired with {{ c.paired }}{% else %}not paired{% endif %}</label>
                 {% endfor %}
             </div>
-            <div class="form-hint" id="f-subnet6_ids-hint">An IPv6 subnet paired with an IPv4 subnet above is included already. Not used when All Subnets is ticked.</div>
+            <div class="form-hint" id="f-subnet6_ids-hint">An IPv6 subnet paired with an IPv4 subnet above is included already. IPv6 boxes alone make a key with no IPv4 subnet. Not used when All Subnets is ticked.</div>
         </div>{% endif %}
         <button type="submit" class="btn btn-primary apikey-submit">{{ icon("key-round") }} Generate Key</button>
     </form>
@@ -112,8 +112,12 @@
             <td data-m="primary"><strong>{{ k.name }}</strong></td>
             <td data-m="secondary" class="mono u-5872de">{{ k.key_prefix }}…</td>
             <td data-m="hide" class="u-6cb285">
-                {% if k.subnet_names %}
+                {% if k.scope_state == 'some' %}
                 {{ k.subnet_names | join(', ') }}
+                {% elif k.scope_state == 'none' %}
+                <span class="u-5872de">No IPv4 subnet</span>
+                {% elif k.scope_state == 'unreadable' %}
+                <span class="u-5872de">Scope not readable (no subnet)</span>
                 {% else %}
                 <span class="u-5872de">All subnets</span>
                 {% endif %}{% if subnet6_choices and k.subnet6_names %}

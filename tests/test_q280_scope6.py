@@ -152,6 +152,11 @@ class TestASessionAccount:
         html = client.get("/").data.decode()
         _assert_only(html, want, rows=False)
         assert f"+ {len(want)} IPv6" in html
+        # (Q281, DK) and the wanted ones are PRESENT, each on one card: a subnet whose IPv4 pair the caller does not see has a card of its own
+        for sid in want:
+            assert html.count(f'id="stat6-meta-{sid}"') == 1, (
+                f"{case}: the dashboard does not draw the IPv6 subnet {sid} exactly once"
+            )
 
     def test_the_subnets_page_names_only_visible_subnets(self, client, db, made, world, mock_kea, case):
         want = _as(client, db, made, case)
@@ -160,6 +165,10 @@ class TestASessionAccount:
         for sid in want:
             if V6[sid]["paired_subnet4_id"] is None:
                 assert _name(sid) in html, f"{case}: the unpaired v6 subnet {sid} is not a card of its own"
+            # (Q281, DK) every wanted subnet, paired or not, is drawn once with its Edit, whatever the pair is
+            assert html.count(f'href="/subnets/edit6/{sid}"') == 1, (
+                f"{case}: the Subnets page does not draw the IPv6 subnet {sid} exactly once"
+            )
 
     def test_search_finds_only_visible_rows(self, client, db, made, world, case):
         want = _as(client, db, made, case)

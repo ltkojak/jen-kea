@@ -48,7 +48,8 @@ from jen.services.access import superadmin_required as _superadmin_required
 from jen.services.config_revisions import RevisionStoreUnreadable
 from jen.services.forms import flash_field
 from jen.services.reltime import plural as _plural
-from jen.services.text import is_whole
+from jen.services.text import is_whole, lifetime_error
+from jen.services.text import whole as __whole
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("subnets", __name__)
@@ -263,12 +264,26 @@ def subnets():
     except Exception:
         pass
     subnets6 = _get_subnets6_data(accessible_subnet6_map())
+    # (Q281) a paired IPv6 subnet is drawn inside its IPv4 card only when that card is drawn for THIS caller; else it is drawn on its own
+    _drawn_v4 = {d["id"] for d in subnet_data}
+    for card in subnets6:
+        card["pair_drawn"] = card["paired_v4_id"] in _drawn_v4
     # (Q280) where each IPv6 subnet sits: ONE `config-get` of kea-dhcp6, made only when there is an IPv6 card to place
     layout6 = {"networks": [], "by_subnet": {}, "error": None}
     if subnets6:
         layout6 = __kea6.get_layout6()
         for card in subnets6:
             card["shared_network"] = layout6["by_subnet"].get(card["id"])
+        if not current_user.all_subnets:
+            # (Q281, R2) a caller without every subnet sees a network (its heading, interface-id and relay, and the Move select's choices)
+            # only when it holds an IPv6 subnet the caller sees, as the IPv4 half does
+            seen_networks = {card["shared_network"] for card in subnets6 if card["shared_network"]}
+            layout6 = {**layout6, "networks": [n for n in layout6["networks"] if n["name"] in seen_networks]}
+        for n in layout6["networks"]:
+            # (Q281) the relay is read aloud, not printed as the JSON of its object
+            relay = n.get("relay")
+            addresses = relay.get("ip-addresses") if isinstance(relay, dict) else None
+            n["relay_text"] = ", ".join(str(a) for a in addresses) if isinstance(addresses, list) else ""
     return render_template(
         "subnets.html",
         subnets=subnet_data,
@@ -519,13 +534,10 @@ def add_subnet_post():
             return redirect(url_for("subnets.add_subnet"))
 
     for t, label in [(lifetime, "Valid Lifetime"), (renew, "Renew Timer"), (rebind, "Rebind Timer")]:
-        if t:
-            try:
-                if int(t) <= 0:
-                    raise ValueError()
-            except ValueError:
-                flash(f"{label} must be a positive integer (seconds).", "error")
-                return redirect(url_for("subnets.add_subnet"))
+        bad_lifetime = lifetime_error(t, label)  # (Q281) one check, at most 4294967295
+        if bad_lifetime:
+            flash(bad_lifetime, "error")
+            return redirect(url_for("subnets.add_subnet"))
     # ─────────────────────────────────────────────────────────────────────────
 
     option_data = []
@@ -722,12 +734,9 @@ def _parse_and_validate_subnet_edit_form(form):
             )
 
     for t, label in [(new_lifetime, "Valid Lifetime"), (new_renew, "Renew Timer"), (new_rebind, "Rebind Timer")]:
-        if t:
-            try:
-                if int(t) <= 0:
-                    raise ValueError()
-            except ValueError:
-                return None, f"{label} must be a positive integer (seconds)."
+        bad_lifetime = lifetime_error(t, label)  # (Q281) one check, at most 4294967295
+        if bad_lifetime:
+            return None, bad_lifetime
 
     return {
         "new_pool": new_pool,
@@ -1036,7 +1045,7 @@ def move_subnet(subnet_id):
 # subnet and pool levels, plus an "effective options" view. Codes 3
 # (routers) and 6 (domain-name-servers) at SUBNET level stay owned by the
 # Edit Subnet form — jen.services.dhcp_options / kea_config_edit both
-# refuse them there ("managed"). v6 is out of scope for this page.
+# refuse them there ("managed"). (Q281) `family=v6` is the IPv6 half of the same page.
 
 
 def _parse_option_level_key(level, key_raw):
@@ -1073,16 +1082,27 @@ def _option_key_display(level, key):
     return ""
 
 
-def _dhcp_options_check_access(level, key):
+def _family():
+    """(Q281) "v6" when the request names the IPv6 half of a page, else "v4". IPv6 off is a 404 for the IPv6 half."""
+    if (request.values.get("family") or "").strip() == "v6":
+        _require_ipv6()
+        return "v6"
+    return "v4"
+
+
+def _dhcp_options_check_access(level, key, family="v4"):
     """Flashes and returns False when the current user can't manage
     options at this level: global/shared-network/class need unrestricted
     subnet access (classes are global — v5.19.0 / Q13); subnet/pool are
-    the usual per-subnet check."""
+    the usual per-subnet check. (Q281) An IPv6 subnet or pool is `assert_subnet6_access`: a 404 for a subnet the caller may not see."""
     if level in ("global", "shared-network", "class"):
         if current_user.all_subnets:
             return True
         flash("DHCP options at this level need access to all subnets.", "error")
         return False
+    if family == "v6" and level in ("subnet", "pool"):
+        assert_subnet6_access(key if level == "subnet" else key[0])
+        return True
     if level == "subnet":
         return _assert_subnet_access(key)
     if level == "pool":
@@ -1117,20 +1137,82 @@ def _dhcp_options_picker(cfg):
     return items
 
 
-def _dhcp_options_redirect(level_raw, key_raw):
+def _dhcp_options_picker6(cfg):
+    """(Q281) `_dhcp_options_picker` for kea-dhcp6: global and each shared network for an unrestricted admin, then each IPv6 subnet of
+    `accessible_subnet6_map()` with its address pools (a prefix-delegation pool is not listed: its options are kept, not edited)."""
+    items = []
+    if current_user.all_subnets:
+        items.append({"kind": "global"})
+        for sn in __view.shared_networks6_raw(cfg):
+            if sn.get("name"):
+                items.append({"kind": "shared-network", "name": sn["name"]})
+    visible = accessible_subnet6_map()
+    for s, sn_name in __view.iter_subnet6(cfg):
+        sid = s.get("id")
+        info = visible.get(sid)
+        if info is None:
+            continue
+        pools = [p.get("pool") for p in (s.get("pools") or []) if isinstance(p, dict) and p.get("pool")]
+        items.append(
+            {
+                "kind": "subnet",
+                "id": sid,
+                "name": info.get("name") or s.get("subnet") or f"subnet {sid}",
+                "cidr": info.get("cidr") or s.get("subnet", ""),
+                "shared_network": sn_name,
+                "pools": pools,
+            }
+        )
+    return items
+
+
+def _read_dhcp6_config():
+    """(Q281) `(Dhcp6 section, None)` from ONE `config-get` of kea-dhcp6, or `({}, sentence)` when it could not be read: the page then says why
+    and shows no options, never an empty list drawn as "none"."""
+    try:
+        result = __kea6.kea6_command("config-get")
+    except Exception:
+        return {}, "Kea's DHCPv6 configuration could not be read."
+    if not isinstance(result, dict) or result.get("result") != 0:
+        text = str(result.get("text") or "").strip() if isinstance(result, dict) else ""
+        return (
+            {},
+            f"Kea's DHCPv6 configuration could not be read: {text}"
+            if text
+            else "Kea's DHCPv6 configuration could not be read.",
+        )
+    section = (result.get("arguments") or {}).get("Dhcp6")
+    if not isinstance(section, dict):
+        return {}, "Kea's DHCPv6 configuration could not be read: kea-dhcp6 sent no Dhcp6 section."
+    return section, None
+
+
+def _dhcp_options_redirect(level_raw, key_raw, family="v4"):
+    if family == "v6":
+        return redirect(url_for("subnets.dhcp_options_page", level=level_raw, key=key_raw, family="v6"))
     return redirect(url_for("subnets.dhcp_options_page", level=level_raw, key=key_raw))
+
+
+def _dhcp_options_page_home(family):
+    if family == "v6":
+        return redirect(url_for("subnets.dhcp_options_page", family="v6"))
+    return redirect(url_for("subnets.dhcp_options_page"))
 
 
 @bp.route("/subnets/options")
 @login_required
 @_admin_required
 def dhcp_options_page():
+    family = _family()
     level, key = _parse_option_level_key(request.args.get("level", "global"), request.args.get("key", ""))
     if level is None:
         flash("Invalid DHCP options level.", "error")
-        return redirect(url_for("subnets.dhcp_options_page"))
-    if not _dhcp_options_check_access(level, key):
+        return _dhcp_options_page_home(family)
+    if not _dhcp_options_check_access(level, key, family):
         return redirect(url_for("subnets.subnets"))
+
+    if family == "v6":
+        return _dhcp_options_page6(level, key)
 
     try:
         result = __kea.kea_command("config-get", server=__kea.get_active_kea_server())
@@ -1167,6 +1249,54 @@ def dhcp_options_page():
         pool_str=pool_str,
         option_defs=[d for d in (cfg.get("option-def") or []) if isinstance(d, dict)],
         can_manage_networks=current_user.all_subnets,
+        family="v4",
+        ipv6_on=__kea6.is_ipv6_enabled(),
+        read_only=False,
+        read_error=None,
+        read_only_note=None,
+    )
+
+
+def _dhcp_options_page6(level, key):
+    """(Q281) The IPv6 half of the options page: `family=v6`. With no server that takes a change to kea-dhcp6.conf the page is read-only and
+    says why; a kea-dhcp6 that could not be read is a page that says so and offers nothing to change."""
+    cfg, read_error = _read_dhcp6_config()
+    rows = []
+    effective = []
+    subnet_label = None
+    pool_str = key[1] if level == "pool" else None
+    subnet_id = key[0] if level == "pool" else (key if level == "subnet" else None)
+    if read_error is None:
+        rows = __opts.options_at(cfg, level, key, family="v6")
+        for r in rows:
+            r["managed"] = level == "subnet" and r["code"] in __opts.MANAGED_AT_SUBNET6
+            r["custom"] = r["code"] not in __opts.V6_OPTIONS
+        if subnet_id is not None:
+            effective = __opts.effective_options(cfg, subnet_id, pool=pool_str, family="v6")
+            for r in effective:
+                r["is_here"] = r["source"] == level
+    if subnet_id is not None:
+        info = extensions.SUBNET6_MAP.get(subnet_id, {})
+        subnet_label = info.get("name") or f"subnet {subnet_id}"
+    no_target = not _dhcp6_write_targets()
+    return render_template(
+        "dhcp_options.html",
+        level=level,
+        key=_option_key_display(level, key),
+        picker=_dhcp_options_picker6(cfg) if read_error is None else [],
+        rows=rows,
+        catalog=__opts.catalog_choices("v6"),
+        effective=effective,
+        show_effective=level in ("subnet", "pool") and read_error is None,
+        subnet_label=subnet_label,
+        pool_str=pool_str,
+        option_defs=[d for d in (cfg.get("option-def") or []) if isinstance(d, dict)],
+        can_manage_networks=current_user.all_subnets,
+        family="v6",
+        ipv6_on=True,
+        read_only=no_target or read_error is not None,
+        read_error=read_error,
+        read_only_note=_NO_DHCP6_TARGET if no_target else None,
     )
 
 
@@ -1174,45 +1304,81 @@ def dhcp_options_page():
 @login_required
 @_admin_required
 def dhcp_options_set():
+    family = _family()
     level_raw = request.form.get("level", "")
     key_raw = request.form.get("key", "")
     level, key = _parse_option_level_key(level_raw, key_raw)
     if level is None:
         flash("Invalid DHCP options level.", "error")
-        return redirect(url_for("subnets.dhcp_options_page"))
-    if not _dhcp_options_check_access(level, key):
+        return _dhcp_options_page_home(family)
+    if not _dhcp_options_check_access(level, key, family):
         return redirect(url_for("subnets.subnets"))
+    if family == "v6" and not _dhcp6_write_targets():
+        flash(_NO_DHCP6_TARGET, "error")
+        return _dhcp_options_redirect(level_raw, key_raw, family)
 
     code_raw = request.form.get("code", "").strip()
-    try:
-        code = int(code_raw)
-    except ValueError:
-        flash("Invalid option code.", "error")
-        return _dhcp_options_redirect(level_raw, key_raw)
+    if family == "v6":
+        code = __whole(code_raw)
+        if code is None or not 1 <= code <= 65535:
+            flash("Invalid option code: a whole number from 1 to 65535.", "error")
+            return _dhcp_options_redirect(level_raw, key_raw, family)
+    else:
+        try:
+            code = int(code_raw)
+        except ValueError:
+            flash("Invalid option code.", "error")
+            return _dhcp_options_redirect(level_raw, key_raw)
 
+    catalog = __opts.V6_OPTIONS if family == "v6" else __opts.V4_OPTIONS
+    engine_name = None
     if request.form.get("custom") == "1":
-        name = (request.form.get("name", "").strip() or f"custom-{code}")[:64]
+        if family == "v6":
+            # (Q281, FACTS A4) a code the catalog knows is chosen from the list: written as hex Kea would cut it (7) or refuse it. A custom code is
+            # written with no name, since Kea drops the name of an option it has no definition for.
+            if code in __opts.V6_OPTIONS:
+                flash(
+                    f'Code {code} is "{__opts.V6_OPTIONS[code]["name"]}": choose it from the list of options, not as a custom code.',
+                    "error",
+                )
+                return _dhcp_options_redirect(level_raw, key_raw, family)
+            name = f"code {code}"
+        else:
+            name = (request.form.get("name", "").strip() or f"custom-{code}")[:64]
+            engine_name = name
         opt_type = "hex"
         csv_format = False
     else:
-        entry = __opts.V4_OPTIONS.get(code)
+        entry = catalog.get(code)
         if not entry:
             flash("Unknown catalog option — use Custom code for anything else.", "error")
-            return _dhcp_options_redirect(level_raw, key_raw)
+            return _dhcp_options_redirect(level_raw, key_raw, family)
         name, opt_type, csv_format = entry["name"], entry["type"], True
+        engine_name = name
 
     data_raw = request.form.get("data", "").strip()
     err = __opts.validate(opt_type, data_raw)
     if err:
         flash(f"{name}: {err}", "error")
-        return _dhcp_options_redirect(level_raw, key_raw)
-    data = __opts.normalize(opt_type, data_raw)
+        return _dhcp_options_redirect(level_raw, key_raw, family)
+    data = __opts.normalize(opt_type, data_raw, family=family)
+
+    managed = f'"{name}" (code {code}) is managed by the Edit Subnet form — edit the subnet instead.'
+    if family == "v6":
+        apply_result = _apply_dhcp6_change(
+            lambda cfg: __edit.set_option6(cfg, level, key, code, engine_name, data, csv_format=csv_format),
+            f'option "{name}" (code {code}) set at {level_raw}',
+            {"managed": managed, "notfound": f"{level_raw} not found in the live Kea config"},
+        )
+        if apply_result.last_code == "ok" and apply_result.status == "ok":
+            __user.audit("SET_OPTION6", name, f"level={level_raw} key={key_raw} code={code}")
+        return _dhcp_options_redirect(level_raw, key_raw, family)
 
     apply_result = _apply_dhcp4_change(
         lambda cfg: __edit.set_option4(cfg, level, key, code, name, data, csv_format=csv_format),
         f'option "{name}" (code {code}) set at {level_raw}',
         {
-            "managed": f'"{name}" (code {code}) is managed by the Edit Subnet form — edit the subnet instead.',
+            "managed": managed,
             "notfound": f"{level_raw} not found in the live Kea config",
         },
         summary=f"set option {name} ({code}) at {level_raw}",
@@ -1227,16 +1393,38 @@ def dhcp_options_set():
 @login_required
 @_admin_required
 def dhcp_options_remove():
+    family = _family()
     level_raw = request.form.get("level", "")
     key_raw = request.form.get("key", "")
     level, key = _parse_option_level_key(level_raw, key_raw)
     if level is None:
         flash("Invalid DHCP options level.", "error")
-        return redirect(url_for("subnets.dhcp_options_page"))
-    if not _dhcp_options_check_access(level, key):
+        return _dhcp_options_page_home(family)
+    if not _dhcp_options_check_access(level, key, family):
         return redirect(url_for("subnets.subnets"))
+    if family == "v6" and not _dhcp6_write_targets():
+        flash(_NO_DHCP6_TARGET, "error")
+        return _dhcp_options_redirect(level_raw, key_raw, family)
 
     code_raw = request.form.get("code", "").strip()
+    if family == "v6":
+        code = __whole(code_raw)
+        if code is None or not 1 <= code <= 65535:
+            flash("Invalid option code.", "error")
+            return _dhcp_options_redirect(level_raw, key_raw, family)
+        name = __opts.V6_OPTIONS.get(code, {}).get("name", f"code {code}")
+        apply_result = _apply_dhcp6_change(
+            lambda cfg: __edit.remove_option6(cfg, level, key, code),
+            f'option "{name}" (code {code}) removed from {level_raw}',
+            {
+                "managed": f'"{name}" (code {code}) is managed by the Edit Subnet form — edit the subnet instead.',
+                "notfound": f"{name} (code {code}) is not set at {level_raw}",
+            },
+        )
+        if apply_result.last_code == "ok" and apply_result.status == "ok":
+            __user.audit("REMOVE_OPTION6", name, f"level={level_raw} key={key_raw} code={code}")
+        return _dhcp_options_redirect(level_raw, key_raw, family)
+
     try:
         code = int(code_raw)
     except ValueError:
@@ -1316,10 +1504,28 @@ def _class_form_identity(form):
     return name, is_new
 
 
-def _class_edit_redirect(is_new, name):
+def _class_url_args(family):
+    """(Q281) The query a class page carries: `family=v6` on the IPv6 half and nothing on the IPv4 half, so an IPv4 URL is what it always was."""
+    return {"family": "v6"} if family == "v6" else {}
+
+
+def _class_edit_redirect(is_new, name, family="v4"):
+    fq = _class_url_args(family)
     if is_new:
-        return redirect(url_for("subnets.dhcp_class_new_page"))
-    return redirect(url_for("subnets.dhcp_class_edit_page", name=name))
+        return redirect(url_for("subnets.dhcp_class_new_page", **fq))
+    return redirect(url_for("subnets.dhcp_class_edit_page", name=name, **fq))
+
+
+def _class_list_redirect(family):
+    return redirect(url_for("subnets.dhcp_classes_page", **_class_url_args(family)))
+
+
+def _class_no_target6(family):
+    """(Q281) True (after flashing the sentence) when `family` is IPv6 and no server takes a change to kea-dhcp6.conf: EVERY class POST says so."""
+    if family == "v6" and not _dhcp6_write_targets():
+        flash(_NO_DHCP6_TARGET, "error")
+        return True
+    return False
 
 
 def _parse_guided_rules(form):
@@ -1329,7 +1535,7 @@ def _parse_guided_rules(form):
     return [{"field": f, "op": o, "value": v} for f, o, v in zip(fields, ops, values, strict=False)]
 
 
-def _build_class_expression(form):
+def _build_class_expression(form, family="v4"):
     """(expression, user_context, error) from the shared new/edit form's
     Guided/Advanced fields — used by both the preview and save routes so
     they can never disagree about what a submission means."""
@@ -1343,22 +1549,22 @@ def _build_class_expression(form):
     combinator = form.get("combinator", "all")
     negate = form.get("negate") == "1"
     try:
-        expr = __classes.build_expression(rules, combinator, negate)
+        expr = __classes.build_expression(rules, combinator, negate, family)
     except ValueError as e:
         return None, None, str(e)
     user_context = {"jen": {"builder": {"rules": rules, "combinator": combinator, "negate": negate}, "v": 1}}
     return expr, user_context, None
 
 
-def _class_row(c, dhcp4_cfg):
+def _class_row(c, dhcp4_cfg, family="v4"):
     name = c.get("name")
-    builtin = __classes.is_builtin(name)
+    builtin = __classes.is_builtin(name, family)
     builder = ((c.get("user-context") or {}).get("jen") or {}).get("builder")
     guided = False
     if isinstance(builder, dict):
         try:
             expr = __classes.build_expression(
-                builder.get("rules") or [], builder.get("combinator", "all"), bool(builder.get("negate"))
+                builder.get("rules") or [], builder.get("combinator", "all"), bool(builder.get("negate")), family
             )
             guided = expr == (c.get("test") or "")
         except ValueError:
@@ -1373,18 +1579,22 @@ def _class_row(c, dhcp4_cfg):
         "server_hostname": c.get("server-hostname"),
         "boot_file_name": c.get("boot-file-name"),
         "only_additional": bool(c.get(__classes.NEW_ONLY) or c.get(__classes.OLD_ONLY)),
-        "references": [] if builtin else __classes.references(dhcp4_cfg, name),
+        "references": [] if builtin else __classes.references(dhcp4_cfg, name, family),
     }
 
 
-def _class_scope_rows(dhcp4_cfg, name):
+def _class_scope_rows(dhcp4_cfg, name, family="v4"):
     """Every subnet (incl. nested under a shared network), its pools, and
     every shared network — each carrying its current guard/additional
-    state for `name`. The 'Applies to' checklist."""
+    state for `name`. The 'Applies to' checklist. (Q281) For `family="v6"` the IPv6 subnets,
+    their address pools and the IPv6 shared networks; a prefix-delegation pool is not listed (its attachment is kept, not edited)."""
     rows = []
-    for s, _sn_name in __view.iter_subnet4(dhcp4_cfg):
+    v6 = family == "v6"
+    subnets = __view.iter_subnet6(dhcp4_cfg) if v6 else __view.iter_subnet4(dhcp4_cfg)
+    subnet_map = extensions.SUBNET6_MAP if v6 else extensions.SUBNET_MAP
+    for s, _sn_name in subnets:
         sid = s.get("id")
-        info = extensions.SUBNET_MAP.get(sid, {})
+        info = subnet_map.get(sid, {})
         label = info.get("name") or s.get("subnet") or f"subnet {sid}"
         rows.append(
             {
@@ -1407,7 +1617,8 @@ def _class_scope_rows(dhcp4_cfg, name):
                     "additional": name in __classes.additional_classes(p),
                 }
             )
-    for sn in __view.shared_networks4_raw(dhcp4_cfg):
+    networks = __view.shared_networks6_raw(dhcp4_cfg) if v6 else __view.shared_networks4_raw(dhcp4_cfg)
+    for sn in networks:
         rows.append(
             {
                 "level": "shared-network",
@@ -1424,11 +1635,25 @@ def _class_scope_rows(dhcp4_cfg, name):
 @login_required
 @_admin_required
 def dhcp_classes_page():
+    family = _family()
     if not _classes_check_access():
         return redirect(url_for("subnets.subnets"))
-    cfg = _live_dhcp4_cfg()
+    read_error = None
+    if family == "v6":
+        cfg, read_error = _read_dhcp6_config()
+    else:
+        cfg = _live_dhcp4_cfg()
     classes = [c for c in cfg.get("client-classes") or [] if isinstance(c, dict)]
-    return render_template("dhcp_classes.html", rows=[_class_row(c, cfg) for c in classes])
+    no_target = family == "v6" and not _dhcp6_write_targets()
+    return render_template(
+        "dhcp_classes.html",
+        rows=[_class_row(c, cfg, family) for c in classes],
+        family=family,
+        ipv6_on=__kea6.is_ipv6_enabled(),
+        read_error=read_error,
+        read_only=no_target or read_error is not None,
+        read_only_note=_NO_DHCP6_TARGET if no_target else None,
+    )
 
 
 @bp.route("/subnets/classes/new", endpoint="dhcp_class_new_page")
@@ -1436,11 +1661,20 @@ def dhcp_classes_page():
 @login_required
 @_admin_required
 def dhcp_class_edit_page():
+    family = _family()
     if not _classes_check_access():
         return redirect(url_for("subnets.subnets"))
 
+    v6 = family == "v6"
     name = request.args.get("name", "").strip()
-    cfg = _live_dhcp4_cfg()
+    read_error = None
+    if v6:
+        cfg, read_error = _read_dhcp6_config()
+        if read_error:
+            flash(read_error, "error")
+            return _class_list_redirect(family)
+    else:
+        cfg = _live_dhcp4_cfg()
     existing = None
     if name:
         existing = next(
@@ -1448,10 +1682,10 @@ def dhcp_class_edit_page():
         )
         if existing is None:
             flash(f'No class named "{name}" in the live config.', "error")
-            return redirect(url_for("subnets.dhcp_classes_page"))
-        if __classes.is_builtin(name):
+            return _class_list_redirect(family)
+        if __classes.is_builtin(name, family):
             flash(f'"{name}" is a built-in class and cannot be edited.', "error")
-            return redirect(url_for("subnets.dhcp_classes_page"))
+            return _class_list_redirect(family)
 
     builder = None
     advanced_notice = False
@@ -1465,6 +1699,7 @@ def dhcp_class_edit_page():
                     raw_builder.get("rules") or [],
                     raw_builder.get("combinator", "all"),
                     bool(raw_builder.get("negate")),
+                    family,
                 )
             except ValueError:
                 expr = None
@@ -1475,22 +1710,23 @@ def dhcp_class_edit_page():
 
     rows = []
     if existing is not None:
-        rows = __opts.options_at(cfg, "class", name)
+        rows = __opts.options_at(cfg, "class", name, family=family)
         for r in rows:
             r["managed"] = False
-            r["custom"] = r["code"] not in __opts.V4_OPTIONS
+            r["custom"] = r["code"] not in (__opts.V6_OPTIONS if v6 else __opts.V4_OPTIONS)
 
     only_additional = bool(existing and (existing.get(__classes.NEW_ONLY) or existing.get(__classes.OLD_ONLY)))
     only_additional_unattached = bool(
-        existing is not None and only_additional and not __classes.attached_as_additional(cfg, name)
+        existing is not None and only_additional and not __classes.attached_as_additional(cfg, name, family)
     )
+    no_target = v6 and not _dhcp6_write_targets()
 
     return render_template(
         "dhcp_class_edit.html",
         name=name,
         existing=existing,
         is_new=existing is None,
-        fields=__classes.FIELDS,
+        fields=__classes.FIELDS6 if v6 else __classes.FIELDS,
         builder=builder,
         advanced_notice=advanced_notice,
         advanced_test=advanced_test,
@@ -1498,10 +1734,15 @@ def dhcp_class_edit_page():
         only_additional=only_additional,
         only_additional_warning=_only_additional_warning(name) if only_additional_unattached else None,
         rows=rows,
-        catalog=__opts.catalog_choices(),
+        catalog=__opts.catalog_choices("v6") if v6 else __opts.catalog_choices(),
         level="class",
         key=name,
-        scope_rows=_class_scope_rows(cfg, name) if existing is not None else [],
+        scope_rows=_class_scope_rows(cfg, name, family) if existing is not None else [],
+        family=family,
+        ipv6_on=__kea6.is_ipv6_enabled(),
+        read_only=no_target,
+        read_error=read_error,
+        read_only_note=_NO_DHCP6_TARGET if no_target else None,
     )
 
 
@@ -1509,32 +1750,37 @@ def dhcp_class_edit_page():
 @login_required
 @_admin_required
 def dhcp_class_preview():
+    family = _family()
+    service = "dhcp6" if family == "v6" else "dhcp4"
+    section_key = "Dhcp6" if family == "v6" else "Dhcp4"
+    upsert = __edit.upsert_class6 if family == "v6" else __edit.upsert_class4
     if not current_user.all_subnets:
         return render_template("_class_preview.html", expression="", error="Access denied.", test_result=None), 403
 
     name, _is_new = _class_form_identity(request.form)
-    expr, _user_context, error = _build_class_expression(request.form)
+    expr, _user_context, error = _build_class_expression(request.form, family)
 
     if not error and not __auth.valid_class_name(name):
         error = "A valid class name is required to preview."
-    if not error and __classes.is_builtin(name):
+    if not error and __classes.is_builtin(name, family):
         error = f'"{name}" is a built-in class name and cannot be used.'
 
     test_result = None
-    no_target = not any(__changeset._transport(s, "dhcp4") != "off" for s in extensions.KEA_SERVERS or [])
+    no_target = not any(__changeset._transport(s, service) != "off" for s in extensions.KEA_SERVERS or [])
     if not error and no_target:
         # (Q219 BI4, AD14) a fleet with no write target answers as the two subnet previews do (`_preview_answer`): the same row, and it is not a pass
-        test_result = {"ok": False, "no_target": True, "detail": NO_WRITE_TARGET_ROW["message"]}
+        row = NO_WRITE_TARGET_ROW6 if family == "v6" else NO_WRITE_TARGET_ROW
+        test_result = {"ok": False, "no_target": True, "detail": row["message"]}
     if not error and not no_target:
         # (Q216 AA18) `read_kind` is never falsy for dhcp4 - an `off` server with no SSH still reads over its API - so "a server to validate against" is one a change could reach: a write target, or a
         # host with SSH. The branch that says there is none is reachable again.
         candidates = [
             s
             for s in extensions.KEA_SERVERS
-            if __host.read_kind(s, "dhcp4") and (s.get("ssh_host") or __changeset._transport(s, "dhcp4") != "off")
+            if __host.read_kind(s, service) and (s.get("ssh_host") or __changeset._transport(s, service) != "off")
         ]
         # (Q217, second pass row 9) a write target is validated against before a Read-only host that merely has SSH
-        ssh_server = next((s for s in candidates if __changeset._transport(s, "dhcp4") != "off"), None) or next(
+        ssh_server = next((s for s in candidates if __changeset._transport(s, service) != "off"), None) or next(
             iter(candidates), None
         )
         if ssh_server is None:
@@ -1544,21 +1790,21 @@ def dhcp_class_preview():
             }
         else:
             try:
-                full_cfg, _sha = __host.read_via_transport(ssh_server, "dhcp4")
+                full_cfg, _sha = __host.read_via_transport(ssh_server, service)
                 if full_cfg is None:
                     test_result = {"ok": None, "detail": "Couldn't read the live config on that server."}
                 else:
                     existing = next(
                         (
                             c
-                            for c in (full_cfg.get("Dhcp4", {}).get("client-classes") or [])
+                            for c in (full_cfg.get(section_key, {}).get("client-classes") or [])
                             if isinstance(c, dict) and c.get("name") == name
                         ),
                         None,
                     )
-                    candidate = __classes.merge_class_fields(existing, name, expr)
-                    preview_cfg, _code = __edit.upsert_class4(full_cfg, candidate)
-                    test_result = __host.test_via_transport(ssh_server, "dhcp4", preview_cfg)
+                    candidate = __classes.merge_class_fields(existing, name, expr, family=family)
+                    preview_cfg, _code = upsert(full_cfg, candidate)
+                    test_result = __host.test_via_transport(ssh_server, service, preview_cfg)
                     if (
                         test_result.get("code") == "skipped"
                     ):  # a Read-only server writes nothing: there is nothing to validate it against (Q217 AB7)
@@ -1584,34 +1830,42 @@ def dhcp_class_preview():
 @login_required
 @_admin_required
 def dhcp_class_save():
+    family = _family()
     if not _classes_check_access():
         return redirect(url_for("subnets.subnets"))
 
     name, is_new = _class_form_identity(request.form)
+    if _class_no_target6(family):
+        return _class_edit_redirect(is_new, name, family)
     if not __auth.valid_class_name(name):
         flash("Invalid class name — letters, digits, _ and - only, must start with a letter, max 64 chars.", "error")
-        return _class_edit_redirect(is_new, name)
-    if __classes.is_builtin(name):
+        return _class_edit_redirect(is_new, name, family)
+    if __classes.is_builtin(name, family):
         flash(f'"{name}" is a built-in class name and cannot be used.', "error")
-        return _class_edit_redirect(is_new, name)
+        return _class_edit_redirect(is_new, name, family)
 
-    expr, user_context, error = _build_class_expression(request.form)
+    expr, user_context, error = _build_class_expression(request.form, family)
     if error:
         flash(error, "error")
-        return _class_edit_redirect(is_new, name)
+        return _class_edit_redirect(is_new, name, family)
 
     next_server = request.form.get("next_server", "").strip() or None
     server_hostname = request.form.get("server_hostname", "").strip() or None
     boot_file_name = request.form.get("boot_file_name", "").strip() or None
     only_additional = request.form.get("only_additional") == "1"
     version = _kea_version()
+    v6 = family == "v6"
+    section_key = "Dhcp6" if v6 else "Dhcp4"
+    upsert = __edit.upsert_class6 if v6 else __edit.upsert_class4
 
     def _mutate(cfg):
-        d4 = cfg.get("Dhcp4") or {}
+        d = cfg.get(section_key) or {}
         existing = next(
-            (c for c in d4.get("client-classes") or [] if isinstance(c, dict) and c.get("name") == name), None
+            (c for c in d.get("client-classes") or [] if isinstance(c, dict) and c.get("name") == name), None
         )
-        keys = __classes.attachment_keys(d4, version)
+        if v6 and is_new and existing is not None:
+            return cfg, "exists"  # (Q281) a NEW class never replaces one of that name: the IPv6 half asks
+        keys = __classes.attachment_keys(d, version, family)
         merged = __classes.merge_class_fields(
             existing,
             name,
@@ -1622,31 +1876,63 @@ def dhcp_class_save():
             boot_file_name=boot_file_name,
             only_key=keys["only"],
             only_additional=only_additional,
+            family=family,
         )
-        return __edit.upsert_class4(cfg, merged)
+        return upsert(cfg, merged)
 
     # v5.19.1 — read before the push: Kea restarts right after a
     # successful apply, so a fresh API read here could lag or fail, and
     # the attachment state a save is checking against doesn't change
     # during the save itself.
-    pre_push_cfg = _live_dhcp4_cfg()
-    result = _apply_dhcp4_change(_mutate, f'class "{name}" saved', {}, summary=f'save class "{name}"')
-    if result.last_code == "ok":
+    if v6:
+        pre_push_cfg, _read_error = _read_dhcp6_config()
+        result = _apply_dhcp6_change(
+            _mutate, f'class "{name}" saved', {"exists": f'A class named "{name}" already exists: edit it instead.'}
+        )
+        saved = result.last_code == "ok" and result.status == "ok"
+    else:
+        pre_push_cfg = _live_dhcp4_cfg()
+        result = _apply_dhcp4_change(_mutate, f'class "{name}" saved', {}, summary=f'save class "{name}"')
+        saved = result.last_code == "ok"
+    if saved:
         detail = "new" if is_new else "edit"
-        __user.audit("SAVE_DHCP_CLASS", name, detail)
-        if only_additional and not __classes.attached_as_additional(pre_push_cfg, name):
+        __user.audit("SAVE_CLASS6" if v6 else "SAVE_DHCP_CLASS", name, detail)
+        if only_additional and not __classes.attached_as_additional(pre_push_cfg, name, family):
             flash(_only_additional_warning(name), "warning")
-    return redirect(url_for("subnets.dhcp_class_edit_page", name=name))
+    return redirect(url_for("subnets.dhcp_class_edit_page", name=name, **_class_url_args(family)))
 
 
 @bp.route("/subnets/classes/delete", methods=["POST"])
 @login_required
 @_admin_required
 def dhcp_class_delete():
+    family = _family()
     if not _classes_check_access():
         return redirect(url_for("subnets.subnets"))
+    if _class_no_target6(family):
+        return _class_list_redirect(family)
 
     name = request.form.get("name", "").strip()
+    if family == "v6":
+        refs = __classes.references(_read_dhcp6_config()[0], name, family)
+        ref_msg = (
+            f'"{name}" is still referenced by: {", ".join(refs)} — detach it first.'
+            if refs
+            else f'"{name}" is still referenced on a Kea server — detach it first.'
+        )
+        result = _apply_dhcp6_change(
+            lambda cfg: __edit.delete_class6(cfg, name),
+            f'class "{name}" deleted',
+            {
+                "builtin": f'"{name}" is a built-in class and cannot be deleted.',
+                "notfound": f'"{name}" is not in the live Kea config.',
+                "referenced": ref_msg,
+            },
+        )
+        if result.last_code == "ok" and result.status == "ok":
+            __user.audit("DELETE_CLASS6", name)
+        return _class_list_redirect(family)
+
     refs = __classes.references(_live_dhcp4_cfg(), name)
     ref_msg = f'"{name}" is still referenced by: {", ".join(refs)} — detach it first.'
 
@@ -1669,22 +1955,34 @@ def dhcp_class_delete():
 @login_required
 @_admin_required
 def dhcp_class_reorder():
+    family = _family()
     if not _classes_check_access():
         return redirect(url_for("subnets.subnets"))
+    if _class_no_target6(family):
+        return _class_list_redirect(family)
 
     name = request.form.get("name", "").strip()
     direction = request.form.get("direction", "")
     if direction not in ("up", "down"):
         flash("Invalid reorder direction.", "error")
-        return redirect(url_for("subnets.dhcp_classes_page"))
+        return _class_list_redirect(family)
+
+    messages = {
+        "notfound": f'"{name}" is not in the live Kea config.',
+        "boundary": f'"{name}" is already at the {"top" if direction == "up" else "bottom"}.',
+    }
+    if family == "v6":
+        result = _apply_dhcp6_change(
+            lambda cfg: __edit.reorder_class6(cfg, name, direction), f'class "{name}" moved {direction}', messages
+        )
+        if result.last_code == "ok" and result.status == "ok":
+            __user.audit("REORDER_CLASS6", name, direction)
+        return _class_list_redirect(family)
 
     result = _apply_dhcp4_change(
         lambda cfg: __edit.reorder_class4(cfg, name, direction),
         f'class "{name}" moved {direction}',
-        {
-            "notfound": f'"{name}" is not in the live Kea config.',
-            "boundary": f'"{name}" is already at the {"top" if direction == "up" else "bottom"}.',
-        },
+        messages,
         summary=f'reorder class "{name}" {direction}',
     )
     if result.last_code == "ok":
@@ -1697,10 +1995,13 @@ def dhcp_class_reorder():
 @login_required
 @_admin_required
 def dhcp_class_attach():
+    family = _family()
     if not _classes_check_access():
         return redirect(url_for("subnets.subnets"))
 
     name = request.form.get("name", "").strip()
+    if _class_no_target6(family):
+        return _class_edit_redirect(False, name, family)
     scope_level, scope_key = _parse_option_level_key(
         request.form.get("scope_level", ""), request.form.get("scope_key", "")
     )
@@ -1717,11 +2018,27 @@ def dhcp_class_attach():
         )
     ):
         flash("Invalid attachment target.", "error")
-        return redirect(url_for("subnets.dhcp_class_edit_page", name=name))
+        return _class_edit_redirect(False, name, family)
 
     version = _kea_version()
     verb = "attached to" if attach else "detached from"
     scope_display = _option_key_display(scope_level, scope_key)
+    if family == "v6":
+        result = _apply_dhcp6_change(
+            lambda cfg: __edit.attach_class6(
+                cfg, name, scope_level, scope_key, mode=mode, attach=attach, version=version
+            ),
+            f'class "{name}" {verb} {scope_level} {scope_display}',
+            {
+                "notfound": f"{scope_level} {scope_display} not found in the live Kea config",
+                "noclass": f'class "{name}" is not defined in the live Kea config',
+            },
+        )
+        if result.last_code == "ok" and result.status == "ok":
+            detail = f"{scope_level}={scope_display} mode={mode} attach={attach}"
+            __user.audit("ATTACH_CLASS6", name, detail)
+        return _class_edit_redirect(False, name, family)
+
     result = _apply_dhcp4_change(
         lambda cfg: __edit.attach_class4(cfg, name, scope_level, scope_key, mode=mode, attach=attach, version=version),
         f'class "{name}" {verb} {scope_level} {scope_display}',
@@ -1735,6 +2052,47 @@ def dhcp_class_attach():
 
 
 # ── v6 subnet editing (Phase 3) ──────────────────────────────────────────────
+
+
+def _opened_values6(form):
+    """(Q281) The values the IPv6 edit page was opened with, from its hidden `opened` field (JSON, built by `_opened_json6`), or None when the post
+    carries none or it does not read as the object `_opened_json6` writes. A forged one only decides which fields are NOT written."""
+    import json
+
+    try:
+        data = json.loads(form.get("opened") or "")
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    out = {}
+    for key in ("pool", "preferred_lifetime", "valid_lifetime", "renew_timer", "rebind_timer", "dns_servers"):
+        if not isinstance(data.get(key), str):
+            return None
+        out[key] = data[key]
+    if not isinstance(data.get("pd_pools"), list):
+        return None
+    out["pd_pools"] = data["pd_pools"]
+    return out
+
+
+def _opened_json6(kea_data):
+    """(Q281) What the edit page shows in its fields, as one JSON string for the hidden `opened` field: the subnet's OWN values (a value it
+    inherits from the global section is blank here and in the input), and its PD pools as `pd_pools6.validate` writes them."""
+    import json
+
+    return json.dumps(
+        {
+            "pool": kea_data.get("pool_str") or "",
+            "preferred_lifetime": str(kea_data.get("own_preferred_lifetime") or ""),
+            "valid_lifetime": str(kea_data.get("own_valid_lifetime") or ""),
+            "renew_timer": str(kea_data.get("own_renew_timer") or ""),
+            "rebind_timer": str(kea_data.get("own_rebind_timer") or ""),
+            "dns_servers": kea_data.get("dns_servers") or "",
+            "pd_pools": _pd_of(kea_data),
+        },
+        sort_keys=True,
+    )
 
 
 def _parse_and_validate_subnet6_edit_form(form):
@@ -1756,6 +2114,25 @@ def _parse_and_validate_subnet6_edit_form(form):
     new_renew = form.get("renew_timer", "").strip()
     new_rebind = form.get("rebind_timer", "").strip()
     new_dns = ",".join(s.strip() for s in form.get("dns_servers", "").split(",") if s.strip())
+
+    # (Q281) A field equal to the value the page was OPENED with is not a change and is not written (DN, DM): the page carries what it showed in
+    # `opened`, and a post without it (an older page, a script) keeps the earlier meaning, every non-empty field is written
+    opened = _opened_values6(form)
+    if opened is not None:
+        if new_pool == opened["pool"]:
+            new_pool, extra_pools = "", []
+        if new_preferred == opened["preferred_lifetime"]:
+            new_preferred = ""
+        if new_valid == opened["valid_lifetime"]:
+            new_valid = ""
+        if new_renew == opened["renew_timer"]:
+            new_renew = ""
+        if new_rebind == opened["rebind_timer"]:
+            new_rebind = ""
+        if new_dns == opened["dns_servers"]:
+            new_dns = ""
+    if not new_pool:
+        extra_pools = []  # the extra pools travel with a new primary pool only
 
     def _valid_ip6(addr):
         try:
@@ -1791,12 +2168,9 @@ def _parse_and_validate_subnet6_edit_form(form):
         (new_renew, "Renew Timer"),
         (new_rebind, "Rebind Timer"),
     ]:
-        if t:
-            try:
-                if int(t) <= 0:
-                    raise ValueError()
-            except ValueError:
-                return None, f"{label} must be a positive integer (seconds)."
+        bad_lifetime = lifetime_error(t, label)  # (Q281) one check, at most 4294967295
+        if bad_lifetime:
+            return None, bad_lifetime
 
     if new_preferred and new_valid:
         try:
@@ -1812,6 +2186,8 @@ def _parse_and_validate_subnet6_edit_form(form):
         pd_pools, pd_error = __pd.validate(__pd.rows_from_form(form))
         if pd_error:
             return None, pd_error
+        if opened is not None and __pd.same(pd_pools, opened["pd_pools"]):
+            pd_pools = None  # (Q281) the rows the page opened with: the PD pools are not written, on any server
 
     return {
         "pd_pools": pd_pools,
@@ -1931,6 +2307,11 @@ def edit_subnet6(subnet_id):
     if kea_data.get("error"):
         flash(kea_data["error"], "warning")
     kea_data["base_shas"] = _config_shas("dhcp6")
+    for own in ("own_preferred_lifetime", "own_valid_lifetime", "own_renew_timer", "own_rebind_timer"):
+        kea_data.setdefault(own, "")
+    kea_data["opened"] = _opened_json6(
+        kea_data
+    )  # (Q281) what the fields show, posted back so an untouched field is not written
     return render_template(
         "edit_subnet.html", family="v6", subnet_id=subnet_id, subnet=extensions.SUBNET6_MAP[subnet_id], kea=kea_data
     )
@@ -2009,6 +2390,9 @@ def edit_subnet6_post(subnet_id):
     if error:
         flash(error, "error")
         return redirect(url_for("subnets.edit_subnet6", subnet_id=subnet_id))
+    if not _dhcp6_write_targets():
+        flash(_NO_DHCP6_TARGET, "error")  # (Q281, DM) told why nothing happened
+        return redirect(url_for("subnets.subnets"))
 
     def _mutate(cfg):
         new_cfg, changed, pd_changed = _patch_subnet6_fields(cfg, subnet_id, fields)
@@ -2154,6 +2538,11 @@ def add_subnet6_post():
     if not current_user.all_subnets:
         flash(_ADD_SUBNET6_REFUSED, "error")
         return redirect(url_for("subnets.subnets"))
+    if not _dhcp6_write_targets():
+        flash(
+            _NO_DHCP6_TARGET, "error"
+        )  # (Q281, DM) a post from a page opened before the SSH host went away is told why nothing happened
+        return redirect(url_for("subnets.subnets"))
 
     def _again(field, message):
         flash_field(field, message)
@@ -2191,7 +2580,10 @@ def add_subnet6_post():
     if name_reason:
         return _again("name", name_reason)
     try:
+        if "%" in new_cidr:
+            raise ValueError("a zone id is no part of a prefix")  # (Q281, DL) Kea reads `fe80::%eth0/64` as `fe80::/64`
         network = ipaddress.IPv6Network(new_cidr, strict=True)
+        new_cidr = str(network)  # (Q281, R6) stored and written in the canonical spelling Kea reports back
     except ValueError:
         return _again("cidr", f"Invalid prefix: {new_cidr} — e.g. 2001:db8:80::/64")
     overlap = _overlap_message6(network, new_cidr)
@@ -2218,8 +2610,9 @@ def add_subnet6_post():
         (renew, "Renew Timer"),
         (rebind, "Rebind Timer"),
     ]:
-        if t and (not is_whole(t) or int(t) <= 0):
-            flash(f"{label} must be a positive integer (seconds).", "error")
+        bad_lifetime = lifetime_error(t, label)  # (Q281) one check, at most 4294967295
+        if bad_lifetime:
+            flash(bad_lifetime, "error")
             return redirect(url_for("subnets.add_subnet6"))
     if preferred and lifetime and int(preferred) > int(lifetime):
         flash("Preferred Lifetime cannot exceed Valid Lifetime.", "error")
@@ -2291,6 +2684,11 @@ def add_subnet6_post():
 def delete_subnet6(subnet_id):
     _require_ipv6()
     assert_subnet6_access(subnet_id)
+    if not _dhcp6_write_targets():
+        flash(
+            _NO_DHCP6_TARGET, "error"
+        )  # (Q281, DM) a post from a page opened before the SSH host went away is told why nothing happened
+        return redirect(url_for("subnets.subnets"))
     subnet_name = extensions.SUBNET6_MAP[subnet_id]["name"]
 
     # A subnet with a current lease or a reservation is not removed: the counts are the door's (`kea_store`), and a count that could not be made
@@ -2359,6 +2757,11 @@ def add_shared_network6():
     if not current_user.all_subnets:
         flash("Creating a shared network needs access to all subnets.", "error")
         return redirect(url_for("subnets.subnets"))
+    if not _dhcp6_write_targets():
+        flash(
+            _NO_DHCP6_TARGET, "error"
+        )  # (Q281, DM) a post from a page opened before the SSH host went away is told why nothing happened
+        return redirect(url_for("subnets.subnets"))
     name = request.form.get("name", "").strip()
     interface = request.form.get("interface", "").strip() or None
     if not __auth.valid_shared_network_name(name):
@@ -2386,6 +2789,11 @@ def delete_shared_network6():
     if not current_user.all_subnets:
         flash("Deleting a shared network needs access to all subnets.", "error")
         return redirect(url_for("subnets.subnets"))
+    if not _dhcp6_write_targets():
+        flash(
+            _NO_DHCP6_TARGET, "error"
+        )  # (Q281, DM) a post from a page opened before the SSH host went away is told why nothing happened
+        return redirect(url_for("subnets.subnets"))
     name = request.form.get("name", "").strip()
     if not __auth.valid_shared_network_name(name):
         flash("Invalid shared network name.", "error")
@@ -2410,6 +2818,11 @@ def delete_shared_network6():
 def move_subnet6(subnet_id):
     _require_ipv6()
     assert_subnet6_access(subnet_id)
+    if not _dhcp6_write_targets():
+        flash(
+            _NO_DHCP6_TARGET, "error"
+        )  # (Q281, DM) a post from a page opened before the SSH host went away is told why nothing happened
+        return redirect(url_for("subnets.subnets"))
     target = request.form.get("shared_network", "").strip()
     if target and not __auth.valid_shared_network_name(target):
         flash("Invalid shared network name.", "error")

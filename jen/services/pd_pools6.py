@@ -7,7 +7,8 @@ jen/services/pd_pools6.py
 A row has five fields: `prefix`, `prefix_len`, `delegated_len` and, optionally, `excluded_prefix` and `excluded_len`. A row with every field
 empty is not a row (the page keeps one empty row to add with). Kea's own `kea-dhcp6 -t` is the final judge of a configuration; this checks
 what Jen can say in a sentence: the prefix is a network address of its length, the delegated length is not shorter than the pool's and is at
-most 128, an excluded prefix lies inside the pool and is longer than the delegated length, and no two pools of one subnet overlap.
+most 128, an excluded prefix lies inside the FIRST delegated prefix of the pool (`prefix/delegated-len`, Kea's own rule) and is longer than the
+delegated length, and no two pools of one subnet overlap.
 """
 
 import ipaddress
@@ -46,6 +47,8 @@ def _whole(text, low, high):
 
 
 def _network(prefix, length):
+    if "%" in str(prefix):
+        return None  # (Q281) a zone id (`fe80::%eth0`) is no part of a prefix: Kea reads `fe80::`, and Jen's record would spell it a third way
     try:
         return ipaddress.IPv6Network(f"{str(prefix).strip()}/{length}", strict=True)
     except ValueError:
@@ -99,8 +102,12 @@ def validate(rows) -> tuple:
             excluded_network = _network(excluded, excluded_len)
             if excluded_network is None:
                 return None, f"{where}: {excluded}/{excluded_len} is not an IPv6 network address."
-            if not excluded_network.subnet_of(network):
-                return None, f"{where}: the excluded prefix {excluded_network} is not inside the pool {network}."
+            first = ipaddress.IPv6Network((network.network_address, delegated))
+            if not excluded_network.subnet_of(first):
+                return None, (
+                    f"{where}: the excluded prefix {excluded_network} is not inside the first delegated prefix {first} "
+                    f"of the pool {network} (Kea takes the excluded prefix out of the first delegated prefix)."
+                )
             entry["excluded-prefix"] = str(excluded_network.network_address)
             entry["excluded-prefix-len"] = excluded_len
 

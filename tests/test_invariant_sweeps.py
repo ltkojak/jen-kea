@@ -1714,10 +1714,6 @@ S16_REVIEWED = {
     ("jen/services/scope6_form.py", "offered"): (
         "(Q280) only asks whether the IPv6 map has an entry at all, to decide whether the second list is on the page; it names no subnet (shape d)"
     ),
-    ("jen/services/scope6_form.py", "choices"): (
-        "(Q280) the checkboxes of the second list, built from the `{id: info}` map the CALLER hands in: the Users page's whole map (a superadmin's route), the API keys page's `accessible_subnet6_map()`; "
-        "the IPv4 map is read only for the name of the subnet an IPv6 subnet of that map is paired with (shape d)"
-    ),
     ("jen/routes/users.py", "users"): (
         "the user administration page lists the subnets an access list can name; `@_superadmin_required` (shape b)"
     ),

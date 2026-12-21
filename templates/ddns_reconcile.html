@@ -11,7 +11,8 @@
 {{ ddns_tabs(tab) }}
 
 <div class="card">
-    <div class="card-header"><span class="card-title">{{ icon("search") }} Reconcile</span></div>
+    <div class="card-header"><span class="card-title">{{ icon("search") }} Reconcile</span></div>{% if ipv6_note %}
+    <div class="form-hint u-da12f2">{{ ipv6_note }}</div>{% endif %}
     <div class="form-hint u-da12f2">
         Every reservation, then every active lease with a hostname, up to the limit below — each one's forward
         (name → IP) and reverse (IP → name) lookup, run through the Jen host's own resolver, the same one the

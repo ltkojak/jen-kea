@@ -122,6 +122,16 @@ class TestAddDeleteSubnet6:
         assert code == "ok"
         assert [s["id"] for s in _net(cfg, "campus")["subnet6"]] == [70]
 
+    def test_a_network_keeps_its_other_keys_when_a_subnet_is_deleted_from_it(self):
+        # (Q281, M47) only the subnet goes: the network's interface, interface-id and relay stay, and so does every other subnet in it
+        cfg, code = edit.delete_subnet6(_V6, 71)
+        assert code == "ok"
+        before, after = dict(_net(_V6, "campus")), dict(_net(cfg, "campus"))
+        assert {k: v for k, v in after.items() if k != "subnet6"} == {k: v for k, v in before.items() if k != "subnet6"}
+        assert after["interface"] == "eth1" and after["interface-id"] == "vlan70" and after["relay"] == before["relay"]
+        assert after["subnet6"] == [s for s in before["subnet6"] if s["id"] != 71]
+        assert _net(cfg, "lab") == _net(_V6, "lab")
+
     def test_delete_of_an_id_kea_does_not_have_is_notfound(self):
         cfg, code = edit.delete_subnet6(_V6, 999)
         assert code == "notfound"
@@ -269,6 +279,20 @@ class TestPdPools6:
         for spelling in ("2001:DB8:7000::", "2001:db8:7000:0::", " 2001:db8:7000:: "):
             _cfg, code = edit.set_pd_pools6(_V6, 70, [{**_PD, "prefix": spelling}])
             assert code == "nochange", spelling
+
+    def test_a_respelled_excluded_prefix_is_nochange(self):
+        # (Q281, DL) the excluded prefix is compared as an address, as the pool's own prefix is
+        cfg = copy.deepcopy(_V6)
+        pool = _subnet(cfg, 70)["pd-pools"][0]
+        pool["excluded-prefix"], pool["excluded-prefix-len"] = "2001:DB8:7000:0::", 64
+        for spelling in ("2001:db8:7000::", "2001:db8:7000:0:0::", "2001:DB8:7000::"):
+            out, code = edit.set_pd_pools6(cfg, 70, [{**_PD, "excluded-prefix": spelling, "excluded-prefix-len": 64}])
+            assert code == "nochange", spelling
+            assert out == cfg
+        _out, code = edit.set_pd_pools6(
+            cfg, 70, [{**_PD, "excluded-prefix": "2001:db8:7000:1::", "excluded-prefix-len": 64}]
+        )
+        assert code == "ok"
 
     def test_an_unchanged_pool_keeps_what_jen_does_not_edit(self):
         more = {"prefix": "2001:db8:8000::", "prefix-len": 48, "delegated-len": 60}

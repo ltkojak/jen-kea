@@ -21,7 +21,7 @@ import socket
 import subprocess
 from datetime import datetime, timezone
 
-from flask import Blueprint, Response, flash, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 import jen.models.user as __user
@@ -29,15 +29,16 @@ import jen.services.auth as __auth
 import jen.services.ddns_writers as __writers
 import jen.services.dns_reconcile as __reconcile
 import jen.services.kea as __kea
+import jen.services.kea6 as __kea6
 import jen.services.kea_changeset as __changeset
 import jen.services.kea_config_edit as __edit
 import jen.services.kea_ddns as __d2
 import jen.services.kea_host as __host
 import jen.services.kea_store as __store
 from jen import extensions
+from jen.services.access import accessible_subnet6_map, diagnostic_surface, scope_for_user
 from jen.services.access import add_subnet_restriction as _add_subnet_restriction
 from jen.services.access import admin_required as _admin_required
-from jen.services.access import diagnostic_surface, scope_for_user
 from jen.services.csv_safe import safe_row as _safe_row
 from jen.services.forms import flash_field
 from jen.services.text import is_whole
@@ -46,6 +47,55 @@ logger = logging.getLogger(__name__)
 bp = Blueprint("ddns", __name__)
 
 TABS = ("status", "naming", "d2config", "verify")
+
+
+def _family():
+    """(Q281) "v6" when the request names the IPv6 half of a page, else "v4". IPv6 off is a 404 for the IPv6 half."""
+    if (request.values.get("family") or "").strip() == "v6":
+        if not __kea6.is_ipv6_enabled():
+            abort(404)
+        return "v6"
+    return "v4"
+
+
+#: (Q281, FACTS C3) the four modes every kea-dhcp6 version holds
+_CONFLICT_MODES = ("check-with-dhcid", "no-check-with-dhcid", "check-exists-with-dhcid", "no-check-without-dhcid")
+
+
+def _naming_refusal6(values: dict) -> str:
+    """(Q281) The sentence for a value of the IPv6 Naming form that Kea accepts and should not hold, "" when every value is fine. Each row is a row of `pass/q281/s/FACTS.md` part C
+    (real kea-dhcp6 3.0.5, 3.2.1, 3.3.4): C4 row 4 (`ncr-protocol` TCP is refused by Kea at write time, `ncr-format` is JSON), row 7 (a `hostname-char-set` that does not compile is
+    accepted at global level and refused below it; a replacement of more than one character is kept), row 9 (a space or a leading dot in the suffix, a space in the prefix), and the
+    four modes of C3. The port is checked by the route's own 1 to 65535 rule before this."""
+    import re
+
+    if values["ncr-protocol"] != "UDP":
+        return "kea-dhcp6 sends its updates to D2 over UDP only: Kea refuses TCP."
+    if values["ncr-format"] != "JSON":
+        return "kea-dhcp6 sends its updates to D2 as JSON only."
+    if values["ddns-conflict-resolution-mode"] not in _CONFLICT_MODES:
+        return "The conflict resolution mode must be one of " + ", ".join(_CONFLICT_MODES) + "."
+    try:
+        re.compile(values["hostname-char-set"])
+    except re.error:
+        return "The hostname character set is not a valid regular expression."
+    if len(values["hostname-char-replacement"]) > 1:
+        return "The replacement character must be one character, or blank to delete."
+    suffix, prefix = values["ddns-qualifying-suffix"], values["ddns-generated-prefix"]
+    if any(c.isspace() for c in suffix) or suffix.startswith("."):
+        return "The qualifying suffix must not contain a space or start with a dot."
+    if any(c.isspace() for c in prefix):
+        return "The generated name prefix must not contain a space."
+    return ""
+
+
+def _no_dhcp6_target() -> str:
+    """(Q281) The sentence the IPv6 Naming form says when no server takes a change to kea-dhcp6.conf, "" when one does (the Subnets page's own sentence and test)."""
+    from jen.routes import subnets as _subnets
+
+    return "" if _subnets._dhcp6_write_targets() else _subnets._NO_DHCP6_TARGET
+
+
 LOOKUP_FAILED = "Lookup failed (the provider did not answer)."
 #: (Q273, BU20) the lookup's answer when the provider's address answers with a redirect. It names no address
 LOOKUP_REDIRECTED = (
@@ -181,12 +231,37 @@ def _status_tab_context():
             active_hook = hook
         server_updates.append({"name": name, "enabled": enabled, "hook": hook})
 
-    mode = _ddns_mode(active_enabled if active_read else None, active_hook)
+    # (Q281) while IPv6 is on, each server's kea-dhcp6 is asked the same question over its own address (a server Jen has none for, or one that did not answer, is
+    # "not read", never "off")
+    ipv6 = __kea6.is_ipv6_enabled()
+    server_updates6 = []
+    active_enabled6 = False
+    if ipv6:
+        for server in extensions.KEA_SERVERS:
+            name = server.get("name") or server.get("ssh_host") or f"Server {server.get('id')}"
+            r6 = __kea6.kea6_command("config-get", server=server)
+            section6 = (r6.get("arguments") or {}).get("Dhcp6") if r6.get("result") == 0 else None
+            enabled6 = (
+                bool(((section6.get("dhcp-ddns") or {}) if isinstance(section6, dict) else {}).get("enable-updates"))
+                if isinstance(section6, dict)
+                else None
+            )
+            if server is active_server and enabled6:
+                active_enabled6 = True
+            server_updates6.append({"name": name, "enabled": enabled6})
+
+    if not ipv6:
+        mode = _ddns_mode(active_enabled if active_read else None, active_hook)
+    else:
+        # D2 is one daemon for both: the mode is `d2` when either of the active server's daemons sends to it
+        mode = _ddns_mode(
+            (active_enabled or active_enabled6) if active_read else (True if active_enabled6 else None), active_hook
+        )
 
     d2_status = "skip"
-    d2_detail = "DDNS updates disabled in dhcp4"
+    d2_detail = "DDNS updates disabled in dhcp4 and dhcp6" if ipv6 else "DDNS updates disabled in dhcp4"
     d2_stats = None
-    if any(s["enabled"] for s in server_updates):
+    if any(s["enabled"] for s in server_updates) or any(s["enabled"] for s in server_updates6):
         r = __kea.kea_command("version-get", service="d2", server=active_server)
         if r.get("result") == 0:
             ver = __kea.parse_kea_version((r.get("arguments") or {}).get("extended", "") or r.get("text", ""))
@@ -227,6 +302,8 @@ def _status_tab_context():
         "two_writers": bool(active_hook and active_enabled),
         "two_writers_sentence": __writers.TWO_WRITERS_SENTENCE,
         "server_updates": server_updates,
+        "ipv6_enabled": ipv6,
+        "server_updates6": server_updates6,
         "d2_status": d2_status,
         "d2_detail": d2_detail,
         "d2_stats": d2_stats,
@@ -371,28 +448,63 @@ _NAMING_DEFAULTS = {
 }
 
 
-def _naming_tab_context():
+def _naming_tab_context(family="v4"):
     """The Naming tab reads from the active server — every SSH-reachable
     server is kept in sync by _save_ddns4 below, so any one of them is
     representative to display from. The save itself re-reads and guards
     each server by its OWN sha (Q11) at write time, so there's no
-    meaningful single "as of" sha to round-trip through this form."""
+    meaningful single "as of" sha to round-trip through this form.
+    (Q281) `family` "v6" reads kea-dhcp6.conf the same way and the page is one block of settings of THAT daemon; with no server that takes a
+    change to kea-dhcp6.conf the form is shown read-only with the Subnets page's sentence."""
+    v6 = family == "v6"
+    daemon, service = ("Dhcp6", "dhcp6") if v6 else ("Dhcp4", "dhcp4")
     server = __kea.get_active_kea_server()
-    cfg = __host.read_via_transport(server, "dhcp4")[0] if __host.read_kind(server, "dhcp4") else None
-    dhcp4 = (cfg or {}).get("Dhcp4", {})
+    cfg = __host.read_via_transport(server, service)[0] if __host.read_kind(server, service) else None
+    section = (cfg or {}).get(daemon, {})
+    block = section.get("dhcp-ddns", {})
+    naming = {k: section.get(k, _NAMING_DEFAULTS[k]) for k in __edit.DDNS_NAMING_KEYS}
+    server_ip = block.get("server-ip", "127.0.0.1")
+    if v6:
+        # (Q281, FACTS C1 and C3) what Kea holds for what the file leaves out: with `enable-updates` true and no `server-ip` it holds `::1`; and a file that has the older
+        # `ddns-use-conflict-resolution` (and not the mode) is held as the mode that key means: `false` is `no-check-with-dhcid`
+        if block.get("enable-updates") and "server-ip" not in block:
+            server_ip = "::1"
+        if "ddns-conflict-resolution-mode" not in section and section.get(__edit._OLD_CONFLICT_KEY) is False:
+            naming["ddns-conflict-resolution-mode"] = "no-check-with-dhcid"
     return {
+        "family": family,
+        "server_ip_shown": server_ip,
+        "ipv6_enabled": __kea6.is_ipv6_enabled(),
+        "daemon_conf": "kea-dhcp6.conf" if v6 else "kea-dhcp4.conf",
+        "read_only_reason": _no_dhcp6_target() if v6 else "",
         "config_unavailable": cfg is None,
-        "ddns_block": dhcp4.get("dhcp-ddns", {}),
+        "ddns_block": block,
         # v5.69.0-beta.7 (Q176): a run_script hook that is loaded while the form turns updates on is two writers - the form asks first, and the saved result says it again
-        "hook_loaded": __writers.hook_loaded(dhcp4),
-        "two_writers_sentence": __writers.TWO_WRITERS_SENTENCE,
-        # dhcp4.get(k, default) rather than a .setdefault-shaped dict
+        "hook_loaded": __writers.hook_loaded(section),
+        "two_writers_sentence": __writers.two_writers_sentence([service]),
+        # section.get(k, default) rather than a .setdefault-shaped dict
         # comprehension — a key genuinely present but explicitly `null`
         # in Kea's own JSON is not the same as "absent," but Kea never
         # emits that for these fields, so the simple .get() reads right
         # either way.
-        "naming": {k: dhcp4.get(k, _NAMING_DEFAULTS[k]) for k in __edit.DDNS_NAMING_KEYS},
+        "naming": naming,
     }
+
+
+def _save_ddns6(values: dict):
+    """(Q281) `_save_ddns4` for kea-dhcp6.conf: the same change set, the same per-server guard. Returns True when it applied."""
+    result = __changeset.apply_change(
+        "dhcp6",
+        lambda cfg: __edit.set_ddns6(cfg, values),
+        "IPv6 DDNS naming updated",
+        conflict_phrase=lambda name: "the config on this server changed since you opened the form",
+    )
+    if result.status == "noservers":
+        flash(_no_dhcp6_target() or "No Kea server has SSH configured.", "error")
+        return False
+    for style, text in result.lines:
+        flash(text, style)
+    return result.status == "ok"
 
 
 def _save_ddns4(values: dict):
@@ -437,7 +549,7 @@ def ddns():
     if tab == "status":
         ctx.update(_status_tab_context())
     elif tab == "naming":
-        ctx.update(_naming_tab_context())
+        ctx.update(_naming_tab_context(_family()))
     elif tab == "d2config":
         ctx.update(_d2config_tab_context())
     elif tab == "verify":
@@ -480,6 +592,25 @@ def _reconcile_rows():
         if current_user.all_subnets or current_user.can_access_subnet(row["subnet_id"]):
             expired_names.add(row["hostname"].lower())
     return rows, expired_names
+
+
+def _reconcile_ipv6_note() -> str:
+    """(Q281) The one sentence the Reconcile page says while IPv6 is on and kea-dhcp6 sends updates: AAAA records are not compared here yet (the rows are IPv4's). "" otherwise,
+    and when kea-dhcp6's config could not be read (nothing is claimed about a daemon that did not answer)."""
+    if not __kea6.is_ipv6_enabled():
+        return ""
+    active_server = __kea.get_active_kea_server() if extensions.KEA_SERVERS else None
+    if active_server is None:
+        return ""
+    r = __kea6.kea6_command("config-get", server=active_server)
+    section = (r.get("arguments") or {}).get("Dhcp6") if r.get("result") == 0 else None
+    if isinstance(section, dict) and (section.get("dhcp-ddns") or {}).get("enable-updates"):
+        return RECONCILE_IPV6_NOTE
+    return ""
+
+
+#: (Q281) what the Reconcile page says under its heading while kea-dhcp6 sends updates
+RECONCILE_IPV6_NOTE = "IPv6 records (AAAA) are not compared on this page yet."
 
 
 def _reconcile_suffix() -> str:
@@ -532,6 +663,7 @@ def ddns_reconcile():
             verdicts=__reconcile.VERDICTS,
             verdict_labels=__reconcile.VERDICT_LABELS,
             tab="reconcile",
+            ipv6_note=_reconcile_ipv6_note(),
         )
     counts = __reconcile.summarize(results)
 
@@ -586,6 +718,7 @@ def ddns_reconcile():
         verdicts=__reconcile.VERDICTS,
         verdict_labels=__reconcile.VERDICT_LABELS,
         tab="reconcile",
+        ipv6_note=_reconcile_ipv6_note(),
     )
 
 
@@ -593,13 +726,20 @@ def ddns_reconcile():
 @login_required
 @_admin_required
 def ddns_naming_save():
+    family = _family()  # (Q281) a family=v6 request is a 404 while IPv6 is off, before anything else is read
+    v6 = family == "v6"
+    back = url_for("ddns.ddns", tab="naming", family="v6") if v6 else url_for("ddns.ddns", tab="naming")
+    if v6 and _no_dhcp6_target():
+        # (Q281) the same sentence the read-only form shows: a POST never says nothing
+        flash(_no_dhcp6_target(), "error")
+        return redirect(back)
     # v5.28.0 (Q24, D3) — server-ip/server-port used to reach Kea
     # unvalidated: a non-numeric server-port raised ValueError (a raw
     # 500), and any string at all was accepted as server-ip.
     server_ip = request.form.get("server-ip", "").strip() or "127.0.0.1"
     if not __auth.valid_ip(server_ip):
         flash("DDNS server address must be an IPv4 or IPv6 address.", "error")
-        return redirect(url_for("ddns.ddns", tab="naming"))
+        return redirect(back)
     server_port_raw = request.form.get("server-port", "").strip() or "53001"
     try:
         server_port = int(server_port_raw)
@@ -607,7 +747,7 @@ def ddns_naming_save():
         server_port = None
     if server_port is None or not (1 <= server_port <= 65535):
         flash("DDNS server port must be 1-65535.", "error")
-        return redirect(url_for("ddns.ddns", tab="naming"))
+        return redirect(back)
 
     values = {
         "enable-updates": request.form.get("enable-updates") == "1",
@@ -628,21 +768,36 @@ def ddns_naming_save():
     }
     if values["ddns-replace-client-name"] not in ("never", "always", "when-present", "when-not-present"):
         values["ddns-replace-client-name"] = "never"
+    if v6:
+        values["ncr-protocol"] = values["ncr-protocol"].strip().upper()
+        values["ncr-format"] = values["ncr-format"].strip().upper()
+        refusal = _naming_refusal6(values)
+        if refusal:
+            flash(refusal, "error")
+            return redirect(back)
     # v5.69.0-beta.7 (Q176): is a run_script hook loaded? Asked of the active server's own file before the save; a config that cannot be read is "not known", which warns nothing
     hook = False
     if values["enable-updates"]:
         active = __kea.get_active_kea_server()
         # a read for one value: no config revision recorded (it must not race the save that follows), and bounded
+        service, daemon = ("dhcp6", "Dhcp6") if v6 else ("dhcp4", "Dhcp4")
         current = (
-            __host.read_via_transport(active, "dhcp4", capture=False, timeout=15)[0]
-            if active and __host.read_kind(active, "dhcp4")
+            __host.read_via_transport(active, service, capture=False, timeout=15)[0]
+            if active and __host.read_kind(active, service)
             else None
         )
-        hook = __writers.hook_loaded((current or {}).get("Dhcp4", {}))
-    saved = _save_ddns4(values)
+        hook = __writers.hook_loaded((current or {}).get(daemon, {}))
+    saved = _save_ddns6(values) if v6 else _save_ddns4(values)
+    if saved and v6:
+        # (Q281) the audit row of the IPv6 half: the IPv4 noun with a 6; no secret is in this form
+        __user.audit(
+            "SAVE_DDNS6",
+            "dhcp6",
+            f"enable-updates={values['enable-updates']} suffix={values['ddns-qualifying-suffix'] or '-'}",
+        )
     if saved and values["enable-updates"] and hook:
-        flash(__writers.TWO_WRITERS_SENTENCE, "warning")
-    return redirect(url_for("ddns.ddns", tab="naming"))
+        flash(__writers.two_writers_sentence(["dhcp6" if v6 else "dhcp4"]), "warning")
+    return redirect(back)
 
 
 # ── D2 configuration (v5.23.0 — Q19) ────────────────────────────────────────
@@ -660,16 +815,13 @@ def _d2config_tab_context():
         for k in d2cfg.get("tsig-keys", [])
         if isinstance(k, dict)
     ]
+    visible_cidrs = [info.get("cidr", "") for info in current_user.filter_subnet_map(extensions.SUBNET_MAP).values()]
+    if __kea6.is_ipv6_enabled():
+        # (Q281) the IPv6 subnets this account may see (`accessible_subnet6_map`: the same scope rule, for the other numbering space) add their ip6.arpa. zones
+        visible_cidrs += [info.get("cidr", "") for info in accessible_subnet6_map().values()]
     reverse_hints = sorted(
         # Q204 (RBAC-005, S16): a reverse zone is derived from a subnet's CIDR - only from the subnets this account may see
-        {
-            s
-            for s in (
-                __d2.suggest_reverse_zone(info.get("cidr", ""))
-                for info in current_user.filter_subnet_map(extensions.SUBNET_MAP).values()
-            )
-            if s
-        }
+        {s for s in (__d2.suggest_reverse_zone(cidr) for cidr in visible_cidrs) if s}
     )
     return {
         "config_unavailable": cfg is None,

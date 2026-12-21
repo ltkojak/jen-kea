@@ -673,33 +673,42 @@ LOGGER_OUTPUT_JSON = '"output-options": ' + json.dumps([_edit.LOGGER_OUTPUT_FILE
 LOGGER_PATTERN = "%D{%Y-%m-%d %H:%M:%S.%q} %-5p [%c/%i.%t] %m\\n"
 
 
-def _check_ddns_writers(dhcp4_cfg) -> list[Finding]:
+def _check_ddns_writers(dhcp4_cfg, dhcp6_cfg=None) -> list[Finding]:
     """Two writers of one DNS name (v5.69.0-beta.7, Q176). Jen never writes DNS; D2 does when dhcp4 sends updates, and a `run_script` hook of the operator's own may. Jen cannot
     know what a hook script does, but it can see one is loaded: both on is a warning (every lease may be written twice by two writers that do not know each other), the hook
-    alone is information (Jen reads its log at `[ddns] log_path`). Never a block - an operator who runs both on purpose is not stopped."""
-    hook = _writers.hook_loaded(dhcp4_cfg)
-    updates = _writers.updates_enabled(dhcp4_cfg)
-    if hook and updates:
+    alone is information (Jen reads its log at `[ddns] log_path`). Never a block - an operator who runs both on purpose is not stopped.
+    (Q281) `dhcp6_cfg`, given only while IPv6 is on, is asked the same question; the findings keep their ids and name kea-dhcp6 in their sentences when it is the daemon."""
+    daemons = [("dhcp4", dhcp4_cfg)]
+    if isinstance(dhcp6_cfg, dict):
+        daemons.append(("dhcp6", dhcp6_cfg))
+    both = [d for d, c in daemons if _writers.hook_loaded(c) and _writers.updates_enabled(c)]
+    hooks = [d for d, c in daemons if _writers.hook_loaded(c)]
+    if both:
         return [
             _finding(
                 "ddns-two-writers",
                 "warn",
                 "Two things may be writing DNS names",
-                _writers.TWO_WRITERS_SENTENCE,
+                _writers.two_writers_sentence(both),
                 "hooks-libraries / dhcp-ddns",
                 "/ddns?tab=naming",
-                "D2 (kea-dhcp-ddns) writes a lease's names when dhcp4's enable-updates is on, and a libdhcp_run_script.so hook runs the operator's own script on the same lease "
+                "D2 (kea-dhcp-ddns) writes a lease's names when "
+                + (" and ".join(both))
+                + "'s enable-updates is on, and a libdhcp_run_script.so hook runs the operator's own script on the same lease "
                 "events. Neither knows about the other: with both on, a lease is written twice, and a conflict between them (D2's DHCID check refuses a name the script wrote) "
                 "looks like D2 failing. Turn one off - the admin guide's 'Moving from a hook script to D2' walks the order.",
             )
         ]
-    if hook:
+    if hooks:
+        where = (
+            "this server" if hooks == ["dhcp4"] else "kea-dhcp6" if hooks == ["dhcp6"] else "kea-dhcp4 and kea-dhcp6"
+        )
         return [
             _finding(
                 "ddns-hook-present",
                 "info",
                 "Names are written by a run_script hook",
-                "Names are written by the run_script hook loaded on this server; D2 is off. Jen's DDNS page writes nothing: it reads the hook's log when [ddns] log_path points at it, and looks names up on the DNS provider.",
+                f"Names are written by the run_script hook loaded on {where}; D2 is off. Jen's DDNS page writes nothing: it reads the hook's log when [ddns] log_path points at it, and looks names up on the DNS provider.",
                 "hooks-libraries",
                 "/settings/kea#kea-ddns",
                 "Jen cannot see what the hook does, only that it is loaded. If the script logs, point [ddns] log_path (Settings → Kea → DDNS) at that log to see it on the DDNS page.",
@@ -993,6 +1002,7 @@ def diagnose(
     ha_configs: dict | None = None,
     jen_config=None,
     reservations_read: bool = True,
+    dhcp6_cfg: dict | None = None,
 ) -> list[Finding]:
     """Every finding for the given config, most severe first. `hosts` is
     reservation rows from Kea's host database — {subnet_id,
@@ -1004,7 +1014,8 @@ def diagnose(
     compatibility but not used by any check yet. `jen_config` is Jen's own loaded configuration (the parser), for the one check that reads it
     (`endpoint-has-no-credential` and `credential-shared-same-host`, CRED-004); it does not depend on the Kea config being readable.
     (Q269, BR18) `reservations_read=False` says the reservations could not be read: the four checks that are about reservations are not run
-    (a missing list would read as "a subnet with no reservation" and "nothing reserved twice"); every other check runs and shows."""
+    (a missing list would read as "a subnet with no reservation" and "nothing reserved twice"); every other check runs and shows.
+    (Q281) `dhcp6_cfg` is the `Dhcp6` section, handed in only while IPv6 is on: the DDNS writers check reads it beside `dhcp4_cfg`; nothing else does."""
     out: list[Finding] = []
     out += _check_ha_peer_semantic_diff(ha_configs)
     out += _check_credential_endpoints(jen_config)
@@ -1030,6 +1041,6 @@ def diagnose(
     out += _check_shared_network_asymmetry(dhcp4_cfg)
     out += _check_removed_keys(dhcp4_cfg)
     out += _check_logger_output(dhcp4_cfg)
-    out += _check_ddns_writers(dhcp4_cfg)
+    out += _check_ddns_writers(dhcp4_cfg, dhcp6_cfg)
     out.sort(key=lambda f: _SEVERITY_ORDER.get(f["severity"], 3))
     return out

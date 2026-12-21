@@ -136,8 +136,9 @@ class TestSuggestReverseZone:
         assert d2.suggest_reverse_zone("192.168.1.0/25") is None
         assert d2.suggest_reverse_zone("192.168.1.0/30") is None
 
-    def test_ipv6_returns_none(self):
-        assert d2.suggest_reverse_zone("2001:db8::/32") is None
+    def test_ipv6_off_a_nibble_boundary_returns_none(self):
+        # (Q281) a prefix whose length is a multiple of 4 has an ip6.arpa. zone (tests/test_q281_ddns6_pure.py); any other length has none
+        assert d2.suggest_reverse_zone("2001:db8::/33") is None
 
     def test_unparsable_returns_none(self):
         assert d2.suggest_reverse_zone("not-a-cidr") is None
