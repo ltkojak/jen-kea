@@ -5453,7 +5453,8 @@ def _s43_servers_rows(web):
     """The `kea-dhcp6 HA` row of each server card of /servers, in page order (its state, or the word `Not` of `Not read.`), and the page as text."""
     page = web.get("/servers")
     text = _plain_text(page.text)
-    return re.findall(r"kea-dhcp6 HA (?!Status)(\S+)", text), text
+    # the banner of a pair with no working backup also opens with the words `kea-dhcp6 HA`; it is not a row
+    return re.findall(r"kea-dhcp6 HA (?!Status)(\S+)", text.replace(S43_BANNER, "")), text
 
 
 def _shown(read):
