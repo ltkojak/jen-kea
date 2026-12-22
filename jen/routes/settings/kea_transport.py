@@ -10,12 +10,13 @@ Q249 - and the Kea logging card's one route (`save_kea_logging`): where a server
 
 import logging
 
-from flask import flash, jsonify, redirect, request, url_for
+from flask import abort, flash, jsonify, redirect, request, url_for
 from flask_login import current_user, login_required
 
 import jen.models.user as __user
 import jen.services.capabilities as __caps
 import jen.services.forms as __forms
+import jen.services.kea6 as __kea6
 import jen.services.kea_api_config as __api
 import jen.services.kea_changeset as __cs
 import jen.services.kea_host as __host
@@ -48,6 +49,28 @@ def _gone():
     return _back()
 
 
+def _daemon() -> str:
+    """(Q282, T5) The daemon a Write mode action is about: the form's `service`, `dhcp4` when it carries none. `dhcp6` is a 404 while IPv6 is off (nothing is asked of any daemon), and so is a value that is neither."""
+    service = (request.form.get("service") or "dhcp4").strip()
+    if service == "dhcp4":
+        return "dhcp4"
+    if service != "dhcp6" or not __kea6.is_ipv6_enabled():
+        abort(404)
+    return "dhcp6"
+
+
+def _no_dhcp6_address(server) -> str:
+    """The refusal sentence of an action on kea-dhcp6 of a server that has no address for it, else ""."""
+    if __api.dhcp6_address(server):
+        return ""
+    return f"{server.get('name') or 'The server'} has no kea-dhcp6 address (set one under Settings → Kea → Kea6 Control Socket); nothing was changed."
+
+
+def _audited(service: str, detail: str) -> str:
+    """(Q282, T5) An audit detail names the daemon when it is kea-dhcp6; kea-dhcp4's rows are what they always were."""
+    return detail if service == "dhcp4" else f"{detail} kea-dhcp6"
+
+
 @bp.route("/settings/infrastructure/probe-kea-config/<int:server_id>", methods=["POST"])
 @login_required
 @_superadmin_required
@@ -56,17 +79,24 @@ def probe_kea_config(server_id):
     """The readiness check of the Write mode card (`kea_api_config.probe`): what an operator reads before switching to Live API, stored for the capability, the card and the gate. A consent
     is not given here (Q217 BG2: the switch POST is the consent act, for the facts whose time the form carries). It is not only a read (Q222, AG9): it reaches the Kea host, stores the result
     the gate answers from and clears a remembered `config-write` refusal on the helper's evidence - so it carries the step-up its four siblings carry and leaves an audit row. JSON, for `jenFetch`."""
+    service = _daemon()
     server = _server(server_id)
     if server is None:
         return jsonify({"ok": False, "error": "That server is not configured."}), 404
-    facts = __api.probe(server, "dhcp4")
+    refused = _no_dhcp6_address(server) if service == "dhcp6" else ""
+    if refused:
+        return jsonify({"ok": False, "error": refused}), 400
+    facts = __api.probe(server, service)
     __caps.invalidate(server_id)
     __user.audit(
         "KEA_READINESS_CHECKED",
         f"server:{server_id}",
-        f"{server.get('name') or server_id}: readiness check; daemon over the API: {'yes' if facts.get('config_api') else 'no'}; file is the daemon's: {facts.get('agree')}",
+        _audited(
+            service,
+            f"{server.get('name') or server_id}: readiness check; daemon over the API: {'yes' if facts.get('config_api') else 'no'}; file is the daemon's: {facts.get('agree')}",
+        ),
     )
-    return jsonify({"ok": True, "probe": facts, "transport": __api.declared_transport(server)})
+    return jsonify({"ok": True, "probe": facts, "transport": __api.declared_transport(server, service)})
 
 
 @bp.route("/settings/infrastructure/kea-transport/<int:server_id>", methods=["POST"])
@@ -76,37 +106,44 @@ def probe_kea_config(server_id):
 def switch_kea_transport(server_id):
     """The write mode of one server: `api | file | off` (BB8; Live API, File over SSH, Read-only on the card). THIS POST is the consent act (Q217 BG2, CFG-003): the named consents arrive as fields, are
     given for the facts whose time the form carries (`probe_at`), and need the recent confirmation this route already asks for; `kea_transport_switch` applies `consent_gap`'s table."""
+    service = _daemon()
     server = _server(server_id)
     if server is None:
         return _gone()
+    if service == "dhcp6" and _no_dhcp6_address(server):
+        flash(_no_dhcp6_address(server), "error")
+        return _back()
     target = request.form.get("transport", "").strip()
     consents = {name for name in SWITCH_CONSENTS if request.form.get(name) == __write_mode.CONSENT_VALUE}
     if target == "api" or consents:
         # (Q218 BH3 c, AC18) a consent is given for the facts whose time the form carries, whatever the target: the one the card showed is the one that was read, or nothing is changed
-        stored = __api.stored_probe(server_id) or {}
+        stored = __api.stored_probe(server_id, **__api._for(service)) or {}
         if not stored:
             # (Q219 BI3 c, AD7) a tick with nothing stored has no facts to be given for: the sentence names the way out
             flash(
-                f"{server.get('name') or 'The server'}: run the readiness check first (press {__write_mode.CHECK_BUTTON} under {__write_mode.CHECK_ROW} on the card), then tick what you accept; nothing was changed.",
+                f"{server.get('name') or 'The server'}{'' if service == 'dhcp4' else ' (kea-dhcp6)'}: run the readiness check first (press {__write_mode.CHECK_BUTTON} under {__write_mode.CHECK_ROW} on the card), then tick what you accept; nothing was changed.",
                 "error",
             )
             return _back()
         if request.form.get("probe_at", "") != str(stored.get("at") or ""):
             flash(
-                f"{server.get('name') or 'The server'}: the readiness check was refreshed since you read it - read the card again and accept what it shows; nothing was changed.",
+                f"{server.get('name') or 'The server'}{'' if service == 'dhcp4' else ' (kea-dhcp6)'}: the readiness check was refreshed since you read it - read the card again and accept what it shows; nothing was changed.",
                 "error",
             )
             return _back()
-    result = __switch.switch(server, target, consents=consents, actor=current_user.username)
+    result = __switch.switch(server, target, consents=consents, actor=current_user.username, **__api._for(service))
     flash(result["line"], result["level"])
     if result["ok"] and not result.get("unchanged"):
         __user.audit(
             "KEA_TRANSPORT_SWITCHED",
             server.get("name") or str(server_id),
-            f"write mode {__write_mode.mode_word(result.get('from'))} -> {__write_mode.mode_word(result.get('to'))}; consents: {', '.join(result.get('consents') or []) or 'none'}"
-            + (f"; ignored: {', '.join(result['ignored'])}" if result.get("ignored") else "")
-            + ("; refusal cleared" if result.get("refusal_cleared") else "")
-            + (f"; baseline revision #{result['revision']}" if result.get("revision") else ""),
+            _audited(
+                service,
+                f"write mode {__write_mode.mode_word(result.get('from'))} -> {__write_mode.mode_word(result.get('to'))}; consents: {', '.join(result.get('consents') or []) or 'none'}"
+                + (f"; ignored: {', '.join(result['ignored'])}" if result.get("ignored") else "")
+                + ("; refusal cleared" if result.get("refusal_cleared") else "")
+                + (f"; baseline revision #{result['revision']}" if result.get("revision") else ""),
+            ),
         )
         __caps.invalidate(server_id)
     return _back()
@@ -119,20 +156,31 @@ def switch_kea_transport(server_id):
 def settle_pending_change(server_id):
     """Settle a change Jen's own process left half-done by content (Q216 AA19): a read only SAYS what it would be settled as; the settlement - `config-write` and the record - is made here and by the
     Plan of the next change, both under the change lock. Audited, with what was done."""
+    service = _daemon()
     server = _server(server_id)
     if server is None:
         return _gone()
+    if service == "dhcp6" and _no_dhcp6_address(server):
+        flash(_no_dhcp6_address(server), "error")
+        return _back()
     name = server.get("name") or str(server_id)
     # (Q221, AE11) the box beside the button: the operator's word, on this act, that the file's edit is discarded (it is kept in Config history) and the change is kept
     discard = request.form.get("discard_file_edit") == __write_mode.CONSENT_VALUE
     try:
         with __cs.change_lock():
-            lines, settled = __api.settle_pending(server, "dhcp4", discard=discard)
+            lines, settled = __api.settle_pending(server, service, discard=discard)
     except __cs.ChangeBusy:
         flash(__cs.BUSY_SENTENCE, "error")
         return _back()
     __user.audit(
-        "KEA_PENDING_CHANGE_SETTLED", name, (("discard_file_edit ticked; " if discard else "") + "; ".join(lines))[:500]
+        "KEA_PENDING_CHANGE_SETTLED",
+        name,
+        _audited(
+            service,
+            (("discard_file_edit ticked; " if discard else "") + "; ".join(lines))[
+                : 500 - (0 if service == "dhcp4" else 10)
+            ],
+        ),
     )
     __caps.invalidate(server_id)
     flash(
@@ -142,6 +190,7 @@ def settle_pending_change(server_id):
 
 
 def _grant(server_id, op, verb, action):
+    service = _daemon()
     server = _server(server_id)
     if server is None:
         return _gone()
@@ -151,7 +200,10 @@ def _grant(server_id, op, verb, action):
             "error",
         )
         return _back()
-    result = op(server, "dhcp4")
+    if service == "dhcp6" and _no_dhcp6_address(server):
+        flash(_no_dhcp6_address(server), "error")
+        return _back()
+    result = op(server, service)
     if not result["ok"]:
         flash(f"{server.get('name') or 'The server'}: {result.get('detail') or 'the helper refused'}", "error")
         return _back()
@@ -160,7 +212,7 @@ def _grant(server_id, op, verb, action):
         __user.audit(  # (Q216 AA24) a press of the button is on the record whether or not it changed anything
             action,
             server.get("name") or str(server_id),
-            f"no change: {result.get('detail') or 'already as asked'}",
+            _audited(service, f"no change: {result.get('detail') or 'already as asked'}"),
         )
         return _back()
     after = result.get("after") or {}
@@ -171,7 +223,7 @@ def _grant(server_id, op, verb, action):
     __user.audit(
         action,
         server.get("name") or str(server_id),
-        f"{(result.get('before') or {}).get('mode')} -> {after.get('mode')}",
+        _audited(service, f"{(result.get('before') or {}).get('mode')} -> {after.get('mode')}"),
     )
     return _back()
 
@@ -202,10 +254,14 @@ def deny_config_write(server_id):
 @_recent_auth_required(minutes=10)
 def config_write_fixed(server_id):
     """ "I have fixed it": clears a remembered refusal for a server with no SSH, where no probe can prove the permission. Nothing proves it - the audit row says who said so."""
+    service = _daemon()
     server = _server(server_id)
     if server is None:
         return _gone()
-    stored = __api.stored_probe(server_id) or {}
+    if service == "dhcp6" and _no_dhcp6_address(server):
+        flash(_no_dhcp6_address(server), "error")
+        return _back()
+    stored = __api.stored_probe(server_id, **__api._for(service)) or {}
     if not stored.get("refused"):
         flash(f"{server.get('name') or 'The server'} has no remembered refusal.", "info")
         return _back()
@@ -218,11 +274,11 @@ def config_write_fixed(server_id):
             "error",
         )
         return _back()
-    __api.clear_refusal(server_id)
+    __api.clear_refusal(server_id, **__api._for(service))
     __user.audit(
         "KEA_CONFIG_WRITE_FIXED_CLAIM",
         server.get("name") or str(server_id),
-        "the operator said the daemon's write permission was fixed; nothing proved it",
+        _audited(service, "the operator said the daemon's write permission was fixed; nothing proved it"),
     )
     __caps.invalidate(server_id)
     flash(

@@ -240,6 +240,8 @@ class TestAnAdminAndAViewerSeeTheHeader:
         assert "<form" not in html and "<button" not in html and "data-mode-panel" not in html
         assert set(cards[0]) <= {
             "id",
+            "service",  # (Q282) which daemon the card is of
+            "key",  # (Q282) what the page's ids name the card by
             "name",
             "transport",
             "declared",
@@ -390,7 +392,9 @@ class TestOneEnabledInputPerConsentNamePerForm:
         assert "ev.target.closest('[data-mode-panel]')" in script and "}, true);" in script
         # one shot: read and removed in the same breath, and only a note of this card's own shape is believed
         assert "window.sessionStorage.getItem(REOPEN); window.sessionStorage.removeItem(REOPEN);" in script
-        assert "/^\\d+:(api|file|off)$/.test(kept)" in script
+        assert (
+            "/^\\d+(-dhcp6)?:(api|file|off)$/.test(kept)" in script
+        )  # (Q282) the card of kea-dhcp6 is named `<server id>-dhcp6`
         # it only selects: no submit, no click, and a radio the account may not use stays as rendered
         assert "radio.checked = true;" in script and "if (!radio || radio.disabled) return;" in script
         assert ".submit(" not in script and ".click(" not in script
@@ -400,7 +404,7 @@ class TestOneEnabledInputPerConsentNamePerForm:
     def test_every_form_inside_a_panel_is_covered_by_the_one_listener(self):
         # the actions a panel carries: each is a form inside [data-mode-panel], so the capture listener sees it; the switch form is the card's own and is not
         template = (ROOT / "templates" / "settings_kea.html").read_text(encoding="utf-8")
-        card = template[template.index('data-wm-card="{{ c.id }}"') : template.index('data-wm-target="off"')]
+        card = template[template.index('data-wm-card="{{ c.key }}"') : template.index('data-wm-target="off"')]
         panels = card[card.index("data-mode-panel=") :]
         for action in ("install-kea-helper", "allow-config-write", "deny-config-write"):
             assert f"/settings/infrastructure/{action}/" in panels, action

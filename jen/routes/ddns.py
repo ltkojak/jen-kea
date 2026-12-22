@@ -41,12 +41,24 @@ from jen.services.access import add_subnet_restriction as _add_subnet_restrictio
 from jen.services.access import admin_required as _admin_required
 from jen.services.csv_safe import safe_row as _safe_row
 from jen.services.forms import flash_field
-from jen.services.text import is_whole
+from jen.services.text import is_whole, whole
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("ddns", __name__)
 
 TABS = ("status", "naming", "d2config", "verify")
+
+#: (Q282, EB) the two sentences of a caller without every subnet: the global DDNS naming and D2's own file belong to no single subnet (docs/SAFETY_INVARIANTS.md, RBAC-009)
+NAMING_NEEDS_ALL = "DDNS naming needs access to all subnets."
+D2_NEEDS_ALL = "D2 configuration needs access to all subnets."
+
+
+def _d2_refused() -> bool:
+    """(Q282, EB) True, with the flash made, when the caller may not write D2's configuration: it needs every subnet. The first line of each of the four D2 routes."""
+    if current_user.all_subnets:
+        return False
+    flash(D2_NEEDS_ALL, "error")
+    return True
 
 
 def _family():
@@ -62,23 +74,31 @@ def _family():
 _CONFLICT_MODES = ("check-with-dhcid", "no-check-with-dhcid", "check-exists-with-dhcid", "no-check-without-dhcid")
 
 
-def _naming_refusal6(values: dict) -> str:
-    """(Q281) The sentence for a value of the IPv6 Naming form that Kea accepts and should not hold, "" when every value is fine. Each row is a row of `pass/q281/s/FACTS.md` part C
+def _hostname_char_set_refusal(pattern: str) -> str:
+    """(Q282, C8) The sentence for a `hostname-char-set` that Kea does not take, "" when it does. The ONLY check is Kea's own dialect, `kea_ddns.hostname_char_set_problem`, which names
+    the construct: a pattern is never judged in Python's (its `re` accepts `(?i)` and refuses `a*+`, the other way round; `tests/vectors/q282_hostname_char_set.json`). Kea checks the
+    pattern at load below the global level only; at the global level it loads one it cannot use."""
+    construct = __d2.hostname_char_set_problem(pattern)
+    return f"hostname-char-set is not a pattern Kea accepts: {construct} is not supported." if construct else ""
+
+
+def _naming_refusal(values: dict, v6: bool) -> str:
+    """(Q281) The sentence for a value of the Naming form that Kea accepts and should not hold, "" when every value is fine. (Q282, C8) One function for both families: the
+    `hostname-char-set` check is both families' (`_hostname_char_set_refusal`), the rest is the IPv6 form's. Each row is a row of `pass/q281/s/FACTS.md` part C
     (real kea-dhcp6 3.0.5, 3.2.1, 3.3.4): C4 row 4 (`ncr-protocol` TCP is refused by Kea at write time, `ncr-format` is JSON), row 7 (a `hostname-char-set` that does not compile is
     accepted at global level and refused below it; a replacement of more than one character is kept), row 9 (a space or a leading dot in the suffix, a space in the prefix), and the
     four modes of C3. The port is checked by the route's own 1 to 65535 rule before this."""
-    import re
-
+    if not v6:
+        return _hostname_char_set_refusal(values["hostname-char-set"])
     if values["ncr-protocol"] != "UDP":
         return "kea-dhcp6 sends its updates to D2 over UDP only: Kea refuses TCP."
     if values["ncr-format"] != "JSON":
         return "kea-dhcp6 sends its updates to D2 as JSON only."
     if values["ddns-conflict-resolution-mode"] not in _CONFLICT_MODES:
         return "The conflict resolution mode must be one of " + ", ".join(_CONFLICT_MODES) + "."
-    try:
-        re.compile(values["hostname-char-set"])
-    except re.error:
-        return "The hostname character set is not a valid regular expression."
+    refusal = _hostname_char_set_refusal(values["hostname-char-set"])
+    if refusal:
+        return refusal
     if len(values["hostname-char-replacement"]) > 1:
         return "The replacement character must be one character, or blank to delete."
     suffix, prefix = values["ddns-qualifying-suffix"], values["ddns-generated-prefix"]
@@ -90,7 +110,7 @@ def _naming_refusal6(values: dict) -> str:
 
 
 def _no_dhcp6_target() -> str:
-    """(Q281) The sentence the IPv6 Naming form says when no server takes a change to kea-dhcp6.conf, "" when one does (the Subnets page's own sentence and test)."""
+    """(Q281) The sentence the IPv6 Naming form says when no server takes a change to kea-dhcp6, "" when one does (the Subnets page's own sentence and test)."""
     from jen.routes import subnets as _subnets
 
     return "" if _subnets._dhcp6_write_targets() else _subnets._NO_DHCP6_TARGET
@@ -463,20 +483,22 @@ def _naming_tab_context(family="v4"):
     section = (cfg or {}).get(daemon, {})
     block = section.get("dhcp-ddns", {})
     naming = {k: section.get(k, _NAMING_DEFAULTS[k]) for k in __edit.DDNS_NAMING_KEYS}
+    # (Q282, R2) the address Kea holds for a block that leaves `server-ip` out is 127.0.0.1 in both families, with `enable-updates` true too (`pass/q281/s/out/<version>/C.jsonl`,
+    # document `C-block-enable-only`: `held_delta` is `{'/dhcp-ddns/enable-updates': True}` alone on 3.0.5, 3.2.1 and 3.3.4)
     server_ip = block.get("server-ip", "127.0.0.1")
-    if v6:
-        # (Q281, FACTS C1 and C3) what Kea holds for what the file leaves out: with `enable-updates` true and no `server-ip` it holds `::1`; and a file that has the older
-        # `ddns-use-conflict-resolution` (and not the mode) is held as the mode that key means: `false` is `no-check-with-dhcid`
-        if block.get("enable-updates") and "server-ip" not in block:
-            server_ip = "::1"
-        if "ddns-conflict-resolution-mode" not in section and section.get(__edit._OLD_CONFLICT_KEY) is False:
-            naming["ddns-conflict-resolution-mode"] = "no-check-with-dhcid"
+    # (Q281, FACTS C3) a file that has the older `ddns-use-conflict-resolution` (and not the mode) is held as the mode that key means: `false` is `no-check-with-dhcid`
+    if v6 and "ddns-conflict-resolution-mode" not in section and section.get(__edit._OLD_CONFLICT_KEY) is False:
+        naming["ddns-conflict-resolution-mode"] = "no-check-with-dhcid"
     return {
         "family": family,
         "server_ip_shown": server_ip,
         "ipv6_enabled": __kea6.is_ipv6_enabled(),
         "daemon_conf": "kea-dhcp6.conf" if v6 else "kea-dhcp4.conf",
         "read_only_reason": _no_dhcp6_target() if v6 else "",
+        # (Q282, EB) a caller without every subnet sees the values and the sentence, and no control that changes anything
+        "needs_all_subnets": NAMING_NEEDS_ALL if not current_user.all_subnets else "",
+        # (Q282, C8) the pattern the file holds reads `\\d`, `\\w` or `\\s`: Kea takes those as the letters d, w and s
+        "perl_class_hint": __d2.PERL_CLASS_HINT if __d2.holds_perl_class(str(naming["hostname-char-set"])) else "",
         "config_unavailable": cfg is None,
         "ddns_block": block,
         # v5.69.0-beta.7 (Q176): a run_script hook that is loaded while the form turns updates on is two writers - the form asks first, and the saved result says it again
@@ -491,6 +513,28 @@ def _naming_tab_context(family="v4"):
     }
 
 
+#: (Q282, C4) the refusal of a save that turns updates on over a `max-queue-size` of 0: the daemon does not start with it (`pass/q282/s1/out/<version>/C6.jsonl`, `C4.jsonl`)
+QUEUE_ZERO_SENTENCE = (
+    "DDNS updates cannot be turned on: the dhcp-ddns block of {conf} on {server} holds max-queue-size 0, and {daemon} does not start with it. "
+    "Remove that line from the file first."
+)
+
+
+def _with_the_server_named(edit_fn, values: dict, conf: str, daemon: str):
+    """(Q282, C4) The `candidate_for` of a DDNS save: `edit_fn(cfg, values)` for the server's OWN document, and when the engine refuses it for a `max-queue-size` of 0 the refusal
+    is the sentence with THIS server in it. The change set writes no server when any one answers with a code it does not skip (the sentence is the code: the change set prints
+    `code_messages.get(code, code)`)."""
+
+    def candidate(server, cfg):
+        after, code = edit_fn(cfg, values)
+        if code == __edit.QUEUE_SIZE_ZERO:
+            name = server.get("name") or server.get("ssh_host") or f"Server {server.get('id')}"
+            return cfg, QUEUE_ZERO_SENTENCE.format(conf=conf, server=name, daemon=daemon)
+        return after, code
+
+    return candidate
+
+
 def _save_ddns6(values: dict):
     """(Q281) `_save_ddns4` for kea-dhcp6.conf: the same change set, the same per-server guard. Returns True when it applied."""
     result = __changeset.apply_change(
@@ -498,9 +542,10 @@ def _save_ddns6(values: dict):
         lambda cfg: __edit.set_ddns6(cfg, values),
         "IPv6 DDNS naming updated",
         conflict_phrase=lambda name: "the config on this server changed since you opened the form",
+        candidate_for=_with_the_server_named(__edit.set_ddns6, values, "kea-dhcp6.conf", "kea-dhcp6"),
     )
     if result.status == "noservers":
-        flash(_no_dhcp6_target() or "No Kea server has SSH configured.", "error")
+        flash(_no_dhcp6_target() or "No Kea server takes a change to kea-dhcp6.", "error")
         return False
     for style, text in result.lines:
         flash(text, style)
@@ -523,6 +568,7 @@ def _save_ddns4(values: dict):
         lambda cfg: __edit.set_ddns4(cfg, values),
         "DDNS naming updated",
         conflict_phrase=lambda name: "the config on this server changed since you opened the form",
+        candidate_for=_with_the_server_named(__edit.set_ddns4, values, "kea-dhcp4.conf", "kea-dhcp4"),
     )
     if result.status == "noservers":
         flash("No Kea server has SSH configured.", "error")
@@ -729,6 +775,10 @@ def ddns_naming_save():
     family = _family()  # (Q281) a family=v6 request is a 404 while IPv6 is off, before anything else is read
     v6 = family == "v6"
     back = url_for("ddns.ddns", tab="naming", family="v6") if v6 else url_for("ddns.ddns", tab="naming")
+    if not current_user.all_subnets:
+        # (Q282, EB) the naming knobs are the daemon's own, for every subnet: a caller with fewer is told so before anything is read
+        flash(NAMING_NEEDS_ALL, "error")
+        return redirect(back)
     if v6 and _no_dhcp6_target():
         # (Q281) the same sentence the read-only form shows: a POST never says nothing
         flash(_no_dhcp6_target(), "error")
@@ -741,10 +791,8 @@ def ddns_naming_save():
         flash("DDNS server address must be an IPv4 or IPv6 address.", "error")
         return redirect(back)
     server_port_raw = request.form.get("server-port", "").strip() or "53001"
-    try:
-        server_port = int(server_port_raw)
-    except ValueError:
-        server_port = None
+    # (Q282, C8) the one whole-number test of the tree: `+53001`, `53_001` and a digit that is not ASCII are refused as `+5` is
+    server_port = whole(server_port_raw)
     if server_port is None or not (1 <= server_port <= 65535):
         flash("DDNS server port must be 1-65535.", "error")
         return redirect(back)
@@ -768,13 +816,17 @@ def ddns_naming_save():
     }
     if values["ddns-replace-client-name"] not in ("never", "always", "when-present", "when-not-present"):
         values["ddns-replace-client-name"] = "never"
+    if server_ip == request.form.get("opened-server-ip", "").strip():
+        # (Q282, R2) the address the page opened with is the one posted back: the operator did not change it, so it is written to no server (a file that leaves `server-ip`
+        # out keeps leaving it out). A post with no `opened-server-ip`, or another one, is the earlier meaning: the posted address is written.
+        del values["server-ip"]
     if v6:
         values["ncr-protocol"] = values["ncr-protocol"].strip().upper()
         values["ncr-format"] = values["ncr-format"].strip().upper()
-        refusal = _naming_refusal6(values)
-        if refusal:
-            flash(refusal, "error")
-            return redirect(back)
+    refusal = _naming_refusal(values, v6)
+    if refusal:
+        flash(refusal, "error")
+        return redirect(back)
     # v5.69.0-beta.7 (Q176): is a run_script hook loaded? Asked of the active server's own file before the save; a config that cannot be read is "not known", which warns nothing
     hook = False
     if values["enable-updates"]:
@@ -795,6 +847,10 @@ def ddns_naming_save():
             "dhcp6",
             f"enable-updates={values['enable-updates']} suffix={values['ddns-qualifying-suffix'] or '-'}",
         )
+    if saved and __d2.holds_perl_class(values["hostname-char-set"]):
+        flash(
+            __d2.PERL_CLASS_HINT, "warning"
+        )  # (Q282, C8) the save went through: the pattern is Kea's to read, and it reads these as letters
     if saved and values["enable-updates"] and hook:
         flash(__writers.two_writers_sentence(["dhcp6" if v6 else "dhcp4"]), "warning")
     return redirect(back)
@@ -824,6 +880,8 @@ def _d2config_tab_context():
         {s for s in (__d2.suggest_reverse_zone(cidr) for cidr in visible_cidrs) if s}
     )
     return {
+        # (Q282, EB) a caller without every subnet sees D2's file read-only
+        "needs_all_subnets": D2_NEEDS_ALL if not current_user.all_subnets else "",
         "config_unavailable": cfg is None,
         "forward_domains": d2cfg.get("forward-ddns", {}).get("ddns-domains", []),
         "reverse_domains": d2cfg.get("reverse-ddns", {}).get("ddns-domains", []),
@@ -915,6 +973,8 @@ def _apply_d2_change(mutate_fn, done_phrase: str):
 @login_required
 @_admin_required
 def ddns_d2_domain_add():
+    if _d2_refused():
+        return redirect(url_for("ddns.ddns", tab="d2config"))
     direction = request.form.get("direction", "")
     name = request.form.get("name", "").strip()
     key_name = request.form.get("key_name", "").strip()
@@ -942,6 +1002,8 @@ def ddns_d2_domain_add():
 @login_required
 @_admin_required
 def ddns_d2_domain_remove():
+    if _d2_refused():
+        return redirect(url_for("ddns.ddns", tab="d2config"))
     direction = request.form.get("direction", "")
     name = request.form.get("name", "").strip()
     if direction not in ("forward", "reverse") or not name:
@@ -959,6 +1021,8 @@ def ddns_d2_domain_remove():
 @login_required
 @_admin_required
 def ddns_d2_tsig_add():
+    if _d2_refused():
+        return redirect(url_for("ddns.ddns", tab="d2config"))
     name = request.form.get("name", "").strip()
     algorithm = request.form.get("algorithm", "")
     secret = request.form.get("secret", "")
@@ -986,6 +1050,8 @@ def ddns_d2_tsig_add():
 @login_required
 @_admin_required
 def ddns_d2_tsig_remove():
+    if _d2_refused():
+        return redirect(url_for("ddns.ddns", tab="d2config"))
     name = request.form.get("name", "").strip()
     if not name:
         flash("Invalid request.", "error")

@@ -4,6 +4,7 @@
 <div class="page-header">
     <h1>{{ icon("hammer", "ico-lg") }} Planned maintenance</h1>
     <p>Take one node of the HA pair down for patching with a clean, HA-aware handover. Kea's own <code>ha-maintenance-start</code> goes to the server that <strong>keeps serving</strong>; its partner goes quiet.</p>
+    {%- if ha6_note %}<p class="form-hint">These actions are sent to kea-dhcp4. kea-dhcp6's HA state is shown here and is not operated from Jen.</p>{% endif %}
 </div>
 
 {% if not state %}

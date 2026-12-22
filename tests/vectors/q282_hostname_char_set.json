@@ -1,0 +1,4315 @@
+{
+ "note": "Q282 C8. What real kea-dhcp4 and kea-dhcp6 (3.0.5, 3.2.1, 3.3.4; both families gave one answer per pattern) answered to a subnet whose hostname-char-set is `pattern`: `takes` = `-t` accepted it and the daemon started, `refuses` = `-t` refused it ('is not a valid regular expression'). Source: pass/q282/s1/out/<version>/B6, B4, B2x6, B2x4, B4x6, B4x4 (`ids` are job:record id, one per version and family). Subnet-level answers only; deduplicated by pattern. No secret is in it.",
+ "cases": [
+  {
+   "pattern": "",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-empty",
+    "B6:B6-subnet-empty"
+   ]
+  },
+  {
+   "pattern": " ",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-100",
+    "B2x6:B26-100"
+   ]
+  },
+  {
+   "pattern": "\"",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-101",
+    "B2x6:B26-101"
+   ]
+  },
+  {
+   "pattern": "$",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-093",
+    "B2x6:B26-093"
+   ]
+  },
+  {
+   "pattern": "(",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-open-paren",
+    "B6:B6-subnet-open-paren"
+   ]
+  },
+  {
+   "pattern": ")",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-close-paren",
+    "B6:B6-subnet-close-paren"
+   ]
+  },
+  {
+   "pattern": ".",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-dot",
+    "B6:B6-subnet-dot"
+   ]
+  },
+  {
+   "pattern": "]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-lone-bracket-close",
+    "B6:B6-subnet-lone-bracket-close"
+   ]
+  },
+  {
+   "pattern": "^",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-092",
+    "B2x6:B26-092"
+   ]
+  },
+  {
+   "pattern": "_",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-115",
+    "B2x6:B26-115"
+   ]
+  },
+  {
+   "pattern": "a",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-plain-literal",
+    "B6:B6-subnet-plain-literal"
+   ]
+  },
+  {
+   "pattern": "x",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-117",
+    "B2x6:B26-117"
+   ]
+  },
+  {
+   "pattern": "{",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-curly-open",
+    "B6:B6-subnet-curly-open"
+   ]
+  },
+  {
+   "pattern": "|",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-020",
+    "B2x6:B26-020"
+   ]
+  },
+  {
+   "pattern": "}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-026",
+    "B2x6:B26-026"
+   ]
+  },
+  {
+   "pattern": "\u00e9",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-103",
+    "B2x6:B26-103"
+   ]
+  },
+  {
+   "pattern": "$*",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-014",
+    "B2x6:B26-014"
+   ]
+  },
+  {
+   "pattern": "()",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-empty-group",
+    "B4x4:B44-086",
+    "B4x6:B46-086",
+    "B6:B6-subnet-empty-group"
+   ]
+  },
+  {
+   "pattern": "(*",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-091",
+    "B4x6:B46-091"
+   ]
+  },
+  {
+   "pattern": "(+",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-092",
+    "B4x6:B46-092"
+   ]
+  },
+  {
+   "pattern": "(?",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-090",
+    "B4x6:B46-090"
+   ]
+  },
+  {
+   "pattern": "(a",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-080",
+    "B4x6:B46-080"
+   ]
+  },
+  {
+   "pattern": "*a",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-leading-star",
+    "B6:B6-subnet-leading-star"
+   ]
+  },
+  {
+   "pattern": "+a",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-plus-first",
+    "B6:B6-subnet-plus-first"
+   ]
+  },
+  {
+   "pattern": ".*",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-108",
+    "B4x6:B46-108"
+   ]
+  },
+  {
+   "pattern": ".+",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-109",
+    "B4x6:B46-109"
+   ]
+  },
+  {
+   "pattern": ".?",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-110",
+    "B4x6:B46-110"
+   ]
+  },
+  {
+   "pattern": "?a",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-question-first",
+    "B6:B6-subnet-question-first"
+   ]
+  },
+  {
+   "pattern": "\\ ",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-090",
+    "B2x6:B26-090"
+   ]
+  },
+  {
+   "pattern": "\\$",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-060",
+    "B2x6:B26-060"
+   ]
+  },
+  {
+   "pattern": "\\(",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-051",
+    "B2x6:B26-051"
+   ]
+  },
+  {
+   "pattern": "\\)",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-052",
+    "B2x6:B26-052"
+   ]
+  },
+  {
+   "pattern": "\\*",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-055",
+    "B2x6:B26-055"
+   ]
+  },
+  {
+   "pattern": "\\+",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-056",
+    "B2x6:B26-056"
+   ]
+  },
+  {
+   "pattern": "\\-",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-089",
+    "B2x6:B26-089"
+   ]
+  },
+  {
+   "pattern": "\\.",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-escaped-dot",
+    "B4x4:B44-116",
+    "B4x6:B46-116",
+    "B6:B6-subnet-escaped-dot"
+   ]
+  },
+  {
+   "pattern": "\\0",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-063",
+    "B2x6:B26-063"
+   ]
+  },
+  {
+   "pattern": "\\1",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-061",
+    "B2x6:B26-061"
+   ]
+  },
+  {
+   "pattern": "\\<",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-070",
+    "B2x6:B26-070"
+   ]
+  },
+  {
+   "pattern": "\\>",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-071",
+    "B2x6:B26-071"
+   ]
+  },
+  {
+   "pattern": "\\?",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-057",
+    "B2x6:B26-057"
+   ]
+  },
+  {
+   "pattern": "\\A",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-069",
+    "B2x6:B26-069"
+   ]
+  },
+  {
+   "pattern": "\\B",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-072",
+    "B2x6:B26-072"
+   ]
+  },
+  {
+   "pattern": "\\C",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-077",
+    "B2x6:B26-077"
+   ]
+  },
+  {
+   "pattern": "\\G",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-075",
+    "B2x6:B26-075"
+   ]
+  },
+  {
+   "pattern": "\\K",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-074",
+    "B2x6:B26-074"
+   ]
+  },
+  {
+   "pattern": "\\N",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-080",
+    "B2x6:B26-080"
+   ]
+  },
+  {
+   "pattern": "\\Q",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-073",
+    "B2x6:B26-073"
+   ]
+  },
+  {
+   "pattern": "\\R",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-078",
+    "B2x6:B26-078"
+   ]
+  },
+  {
+   "pattern": "\\U",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-087",
+    "B2x6:B26-087"
+   ]
+  },
+  {
+   "pattern": "\\X",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-076",
+    "B2x6:B26-076"
+   ]
+  },
+  {
+   "pattern": "\\Z",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-067",
+    "B2x6:B26-067"
+   ]
+  },
+  {
+   "pattern": "\\[",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-053",
+    "B2x6:B26-053"
+   ]
+  },
+  {
+   "pattern": "\\\\",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-050",
+    "B2x6:B26-050"
+   ]
+  },
+  {
+   "pattern": "\\]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-054",
+    "B2x6:B26-054"
+   ]
+  },
+  {
+   "pattern": "\\^",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-059",
+    "B2x6:B26-059"
+   ]
+  },
+  {
+   "pattern": "\\_",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-088",
+    "B2x6:B26-088"
+   ]
+  },
+  {
+   "pattern": "\\a",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-064",
+    "B2x6:B26-064"
+   ]
+  },
+  {
+   "pattern": "\\d",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-digit",
+    "B6:B6-subnet-digit"
+   ]
+  },
+  {
+   "pattern": "\\e",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-065",
+    "B2x6:B26-065"
+   ]
+  },
+  {
+   "pattern": "\\h",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-079",
+    "B2x6:B26-079"
+   ]
+  },
+  {
+   "pattern": "\\n",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-066",
+    "B2x6:B26-066"
+   ]
+  },
+  {
+   "pattern": "\\s",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-space",
+    "B6:B6-subnet-space"
+   ]
+  },
+  {
+   "pattern": "\\t",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-tab-escape",
+    "B6:B6-subnet-tab-escape"
+   ]
+  },
+  {
+   "pattern": "\\w",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-word",
+    "B6:B6-subnet-word"
+   ]
+  },
+  {
+   "pattern": "\\z",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-068",
+    "B2x6:B26-068"
+   ]
+  },
+  {
+   "pattern": "\\{",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-005",
+    "B2x6:B26-005"
+   ]
+  },
+  {
+   "pattern": "\\|",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-058",
+    "B2x6:B26-058"
+   ]
+  },
+  {
+   "pattern": "^$",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-094",
+    "B2x6:B26-094"
+   ]
+  },
+  {
+   "pattern": "^*",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-013",
+    "B2x6:B26-013"
+   ]
+  },
+  {
+   "pattern": "a$",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-dollar",
+    "B6:B6-subnet-dollar"
+   ]
+  },
+  {
+   "pattern": "a)",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-081",
+    "B4x6:B46-081"
+   ]
+  },
+  {
+   "pattern": "a*",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-120",
+    "B2x6:B26-120"
+   ]
+  },
+  {
+   "pattern": "a+",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-119",
+    "B2x6:B26-119"
+   ]
+  },
+  {
+   "pattern": "a?",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-118",
+    "B2x6:B26-118"
+   ]
+  },
+  {
+   "pattern": "a\\",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-backslash-end",
+    "B4x4:B44-118",
+    "B4x6:B46-118",
+    "B6:B6-subnet-backslash-end"
+   ]
+  },
+  {
+   "pattern": "a{",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-024",
+    "B2x6:B26-024"
+   ]
+  },
+  {
+   "pattern": "a|",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-017",
+    "B2x6:B26-017"
+   ]
+  },
+  {
+   "pattern": "a}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-025",
+    "B2x6:B26-025"
+   ]
+  },
+  {
+   "pattern": "|*",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-096",
+    "B4x6:B46-096"
+   ]
+  },
+  {
+   "pattern": "|a",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-018",
+    "B2x6:B26-018"
+   ]
+  },
+  {
+   "pattern": "($)",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-099",
+    "B4x6:B46-099"
+   ]
+  },
+  {
+   "pattern": "(()",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-084",
+    "B4x6:B46-084"
+   ]
+  },
+  {
+   "pattern": "())",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-085",
+    "B4x6:B46-085"
+   ]
+  },
+  {
+   "pattern": "()*",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-015",
+    "B2x6:B26-015"
+   ]
+  },
+  {
+   "pattern": "(^)",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-098",
+    "B4x6:B46-098"
+   ]
+  },
+  {
+   "pattern": "[[]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-069",
+    "B4x6:B46-069"
+   ]
+  },
+  {
+   "pattern": "[]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-067",
+    "B4x6:B46-067"
+   ]
+  },
+  {
+   "pattern": "[^]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-caret-class-first",
+    "B6:B6-subnet-caret-class-first"
+   ]
+  },
+  {
+   "pattern": "[_]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-114",
+    "B2x6:B26-114"
+   ]
+  },
+  {
+   "pattern": "[a-",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-unterminated-class",
+    "B6:B6-subnet-unterminated-class"
+   ]
+  },
+  {
+   "pattern": "[\u00e9]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-104",
+    "B2x6:B26-104"
+   ]
+  },
+  {
+   "pattern": "\\\\\\",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-119",
+    "B4x6:B46-119"
+   ]
+  },
+  {
+   "pattern": "\\cA",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-081",
+    "B2x6:B26-081"
+   ]
+  },
+  {
+   "pattern": "\\x4",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-084",
+    "B2x6:B26-084"
+   ]
+  },
+  {
+   "pattern": "^*a",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-099",
+    "B2x6:B26-099"
+   ]
+  },
+  {
+   "pattern": "^a$",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-anchors",
+    "B6:B6-subnet-anchors"
+   ]
+  },
+  {
+   "pattern": "^|*",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-097",
+    "B4x6:B46-097"
+   ]
+  },
+  {
+   "pattern": "a\"b",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-102",
+    "B2x6:B26-102"
+   ]
+  },
+  {
+   "pattern": "a$b",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-098",
+    "B2x6:B26-098"
+   ]
+  },
+  {
+   "pattern": "a**",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-010",
+    "B2x6:B26-010"
+   ]
+  },
+  {
+   "pattern": "a*+",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-possessive",
+    "B6:B6-subnet-possessive"
+   ]
+  },
+  {
+   "pattern": "a*?",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-lazy-star",
+    "B6:B6-subnet-lazy-star"
+   ]
+  },
+  {
+   "pattern": "a+*",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-011",
+    "B2x6:B26-011"
+   ]
+  },
+  {
+   "pattern": "a+?",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-lazy-plus",
+    "B6:B6-subnet-lazy-plus"
+   ]
+  },
+  {
+   "pattern": "a.b",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-091",
+    "B2x6:B26-091"
+   ]
+  },
+  {
+   "pattern": "a?*",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-012",
+    "B2x6:B26-012"
+   ]
+  },
+  {
+   "pattern": "a?b",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-121",
+    "B2x6:B26-121"
+   ]
+  },
+  {
+   "pattern": "a\\b",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-word-boundary",
+    "B6:B6-subnet-word-boundary"
+   ]
+  },
+  {
+   "pattern": "a^b",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-097",
+    "B2x6:B26-097"
+   ]
+  },
+  {
+   "pattern": "a{2",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-bound-bad",
+    "B6:B6-subnet-bound-bad"
+   ]
+  },
+  {
+   "pattern": "(())",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-087",
+    "B4x6:B46-087"
+   ]
+  },
+  {
+   "pattern": "((a)",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-082",
+    "B4x6:B46-082"
+   ]
+  },
+  {
+   "pattern": "(.)*",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-112",
+    "B4x6:B46-112"
+   ]
+  },
+  {
+   "pattern": "(.*)",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-113",
+    "B4x6:B46-113"
+   ]
+  },
+  {
+   "pattern": "(^*)",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-094",
+    "B4x6:B46-094"
+   ]
+  },
+  {
+   "pattern": "(^a)",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-095",
+    "B2x6:B26-095"
+   ]
+  },
+  {
+   "pattern": "(a$)",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-096",
+    "B2x6:B26-096"
+   ]
+  },
+  {
+   "pattern": "(a))",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-083",
+    "B4x6:B46-083"
+   ]
+  },
+  {
+   "pattern": "(a)*",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-016",
+    "B2x6:B26-016"
+   ]
+  },
+  {
+   "pattern": "(a|)",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-022",
+    "B2x6:B26-022"
+   ]
+  },
+  {
+   "pattern": "(|*)",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-093",
+    "B4x6:B46-093"
+   ]
+  },
+  {
+   "pattern": "(|a)",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-021",
+    "B2x6:B26-021"
+   ]
+  },
+  {
+   "pattern": ".{2}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-111",
+    "B4x6:B46-111"
+   ]
+  },
+  {
+   "pattern": "[-a]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-033",
+    "B2x6:B26-033"
+   ]
+  },
+  {
+   "pattern": "[[a]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-070",
+    "B4x6:B46-070"
+   ]
+  },
+  {
+   "pattern": "[\\\\]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-037",
+    "B2x6:B26-037"
+   ]
+  },
+  {
+   "pattern": "[\\]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-036",
+    "B2x6:B26-036"
+   ]
+  },
+  {
+   "pattern": "[\\d]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-038",
+    "B2x6:B26-038"
+   ]
+  },
+  {
+   "pattern": "[]a]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-030",
+    "B2x6:B26-030"
+   ]
+  },
+  {
+   "pattern": "[^.]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-116",
+    "B2x6:B26-116"
+   ]
+  },
+  {
+   "pattern": "[^]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-068",
+    "B4x6:B46-068"
+   ]
+  },
+  {
+   "pattern": "[a-]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-032",
+    "B2x6:B26-032",
+    "B4x4:B44-064",
+    "B4x6:B46-064"
+   ]
+  },
+  {
+   "pattern": "[a[]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-071",
+    "B4x6:B46-071"
+   ]
+  },
+  {
+   "pattern": "[a]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-029",
+    "B2x6:B26-029"
+   ]
+  },
+  {
+   "pattern": "\\.\\.",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-117",
+    "B4x6:B46-117"
+   ]
+  },
+  {
+   "pattern": "\\u00",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-086",
+    "B2x6:B26-086"
+   ]
+  },
+  {
+   "pattern": "\\x41",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-hex-escape",
+    "B6:B6-subnet-hex-escape"
+   ]
+  },
+  {
+   "pattern": "\\xZZ",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-085",
+    "B2x6:B26-085"
+   ]
+  },
+  {
+   "pattern": "a**+",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-106",
+    "B4x6:B46-106"
+   ]
+  },
+  {
+   "pattern": "a+?*",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-107",
+    "B4x6:B46-107"
+   ]
+  },
+  {
+   "pattern": "a{0}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-003",
+    "B2x6:B26-003"
+   ]
+  },
+  {
+   "pattern": "a{1,",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-027",
+    "B2x6:B26-027"
+   ]
+  },
+  {
+   "pattern": "a{1}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-002",
+    "B2x6:B26-002"
+   ]
+  },
+  {
+   "pattern": "a{x}",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-001",
+    "B2x6:B26-001"
+   ]
+  },
+  {
+   "pattern": "a|*b",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-023",
+    "B2x6:B26-023"
+   ]
+  },
+  {
+   "pattern": "a||b",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-019",
+    "B2x6:B26-019"
+   ]
+  },
+  {
+   "pattern": "{1}a",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-008",
+    "B2x6:B26-008"
+   ]
+  },
+  {
+   "pattern": "((a))",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-124",
+    "B2x6:B26-124"
+   ]
+  },
+  {
+   "pattern": "(?:a)",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-noncap-group",
+    "B6:B6-subnet-noncap-group"
+   ]
+  },
+  {
+   "pattern": "(?>a)",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-atomic",
+    "B6:B6-subnet-atomic"
+   ]
+  },
+  {
+   "pattern": "(^|a)",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-100",
+    "B4x6:B46-100"
+   ]
+  },
+  {
+   "pattern": "(a)\\1",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-backreference",
+    "B6:B6-subnet-backreference"
+   ]
+  },
+  {
+   "pattern": "(a)\\2",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-062",
+    "B2x6:B26-062"
+   ]
+  },
+  {
+   "pattern": "(ab)+",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-122",
+    "B2x6:B26-122"
+   ]
+  },
+  {
+   "pattern": "(a|$)",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-101",
+    "B4x6:B46-101"
+   ]
+  },
+  {
+   "pattern": "(a|*)",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-095",
+    "B4x6:B46-095"
+   ]
+  },
+  {
+   "pattern": "(a|b)",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-alternation",
+    "B6:B6-subnet-alternation"
+   ]
+  },
+  {
+   "pattern": "({1})",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-032",
+    "B4x6:B46-032"
+   ]
+  },
+  {
+   "pattern": "[%--]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-058",
+    "B4x6:B46-058"
+   ]
+  },
+  {
+   "pattern": "[+--]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-057",
+    "B4x6:B46-057"
+   ]
+  },
+  {
+   "pattern": "[---]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-060",
+    "B4x6:B46-060"
+   ]
+  },
+  {
+   "pattern": "[--/]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-061",
+    "B4x6:B46-061"
+   ]
+  },
+  {
+   "pattern": "[--a]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-056",
+    "B4x6:B46-056"
+   ]
+  },
+  {
+   "pattern": "[.--]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-059",
+    "B4x6:B46-059"
+   ]
+  },
+  {
+   "pattern": "[A-z]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-049",
+    "B2x6:B26-049"
+   ]
+  },
+  {
+   "pattern": "[[.]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-077",
+    "B4x6:B46-077"
+   ]
+  },
+  {
+   "pattern": "[[:]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-074",
+    "B4x6:B46-074"
+   ]
+  },
+  {
+   "pattern": "[[=]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-079",
+    "B4x6:B46-079"
+   ]
+  },
+  {
+   "pattern": "[]-a]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-065",
+    "B4x6:B46-065"
+   ]
+  },
+  {
+   "pattern": "[^]a]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-031",
+    "B2x6:B26-031"
+   ]
+  },
+  {
+   "pattern": "[a--]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-035",
+    "B2x6:B26-035"
+   ]
+  },
+  {
+   "pattern": "[a-[]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-072",
+    "B4x6:B46-072"
+   ]
+  },
+  {
+   "pattern": "[a-a]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-048",
+    "B2x6:B26-048"
+   ]
+  },
+  {
+   "pattern": "[z-a]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-dash-range-bad",
+    "B6:B6-subnet-dash-range-bad"
+   ]
+  },
+  {
+   "pattern": "\\(a\\)",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-114",
+    "B4x6:B46-114"
+   ]
+  },
+  {
+   "pattern": "\\p{L}",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-unicode-prop",
+    "B6:B6-subnet-unicode-prop"
+   ]
+  },
+  {
+   "pattern": "\\{a\\}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-115",
+    "B4x6:B46-115"
+   ]
+  },
+  {
+   "pattern": "a*{2}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-030",
+    "B4x6:B46-030"
+   ]
+  },
+  {
+   "pattern": "a+{2}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-103",
+    "B4x6:B46-103"
+   ]
+  },
+  {
+   "pattern": "a?{2}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-104",
+    "B4x6:B46-104"
+   ]
+  },
+  {
+   "pattern": "a{ 1}",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-023",
+    "B4x6:B46-023"
+   ]
+  },
+  {
+   "pattern": "a{+1}",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-027",
+    "B4x6:B46-027"
+   ]
+  },
+  {
+   "pattern": "a{,3}",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-000",
+    "B2x6:B26-000"
+   ]
+  },
+  {
+   "pattern": "a{-1}",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-026",
+    "B4x6:B46-026"
+   ]
+  },
+  {
+   "pattern": "a{1 }",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-024",
+    "B4x6:B46-024"
+   ]
+  },
+  {
+   "pattern": "a{1,2",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-028",
+    "B2x6:B26-028"
+   ]
+  },
+  {
+   "pattern": "a{1}*",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-029",
+    "B4x6:B46-029"
+   ]
+  },
+  {
+   "pattern": "a{1}?",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-102",
+    "B4x6:B46-102"
+   ]
+  },
+  {
+   "pattern": "a{2,}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-bound-2-open",
+    "B6:B6-subnet-bound-2-open"
+   ]
+  },
+  {
+   "pattern": "a{2}+",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-105",
+    "B4x6:B46-105"
+   ]
+  },
+  {
+   "pattern": "a|b|c",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-089",
+    "B4x6:B46-089"
+   ]
+  },
+  {
+   "pattern": "a|{1}",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-031",
+    "B4x6:B46-031"
+   ]
+  },
+  {
+   "pattern": "(?!a)b",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-neg-lookahead",
+    "B6:B6-subnet-neg-lookahead"
+   ]
+  },
+  {
+   "pattern": "(?#x)a",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-comment-group",
+    "B6:B6-subnet-comment-group"
+   ]
+  },
+  {
+   "pattern": "(?=a)b",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-lookahead",
+    "B6:B6-subnet-lookahead"
+   ]
+  },
+  {
+   "pattern": "(a){1}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-033",
+    "B4x6:B46-033"
+   ]
+  },
+  {
+   "pattern": "(a|)|b",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-088",
+    "B4x6:B46-088"
+   ]
+  },
+  {
+   "pattern": "[[.a]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-078",
+    "B4x6:B46-078"
+   ]
+  },
+  {
+   "pattern": "[[::]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-075",
+    "B4x6:B46-075"
+   ]
+  },
+  {
+   "pattern": "[^]-a]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-066",
+    "B4x6:B46-066"
+   ]
+  },
+  {
+   "pattern": "[^a-z]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-106",
+    "B2x6:B26-106"
+   ]
+  },
+  {
+   "pattern": "[a-z-]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-054",
+    "B4x6:B46-054"
+   ]
+  },
+  {
+   "pattern": "[a\\-z]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-039",
+    "B2x6:B26-039"
+   ]
+  },
+  {
+   "pattern": "\\D\\W\\S",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-upper-class-escape",
+    "B6:B6-subnet-upper-class-escape"
+   ]
+  },
+  {
+   "pattern": "\\u0041",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-unicode-escape",
+    "B6:B6-subnet-unicode-escape"
+   ]
+  },
+  {
+   "pattern": "\\u00e9",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-105",
+    "B2x6:B26-105"
+   ]
+  },
+  {
+   "pattern": "\\x{41}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-083",
+    "B2x6:B26-083"
+   ]
+  },
+  {
+   "pattern": "a{1,1}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-021",
+    "B4x6:B46-021"
+   ]
+  },
+  {
+   "pattern": "a{2,2}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-022",
+    "B4x6:B46-022"
+   ]
+  },
+  {
+   "pattern": "a{2,3}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-bound-2-3",
+    "B6:B6-subnet-bound-2-3"
+   ]
+  },
+  {
+   "pattern": "a{255}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-000",
+    "B4x6:B46-000"
+   ]
+  },
+  {
+   "pattern": "a{256}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-001",
+    "B4x6:B46-001"
+   ]
+  },
+  {
+   "pattern": "a{3,2}",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-bound-reverse",
+    "B6:B6-subnet-bound-reverse"
+   ]
+  },
+  {
+   "pattern": "(((a)))",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-125",
+    "B2x6:B26-125"
+   ]
+  },
+  {
+   "pattern": "(ab){2}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-123",
+    "B2x6:B26-123"
+   ]
+  },
+  {
+   "pattern": "[[.-.]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-046",
+    "B2x6:B26-046",
+    "B4x4:B44-036",
+    "B4x6:B46-036"
+   ]
+  },
+  {
+   "pattern": "[[.].]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-037",
+    "B4x6:B46-037"
+   ]
+  },
+  {
+   "pattern": "[[.^.]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-038",
+    "B4x6:B46-038"
+   ]
+  },
+  {
+   "pattern": "[[.a.]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-collate",
+    "B6:B6-subnet-collate"
+   ]
+  },
+  {
+   "pattern": "[[:<:]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-138",
+    "B2x6:B26-138"
+   ]
+  },
+  {
+   "pattern": "[[:>:]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-139",
+    "B2x6:B26-139"
+   ]
+  },
+  {
+   "pattern": "[[:d:]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-045",
+    "B4x6:B46-045"
+   ]
+  },
+  {
+   "pattern": "[[:l:]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-048",
+    "B4x6:B46-048"
+   ]
+  },
+  {
+   "pattern": "[[:s:]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-047",
+    "B4x6:B46-047"
+   ]
+  },
+  {
+   "pattern": "[[:u:]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-049",
+    "B4x6:B46-049"
+   ]
+  },
+  {
+   "pattern": "[[:w:]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-046",
+    "B4x6:B46-046"
+   ]
+  },
+  {
+   "pattern": "[[=a=]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-equiv",
+    "B6:B6-subnet-equiv"
+   ]
+  },
+  {
+   "pattern": "[^a-z]+",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-113",
+    "B2x6:B26-113"
+   ]
+  },
+  {
+   "pattern": "[a-b-c]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-062",
+    "B4x6:B46-062"
+   ]
+  },
+  {
+   "pattern": "[a-z--]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-055",
+    "B4x6:B46-055"
+   ]
+  },
+  {
+   "pattern": "[a-z-9]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-034",
+    "B2x6:B26-034"
+   ]
+  },
+  {
+   "pattern": "\\o{101}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-082",
+    "B2x6:B26-082"
+   ]
+  },
+  {
+   "pattern": "a{1, 2}",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-025",
+    "B4x6:B46-025"
+   ]
+  },
+  {
+   "pattern": "a{1000}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-002",
+    "B4x6:B46-002"
+   ]
+  },
+  {
+   "pattern": "a{1}{2}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-009",
+    "B2x6:B26-009"
+   ]
+  },
+  {
+   "pattern": "a{2,3}b",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-004",
+    "B2x6:B26-004"
+   ]
+  },
+  {
+   "pattern": "x{1,2}y",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-035",
+    "B4x6:B46-035"
+   ]
+  },
+  {
+   "pattern": "(?P<x>a)",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-named-group",
+    "B6:B6-subnet-named-group"
+   ]
+  },
+  {
+   "pattern": "[[.zz.]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-040",
+    "B4x6:B46-040"
+   ]
+  },
+  {
+   "pattern": "[[=a=]b]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-047",
+    "B2x6:B26-047"
+   ]
+  },
+  {
+   "pattern": "a{00001}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-020",
+    "B4x6:B46-020"
+   ]
+  },
+  {
+   "pattern": "a{1}b{2}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-028",
+    "B4x6:B46-028"
+   ]
+  },
+  {
+   "pattern": "a{2,255}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-010",
+    "B4x6:B46-010"
+   ]
+  },
+  {
+   "pattern": "a{2,256}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-011",
+    "B4x6:B46-011"
+   ]
+  },
+  {
+   "pattern": "a{32767}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-003",
+    "B4x6:B46-003"
+   ]
+  },
+  {
+   "pattern": "a{32768}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-004",
+    "B4x6:B46-004"
+   ]
+  },
+  {
+   "pattern": "a{65535}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-005",
+    "B4x6:B46-005"
+   ]
+  },
+  {
+   "pattern": "a{65536}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-006",
+    "B2x6:B26-006"
+   ]
+  },
+  {
+   "pattern": "a{65537}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-006",
+    "B4x6:B46-006"
+   ]
+  },
+  {
+   "pattern": "(?i)[a-z]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-inline-flag",
+    "B6:B6-subnet-inline-flag"
+   ]
+  },
+  {
+   "pattern": "[:alpha:]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-042",
+    "B2x6:B26-042"
+   ]
+  },
+  {
+   "pattern": "[[.a.]-z]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-041",
+    "B4x6:B46-041"
+   ]
+  },
+  {
+   "pattern": "[[=a=]-z]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-044",
+    "B4x6:B46-044"
+   ]
+  },
+  {
+   "pattern": "[a-[.z.]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-043",
+    "B4x6:B46-043"
+   ]
+  },
+  {
+   "pattern": "[a-b-c-d]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-063",
+    "B4x6:B46-063"
+   ]
+  },
+  {
+   "pattern": "a{100000}",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-007",
+    "B4x6:B46-007"
+   ]
+  },
+  {
+   "pattern": "a{2,1000}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-012",
+    "B4x6:B46-012"
+   ]
+  },
+  {
+   "pattern": "a{65536,}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-018",
+    "B4x6:B46-018"
+   ]
+  },
+  {
+   "pattern": "(a|b){2,3}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-034",
+    "B4x6:B46-034"
+   ]
+  },
+  {
+   "pattern": "[[:alpha:]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-041",
+    "B2x6:B26-041"
+   ]
+  },
+  {
+   "pattern": "[[:alpha]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-076",
+    "B4x6:B46-076"
+   ]
+  },
+  {
+   "pattern": "[[:word:]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-136",
+    "B2x6:B26-136"
+   ]
+  },
+  {
+   "pattern": "[^a-z0-9-]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-112",
+    "B2x6:B26-112"
+   ]
+  },
+  {
+   "pattern": "a{0,65536}",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-016",
+    "B4x6:B46-016"
+   ]
+  },
+  {
+   "pattern": "a{2,32767}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-013",
+    "B4x6:B46-013"
+   ]
+  },
+  {
+   "pattern": "a{2,32768}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-014",
+    "B4x6:B46-014"
+   ]
+  },
+  {
+   "pattern": "a{2,65535}",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-015",
+    "B4x6:B46-015"
+   ]
+  },
+  {
+   "pattern": "a{2,65536}",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-007",
+    "B2x6:B26-007"
+   ]
+  },
+  {
+   "pattern": "[[.space.]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-039",
+    "B4x6:B46-039"
+   ]
+  },
+  {
+   "pattern": "[[:ALPHA:]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-044",
+    "B2x6:B26-044"
+   ]
+  },
+  {
+   "pattern": "[[:AlPhA:]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-050",
+    "B4x6:B46-050"
+   ]
+  },
+  {
+   "pattern": "[[:alpha:]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-posix-alpha",
+    "B6:B6-subnet-posix-alpha"
+   ]
+  },
+  {
+   "pattern": "[[:blank:]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-132",
+    "B2x6:B26-132"
+   ]
+  },
+  {
+   "pattern": "[[:cntrl:]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-133",
+    "B2x6:B26-133"
+   ]
+  },
+  {
+   "pattern": "[[:digit:]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-130",
+    "B2x6:B26-130"
+   ]
+  },
+  {
+   "pattern": "[[:graph:]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-134",
+    "B2x6:B26-134"
+   ]
+  },
+  {
+   "pattern": "[[:lower:]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-129",
+    "B2x6:B26-129"
+   ]
+  },
+  {
+   "pattern": "[[:print:]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-135",
+    "B2x6:B26-135"
+   ]
+  },
+  {
+   "pattern": "[[:punct:]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-127",
+    "B2x6:B26-127"
+   ]
+  },
+  {
+   "pattern": "[[:space:]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-126",
+    "B2x6:B26-126"
+   ]
+  },
+  {
+   "pattern": "[[:upper:]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-128",
+    "B2x6:B26-128"
+   ]
+  },
+  {
+   "pattern": "a{1,100000}",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-019",
+    "B4x6:B46-019"
+   ]
+  },
+  {
+   "pattern": "(?<n>a)\\k<n>",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-named-backref",
+    "B6:B6-subnet-named-backref"
+   ]
+  },
+  {
+   "pattern": "[[.hyphen.]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-045",
+    "B2x6:B26-045"
+   ]
+  },
+  {
+   "pattern": "[[:alnum:]_]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-137",
+    "B2x6:B26-137"
+   ]
+  },
+  {
+   "pattern": "[[:alpha :]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-051",
+    "B4x6:B46-051"
+   ]
+  },
+  {
+   "pattern": "[[:alpha:]-]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-052",
+    "B4x6:B46-052"
+   ]
+  },
+  {
+   "pattern": "[[:alpha:]]+",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-140",
+    "B2x6:B26-140"
+   ]
+  },
+  {
+   "pattern": "[[:nosuch:]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-posix-bad-name",
+    "B6:B6-subnet-posix-bad-name"
+   ]
+  },
+  {
+   "pattern": "[[:xdigit:]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-131",
+    "B2x6:B26-131"
+   ]
+  },
+  {
+   "pattern": "[[.a.]-[.z.]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-042",
+    "B4x6:B46-042"
+   ]
+  },
+  {
+   "pattern": "[[:alpha:]-z]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-040",
+    "B2x6:B26-040"
+   ]
+  },
+  {
+   "pattern": "[a-[:alpha:]]",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-053",
+    "B4x6:B46-053"
+   ]
+  },
+  {
+   "pattern": "a{2147483647}",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-008",
+    "B4x6:B46-008"
+   ]
+  },
+  {
+   "pattern": "a{2147483648}",
+   "level": "subnet",
+   "kea": "refuses",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-009",
+    "B4x6:B46-009"
+   ]
+  },
+  {
+   "pattern": "[^-A-Za-z0-9.]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-109",
+    "B2x6:B26-109"
+   ]
+  },
+  {
+   "pattern": "[^A-Za-z0-9.-]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-kea-example",
+    "B6:B6-subnet-kea-example"
+   ]
+  },
+  {
+   "pattern": "[^[:alnum:].-]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-110",
+    "B2x6:B26-110",
+    "B4:B4-subnet-posix-alnum-neg",
+    "B6:B6-subnet-posix-alnum-neg"
+   ]
+  },
+  {
+   "pattern": "[^a-zA-Z0-9.-]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-108",
+    "B2x6:B26-108"
+   ]
+  },
+  {
+   "pattern": "a{65536,65536}",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-017",
+    "B4x6:B46-017"
+   ]
+  },
+  {
+   "pattern": "[^A-Za-z0-9.\\-]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-escaped-dash",
+    "B6:B6-subnet-escaped-dash"
+   ]
+  },
+  {
+   "pattern": "[^A-Za-z0-9._-]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-107",
+    "B2x6:B26-107"
+   ]
+  },
+  {
+   "pattern": "[^[:alnum:]._-]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-111",
+    "B2x6:B26-111"
+   ]
+  },
+  {
+   "pattern": "[[:alpha:][.a.]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4x4:B44-073",
+    "B4x6:B46-073"
+   ]
+  },
+  {
+   "pattern": "[[:alpha:][:digit:]]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B2x4:B24-043",
+    "B2x6:B26-043"
+   ]
+  },
+  {
+   "pattern": "[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]",
+   "level": "subnet",
+   "kea": "takes",
+   "versions": [
+    "3.0.5",
+    "3.2.1",
+    "3.3.4"
+   ],
+   "ids": [
+    "B4:B4-subnet-class-1000",
+    "B6:B6-subnet-class-1000"
+   ]
+  }
+ ]
+}

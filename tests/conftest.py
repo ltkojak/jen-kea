@@ -609,6 +609,7 @@ def clear_kea_health_cache():
     from jen.services import kea
 
     kea._HEALTH_CACHE.clear()
+    kea._LAST_HA6.clear()  # (Q282, H11) what the alert loop last learned of kea-dhcp6's HA state
 
 
 @pytest.fixture(autouse=True)

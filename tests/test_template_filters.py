@@ -255,6 +255,10 @@ class TestNoBareCountInATemplate:
         ("settings_kea.html", "kea_ca.refused"): "a list of sentences joined with '; '",
         ("_write_mode_badge.html", "badge-reserved"): "a CSS class name (the transport badge's tone), not a count",
         ("_write_mode_badge.html", "transport_refused"): "a sentence (a remembered refusal, in Kea's own words)",
+        (
+            "_write_mode_badge.html",
+            "transport6_refused",
+        ): "(Q282) the same sentence for kea-dhcp6, the second row of the badge",
         ("settings_kea.html", "badge-reserved"): "a CSS class name (the transport badge's tone), not a count",
         ("settings_kea.html", "c.refused"): "a sentence (a remembered refusal, in Kea's own words)",
         ("settings_kea.html", "get('test_detail') or 'refused'"): "a sentence: Kea's own words",

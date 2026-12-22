@@ -45,7 +45,7 @@
 <div class="card u-fd6601">
     <div class="card-header"><span class="card-title">{{ icon("zap") }} Restore this revision</span></div>
     <p class="u-58b17f">
-        Re-applies this exact config to {{ server.name }} and restarts Kea{{ ' dhcp6' if rev.service == 'dhcp6' else '' }}.
+        Re-applies this exact config to {{ server.name }} and {% if rev.service == 'dhcp6' %}restarts kea-dhcp6 on a server changed over SSH; a server on Live API takes it with no restart{% else %}restarts Kea{% endif %}.
         It is validated with <code>kea-{{ rev.service }} -t</code> first, and refused if the live config changed
         since this page loaded.
         {% if is_latest %}<br><strong>This is already the current revision.</strong>{% endif %}

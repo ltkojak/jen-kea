@@ -146,4 +146,11 @@ class TestTheProbeMarksItsSentence:
                     hits.append(p.relative_to(root).as_posix())
         assert hits == ["jen/services/kea_api_config.py"], hits
         source = (root / "jen/services/kea_api_config.py").read_text(encoding="utf-8")
-        assert source.count("PROBE_KEY.format(") == 2, "one reader (`stored_probe`) and one writer (`store_probe`)"
+        # (Q282) the key is built in ONE function, `probe_key`, from the server and the daemon; it has one reader (`stored_probe`) and one writer (`store_probe`), for both daemons
+        assert source.count("PROBE_KEY.format(") == 0
+        assert source.count('(PROBE_KEY6 if service == "dhcp6" else PROBE_KEY).format(server_id)') == 1
+        calls = 0
+        for folder in ("jen", "plugins"):
+            for p in sorted((root / folder).rglob("*.py")):
+                calls += p.read_text(encoding="utf-8").count("probe_key(")
+        assert calls == 3, "the definition, one reader (`stored_probe`) and one writer (`store_probe`)"

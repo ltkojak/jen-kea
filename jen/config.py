@@ -942,6 +942,8 @@ class AppConfig:
                 # Q212 (BB3 a): how a change reaches this server - api | file | off. NOT an identity key and NOT a destination key (no step-up, no identity guard);
                 # None when the section never carried it, which `kea_api_config.declared_transport` reads as today's behavior (file with SSH, else off).
                 "config_transport": cfg.get("kea", "config_transport", fallback=None),
+                # (Q282, T1) kea-dhcp6's own write mode: `api`, or absent (`kea_api_config.declared_transport(server, "dhcp6")`). Like `config_transport` it is no identity key and no destination key.
+                "config_transport6": cfg.get("kea", "config_transport6", fallback=None),
             }
         ]
         # v5.19.1 — gap-tolerant: a `while has_section(kea_server_n): n +=
@@ -989,6 +991,7 @@ class AppConfig:
                     "kea_conf": cfg.get(sec, "kea_conf", fallback="/etc/kea/kea-dhcp4.conf"),
                     "role": cfg.get(sec, "role", fallback="standby"),
                     "config_transport": cfg.get(sec, "config_transport", fallback=None),
+                    "config_transport6": cfg.get(sec, "config_transport6", fallback=None),
                 }
             )
         return servers

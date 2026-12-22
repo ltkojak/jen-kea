@@ -7,7 +7,7 @@
     <p>{{ subnet.name }} — {{ subnet.cidr }}{% if family == 'v6' and kea.shared_network %} — shared network {{ kea.shared_network }}{% endif %}</p>
 </div>
 
-<div class="alert alert-warning">{{ icon("triangle-alert") }} Changes will modify <code>{{ 'kea-dhcp6.conf' if family == 'v6' else 'kea-dhcp4.conf' }}</code> on your Kea server and restart the Kea{{ ' IPv6' if family == 'v6' else '' }} service. Kea will be briefly unavailable during restart.{% if family != 'v6' %} If Jen runs on the same host as Kea, the Jen web UI may also briefly drop.{% endif %} <strong>Leave any field at its current value or blank to leave it unchanged.</strong></div>
+<div class="alert alert-warning">{{ icon("triangle-alert") }} Changes will modify <code>{{ 'kea-dhcp6.conf' if family == 'v6' else 'kea-dhcp4.conf' }}</code> on your Kea server{% if family == 'v6' %}. Jen restarts kea-dhcp6 on a server changed over SSH; a server on Live API takes it with no restart.{% else %} and restart the Kea service. Kea will be briefly unavailable during restart.{% endif %}{% if family != 'v6' %} If Jen runs on the same host as Kea, the Jen web UI may also briefly drop.{% endif %} <strong>Leave any field at its current value or blank to leave it unchanged.</strong></div>
 
 <div class="card u-48a0d2">
     <form data-guard-unsaved method="POST" id="edit-subnet-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% for sid, sha in kea.base_shas.items() %}<input type="hidden" name="base_sha_{{ sid }}" value="{{ sha or '' }}">{% endfor %}{% if family == 'v6' %}<input type="hidden" name="opened" value="{{ kea.opened }}">{% endif %}
@@ -25,9 +25,16 @@
             {% endif %}
             {% if kea.pools|length > 1 %}
             <div class="form-hint u-52df2b" id="f-pool-hint3">
+                {% if family == 'v6' %}
+                {# (Q282, EF) the hint said the rest is "preserved as-is when you save", which a changed primary pool makes untrue: the list is written to every server as shown (the PD section's sentence) #}
+                {{ icon("triangle-alert") }} This subnet has {{ kea.pools|length }} pools in Kea. Only the first
+                ({{ kea.pools[0] }}) is editable here; the rest ({{ kea.pools[1:]|join(', ') }}) are kept with it.
+                A pool list you change here is written to every Kea server as this page shows it.
+                {% else %}
                 {{ icon("triangle-alert") }} This subnet has {{ kea.pools|length }} pools in Kea. Only the first
                 ({{ kea.pools[0] }}) is editable here — the rest
                 ({{ kea.pools[1:]|join(', ') }}) will be preserved as-is when you save.
+                {% endif %}
             </div>
             <input type="hidden" name="extra_pools" value="{{ kea.pools[1:]|join('|') }}">
             {% endif %}
@@ -201,9 +208,9 @@
 {% if family == 'v6' %}
 <div class="card danger-card" id="delete-subnet-section">
     <div class="card-header"><span class="card-title">{{ icon("trash") }} Delete this subnet</span></div>
-    <p class="form-hint u-761d3a">Removes {{ subnet.name }} ({{ subnet.cidr }}) from kea-dhcp6.conf on every Kea server and from Jen's own record, and restarts Kea IPv6. A subnet that still has leases or reservations is refused. This cannot be undone.</p>
+    <p class="form-hint u-761d3a">Removes {{ subnet.name }} ({{ subnet.cidr }}) from kea-dhcp6.conf on every Kea server and from Jen's own record. Jen restarts kea-dhcp6 on a server changed over SSH; a server on Live API takes it with no restart. A subnet that still has leases or reservations is refused. This cannot be undone.</p>
     <form method="POST" action="/subnets/delete6/{{ subnet_id }}"
-          data-confirm="Delete IPv6 subnet '{{ subnet.name }}' ({{ subnet.cidr }})? This removes it from kea-dhcp6.conf and restarts Kea IPv6. This cannot be undone." data-confirm-label="Delete"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          data-confirm="Delete IPv6 subnet '{{ subnet.name }}' ({{ subnet.cidr }})? This removes it from kea-dhcp6.conf; kea-dhcp6 restarts on a server changed over SSH, and a server on Live API takes it with no restart. This cannot be undone." data-confirm-label="Delete"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="btn btn-sm u-be83f6">{{ icon("trash") }} Delete subnet</button>
     </form>
 </div>

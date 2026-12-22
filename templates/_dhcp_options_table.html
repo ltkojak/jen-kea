@@ -35,7 +35,8 @@
                 {% if r.custom %}<span class="badge u-d6f005">custom</span>{% endif %}
                 {% if r.managed %}<span class="badge badge-warning" title="Owned by the Edit Subnet form">managed by Edit form</span>{% endif %}
             </td>
-            <td  class="mono u-6259b6">{{ r.data }}</td>
+            <td  class="mono u-6259b6">{{ r.data }}
+                {% if r.bare_comma %}<div class="form-hint">Kea sends this value only up to its first comma. Save it here to send all of it.</div>{% endif %}</td>
             <td style="padding:6px;white-space:nowrap;">
                 {% if r.space is defined and r.space != 'dhcp6' %}
                 <span class="muted">option space {{ r.space }}, not edited here</span>

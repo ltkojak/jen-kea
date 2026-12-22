@@ -15,6 +15,19 @@ MODE_SENTENCES = {
     "off": "Jen monitors this server and never changes its configuration.",
 }
 
+# (Q282, T5) the same three sentences for kea-dhcp6, whose own write mode is chosen on its own block of the card. kea-dhcp4's sentences above do not change.
+MODE_SENTENCES6 = {
+    "api": MODE_SENTENCES["api"],
+    "file": "Jen rewrites kea-dhcp6.conf over SSH, validates it, and restarts kea-dhcp6. The 5.x way.",
+    "off": "Jen monitors this server and never changes its configuration (set on its kea-dhcp4 block: it covers kea-dhcp6 too).",
+}
+
+
+def mode_sentences(service: str = "dhcp4") -> dict:
+    """The sentences of the three modes for one daemon."""
+    return MODE_SENTENCES6 if service == "dhcp6" else MODE_SENTENCES
+
+
 # What the operator accepts, once each (the card's row 3 and the switch's consents).
 CONSENT_TEXTS = {
     "consent_rendering": "Kea will rewrite its config file in its own format; comments and key order are lost",
@@ -43,18 +56,23 @@ PROOF_SENTENCES = {
     "none-before": "written at {written}, before the daemon's last load at {loaded}, but the daemon does not run it",
     "no-daemon": "written at {written}; the daemon's own load time could not be read",
     "no-clock": "cannot be proved: helper build 22 needed for the daemon's own load time (press Update helper)",
+    "no-clock6": "cannot be proved: helper build 23 needed for kea-dhcp6's own load time (press Update helper)",  # (Q282, T4)
     "unreadable": "the file on the host could not be read",
     "no-file": "no SSH host: there is no file to prove",
 }
 
 
-def proof_sentence(how, written="", loaded="", after=True):
+def proof_sentence(how, written="", loaded="", after=True, service="dhcp4"):
     """The sentence for a stored proof (`how`, the two preformatted times, and whether the file is the NEWER of the two); "" for a result that records none (one stored before the proof existed)."""
     if not how:
         return ""
     key = how
     if how == "none":
-        key = ("none" if after else "none-before") if written and loaded else ("no-daemon" if written else "no-clock")
+        key = (
+            ("none" if after else "none-before")
+            if written and loaded
+            else ("no-daemon" if written else ("no-clock6" if service == "dhcp6" else "no-clock"))
+        )
     return PROOF_SENTENCES.get(key, "").format(written=written, loaded=loaded)
 
 

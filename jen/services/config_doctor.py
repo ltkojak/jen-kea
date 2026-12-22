@@ -791,6 +791,63 @@ def _where(name: str) -> str:
     return f"[{name}]"
 
 
+def _check_config_transport6(jen_cfg, section: str) -> list[Finding]:
+    """(Q282, T6) The `config_transport6` key of one server section: kea-dhcp6's own write mode, exactly `api` or absent. Anything else reads as absent (kea-dhcp6 stays on the file path, today's behavior) and is
+    named. `api` asks kea-dhcp6 at ITS address (`[kea6] api_url` for the primary, `[kea_server_N] api6_url` for another; the Control Agent's own where `[kea]` is in Control Agent mode), never at kea-dhcp4's: a
+    server whose kea-dhcp6 is on Live API and has none is named, as a kea-dhcp4 one is. A server that is Read-only is Read-only for both daemons, and the Doctor says that kea-dhcp6's key changes nothing there."""
+    if not jen_cfg.has_option(section, "config_transport6"):
+        return []
+    value = jen_cfg.get(section, "config_transport6", fallback="", raw=True).strip()
+    if value == "":
+        return []
+    if value != "api":
+        return [
+            _finding(
+                "config-transport6-unrecognized",
+                "warn",
+                "kea-dhcp6's write mode is not a value Jen knows",
+                f"[{section}] config_transport6 is {value!r}. Jen reads it as absent: kea-dhcp6 stays on File over SSH where the server has an SSH host. Write exactly `api` (lower case), or switch kea-dhcp6 from its block of the server's Write mode card.",
+                f"[{section}] config_transport6",
+                fix_url="/settings/kea",
+                why="A value that is not spelled exactly never grants a write path.",
+            )
+        ]
+    out: list[Finding] = []
+    from jen.services import credentials as _cred
+
+    name = "kea6" if section == "kea" else f"server_{section.rsplit('_', 1)[1]}_v6"
+    try:
+        url = _cred.resolve(jen_cfg)[name].url
+    except Exception:  # an endpoint the resolver does not name is one with no address
+        url = ""
+    if not str(url or "").strip():
+        out.append(
+            _finding(
+                "config-transport6-api-without-address",
+                "warn",
+                "kea-dhcp6 on Live API needs its own address",
+                f"[{section}] config_transport6 is `api` (kea-dhcp6 on Live API), but this server has no kea-dhcp6 address, so a change to kea-dhcp6 cannot be sent: the whole change set stops with an error.",
+                f"[{section}] api6_url" if section != "kea" else "[kea6] api_url",
+                fix_url="/settings/kea",
+                why="Live API asks the daemon itself; without kea-dhcp6's address there is nothing to ask. Add it (Settings → Kea → Kea6 Control Socket), or switch kea-dhcp6 back to File over SSH from its block of the Write mode card.",
+            )
+        )
+    raw = jen_cfg.get(section, "config_transport", fallback="", raw=True).strip()
+    if raw not in ("", "api", "file"):
+        out.append(
+            _finding(
+                "config-transport6-under-read-only",
+                "info",
+                "kea-dhcp6's write mode changes nothing on a Read-only server",
+                f"[{section}] config_transport6 is `api`, but [{section}] config_transport is {raw!r}, which reads as Read-only for both daemons: nothing is written to kea-dhcp6 either.",
+                f"[{section}] config_transport6",
+                fix_url="/settings/kea",
+                why="A server's Read-only covers kea-dhcp4 and kea-dhcp6.",
+            )
+        )
+    return out
+
+
 def _check_config_transport(jen_cfg) -> list[Finding]:
     """Q212 (BB3 a): the `config_transport` key of `[kea]` and every `[kea_server_N]` is exactly `api`, `file` or `off`. Anything else (`API`, `yes`, `ssh`) reads as `off` - a mistake never grants a
     write path - and the Doctor names it, because the server is then silently read-only. `file` on a server with no SSH host is named too: it reads as `off`."""
@@ -802,6 +859,7 @@ def _check_config_transport(jen_cfg) -> list[Finding]:
     for section in jen_cfg.sections():
         if section != "kea" and not re.fullmatch(r"kea_server_\d+", section):
             continue
+        out += _check_config_transport6(jen_cfg, section)
         if not jen_cfg.has_option(section, "config_transport"):
             continue
         value = jen_cfg.get(section, "config_transport", fallback="", raw=True).strip()

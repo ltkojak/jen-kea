@@ -77,22 +77,34 @@ HA_ACTIONS = {
 _SUBNET_ASSIGNED_RE = re.compile(r"^subnet\[(\d+)\]\.assigned-addresses$")
 
 
-def ha_status(server: dict) -> dict | None:
+def ha_status(server: dict, service: str = "dhcp4") -> dict | None:
     """`status-get`'s `high-availability[0]` block, normalized to a
     local/remote dict. None when the server has no HA hook loaded (a
     non-HA server still answers `status-get` successfully — it just
-    carries no `high-availability` key) or the command otherwise fails."""
+    carries no `high-availability` key) or the command otherwise fails.
+
+    (Q282) `service` names the daemon asked: `dhcp4` (the default; the call is exactly what it was) or `dhcp6`, whose `status-get` carries the same
+    `high-availability` block. A reply of another shape is no status (None), never an exception: the answer is read with `isinstance`, as
+    `kea.ha_arguments` reads a heartbeat."""
     from jen.services import kea as __kea
 
-    resp = __kea.kea_command("status-get", server=server)
-    if resp.get("result") != 0:
+    if service == "dhcp4":
+        resp = __kea.kea_command("status-get", server=server)
+    else:
+        resp = __kea.kea_command("status-get", service=service, server=server)
+    if not isinstance(resp, dict) or resp.get("result") != 0:
         return None
-    ha_list = (resp.get("arguments") or {}).get("high-availability")
-    if not ha_list:
+    arguments = resp.get("arguments")
+    ha_list = arguments.get("high-availability") if isinstance(arguments, dict) else None
+    if not isinstance(ha_list, list) or not ha_list or not isinstance(ha_list[0], dict):
         return None
     servers = ha_list[0].get("ha-servers", {})
+    if not isinstance(servers, dict):
+        return None
     local = servers.get("local", {}) or {}
     remote = servers.get("remote", {}) or {}
+    if not isinstance(local, dict) or not isinstance(remote, dict):
+        return None
     return {
         "local": {
             "role": local.get("role"),
@@ -167,10 +179,16 @@ def count_differences(per_server: dict[str, dict]) -> list[tuple[int, dict]]:
 def ha_config(dhcp4_cfg: dict | None) -> dict | None:
     """The `high-availability[0]` parameters of the `libdhcp_ha.so` hook
     in a `Dhcp4` config map. None when the hook isn't configured. Pure —
-    `dhcp4_cfg` is the inner `Dhcp4` map, as returned by `config-get`."""
-    if not dhcp4_cfg:
+    `dhcp4_cfg` is the inner `Dhcp4` map, as returned by `config-get`.
+
+    (Q282) It reads the inner map of EITHER daemon: a `Dhcp6` map carries the same hook with the same parameters, and the callers that mean kea-dhcp6
+    pass that one. A map or a hook list of another shape is no configuration (None)."""
+    if not dhcp4_cfg or not isinstance(dhcp4_cfg, dict):
         return None
-    for lib in dhcp4_cfg.get("hooks-libraries", []) or []:
+    libraries = dhcp4_cfg.get("hooks-libraries", []) or []
+    if not isinstance(libraries, list):
+        return None
+    for lib in libraries:
         if not isinstance(lib, dict):
             continue
         if lib.get("library", "").rsplit("/", 1)[-1] != "libdhcp_ha.so":

@@ -164,7 +164,7 @@ def _kea_servers_with_helper_status():
     return rows
 
 
-def _proof_text(probe) -> str:
+def _proof_text(probe, service: str = "dhcp4") -> str:
     """The sentence for what the readiness check proved about the file (Q219 BI1 f): the times are the host's own, in UTC; `""` for a stored result that carries no proof."""
     from datetime import datetime, timezone
 
@@ -185,183 +185,215 @@ def _proof_text(probe) -> str:
 
     written, loaded = probe.get("file_written_at"), probe.get("daemon_loaded_at")
     after = not (isinstance(written, int) and isinstance(loaded, int) and written <= loaded)
-    return __words.proof_sentence(probe.get("proof"), when(written), when(loaded), after)
+    return __words.proof_sentence(probe.get("proof"), when(written), when(loaded), after, service)
 
 
 def _config_cards() -> list:
     """Q217 (BG2): one Write mode card per server - the effective mode (the one word the radio, the chip, the Servers page badge and `transport_why` all print), the ordered rows of the Live API panel
     (the helper, the readiness check, what the operator accepts), the first thing holding the switch, and the alerts. A superadmin's card carries the facts; an admin's and a viewer's carries the
-    header only (nothing a host or an endpoint says reaches them: AB5's class). Facts are strings and flags; nothing secret - the probe stores no password and `difference_text` redacts one."""
+    header only (nothing a host or an endpoint says reaches them: AB5's class). Facts are strings and flags; nothing secret - the probe stores no password and `difference_text` redacts one.
+
+    (Q282, T5) While IPv6 is on, a server that has a kea-dhcp6 address gets a SECOND card after its own, for kea-dhcp6: the same rows and buttons over kea-dhcp6's own readiness check, consents, pending change and write mode
+    (`_config_card`). With IPv6 off the list is exactly the list it was."""
+    import jen.services.kea6 as __kea6
+    import jen.services.kea_api_config as __api
+    from jen.services import kea_host as __host
+
+    full = bool(getattr(current_user, "is_superadmin", False))
+    helper = __host.helper_status()
+    ipv6 = __kea6.is_ipv6_enabled()
+    cards = []
+    for server in extensions.KEA_SERVERS or []:
+        cards.append(_config_card(server, "dhcp4", full, helper))
+        if ipv6 and __api.dhcp6_address(server):
+            cards.append(_config_card(server, "dhcp6", full, helper))
+    return cards
+
+
+def _config_card(server: dict, service: str, full: bool, helper: dict) -> dict:
+    """One card of the Write mode block: the daemon `service` of `server`. See `_config_cards`."""
     import jen.services.config_revisions as __rev
     import jen.services.kea_api_config as __api
     import jen.services.kea_changeset as __cs
     import jen.services.write_mode as __words
     from jen.services import kea_host as __host
 
-    full = bool(getattr(current_user, "is_superadmin", False))
-    helper = __host.helper_status()
-    cards = []
-    for server in extensions.KEA_SERVERS or []:
-        sid = server.get("id")
-        name = server.get("name") or f"Kea Server {sid}"
-        probe = __api.stored_probe(sid)
-        transport = __cs._transport(server, "dhcp4")
-        ssh = bool(server.get("ssh_host"))
-        caps = __caps.derive(
-            ssh=ssh,
-            config_transport=transport,
-            config_declared=__api.declared_transport(server),
-            config_probe=probe,
-            config_gate=__api.probe_gate(server) if transport == "api" else "",
-        )
-        card = {
-            "id": sid,
-            "name": name,
-            "transport": caps.config_transport,
-            "declared": caps.config_declared,
-            "mode_word": __words.mode_word(caps.config_transport),
-            "blocked": caps.transport_blocked,
-            "why": caps.transport_why_for(full),  # (Q218 BH4 a) the gate's words are a superadmin's
-            "ssh": ssh,
-            "full": full,
-            "modes": [
-                {"value": m, "word": __words.MODE_WORDS[m], "sentence": __words.MODE_SENTENCES[m]}
-                for m in __words.MODE_ORDER
-            ],
-        }
-        if not full:
-            cards.append(card)
-            continue
-        st = helper.get(str(sid)) or {}
-        build = st.get("build")
-        helper_min = __host.CONFIG_WRITE_MIN_HELPER_BUILD
-        helper_ok = isinstance(build, int) and build >= helper_min
-        refused = __api.refusal_sentence(server)
-        write_fact = (probe or {}).get("write")
+    six = service == "dhcp6"
+    _for = __api._for(service)
+    sid = server.get("id")
+    name = server.get("name") or f"Kea Server {sid}"
+    probe = __api.stored_probe(sid, **_for)
+    transport = __cs._transport(server, service)
+    ssh = bool(server.get("ssh_host"))
+    caps = __caps.derive(
+        ssh=ssh,
+        config_transport=transport,
+        config_declared=__api.declared_transport(server, service),
+        config_probe=probe,
+        config_gate=__api.probe_gate(server, **_for) if transport == "api" else "",
+    )
+    read_only = six and __api.server_is_read_only(server)
+    card = {
+        "id": sid,
+        "service": service,
+        "key": f"{sid}-dhcp6"
+        if six
+        else sid,  # (Q282) what the page's ids and its script name this card by: the server's id, and for kea-dhcp6 the id and `-dhcp6`
+        "name": f"{name} (kea-dhcp6)" if six else name,
+        "transport": caps.config_transport,
+        "declared": caps.config_declared,
+        "mode_word": __words.mode_word(caps.config_transport),
+        "blocked": caps.transport_blocked,
+        "why": caps.transport_why_for(full, service),  # (Q218 BH4 a) the gate's words are a superadmin's
+        "ssh": ssh,
+        "full": full,
+        "modes": [
+            {"value": m, "word": __words.MODE_WORDS[m], "sentence": __words.mode_sentences(service)[m]}
+            for m in __words.MODE_ORDER
+            # (Q282) kea-dhcp6 has no Read-only of its own: the server's, set on its kea-dhcp4 block, covers both daemons - so its block offers Live API and File over SSH, and none while the server is Read-only
+            if not (six and (m == "off" or read_only))
+        ],
+    }
+    if read_only:
+        card["why"] = "The server is Read-only, which covers kea-dhcp6: change its write mode on its kea-dhcp4 block."
+    if not full:
+        return card
+    st = helper.get(str(sid)) or {}
+    build = st.get("build")
+    helper_min = __host.CONFIG_WRITE_MIN_HELPER_BUILD
+    helper_ok = isinstance(build, int) and build >= helper_min
+    # (Q282, T4) the build that adds the daemon's own load time: 22 for kea-dhcp4, 23 for kea-dhcp6 (which build 22 cannot ask)
+    load_build = __host.CONFIG_LOADED6_MIN_HELPER_BUILD if six else __host.CONFIG_LOADED_MIN_HELPER_BUILD
+    load_what = "kea-dhcp6's" if six else "the daemon's"
+    refused = __api.refusal_sentence(server, **_for)
+    write_fact = (probe or {}).get("write")
+    try:
+        pending = __rev.pending(sid, service) is not None if sid is not None else False
+        pending_unreadable = False
+    except __rev.RevisionStoreUnreadable:
+        pending, pending_unreadable = False, True
+    pending_note = ""
+    if pending:  # (Q218 BH1 e) what the settlement waits on, said above the button: a read of the daemon and of the file, only when something is pending
         try:
-            pending = __rev.pending(sid, "dhcp4") is not None if sid is not None else False
-            pending_unreadable = False
-        except __rev.RevisionStoreUnreadable:
-            pending, pending_unreadable = False, True
-        pending_note = ""
-        if pending:  # (Q218 BH1 e) what the settlement waits on, said above the button: a read of the daemon and of the file, only when something is pending
-            try:
-                pending_note = __api.pending_note(server, "dhcp4")
-            except Exception as e:  # a card is a display: a host that does not answer shows the alert without the note
-                logger.warning("write mode card: the pending note of %s could not be read: %s", sid, type(e).__name__)
-        # row 1 - the helper (only a host reached over SSH needs one)
-        if not ssh:
-            row1 = {
-                "state": "idle",
-                "text": "No SSH host - the Kea host helper is not needed for Live API",
-                "holds": False,
-            }
-        elif helper_ok:
-            row1 = {
-                "state": "ok",
-                "text": f"Kea host helper at build {build} (needs {helper_min} or later)"
-                + (
-                    f"; build {__host.CONFIG_LOADED_MIN_HELPER_BUILD} adds the daemon's own load time - press Update helper"
-                    if build < __host.CONFIG_LOADED_MIN_HELPER_BUILD
-                    else ""
-                ),
-                "holds": False,
-            }
-        elif isinstance(build, int):
-            row1 = {
-                "state": "bad",
-                "text": f"Kea host helper at build {helper_min} or later - this host has build {build}; press Update helper",
-                "holds": True,
-                "button": "Update helper",
-            }
-        elif st.get(
-            "version"
-        ):  # a helper that reports a version and no build is older than v7: it is updated, not installed
-            row1 = {
-                "state": "bad",
-                "text": f"Kea host helper at build {helper_min} or later - this host's helper reports no build (it is older than v7); press Update helper",
-                "holds": True,
-                "button": "Update helper",
-            }
-        else:
-            row1 = {
-                "state": "bad",
-                "text": f"Kea host helper at build {helper_min} or later - the helper has not answered yet; press Install helper",
-                "holds": True,
-                "button": "Install helper",
-            }
-        # row 2 - the readiness check: the gate's own first refusal, verbatim, with every consent assumed (what is left is a FACT to fix)
-        gap = __api.consent_gap(name, probe, __api.CONSENTS, has_ssh=ssh, strict=False)[0] if probe is not None else ""
-        if probe is None:
-            row2 = {
-                "state": "idle",
-                "text": "Not run yet",
-                "holds": True,
-                "button": __words.CHECK_BUTTON,
-                "sentence": "Run the readiness check",
-            }
-        elif gap:
-            row2 = {
-                "state": "bad" if not probe.get("config_api") or probe.get("include") else "warn",
-                "text": gap,
-                "holds": True,
-                "button": __words.CHECK_AGAIN,
-                "sentence": gap,
-            }
-        else:
-            row2 = {"state": "ok", "text": "Passed", "holds": False, "button": __words.CHECK_AGAIN, "sentence": ""}
-        for row in (row1, row2):
-            row.setdefault("button", "")
-            row.setdefault("sentence", "")
-        needs = __api.consents_called_for(probe, has_ssh=ssh) if probe is not None else []
-        holding = ""
-        if row1["holds"]:
-            holding = "Waiting on step 1: " + row1["text"]
-        elif row2["holds"]:
-            holding = "Waiting on step 2: " + row2["sentence"]
-        card.update(
-            {
-                "probe": probe,
-                "probe_at": (probe or {}).get("at") or "",
-                "refused": refused,
-                "helper_ok": helper_ok,
-                "helper_build": build,
-                "helper_min": helper_min,
-                "consent_texts": __words.CONSENT_TEXTS,
-                "check_row": __words.CHECK_ROW,  # (Q224, AJ8) the row's word, from the one place the sentences that send an operator to the check take it
-                "consent_value": __words.CONSENT_VALUE,
-                "proof_text": _proof_text(probe),
-                "row1": row1,
-                "row2": row2,
-                "consents": [{"name": n, "text": __words.CONSENT_TEXTS[n]} for n in needs],
-                # (Q228, F3) the consent ON RECORD, for step 3 of the current mode: when it was given, and whether it covers every box the facts call for now. The card drew
-                # step 3 the same way before and after the switch - a gray circle, the boxes unticked - so an operator who had just accepted read that nothing was accepted
-                "accepted_at": (probe or {}).get("consented_at") or "",
-                "accepted_all": bool(
-                    probe is not None
-                    and probe.get("consented_at")
-                    # (Q229, AO10) a list is the only shape every writer stores; anything else is "nothing on record", never a 500
-                    and isinstance(probe.get("consents", __api.LEGACY_CONSENTS), (list, tuple))
-                    and set(needs) <= set(probe.get("consents", __api.LEGACY_CONSENTS))
-                ),
-                "holding": holding,
-                # the grant buttons live on row 2: only when the write fact says what they would change
-                "can_allow": helper_ok and isinstance(write_fact, dict) and write_fact.get("may_write") is False,
-                "can_deny": helper_ok
-                and isinstance(write_fact, dict)
-                and write_fact.get("may_write") is True
-                and not write_fact.get("daemon_is_root"),
-                "agree_at": (probe or {}).get("agree_at") or "",
-                # (Q216 AA9) "I have fixed it" is for a server whose permission nothing can PROVE: no SSH, a helper below build 19, or facts the helper could not read
-                "can_claim_fixed": bool(refused)
-                and (not ssh or not helper_ok or not (isinstance(write_fact, dict) and "may_write" in write_fact)),
-                "pending": pending,
-                "pending_note": pending_note,
-                "pending_unreadable": pending_unreadable,
-            }
-        )
-        cards.append(card)
-    return cards
+            pending_note = __api.pending_note(server, service)
+        except Exception as e:  # a card is a display: a host that does not answer shows the alert without the note
+            logger.warning("write mode card: the pending note of %s could not be read: %s", sid, type(e).__name__)
+    # row 1 - the helper (only a host reached over SSH needs one)
+    if not ssh:
+        row1 = {
+            "state": "idle",
+            "text": "No SSH host - the Kea host helper is not needed for Live API",
+            "holds": False,
+        }
+    elif helper_ok:
+        row1 = {
+            "state": "ok",
+            "text": f"Kea host helper at build {build} (needs {helper_min} or later)"
+            + (
+                f"; build {load_build} adds {load_what} own load time - press Update helper"
+                if build < load_build
+                else ""
+            ),
+            "holds": False,
+        }
+    elif isinstance(build, int):
+        row1 = {
+            "state": "bad",
+            "text": f"Kea host helper at build {helper_min} or later - this host has build {build}; press Update helper",
+            "holds": True,
+            "button": "Update helper",
+        }
+    elif st.get(
+        "version"
+    ):  # a helper that reports a version and no build is older than v7: it is updated, not installed
+        row1 = {
+            "state": "bad",
+            "text": f"Kea host helper at build {helper_min} or later - this host's helper reports no build (it is older than v7); press Update helper",
+            "holds": True,
+            "button": "Update helper",
+        }
+    else:
+        row1 = {
+            "state": "bad",
+            "text": f"Kea host helper at build {helper_min} or later - the helper has not answered yet; press Install helper",
+            "holds": True,
+            "button": "Install helper",
+        }
+    # row 2 - the readiness check: the gate's own first refusal, verbatim, with every consent assumed (what is left is a FACT to fix)
+    gap = (
+        __api.consent_gap(card["name"], probe, __api.CONSENTS, has_ssh=ssh, strict=False)[0]
+        if probe is not None
+        else ""
+    )
+    if probe is None:
+        row2 = {
+            "state": "idle",
+            "text": "Not run yet",
+            "holds": True,
+            "button": __words.CHECK_BUTTON,
+            "sentence": "Run the readiness check",
+        }
+    elif gap:
+        row2 = {
+            "state": "bad" if not probe.get("config_api") or probe.get("include") else "warn",
+            "text": gap,
+            "holds": True,
+            "button": __words.CHECK_AGAIN,
+            "sentence": gap,
+        }
+    else:
+        row2 = {"state": "ok", "text": "Passed", "holds": False, "button": __words.CHECK_AGAIN, "sentence": ""}
+    for row in (row1, row2):
+        row.setdefault("button", "")
+        row.setdefault("sentence", "")
+    needs = __api.consents_called_for(probe, has_ssh=ssh) if probe is not None else []
+    holding = ""
+    if row1["holds"]:
+        holding = "Waiting on step 1: " + row1["text"]
+    elif row2["holds"]:
+        holding = "Waiting on step 2: " + row2["sentence"]
+    card.update(
+        {
+            "probe": probe,
+            "probe_at": (probe or {}).get("at") or "",
+            "refused": refused,
+            "helper_ok": helper_ok,
+            "helper_build": build,
+            "helper_min": helper_min,
+            "consent_texts": __words.CONSENT_TEXTS,
+            "check_row": __words.CHECK_ROW,  # (Q224, AJ8) the row's word, from the one place the sentences that send an operator to the check take it
+            "consent_value": __words.CONSENT_VALUE,
+            "proof_text": _proof_text(probe, service),
+            "row1": row1,
+            "row2": row2,
+            "consents": [{"name": n, "text": __words.CONSENT_TEXTS[n]} for n in needs],
+            # (Q228, F3) the consent ON RECORD, for step 3 of the current mode: when it was given, and whether it covers every box the facts call for now. The card drew
+            # step 3 the same way before and after the switch - a gray circle, the boxes unticked - so an operator who had just accepted read that nothing was accepted
+            "accepted_at": (probe or {}).get("consented_at") or "",
+            "accepted_all": bool(
+                probe is not None
+                and probe.get("consented_at")
+                # (Q229, AO10) a list is the only shape every writer stores; anything else is "nothing on record", never a 500
+                and isinstance(probe.get("consents", __api.LEGACY_CONSENTS), (list, tuple))
+                and set(needs) <= set(probe.get("consents", __api.LEGACY_CONSENTS))
+            ),
+            "holding": holding,
+            # the grant buttons live on row 2: only when the write fact says what they would change
+            "can_allow": helper_ok and isinstance(write_fact, dict) and write_fact.get("may_write") is False,
+            "can_deny": helper_ok
+            and isinstance(write_fact, dict)
+            and write_fact.get("may_write") is True
+            and not write_fact.get("daemon_is_root"),
+            "agree_at": (probe or {}).get("agree_at") or "",
+            # (Q216 AA9) "I have fixed it" is for a server whose permission nothing can PROVE: no SSH, a helper below build 19, or facts the helper could not read
+            "can_claim_fixed": bool(refused)
+            and (not ssh or not helper_ok or not (isinstance(write_fact, dict) and "may_write" in write_fact)),
+            "pending": pending,
+            "pending_note": pending_note,
+            "pending_unreadable": pending_unreadable,
+        }
+    )
+    return card
 
 
 def _kea_ca_summary() -> dict:

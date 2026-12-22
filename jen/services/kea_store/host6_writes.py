@@ -13,8 +13,8 @@ A reservation is written where Kea reads it from:
     Jen sent none (`kea6.add_v6_reservation`). `reservation-update` replaces the WHOLE reservation: a caller that sends one reads again
     afterward.
   - in kea-dhcp6's CONFIGURATION FILE: Jen's own change set (`kea_changeset.apply_change("dhcp6", ...)`), ONE per thing a person did,
-    however many reservations it carries (KEASTORE-016). The change set writes kea-dhcp6's file over SSH and restarts kea-dhcp6: dhcp6
-    has no API transport in this release, so a server with no SSH host is no write target, and the pages say so (`NO_FILE_WRITE6`).
+    however many reservations it carries (KEASTORE-016). The change set writes kea-dhcp6's file over SSH and restarts kea-dhcp6, or (Q282) hands the change to a kea-dhcp6 that is on Live API
+    with no restart: a server with neither an SSH host nor kea-dhcp6 on Live API is no write target, and the pages say so (`NO_FILE_WRITE6`).
 
 A new reservation goes to the hosts database where there is one, else to the configuration file (`new_goes_to6`). An existing one is
 changed and removed where it is (`row["source"]`).
@@ -37,12 +37,12 @@ DATABASE_TARGET = "database"
 
 #: What a page says, before a save, about a reservation that is kept in kea-dhcp6's configuration file.
 RESTARTS_KEA6 = (
-    "This reservation is kept in kea-dhcp6's configuration file, and Jen changes that file on the Kea server and restarts kea-dhcp6: "
-    "clients wait while it starts."
+    "This reservation is kept in kea-dhcp6's configuration file, and Jen changes that file on the Kea server: it restarts kea-dhcp6 on a server changed over SSH "
+    "(clients wait while it starts); a server on Live API takes it with no restart."
 )
 NO_FILE_WRITE6 = (
-    "kea-dhcp6 keeps its reservations in its configuration file here, and Jen changes that file over SSH, which is not set up for "
-    "the Kea server (Settings, Kea). The reservation can be read and not changed."
+    "kea-dhcp6 keeps its reservations in its configuration file here, and Jen changes that file over SSH or over the API, and neither is set up for "
+    "the Kea server (Settings, Kea; its Write mode card). The reservation can be read and not changed."
 )
 
 CONFIG_CODES = {

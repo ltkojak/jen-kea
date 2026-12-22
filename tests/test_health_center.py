@@ -1093,7 +1093,10 @@ class TestPrivilegedTriggers:
 
 
 # (Q279, row CG of the pass on Q278) the kea-dhcp6 row exists only while IPv6 is on; these tests run with it off
-ROWS_WITH_IPV6_OFF = [cid for cid in health.CHECK_IDS if cid != "kea6_reachable"]
+# (Q282) so are the kea-dhcp6 HA row and the write-gate row of kea-dhcp6, which has its own write mode while IPv6 is on
+ROWS_WITH_IPV6_OFF = [
+    cid for cid in health.CHECK_IDS if cid not in ("kea6_reachable", "kea6_ha_state", "kea6_write_gate")
+]
 
 
 class TestRunChecks:

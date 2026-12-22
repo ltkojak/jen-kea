@@ -34,6 +34,13 @@ pytestmark = [
 ]
 
 VECTOR = vec.load()
+#: (Q282, V7) the cases only Kea's FILE parser answers: each is a test of its own that is SKIPPED with the reason, never reported as passed, so the results table counts it as skipped
+BY_FILE = [
+    (group, case)
+    for group in (*vec.GROUPS, "refused", "page_only")
+    for case in VECTOR[group]
+    if case.get("by") == "file"
+]
 
 
 def ask(command, arguments=None):
@@ -140,3 +147,11 @@ class TestWhatThePagesRefuseAndKeaMayNot:
             elif result != 0:
                 wrong.append(f"{case['name']}: refused on {line} ({text.strip()[:200]}), the facts say {want}")
         assert not wrong, "\n".join(wrong)
+
+
+class TestTheRowsOnlyTheFileParserAnswersAreSkipped:
+    @pytest.mark.parametrize(("group", "case"), BY_FILE, ids=lambda v: v if isinstance(v, str) else v["name"])
+    def test_a_row_the_file_parser_answers_is_skipped_never_passed(self, group, case):
+        """The control socket's `config-test` does not run the file parser's keyword and value checks (and refuses the older conflict key the file parser takes), so these rows are proved with
+        `kea-dhcp6 -t` and a start in the real-Kea run of the pass. They are not given to the daemon here, and they are not counted as passed."""
+        pytest.skip(f"only kea-dhcp6's file parser answers this row ({group}): {case['by_why']}")

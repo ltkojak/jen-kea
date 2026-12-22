@@ -73,7 +73,7 @@ def _now() -> float:
 
 
 def _server() -> dict:
-    # the server IPv4 is read from: one Kea host runs both daemons. kea-dhcp6's own HA state is not asked (registered: KEASTORE-029)
+    # the server IPv4 is read from: one Kea host runs both daemons. kea-dhcp6's own HA state is shown and alerted on (Q282) and never chooses it
     server = _kea.get_active_kea_server()
     if not server:
         raise StoreUnavailable(NO_SERVER)

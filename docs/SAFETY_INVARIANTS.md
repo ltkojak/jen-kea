@@ -380,7 +380,7 @@ drops on the floor). A refusal is of the form whole, never of one value out of a
 
 ### ALERT-001 - Attempted, delivered and recorded are different states
 **Rule.** An alert's date or state is persisted only on delivery: a channel that failed leaves the alert due again, and a recovery follows a delivered warning.
-**Established.** Q154, Q155, Q156, Q157, Q172 (every kind: `stale_reservation`, `config_drift_*` and `kea_down` / `kea_up` now go through `notify_condition` and its persisted state; the Problems sweep marks an alert attempted in the same transaction as its events and watermark, before the send).
+**Established.** Q154, Q155, Q156, Q157, Q172 (every kind: `stale_reservation`, `config_drift_*` and `kea_down` / `kea_up` now go through `notify_condition` and its persisted state; the Problems sweep marks an alert attempted in the same transaction as its events and watermark, before the send). Q282: kea-dhcp6's own HA failover is the same contract under the key `<server id>:dhcp6` in both stores, and each daemon's state is its own.
 **Enforced at.** `jen/services/alerts.py` (`notify_condition`, the daily summary, `check_kea_status_alert`, `check_stale_reservation_alerts`, `check_drift_alerts`), `jen/services/client_problems.py::sweep`.
 **Tests.**
 - `tests/test_alert_delivery.py::TestEveryChannelFails`
@@ -388,6 +388,11 @@ drops on the floor). A refusal is of the form whole, never of one value out of a
 - `tests/test_ha_failover_is_delivered.py::TestARecordThatCannotBeReadIsNotAFirstState`
 - `tests/test_ha_failover_is_delivered.py::TestNoCallPassesWhatItsOwnFunctionDoesNotTake`
 - `tests/test_ha_failover_is_delivered.py::TestAFailedHaCheckEndsTheHaCheckAndNothingElse`
+- `tests/test_q282_ha6_pure.py::TestKea6FailoverIsAnnouncedOnceAndOnlyWhenSomebodyTookIt`
+- `tests/test_q282_ha6_pure.py::TestKea6ARestartForgetsNothing`
+- `tests/test_q282_ha6_pure.py::TestKea6ARecordThatCannotBeReadIsNotAFirstState`
+- `tests/test_q282_ha6_pure.py::TestEachDaemonHasItsOwnState`
+- `tests/test_q282_ha6.py::TestTheStoredRecord`
 - `tests/test_alert_delivery.py::TestEventStyleAlertsRemember`
 - `tests/test_client_problems_db.py::TestASweepIsOneTransaction`
 - `tests/test_alert_delivery.py::TestTheDailySummaryIsDueAtOrAfterItsTime`
@@ -416,16 +421,18 @@ updater's allowlist.
 
 ### CFG-001 - Every config write holds one lock across read-modify-replace, and the installer honors the same flock
 **Rule.** Jen's config file is written under one lock for the whole read-modify-replace (a thread lock and an advisory `flock` on the lock file), and `install.sh --configure` takes the same one.
-**Established.** Q152, Q153, Q155.
+**Established.** Q152, Q153, Q155. Q282 (the key `config_transport6`, kea-dhcp6's own write mode, is written and removed through `app_config` - `write_value` and `mutate` - under this one lock, by the switch of a superadmin; nothing else writes it).
 **Enforced at.** `AppConfig._write_lock` / `_file_lock`; `tools/private_write.py --lock` for the installer.
 **Tests.**
 - `tests/test_config_file_lock.py::TestAnExternalProcessAndTheServiceDoNotLoseEachOthersWrites`
 - `tests/test_installer_trust.py::TestTheInstallerLocksTheSameInodeThroughTheOneOpen`
+- `tests/test_q282_transport6.py::TestTheSwitchOfKeaDhcp6::test_the_setting_is_written_through_the_one_writer`
+- `tests/test_q282_transport6.py::TestTheKeyIsReadFromTheConfig`
 
 ### CFG-002 - A configuration change over the daemon's API stands only when the daemon's own answer proves it
 **Rule.** A change written to a Kea daemon over its own API stands only when the daemon's `config-get` afterward carries the digest `config-set` returned AND `config-write` answered 0 (proved through the file where SSH exists); otherwise it is undone, or `needs_hands` with both digests, and a pending change (a record written before `config-set`) is reconciled by content on the next read. Kea has no compare-and-set: Jen compares `config-hash-get` with the digest its change was built from before it sets, a set that cannot be proved is never reported as done, and a `config-write` timeout is never "ok". An API write is refused when it would change a control socket, a hook library or Jen's TLS material (those go through the file path), when no probe has been read and allowed on the server's card, and while a refused `config-write` is remembered.
-**Established.** Q212. Q224 (AJ19: a `config-set` that answers no digest is proved by CONTENT at step (7), as a set with no answer is). Q225 (AK4: the `unverified` sentence names the check that fired; AK17: a file with no section is not the daemon's; the kea-compat row `test_14` asks the daemon itself whether the file it wrote mirrors `config-get`). Q226 (AL27: a refusal before the send that needs hands for an EARLIER change says `sent: False`). Q227 (AM14: a rollback over the API that RAISED was reported as a server that still has the new configuration - what was sent is not known, and the line says `ROLLBACK_NOT_KNOWN`). Q228 (AN21: a File over SSH target whose restore raised is not known either, and the line says `RESTORE_NOT_KNOWN` - `raised` was read for an api target only; AN20: a running configuration that is not an object has its own sentence at the top level, where `_section` answers `{}`).
-**Enforced at.** `jen/services/kea_api_config.py` (`apply`: the nine steps; `probe_gate`; `remember_refusal`), the change set's per-target transport (`kea_changeset._transport`, the commit order and the dispatch of every revert), the one change lock (`kea_changeset.change_lock`).
+**Established.** Q212. Q224 (AJ19: a `config-set` that answers no digest is proved by CONTENT at step (7), as a set with no answer is). Q225 (AK4: the `unverified` sentence names the check that fired; AK17: a file with no section is not the daemon's; the kea-compat row `test_14` asks the daemon itself whether the file it wrote mirrors `config-get`). Q226 (AL27: a refusal before the send that needs hands for an EARLIER change says `sent: False`). Q227 (AM14: a rollback over the API that RAISED was reported as a server that still has the new configuration - what was sent is not known, and the line says `ROLLBACK_NOT_KNOWN`). Q228 (AN21: a File over SSH target whose restore raised is not known either, and the line says `RESTORE_NOT_KNOWN` - `raised` was read for an api target only; AN20: a running configuration that is not an object has its own sentence at the top level, where `_section` answers `{}`). Q282 (T11: a refused `config-set` is followed by the previous configuration sent again and proved by the daemon's own `config-get`, because a refusal can leave no lease manager or the NEW document - FACTS F6; kea-dhcp6's `server-id` is never changed over the API - FACTS F14; kea-dhcp6 takes the SAME path by parameter: `SERVICE_KEY` holds `dhcp4` and `dhcp6`, the nine steps, the digest guard, the undo and the pending record are one implementation for both, each daemon is proved by ITS OWN daemon's `config-get`, and a write of one daemon never asks the other's address: the fake of the other daemon at the server's other address is asked nothing; a stand-in fake is what the unit run uses, and `pass/q282/s2/FACTS.md` part F is what a real kea-dhcp6 does).
+**Enforced at.** `jen/services/kea_api_config.py` (`apply`: the nine steps; `probe_gate`; `remember_refusal`), the change set's per-target transport (`kea_changeset._transport`, the commit order and the dispatch of every revert), the one change lock (`kea_changeset.change_lock`), `jen/services/kea_api_config.py` (`declared_transport(server, service)`, `SERVICE_KEY`).
 **Tests.**
 - `tests/test_kea_api_config.py` (`TestApplyInOrder`, `TestConflictSendsNothing`, `TestTheApiOnlyGuard`, `TestSetFailedLeavesTheDaemon`, `TestWriteFailedIsUndone`, `TestAWriteTimeoutIsNeverOk`, `TestASetTimeoutIsAsked`, `TestUnverifiedIsNotUndone`, `TestThePendingRecord`)
 - `tests/test_kea_changeset_transports.py` (`TestMixedTargets`, `TestOneChangeAtATime`, `TestTheCallersDoNotChange`)
@@ -437,11 +444,20 @@ updater's allowlist.
 - `tests/test_a_bounded_number_is_read_as_it_is_written.py::TestARefusalBeforeTheSendSaysSo`
 - `tests/test_a_page_carries_only_what_it_names.py::TestARollbackThatRaisedIsNotKnown`
 - `tests/test_a_secret_stays_with_its_destination.py::TestAFileRestoreThatRaisedIsNotKnown`
+- `tests/test_q282_transport6.py` (`TestApplyInOrder`, `TestConflictSendsNothing`, `TestTheApiOnlyGuard`, `TestTheMarkerIsKeaDhcp4s`, `TestSetFailedLeavesTheDaemon`, `TestWriteFailedIsUndone`, `TestAWriteTimeoutIsNeverOk`, `TestThePendingRecord`) - each for BOTH daemons
+- `tests/test_q282_transport6.py::TestTheChangeSetOverTheApi`
+- `tests/test_q282_transport6.py::TestAnUpgradedServerWritesKeaDhcp6OverSsh`
+- `tests/test_q282_transport6.py::TestARestoreOverTheApi`
+- `tests/test_q282_transport6.py::TestARefusedSetIsFollowedByThePreviousConfiguration`
+- `tests/test_q282_transport6.py::TestTheServerIdOfKeaDhcp6IsNotChangedOverTheApi`
+- `tests/test_q282_transport6.py::TestTheTransportOfKeaDhcp6`
+- `tests/test_q282_transport6_routes.py::TestEveryIpv6WriteRouteOverTheApi`
+- `tests/test_q282_transport6_routes.py::TestAMixedSetOfAnApiServerAndAFileServer`
 
 ### CFG-003 - A consent is given on the switch, for the facts whose time the form carries, by a superadmin with a recent confirmation; the gate's table is the oracle
 **Rule.** The act of accepting what a switch to Live API changes (Kea rewrites the file in its own format; an endpoint with no authentication; a file edit discarded; no SSH so no include) is the POST that switches, not a click that reads: it is a superadmin's, it needs a recent confirmation of the password, it is given for the readiness check whose time (`probe_at`) the form carries - a check that ran again since is refused - and `kea_api_config.consent_gap` is the one table that says which consents the facts call for, asked by the switch, by the gate every change meets and by the card that offers the boxes. A consent is never recorded by the readiness check, and only the consents the facts call for are recorded (`consents_called_for` is the one table: a box the form sent that the facts never asked for is dropped and named, so it can never cover a fact that appears later). A consent of any kind - whatever the target - is given for the readiness check whose time the form carries, and a stored result that names no endpoint (`bound` absent) is checked again, never taken for the current one.
-**Established.** Q216 (AA1), Q217 (BG2) and Q218 (AC4, AC6, AC18). Q224 (AJ6: a discard that found nothing to discard is never left on record; AJ7: the note about Config history is for a server with a file).
-**Enforced at.** `jen/routes/settings/kea_transport.py` (`switch_kea_transport`: `probe_at`, the step-up), `jen/services/kea_transport_switch.py` (`_to_api`), `jen/services/kea_api_config.py` (`consent_gap`, `consents_called_for`, `probe_gate`).
+**Established.** Q216 (AA1), Q217 (BG2) and Q218 (AC4, AC6, AC18). Q224 (AJ6: a discard that found nothing to discard is never left on record; AJ7: the note about Config history is for a server with a file). Q282 (a consent is given PER DAEMON: kea-dhcp4's readiness check, consents and remembered refusal are the settings record `config_transport_probe:<id>` and kea-dhcp6's are `...:<id>:dhcp6`, built in one function; a consent given for one opens nothing for the other, the switch and every route of the card take a `service`, and `dhcp6` is a 404 while IPv6 is off).
+**Enforced at.** `jen/routes/settings/kea_transport.py` (`switch_kea_transport`: `probe_at`, the step-up), `jen/services/kea_transport_switch.py` (`_to_api`), `jen/services/kea_api_config.py` (`consent_gap`, `consents_called_for`, `probe_gate`), `jen/services/kea_api_config.py` (`probe_key`, `_bound(server, service)`), `jen/services/kea_transport_switch.py` (`switch(service=)`), `jen/routes/settings/kea_transport.py` (`_daemon`).
 **Tests.**
 - `tests/test_kea_transport_routes.py` (`TestAConsentIsAnActNotAClick`)
 - `tests/test_kea_consent.py` (`TestTheTenStateTable`)
@@ -458,11 +474,13 @@ updater's allowlist.
 - `tests/test_write_mode_card.py::TestTheConsentValueIsOneConstant`
 - `tests/test_a_rollback_is_refused_before_its_set.py::TestADiscardThatFoundNothingIsNotRecorded`
 - `tests/test_a_rollback_is_refused_before_its_set.py::TestTheNoteIsForAServerWithAFile`
+- `tests/test_q282_transport6.py` (`TestTheGate`, `TestTheProbeIsBoundToItsEndpoint`, `TestTheTwoRecordsNeverReadEachOther`, `TestTheProbeKeyIsOne`, `TestTheSwitchOfKeaDhcp6`)
+- `tests/test_q282_transport6_routes.py::TestTheCardOfKeaDhcp6IsASuperadminsAndIpv6Only`
 
 ### CFG-004 - A file is the daemon's configuration when the daemon loaded it after it was written, or it is Jen's own rendering or the file the Plan proved; a model of Kea's defaults never decides
 **Rule.** Whether the file on a Kea host may be replaced by the daemon's `config-write` is answered by facts the host and the daemon give themselves, never by a model of Kea inside Jen (`file_proof`, the one definition): the file's sha256 is the newest `rendering` row's - the file Kea itself wrote after a change over the API (R); or it is byte for byte the file the Plan proved before any `config-set` (P); or the daemon last committed a configuration at or after the file was written - the host's one clock: `mtime <= now - reload`, from helper build 22's `config-loaded` - AND the file is in the daemon one way (a reload that did not take is not a load) AND no change of Jen's is pending (then the daemon's last commit is Jen's own `config-set` and the time proves nothing) (L). In that order; none of them is a refusal that prints both times. A file that cannot be read, or a host that cannot say, is never overwritten without the named consent. The comparison with Kea's written-out defaults survives for one job: naming a path in the sentence, best effort - it decides nothing, and the verdicts are identical with the vector absent and with every key a default. A section that is empty, or is not an object, is not the daemon's configuration and mirrors nothing (Q225, Q226).
-**Established.** Q217 (AB6, AB8), Q218 (D1), Q219 (AD1, AD20, AD21: the third kind - built-in, inherited, derived - a recording cannot tell apart; the fourth patch to a model is the proof). Q225 (AK17: an EMPTY section is never carried vacuously - a combined file holding only `Dhcp6` under a dhcp4 `kea_conf` was proved `loaded` and a change set sent it `config-set` and `config-write`). Q226 (AL29: a section is an OBJECT - a string or a number on both sides is no agreement). Q227 (AM13, AM28: a configuration that is not an object - a list, a string, a number - has no section, on either side and in every caller; and a daemon that answered with one is named as the daemon, before the file is asked).
-**Enforced at.** `jen/services/kea_api_config.py` (`file_proof`, `compare`, `_ask_the_file`), `jen/services/kea_host.py` (`read_config_proof`), `jen-kea-helper` (`op_config_loaded`, build 22), `jen/services/config_revisions.py` (`latest_rendering`).
+**Established.** Q217 (AB6, AB8), Q218 (D1), Q219 (AD1, AD20, AD21: the third kind - built-in, inherited, derived - a recording cannot tell apart; the fourth patch to a model is the proof). Q225 (AK17: an EMPTY section is never carried vacuously - a combined file holding only `Dhcp6` under a dhcp4 `kea_conf` was proved `loaded` and a change set sent it `config-set` and `config-write`). Q226 (AL29: a section is an OBJECT - a string or a number on both sides is no agreement). Q227 (AM13, AM28: a configuration that is not an object - a list, a string, a number - has no section, on either side and in every caller; and a daemon that answered with one is named as the daemon, before the file is asked). Q282 (kea-dhcp6's file is proved by the daemon's own clock too: helper build 23's `config-loaded` asks the control socket of the SERVICE's own section; a helper below build 23 proves nothing for kea-dhcp6 - the proof is made as for a host with no `config-loaded` - because build 22 read `Dhcp4` only and answered `daemon: null` for every kea-dhcp6.conf; run with the helper file itself against a real kea-dhcp6 on 3.0.5, 3.2.1 and 3.3.4, whose `status-get` carries `reload` as kea-dhcp4's does).
+**Enforced at.** `jen/services/kea_api_config.py` (`file_proof`, `compare`, `_ask_the_file`), `jen/services/kea_host.py` (`read_config_proof`), `jen-kea-helper` (`op_config_loaded`, build 22), `jen/services/config_revisions.py` (`latest_rendering`), `jen-kea-helper` (`op_config_loaded`, `_control_socket(service=)`, build 23), `jen/services/kea_host.py` (`helper_reads_dhcp6_clock`).
 **Tests.**
 - `tests/test_kea_api_config.py::TestTheProofIsTheDaemonsOwnAnswer`
 - `tests/test_kea_api_config.py::TestFileProofOrder`
@@ -480,10 +498,13 @@ updater's allowlist.
 - `tests/test_kea_api_config.py::TestKeaWritesItsDefaultsOut` (Q228, F1: a file that says `dhcp-socket-type: raw` is carried by a daemon that reports no socket type - `OMITTED_AT_DEFAULT`'s third key, found on the first real server to walk the card)
 - `tests/kea_compat/test_config_write.py::test_15_what_config_get_omits_at_its_default` (what each Kea minor reports for the `interfaces-config` keys written at their default)
 - `tests/test_a_page_carries_only_what_it_names.py::TestAConfigurationThatIsNotAnObjectHasNoSection`
+- `tests/test_q282_transport6.py::TestTheProofIsTheDaemonsOwnAnswer`
+- `tests/test_q282_transport6.py::TestTheHelpersBuildReachesTheProof`
+- `tests/test_kea_helper.py::TestConfigLoadedForKeaDhcp6`
 
 ### CFG-005 - A `config-write` is sent only after the file it replaces has been read into Config history and proved: the daemon loaded it, it is Jen's own rendering, or it is the file the Plan proved
 **Rule.** The daemon's `config-write` renders ITS configuration over the file on its host, so whatever the file carries that the daemon never loaded is destroyed. It is therefore sent only by `kea_api_config` (`_send_write`, the one sender), and only after `_ask_the_file`, which is `file_proof` and nothing else: on a server with an SSH host the file is READ (capturing: an edit is an `external` row in Config history before it can be lost) and proved (CFG-004). A `none` is refused with the times and the path (`unloaded-edit`, nothing sent) unless `discard_file_edit` was given on THIS act and the facts called for it; a file that cannot be read is refused with or without it. The Plan proves BEFORE any `config-set` and carries the proved file's sha256 as `planned_sha`; `apply` records it in the pending row and step (6) checks the file is still that one (or Jen's own rendering); a settlement of a pending change (the Plan's, and *Settle it now*) writes only over the file the row's `file_sha256` names, and a row that carries none - an earlier release wrote it - is refused with the restart sentence. A caller with no Plan (a restore, an import) proves the file itself before anything is sent.
-**Established.** Q218 (AC1, AC2, AC14), Q219 (AD1). Q223 (AH2: a rollback whose forward change had no rendering row sent its `config-set` and was refused at its file, so the daemon went back and the file kept the change; a rollback now proves step (6) against the file it found when that file says what the daemon runs - a hand edit is still refused - and the row it leaves names the box before the restart). Q224 (AJ2, AJ3, AJ9: the rollback's ask is asked both ways - `mirrors`, two renderings of one configuration, a key deleted from the file is a hand edit; a rollback whose file is not proved is refused BEFORE its `config-set`, so the daemon and its file both keep the change and no row is left that a settlement could accept by proof (P)). Q225 (AK6: a discard ticked over a file that could not be read is a REFUSAL, never 'nothing to discard'; AK5: every one-state rollback refusal reads still-new). Q226 (AL28: the audit line names a discard only when the write discarded one, in every direction). Q227 (AM11, AM12: the sentence and the audit row named a discard from the consent that was TICKED, not from the write that was sent - a refused write followed by a proof that holds, and a file that no longer carried an edit, both name no discard; the consent is recorded only when the write discarded one).
+**Established.** Q218 (AC1, AC2, AC14), Q219 (AD1). Q223 (AH2: a rollback whose forward change had no rendering row sent its `config-set` and was refused at its file, so the daemon went back and the file kept the change; a rollback now proves step (6) against the file it found when that file says what the daemon runs - a hand edit is still refused - and the row it leaves names the box before the restart). Q224 (AJ2, AJ3, AJ9: the rollback's ask is asked both ways - `mirrors`, two renderings of one configuration, a key deleted from the file is a hand edit; a rollback whose file is not proved is refused BEFORE its `config-set`, so the daemon and its file both keep the change and no row is left that a settlement could accept by proof (P)). Q225 (AK6: a discard ticked over a file that could not be read is a REFUSAL, never 'nothing to discard'; AK5: every one-state rollback refusal reads still-new). Q226 (AL28: the audit line names a discard only when the write discarded one, in every direction). Q227 (AM11, AM12: the sentence and the audit row named a discard from the consent that was TICKED, not from the write that was sent - a refused write followed by a proof that holds, and a file that no longer carried an edit, both name no discard; the consent is recorded only when the write discarded one). Q282 (kea-dhcp6's `config-write` asks the same question: `_ask_the_file` is `file_proof` for either daemon and `_send_write` is still the one sender; a kea-dhcp6 file written over a hand edit sends nothing).
 **Enforced at.** `jen/services/kea_api_config.py` (`write_file`, `_ask_the_file`, `_send_write`, `_reconcile_pending`, `apply` steps (3) and (6)), `jen/services/kea_changeset.py` (`_unloaded_edit`: the Plan's proof), `jen/services/kea_transport_switch.py` (`_to_api`, `_to_file`: the only callers that pass `discard`).
 **Tests.**
 - `tests/test_kea_api_config.py::TestWriteFileAsksTheFile`
@@ -503,10 +524,11 @@ updater's allowlist.
 - `tests/test_a_bounded_number_is_read_as_it_is_written.py::TestTheAuditLineNamesADiscardOnlyWhenOneWasMade`
 - `tests/test_a_page_carries_only_what_it_names.py::TestTheSentenceAsksTheWrite`
 - `tests/test_transport_switch.py::TestToFile`
+- `tests/test_q282_transport6.py::TestTheProofIsTheDaemonsOwnAnswer::test_a_write_over_a_hand_edit_sends_nothing`
 
 ### CFG-006 - A pending or damaged revision is the record of a change the daemon may be running: its write precedes the send, its finish precedes `ok`, the prune never removes it, no reader takes it for the last known state; there is one per server, and it carries the file the Plan proved
 **Rule.** A change over the API is recorded as a `pending` revision BEFORE `config-set` and turned into the daemon's own record once the daemon proves it. A record that cannot be WRITTEN - the store refused the row, raised, or already holds a pending row for that server and service - stops the change with nothing sent (`unreadable`); a record that cannot be FINISHED is not `ok` (`unverified`) and the row is not discarded - it is the one record of what the daemon runs, and the next change or *Settle it now* finishes it by content; a settlement whose finish fails is not settled. At most ONE pending row exists per (server, service) and the STORE keeps it so (`record` answers None for a second); a restore over a live one is refused ("settle the unresolved change first") and over a stale one supersedes it. The row carries `file_sha256`, the file the Plan proved, which the settlement checks. The retention prune never deletes a `pending` or `damaged` row and does not count one among the rows kept; `latest`, `latest_of_kind` and `by_digest` never return one, so no reader compares the daemon with a digest a damaged row kept. A service section that is no object is a damaged row, not an unresolved candidate.
-**Established.** Q218 (AC3, AC5, AC24, AC28; hypothesis D of Q217's second pass), Q219 (AD5, AD9, AD18). Q224 (AJ1: a NEGATIVE measured age - the database's clock stepped back since it stamped the row - is old, never in progress).
+**Established.** Q218 (AC3, AC5, AC24, AC28; hypothesis D of Q217's second pass), Q219 (AD5, AD9, AD18). Q224 (AJ1: a NEGATIVE measured age - the database's clock stepped back since it stamped the row - is old, never in progress). Q282 (the pending record is one per (server, DAEMON): kea-dhcp6's is its own, and one daemon's unsettled change never blocks the other's).
 **Enforced at.** `jen/services/kea_api_config.py` (`apply` steps (3) and (9), `_reconcile_pending`, `_pending_candidate`, `_stale_pending`, `_capture`, `api_daemon_differs`), `jen/services/config_revisions.py` (`record`, `prune`, `latest`, `latest_of_kind`, `by_digest`).
 **Tests.**
 - `tests/test_kea_api_config.py::TestTheRecordIsAPreconditionOfTheSendAndOfOk`
@@ -520,11 +542,12 @@ updater's allowlist.
 - `tests/test_config_revisions.py::TestOnePendingRowPerServer`
 - `tests/test_migrations.py::TestMigration38RevisionsFileSha256`
 - `tests/test_a_rollback_is_refused_before_its_set.py::TestANegativeAgeIsOld`
+- `tests/test_q282_transport6.py::TestThePendingRecord`
 
 ### CFG-007 - The write gate is a read: no page asks Kea or a host to print it, the write path re-reads a stored fact before it asks, and the way out a refusal names is one a control offers
 **Rule.** `kea_api_config.probe_gate` is a settings read and pure rules. It never asks Kea, never asks a host and never writes the stored result, because every page derives the Live API badge from it. The write path refreshes before it asks (`refresh_if_stale`: facts older than a day, and a stored `agree` of False), the stored result is one snapshot with one time, and the file is judged in one place, live, by `file_proof`. A refusal names a way out a control offers: with a change unsettled that is a restart of Kea or the box beside *Settle it now* (`settle_pending(discard=True)`), never the card's discard, which the switch refuses while a change is unsettled; a file that cannot be read is never overwritten. A stored time the gate cannot take for a check this box made - unreadable, or in the future - closes it and is re-read by the write path like an old one (Q222, AG5). One change re-reads once: the Plan's re-read is the change's and `apply(refreshed=True)` is its word (AG6). The box beside *Settle it now* is the operator's word on the file whatever it holds, so it reaches the sender for a row that carries no planned file too; such a file is judged by `_ask_the_file` like any settlement's (AG3). The switch-to-File refusal names the box only when the card shows it (AG7).
-**Established.** Q221 (AE8, AE9, AE10: Q219 E1's live proof sat inside the gate, so a page a viewer can load made an SSH read and a `config-get` and wrote the stored result; AE11: every control refused in a circle). Q222 (AG3, AG5, AG6, AG7). Q223 (AH1: a pending row's age was Jen's clock against the database host's stamp, so a database a day ahead made every reader say "in progress" for a day - the store measures the age by its own clock; AH4, AH5: the refusals name the box by the label the card prints and say how a Read-only server's card reaches the readiness check; AH6: a switch whose rendering row was refused says so; AH9: the stored result is bound to all four identity keys, and a two-key result is checked again).
-**Enforced at.** `jen/services/kea_api_config.py` (`probe_gate`, `refresh_if_stale`, `apply` step (1b), `settle_pending`, `_reconcile_pending`, `file_proof`'s sentence); `jen/services/kea_changeset.py` (`_run_change_unlocked`, the Plan); `jen/routes/settings/kea_transport.py` (`settle_pending_change`); `jen/services/health.py` (`_kea_write_gate`).
+**Established.** Q221 (AE8, AE9, AE10: Q219 E1's live proof sat inside the gate, so a page a viewer can load made an SSH read and a `config-get` and wrote the stored result; AE11: every control refused in a circle). Q222 (AG3, AG5, AG6, AG7). Q223 (AH1: a pending row's age was Jen's clock against the database host's stamp, so a database a day ahead made every reader say "in progress" for a day - the store measures the age by its own clock; AH4, AH5: the refusals name the box by the label the card prints and say how a Read-only server's card reaches the readiness check; AH6: a switch whose rendering row was refused says so; AH9: the stored result is bound to all four identity keys, and a two-key result is checked again). Q282 (the gate of kea-dhcp6 is a read too: `probe_gate(server, service="dhcp6")` reaches nothing remote - `dhcp6_address` is a dict read - and Health's `kea6_write_gate` row, absent while IPv6 is off, reads it).
+**Enforced at.** `jen/services/kea_api_config.py` (`probe_gate`, `refresh_if_stale`, `apply` step (1b), `settle_pending`, `_reconcile_pending`, `file_proof`'s sentence); `jen/services/kea_changeset.py` (`_run_change_unlocked`, the Plan); `jen/routes/settings/kea_transport.py` (`settle_pending_change`); `jen/services/health.py` (`_kea_write_gate`), `jen/services/health.py` (`_kea6_write_gate`).
 **Tests.**
 - `tests/test_the_gate_is_a_read.py::TestTheGateReachesNothingRemote`
 - `tests/test_the_gate_is_a_read.py::TestTheGateAnswersFromTheStoredResult`
@@ -541,6 +564,18 @@ updater's allowlist.
 - `tests/test_a_rollback_puts_the_file_back_too.py::TestTheSwitchSaysWhenTheRenderingRowWasRefused`
 - `tests/test_a_rollback_puts_the_file_back_too.py::TestTheStoredResultIsBoundToTheFileToo`
 - `tests/test_transport_switch.py::TestTheRefusalNamesAControlTheCardOffers`
+- `tests/test_q282_transport6.py::TestHealthAndTheDoctorSayKeaDhcp6`
+- `tests/test_the_gate_is_a_read.py::TestTheGateReachesNothingRemote`
+
+### CFG-008 - A document Jen sends over the API is one Kea accepts: an edit of a lifetime moves the bounds Kea rendered with it, and a file the daemon loaded is judged by what the daemon reports of it
+**Rule.** `config-get` writes `min-` and `max-` valid (kea-dhcp6 also preferred) lifetimes into each subnet equal to the lifetime, and `config-set` refuses a document whose lifetime alone changed. `kea_config_edit._set_lifetime` is the one function an edit writes a lifetime through (`patch_subnet4`, `patch_subnet6`): both bounds of the SAME object that equal the old value move with it, any other bound is the operator's and is left for Kea to judge. A file the daemon loaded is the daemon's configuration when what it says is carried by what `config-get` reports, with the four renderings Kea does to a hand-written file read as the same text: the capitals of `server-id.identifier`, a `comment` moved into `user-context`, a pool that is exactly a prefix, and (in the reverse question only) the `name` or `code` Kea adds to an option and the lifetime bounds equal to the lifetime in force. Kea's written-out defaults are recorded per minor AND per service (`kea_defaults_` and `kea_defaults6_`); a service never reads the other's.
+**Established.** Q282 (T12, T13: lane S1's part H found the refusal; the real run on 3.0.5, 3.2.1 and 3.3.4 showed it in kea-dhcp4 on a stable release too, and a hand-written kea-dhcp6 file in lower case, with a `comment` or with a prefix-shaped pool, read as "the daemon runs another configuration").
+**Enforced at.** `jen/services/kea_config_edit.py` (`_set_lifetime`); `jen/services/kea_api_config.py` (`_case_insensitive`, `_comment_moved`, `_same_pool`, `_option_key_derived`, `_BOUND_OF`, `load_vector`, `defaults_for`).
+**Tests.**
+- `tests/test_q282_lifetimes.py::TestJensEditNowMovesTheBoundsWithTheLifetime`
+- `tests/test_q282_lifetimes.py::TestEveryWriterOfALifetimeIsAccountedFor`
+- `tests/test_q282_defaults6.py::TestAHandWrittenFileTheDaemonLoadedIsTheDaemonsConfiguration`
+- `tests/test_q282_defaults6.py::TestTheVectorsAreKeptPerService`
 
 ### FILE-001 - A secret is private from its first byte; a privileged write never resolves a service-owned parent by pathname
 **Rule.** No secret is written by a plain `open`, redirect or `cp`; a `.prev` is made only by the certificate set's commit; root never copies anything into the app tree from the config or content directories.
@@ -1805,7 +1840,7 @@ IPv6 reservations asks `kea_store.reservations6_readable()`, which dials nothing
 (`kea_store/lease6.py`) with the same rows, counts, order and pages for the same query and scope; the scope is in the SQL statement and in the walk of the reading, so a lease of a subnet outside it is never
 returned or counted. A read that could not be made raises `StoreUnavailable` with a sentence a page may show, never an empty list or a zero. A release reads the lease first, sends kea-dhcp6 the lease's own type
 (a delegated prefix is not found without it), goes to every configured server with the active one first, and forgets the reading. Named differences: a lease that never expires is current from kea-dhcp6 and
-not in Kea's database row (as KEASTORE-010 says for IPv4); the server asked is the one IPv4 is read from, and kea-dhcp6's own HA state is not asked (registered for the HA step of 7.4.0).
+not in Kea's database row (as KEASTORE-010 says for IPv4); the server asked is the one IPv4 is read from, and the server is never chosen by kea-dhcp6's own HA state (that state is asked, shown and alerted on from Q282, ALERT-001).
 **Established.** Q276 (the second Q of 7.4.0: IPv6 leases were read by one SQL statement with the scope applied in Python by each caller, and an install with no Kea database had no IPv6 leases at all).
 **Enforced at.** `jen/services/kea_store/__init__.py` (`engine6`, `_leases6`, `_leases6_of_every_subnet`, `lease6_page`), `jen/services/kea_store/api_engine6.py` (`_reply`, `_lease`, `_walk_every_lease`, `release_lease6`), `jen/services/kea_store/sql_engine.py` (`lease6_page`, `active_lease6_counts`).
 **Tests.**
@@ -1947,6 +1982,20 @@ id refuses the form whole, a single sign-on account keeps the list as stored, an
 - `tests/test_ipv6_access.py::TestTheSourceHoldsTheRuleInOnePlace`
 - `tests/test_migrations.py::TestMigration46Subnet6Access`
 
+### RBAC-009 - A change to Kea that no single subnet owns needs a caller with every subnet
+**Rule.** A route that reaches the Kea change set (`kea_changeset.apply_change`, through `_apply_dhcp4_change`, `_apply_dhcp6_change`, `_apply_d2_change`, `_save_ddns4` or `_save_ddns6`) is one of three things: superadmin only, or it asks `current_user.all_subnets` before the
+first call that reaches the change set (the global DDNS naming of both families, D2's domains and TSIG keys, the global and shared-network options, the classes, a shared network, adding a subnet), or it is one subnet's own change and asks `assert_subnet_access`,
+`assert_subnet6_access` or `can_access_subnet` first. An `admin` with some subnets is none of the first two. The refusal is a flash with a sentence and a redirect back, nothing read from Kea, nothing written, no audit row; the GET of a tab that holds such a
+setting draws it read-only (every value, the same sentence, no control that changes anything). A view that is on none of the three lists fails `tests/test_q282_global_writes.py`, which walks EVERY module of `jen/routes/` with `ast`.
+**Established.** Q282 (row EB of the pass on Q281: an admin limited to one subnet saved kea-dhcp6's global DDNS naming, and kea-dhcp4's, and D2's file, on every server).
+**Enforced at.** `jen/routes/ddns.py` (`ddns_naming_save`, `_d2_refused` and the four D2 routes, `_naming_tab_context`, `_d2config_tab_context`); the walk is `tests/test_q282_global_writes.py`.
+**Tests.**
+- `tests/test_q282_global_writes.py::TestEveryWriterAsksWhichSubnets`
+- `tests/test_q282_global_writes.py::TestTheWalkSeesWhatItShouldNotLetThrough`
+- `tests/test_q282_ddns_access.py::TestTheNamingSave`
+- `tests/test_q282_ddns_access.py::TestTheD2Routes`
+- `tests/test_q282_ddns_access.py::TestTheTabsAreReadOnly`
+
 ### KEASTORE-033 - A DUID is linked to a device from what kea-dhcp6 captured or by hand, and only for a DUID the caller can see
 **Rule.** `device_duids` holds which device a DUID belongs to. A row is written in two ways only: `device_duids.learn`, from a lease on which
 kea-dhcp6 itself recorded the hardware address beside the DUID, for a MAC that is already a row of `devices` (source `captured`); and
@@ -1989,25 +2038,35 @@ a plugin asks first. A spelling of a DUID that is not hex answers `[]` (and rais
 ### FORM-001 - A control that submits its form posts its own value: the dispatcher never disables the control it was handed, and each such control has a browser test that uses it
 **Rule.** A `[data-submit]` control (a select, a file input, a checkbox or a form) submits its form through `base.html`'s dispatcher. A disabled control is not posted by a browser, so `jenBeginFullPageSubmit`
 disables its submitter only when that is a BUTTON or an `input` of type submit, button or image; anything else is marked `aria-busy` and stays enabled. A route test posts the value itself and cannot see this:
-every `data-submit` control in `templates/` and `plugins/*/templates` is listed, by template, with the browser test that changes it in Chromium and reads what reached the server or the Kea hosts' files.
-A new control without one fails the list.
-**Established.** Q281 (row DV of the pass on Q280: the Move selects moved a subnet to the top level, the CSV imports sent no file; in 7.3.2 too).
+every `data-submit` control in `templates/` and `plugins/*/templates` (eight since Q282) is listed, by template, in its place in the file and with its kind (`select[name=server]`, `input[name=csv_file]`, `form`), with the browser test that
+changes it in Chromium and reads what reached the server or the Kea hosts' files. A new control without one fails the list, in any spelling of the attribute: any case, inside `{% if %}`, glued to a quote, on its own line; a control moved
+within a file changes the keys. A select that writes to Kea never submits on change: every `<select data-submit>` is inside a form whose method is GET.
+**Established.** Q281 (row DV of the pass on Q280: the Move selects moved a subnet to the top level, the CSV imports sent no file; in 7.3.2 too); Q282 (rows EC and EQ of the pass on Q281: one arrow key on a focused Move select was a change set on every server, so
+the two Move selects have a Move button and the rule above holds; the count keys each control).
 **Enforced at.** `templates/base.html` (`jenBeginFullPageSubmit`, the `[data-submit]` dispatcher); `tests/e2e/test_q281_data_submit.py` (`CONTROLS`), counted against the templates by `tests/test_q281_data_submit_src.py`.
 **Tests.**
 - `tests/test_q281_data_submit_src.py::test_every_data_submit_control_has_a_browser_test`
+- `tests/test_q281_data_submit_src.py::test_a_select_that_submits_on_change_is_inside_a_form_that_reads`
+- `tests/test_q281_data_submit_src.py::TestTheWalkSeesEverySpelling`
 - `tests/test_q281_data_submit_src.py::test_the_dispatcher_never_disables_the_control_it_was_handed`
 - `tests/e2e/test_q281_data_submit.py::test_the_ipv6_move_select_puts_the_subnet_in_the_network_chosen`
 - `tests/e2e/test_q281_data_submit.py::test_the_ipv4_import_sends_its_file`
+- `tests/e2e/test_q281_data_submit.py::test_the_arrow_keys_on_a_move_select_move_nothing_until_move_is_pressed`
 
 ### FORM-002 - The IPv6 subnet's Edit page writes only what the operator changed
 **Rule.** The page is drawn from ONE server's answer and its save goes to every server. A field whose posted value equals the value the page opened with (the hidden `opened` list, `_opened_values6`) is
-"leave as is" and is written to no server; an inherited lifetime is a placeholder, never a value; a save that changes nothing sends nothing and restarts nothing. A pool list that IS changed is written to
+"leave as is" and is written to no server; an inherited lifetime is a placeholder, never a value; a save that changes nothing sends nothing and restarts nothing (a DNS list is compared after both sides are read the same way, `_dns_list`: the file's `a, b` or `a,` is the list the page writes as `a,b`). A pool list that IS changed is written to
 every server as the page shows it, and the page says so beside the rows (Jen's servers hold the same subnets and pools: `docs/admin-guide.md`, "Servers that hold the same subnets and pools"). The `opened`
-list is not trusted for anything but this comparison: a missing or unreadable one gives the earlier meaning (every posted value is a change), which Kea's own test and the preview then judge.
-**Established.** Q281 (row DN of the pass on Q280: a lifetime save wrote one server's delegated-prefix pools and address pool onto every server).
+list is not trusted for anything but this comparison. A post with no readable `opened` (a script, a page opened before an upgrade, a forged value) takes the earlier meaning: every non-empty posted field and every posted pool row is a
+change and is written to every server, which Kea's own test and the preview then judge; only an administrator who may edit the subnet can send it, and that administrator could type the same values. The protection is for the page as Jen draws it.
+**Established.** Q281 (row DN of the pass on Q280: a lifetime save wrote one server's delegated-prefix pools and address pool onto every server); Q282 (rows EF and EQ of the pass on Q281: a DNS list the file holds with a space or a trailing comma was always a change; the
+lifetimes and the list are pinned on two servers that hold different values).
 **Enforced at.** `jen/routes/subnets.py` (`_opened_values6`, `_opened_json6`, `_patch_subnet6_fields`, `_compute_subnet6_edit_diff`).
 **Tests.**
 - `tests/test_q281_f2.py::TestTheEditPageWritesOnlyWhatWasChanged`
+- `tests/test_q282_edit6.py::TestAnUntouchedFieldIsNotWritten`
+- `tests/test_q282_edit6.py::TestATypedInheritedValueIsWritten`
+- `tests/test_q282_edit6.py::TestAForgedOpenedWritesNothing`
 - `tests/e2e/test_q281_edit6.py::TestTheIpv6EditPage`
 
 ## Retired ids

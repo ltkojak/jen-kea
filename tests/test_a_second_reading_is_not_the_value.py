@@ -834,7 +834,7 @@ class TestTheSmallerThings:
     def test_a_card_without_its_form_has_its_own_radio_group(self):
         page = (ROOT / "templates/settings_kea.html").read_text(encoding="utf-8")
         assert (
-            """<input type="radio" name="{{ 'transport' if c.full else 'transport-' ~ c.id }}" value="{{ m.value }}\""""
+            """<input type="radio" name="{{ 'transport' if c.full else 'transport-' ~ c.key }}" value="{{ m.value }}\""""
             in page
         )
         assert len(re.findall(r'<input type="radio" name="transport"', page)) == 0

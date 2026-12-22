@@ -3,7 +3,7 @@ tests/test_q281_ddns6_pure.py
 ─────────────────────────────
 Q281 (lane N): DDNS for kea-dhcp6, the parts that need no database (`py -m pytest --noconftest tests/test_q281_ddns6_pure.py`): the engine's `set_ddns6`, the
 reverse zone of an IPv6 prefix, the two-writers sentence and the Doctor's writers check for kea-dhcp6, Health's reading of who sends updates, the capabilities'
-DDNS switch and the log line of a failed send. The routes are `tests/test_q281_ddns6.py`.
+DDNS switch. The routes are `tests/test_q281_ddns6.py`.
 """
 
 import copy
@@ -16,7 +16,6 @@ from jen.services import ddns_writers as writers
 from jen.services import health
 from jen.services import kea_config_edit as edit
 from jen.services import kea_ddns as d2
-from jen.services import kea_log_trace as klt
 
 VALUES = {
     "enable-updates": True,
@@ -198,27 +197,7 @@ class TestCapabilitiesDdnsSwitch:
         assert caps._hooks_and_ddns(None, _daemon(True)) == (None, None)
 
 
-LINE6 = (
-    "2026-12-21 10:00:00.123 ERROR [kea-dhcp6.ddns6-logger/1234.140] DHCP6_DDNS_REQUEST_SEND_FAILED "
-    "failed sending a request to kea-dhcp-ddns, ncr: address: 2001:db8::5"
-)
-
-
-class TestTheLogLineOfAFailedSend:
-    def test_the_id_is_listed_as_a_problem_like_its_ipv4_twin(self):
-        assert klt.MESSAGES["DHCP6_DDNS_REQUEST_SEND_FAILED"] == klt.MESSAGES["DHCP4_DDNS_REQUEST_SEND_FAILED"]
-
-    def test_the_line_is_parsed_and_summarized_as_its_twin_is(self):
-        m = klt._LINE_RE.match(LINE6)
-        assert m and m.group("id") == "DHCP6_DDNS_REQUEST_SEND_FAILED"
-        assert klt._summarize(m.group("id"), m.group("rest")) == (
-            klt._summarize("DHCP4_DDNS_REQUEST_SEND_FAILED", m.group("rest"))
-        )
-        assert klt._PROBLEM_KIND_OF_ID["DHCP6_DDNS_REQUEST_SEND_FAILED"] == "ddns-failed"
-
-    def test_an_ipv4_line_still_matches_and_a_dhcp5_id_does_not(self):
-        assert klt._LINE_RE.match(LINE6.replace("DHCP6_", "DHCP4_"))
-        assert not klt._LINE_RE.match(LINE6.replace("DHCP6_", "DHCP5_"))
+# (Q282, R6) the kea-dhcp6 failed-send line of Q281 is no longer read by the IPv4 trace: its tests are `tests/test_q282_ddns_pure.py::TestTheIpv4TraceReadsKeaDhcp4Only`.
 
 
 class TestTheFamilySwitchMacro:
@@ -303,13 +282,13 @@ def _good():
 
 
 class TestWhatTheIpv6FormRefuses:
-    """`jen.routes.ddns._naming_refusal6`, each row from `pass/q281/s/FACTS.md` part C."""
+    """`jen.routes.ddns._naming_refusal` for the IPv6 half (Q282: renamed from `_naming_refusal6`), each row from `pass/q281/s/FACTS.md` part C."""
 
     @staticmethod
     def _refusal(**over):
         from jen.routes import ddns as route
 
-        return route._naming_refusal6({**_good(), **over})
+        return route._naming_refusal({**_good(), **over}, True)
 
     def test_the_good_form_is_let_through(self):
         assert self._refusal() == ""
@@ -339,7 +318,8 @@ class TestWhatTheIpv6FormRefuses:
     def test_a_character_set_that_does_not_compile_is_refused(
         self, pattern
     ):  # FACTS C3 / C4 row 7: Kea holds `[` and `(a` at global level
-        assert "regular expression" in self._refusal(**{"hostname-char-set": pattern})
+        # (Q282, C8) was "regular expression": the one check is Kea's dialect, and the sentence names the construct
+        assert "hostname-char-set is not a pattern Kea accepts: " in self._refusal(**{"hostname-char-set": pattern})
 
     def test_a_character_set_that_compiles_is_let_through(self):  # FACTS C3: `[^A-Za-z0-9.-]`, `[^a-z]+`, ``
         for pattern in ("[^A-Za-z0-9.-]", "[^a-z]+", ""):

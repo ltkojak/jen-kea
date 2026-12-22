@@ -35,6 +35,7 @@ import jen.models.db as __db
 import jen.models.user as __user
 import jen.services.auth as __auth
 import jen.services.client_subject as __client_subject
+import jen.services.dhcp_options as __opts
 import jen.services.events as __events
 import jen.services.fingerprint as __fp
 import jen.services.kea as __kea
@@ -1550,7 +1551,11 @@ def _held6(original) -> str:
             name = option.get("name") or f"code {option.get('code')}"
             space = option.get("space")
             label = f"{space}.{name}" if space and space != "dhcp6" else str(name)
-            shown.append(f"{label}={option.get('data', '')}")
+            # (Q282, C3) a text option is shown as the text Kea sends
+            data = option.get("data", "")
+            if __opts.is_text_entry(option, "v6"):
+                data = __opts.text_from_kea(data)
+            shown.append(f"{label}={data}")
         if shown:
             parts.append("options " + ", ".join(shown))
     context = original.get("user-context")

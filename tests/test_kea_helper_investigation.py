@@ -512,7 +512,7 @@ class TestDisarm:
             "signalled": True,
             "detail": "",
             "helper_version": 7,
-            "helper_build": 22,
+            "helper_build": 23,
         }
         assert host.config() == _config(at_debug=False, marker=False)
         assert host.signals and host.signals[0][0] == 4242
@@ -694,7 +694,7 @@ class TestSelfRestore:
             "restored": [],
             "failed": [],
             "helper_version": 7,
-            "helper_build": 22,
+            "helper_build": 23,
         }
 
     def test_a_state_file_the_helper_did_not_write_is_reported_and_never_acted_on(self, host):
@@ -737,7 +737,7 @@ class TestTheContract:
     def test_the_ops_are_registered_and_the_build_is_18(self, helper):
         for name in ("investigation-arm", "investigation-disarm", "investigation-status", "investigation-timer"):
             assert name in helper._OPS
-        assert helper.HELPER_BUILD == 22 and helper.HELPER_VERSION == 7
+        assert helper.HELPER_BUILD == 23 and helper.HELPER_VERSION == 7
 
     def test_there_is_still_no_sudoers_change(self):
         # (Q213) Jen's own box has no sudoers file at all now; the timer still runs the helper as root without sudo
@@ -1500,7 +1500,7 @@ class TestTheControlSocketIsFoundInTheConfig:
     @pytest.mark.skipif(os.name == "nt", reason="a credential is read through a directory descriptor")
     def test_a_plain_local_http_socket_with_credential_files_under_directory(self, helper, tmp_path, monkeypatch):
         monkeypatch.setattr(helper, "_CRED_ROOT", str(tmp_path))
-        monkeypatch.setattr(helper, "_credential_file_ok", lambda st: True)
+        monkeypatch.setattr(helper, "_credential_file_ok", lambda st, service="dhcp4": True)
         (tmp_path / "u").write_text("jen\n")
         (tmp_path / "p").write_text("secret\n")
         entry = {
@@ -1521,7 +1521,7 @@ class TestTheControlSocketIsFoundInTheConfig:
         monkeypatch.setattr(
             helper, "_CRED_ROOT", str(tmp_path)
         )  # the default IS the wall's root: files placed there are found with no `directory` key
-        monkeypatch.setattr(helper, "_credential_file_ok", lambda st: True)
+        monkeypatch.setattr(helper, "_credential_file_ok", lambda st, service="dhcp4": True)
         (tmp_path / "u").write_text("jen\n")
         (tmp_path / "p").write_text("pw\n")
         entry = {
@@ -2006,7 +2006,7 @@ class TestTheCredentialAndSocketWalls:
         root.mkdir()
         monkeypatch.setattr(helper, "_CRED_ROOT", str(root))
         monkeypatch.setattr(
-            helper, "_credential_file_ok", lambda st: True
+            helper, "_credential_file_ok", lambda st, service="dhcp4": True
         )  # (ownership is its own test below: these files are the test user's)
         return root
 
@@ -2317,7 +2317,7 @@ class TestACredentialIsReadFromADescriptorOfEtcKeaWithOneLink:
 
         real = helper._credential_file_ok
 
-        def own_by_root(st):
+        def own_by_root(st, service="dhcp4"):
             return real(types.SimpleNamespace(st_mode=st.st_mode, st_size=st.st_size, st_uid=0, st_nlink=st.st_nlink))
 
         monkeypatch.setattr(helper, "_credential_file_ok", own_by_root)
@@ -2341,7 +2341,7 @@ class TestACredentialIsReadFromADescriptorOfEtcKeaWithOneLink:
 
     @posix
     def test_a_fifo_as_a_credential_is_refused_without_waiting(self, helper, cred, monkeypatch):
-        monkeypatch.setattr(helper, "_credential_file_ok", lambda st: stat.S_ISREG(st.st_mode))
+        monkeypatch.setattr(helper, "_credential_file_ok", lambda st, service="dhcp4": stat.S_ISREG(st.st_mode))
         os.mkfifo(cred / "u")
         assert _within(5, lambda: helper._read_credential(str(cred), "u")) is None
 

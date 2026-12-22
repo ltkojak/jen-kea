@@ -444,7 +444,8 @@ def _merge_options(levels: list[tuple[str, list[dict]]]) -> list[dict]:
             winners[key] = {
                 "code": code,
                 "name": name,
-                "data": o.get("data", ""),
+                # (Q282, C3) a text option is shown as the text Kea sends, as the Options page shows it
+                "data": _opts.text_from_kea(o.get("data", "")) if _opts.is_text_entry(o) else o.get("data", ""),
                 "source": source,
                 "overridden": (prev["overridden"] + [prev["source"]]) if prev else [],
             }

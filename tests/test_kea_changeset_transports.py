@@ -95,7 +95,7 @@ class TestTheTransportIsPure:
                 {"config_transport": "api", "ssh_host": "h"},
                 "dhcp6",
                 "file",
-            ),  # dhcp6 joins D2 on the file path in this beta
+            ),  # (Q282) kea-dhcp6 keeps the file path until its OWN write mode (`config_transport6`) says `api`
             ({"config_transport": "api"}, "dhcp6", "off"),
             ({"config_transport": "api", "ssh_host": "h"}, "d2", "file"),  # D2 stays on the file path where SSH exists
             ({"config_transport": "api"}, "d2", "off"),
@@ -543,9 +543,9 @@ class TestTheCallersDoNotChange:
         # (Q249) thirteen, and the two of the Kea logging card: the change and its put-back (`kea_log_trace.change_log_output`), each on the server's own transport
         # (Q266) and the one that adds Kea's lease hook: hooks are never changed over the API, so it names the file path
         # (Q268) and the one of the reservation writes (`kea_store/host_writes._apply`): it names no transport, so it follows each server's own, like the logging card's
-        # (Q277) and the one of the IPv6 reservation writes (`kea_store/host6_writes._apply`): it names no transport either, and dhcp6 has the file one only
-        # (Q280) and the three of the IPv6 subnet routes (`add_subnet6_post`, `delete_subnet6`, `_apply_dhcp6_change`): none names a transport, dhcp6 has the file one only
-        # (Q281) and the one of the IPv6 Naming save (`ddns._apply_dhcp6_change`): it names no transport, dhcp6 has the file one only. The IPv6 option and class routes go
+        # (Q277) and the one of the IPv6 reservation writes (`kea_store/host6_writes._apply`): it names no transport either (since Q282 it follows kea-dhcp6's own write mode, as kea-dhcp4's calls do)
+        # (Q280) and the three of the IPv6 subnet routes (`add_subnet6_post`, `delete_subnet6`, `_apply_dhcp6_change`): none names a transport (each follows kea-dhcp6's own write mode since Q282)
+        # (Q281) and the one of the IPv6 Naming save (`ddns._apply_dhcp6_change`): it names no transport. The IPv6 option and class routes go
         # through the subnet routes' `_apply_dhcp6_change`, which Q280 counted.
         assert len(sites) == 22, [(p, n.lineno) for p, n in sites]
         assert [p for p, _n in sites].count("jen/services/kea_log_trace.py") == 2
@@ -782,7 +782,7 @@ class TestTheFirstWriteTarget:
         assert cs.first_write_target("dhcp4") is None
         monkeypatch.setattr(extensions, "KEA_SERVERS", [])
         assert cs.first_write_target("dhcp4") is None
-        # dhcp6 has no API transport: a server with no SSH host takes nothing there
+        # (Q282) kea-dhcp6 is on the API only where its own `config_transport6` says so: a server with no SSH host and no such setting takes nothing there
         monkeypatch.setattr(extensions, "KEA_SERVERS", servers)
         assert cs.first_write_target("dhcp6")["id"] == 3
 

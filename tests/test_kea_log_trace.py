@@ -166,8 +166,7 @@ class TestParseLines:
 
     def test_every_listed_id_exists_in_the_table_with_a_real_level(self):
         for msg_id, (level, kind) in klt.MESSAGES.items():
-            # (Q281) kea-dhcp4's ids, and the one kea-dhcp6 id the module knows: the twin of the failed send to D2
-            assert msg_id.startswith("DHCP4_") or msg_id == "DHCP6_DDNS_REQUEST_SEND_FAILED"
+            assert msg_id.startswith("DHCP4_")  # (Q282, R6) kea-dhcp4's ids only
             assert level in ("DEBUG", "INFO", "WARN", "ERROR")
             assert kind
 

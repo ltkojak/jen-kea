@@ -158,10 +158,10 @@ class TestApplyInOrder:
         assert result["sha256"] == fake.digest()
         assert fake.file == fake.running and fake.running["valid-lifetime"] == 7200
 
-    def test_dhcp6_and_d2_are_not_served_in_this_beta(self, fake, server):
-        """ISC's dhcp4 image has no kea-dhcp6, so row 10 could not be built against a real daemon (run 41703269176): dhcp6 joins D2 on the file path."""
-        for service in ("dhcp6", "d2"):
-            assert api.apply(server, service, {"Dhcp6": {}}, "h", "x")["code"] == "noservice"
+    def test_d2_is_not_served_over_the_api(self, fake, server):
+        """(Q282) kea-dhcp6 is served over the API since 7.4.0-beta.3 (`tests/test_q282_transport6.py`); D2 stays on the file path: no row proves `config-set` with TSIG keys."""
+        for service in ("d2",):
+            assert api.apply(server, service, {"DhcpDdns": {}}, "h", "x")["code"] == "noservice"
             assert api.read(server, service, errors=[], capture=False) == (None, None)
             assert api.hash(server, service) is None
         assert fake.commands == []

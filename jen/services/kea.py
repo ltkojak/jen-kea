@@ -645,12 +645,55 @@ def ha_text(arguments, name, default="") -> str:
     return value if isinstance(value, str) else default
 
 
+#: (Q282, H11) What the alert loop last learned of each server's kea-dhcp6 HA state: `{server id: {"asked", "state", "partner", "member", "at"}}`, `at` a
+#: `time.monotonic()` stamp. Written ONLY by `alerts.check_ha6_in_the_loop` (through `remember_ha6` and `forget_ha6`), which is the one sender of kea-dhcp6's
+#: `ha-heartbeat`; read by `get_all_server_status`, which sends nothing to kea-dhcp6. The suite resets it with `_reset_kea_health_cache`.
+_LAST_HA6: dict = {}
+_HA6_MAX_AGE_S = 90  # an answer older than this is "not asked": a page never shows a stale state
+
+
+def remember_ha6(server: dict, *, state, partner, member) -> None:
+    """(Q282, H11) The alert loop's own answer for one server's kea-dhcp6 (the question was sent): `state` and `partner` are text or None, `member` is True (a
+    state was named), False (Kea's "no such command": no HA hook) or None (no answer that was Kea's). Called only by `alerts.check_ha6_in_the_loop`."""
+    _LAST_HA6[server.get("id")] = {
+        "asked": True,
+        "state": state,
+        "partner": partner,
+        "member": member,
+        "at": time.monotonic(),
+    }
+
+
+def forget_ha6(server: dict) -> None:
+    """(Q282, H11) The loop did not ask this server's kea-dhcp6 this pass (no address, not answering, one server): what it remembered is gone. Called only by
+    `alerts.check_ha6_in_the_loop`."""
+    _LAST_HA6.pop(server.get("id"), None)
+
+
+def last_ha6(server: dict) -> dict | None:
+    """(Q282, H11) What the alert loop last learned of this server's kea-dhcp6 HA state, or None when it learned nothing or it is older than
+    `_HA6_MAX_AGE_S` seconds. Sends nothing."""
+    got = _LAST_HA6.get(server.get("id"))
+    if not got or (time.monotonic() - got["at"]) > _HA6_MAX_AGE_S:
+        return None
+    return got
+
+
 def get_all_server_status() -> list:
     """
     Return a list of status dicts for every configured server.
-    Each dict: {server, up, ha_state, ha_partner, version}
+    Each dict: {server, up, ha_state, ha_partner, version, ha6_state, ha6_partner, ha6_asked, ha6_member}
+
+    (Q282, H11) The `ha6_*` keys are kea-dhcp6's own HA state as the alert loop last learned it (`last_ha6`): THIS FUNCTION SENDS NOTHING TO kea-dhcp6, so no
+    page view, poll or scrape waits on it. With IPv6 off, one server, nothing learned or an answer older than 90 seconds, `ha6_state` and `ha6_partner` are
+    None, `ha6_asked` is False and `ha6_member` is None (with IPv6 off the record is not read). `ha6_asked` is True when the loop sent the question.
+    `ha6_member` is False when kea-dhcp6 answered, with Kea's own "no such command", that it runs no HA hook (it is not an HA member: never a failure),
+    True when it named a state, and None for an answer that was not Kea's (no answer at all). The kea-dhcp4 keys are what they were.
     """
     statuses = []
+    from jen.services import kea6
+
+    ha6_on = len(extensions.KEA_SERVERS) > 1 and kea6.is_ipv6_enabled()
     for server in extensions.KEA_SERVERS:
         probe = probe_kea_health(server)  # one version-get: the answer's version is used, not asked for again
         up = probe["up"]
@@ -662,6 +705,16 @@ def get_all_server_status() -> list:
             if args is not None:
                 ha_state = ha_text(args, "state", "unknown")
                 ha_partner = ha_text(args, "partner-state", "")
+        ha6_state = None
+        ha6_partner = None
+        ha6_asked = False
+        ha6_member = None
+        learned = last_ha6(server) if ha6_on else None
+        if learned:
+            ha6_asked = learned["asked"]
+            ha6_state = learned["state"]
+            ha6_partner = learned["partner"]
+            ha6_member = learned["member"]
         statuses.append(
             {
                 "server": server,
@@ -669,6 +722,10 @@ def get_all_server_status() -> list:
                 "ha_state": ha_state,
                 "ha_partner": ha_partner,
                 "version": version,
+                "ha6_state": ha6_state,
+                "ha6_partner": ha6_partner,
+                "ha6_asked": ha6_asked,
+                "ha6_member": ha6_member,
             }
         )
     return statuses

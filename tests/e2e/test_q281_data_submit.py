@@ -7,11 +7,16 @@ write, the configuration the two Kea hosts hold afterward (`tests/_author_world.
 
 base.html's dispatcher handed the SELECT or INPUT to `jenBeginFullPageSubmit`, which disabled it before `form.submit()`: a disabled control is not
 part of the form's data, so the value was never sent (the IP map reloaded with no subnet, each Problems filter reset the other, both CSV imports
-posted no file, the Move selects moved every subnet to the top level, and an attach box always detached). The source test
+posted no file, and the Move selects moved every subnet to the top level). The two attach boxes of the class Edit page worked before the fix: their
+`data-submit` is on the FORM and the control inside it is a checkbox, which the dispatcher never disabled. The source test
 `tests/test_q281_data_submit_src.py` reads CONTROLS below and fails when a `data-submit` control of a template has no test here.
+
+(Q282, EC) A select that writes to Kea no longer submits on change: one arrow key on a focused select is a change, and a change was a change set on every
+server. The two Move selects have a Move button; their tests choose a network and press Move, and one test shows that the arrow keys alone post nothing.
 """
 
 import copy
+from urllib.parse import parse_qsl
 
 import pytest
 
@@ -19,25 +24,23 @@ from tests.e2e.conftest import ADMIN_PASSWORD, ADMIN_USERNAME, login
 
 pytestmark = pytest.mark.e2e
 
-#: template -> the tests of this file that use each of its `data-submit` controls, in the order they appear in the template
+#: template -> its `data-submit` controls in the order they appear in the template, each as (the element's kind, the test of this file that uses it).
+#: The kind is the tag and its `name` (`select[name=server]`, `input[name=csv_file]`, `form`): the source test keys a control by template, place and kind.
+#: Eight controls (Q282: the two Move selects of templates/subnets.html have a button now and are not here).
 CONTROLS = {
-    "templates/ipmap.html": ["test_the_ip_map_subnet_select_sends_the_subnet"],
+    "templates/ipmap.html": [("select[name=subnet]", "test_the_ip_map_subnet_select_sends_the_subnet")],
     "templates/problems.html": [
-        "test_each_problems_filter_keeps_both_values",
-        "test_each_problems_filter_keeps_both_values",
+        ("select[name=server]", "test_each_problems_filter_keeps_both_values"),
+        ("select[name=kind]", "test_each_problems_filter_keeps_both_values"),
     ],
     "templates/reservations.html": [
-        "test_the_ipv6_import_sends_its_file",
-        "test_the_ipv4_import_sends_its_file",
-        "test_the_dry_run_names_the_rows_of_its_file",
-    ],
-    "templates/subnets.html": [
-        "test_the_ipv6_move_select_puts_the_subnet_in_the_network_chosen",
-        "test_the_ipv4_move_select_puts_the_subnet_in_the_network_chosen",
+        ("input[name=file]", "test_the_ipv6_import_sends_its_file"),
+        ("input[name=csv_file]", "test_the_ipv4_import_sends_its_file"),
+        ("input[name=csv_file]", "test_the_dry_run_names_the_rows_of_its_file"),
     ],
     "templates/dhcp_class_edit.html": [
-        "test_the_guard_box_attaches_the_class",
-        "test_the_additional_box_attaches_the_class",
+        ("form", "test_the_guard_box_attaches_the_class"),
+        ("form", "test_the_additional_box_attaches_the_class"),
     ],
 }
 
@@ -267,27 +270,67 @@ def _where4(w, server, sid):
     raise AssertionError(f"subnet {sid} is nowhere in the file")
 
 
+def _moves(page):
+    """The POSTs to a Move route the page has made so far, as (path, the form's fields without the CSRF token)."""
+    return [
+        (url.split("/subnets/", 1)[1], {k: v for k, v in parse_qsl(data) if k != "csrf_token"})
+        for method, url, data in page.posted
+        if method == "POST" and "/subnets/move" in url
+    ]
+
+
+def _choose_and_press_move(page, action, network):
+    """Choose a network in the select of the form `action`, then click that form's Move button: the whole of a move."""
+    form = page.locator(f'form[action="{action}"]')
+    before = len(_moves(page))
+    form.locator("select").select_option(network)
+    assert len(_moves(page)) == before, "choosing a network posts nothing: only Move does"
+    with page.expect_navigation():
+        form.get_by_role("button", name="Move").click()
+
+
 def test_the_ipv6_move_select_puts_the_subnet_in_the_network_chosen(desk, base_url, hosts):
     desk.goto(base_url + "/subnets")
     # a top-level subnet into a network
-    with desk.expect_navigation():
-        desk.locator('form[action="/subnets/move6/7"] select').select_option("campus")
+    _choose_and_press_move(desk, "/subnets/move6/7", "campus")
     assert [_where6(hosts, sid, 7) for sid in (1,)] == ["campus"], _why(desk, hosts)
     assert "already there" not in _why(desk, hosts)
+    assert _moves(desk) == [("move6/7", {"shared_network": "campus"})], _moves(desk)
     # a subnet that is in a network, into ANOTHER network: it is not taken out to the top level
     desk.goto(base_url + "/subnets")
-    with desk.expect_navigation():
-        desk.locator('form[action="/subnets/move6/6"] select').select_option("lab")
+    _choose_and_press_move(desk, "/subnets/move6/6", "lab")
     assert [_where6(hosts, sid, 6) for sid in (1,)] == ["lab"], _why(desk, hosts)
+    assert _moves(desk)[1:] == [("move6/6", {"shared_network": "lab"})], _moves(desk)
 
 
 def test_the_ipv4_move_select_puts_the_subnet_in_the_network_chosen(desk, base_url, hosts):
     desk.goto(base_url + "/subnets")
     desk.locator("#subnet-detail-1").evaluate("el => { el.hidden = false; }")
-    with desk.expect_navigation():
-        desk.locator('form[action="/subnets/move/1"] select').select_option("campus")
+    _choose_and_press_move(desk, "/subnets/move/1", "campus")
     assert [_where4(hosts, sid, 1) for sid in (1,)] == ["campus"], _why(desk, hosts)
     assert "already there" not in _why(desk, hosts)
+    assert _moves(desk) == [("move/1", {"shared_network": "campus"})], _moves(desk)
+
+
+def test_the_arrow_keys_on_a_move_select_move_nothing_until_move_is_pressed(desk, base_url, hosts):
+    """(Q282, EC, reader R's R5) One arrow key on a focused select is a change event; it used to be a move on every server, and two keys were two change
+    sets. Now the select takes the keys and posts nothing; the subnet is where it was until Enter is pressed on the Move button, which is ONE post."""
+    desk.goto(base_url + "/subnets")
+    select = desk.locator('form[action="/subnets/move6/7"] select')
+    select.focus()
+    desk.keyboard.press("ArrowDown")
+    desk.keyboard.press("ArrowDown")
+    desk.wait_for_timeout(750)  # a submit on change would have navigated by now
+    assert _moves(desk) == [], f"an arrow key posted a move: {_moves(desk)}; {_why(desk, hosts)}"
+    assert select.input_value() == "lab", "the two keys chose the second network"
+    assert _where6(hosts, 1, 7) is None, "the subnet is where it was"
+    assert not hosts.calls("apply-config") and not hosts.calls("restart"), _why(desk, hosts)
+    button = desk.locator('form[action="/subnets/move6/7"]').get_by_role("button", name="Move")
+    button.focus()
+    with desk.expect_navigation():
+        desk.keyboard.press("Enter")
+    assert _moves(desk) == [("move6/7", {"shared_network": "lab"})], _moves(desk)
+    assert _where6(hosts, 1, 7) == "lab", _why(desk, hosts)
 
 
 def _attach_box(page, mode):

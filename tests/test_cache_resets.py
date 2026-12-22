@@ -37,6 +37,7 @@ REVIEWED = {
     "jen/services/explain_context.py::_log_cache": "UNRESET (registered, Q220): 30 s; its reads go through log_tail's seam, which _reset_log_tail answers",
     "jen/services/icons.py::icon_names": "an lru_cache over the shipped icon files: one process's answer, no Kea, no clock",
     "jen/services/kea.py::_HEALTH_CACHE": "reset: _reset_kea_health_cache (Q221) - 120 s, each Kea's last version-get answer; the reader never probes on a miss",
+    "jen/services/kea.py::_LAST_HA6": "reset: _reset_kea_health_cache (Q282, H11) - 90 s, what the alert loop last learned of each server's kea-dhcp6 HA state; written only by alerts.check_ha6_in_the_loop, read by get_all_server_status, which sends nothing",
     "jen/services/kea_store/host6.py::_config_cache": "reset: _config_reservations_are_inert (Q277) - 10 s, the reservations of kea-dhcp6's configuration; forgotten before and after every test, inert on the SQL engine in a unit test that does not carry real_config_reservations",
     "jen/services/kea_store/host_set.py::_config_cache": "reset: _config_reservations_are_inert (Q268) - 10 s, the reservations of Kea's configuration; inert in a unit test that does not carry real_config_reservations",
     "jen/services/log_tail.py::_cache": "reset: _reset_log_tail",

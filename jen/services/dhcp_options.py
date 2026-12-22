@@ -284,9 +284,102 @@ def validate(opt_type: str, data: str) -> str | None:
     return None  # pragma: no cover — every TYPES member handled above
 
 
+#: (Q282, C9) the most bytes of data ONE option may carry: one number for both families (the maintainer's call, from the measurements of `pass/q282/s1/FACTS.md` part E,
+#: records `out/<version>/E6.jsonl`, `E4.jsonl`, `E2x4.jsonl`, the same on 3.0.5, 3.2.1 and 3.3.4). Kea refuses no size at `-t`, at a start or at `config-set`: what stops it is
+#: the packet. IPv6 never splits an option and 65,491 bytes arrive (`E6-bytes-65491`, 65,492 do not: "Message too long"), a Solicit reply with an IA_NA carries about 40 bytes more;
+#: IPv4 splits text, raw bytes and name lists into instances of 253 bytes (RFC 3396) and 64,500 arrive (`E4-bytes-64500`, `E4-bytes-64800` does not). 60,000 is under both.
+#: An IPv4 list of addresses, of pairs of addresses (static routes) or of classless routes is NOT split: past 255 bytes the reply is broken (`DHCP4_PACKET_PACK_FAIL`, `E4-list-63`
+#: is sent and `E4-list-64` is not): 63 addresses, 31 pairs.
+OPTION_BYTES_MAX = 60000
+OPTION_BYTES_MAX_V4_UNSPLIT = 255
+_V4_UNSPLIT_TYPES = frozenset({"ip-list", "ip-pair-list", "classless-routes"})
+
+
+#: (Q282, C9) custom codes Kea refuses to hold as the raw hex Jen writes for one, by family (records `EC6`, `EC4`, `EC2x6`, `EC3x4` of `pass/q282/s1/out/<version>/`).
+#: Refused whatever the body is or what it is called: IPv6 code 144 (DNR: all seven bodies tried were refused, `EC2-144-*`), IPv4 code 255 (`invalid option code '255': reserved
+#: for END`, `EC4-255`). Every other IPv6 code that `-t` refuses with a two-byte body takes a body of the right shape (3 takes 16 bytes, 60 takes 4: `EC2-3-16b`,
+#: `EC2-60-4b`), so it is not refused by number: Kea's own sentence answers a body it does not take, at the preflight.
+CUSTOM_CODES_REFUSED = {"v4": frozenset({255}), "v6": frozenset({144})}
+#: IPv4 codes Kea already defines in the dhcp4 space: written under another name than Kea's own (Jen's `custom-<code>`) Kea refuses them
+#: (`specified option name 'custom-N' does not match the option definition: 'dhcp4.<name>'`, `EC4-<code>`: 125 codes, the same on the three versions).
+KEA_DEFINED_CODES4 = frozenset(
+    {*range(1, 80), 81, 82, *range(85, 95), *range(97, 102), 108, 112, 113, 114, 116, 117, 118, 119, 121, 122, 124, 125}
+    | {136, 137, 138, 141, 143, 146, 151, 152, 153, 154, 155, 156, 157, 159, 162, 212, 213}
+)
+
+
+def custom_code_refused(code: int, family="v4", name: str | None = None) -> bool:
+    """(Q282, C9) Does Kea refuse `code` as a custom option written the way Jen writes one (raw hex, `csv-format` false)? `name` is the name an IPv4 custom option is
+    written under: a code Kea defines is refused under any name but its own, and Jen cannot know Kea's, so it is refused when the name is the default `custom-<code>`
+    or empty."""
+    v6 = family == "v6"
+    if code in CUSTOM_CODES_REFUSED["v6" if v6 else "v4"]:
+        return True
+    return not v6 and code in KEA_DEFINED_CODES4 and (not name or name == f"custom-{code}")
+
+
+def _fqdn_bytes(name: str) -> int:
+    """The bytes of one domain name in the wire format (RFC 1035): a length octet and the label for each label, and the root."""
+    labels = [p for p in name.strip().rstrip(".").split(".") if p]
+    return sum(len(p) + 1 for p in labels) + 1
+
+
+def wire_bytes(opt_type: str, data: str) -> int:
+    """(Q282, C9) How many bytes the value `data` of an option of `opt_type` takes in the option itself, as Kea builds it from the text. `validate` has
+    passed: an address list is its addresses, a text is its UTF-8 bytes, a domain list is each name in the wire format, a hex value is its bytes."""
+    text = (data or "").strip()
+    parts = _split(text)
+    if opt_type == "ipv6":
+        return 16
+    if opt_type == "ipv6-list":
+        return 16 * len(parts)
+    if opt_type == "ip":
+        return 4
+    if opt_type in ("ip-list", "ip-pair-list"):
+        return 4 * len(parts)
+    if opt_type == "string":
+        return len(text.encode("utf-8"))
+    if opt_type == "fqdn":
+        return _fqdn_bytes(text)
+    if opt_type == "fqdn-list":
+        return sum(_fqdn_bytes(p) for p in parts)
+    if opt_type in ("boolean", "uint8"):
+        return 1
+    if opt_type == "uint16":
+        return 2
+    if opt_type in ("uint32", "int32"):
+        return 4
+    if opt_type == "hex":
+        body = text[2:] if text.lower().startswith("0x") else text
+        return len(body.replace(":", "").replace(" ", "")) // 2
+    if opt_type == "classless-routes":
+        total = 0
+        for pair in parts:
+            net = pair.partition(" - ")[0].strip()
+            try:
+                prefix = ipaddress.IPv4Network(net, strict=False).prefixlen
+            except ValueError:
+                continue
+            total += 1 + (prefix + 7) // 8 + 4
+        return total
+    return len(text)
+
+
+def length_error(opt_type: str, data: str, family="v4") -> str | None:
+    """(Q282, C9) None, or the sentence for a value that is more bytes than one option of `family` may carry (`OPTION_BYTES_MAX`; IPv4 lists of addresses,
+    of pairs of addresses and of classless routes are held to 255). Call it after `validate`."""
+    limit = OPTION_BYTES_MAX
+    if family != "v6" and opt_type in _V4_UNSPLIT_TYPES:
+        limit = OPTION_BYTES_MAX_V4_UNSPLIT
+    if wire_bytes(opt_type, data) > limit:
+        return f"This option is too long: {limit} bytes at most."
+    return None
+
+
 def normalize(opt_type: str, data: str, family="v4") -> str:
     """The canonical form Jen writes: list types joined with ", ", single
-    values stripped, booleans lower-cased, hex without 0x/colons."""
+    values stripped, booleans lower-cased, hex without 0x/colons, (Q282) a
+    text with its comma and backslash escaped as Kea reads them."""
     data = (data or "").strip()
     if opt_type == "ipv6":
         return str(ipaddress.IPv6Address(data))
@@ -308,7 +401,68 @@ def normalize(opt_type: str, data: str, family="v4") -> str:
     if opt_type == "hex":
         body = data[2:] if data.lower().startswith("0x") else data
         return body.replace(":", "").replace(" ", "").lower()
+    if opt_type == "string":
+        # (Q282, C3) the ONE place a text is turned into the `data` Kea reads (`text_to_kea`, below): every writer of a catalog option, the Options page and both importers,
+        # passes through here, so no value is escaped by a second call
+        return text_to_kea(data)
     return data
+
+
+# ── a text option (Q282, C3) ──────────────────────────────────────────────
+#
+# Kea reads the `data` of a `csv-format` option as a comma separated list and a single-value option takes only the FIRST field, so a text with a comma
+# was sent cut at it (`EST5EDT4,M3.2.0/02:00,M11.1.0/02:00` went out as `EST5EDT4`). Kea's own escape is a backslash: `\,` is a comma that does not
+# split and `\\` is one backslash; a backslash before any other character is kept. The records (`pass/q282/s1/out/<version>/A6.jsonl` and `A4.jsonl`,
+# the bytes of the option in the reply on 3.0.5, 3.2.1 and 3.3.4): `a\,b` sent `a,b`, `a\\b` sent `a\b`, `a\\\,b` sent `a\,b`, `a\b` sent `a\b`, `a"b`
+# sent `a"b`; the sweep of every string of up to five characters over a, backslash, quote, comma and space (`A5x6.jsonl`, `A5x4.jsonl`, 5,009 rows each,
+# the three versions alike) agrees with this pair on every row. Only a catalog option of type "string" is written this way: an fqdn, an fqdn list, an address list and a custom option (hex, `csv-format`
+# false) are untouched.
+
+
+def text_to_kea(value: str) -> str:
+    """(Q282, C3) The `data` that makes Kea send exactly `value`: each backslash doubled and each comma escaped."""
+    return (value or "").replace("\\", "\\\\").replace(",", "\\,")
+
+
+def text_from_kea(data: str) -> str:
+    """(Q282, C3) The text Kea sends for held `data`, the inverse of `text_to_kea` over everything it writes: two backslashes are one, a backslash and a
+    comma are a comma and any other backslash stays. A bare comma stays too: the text the file holds is shown, and `has_bare_comma` says Kea sends only up to it."""
+    text = str(data if data is not None else "")
+    out = []
+    i = 0
+    while i < len(text):
+        if text[i] == "\\" and text[i + 1 : i + 2] in ("\\", ","):
+            out.append(text[i + 1])
+            i += 2
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
+def has_bare_comma(data: str) -> bool:
+    """(Q282, C3) True when held `data` has a comma that is not escaped: Kea sends such a value only up to its first comma."""
+    text = str(data if data is not None else "")
+    i = 0
+    while i < len(text):
+        if text[i] == "\\":
+            i += 2 if text[i + 1 : i + 2] in ("\\", ",") else 1
+        elif text[i] == ",":
+            return True
+        else:
+            i += 1
+    return False
+
+
+def is_text_entry(o: dict, family="v4") -> bool:
+    """(Q282, C3) Is the option-data entry `o` a catalog option of type "string" written as `csv-format` text, so that `text_from_kea` is how its value is read."""
+    if not isinstance(o, dict) or not o.get("csv-format", True):
+        return False
+    table, _names = _tables(family)
+    space, code = entry_key(o, family)
+    if space != SPACE["v6" if family == "v6" else "v4"] or not isinstance(code, int):
+        return False
+    return (table.get(code) or {}).get("type") == "string"
 
 
 # ── effective options ─────────────────────────────────────────────────────
@@ -388,7 +542,7 @@ def effective_options(dhcp4_cfg, subnet_id, pool=None, family="v4") -> list[dict
             row = {
                 "code": code,
                 "name": name,
-                "data": o.get("data", ""),
+                "data": text_from_kea(o.get("data", "")) if is_text_entry(o, family) else o.get("data", ""),
                 "source": source,
                 "overridden": (prev["overridden"] + [prev["source"]]) if prev else [],
             }
@@ -452,12 +606,16 @@ def options_at(dhcp4_cfg, level, key, family="v4") -> list[dict]:
     rows = []
     for o in _opts(container):
         code, name = _display(o, family)
+        text = is_text_entry(o, family)
         row = {
             "code": code,
             "name": name,
-            "data": o.get("data", ""),
+            "data": text_from_kea(o.get("data", "")) if text else o.get("data", ""),
             "csv_format": bool(o.get("csv-format", True)),
         }
+        if text and has_bare_comma(o.get("data", "")):
+            # (Q282, C3) a held text with a comma Kea reads as a separator: the page says what is sent and how to fix it (the key is there only then)
+            row["bare_comma"] = True
         if family == "v6":
             row["space"] = o.get("space") or SPACE["v6"]
         rows.append(row)

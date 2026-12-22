@@ -100,7 +100,8 @@ class TestTheGateReachesNothingRemote:
     def test_capabilities_reads_the_gate_through_three_pure_names(self, name):
         _seen, attrs = _reach(ROOT / "jen/services/capabilities.py", name)
         asked = {a.split(".")[1] for a in attrs if a.startswith("_api.")}
-        assert asked <= {"declared_transport", "stored_probe", "probe_gate"}, asked
+        # (Q282) and kea-dhcp6's twin of the inputs: `dhcp6_address` is a read of the server dict's `api6_url`, the fourth pure name
+        assert asked <= {"declared_transport", "stored_probe", "probe_gate", "dhcp6_address"}, asked
         assert "probe_gate" in asked
 
 

@@ -197,7 +197,8 @@ GLYPH_LEGEND = [
 #
 # - kea_down / kea_up: per server for kea-dhcp4 as before, and per server for kea-dhcp6 (`check_kea6_status_alert`, state key
 #   `<server id>:dhcp6`, probed beside the IPv4 probe by `kea6.probe_kea6_health`). A server Jen has no kea-dhcp6 address for is never down.
-#   ha_failover is kea-dhcp4's HA state and stays so: kea-dhcp6's own HA state is not asked (registered, KEASTORE-029).
+#   (Q282) ha_failover is kea-dhcp4's HA state, and kea-dhcp6's own beside it (`check_ha6_in_the_loop`, `ha-heartbeat` of service dhcp6): the same alert type,
+#   its state under `<server id>:dhcp6` in both stores, the message naming the daemon, announced under the same delivery contract (ALERT-001).
 # - utilization_high / utilization_ok / pool_exhaustion / pool_exhaustion_ok: for IPv6 where a pool is FINITE (`pools6.FINITE_MAX`, 2**20
 #   addresses or delegated prefixes: a /108). A /64 of addresses is not, and has no percentage; a prefix-delegation pool nearly always is.
 #   Addresses and prefixes are judged apart, from kea-dhcp6's own configuration and the current leases inside the pools (`check_pool_alerts6`),
@@ -2165,9 +2166,50 @@ def check_kea6_servers_in_the_loop() -> None:
 
     for srv in extensions.KEA_SERVERS or []:
         try:
-            check_kea6_status_alert(srv, kea6.probe_kea6_health(srv))
+            probe = kea6.probe_kea6_health(srv)
+            check_kea6_status_alert(srv, probe)
         except Exception as e:
             logger.error(f"kea-dhcp6 check error ({srv.get('name')}): {e}")
+            continue
+        check_ha6_in_the_loop(srv, probe)
+
+
+def check_ha6_in_the_loop(srv, probe) -> str:
+    """(Q282) kea-dhcp6's own HA state of ONE server, as `check_alerts` does kea-dhcp4's, from the probe this pass just made (`probe`, so no probe is added):
+    the question is sent only where kea-dhcp6 has an address and answered, and there is more than one server. One heartbeat at kea-dhcp4's own timeout. An
+    answer with no state (a kea-dhcp6 that runs no HA hook, an answer of another shape) is no state: nothing is checked and the stored record is not touched.
+    A fault here is logged and ends this check for this server only. Returns what the check did, "asked-not" when nothing was sent, or "failed".
+
+    (Q282, H11) THIS IS THE ONE SENDER of kea-dhcp6's `ha-heartbeat`, and the only writer of what the status list shows of it: the answer is remembered in
+    `kea._LAST_HA6` (`remember_ha6`; a server not asked is forgotten, `forget_ha6`), which `kea.get_all_server_status` reads for the Servers page, the
+    dashboard, `/metrics`, Health and the REST list, none of which sends kea-dhcp6 anything."""
+    from jen.services import kea as _kea
+
+    if len(extensions.KEA_SERVERS or []) < 2 or not probe.get("configured") or not probe.get("up"):
+        _kea.forget_ha6(srv)
+        return "asked-not"
+    try:
+        reply = __kea_command("ha-heartbeat", service="dhcp6", server=srv)
+        state = heartbeat_state(srv, reply, " (kea-dhcp6)")
+        args = _kea.ha_arguments(reply)
+        if args is not None:
+            _kea.remember_ha6(
+                srv,
+                state=_kea.ha_text(args, "state", "unknown"),
+                partner=_kea.ha_text(args, "partner-state", ""),
+                member=True,
+            )
+        else:
+            # Kea's own "no such command" (result 2, no `transport`): the HA hook is not loaded in kea-dhcp6; any other answer is no answer
+            no_hook = isinstance(reply, dict) and not reply.get("transport") and reply.get("result") == 2
+            _kea.remember_ha6(srv, state=None, partner=None, member=False if no_hook else None)
+        if not state:
+            return "no-state"
+        return ha_state_alert_in_the_loop(srv, state, "dhcp6")
+    except Exception as e:
+        _kea.forget_ha6(srv)
+        logger.error(f"kea-dhcp6 HA check error ({srv.get('name')}): {type(e).__name__}")
+        return "failed"
 
 
 def _pool6_key(key):
@@ -2374,7 +2416,39 @@ def _ha_known() -> dict:
     return rows
 
 
-def check_ha_state_alert(srv, new_state) -> str:
+def _ha6_live_keys() -> set:
+    """(Q282) The HA record's keys for kea-dhcp6 that may exist: `<server id>:dhcp6` of every server that has a kea-dhcp6 address, and only while IPv6 is on.
+    Nothing is asked of any daemon: the address is the one Jen is configured to dial (`kea.configured_url`)."""
+    if not _ipv6_on():
+        return set()
+    from jen.services import kea
+
+    return {f"{s['id']}:dhcp6" for s in extensions.KEA_SERVERS or [] if kea.configured_url(s, "dhcp6")}
+
+
+def clear_orphan_ha_states() -> int:
+    """(Q282) `_clear_orphan_states` for `ha_failover`, as `check_alerts` calls it. A server's kea-dhcp6 HA state is its id and `:dhcp6`, kept while IPv6 is on and
+    the server has a kea-dhcp6 address: both keys of a server that exists survive every pass, and a server's removal, IPv6 turned off or an address taken away
+    ends the row. Returns the number of rows removed."""
+    return _clear_orphan_states(
+        "ha_failover", [srv["id"] for srv in extensions.KEA_SERVERS or []] + sorted(_ha6_live_keys())
+    )
+
+
+def ha6_members_seen() -> bool:
+    """(Q282) Has the alert loop recorded an HA state for the kea-dhcp6 of a server that is configured now (IPv6 on, a kea-dhcp6 address)? The Servers page and the
+    maintenance page say "kea-dhcp6's HA state is shown here" only then. It reads Jen's own record and asks no daemon; a record that cannot be read is "no"."""
+    keys = _ha6_live_keys()
+    if not keys:
+        return False
+    try:
+        known = _ha_known()
+    except Exception:
+        return False
+    return any(k in known for k in keys)
+
+
+def check_ha_state_alert(srv, new_state, service="dhcp4") -> str:
     """`ha_failover` for one server, through the delivery contract every other alert of this loop has (Q237, AP14). It was `last_ha_states`, a dict local to
     `check_alerts`, and a `send_alert` whose answer nobody read: a failover whose channels all failed was recorded as announced and never tried again, and the first
     observation after a restart was silent by construction, so a failover across a restart of Jen was never announced at all.
@@ -2384,7 +2458,11 @@ def check_ha_state_alert(srv, new_state) -> str:
     When it is delivered the new state becomes `told`. A state that went back to `told` before anybody was told ends the condition with nothing sent - the same
     rule as a `kea_down` nobody received and its `kea_up`. The `ha.state_changed` event is written once per OBSERVED change (`seen`, stored), delivered or not.
     The first state ever seen for a server is recorded and announces nothing. Returns what `notify_condition` did, "first", or "unreadable" (Q238, AW2): the
-    record could not be READ, so this pass decides nothing and writes nothing, and the next one asks again."""
+    record could not be READ, so this pass decides nothing and writes nothing, and the next one asks again.
+
+    (Q282) `service` `dhcp6` is the same contract for a server's kea-dhcp6: its state is kept under the key `<server id>:dhcp6` in the record and in the
+    condition's own row, the message names the daemon (`<name> (kea-dhcp6)`), and each daemon's state is its own - one changing never announces,
+    records or clears the other's. With the default `dhcp4` every line below is what it was."""
     import json
 
     try:
@@ -2396,22 +2474,29 @@ def check_ha_state_alert(srv, new_state) -> str:
             f"the HA state record could not be read ({type(e).__name__}): nothing is decided about {srv['name']} on this pass"
         )
         return "unreadable"
-    key = str(srv["id"])
+    six = service == "dhcp6"
+    condition = f"{srv['id']}:dhcp6" if six else srv["id"]
+    shown = f"{srv['name']} (kea-dhcp6)" if six else srv["name"]
+    key = str(condition)
     told, seen = known.get(key) or (None, None)
     if told is None:
         did, told = "first", new_state
     else:
         if new_state != seen:
-            __emit_event("ha.state_changed", server=srv["name"], detail=f"{seen} -> {new_state}")
-        details = {"server_name": srv["name"], "old_state": told, "new_state": new_state}
-        did = notify_condition("ha_failover", srv["id"], new_state != told, kwargs=details)
+            __emit_event("ha.state_changed", server=shown, detail=f"{seen} -> {new_state}")
+        details = {"server_name": shown, "old_state": told, "new_state": new_state}
+        did = notify_condition("ha_failover", condition, new_state != told, kwargs=details)
         if did == "sent":
             told = new_state
             notify_condition(
-                "ha_failover", srv["id"], False, kwargs=details
+                "ha_failover", condition, False, kwargs=details
             )  # delivered: the condition is over, and nothing is owed for it
     # a server that left the configuration leaves the record - but never on the strength of an EMPTY list (Q238, AW2: it dropped every server's `told`)
     live = {str(s["id"]) for s in extensions.KEA_SERVERS or []}
+    if live and (six or any(str(k).endswith(":dhcp6") for k in known)):
+        # (Q282) a server's kea-dhcp6 row stays while IPv6 is on and the server has a kea-dhcp6 address, and goes when either stops being true; a record
+        # with no such row never asks (IPv6 off is as it was)
+        live |= _ha6_live_keys()
     kept = {k: v for k, v in known.items() if k in live} if live else dict(known)
     kept[key] = [told, new_state]
     if kept != known or _HA_KNOWN in _unsaved_states:
@@ -2423,26 +2508,32 @@ def check_ha_state_alert(srv, new_state) -> str:
     return did
 
 
-def ha_state_alert_in_the_loop(srv, new_state) -> str:
+def ha_state_alert_in_the_loop(srv, new_state, service="dhcp4") -> str:
     """`check_ha_state_alert` as `check_alerts` calls it (Q240, AY1). Q239 re-raises a programming error out of `check_ha_state_alert` so that it is never read
     as "the record cannot be read" - and `check_alerts` has ONE `try` around its whole cycle, so that raise skipped everything after it: the servers still
     to be checked, the lease passes, the certificate conditions, the stale pass, on every cycle. Whatever the HA check raises is logged here as an error, by
-    name, and ends the HA check for this server on this pass. Returns what the check did, or "failed"."""
+    name, and ends the HA check for this server on this pass. Returns what the check did, or "failed".
+
+    (Q282) `service` is the daemon whose state it is; kea-dhcp4's call is exactly what it was, and the one for kea-dhcp6 names the daemon in its log line."""
     try:
-        return check_ha_state_alert(srv, new_state)
+        if service == "dhcp4":
+            return check_ha_state_alert(srv, new_state)
+        return check_ha_state_alert(srv, new_state, service=service)
     except Exception as e:
+        who = srv.get("name") if service == "dhcp4" else f"{srv.get('name')} (kea-dhcp6)"
         logger.error(
-            f"HA state alert for {srv.get('name')}: {type(e).__name__}: the check failed and is tried again on the next pass"
+            f"HA state alert for {who}: {type(e).__name__}: the check failed and is tried again on the next pass"
         )
         return "failed"
 
 
-def heartbeat_state(srv, answer) -> str:
+def heartbeat_state(srv, answer, daemon="") -> str:
     """The HA state an `ha-heartbeat` answer names, or "" (Q242, AZ12, AZ14). `check_alerts` read the answer with `.get` twice, outside the wrapper above: an
     answer that was not an object, or `arguments` that were a list or a string, raised into the ONE `try` around the whole cycle and ended it on every pass
     (the servers still to be checked, the lease passes, the certificate conditions). And a `state` that was a number, a list or an object was announced and
     stored as a state. An answer of another shape is said once per pass, by the name of the type and never by its content, and is no state: the HA check does
-    not run for it and the stored record is not touched. A result other than 0 is Kea's ordinary answer where HA is not configured and is not logged."""
+    not run for it and the stored record is not touched. A result other than 0 is Kea's ordinary answer where HA is not configured and is not logged.
+    (Q282) `daemon` is " (kea-dhcp6)" for the answer of kea-dhcp6: the line that says an answer is of another shape then names it."""
     if isinstance(answer, dict) and answer.get("result") != 0:
         return ""
     arguments = answer.get("arguments") if isinstance(answer, dict) else None
@@ -2457,7 +2548,9 @@ def heartbeat_state(srv, answer) -> str:
         odd = f"its state is a {type(state).__name__}"
     else:
         return ""  # no arguments, or no state among them: the answer of a daemon that names none (Q240, AY8)
-    logger.warning(f"ha-heartbeat from {srv.get('name')}: {odd}, not what Kea sends: no HA state was read from it")
+    logger.warning(
+        f"ha-heartbeat from {srv.get('name')}{daemon}: {odd}, not what Kea sends: no HA state was read from it"
+    )
     return ""
 
 
@@ -2628,7 +2721,7 @@ def check_alerts():
             _clear_orphan_states(
                 "kea_down", [key for srv in extensions.KEA_SERVERS or [] for key in (srv["id"], f"{srv['id']}:dhcp6")]
             )
-            _clear_orphan_states("ha_failover", [srv["id"] for srv in extensions.KEA_SERVERS or []])
+            clear_orphan_ha_states()
 
             kea_up = any(last_kea_status.values()) if last_kea_status else True
 

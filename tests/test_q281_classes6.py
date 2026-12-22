@@ -310,7 +310,8 @@ class TestCouldNotRead:
         assert "secret-driver-text" not in html
         r = logged_in_client.get("/subnets/classes/edit?family=v6&name=cpe")
         assert r.status_code == 302 and "family=v6" in r.headers["Location"]
-        assert any("could not be read" in f for f in _flashes(logged_in_client))
+        # (Q282, EH) the list page this redirects to says it: the redirect carries no second sentence
+        assert _flashes(logged_in_client) == []
         r = logged_in_client.get("/subnets/classes/new?family=v6")
         assert r.status_code == 302
 

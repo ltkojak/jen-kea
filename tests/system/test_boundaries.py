@@ -14,6 +14,7 @@ import contextlib
 import json
 import re
 import time
+from html import unescape as _unescape
 
 import pytest
 
@@ -4932,3 +4933,818 @@ def test_37_the_ipv6_rest_routes_write_and_read_what_the_daemons_hold_and_dns_sy
         st.wait_jen_healthy(timeout=150)
         with contextlib.suppress(Exception):
             _s33_switch(st.Web().login(), False)
+
+
+# ── helpers of 40, 41 and 43 (Q282) ──────────────────────────────────────────────────────────────────────────────────
+
+
+def _plain_text(markup):
+    """A page as a person reads it: scripts, styles and tags removed, entities decoded, white space folded."""
+    text = re.sub(r"<script.*?</script>|<style.*?</style>", " ", markup, flags=re.S)
+    return re.sub(r"\s+", " ", _unescape(re.sub(r"<[^>]+>", " ", text))).strip()
+
+
+def _jen_config_section(name):
+    """One section of the live jen.config, read as root (once Jen has written the file it is www-data's private file). Callers read single keys: the section holds passwords, so it is never printed."""
+    import configparser
+
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.read_string(st.dexec(st.JEN, "cat", "/etc/jen/jen.config", user="root").stdout)
+    return dict(parser.items(name)) if parser.has_section(name) else {}
+
+
+S_AUDIT = """
+from jen.models import db
+with app.app_context():
+    with db.jen_db() as c, c.cursor() as cur:
+        cur.execute("SELECT COALESCE(MAX(id), 0) AS m FROM audit_log")
+        top = cur.fetchone()["m"]
+        cur.execute("SELECT id, action, entity, details FROM audit_log WHERE id > %s ORDER BY id", (AFTER,))
+        rows = cur.fetchall()
+    emit({"top": top, "rows": rows})
+"""
+
+
+def _audit_after(after):
+    """`{"top": the newest audit row's id, "rows": the rows newer than `after`}`. `_audit_after(0)["top"]` is the marker a scenario takes before the act."""
+    out, proc = st.jen_py(f"AFTER = {after!r}\n" + S_AUDIT, check=False)
+    assert out, f"the audit log was not read:\n{proc.stdout[-800:]}\n{proc.stderr[-800:]}"
+    return out[0]
+
+
+# ── 40. kea-dhcp6 switched to Live API beside a kea-dhcp6 that stays on the file path (Q282) ─────────────────────────
+
+S40_OPTION_CODE = 24  # domain-search, the code scenario 39 sets on the lease-file stack
+S40_OPTION_DATA = "sys40.example.com"
+S40_NEW_ID = 40
+S40_NEW_NAME = "Sys40Guest"
+S40_NEW_CIDR = "2001:db8:2840::/64"
+S40_NEW_POOL = "2001:db8:2840::100 - 2001:db8:2840::1ff"
+S40_CARD = "1-dhcp6"  # the Write mode card of kea-a's kea-dhcp6 (kea-a is server 1): `data-wm-card` (templates/settings_kea.html)
+S40_PROBE_KEY = "config_transport_probe:1:dhcp6"  # kea_api_config.PROBE_KEY6 for server 1
+
+S40_CLEAN = """
+from jen.models import db
+from jen.models.user import _invalidate_settings_cache
+with app.app_context():
+    with db.jen_db() as c, c.cursor() as cur:
+        cur.execute("DELETE FROM settings WHERE setting_key = %s", (PROBE_KEY,))
+        c.commit()
+    _invalidate_settings_cache()
+    emit({"cleaned": True})
+"""
+
+
+def _s40_kea6(host, command, arguments=None):
+    """One command to the kea-dhcp6 of `host` ("kea-a" or "kea-b"), over its own http control socket."""
+    return st.kea_command(host, command, st.KEA6_PORT, arguments)
+
+
+def _s40_pid(host):
+    """The process id the daemon itself reports in `status-get` (None when it does not answer). A restart changes it, a `config-set` and a `config-write` do not."""
+    reply = _s40_kea6(host, "status-get")
+    args = reply.get("arguments") if reply and reply.get("result") == 0 else None
+    return args.get("pid") if isinstance(args, dict) else None
+
+
+def _s40_summary(dhcp6):
+    """What a `Dhcp6` section says about what the scenario changes, and nothing else: the option at the stack's subnet 1, and the subnet ids."""
+    subnets = dhcp6.get("subnet6") or []
+    first = next((s for s in subnets if s.get("id") == S33_SUBNET), {})
+    return {
+        "option": sorted(
+            (o.get("code"), o.get("data"))
+            for o in first.get("option-data") or []
+            if o.get("code") == S40_OPTION_CODE and o.get("space", "dhcp6") == "dhcp6"
+        ),
+        "subnets": sorted(s.get("id") for s in subnets),
+        "new": next((s.get("subnet") for s in subnets if s.get("id") == S40_NEW_ID), None),
+    }
+
+
+def _s40_in_daemon(host):
+    """The RUNNING kea-dhcp6 of `host`, by its own `config-get`: the summary, or "unanswered". Only the summary is kept, never the reply (it names the database password)."""
+    reply = _s40_kea6(host, "config-get")
+    if not reply or reply.get("result") != 0:
+        return "unanswered"
+    return _s40_summary(reply["arguments"]["Dhcp6"])
+
+
+def _s40_in_file(host):
+    return _s40_summary(json.loads(st.dexec(f"sys-{host}", "cat", st.KEA6_CONF).stdout)["Dhcp6"])
+
+
+def _s40_states():
+    return {
+        host: {"daemon": _s40_in_daemon(host), "file": _s40_in_file(host), "pid": _s40_pid(host)}
+        for host in ("kea-a", "kea-b")
+    }
+
+
+def _s40_wait(want, what):
+    """Wait until `want(states)` holds, the states being `_s40_states()`; the failure message carries the last states (summaries and pids only)."""
+    try:
+        st.wait_for(
+            lambda: (lambda s: want(s) and all(x["daemon"] != "unanswered" for x in s.values()))(_s40_states()),
+            timeout=90,
+            interval=3,
+            what=what,
+        )
+    except AssertionError as e:
+        raise AssertionError(f"INVARIANT: {what}: {_s40_states()}") from e
+
+
+def _s40_chip(web, key):
+    """`(data-transport, chip text)` of the Write mode card `key` on Settings -> Kea, or None when the page draws no such card."""
+    page = web.get("/settings/kea").text
+    at = page.find(f'data-wm-card="{key}"')
+    found = re.search(r'data-transport="(\w+)" data-wm-chip>([^<]*)<', page[at:]) if at >= 0 else None
+    return (found.group(1), found.group(2).strip()) if found else None
+
+
+def test_40_kea_dhcp6_switched_to_live_api_takes_a_change_with_no_restart_while_the_other_host_is_changed_over_ssh_and_the_switch_back_is_shown(
+    stack,
+):
+    """INVARIANT (Q282, T): a superadmin runs the readiness check of kea-dhcp6 on kea-a's Write mode card and switches that daemon to Live API (kea-dhcp4's write mode is not touched); an IPv6
+    subnet option and an IPv6 subnet then added through Jen's pages are (a) in the running kea-dhcp6 of kea-a by its own `config-get`, with the same process id before and after (no restart: the change
+    was `config-set`), (b) in kea-a's file, which `config-write` wrote, and (c) on kea-b, which is still on the file path, in its file AND its running daemon, kea-dhcp6 there having been RESTARTED (its
+    process id changed), by the same change set; the result lines say so (`over the API, no restart` for kea-a, `Kea restarted` for kea-b). Switching kea-dhcp6 back to File over SSH removes
+    `config_transport6` from jen.config and the card says File over SSH again, while kea-dhcp4's card said File over SSH throughout.
+    STAND-INS: no systemd in a container (`compose/kea-node/keactl6` and the `systemctl` stand-in start and restart kea-dhcp6, as in scenarios 33, 35 and 36); there is no DHCPv6 client. The daemons, their
+    MariaDB databases, the helper, SSH, Jen's routes and the change set are real. NOT CHECKED BEFORE THE FIRST RUN (the first dispatch is the test): that the readiness check finds the file the daemon
+    has loaded (`agree`), that the helper reports the daemon's account as able to write its file, and that the card draws a kea-dhcp6 block for kea-a. Both files and Jen's config are put back afterward."""
+    web = st.Web().login()
+    nodes = (st.KEA_A, st.KEA_B)
+    _s33_kea6_up()
+    _s36_kea6_start(st.KEA_B, "kea-b")
+    originals = {node: st.dexec(node, "cat", st.KEA6_CONF).stdout for node in nodes}
+    try:
+        _s33_switch(web, True)
+        marker = _audit_after(10**12)["top"]
+        pids = {host: _s40_pid(host) for host in ("kea-a", "kea-b")}
+        assert all(pids.values()), f"the scenario's premise: both kea-dhcp6 daemons answer status-get: {pids}"
+        for host, state in _s40_states().items():
+            assert (
+                state["daemon"] != "unanswered" and state["daemon"]["option"] == [] and state["daemon"]["new"] is None
+            ), f"the scenario's premise: {host} holds neither the option nor subnet {S40_NEW_ID}: {state}"
+            assert state["file"] == state["daemon"], f"the scenario's premise: the file and the daemon agree on {host}"
+        assert _jen_config_section("kea").get("config_transport6") is None, "the premise: kea-dhcp6 is on the file path"
+        assert _s40_chip(web, "1") == ("file", "Current: File over SSH"), (
+            "the premise: kea-dhcp4's card says File over SSH"
+        )
+        assert _s40_chip(web, S40_CARD) == ("file", "Current: File over SSH"), (
+            f"INVARIANT: with IPv6 on and a kea-dhcp6 address the Write mode card has a block of its own for kea-dhcp6, on the file path: {_s40_chip(web, S40_CARD)}"
+        )
+
+        # the readiness check of kea-dhcp6
+        r = web.post("/settings/infrastructure/probe-kea-config/1", data={"service": "dhcp6"}, page="/settings/kea")
+        assert r.status_code == 200 and r.headers.get("Content-Type", "").startswith("application/json"), (
+            f"the readiness check answered JSON: {r.status_code} {_plain_text(r.text)[-400:]}"
+        )
+        body = r.json()
+        probe = body.get("probe") or {}
+        assert body.get("ok") is True and probe.get("service") == "dhcp6" and probe.get("config_api") is True, (
+            f"INVARIANT: the check read kea-dhcp6 over its API: {body}"
+        )
+        assert probe.get("agree") is True, (
+            f"INVARIANT: the file on the host is one the daemon has loaded (the proof is helper build 23's own load time for kea-dhcp6): proof {probe.get('proof')!r}, {probe.get('agree_at')!r}"
+        )
+        assert body.get("transport") == "file", f"the check does not switch anything: {body.get('transport')}"
+
+        # the switch
+        consents = {"consent_rendering": "1"}
+        if probe.get("auth") == "none":
+            consents["consent_unauthenticated"] = "1"
+        r = web.post(
+            "/settings/infrastructure/kea-transport/1",
+            data={"service": "dhcp6", "transport": "api", "probe_at": probe["at"], **consents},
+            page="/settings/kea",
+        )
+        text = _plain_text(r.text)
+        assert "kea-a (kea-dhcp6): switched to Live API; Kea rendered its file" in text, (
+            f"INVARIANT: the switch says it was made, naming the daemon: {text[:700]}"
+        )
+        assert _jen_config_section("kea").get("config_transport6") == "api", (
+            "INVARIANT: kea-dhcp6's write mode is written as config_transport6"
+        )
+        assert _jen_config_section("kea").get("config_transport") != "api", (
+            "INVARIANT: kea-dhcp4's write mode is not touched"
+        )
+        assert _s40_chip(web, S40_CARD) == ("api", "Current: Live API"), (
+            f"INVARIANT: the kea-dhcp6 block says Live API: {_s40_chip(web, S40_CARD)}"
+        )
+        assert _s40_chip(web, "1") == ("file", "Current: File over SSH"), (
+            "INVARIANT: kea-dhcp4's block still says File over SSH"
+        )
+        assert _s40_pid("kea-a") == pids["kea-a"], "INVARIANT: the switch's config-write restarted nothing"
+        rows = [x for x in _audit_after(marker)["rows"] if x["action"] == "KEA_TRANSPORT_SWITCHED"]
+        assert (
+            len(rows) == 1
+            and rows[0]["details"].endswith(" kea-dhcp6")
+            and "File over SSH -> Live API" in rows[0]["details"]
+        ), f"INVARIANT: one audit row, naming the daemon: {rows}"
+
+        # a subnet option, set at subnet 1: kea-a over the API, kea-b over SSH
+        r = web.post(
+            "/subnets/options/set",
+            data={
+                "family": "v6",
+                "level": "subnet",
+                "key": str(S33_SUBNET),
+                "code": str(S40_OPTION_CODE),
+                "data": S40_OPTION_DATA,
+            },
+            page=f"/subnets/options?family=v6&level=subnet&key={S33_SUBNET}",
+        )
+        text = _plain_text(r.text)
+        assert re.search(r"kea-a: option [^()]*\(code 24\) set at subnet, over the API, no restart", text), (
+            f"INVARIANT: kea-a took the option over the API with no restart: {text[:900]}"
+        )
+        assert re.search(r"kea-b: option [^()]*\(code 24\) set at subnet, Kea restarted", text), (
+            f"INVARIANT: kea-b took it over SSH, with a restart: {text[:900]}"
+        )
+        has_option = [(S40_OPTION_CODE, S40_OPTION_DATA)]
+        _s40_wait(
+            lambda s: (
+                s["kea-a"]["daemon"]["option"] == has_option
+                and s["kea-a"]["file"]["option"] == has_option
+                and s["kea-b"]["daemon"]["option"] == has_option
+                and s["kea-b"]["file"]["option"] == has_option
+                and s["kea-b"]["pid"] != pids["kea-b"]
+            ),
+            "after the option, kea-a's daemon and file and kea-b's daemon and file hold it, and kea-b's kea-dhcp6 was restarted",
+        )
+        assert _s40_pid("kea-a") == pids["kea-a"], (
+            "INVARIANT: kea-a's kea-dhcp6 took the change with no restart (the same process id)"
+        )
+        pids["kea-b"] = _s40_pid("kea-b")
+
+        # a subnet, added (Jen's own [subnets6] is written inside the same change set) and deleted
+        r = web.post(
+            "/subnets/add6",
+            data={
+                "subnet_id": str(S40_NEW_ID),
+                "name": S40_NEW_NAME,
+                "cidr": S40_NEW_CIDR,
+                "pool": S40_NEW_POOL,
+            },
+            page="/subnets/add6",
+        )
+        text = _plain_text(r.text)
+        assert f"kea-a: subnet {S40_NEW_ID} created, over the API, no restart" in text, (
+            f"INVARIANT: kea-a took the subnet over the API with no restart: {text[:900]}"
+        )
+        assert f"kea-b: subnet {S40_NEW_ID} created, Kea restarted" in text, (
+            f"INVARIANT: kea-b took it over SSH, with a restart: {text[:900]}"
+        )
+        _s40_wait(
+            lambda s: (
+                all(x["daemon"]["new"] == S40_NEW_CIDR and x["file"]["new"] == S40_NEW_CIDR for x in s.values())
+                and s["kea-b"]["pid"] != pids["kea-b"]
+            ),
+            "after the add, both hosts' kea-dhcp6 and file hold the subnet and kea-b's kea-dhcp6 was restarted again",
+        )
+        assert _s40_pid("kea-a") == pids["kea-a"], "INVARIANT: still no restart of kea-a's kea-dhcp6"
+        assert str(S40_NEW_ID) in _jen_config_section("subnets6"), "INVARIANT: Jen's [subnets6] holds the new subnet"
+        pids["kea-b"] = _s40_pid("kea-b")
+        r = web.post(f"/subnets/delete6/{S40_NEW_ID}", page="/subnets/add6", allow_redirects=False)
+        assert r.status_code == 302, f"INVARIANT: the delete answers with a redirect: {r.status_code}"
+        _s40_wait(
+            lambda s: all(x["daemon"]["new"] is None and x["file"]["new"] is None for x in s.values()),
+            "after the delete, neither host's kea-dhcp6 nor file holds the subnet",
+        )
+        assert str(S40_NEW_ID) not in _jen_config_section("subnets6"), "INVARIANT: and Jen's [subnets6] does not"
+        assert _s40_pid("kea-a") == pids["kea-a"], (
+            "INVARIANT: kea-a's kea-dhcp6 was never restarted by any of the three changes"
+        )
+
+        # back to File over SSH
+        web.login()  # a recent confirmation of the password: the switch asks for one
+        r = web.post(
+            "/settings/infrastructure/kea-transport/1",
+            data={"service": "dhcp6", "transport": "file"},
+            page="/settings/kea",
+        )
+        text = _plain_text(r.text)
+        assert "kea-a (kea-dhcp6): switched to File over SSH" in text, (
+            f"INVARIANT: the switch back says it was made: {text[:900]}"
+        )
+        assert "config_transport6" not in _jen_config_section("kea"), (
+            "INVARIANT: switching back removes config_transport6"
+        )
+        assert _s40_chip(web, S40_CARD) == ("file", "Current: File over SSH"), (
+            f"INVARIANT: the card says File over SSH again: {_s40_chip(web, S40_CARD)}"
+        )
+        assert _s40_chip(web, "1") == ("file", "Current: File over SSH"), (
+            "INVARIANT: kea-dhcp4's card said File over SSH throughout"
+        )
+    finally:
+        # both files as found, the daemons on them, Jen's config as the stack wrote it, the stored check gone, IPv6 off again
+        for node in nodes:
+            st.dexec(node, "sh", "-c", f"cat > {st.KEA6_CONF}", input=originals[node], check=False)
+            st.dexec(node, "/usr/local/bin/keactl6", "restart", check=False)
+        with contextlib.suppress(Exception):
+            _s33_kea6_up()
+            _s36_kea6_start(st.KEA_B, "kea-b")
+        st.write_jen_config(st.jen_config())
+        st.run(["docker", "restart", st.JEN])
+        st.wait_jen_healthy(timeout=150)
+        st.jen_py(f"PROBE_KEY = {S40_PROBE_KEY!r}\n" + S40_CLEAN, check=False)
+        with contextlib.suppress(Exception):
+            _s33_switch(st.Web().login(), False)
+
+
+# ── 41. a refused config-set puts the previous configuration back, on a real daemon, through Jen (Q282, T11) ──────────
+
+S41_SCRIPT = """
+import copy
+from datetime import datetime, timezone
+from jen.services import kea_api_config as api
+
+LEASES = {"dhcp6": "lease6-get-all", "dhcp4": "lease4-get-all"}
+SECTION = {"dhcp6": "Dhcp6", "dhcp4": "Dhcp4"}
+
+
+def leases(server):
+    reply = api._cmd(server, SERVICE, LEASES[SERVICE])
+    return {"result": reply.get("result"), "text": str(reply.get("text") or "")[:120]}
+
+
+with app.app_context():
+    a = {**[s for s in extensions.KEA_SERVERS if s["name"] == "kea-a"][0], "config_transport": "api"}
+    a.pop("ssh_host", None)  # changed over its API with no SSH, as scenarios 23 to 26 do: the unit under test is `apply`'s answer to a refused config-set
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    api.store_probe(a["id"], {"at": now, "config_api": True, "consented_at": now, "bound": api._bound(a, service=SERVICE)}, service=SERVICE)
+
+    def refused_candidate(cfg):
+        # FACTS F6 case 3 (pass/q282/s2/FACTS.md): the dhcp-ddns block with updates on over a queue size of 0 passes config-test and is refused by config-set with result 5
+        bad = copy.deepcopy(cfg)
+        block = bad[SECTION[SERVICE]].setdefault("dhcp-ddns", {})
+        block["enable-updates"] = True
+        block["max-queue-size"] = 0
+        return bad
+
+    cfg, digest, why = api._get(a, SERVICE)
+    if cfg is None:
+        emit({"raised": "config-get: " + why})
+    else:
+        # the control: the same document sent straight to the daemon, with nothing of Jen's between. What the daemon answers is what `apply` has to put right.
+        raw = api._cmd(a, SERVICE, "config-set", api._body(refused_candidate(cfg), SERVICE))
+        control = {"set": raw.get("result"), "leases": leases(a)}
+        control["restored"] = api._cmd(a, SERVICE, "config-set", api._body(cfg, SERVICE)).get("result")
+        # the change itself, through the module the change set calls
+        before_cfg, before_hash, why = api._get(a, SERVICE)
+        if before_cfg is None:
+            emit({"raised": "config-get after the control: " + why, "control": control})
+        else:
+            res = api.apply(a, SERVICE, refused_candidate(before_cfg), before_hash, "system-test T11", before_cfg=before_cfg)
+            emit(
+                {
+                    "control": control,
+                    "ok": res.get("ok"),
+                    "code": res.get("code"),
+                    "detail": str(res.get("detail") or "")[:400],
+                    "needs_hands": bool(res.get("needs_hands")),
+                    "before": before_hash,
+                    "after": api.hash(a, SERVICE),
+                    "leases": leases(a),
+                }
+            )
+"""
+
+
+def test_41_a_config_set_the_daemon_refuses_is_followed_by_the_previous_configuration_in_kea_dhcp6_and_in_kea_dhcp4(
+    stack, record_property
+):
+    """INVARIANT (Q282, T11): `kea_api_config.apply` sends a candidate that turns `dhcp-ddns` `enable-updates` on over a `max-queue-size` of 0 (the one `config-test` accepts and `config-set`
+    refuses, result 5: FACTS F6 case 3, `pass/q282/s2/FACTS.md`) to the real daemon on kea-a. The answer is a failure that says Jen applied the previous configuration again (`set-failed`, no hands needed),
+    and afterward (a) the daemon's own `config-hash-get`, asked here and not by Jen, is the digest it had before, and (b) its lease command answers (result 0, or 3 for no leases), where a daemon left with
+    no lease manager answers result 1. Run for kea-dhcp6 and then for kea-dhcp4.
+    STAND-INS: the server dict is kea-a's with no SSH host, as scenarios 23 to 26 do, and the stored readiness check is written the way they write it; the daemons, `config-test`, `config-set` and the second
+    `config-set` are real. THE CONTROL: before `apply`, the scenario sends the same refused document with no Jen in between and records what the daemon then answers to its lease command in the job summary's
+    note (FACTS F6 measured result 1, "no current lease manager is available", on a memfile; this stack's kea-dhcp6 keeps its leases in MariaDB, which F6 did not measure), then sends the old document back."""
+    notes = []
+    try:
+        for service, host, port in (("dhcp6", "kea-a", st.KEA6_PORT), ("dhcp4", "kea-a", 8004)):
+            objs, proc = st.jen_py(f"SERVICE = {service!r}\n" + S41_SCRIPT, check=False)
+            result = emitted(objs)
+            assert result is not None and "raised" not in result, (
+                f"no usable result from the {service} run:\n{proc.stdout[-1500:]}\n{proc.stderr[-1500:]}\n{result}"
+            )
+            control = result["control"]
+            assert control["set"] not in (0, None) and control["restored"] == 0, (
+                f"the control: the daemon refuses the document with nothing of Jen's between, and takes the old one back: {control}"
+            )
+            notes.append(f"{service}: raw refused set answered {control['set']}, then {control['leases']}")
+            assert result["ok"] is False and result["code"] == "set-failed", (
+                f"INVARIANT: a refused config-set is a failure Jen has cleaned up after (set-failed), not one that needs hands: {result}"
+            )
+            assert result["needs_hands"] is False, f"INVARIANT: the previous configuration was proved back: {result}"
+            assert "queue size must be greater than zero" in result["detail"], (
+                f"INVARIANT: the line carries Kea's own words: {result['detail']}"
+            )
+            assert "applied the previous configuration again" in result["detail"], (
+                f"INVARIANT: and says Jen sent the previous configuration again: {result['detail']}"
+            )
+            assert result["before"] and result["after"] == result["before"], (
+                f"INVARIANT: the daemon's digest is the one it had before the change: Jen read {result['before']} and then {result['after']}"
+            )
+            asked = st.kea_command(host, "config-hash-get", port) or {}
+            assert (asked.get("arguments") or {}).get("hash") == result["before"], (
+                f"INVARIANT: the daemon's own config-hash-get, asked from outside Jen, is that digest: {asked.get('arguments')}"
+            )
+            lease_command = "lease6-get-all" if service == "dhcp6" else "lease4-get-all"
+            answer = st.kea_command(host, lease_command, port)
+            assert answer and answer.get("result") in (0, 3), (
+                f"INVARIANT: the daemon still serves (its lease command answers, a daemon with no lease manager answers 1): {answer and answer.get('result')} {answer and answer.get('text')}"
+            )
+            assert result["leases"]["result"] in (0, 3), f"and Jen's own read of it said the same: {result['leases']}"
+        record_property("note", "; ".join(notes))
+    finally:
+        # a daemon the scenario could not put right is restarted on its file (kea-dhcp4 is also healed by the per-scenario reset); the stored check of kea-dhcp6 is Jen's record of nothing real
+        with contextlib.suppress(Exception):
+            st.dexec(st.KEA_A, "/usr/local/bin/keactl6", "restart", check=False)
+            st.wait_for(
+                lambda: st.kea_answers("kea-a", st.KEA6_PORT), timeout=120, interval=3, what="kea-dhcp6 on kea-a"
+            )
+        st.jen_py(f"PROBE_KEY = {S40_PROBE_KEY!r}\n" + S40_CLEAN, check=False)
+
+
+# ── 43. a kea-dhcp6 HA pair is shown and alerted on, beside a kea-dhcp4 pair that is not disturbed (Q282, H) ───────────
+
+S43_PORT6 = 8007  # the HA listener of each kea-dhcp6 (kea-dhcp4's pair listens on :8005 of the same address: two pairs of one host never share a port, FACTS G8)
+S43_NAMES6 = {"kea-a": "kea-a-v6", "kea-b": "kea-b-v6"}
+S43_CHANNEL = "s43-hook"
+S43_KEY_NAME = "s43-key"
+S43_RECORD = "alert_state:event:ha_states"  # alerts._HA_KNOWN: {key: [told, seen]}, the key being the server id and, for kea-dhcp6, `<id>:dhcp6`
+S43_BANNER = "This kea-dhcp6 HA pair currently has no working backup."  # templates/servers.html
+
+S43_CLEAN = """
+from jen.models import db
+from jen.models.user import _invalidate_settings_cache
+with app.app_context():
+    with db.jen_db() as c, c.cursor() as cur:
+        cur.execute("DELETE FROM alert_channels WHERE channel_name = %s", (CHANNEL,))
+        cur.execute("DELETE FROM settings WHERE setting_key LIKE 'alert_state:%:dhcp6'")
+        cur.execute("DELETE FROM settings WHERE setting_key = 'alert_state:event:ha_states'")
+        cur.execute("DELETE FROM api_keys WHERE name = %s", (KEY,))
+        c.commit()
+    _invalidate_settings_cache()
+    emit({"cleaned": True})
+"""
+
+
+def _s43_ha6_document(original, host, ips):
+    """kea-dhcp6's own document of `host` with the HA hook added as a hot-standby pair, the timings and `max-unacked-clients` 0 of `pass/q282/s2/docs/ha-dhcp6-hot-standby-mua0-*.json` (the run
+    FACTS G's timelines were measured on): the standby takes over about six seconds after the primary stops."""
+    cfg = json.loads(original)
+    cfg["Dhcp6"]["hooks-libraries"].append(
+        {
+            "library": "/usr/lib/kea/hooks/libdhcp_ha.so",
+            "parameters": {
+                "high-availability": [
+                    {
+                        "this-server-name": S43_NAMES6[host],
+                        "mode": "hot-standby",
+                        "heartbeat-delay": 2000,
+                        "max-response-delay": 5000,
+                        "max-ack-delay": 1000,
+                        "max-unacked-clients": 0,
+                        "peers": [
+                            {
+                                "name": S43_NAMES6["kea-a"],
+                                "url": f"http://{ips['kea-a']}:{S43_PORT6}/",
+                                "role": "primary",
+                            },
+                            {
+                                "name": S43_NAMES6["kea-b"],
+                                "url": f"http://{ips['kea-b']}:{S43_PORT6}/",
+                                "role": "standby",
+                            },
+                        ],
+                    }
+                ]
+            },
+        }
+    )
+    return cfg
+
+
+def _s43_state6(host):
+    """kea-dhcp6's own HA state on `host` (`status-get`: `high-availability[0].ha-servers.local.state`), None when it does not answer or has none."""
+    reply = _s40_kea6(host, "status-get")
+    try:
+        return reply["arguments"]["high-availability"][0]["ha-servers"]["local"]["state"]
+    except (TypeError, KeyError, IndexError):
+        return None
+
+
+def _s43_record(after):
+    """`(what _s36_read returned, the stored HA record as a dict)`: `{key: [told, seen]}`."""
+    seen = _s36_read(after, S43_RECORD)
+    try:
+        record = json.loads(seen["state"] or "{}")
+    except ValueError:
+        record = {}
+    return seen, record if isinstance(record, dict) else {}
+
+
+def _s43_servers_rows(web):
+    """The `kea-dhcp6 HA` row of each server card of /servers, in page order (its state, or the word `Not` of `Not read.`), and the page as text."""
+    page = web.get("/servers")
+    text = _plain_text(page.text)
+    return re.findall(r"kea-dhcp6 HA (?!Status)(\S+)", text), text
+
+
+def _shown(read):
+    """What a page read answers for a failure message: its value, or the exception it raised (a failure message must not raise a second one)."""
+    try:
+        return read()
+    except Exception as e:
+        return f"{type(e).__name__}: {str(e)[:300]}"
+
+
+def _s43_api(headers):
+    import requests
+
+    r = requests.get(f"{st.JEN_URL}/api/v1/servers", headers=headers, timeout=60)
+    assert r.status_code == 200, f"/api/v1/servers answered {r.status_code}: {r.text[-300:]}"
+    return {x["name"]: x for x in r.json()["servers"]}
+
+
+def test_43_a_kea_dhcp6_ha_pair_is_shown_on_servers_health_and_the_rest_list_and_a_failover_is_alerted_beside_an_untouched_kea_dhcp4_pair(
+    stack,
+):
+    """INVARIANT (Q282, H): with IPv6 on, a kea-dhcp6 address on both hosts and kea-dhcp6 run as a hot-standby HA pair next to a kea-dhcp4 HA pair, (a) after the alert loop's passes the Servers page draws
+    a `kea-dhcp6 HA` row of `hot-standby` on each server, Health's `kea6_ha_state` is ok, `/api/v1/servers` carries `kea6.ha_state` and the stored HA record holds `<id>:dhcp6` beside the kea-dhcp4 keys; (b) with
+    kea-dhcp6 stopped on the primary, the survivor (the standby) reads `partner-down` from its own daemon, the Servers page shows it (and the banner for a kea-dhcp6 pair with no working backup), Health
+    says `warn` and names `kea-dhcp6 on kea-b`, the REST list says `partner-down`, and the webhook channel receives ONE `ha_failover` whose message names `kea-b (kea-dhcp6)`; the kea-dhcp4 pair never
+    moved (its states by the daemons' own `status-get`, its two records in the HA record unchanged, and no alert of its own); (c) with kea-dhcp6 started again the survivor returns to `hot-standby`, the
+    return is told to the channel the same way, and every page says `hot-standby` again.
+    STAND-INS: no systemd in a container (`keactl6` and `keactl` stop and start the daemons); a webhook receiver on the Jen container's loopback, the one of scenario 36 (it answers 200 and keeps nothing, so
+    an alert is delivered; what was sent is read from Jen's `alert_log`); no DHCP client, so no unacked clients are ever counted (FACTS G: with `max-unacked-clients` 0 both survivors reach `partner-down` in
+    4 to 6 s). The two pairs, the HA hook, the daemons' states, the alert loop, the pages and the REST list are real. Every scenario but this one runs kea-dhcp6 with no HA hook; this one writes the hook
+    into both documents itself and puts the plain documents back afterward. The scenario gives kea-b a kea-dhcp6 address for itself (`[kea_server_2] api6_url`) and puts the file back.
+    NOT ASSERTED: how many alerts the RETURN sends: the restarted primary passes `waiting` and `ready` before `hot-standby`, and the loop may read one of them, which is one more `ha_failover` about kea-a's kea-dhcp6."""
+    ips = {"kea-a": st.container_ip(st.KEA_A), "kea-b": st.container_ip(st.KEA_B)}
+    nodes = {"kea-a": st.KEA_A, "kea-b": st.KEA_B}
+    receiver = False
+    channel = False
+    web = None
+    _s33_kea6_up()
+    _s36_kea6_start(st.KEA_B, "kea-b")
+    originals6 = {host: st.dexec(node, "cat", st.KEA6_CONF).stdout for host, node in nodes.items()}
+    try:
+        # both pairs: the HA hook in each daemon's own file, the four daemons restarted on it
+        for host, node in nodes.items():
+            st.dexec(
+                node,
+                "sh",
+                "-c",
+                f"cat > {st.KEA6_CONF}",
+                input=json.dumps(_s43_ha6_document(originals6[host], host, ips), indent=2),
+            )
+            st.dexec(node, "sh", "-c", f"cat > {st.KEA_CONF}", input=json.dumps(st.ha_kea_config(host, ips), indent=2))
+        for host, node in nodes.items():
+            for control in ("/usr/local/bin/keactl", "/usr/local/bin/keactl6"):
+                restarted = st.dexec(node, control, "restart", check=False)
+                assert restarted.returncode == 0, (
+                    f"the HA-configured daemon did not start on {host} ({control}): {restarted.stderr[-600:]}"
+                )
+        st.wait_for(
+            lambda: all(st.kea_answers(h) and st.kea_answers(h, st.KEA6_PORT) for h in nodes),
+            timeout=90,
+            interval=3,
+            what="all four daemons answering",
+        )
+        st.wait_for(
+            lambda: all(st.ha_state(h) == "hot-standby" and _s43_state6(h) == "hot-standby" for h in nodes),
+            timeout=120,
+            interval=3,
+            what="both HA pairs in hot-standby by the daemons' own status-get",
+        )
+
+        # Jen: IPv6 on, a kea-dhcp6 address on both hosts, a webhook channel for ha_failover, an API key
+        st.write_jen_config(st.jen_config(server2_kea6=True))
+        st.run(["docker", "restart", st.JEN])
+        st.wait_jen_healthy(timeout=150)
+        web = st.Web().login()
+        st.dexec(st.JEN, "sh", "-c", "cat > /tmp/s43-recv.py", input=S36_RECEIVER)
+        st.sh(st.JEN, "nohup python3 /tmp/s43-recv.py >/dev/null 2>&1 &")
+        receiver = True
+        st.wait_for(
+            lambda: (
+                st.sh(
+                    st.JEN,
+                    f"curl -s -o /dev/null -w '%{{http_code}}' -m 3 -d x http://127.0.0.1:{S36_PORT}/",
+                    check=False,
+                ).stdout.strip()
+                == "200"
+            ),
+            timeout=30,
+            what="the webhook receiver answering",
+        )
+        r = web.post(
+            "/settings/alerts/save-channel",
+            data={
+                "channel_type": "webhook",
+                "channel_name": S43_CHANNEL,
+                "enabled": "1",
+                "alert_types[]": ["ha_failover"],
+                "webhook_url": f"http://127.0.0.1:{S36_PORT}/",
+                "payload_type": "json",
+            },
+            page="/settings/alerts",
+        )
+        assert r.status_code == 200 and S43_CHANNEL in r.text and "saved" in r.text, (
+            f"the webhook channel was not saved: {r.status_code}"
+        )
+        channel = True
+        r = web.post(
+            "/settings/api-keys/create",
+            data={"name": S43_KEY_NAME, "subnet_ids": "all"},
+            page="/settings/api-keys",
+            allow_redirects=False,
+        )
+        assert r.status_code == 302, f"Jen made the key: {r.status_code}"
+        shown = re.search(r'id="newKeyVal"[^>]*>\s*(jen_[0-9a-f]+)', web.get("/settings/api-keys").text)
+        assert shown, "the page that follows shows the new key once"
+        headers = {"Authorization": f"Bearer {shown.group(1)}"}
+        _s33_switch(web, True)
+
+        # (a) steady: the loop has asked, and every reader says hot-standby
+        def steady():
+            _seen, record = _s43_record(0)
+            want = ["hot-standby", "hot-standby"]
+            return all(record.get(k) == want for k in ("1", "2", "1:dhcp6", "2:dhcp6")) and record
+
+        record = st.wait_for(
+            steady, timeout=180, interval=5, what="the HA record holding hot-standby for both daemons of both servers"
+        )
+
+        def steady_pages():
+            rows, text = _s43_servers_rows(web)
+            check = _s36_health()["kea6_ha_state"]
+            api = _s43_api(headers)
+            ok = (
+                rows == ["hot-standby", "hot-standby"]
+                and S43_BANNER not in text
+                and check["status"] == "ok"
+                and "hot-standby" in check["detail"]
+                and all(x["kea6"]["ha_state"] == "hot-standby" and x["ha_state"] == "hot-standby" for x in api.values())
+            )
+            return ok or (
+                rows,
+                check["status"],
+                check["detail"],
+                {n: (x["ha_state"], x["kea6"]["ha_state"]) for n, x in api.items()},
+            )
+
+        try:
+            st.wait_for(
+                lambda: steady_pages() is True,
+                timeout=120,
+                interval=5,
+                what="the Servers page, Health and the REST list showing the pair",
+            )
+        except AssertionError as e:
+            raise AssertionError(
+                f"INVARIANT: the kea-dhcp6 HA pair is shown on every page once the loop has asked: {_shown(steady_pages)}"
+            ) from e
+        before = _s36_read(0)["top"]
+
+        # (b) kea-dhcp6 stopped on the primary: the survivor is the standby
+        st.dexec(st.KEA_A, "/usr/local/bin/keactl6", "stop")
+        st.wait_for(lambda: not st.kea_answers("kea-a", st.KEA6_PORT), timeout=30, what="kea-dhcp6 on kea-a stopped")
+        assert st.kea_answers("kea-a"), "the scenario's premise: kea-dhcp4 on kea-a still answers"
+        st.wait_for(
+            lambda: _s43_state6("kea-b") == "partner-down",
+            timeout=60,
+            interval=2,
+            what="the surviving kea-dhcp6 of kea-b reading partner-down by its own status-get",
+        )
+        assert st.ha_state("kea-a") == "hot-standby" and st.ha_state("kea-b") == "hot-standby", (
+            "INVARIANT: the kea-dhcp4 pair did not move when kea-dhcp6 stopped"
+        )
+
+        def told_once():
+            seen = _s36_read(before)
+            rows = [
+                x
+                for x in seen["rows"]
+                if x["alert_type"] == "ha_failover" and "kea-b (kea-dhcp6)" in _s36_plain(x["message"])
+            ]
+            return seen if rows else None
+
+        seen = st.wait_for(
+            told_once, timeout=180, interval=5, what="the ha_failover of kea-b's kea-dhcp6 delivered to the webhook"
+        )
+        sent = [x for x in seen["rows"] if x["alert_type"] == "ha_failover"]
+        plain = [_s36_plain(x["message"]) for x in sent]
+        about_b = [p for p in plain if "kea-b (kea-dhcp6)" in p]
+        assert len(about_b) == 1 and all(x["status"] == "ok" for x in sent), (
+            f"INVARIANT: the failover of kea-b's kea-dhcp6 is told once and delivered: {seen['rows']}"
+        )
+        assert all("(kea-dhcp6)" in p for p in plain), (
+            f"INVARIANT: every failover alert of this scenario names kea-dhcp6, none is kea-dhcp4's: {plain}"
+        )
+        assert 0 <= about_b[0].find("hot-standby") < about_b[0].find("partner-down"), (
+            f"INVARIANT: the alert says from hot-standby to partner-down: {about_b}"
+        )
+        st.wait_for(
+            lambda: _s43_record(before)[1].get("2:dhcp6") == ["partner-down", "partner-down"],
+            timeout=60,
+            interval=3,
+            what="kea-b's kea-dhcp6 record told and seen as partner-down",
+        )
+        record_after = _s43_record(before)[1]
+        assert record_after.get("1") == record["1"] and record_after.get("2") == record["2"], (
+            f"INVARIANT: kea-dhcp4's two records are unchanged: before {record}, now {record_after}"
+        )
+
+        def failed_pages():
+            rows, text = _s43_servers_rows(web)
+            check = _s36_health()["kea6_ha_state"]
+            api = _s43_api(headers)
+            ok = (
+                rows == ["partner-down"]
+                and S43_BANNER in text
+                and check["status"] == "warn"
+                and "kea-dhcp6 on kea-b: partner-down" in check["detail"]
+                and api["kea-b"]["kea6"]["ha_state"] == "partner-down"
+                and api["kea-a"]["kea6"]["ha_state"] is None
+                and all(x["ha_state"] == "hot-standby" for x in api.values())
+            )
+            return ok or (
+                rows,
+                S43_BANNER in text,
+                check["status"],
+                check["detail"],
+                {n: (x["ha_state"], x["kea6"]["ha_state"]) for n, x in api.items()},
+            )
+
+        try:
+            st.wait_for(
+                lambda: failed_pages() is True,
+                timeout=120,
+                interval=5,
+                what="the pages showing the survivor in partner-down",
+            )
+        except AssertionError as e:
+            raise AssertionError(
+                f"INVARIANT: every page shows the failover and the kea-dhcp4 pair untouched: {_shown(failed_pages)}"
+            ) from e
+
+        # (c) started again: the survivor returns, and the return is told
+        _s33_kea6_up()
+        st.wait_for(
+            lambda: _s43_state6("kea-a") == "hot-standby" and _s43_state6("kea-b") == "hot-standby",
+            timeout=120,
+            interval=3,
+            what="both kea-dhcp6 daemons back in hot-standby by their own status-get",
+        )
+
+        def returned():
+            seen = _s36_read(before)
+            _s, record_now = _s43_record(before)
+            told = [
+                _s36_plain(x["message"])
+                for x in seen["rows"]
+                if x["alert_type"] == "ha_failover" and "kea-b (kea-dhcp6)" in _s36_plain(x["message"])
+            ]
+            back = [m for m in told if 0 <= m.find("partner-down") < m.find("hot-standby")]
+            done = all(record_now.get(k) == ["hot-standby", "hot-standby"] for k in ("1:dhcp6", "2:dhcp6"))
+            return (seen, told) if back and done else None
+
+        seen, told = st.wait_for(
+            returned, timeout=240, interval=5, what="the return of kea-b's kea-dhcp6 to hot-standby told and recorded"
+        )
+        assert all(
+            "(kea-dhcp6)" in _s36_plain(x["message"]) for x in seen["rows"] if x["alert_type"] == "ha_failover"
+        ), f"INVARIANT: every ha_failover of this scenario names kea-dhcp6, and none is kea-dhcp4's: {seen['rows']}"
+        _seen, record_end = _s43_record(before)
+        assert record_end.get("1") == record["1"] and record_end.get("2") == record["2"], (
+            f"INVARIANT: kea-dhcp4's records are unchanged at the end: before {record}, now {record_end}"
+        )
+        st.wait_for(
+            lambda: steady_pages() is True,
+            timeout=120,
+            interval=5,
+            what="the pages showing the pair in hot-standby again",
+        )
+    finally:
+        if receiver:
+            st.sh(st.JEN, "pkill -f '[s]43-recv.py'", check=False)
+        for host, node in nodes.items():
+            st.dexec(node, "sh", "-c", f"cat > {st.KEA6_CONF}", input=originals6[host], check=False)
+            st.dexec(node, "/usr/local/bin/keactl6", "restart", check=False)
+        with contextlib.suppress(Exception):
+            _s33_kea6_up()
+            _s36_kea6_start(st.KEA_B, "kea-b")
+        st.write_jen_config(st.jen_config())
+        st.run(["docker", "restart", st.JEN])
+        st.wait_jen_healthy(timeout=150)
+        with contextlib.suppress(Exception):
+            _s33_switch(st.Web().login(), False)
+        if channel or web is not None:
+            st.jen_py(f"CHANNEL = {S43_CHANNEL!r}\nKEY = {S43_KEY_NAME!r}\n" + S43_CLEAN, check=False)

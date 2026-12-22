@@ -479,12 +479,6 @@ def test_08_what_config_get_adds_and_accepts(facts):
     assert _hash(), "the daemon does not answer after row 08"
 
 
-DHCP6_NAME = "kea6-compat"
-DHCP6_PORT = 8016
-#: (Q275) The kea-dhcp6 image the workflow's "Start kea-dhcp6" step ran (ISC's, or the local one it built with the hooks added). Set: row 10 runs against it and no longer skips.
-IMAGE6 = os.environ.get("KEA_COMPAT_IMAGE6", "")
-
-
 def _jens_modules(monkeypatch):
     """Q212: the product's own transport module against the real daemon. The compat job has no Jen database, so the revision store and the stored probe are the in-memory stand-ins the unit tests use, and
     the investigation questions (which read Jen's settings) answer "nothing owed"."""
@@ -592,102 +586,53 @@ def test_09_jens_own_transport_round_trip(facts, monkeypatch):
     assert done["ok"], done
 
 
-def _dhcp6_config():
-    base = kea_config.build(http_port=DHCP6_PORT)["Dhcp4"]
-    return {
-        "Dhcp6": {
-            # (Q275) no interface and a fixed server-id: a daemon that opens no socket cannot collide with the first dhcp6 daemon of the job, and needs no interface to make its identifier
-            "interfaces-config": {"interfaces": []},
-            "server-id": {"type": "LL", "htype": 1, "identifier": "02aa00000002", "persist": False},
-            "control-sockets": copy.deepcopy(base["control-sockets"]),
-            "lease-database": {"type": "memfile", "persist": False},
-            "valid-lifetime": 4000,
-            "subnet6": [
-                {"id": 1, "subnet": "2001:db8:1::/64", "pools": [{"pool": "2001:db8:1::100 - 2001:db8:1::200"}]}
-            ],
-            "loggers": [{"name": "kea-dhcp6", "output-options": [{"output": "stdout"}], "severity": "INFO"}],
-        }
-    }
-
-
 def test_10_the_same_over_dhcp6(facts, monkeypatch):
-    """Q212 (BB1 f): the same sequence for the v6 daemon the ISC image carries. A daemon that cannot be started here is a recorded fact and a skip - dhcp6 then joins D2 on the file path in this beta."""
+    """Q212 (BB1 f), Q282 (V1): the same sequence for kea-dhcp6, through Jen's own `kea_api_config` - `test`, `apply` (`config-test` is Jen's preflight, then `config-set`, `config-write`, the daemon's own
+    `config-get` read back) and `revert` - against the job's OWN kea-dhcp6 of this step (container `kea6w`, :8036: never `kea6f`, the lease-file daemon the IPv6 files read, and never the leg's kea-dhcp6;
+    the step "Start kea-dhcp6 for the write step"). Its configuration directory is mounted read-write from the start, so nothing is recreated. The witnesses are the daemon's own `config-get` and the FILE
+    on disk (the runner reads the mounted file); the file is put back at the end."""
+    from tests.kea_compat import own_daemons as own
+
+    if not own.configured("dhcp6"):
+        facts["dhcp6_own_daemon"] = False
+        pytest.skip(
+            "KEA_COMPAT_URL6W / KEA_COMPAT_CONF6W not set: the step 'Start kea-dhcp6 for the write step' did not export them"
+        )
     api, store = _jens_modules(monkeypatch)
-    image = IMAGE6 or __levels.IMAGE
-    facts["dhcp6_image"] = image
-    probe_binary = __levels._sh(
-        "docker", "run", "--rm", "--entrypoint", "sh", image, "-c", "command -v kea-dhcp6", check=False
-    )
-    facts["dhcp6_binary_in_image"] = probe_binary.returncode == 0
-    if probe_binary.returncode != 0:
-        # run 41703269176: ISC's kea-dhcp4 image has no kea-dhcp6 (`exec: "kea-dhcp6": executable file not found`), so this row cannot be built against a real daemon
-        facts["dhcp6_started"] = False
-        pytest.skip("ISC's dhcp4 image carries no kea-dhcp6: dhcp6 joins D2 on the file path in this beta")
-    scratch = tempfile.mkdtemp(prefix="kea6-", dir=os.path.dirname(CONF_DIR))
+    daemon = own.Own("dhcp6")
+    facts["dhcp6_own_daemon"] = True
+    facts["dhcp6_started"] = True
+    facts["dhcp6_image"] = os.environ.get("KEA_COMPAT_IMAGE6", "") or "the job's kea-dhcp6 image"
+    facts["dhcp6_served_by_jens_api_transport"] = "dhcp6" in api.SERVICE_KEY
+    assert "dhcp6" in api.SERVICE_KEY
+    server = daemon.server()
     try:
-        os.chmod(scratch, 0o755)
-        conf = os.path.join(scratch, "kea-dhcp6.conf")
-        with open(conf, "w") as fh:
-            json.dump(_dhcp6_config(), fh, indent=2)
-        os.chmod(conf, 0o644)
-        for name in ("jen-api.user", "jen-api.pw"):
-            shutil.copy(os.path.join(CONF_DIR, name), os.path.join(scratch, name))
-            os.chmod(os.path.join(scratch, name), 0o644)
-        __levels._sh("docker", "rm", "-f", DHCP6_NAME, check=False)
-        started = __levels._sh(
-            "docker", "run", "-d", "--name", DHCP6_NAME, "--network", "host", "--tmpfs", "/var/run/kea:rw,mode=750",
-            "-v", f"{scratch}:/etc/kea", "--entrypoint", "kea-dhcp6", image, "-c", "/etc/kea/kea-dhcp6.conf",
-            check=False,
-        )  # fmt: skip
-        facts["dhcp6_container_started"] = started.returncode == 0
-        for _ in range(40):
-            if _probe_command("version-get", port=DHCP6_PORT).get("result") == 0:
-                break
-            time.sleep(1)
-        else:
-            facts["dhcp6_started"] = False
-            facts["dhcp6_log_tail"] = (
-                __levels._sh("docker", "logs", DHCP6_NAME, check=False).stderr[-1500:] + started.stderr[-300:]
-            )
-            pytest.skip("kea-dhcp6 did not start in this image: dhcp6 joins D2 on the file path in this beta")
-        facts["dhcp6_started"] = True
-        server = {
-            "id": 1,
-            "name": "kea6-compat",
-            "api_url": "http://127.0.0.1:9/",
-            "api6_url": f"http://127.0.0.1:{DHCP6_PORT}/",
-            "api6_user": os.environ.get("KEA_COMPAT_USER", ""),
-            "api6_pass": os.environ.get("KEA_COMPAT_PASS", ""),
-        }
-        facts["dhcp6_served_by_jens_api_transport"] = "dhcp6" in api.SERVICE_KEY
-        if "dhcp6" not in api.SERVICE_KEY:
-            # (Q275) the first run against a real kea-dhcp6 (run 49720214518): Jen's API transport serves dhcp4 only, and dhcp6 is on the file path. What is true today is recorded - Jen refuses
-            # the read in its own words, and the daemon itself answers config-get with a Dhcp6 section and a digest - and the round trip below waits for the Q that adds dhcp6 to `SERVICE_KEY`
-            errors = []
-            assert api.read(server, "dhcp6", capture=False, errors=errors) == (None, None)
-            assert errors == ["dhcp6 is not configured over the API"], errors
-            own = __real._ok(__kea.kea_command("config-get", service="dhcp6", server=server))
-            facts["dhcp6_config_get_has_a_digest"] = bool(_first(own, "hash")[0])
-            assert _first(own, "Dhcp6")[0] is not None, "kea-dhcp6 answered config-get without a Dhcp6 section"
-            return
+        assert daemon.put_back(), "the daemon is not on the document it started with, or does not serve"
         cfg, digest = api.read(server, "dhcp6", capture=False)
         assert cfg is not None and digest, "config-get over dhcp6 gave no configuration with a digest"
         candidate = copy.deepcopy(cfg)
         candidate["Dhcp6"]["valid-lifetime"] = 4100
+        tested = api.test(server, "dhcp6", candidate)
+        facts["dhcp6_config_test"] = {"code": tested.get("code")}
+        assert tested["ok"], tested
         result = api.apply(server, "dhcp6", candidate, digest, "compat: dhcp6 lifetime", before_cfg=cfg)
         facts["dhcp6_apply"] = {"code": result.get("code"), "detail": (result.get("detail") or "")[:200]}
         assert result["ok"], result
         live = _first(__real._ok(__kea.kea_command("config-get", service="dhcp6", server=server)), "hash")[0]
         facts["dhcp6_apply_digest_is_the_daemons"] = result["sha256"] == live
-        with open(conf) as fh:
-            persisted = json.load(fh)
+        assert facts["dhcp6_apply_digest_is_the_daemons"], (result["sha256"], live)
+        assert daemon.section_now()["valid-lifetime"] == 4100, "the daemon's own config-get does not carry the change"
+        persisted = json.loads(daemon.file_text())
         facts["dhcp6_file_carries_the_change"] = persisted["Dhcp6"].get("valid-lifetime") == 4100
         assert facts["dhcp6_file_carries_the_change"], "config-write did not persist the dhcp6 change"
         back = api.revert(server, "dhcp6", cfg, result["sha256"], "compat: rollback", before_cfg=candidate)
+        facts["dhcp6_revert"] = {"code": back.get("code")}
         assert back["ok"], back
+        assert daemon.section_now()["valid-lifetime"] == cfg["Dhcp6"]["valid-lifetime"]
+        assert json.loads(daemon.file_text())["Dhcp6"].get("valid-lifetime") == cfg["Dhcp6"]["valid-lifetime"]
+        assert [r["source"] for r in store.rows if r["source"] == "pending"] == []
     finally:
-        __levels._sh("docker", "rm", "-f", DHCP6_NAME, check=False)
-        shutil.rmtree(scratch, ignore_errors=True)
+        facts["dhcp6_put_back"] = daemon.put_back()
 
 
 def _scratch_daemon_on(text, port=8004):

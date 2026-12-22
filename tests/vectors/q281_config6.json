@@ -3246,6 +3246,188 @@
      ]
     }
    ]
+  },
+  {
+   "name": "set-global-41-text-with-a-comma",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "41",
+    "data": "EST5EDT4,M3.2.0/02:00,M11.1.0/02:00"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      41,
+      "new-posix-timezone",
+      "EST5EDT4\\,M3.2.0/02:00\\,M11.1.0/02:00"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "new-posix-timezone",
+       "code": 41,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "EST5EDT4\\,M3.2.0/02:00\\,M11.1.0/02:00"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-global-103-text-with-a-backslash",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "103",
+    "data": "a\\b"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      103,
+      "v6-captive-portal",
+      "a\\\\b"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "v6-captive-portal",
+       "code": 103,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "a\\\\b"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-global-41-text-with-a-backslash-then-a-comma",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "global",
+    "key": "",
+    "code": "41",
+    "data": "a\\,b"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "global",
+      null,
+      41,
+      "new-posix-timezone",
+      "a\\\\\\,b"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "new-posix-timezone",
+       "code": 41,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "a\\\\\\,b"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "set-subnet-59-text-with-a-comma",
+   "route": "options-set",
+   "form": {
+    "family": "v6",
+    "level": "subnet",
+    "key": "5",
+    "code": "59",
+    "data": "https://boot.example.com/cp?a=1,2"
+   },
+   "calls": [
+    {
+     "function": "set_option6",
+     "args": [
+      "subnet",
+      5,
+      59,
+      "bootfile-url",
+      "https://boot.example.com/cp?a=1\\,2"
+     ],
+     "kwargs": {
+      "csv_format": true
+     }
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "subnet6",
+      0,
+      "option-data"
+     ],
+     "equals": [
+      {
+       "name": "bootfile-url",
+       "code": 59,
+       "space": "dhcp6",
+       "csv-format": true,
+       "data": "https://boot.example.com/cp?a=1\\,2"
+      }
+     ]
+    }
+   ]
   }
  ],
  "classes": [
@@ -8637,6 +8819,200 @@
     }
    ],
    "route": "ddns-save"
+  },
+  {
+   "name": "save-leaves-server-ip-out",
+   "route": "ddns-save",
+   "omits": [
+    "server-ip"
+   ],
+   "calls": [
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": true,
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": true,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": true
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "absent": true
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": true
+    }
+   ]
+  },
+  {
+   "name": "save-leaves-a-held-server-ip-as-it-is",
+   "route": "ddns-save",
+   "omits": [
+    "server-ip"
+   ],
+   "calls": [
+    {
+     "raw": "set",
+     "path": [
+      "dhcp-ddns"
+     ],
+     "value": {
+      "enable-updates": false,
+      "server-ip": "::1",
+      "server-port": 53001,
+      "sender-ip": "::",
+      "sender-port": 0,
+      "max-queue-size": 2048
+     }
+    },
+    {
+     "function": "set_ddns6",
+     "args": [
+      {
+       "enable-updates": true,
+       "server-port": 53001,
+       "ncr-protocol": "UDP",
+       "ncr-format": "JSON",
+       "ddns-send-updates": true,
+       "ddns-override-no-update": false,
+       "ddns-override-client-update": false,
+       "ddns-replace-client-name": "never",
+       "ddns-generated-prefix": "myhost",
+       "ddns-qualifying-suffix": "",
+       "ddns-update-on-renew": false,
+       "ddns-conflict-resolution-mode": "check-with-dhcid",
+       "hostname-char-set": "[^A-Za-z0-9.-]",
+       "hostname-char-replacement": "x"
+      }
+     ],
+     "kwargs": {}
+    }
+   ],
+   "codes": [
+    "ok"
+   ],
+   "expect": [
+    {
+     "at": [
+      "ddns-qualifying-suffix"
+     ],
+     "equals": ""
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "enable-updates"
+     ],
+     "equals": true
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-ip"
+     ],
+     "equals": "::1"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "server-port"
+     ],
+     "equals": 53001
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-protocol"
+     ],
+     "equals": "UDP"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "ncr-format"
+     ],
+     "equals": "JSON"
+    },
+    {
+     "at": [
+      "ddns-send-updates"
+     ],
+     "equals": true
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "sender-ip"
+     ],
+     "equals": "::"
+    },
+    {
+     "at": [
+      "dhcp-ddns",
+      "max-queue-size"
+     ],
+     "equals": 2048
+    }
+   ]
   }
  ],
  "refused": [

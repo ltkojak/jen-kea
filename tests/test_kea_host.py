@@ -1493,6 +1493,7 @@ class TestReadConfigProof:
         cfg, sha, times = kea_host.read_config_proof(SERVER, "dhcp4")
         assert cfg == self.FILE and sha == "a" * 64 and calls == ["config-loaded"], calls
         assert times == {
+            "helper_build": None,  # (Q282) the reply names none (the helper's own envelope does; this stub's does not)
             "mtime": 100,
             "now": 200,
             "size": 33,
@@ -2406,7 +2407,7 @@ class TestMissingBinaryTellsTheRealReason:
         import re
 
         src = (pathlib.Path(__file__).resolve().parent.parent / "jen-kea-helper").read_text(encoding="utf-8")
-        assert int(re.search(r"^HELPER_BUILD = (\d+)$", src, re.M).group(1)) == kea_host.JEN_HELPER_SHIPPED_BUILD == 22
+        assert int(re.search(r"^HELPER_BUILD = (\d+)$", src, re.M).group(1)) == kea_host.JEN_HELPER_SHIPPED_BUILD == 23
 
 
 class TestReadConfigForAValueNotForHistory:

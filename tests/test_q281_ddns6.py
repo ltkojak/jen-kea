@@ -28,7 +28,7 @@ ZONE5 = "0.0.0.0.5.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa."
 ZONE6 = "0.0.0.0.6.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa."
 ZONE7 = "0.0.0.0.7.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa."
 ZONE_V4_1 = "1.168.192.in-addr.arpa."
-SENTENCE6 = "No Kea server takes a change to kea-dhcp6.conf"
+SENTENCE6 = "No Kea server takes a change to kea-dhcp6:"  # (Q282) the one sentence of T8: it no longer names the file
 
 
 def _dhcp4():
@@ -360,13 +360,16 @@ class TestTheReverseZoneHints:
     def test_an_unrestricted_admin_sees_every_zone(self, logged_in_client, world, ipv6_flag_on):
         assert self._hints(logged_in_client) == {ZONE_V4_1, "2.168.192.in-addr.arpa.", ZONE5, ZONE6, ZONE7}
 
-    def test_a_restricted_admin_sees_only_its_own_and_not_the_rest(self, client, db, world, ipv6_flag_on):
+    def test_a_restricted_admin_sees_none_of_the_zones_it_may_not_see(self, client, db, world, ipv6_flag_on):
+        """(Q282, EB) The D2 Configuration tab is read-only for an admin without every subnet: the zone-name form, and the hints beside it, are not drawn. What RBAC-005 asks still holds:
+        a zone derived from a subnet the account may not see is nowhere on the page."""
         from tests.conftest import restricted_client
 
         restricted_client(client, db, allowed_subnets=[1], role="admin", username="q281n_scoped")
-        got = self._hints(client)
-        assert ZONE_V4_1 in got and ZONE5 in got  # what it may see is there
-        assert not ({"2.168.192.in-addr.arpa.", ZONE6, ZONE7} & got), got  # and what it may not is not
+        html = client.get("/ddns?tab=d2config").data.decode()
+        assert self._hints(client) == set()
+        for hidden in ("2.168.192.in-addr.arpa.", ZONE6, ZONE7):
+            assert hidden not in html, hidden
 
     def test_the_placeholder_stays(self, logged_in_client, world, ipv6_flag_on):
         assert 'placeholder="1.168.192.in-addr.arpa."' in logged_in_client.get("/ddns?tab=d2config").data.decode()
@@ -573,7 +576,8 @@ class TestWhatKeaHoldsAndWhatThePageMustNotLetThrough:
         # FACTS C3 / C4 row 7: Kea accepts it at global level (and refuses it on a subnet), so the page is where it stops
         logged_in_client.post("/ddns/naming/save", data=_form(**{"hostname-char-set": pattern}))
         self._nothing_written(world)
-        assert any("not a valid regular expression" in f for f in _flashes(logged_in_client))
+        # (Q282, C8) the one check is Kea's dialect; the sentence names the construct
+        assert any("hostname-char-set is not a pattern Kea accepts: " in f for f in _flashes(logged_in_client))
 
     @pytest.mark.parametrize(
         "field, value",
@@ -606,10 +610,12 @@ class TestWhatKeaHoldsAndWhatThePageMustNotLetThrough:
     def test_enable_updates_true_with_no_server_ip_shows_the_address_kea_holds(
         self, logged_in_client, world, ipv6_flag_on
     ):
-        # FACTS C1: `enable-updates: true` and no `server-ip` is held as `::1`; an absent block is `enable-updates: false` and 127.0.0.1
+        # (Q282, R2) the record is `pass/q281/s/out/<version>/C.jsonl`, document `C-block-enable-only` (`held_delta` is `{'/dhcp-ddns/enable-updates': True}` alone on 3.0.5,
+        # 3.2.1 and 3.3.4): `enable-updates: true` and no `server-ip` is held as 127.0.0.1, not `::1` (FACTS C1 of Q281 misread the two documents that WROTE `::1`); an absent
+        # block is `enable-updates: false` and 127.0.0.1
         for sid in (1, 2):
             world.fake.configs[(sid, "dhcp6")]["Dhcp6"]["dhcp-ddns"] = {"enable-updates": True}
-        assert 'name="server-ip" value="::1"' in logged_in_client.get("/ddns?tab=naming&family=v6").data.decode()
+        assert 'name="server-ip" value="127.0.0.1"' in logged_in_client.get("/ddns?tab=naming&family=v6").data.decode()
         for sid in (1, 2):
             del world.fake.configs[(sid, "dhcp6")]["Dhcp6"]["dhcp-ddns"]
         html = logged_in_client.get("/ddns?tab=naming&family=v6").data.decode()

@@ -6,7 +6,8 @@ Markdown version x check table for $GITHUB_STEP_SUMMARY.
 
     python -m tests.kea_compat.summarize results/*.json > table.md
 
-Each file is named <kea-version>.json and maps test name -> outcome.
+Each file is named <kea-version>.json and maps test node id -> outcome (since Q282 the key is the whole node id, `tests/kea_compat/<file>::<class>::<test>[<case>]`, and the table
+shows it without the directory: a case of a parametrized test is a row of its own, and a row only the file parser answers is a skipped one).
 
 Q211 adds `--config-write`: the per-version config-write-<version>.json files (rows + recorded facts, written by test_config_write.py)
 become the "Configuration over the API" tables, one row per ordered row and one per recorded fact, one column per Kea version.
@@ -28,7 +29,7 @@ def render(results: dict) -> str:
     lines = ["| check | " + " | ".join(versions) + " |", "|---|" + "---|" * len(versions)]
     for name in checks:
         cells = [MARK.get(results[v].get(name, ""), "—") for v in versions]
-        lines.append(f"| {name.replace('test_', '')} | " + " | ".join(cells) + " |")
+        lines.append(f"| {name.removeprefix('tests/kea_compat/').replace('test_', '')} | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
 
@@ -142,7 +143,10 @@ WRITE_FACTS = [
         "Jen's transport: a change interrupted between set and write was finished",
         lambda d: _yn(d.get("transport_pending_finished_the_write")),
     ),
-    ("kea-dhcp6 image row 10 ran on (Q275)", lambda d: str(d.get("dhcp6_image") or "—")),
+    (
+        "kea-dhcp6 image row 10 ran on (Q275; since Q282 the write step's own kea6w)",
+        lambda d: str(d.get("dhcp6_image") or "—"),
+    ),
     (
         "Jen's transport over dhcp6: apply",
         lambda d: str(
@@ -157,6 +161,10 @@ WRITE_FACTS = [
     (
         "Jen's transport over dhcp6: the file carries the change",
         lambda d: _yn(d.get("dhcp6_file_carries_the_change")),
+    ),
+    (
+        "Jen's transport over dhcp6: the daemon and its file put back (Q282)",
+        lambda d: _yn(d.get("dhcp6_put_back")),
     ),
     ("original file restored byte for byte", lambda d: _yn(d.get("original_file_restored_byte_for_byte"))),
     (
@@ -201,7 +209,7 @@ def render_config_write(results: dict) -> str:
     lines = [head.format("row"), sep]
     for name in rows:
         cells = [MARK.get((results[v].get("rows") or {}).get(name, ""), "—") for v in versions]
-        lines.append(f"| {name.replace('test_', '')} | " + " | ".join(cells) + " |")
+        lines.append(f"| {name.removeprefix('tests/kea_compat/').replace('test_', '')} | " + " | ".join(cells) + " |")
     lines += ["", head.format("recorded fact"), sep]
     for label, read in WRITE_FACTS:
         lines.append(f"| {label} | " + " | ".join(_cell(read(results[v])) for v in versions) + " |")

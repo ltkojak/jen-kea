@@ -156,11 +156,16 @@ def install_probes(monkeypatch, *, valid=True):
     # (Q218 BH3 d) a stored result that names no endpoint is checked again, so the fake stands one endpoint in for every server (`bound` is a hash of the address, and a test that is not about the re-point
     # has no business computing it): a record a test stores WITHOUT the key reads as bound to that endpoint, a record with `"bound": ""` is the no-endpoint shape, and a test about the re-point itself
     # puts `api._bound` back (`monkeypatch.setattr(api, "_bound", real_bound)`).
-    monkeypatch.setattr(api, "_bound", lambda server: "t")
+    monkeypatch.setattr(api, "_bound", lambda server, service="dhcp4": "t")
 
-    def stored(server_id):
-        if server_id in data:
-            out = copy.deepcopy(data[server_id])
+    def key(server_id, service):
+        """(Q282) kea-dhcp4's record is `data[<server id>]` as it always was; kea-dhcp6's is `data["<server id>:dhcp6"]`, as the settings keys differ."""
+        return server_id if service == "dhcp4" else f"{server_id}:{service}"
+
+    def stored(server_id, service="dhcp4"):
+        k = key(server_id, service)
+        if k in data:
+            out = copy.deepcopy(data[k])
             out.setdefault("bound", "t")
             return out
         if not valid:
@@ -168,8 +173,8 @@ def install_probes(monkeypatch, *, valid=True):
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         return {"at": now, "config_api": True, "consented_at": now, "bound": "t"}
 
-    def store(server_id, value):
-        data[server_id] = copy.deepcopy(value)
+    def store(server_id, value, service="dhcp4"):
+        data[key(server_id, service)] = copy.deepcopy(value)
         return True
 
     monkeypatch.setattr(api, "stored_probe", stored)
@@ -213,7 +218,9 @@ def host_reads_the_fakes_file(monkeypatch, fake, store=None, server_id=None):
         return hashlib.sha256(json.dumps(cfg, sort_keys=True).encode()).hexdigest()
 
     def read(server, service="dhcp4", *, errors=None, timeout=None, helper_only=False, capture=True):
-        cfg = {"Dhcp4": copy.deepcopy(fake.file)}
+        cfg = {
+            fake.key: copy.deepcopy(fake.file)
+        }  # (Q282) the fake's own section: `Dhcp4`, or `Dhcp6` for a fake of kea-dhcp6
         sha = sha_of(cfg)
         seen["reads"].append(capture)
         if capture and store is not None:
@@ -292,13 +299,14 @@ class HostClock:
         self.reload_field = True
         self.socket_note = "the socket did not answer"
         self.reads = 0
+        self.helper_build = None  # (Q282) the build the helper's reply names; kea-dhcp6's proof reads it (`kea_host.helper_reads_dhcp6_clock`). None: the reply carries none, as the older worlds' never did
 
     def tick(self, seconds=10):
         self.t += seconds
         return self.t
 
     def _sha(self):
-        return sha_of({"Dhcp4": self.fake.file})
+        return sha_of({self.fake.key: self.fake.file})
 
     def observe(self):
         """The file changed since the clock last looked: that is a write, and its mtime is now."""
@@ -344,13 +352,16 @@ class HostClock:
             if daemon and "reload" in daemon
             else (self.socket_note if not self.daemon else "status-get carries no reload")
         )
-        return {
+        out = {
             "mtime": self.mtime,
             "now": now,
             "size": 1,
             "daemon": daemon if daemon and "reload" in daemon else None,
             "socket_note": note,
         }
+        if self.helper_build is not None:
+            out["helper_build"] = self.helper_build
+        return out
 
 
 def sha_of(cfg):

@@ -186,6 +186,19 @@ def servers():
             if current_user.is_admin_or_above and caps.config_transport == "api"
             else ""
         )  # (Q219 BI3 b, AD3) a remembered refusal of `config-write` belongs to Live API: a server in another mode never tells its operator to fix it
+        # (Q282, T6) kea-dhcp6's own write mode, a twin of the keys above: only while IPv6 is on and the server has a kea-dhcp6 address (`write_gate_for6` answers None otherwise), so with IPv6
+        # off the row carries no new key and the page is what it was. A settings read and pure rules: no Kea call.
+        caps6 = __caps.write_gate_for6(s["server"])
+        if caps6 is not None:
+            s["transport6"] = caps6.config_transport
+            s["transport6_word"] = __write_mode.mode_word(caps6.config_transport)
+            s["transport6_blocked"] = caps6.transport_blocked
+            s["transport6_why"] = caps6.transport_why_for(bool(getattr(current_user, "is_superadmin", False)), "dhcp6")
+            s["transport6_refused"] = (
+                __api.refusal_sentence(s["server"], service="dhcp6")
+                if current_user.is_admin_or_above and caps6.config_transport == "api"
+                else ""
+            )
     single_server = len(extensions.KEA_SERVERS) == 1
     ha_mode = extensions.cfg.get("kea", "ha_mode", fallback="")
 
@@ -248,6 +261,18 @@ def servers():
                     else "no server has reported an HA state yet"
                 )
 
+    # (Q282) kea-dhcp6's own HA, shown and not operated: the banner for a kea-dhcp6 pair with no working backup (it needs no `ha_mode`, which is kea-dhcp4's
+    # setting: a row says kea-dhcp6 is an HA member when its own heartbeat named a state)
+    ha6_degraded = False
+    ha6_degraded_reason = ""
+    if any(s.get("ha6_member") for s in statuses) and not any(
+        s.get("ha6_state") in HEALTHY_BACKUP_STATES for s in statuses
+    ):
+        ha6_degraded = True
+        ha6_degraded_reason = (
+            f"reported state: {', '.join(sorted({s['ha6_state'] for s in statuses if s.get('ha6_state')}))}"
+        )
+
     history_allowed = current_user.all_subnets
     history_counts = {s["server"]["id"]: __rev.count(s["server"]["id"]) for s in statuses} if history_allowed else {}
 
@@ -267,6 +292,8 @@ def servers():
             else:
                 s["ha_status"] = None
                 s["ha_config"] = None
+            # (Q282) kea-dhcp6's own status block, read only for a server whose kea-dhcp6 named an HA state a moment ago (`status-get` of service dhcp6)
+            s["ha6_status"] = __ha.ha_status(s["server"], "dhcp6") if s.get("ha6_member") else None
         if any(s["ha_status"] for s in statuses):
             compare_rows = __ha.compare_assigned(
                 [s["server"] for s in statuses if s["up"]], subnet_filter=current_user.can_access_subnet
@@ -279,6 +306,9 @@ def servers():
         ha_mode=ha_mode,
         ha_degraded=ha_degraded,
         ha_degraded_reason=ha_degraded_reason,
+        ha6_degraded=ha6_degraded,
+        ha6_degraded_reason=ha6_degraded_reason,
+        ha6_shown=any(s.get("ha6_state") for s in statuses),
         subnet_map=current_user.filter_subnet_map(extensions.SUBNET_MAP),
         history_allowed=history_allowed,
         history_counts=history_counts,
@@ -649,8 +679,18 @@ def _ha_configs_for_all():
     return out
 
 
-def _maint_status(server):
+def _ha6_in_play() -> bool:
+    """(Q282) Is a kea-dhcp6 HA state shown on /servers right now: IPv6 is on and the alert loop has recorded an HA state for the kea-dhcp6 of a configured
+    server. It reads Jen's own record and asks no daemon, so the maintenance page (which polls) adds no request to Kea for it."""
+    from jen.services import alerts as __alerts
+
+    return __alerts.ha6_members_seen()
+
+
+def _maint_status(server, service="dhcp4"):
     try:
+        if service != "dhcp4":
+            return __ha.ha_status(server, service)
         return __ha.ha_status(server)
     except Exception as e:
         logger.warning(f"ha maintenance: status of {server.get('name')}: {e}")
@@ -693,7 +733,14 @@ def ha_maintenance():
             _maint_clear()
             flash("A server in the running maintenance flow is no longer configured — starting over.", "error")
             return redirect(url_for("servers.ha_maintenance"))
-        return render_template("ha_maintenance.html", state=state, view=view, steps=__maint.STEPS, servers=None)
+        return render_template(
+            "ha_maintenance.html",
+            state=state,
+            view=view,
+            steps=__maint.STEPS,
+            servers=None,
+            ha6_note=_ha6_in_play(),
+        )
     try:
         preselect = int(request.args.get("down", "0") or 0)
     except ValueError:
@@ -706,6 +753,7 @@ def ha_maintenance():
         servers=list(extensions.KEA_SERVERS),
         preselect=preselect,
         ha_mode=extensions.cfg.get("kea", "ha_mode", fallback=""),
+        ha6_note=_ha6_in_play(),
     )
 
 
@@ -868,7 +916,11 @@ def ha_status_json(server_id):
     server = _find_server(server_id)
     if server is None:
         return jsonify({"error": "not found"}), 404
-    status = _maint_status(server)
+    # (Q282) `?service=dhcp6` reads kea-dhcp6's own HA status (admin, as the kea-dhcp4 one is); it is a 404 while IPv6 is off, and for any other value
+    service = request.args.get("service", "dhcp4")
+    if service not in ("dhcp4", "dhcp6") or (service == "dhcp6" and not __kea6.is_ipv6_enabled()):
+        abort(404)
+    status = _maint_status(server, service)
     if status is None:
         return jsonify({"reachable": False, "id": server_id, "name": server["name"]})
     return jsonify({"reachable": True, "id": server_id, "name": server["name"], **status})

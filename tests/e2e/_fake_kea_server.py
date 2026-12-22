@@ -210,7 +210,12 @@ class StatefulKeaServer:
         write_fails        Kea's own permission text: `config-write` answers result 1
         test_fails         Kea's refusal text: `config-test` answers result 1
         expand             callable(section) -> section applied to what `config-set` takes, as Kea writes its defaults out
-        set_fails          Kea's refusal text: `config-set` answers result 1 (the old configuration keeps serving)
+        set_fails          Kea's refusal text: `config-set` of a document that CHANGES what is held answers result 1; a set of the document that is held is accepted, as the real daemon accepts it
+                           (Q282, T11: the previous configuration sent again is how Jen follows a refusal). What the daemon holds after a refusal is `set_fails_how`:
+                           "a" (a parser refusal: the old document, the same hash, the lease commands answer), "b" (a lease-database or commit refusal: the old document and the
+                           same hash, and NO lease manager - `lease6-get-all` and the like answer result 1 until a set succeeds) or "c" (a D2-client start refusal: the NEW
+                           document and its hash are held although the set was refused). The records: `pass/q282/s2/out/<version>/F-dhcp6.jsonl`, `F6-refused-set-*`.
+        set_fails_always   every `config-set` is refused, the undo too (a daemon that refuses even what it runs)
         set_fails_and_stops   ... and the daemon then stops answering at all (ISC: a fatal error can stop the server)
         hooks              {command: callable(fake)} run when that command arrives, before it is answered
         hang               {command: "before" | "after"}: the reply arrives after `hang_seconds`; "before" never runs the command, "after" runs it and then goes quiet
@@ -238,6 +243,10 @@ class StatefulKeaServer:
         self.test_fails = None
         self.expand = None  # callable(section) -> section: what the daemon runs after `config-set` (Kea writes its defaults out: docs/ARCHITECTURE.md 3.17, row 08)
         self.set_fails = None
+        self.set_fails_how = "a"
+        self.set_fails_always = False
+        self.good = None  # (Q282) the document held before a refusal of kind "c" put the refused one in its place: the previous configuration sent again is that, and is accepted
+        self.lease_manager = True  # (Q282) False after a refusal of kind "b" until a `config-set` succeeds
         self.set_fails_and_stops = False
         self.hang: dict = {}
         self.hooks: dict = {}
@@ -260,6 +269,7 @@ class StatefulKeaServer:
         """A daemon restart: it serves the FILE again (whatever was only `config-set` is gone)."""
         with self.lock:
             self.running = copy.deepcopy(self.file)
+            self.good = None
             self.stopped = False
             self.pid += 1
 
@@ -267,6 +277,7 @@ class StatefulKeaServer:
         """A second client's `config-set` (a hand edit on the daemon), without going through the wire."""
         with self.lock:
             self.running = copy.deepcopy(section)
+            self.good = None
 
     def _answer(self, command: str, arguments: dict) -> dict:
         if command == "version-get":
@@ -292,16 +303,30 @@ class StatefulKeaServer:
             if self.test_fails:
                 return {"result": 1, "text": self.test_fails}
             return {"result": 0, "text": "Configuration seems sane."}
+        if command in ("lease4-get-all", "lease6-get-all", "stat-lease4-get", "stat-lease6-get"):
+            if not self.lease_manager:
+                return {"result": 1, "text": "no current lease manager is available"}
+            return {"result": 0, "text": "0 leases found", "arguments": {"leases": []}}
         if command == "config-set":
-            if self.set_fails:
-                if self.set_fails_and_stops:
-                    self.stopped = True
-                return {"result": 1, "text": self.set_fails}
             if self.key not in arguments:
                 return {"result": 1, "text": f"missing {self.key}"}
-            self.running = copy.deepcopy(arguments[self.key])
+            document = copy.deepcopy(arguments[self.key])
             if self.expand is not None:
-                self.running = self.expand(self.running)
+                document = self.expand(document)
+            if self.set_fails and (
+                self.set_fails_always or document != (self.running if self.good is None else self.good)
+            ):
+                if self.set_fails_and_stops:
+                    self.stopped = True
+                if self.set_fails_how == "b":
+                    self.lease_manager = False
+                elif self.set_fails_how == "c" and document != (self.running if self.good is None else self.good):
+                    self.good = self.running if self.good is None else self.good
+                    self.running = document
+                return {"result": 1, "text": self.set_fails}
+            self.running = document
+            self.good = None
+            self.lease_manager = True
             return {"result": 0, "text": "Configuration successful.", "arguments": {"hash": self.digest()}}
         if command == "config-write":
             if self.write_fails:

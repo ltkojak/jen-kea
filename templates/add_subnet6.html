@@ -6,7 +6,7 @@
     <p>Create a new DHCPv6 scope in Kea</p>
 </div>
 
-<div class="alert alert-warning">{{ icon("triangle-alert") }} This creates a brand new subnet in <code>kea-dhcp6.conf</code> on every Kea server that takes the change, and restarts the Kea IPv6 service. Kea will be briefly unavailable during restart. Jen records the subnet in the same step: if that cannot be saved, every server is put back as it was.</div>
+<div class="alert alert-warning">{{ icon("triangle-alert") }} This creates a brand new subnet in <code>kea-dhcp6.conf</code> on every Kea server that takes the change. Jen restarts kea-dhcp6 on a server changed over SSH; a server on Live API takes it with no restart. Jen records the subnet in the same step: if that cannot be saved, every server is put back as it was.</div>
 {% if layout_error %}<div class="alert alert-warning">{{ icon("triangle-alert") }} {{ layout_error }}</div>{% endif %}
 
 <div class="card u-48a0d2">

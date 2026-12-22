@@ -960,7 +960,10 @@ class TestServers:
         try:
             servers, health = self._both(client)
             unknown = {"configured": None, "up": None, "version": None, "checked_at": None}
-            assert servers["servers"][0]["kea6"] == unknown
+            assert servers["servers"][0]["kea6"] == {
+                **unknown,
+                "ha_state": None,
+            }  # (Q282) the object of /servers also carries kea-dhcp6's HA state
             assert all(each["kea6"] == unknown for each in health["servers"]) and health["servers"]
             kea._HEALTH_CACHE[("dhcp6", 1)] = {
                 "configured": True,
@@ -970,8 +973,11 @@ class TestServers:
                 "at": time.time(),
             }
             servers, health = self._both(client)
-            for got in (servers["servers"][0]["kea6"], health["servers"][0]["kea6"]):
-                assert set(got) == {"configured", "up", "version", "checked_at"}
+            for got, fields in (
+                (servers["servers"][0]["kea6"], {"configured", "up", "version", "checked_at", "ha_state"}),
+                (health["servers"][0]["kea6"], {"configured", "up", "version", "checked_at"}),
+            ):
+                assert set(got) == fields
                 assert (
                     got["configured"] is True and got["up"] is True and got["version"] == "3.0.5" and got["checked_at"]
                 )

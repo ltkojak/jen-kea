@@ -246,10 +246,34 @@ class TestTheRoutesMakeTheRecordedCalls:
         assert len(keys) == 15
         full = next(c for c in VECTOR["ddns"] if c["name"] == "every-key-at-once")
         assert set(_engine_calls(full)[-1]["args"][0]) == keys
-        # every ddns case that names the route posts the whole form
+        # every ddns case that names the route posts the whole form, less what the route takes out of the values (`omits`, (Q282, R2): only `server-ip`)
         for case in VECTOR["ddns"]:
             if case.get("route") == "ddns-save":
-                assert set(_engine_calls(case)[-1]["args"][0]) == keys, case["name"]
+                assert set(_engine_calls(case)[-1]["args"][0]) == keys - set(case.get("omits", ())), case["name"]
+
+    def test_the_route_takes_server_ip_out_of_the_values_when_the_page_opened_with_it(self):
+        """(Q282, R2) `omits` is what `ddns_naming_save` does: it deletes `values["server-ip"]` when the address posted is the one the page opened with. Read from the route's source with `ast`."""
+        tree = ast.parse((ROOT / "jen" / "routes" / "ddns.py").read_text(encoding="utf-8"))
+        route = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "ddns_naming_save")
+        deleted = {
+            sub.slice.value
+            for node in ast.walk(route)
+            if isinstance(node, ast.Delete)
+            for sub in node.targets
+            if isinstance(sub, ast.Subscript)
+            and isinstance(sub.value, ast.Name)
+            and sub.value.id == "values"
+            and isinstance(sub.slice, ast.Constant)
+        }
+        assert deleted == {"server-ip"}
+        omitting = [c for c in VECTOR["ddns"] if c.get("omits")]
+        assert {tuple(c["omits"]) for c in omitting} == {("server-ip",)}
+        # a case that omits it leaves the address as the file had it: absent when the file held no block, the held one when it did
+        for case in omitting:
+            doc, _codes = vec.case_document(BASE, case)
+            held = (doc.get("dhcp-ddns") or {}).get("server-ip")
+            assert held in (None, "::1"), case["name"]
+        assert {c["name"] for c in omitting} == {"save-leaves-server-ip-out", "save-leaves-a-held-server-ip-as-it-is"}
 
     def test_the_form_never_writes_what_the_facts_say_it_must_not(self):
         for _g, _n, call in ENGINE_CALLS:

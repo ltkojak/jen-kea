@@ -31,6 +31,7 @@ silent no-op on edit). Adds create/delete shared network and move-subnet.
 from __future__ import annotations
 
 import copy
+import ipaddress
 import re
 
 from jen.services import dhcp_options as _opts_catalog
@@ -68,12 +69,43 @@ def _upsert_option(opts, name, code, space, data):
     return True
 
 
+def pool_range(text: str):
+    """(Q282, T12) `(family, first, last)` of the addresses a pool string names - `a - b` or `a/len` - as integers of one family, or None for a string that is neither."""
+    try:
+        if "/" in text:
+            net = ipaddress.ip_network(text.strip(), strict=False)
+            return (net.version, int(net.network_address), int(net.broadcast_address))
+        low, dash, high = text.partition("-")
+        if not dash:
+            return None
+        a, b = ipaddress.ip_address(low.strip()), ipaddress.ip_address(high.strip())
+        return (a.version, int(a), int(b)) if a.version == b.version else None
+    except ValueError:
+        return None
+
+
 def _set_if_different(s, key, value) -> bool:
     """`s[key] = value`, reporting whether that changed anything."""
     if s.get(key) == value:
         return False
     s[key] = value
     return True
+
+
+def _set_lifetime(s, key, value) -> bool:
+    """(Q282, T13) `s[key] = value` for `valid-lifetime` or `preferred-lifetime`, reporting whether that changed anything - and the bounds that were THE OLD VALUE move with it.
+
+    `config-get` writes `min-<key>` and `max-<key>` into every subnet, each equal to the lifetime the subnet had (kea-dhcp4 and kea-dhcp6, 3.0.5, 3.2.1 and 3.3.4: lane S1's part H and this Q's real
+    run), and `config-set` of a document whose lifetime alone changed is refused: `the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime
+    (4000)`. So when BOTH bounds at this same object equal the value the lifetime had before the edit, they were Kea's own rendering of it and they follow it. A bound that is not exactly that
+    (an operator's own range, one bound alone) is left for Kea to judge."""
+    before = s.get(key)
+    changed = _set_if_different(s, key, value)
+    if changed and isinstance(before, int) and not isinstance(before, bool):
+        low, high = f"min-{key}", f"max-{key}"
+        if s.get(low) == before and s.get(high) == before:
+            s[low] = s[high] = value
+    return changed
 
 
 def _set_pools(s, new_pool, extra_pools) -> bool:
@@ -97,7 +129,7 @@ def patch_subnet4(cfg, subnet_id, new_pool, extra_pools, new_lifetime, new_renew
         if new_pool:
             changed |= _set_pools(s, new_pool, extra_pools)
         if new_lifetime:
-            changed |= _set_if_different(s, "valid-lifetime", int(new_lifetime))
+            changed |= _set_lifetime(s, "valid-lifetime", int(new_lifetime))
         if new_renew:
             changed |= _set_if_different(s, "renew-timer", int(new_renew))
         if new_rebind:
@@ -123,9 +155,9 @@ def patch_subnet6(cfg, subnet_id, new_pool, extra_pools, new_preferred, new_vali
         if new_pool:
             changed |= _set_pools(s, new_pool, extra_pools)
         if new_preferred:
-            changed |= _set_if_different(s, "preferred-lifetime", int(new_preferred))
+            changed |= _set_lifetime(s, "preferred-lifetime", int(new_preferred))
         if new_valid:
-            changed |= _set_if_different(s, "valid-lifetime", int(new_valid))
+            changed |= _set_lifetime(s, "valid-lifetime", int(new_valid))
         if new_renew:
             changed |= _set_if_different(s, "renew-timer", int(new_renew))
         if new_rebind:
@@ -804,6 +836,16 @@ DDNS_NAMING_KEYS = frozenset(
 #: (Q281, FACTS C3) the older spelling of `ddns-conflict-resolution-mode`: `false` is held as `no-check-with-dhcid`, `true` as the default
 _OLD_CONFLICT_KEY = "ddns-use-conflict-resolution"
 
+#: (Q282, C4) the code `set_ddns4` / `set_ddns6` answer when `enable-updates` is to be turned on over a file whose `dhcp-ddns` block holds `max-queue-size` 0
+QUEUE_SIZE_ZERO = "queue-size-zero"
+
+
+def _holds_queue_size_zero(daemon: dict) -> bool:
+    """(Q282, C4) True when the daemon's `dhcp-ddns` block holds `max-queue-size` as the whole number 0 (not `false`: a bool is no number in Kea's file)."""
+    block = daemon.get("dhcp-ddns") if isinstance(daemon, dict) else None
+    size = block.get("max-queue-size") if isinstance(block, dict) else None
+    return isinstance(size, int) and not isinstance(size, bool) and size == 0
+
 
 def _set_ddns(cfg, fam, values: dict):
     """(Q281) `set_ddns4` for either family: `fam` is `_FAM4` or `_FAM6`, and the block written is `<Dhcp4|Dhcp6>.dhcp-ddns` plus that daemon's own global naming knobs.
@@ -818,6 +860,10 @@ def _set_ddns(cfg, fam, values: dict):
     cfg = copy.deepcopy(cfg)
     values = copy.deepcopy(values)  # not aliased into the returned config (Q174)
     daemon = cfg.setdefault(fam[0], {})
+    if values.get("enable-updates") is True and _holds_queue_size_zero(daemon):
+        # (Q282, C4) turning updates on over a `max-queue-size` of 0 stops the daemon: `-t` accepts the file, and the daemon does not start ("NameChangeSender: queue size must be
+        # greater than zero": records `C6-on-queue-0` and `C4-on-queue-0` of `pass/q282/s1/out/<version>/`, 3.0.5, 3.2.1 and 3.3.4). The code aborts the change set before any server is written.
+        return copy.deepcopy(cfg), QUEUE_SIZE_ZERO
     # only the five keys the form offers are ever written: `max-queue-size` (0 passes `-t` and the daemon then does not start), `sender-ip`, `sender-port` and the
     # `ddns-ttl*` keys (Kea wraps an out-of-range one silently) are kept as the file has them and never written from here (FACTS C4 rows 1, 2, 6)
     block_values = {k: v for k, v in values.items() if k in _DDNS_BLOCK_KEYS}

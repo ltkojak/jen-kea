@@ -164,10 +164,11 @@ document.addEventListener('click', function(e) {
     {% if ssh_ready6 and (networks6 or s6.shared_network) %}
     <form method="POST" action="/subnets/move6/{{ s6.id }}" class="u-cccfa4">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <select name="shared_network" data-submit title="Move this IPv6 subnet" aria-label="Move {{ s6.name }} to a shared network" class="sel-sm">
+        <select name="shared_network" title="Move this IPv6 subnet" aria-label="Move {{ s6.name }} to a shared network" class="sel-sm">
             <option value="" {% if not s6.shared_network %}selected{% endif %}>— top level —</option>
             {% for n in networks6 %}<option value="{{ n.name }}" {% if s6.shared_network == n.name %}selected{% endif %}>{{ n.name }}</option>{% endfor %}
         </select>
+        <button type="submit" class="btn btn-secondary btn-sm">Move</button>
     </form>
     {% endif %}
     <a href="{{ url_for('subnets.dhcp_options_page', level='subnet', key=s6.id, family='v6') }}" class="btn btn-sm btn-secondary">{{ icon("wrench") }} Options</a>
@@ -330,10 +331,11 @@ document.addEventListener('click', function(e) {
         {% if can_manage_networks and (shared_networks or s.shared_network) %}
         <form method="POST" action="/subnets/move/{{ s.id }}" class="u-cccfa4">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <select name="shared_network" data-submit title="Move this subnet" aria-label="Move {{ s.name }} to a shared network" class="sel-sm">
+            <select name="shared_network" title="Move this subnet" aria-label="Move {{ s.name }} to a shared network" class="sel-sm">
                 <option value="" {% if not s.shared_network %}selected{% endif %}>— top level —</option>
                 {% for n in shared_networks %}<option value="{{ n.name }}" {% if s.shared_network == n.name %}selected{% endif %}>{{ n.name }}</option>{% endfor %}
             </select>
+            <button type="submit" class="btn btn-secondary btn-sm">Move</button>
         </form>
         {% endif %}
         <a href="/subnets/edit/{{ s.id }}" class="btn btn-sm btn-secondary">{{ icon("pencil") }} Edit</a>

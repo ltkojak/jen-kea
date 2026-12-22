@@ -328,7 +328,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 HELPER_VERSION = 7
-HELPER_BUILD = 22
+HELPER_BUILD = 23
 # v5.66.0-beta.2 (Q104) — HELPER_BUILD is bumped on EVERY change to this file, never by
 # HELPER_VERSION alone; op_update's own _HELPER_BUILD_RE parses "^HELPER_BUILD = (\d+)$" out
 # of a candidate's raw bytes, so this line (like HELPER_VERSION's own, just above) must never
@@ -1068,7 +1068,7 @@ def op_config_loaded(payload):
         return {"ok": False, "error": "invalid-json", "detail": str(e)}, path
     now = int(time.time())
     daemon, socket_note = None, ""
-    sock, note = _control_socket(config, strict=True)  # a config nobody validated: credential files only from the daemon's own account
+    sock, note = _control_socket(config, strict=True, service=service)  # a config nobody validated: credential files only from the daemon's own account (build 23: the SERVICE's own section and unit)
     if sock is None:
         socket_note = note or _NOTE_NO_SOCKET
     else:
@@ -1995,7 +1995,7 @@ def _file_log_path(config):
 _LOCAL_ADDRESSES = {"127.0.0.1": "127.0.0.1", "localhost": "127.0.0.1", "::1": "::1", "0.0.0.0": "127.0.0.1", "::": "::1"}  # nosec B104 - read, never bound
 
 
-def _credential_file_ok(st):
+def _credential_file_ok(st, service="dhcp4"):
     """May the helper take a credential from a file with these `fstat` results (build 18, Q170)? A regular file with exactly ONE link (a hard link to a root-readable file is the same
     inode and the same owner), at most `_CRED_MAX` bytes, owned by root or by the account the daemon runs as, and writable by neither group nor everyone. In its own function so a
     test, whose files are never root-owned, monkeypatches it as `_bin_owner_ok` is."""
@@ -2003,15 +2003,15 @@ def _credential_file_ok(st):
         return False
     if st.st_uid == 0:
         return True
-    account = _unit_account("dhcp4")
+    account = _unit_account(service)
     return account is not None and "uid" in account and st.st_uid == account["uid"]
 
 
-def _readable_by_the_daemon(st):
+def _readable_by_the_daemon(st, service="dhcp4"):
     """Could the account the daemon runs as read this file itself (by its owner, group or other bits; a daemon that runs as root reads what the generic walls let through)? `config-loaded` reads a config it
     has NOT validated with `-t`, so a credential file it names is taken only when the daemon could take it too: what Kea's own `-t` would have refused - a root-only 0600 file - is never read for it, so
-    whoever writes the config gains nothing the daemon's account does not already have (build 22, Q219)."""
-    account = _unit_account("dhcp4")
+    whoever writes the config gains nothing the daemon's account does not already have (build 22, Q219). (Build 23, Q282) The daemon is the SERVICE's own: its unit's account."""
+    account = _unit_account(service)
     if account is None:
         return True  # no User=, or root: the daemon is root's
     if "uid" not in account:
@@ -2024,7 +2024,7 @@ def _readable_by_the_daemon(st):
     return bool(mode & 0o004)
 
 
-def _read_credential(directory, name, strict=False):
+def _read_credential(directory, name, strict=False, service="dhcp4"):
     """The first line, stripped, of the credential file `name` in `directory` - or None. `directory` must be `_CRED_ROOT` itself (the one directory Jen authors; its parent is root's);
     it is opened `O_DIRECTORY | O_NOFOLLOW` and the bare file name is opened relative to THAT descriptor, `O_NOFOLLOW | O_NONBLOCK`, and judged on its own descriptor. No path is resolved
     twice, so nothing the daemon's account can rename between a look and a read is followed (build 18, Q170 and its fixup)."""
@@ -2043,7 +2043,7 @@ def _read_credential(directory, name, strict=False):
             return None
         try:
             st = os.fstat(fd)
-            if not _credential_file_ok(st) or (strict and not _readable_by_the_daemon(st)):
+            if not _credential_file_ok(st, service) or (strict and not _readable_by_the_daemon(st, service)):
                 return None
             data = os.read(fd, _CRED_MAX + 1)
         except OSError:
@@ -2058,7 +2058,7 @@ def _read_credential(directory, name, strict=False):
     return lines[0].strip() if lines else ""
 
 
-def _http_credentials(entry, strict=False):
+def _http_credentials(entry, strict=False, service="dhcp4"):
     """(user, password) of the first basic-auth client of an http control socket entry, inline (`user`/`password`) or in files (`user-file`/`password-file` under `directory`, default
     /etc/kea - walled to `_CRED_ROOT`, see `_read_credential`)."""
     auth = entry.get("authentication")
@@ -2071,8 +2071,8 @@ def _http_credentials(entry, strict=False):
         if isinstance(client.get("user"), str) and isinstance(client.get("password"), str):
             return client["user"], client["password"]
         if isinstance(client.get("user-file"), str) and isinstance(client.get("password-file"), str):
-            user = _read_credential(directory, client["user-file"], strict)
-            password = _read_credential(directory, client["password-file"], strict) if user else None
+            user = _read_credential(directory, client["user-file"], strict, service)
+            password = _read_credential(directory, client["password-file"], strict, service) if user else None
             if user and password is not None:
                 return user, password
     return None
@@ -2091,13 +2091,16 @@ _NOTE_CREDENTIAL = (
 _NOTE_HTTP = "the http socket is https or not local"
 
 
-def _control_socket(config, strict=False):
-    """(spec, note). `spec` is the dhcp4 daemon's own control socket from its config: ("unix", path) for a unix socket (preferred), ("http", (address, port, user, password)) for a PLAIN
+_CONTROL_SECTIONS = {"dhcp4": "Dhcp4", "dhcp6": "Dhcp6"}  # (build 23, Q282) the section of a config that holds a service's own control sockets
+
+
+def _control_socket(config, strict=False, service="dhcp4"):
+    """(spec, note). `spec` is the service's own daemon's control socket from its config (build 23, Q282: kea-dhcp6's from `Dhcp6` and its unit's account; every caller but `config-loaded` is kea-dhcp4's): ("unix", path) for a unix socket (preferred), ("http", (address, port, user, password)) for a PLAIN
     http socket bound to a local address with basic auth whose credentials are inline or in files - the two shapes Jen authors - else None, and then `note` says why the helper will not
     use a socket (build 18 fixup: a restore that falls back to the log or the process says what it could not ask, instead of looking like a daemon that never answered). Called ONLY with
     a config that passed `-t` in this process or is the file the helper wrote itself. `control-socket` (singular, pre-2.7.2) is read as a one-entry list. 0.0.0.0 and :: are asked at
     127.0.0.1 / ::1."""
-    section = config.get("Dhcp4") if isinstance(config, dict) else None
+    section = config.get(_CONTROL_SECTIONS.get(service, "")) if isinstance(config, dict) else None
     if not isinstance(section, dict):
         return None, _NOTE_NO_SOCKET
     entries = section.get("control-sockets")
@@ -2124,7 +2127,7 @@ def _control_socket(config, strict=False):
         if not (address and isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536):
             notes.append(_NOTE_HTTP)
             continue
-        credentials = _http_credentials(entry, strict)
+        credentials = _http_credentials(entry, strict, service)
         if credentials:
             return ("http", (address, port, credentials[0], credentials[1])), ""
         notes.append(_NOTE_CREDENTIAL)

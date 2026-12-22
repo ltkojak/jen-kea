@@ -23,10 +23,13 @@
     {% if hook_loaded %}
     <div class="alert alert-warning">{{ icon("triangle-alert") }} A <span class="mono">libdhcp_run_script.so</span> hook is loaded on this server. If it writes DNS names and updates are on, that is two writers: {{ two_writers_sentence }}</div>
     {% endif %}
+    {% if needs_all_subnets %}
+    <div class="alert alert-warning">{{ icon("triangle-alert") }} {{ needs_all_subnets }}</div>
+    {% endif %}
     {% if config_unavailable %}
     <div class="alert alert-error">Could not read {{ daemon_conf }} from the active server — check SSH configuration in Settings → Kea.</div>
     {% else %}
-    <form data-guard-unsaved method="POST" action="/ddns/naming/save"{% if hook_loaded and not ddns_block.get('enable-updates') %} data-confirm="{{ two_writers_sentence }} Save anyway?"{% endif %}><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if family == 'v6' %}<input type="hidden" name="family" value="v6">{% endif %}{% if read_only_reason %}<fieldset disabled class="fieldset-plain">{% endif %}
+    <form data-guard-unsaved method="POST" action="/ddns/naming/save"{% if hook_loaded and not ddns_block.get('enable-updates') %} data-confirm="{{ two_writers_sentence }} Save anyway?"{% endif %}><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if family == 'v6' %}<input type="hidden" name="family" value="v6">{% endif %}{% if read_only_reason or needs_all_subnets %}<fieldset disabled class="fieldset-plain">{% endif %}<input type="hidden" name="opened-server-ip" value="{{ server_ip_shown }}">
         <div class="form-row">
             <div class="form-group">
                 <label>
@@ -53,7 +56,7 @@
                     <option value="UDP" {% if ddns_block.get('ncr-protocol', 'UDP') == 'UDP' %}selected{% endif %}>UDP</option>
                     {% if family != 'v6' %}<option value="TCP" {% if ddns_block.get('ncr-protocol') == 'TCP' %}selected{% endif %}>TCP</option>{% endif %}
                 </select>
-                <div class="form-hint" id="f-ncr-protocol-hint">How {{ dn }} talks to D2 — UDP unless you have a specific reason to pick TCP.</div>
+                <div class="form-hint" id="f-ncr-protocol-hint">{% if family == 'v6' %}kea-dhcp6 sends name-change requests over UDP.{% else %}How {{ dn }} talks to D2 — UDP unless you have a specific reason to pick TCP.{% endif %}</div>
             </div>
         </div>
 
@@ -96,7 +99,7 @@
             <div class="form-group">
                 <label for="f-ddns-generated-prefix">Generated name prefix</label>
                 <input id="f-ddns-generated-prefix" type="text" name="ddns-generated-prefix" value="{{ naming.get('ddns-generated-prefix', 'myhost') }}" aria-describedby="f-ddns-generated-prefix-hint">
-                <div class="form-hint" id="f-ddns-generated-prefix-hint">Used when no usable client hostname exists — becomes <span class="mono">prefix-10-0-0-5</span>.</div>
+                <div class="form-hint" id="f-ddns-generated-prefix-hint">Used when no usable client hostname exists — becomes <span class="mono">{% if family == 'v6' %}myhost-2001-db8--5{% else %}prefix-10-0-0-5{% endif %}</span>.</div>
             </div>
             <div class="form-group">
                 <label for="f-ddns-qualifying-suffix">Qualifying suffix</label>
@@ -127,7 +130,7 @@
             <div class="form-group">
                 <label for="f-hostname-char-set">Hostname character set</label>
                 <input id="f-hostname-char-set" type="text" name="hostname-char-set" value="{{ naming.get('hostname-char-set', '[^A-Za-z0-9.-]') }}" aria-describedby="f-hostname-char-set-hint">
-                <div class="form-hint" id="f-hostname-char-set-hint">Regex of characters to replace in a client-supplied hostname — Kea's own syntax, free text.</div>
+                <div class="form-hint" id="f-hostname-char-set-hint">Regex of characters to replace in a client-supplied hostname — Kea's own syntax, free text.{% if perl_class_hint %} {{ perl_class_hint }}{% endif %}</div>
             </div>
             <div class="form-group">
                 <label for="f-hostname-char-replacement">Replacement character</label>
@@ -135,7 +138,7 @@
                 <div class="form-hint" id="f-hostname-char-replacement-hint">What a disallowed character becomes — blank deletes it instead.</div>
             </div>
         </div>
-        {% if not read_only_reason %}<button type="submit" class="btn btn-primary">Save DDNS Naming</button>{% endif %}{% if read_only_reason %}
+        {% if not read_only_reason and not needs_all_subnets %}<button type="submit" class="btn btn-primary">Save DDNS Naming</button>{% endif %}{% if read_only_reason or needs_all_subnets %}
         </fieldset>{% endif %}
     </form>
     {% endif %}
@@ -143,6 +146,7 @@
 
 {% elif tab == 'd2config' %}
 
+{% if needs_all_subnets %}<div class="alert alert-warning">{{ icon("triangle-alert") }} {{ needs_all_subnets }}</div>{% endif %}
 {% if config_unavailable %}
 <div class="alert alert-error">Could not read kea-dhcp-ddns.conf from the active server — check SSH configuration in Settings → Kea.</div>
 {% else %}
@@ -160,12 +164,12 @@
             <td class="mono">{{ d.get('key-name', '—') }}</td>
             <td class="mono u-6cb285">{% for s in d.get('dns-servers', []) %}{% if ':' in (s.get('ip-address') or '') %}[{{ s.get('ip-address') }}]{% else %}{{ s.get('ip-address') }}{% endif %}:{{ s.get('port', 53) }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
             <td>
-                <form method="POST" action="/ddns/d2config/domain/remove" data-confirm="Remove forward zone {{ d.name }}?" data-confirm-label="Remove">
+                {% if not needs_all_subnets %}<form method="POST" action="/ddns/d2config/domain/remove" data-confirm="Remove forward zone {{ d.name }}?" data-confirm-label="Remove">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="direction" value="forward">
                     <input type="hidden" name="name" value="{{ d.name }}">
                     <button type="submit" class="btn btn-sm btn-secondary">Remove</button>
-                </form>
+                </form>{% endif %}
             </td>
         </tr>
         {% else %}
@@ -173,7 +177,7 @@
         {% endfor %}
         </tbody>
     </table>
-    <form method="POST" action="/ddns/d2config/domain/add">
+    {% if not needs_all_subnets %}<form method="POST" action="/ddns/d2config/domain/add">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="direction" value="forward">
         <div class="form-row">
@@ -195,7 +199,7 @@
             <div class="form-hint">One <span class="mono">ip[:port]</span> per line — port defaults to 53.</div>
         </div>
         <button type="submit" class="btn btn-primary btn-sm">Add Forward Domain</button>
-    </form>
+    </form>{% endif %}
 </div>
 
 <div class="card">
@@ -209,12 +213,12 @@
             <td class="mono">{{ d.get('key-name', '—') }}</td>
             <td class="mono u-6cb285">{% for s in d.get('dns-servers', []) %}{% if ':' in (s.get('ip-address') or '') %}[{{ s.get('ip-address') }}]{% else %}{{ s.get('ip-address') }}{% endif %}:{{ s.get('port', 53) }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
             <td>
-                <form method="POST" action="/ddns/d2config/domain/remove" data-confirm="Remove reverse zone {{ d.name }}?" data-confirm-label="Remove">
+                {% if not needs_all_subnets %}<form method="POST" action="/ddns/d2config/domain/remove" data-confirm="Remove reverse zone {{ d.name }}?" data-confirm-label="Remove">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="direction" value="reverse">
                     <input type="hidden" name="name" value="{{ d.name }}">
                     <button type="submit" class="btn btn-sm btn-secondary">Remove</button>
-                </form>
+                </form>{% endif %}
             </td>
         </tr>
         {% else %}
@@ -222,7 +226,7 @@
         {% endfor %}
         </tbody>
     </table>
-    <form method="POST" action="/ddns/d2config/domain/add">
+    {% if not needs_all_subnets %}<form method="POST" action="/ddns/d2config/domain/add">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="direction" value="reverse">
         <div class="form-row">
@@ -247,7 +251,7 @@
             <div class="form-hint">One <span class="mono">ip[:port]</span> per line — port defaults to 53.</div>
         </div>
         <button type="submit" class="btn btn-primary btn-sm">Add Reverse Domain</button>
-    </form>
+    </form>{% endif %}
 </div>
 
 </div>
@@ -262,11 +266,11 @@
             <td class="mono">{{ k.name }}</td>
             <td class="mono">{{ k.algorithm }}</td>
             <td>
-                <form method="POST" action="/ddns/d2config/tsig/remove" data-confirm="Remove TSIG key {{ k.name }}? Refused if a domain still uses it." data-confirm-label="Remove">
+                {% if not needs_all_subnets %}<form method="POST" action="/ddns/d2config/tsig/remove" data-confirm="Remove TSIG key {{ k.name }}? Refused if a domain still uses it." data-confirm-label="Remove">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="name" value="{{ k.name }}">
                     <button type="submit" class="btn btn-sm btn-secondary">Remove</button>
-                </form>
+                </form>{% endif %}
             </td>
         </tr>
         {% else %}
@@ -274,7 +278,7 @@
         {% endfor %}
         </tbody>
     </table>
-    <form method="POST" action="/ddns/d2config/tsig/add">
+    {% if not needs_all_subnets %}<form method="POST" action="/ddns/d2config/tsig/add">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-row">
             <div class="form-group">
@@ -294,7 +298,7 @@
             </div>
         </div>
         <button type="submit" class="btn btn-primary btn-sm">Add TSIG Key</button>
-    </form>
+    </form>{% endif %}
 </div>
 
 {% endif %}

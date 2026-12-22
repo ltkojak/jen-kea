@@ -1,0 +1,2629 @@
+{
+ "3.0": {
+  "kea": "3.0.5",
+  "rich": {
+   "config_get": {
+    "Dhcp6": {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "client-classes": [
+      {
+       "name": "cpe",
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 7,
+         "csv-format": true,
+         "data": "10",
+         "name": "preference",
+         "never-send": false,
+         "space": "dhcp6",
+         "user-context": {
+          "comment": "class pref"
+         }
+        }
+       ],
+       "test": "vendor-class[4491].exists",
+       "user-context": {
+        "comment": "cable modems",
+        "owner": "noc"
+       },
+       "valid-lifetime": 3000
+      },
+      {
+       "name": "voip",
+       "option-data": [],
+       "test": "option[16].exists"
+      },
+      {
+       "name": "spare",
+       "option-data": [],
+       "test": "option[39].exists"
+      }
+     ],
+     "control-sockets": [
+      {
+       "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+       "socket-type": "unix"
+      },
+      {
+       "authentication": {
+        "clients": [
+         {
+          "password-file": "q282t-api.pw",
+          "user-file": "q282t-api.user"
+         }
+        ],
+        "directory": "/etc/kea",
+        "realm": "q282t",
+        "type": "basic"
+       },
+       "socket-address": "127.0.0.1",
+       "socket-port": 8061,
+       "socket-type": "http"
+      }
+     ],
+     "ddns-conflict-resolution-mode": "check-with-dhcid",
+     "ddns-generated-prefix": "myhost",
+     "ddns-override-client-update": false,
+     "ddns-override-no-update": false,
+     "ddns-qualifying-suffix": "old.example.com",
+     "ddns-replace-client-name": "never",
+     "ddns-send-updates": true,
+     "ddns-ttl-max": 7200,
+     "ddns-ttl-min": 600,
+     "ddns-ttl-percent": 0.5,
+     "ddns-update-on-renew": false,
+     "decline-probation-period": 86400,
+     "dhcp-ddns": {
+      "enable-updates": false,
+      "max-queue-size": 2048,
+      "ncr-format": "JSON",
+      "ncr-protocol": "UDP",
+      "sender-ip": "0.0.0.0",
+      "sender-port": 0,
+      "server-ip": "127.0.0.1",
+      "server-port": 53001
+     },
+     "dhcp-queue-control": {
+      "capacity": 64,
+      "enable-queue": false,
+      "queue-type": "kea-ring6"
+     },
+     "dhcp4o6-port": 0,
+     "early-global-reservations-lookup": false,
+     "expired-leases-processing": {
+      "flush-reclaimed-timer-wait-time": 25,
+      "hold-reclaimed-time": 3600,
+      "max-reclaim-leases": 100,
+      "max-reclaim-time": 250,
+      "reclaim-timer-wait-time": 10,
+      "unwarned-reclaim-cycles": 5
+     },
+     "hooks-libraries": [],
+     "host-reservation-identifiers": [
+      "hw-address",
+      "duid"
+     ],
+     "hostname-char-replacement": "",
+     "hostname-char-set": "[^A-Za-z0-9.-]",
+     "interfaces-config": {
+      "interfaces": [],
+      "re-detect": true
+     },
+     "ip-reservations-unique": true,
+     "lease-database": {
+      "persist": false,
+      "type": "memfile"
+     },
+     "loggers": [
+      {
+       "debuglevel": 0,
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "flush": true,
+         "maxsize": 10240000,
+         "maxver": 1,
+         "output": "/var/log/kea/q282t-dhcp6.log",
+         "pattern": ""
+        }
+       ],
+       "severity": "INFO"
+      }
+     ],
+     "mac-sources": [
+      "any"
+     ],
+     "multi-threading": {
+      "enable-multi-threading": true,
+      "packet-queue-size": 64,
+      "thread-pool-size": 0
+     },
+     "option-data": [
+      {
+       "always-send": true,
+       "code": 24,
+       "csv-format": true,
+       "data": "example.com",
+       "name": "domain-search",
+       "never-send": false,
+       "space": "dhcp6",
+       "user-context": {
+        "comment": "global search list",
+        "owner": "noc"
+       }
+      },
+      {
+       "always-send": false,
+       "code": 21,
+       "csv-format": true,
+       "data": "sip1.example.com",
+       "name": "sip-server-dns",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 21,
+       "csv-format": true,
+       "data": "sip2.example.com",
+       "name": "sip-server-dns",
+       "never-send": true,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 250,
+       "csv-format": true,
+       "data": "hello",
+       "name": "my-opt",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 250,
+       "csv-format": false,
+       "data": "0102",
+       "never-send": false,
+       "space": "vendor-4491"
+      }
+     ],
+     "option-def": [
+      {
+       "array": false,
+       "code": 250,
+       "encapsulate": "",
+       "name": "my-opt",
+       "record-types": "",
+       "space": "dhcp6",
+       "type": "string"
+      }
+     ],
+     "parked-packet-limit": 256,
+     "pd-allocator": "iterative",
+     "relay-supplied-options": [
+      "65"
+     ],
+     "reservations-global": false,
+     "reservations-in-subnet": true,
+     "reservations-lookup-first": false,
+     "reservations-out-of-pool": false,
+     "sanity-checks": {
+      "extended-info-checks": "fix",
+      "lease-checks": "warn"
+     },
+     "server-id": {
+      "enterprise-id": 0,
+      "htype": 1,
+      "identifier": "0A0B0C0D0E0F",
+      "persist": false,
+      "time": 0,
+      "type": "LL"
+     },
+     "server-tag": "",
+     "shared-networks": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "interface-id": "vlan70",
+       "max-valid-lifetime": 4000,
+       "min-valid-lifetime": 4000,
+       "name": "campus",
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 24,
+         "csv-format": true,
+         "data": "campus.example.com",
+         "name": "domain-search",
+         "never-send": false,
+         "space": "dhcp6"
+        }
+       ],
+       "pd-allocator": "iterative",
+       "rapid-commit": false,
+       "relay": {
+        "ip-addresses": []
+       },
+       "store-extended-info": false,
+       "subnet6": [
+        {
+         "allocator": "iterative",
+         "cache-threshold": 0.25,
+         "calculate-tee-times": true,
+         "id": 6,
+         "max-valid-lifetime": 4000,
+         "min-valid-lifetime": 4000,
+         "option-data": [],
+         "pd-allocator": "iterative",
+         "pd-pools": [],
+         "pools": [],
+         "relay": {
+          "ip-addresses": []
+         },
+         "reservations": [],
+         "store-extended-info": false,
+         "subnet": "2001:db8:6::/64",
+         "t1-percent": 0.5,
+         "t2-percent": 0.8,
+         "valid-lifetime": 4000
+        }
+       ],
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 4000
+      }
+     ],
+     "statistic-default-sample-age": 0,
+     "statistic-default-sample-count": 20,
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "evaluate-additional-classes": [
+        "voip"
+       ],
+       "id": 5,
+       "max-valid-lifetime": 4000,
+       "min-valid-lifetime": 4000,
+       "option-data": [
+        {
+         "always-send": true,
+         "code": 7,
+         "csv-format": true,
+         "data": "3",
+         "name": "preference",
+         "never-send": false,
+         "space": "dhcp6"
+        }
+       ],
+       "pd-allocator": "iterative",
+       "pd-pools": [
+        {
+         "client-classes": [
+          "voip"
+         ],
+         "delegated-len": 56,
+         "option-data": [
+          {
+           "always-send": false,
+           "code": 7,
+           "csv-format": true,
+           "data": "7",
+           "name": "preference",
+           "never-send": false,
+           "space": "dhcp6"
+          }
+         ],
+         "prefix": "2001:db8:5000::",
+         "prefix-len": 48
+        }
+       ],
+       "pools": [
+        {
+         "client-classes": [
+          "cpe"
+         ],
+         "option-data": [
+          {
+           "always-send": false,
+           "code": 24,
+           "csv-format": true,
+           "data": "pool.example.com",
+           "name": "domain-search",
+           "never-send": false,
+           "space": "dhcp6",
+           "user-context": {
+            "x": 1
+           }
+          }
+         ],
+         "pool": "2001:db8:5::100/120",
+         "user-context": {
+          "k": 1
+         }
+        }
+       ],
+       "rapid-commit": false,
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [
+        {
+         "client-classes": [
+          "voip"
+         ],
+         "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
+         "hostname": "",
+         "ip-addresses": [
+          "2001:db8:5::10"
+         ],
+         "option-data": [],
+         "prefixes": []
+        }
+       ],
+       "store-extended-info": false,
+       "subnet": "2001:db8:5::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "user-context": {
+        "comment": "lab"
+       },
+       "valid-lifetime": 4000
+      },
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 7,
+       "max-valid-lifetime": 4000,
+       "min-valid-lifetime": 4000,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [],
+       "rapid-commit": false,
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:7::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 4000
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 4000
+    }
+   },
+   "file": {
+    "Dhcp6": {
+     "client-classes": [
+      {
+       "comment": "cable modems",
+       "name": "cpe",
+       "option-data": [
+        {
+         "code": 7,
+         "comment": "class pref",
+         "data": "10"
+        }
+       ],
+       "test": "vendor-class[4491].exists",
+       "user-context": {
+        "owner": "noc"
+       },
+       "valid-lifetime": 3000
+      },
+      {
+       "name": "voip",
+       "test": "option[16].exists"
+      },
+      {
+       "name": "spare",
+       "test": "option[39].exists"
+      }
+     ],
+     "control-sockets": [
+      {
+       "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+       "socket-type": "unix"
+      },
+      {
+       "authentication": {
+        "clients": [
+         {
+          "password-file": "q282t-api.pw",
+          "user-file": "q282t-api.user"
+         }
+        ],
+        "directory": "/etc/kea",
+        "realm": "q282t",
+        "type": "basic"
+       },
+       "socket-address": "127.0.0.1",
+       "socket-port": 8061,
+       "socket-type": "http"
+      }
+     ],
+     "ddns-qualifying-suffix": "old.example.com",
+     "ddns-ttl-max": 7200,
+     "ddns-ttl-min": 600,
+     "ddns-ttl-percent": 0.5,
+     "dhcp-ddns": {
+      "enable-updates": false,
+      "max-queue-size": 2048,
+      "ncr-format": "JSON",
+      "ncr-protocol": "UDP",
+      "sender-ip": "0.0.0.0",
+      "sender-port": 0,
+      "server-ip": "127.0.0.1",
+      "server-port": 53001
+     },
+     "interfaces-config": {
+      "interfaces": []
+     },
+     "lease-database": {
+      "persist": false,
+      "type": "memfile"
+     },
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "output": "/var/log/kea/q282t-dhcp6.log"
+        }
+       ],
+       "severity": "INFO"
+      }
+     ],
+     "option-data": [
+      {
+       "always-send": true,
+       "code": 24,
+       "comment": "global search list",
+       "csv-format": true,
+       "data": "example.com",
+       "name": "domain-search",
+       "space": "dhcp6",
+       "user-context": {
+        "owner": "noc"
+       }
+      },
+      {
+       "code": 21,
+       "data": "sip1.example.com"
+      },
+      {
+       "code": 21,
+       "data": "sip2.example.com",
+       "never-send": true
+      },
+      {
+       "data": "hello",
+       "name": "my-opt"
+      },
+      {
+       "code": 250,
+       "csv-format": false,
+       "data": "0102",
+       "space": "vendor-4491"
+      }
+     ],
+     "option-def": [
+      {
+       "code": 250,
+       "name": "my-opt",
+       "space": "dhcp6",
+       "type": "string"
+      }
+     ],
+     "server-id": {
+      "htype": 1,
+      "identifier": "0a0b0c0d0e0f",
+      "persist": false,
+      "type": "LL"
+     },
+     "shared-networks": [
+      {
+       "interface-id": "vlan70",
+       "name": "campus",
+       "option-data": [
+        {
+         "code": 24,
+         "data": "campus.example.com"
+        }
+       ],
+       "subnet6": [
+        {
+         "id": 6,
+         "subnet": "2001:db8:6::/64"
+        }
+       ]
+      }
+     ],
+     "subnet6": [
+      {
+       "comment": "lab",
+       "evaluate-additional-classes": [
+        "voip"
+       ],
+       "id": 5,
+       "option-data": [
+        {
+         "always-send": true,
+         "code": 7,
+         "csv-format": true,
+         "data": "3",
+         "space": "dhcp6"
+        }
+       ],
+       "pd-pools": [
+        {
+         "client-classes": [
+          "voip"
+         ],
+         "delegated-len": 56,
+         "option-data": [
+          {
+           "code": 7,
+           "data": "7"
+          }
+         ],
+         "prefix": "2001:db8:5000::",
+         "prefix-len": 48
+        }
+       ],
+       "pools": [
+        {
+         "client-classes": [
+          "cpe"
+         ],
+         "option-data": [
+          {
+           "code": 24,
+           "data": "pool.example.com",
+           "user-context": {
+            "x": 1
+           }
+          }
+         ],
+         "pool": "2001:db8:5::100-2001:db8:5::1ff",
+         "user-context": {
+          "k": 1
+         }
+        }
+       ],
+       "reservations": [
+        {
+         "client-classes": [
+          "voip"
+         ],
+         "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
+         "ip-addresses": [
+          "2001:db8:5::10"
+         ]
+        }
+       ],
+       "subnet": "2001:db8:5::/64"
+      },
+      {
+       "id": 7,
+       "subnet": "2001:db8:7::/64"
+      }
+     ],
+     "valid-lifetime": 4000
+    }
+   }
+  },
+  "single": {
+   "config_get": {
+    "Dhcp6": {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "control-sockets": [
+      {
+       "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+       "socket-type": "unix"
+      },
+      {
+       "authentication": {
+        "clients": [
+         {
+          "password-file": "q282t-api.pw",
+          "user-file": "q282t-api.user"
+         }
+        ],
+        "directory": "/etc/kea",
+        "realm": "q282t",
+        "type": "basic"
+       },
+       "socket-address": "127.0.0.1",
+       "socket-port": 8061,
+       "socket-type": "http"
+      }
+     ],
+     "ddns-conflict-resolution-mode": "check-with-dhcid",
+     "ddns-generated-prefix": "myhost",
+     "ddns-override-client-update": false,
+     "ddns-override-no-update": false,
+     "ddns-qualifying-suffix": "",
+     "ddns-replace-client-name": "never",
+     "ddns-send-updates": true,
+     "ddns-update-on-renew": false,
+     "decline-probation-period": 86400,
+     "dhcp-ddns": {
+      "enable-updates": false,
+      "max-queue-size": 1024,
+      "ncr-format": "JSON",
+      "ncr-protocol": "UDP",
+      "sender-ip": "0.0.0.0",
+      "sender-port": 0,
+      "server-ip": "127.0.0.1",
+      "server-port": 53001
+     },
+     "dhcp-queue-control": {
+      "capacity": 64,
+      "enable-queue": false,
+      "queue-type": "kea-ring6"
+     },
+     "dhcp4o6-port": 0,
+     "early-global-reservations-lookup": false,
+     "expired-leases-processing": {
+      "flush-reclaimed-timer-wait-time": 25,
+      "hold-reclaimed-time": 3600,
+      "max-reclaim-leases": 100,
+      "max-reclaim-time": 250,
+      "reclaim-timer-wait-time": 10,
+      "unwarned-reclaim-cycles": 5
+     },
+     "hooks-libraries": [],
+     "host-reservation-identifiers": [
+      "hw-address",
+      "duid"
+     ],
+     "hostname-char-replacement": "",
+     "hostname-char-set": "[^A-Za-z0-9.-]",
+     "interfaces-config": {
+      "interfaces": [],
+      "re-detect": true
+     },
+     "ip-reservations-unique": true,
+     "lease-database": {
+      "persist": false,
+      "type": "memfile"
+     },
+     "loggers": [
+      {
+       "debuglevel": 0,
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "flush": true,
+         "maxsize": 10240000,
+         "maxver": 1,
+         "output": "/var/log/kea/q282t-dhcp6.log",
+         "pattern": ""
+        }
+       ],
+       "severity": "INFO"
+      }
+     ],
+     "mac-sources": [
+      "any"
+     ],
+     "multi-threading": {
+      "enable-multi-threading": true,
+      "packet-queue-size": 64,
+      "thread-pool-size": 0
+     },
+     "option-data": [],
+     "option-def": [],
+     "parked-packet-limit": 256,
+     "pd-allocator": "iterative",
+     "preferred-lifetime": 1800,
+     "relay-supplied-options": [
+      "65"
+     ],
+     "reservations-global": false,
+     "reservations-in-subnet": true,
+     "reservations-lookup-first": false,
+     "reservations-out-of-pool": false,
+     "sanity-checks": {
+      "extended-info-checks": "fix",
+      "lease-checks": "warn"
+     },
+     "server-id": {
+      "enterprise-id": 0,
+      "htype": 1,
+      "identifier": "02AAA00017B1",
+      "persist": false,
+      "time": 0,
+      "type": "LL"
+     },
+     "server-tag": "",
+     "shared-networks": [],
+     "statistic-default-sample-age": 0,
+     "statistic-default-sample-count": 20,
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 1,
+       "max-preferred-lifetime": 1800,
+       "max-valid-lifetime": 3600,
+       "min-preferred-lifetime": 1800,
+       "min-valid-lifetime": 3600,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [
+        {
+         "delegated-len": 56,
+         "option-data": [],
+         "prefix": "2001:db8:8000::",
+         "prefix-len": 48
+        }
+       ],
+       "pools": [
+        {
+         "option-data": [],
+         "pool": "2001:db8:1::1000-2001:db8:1::ffff"
+        }
+       ],
+       "preferred-lifetime": 1800,
+       "rapid-commit": false,
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:1::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 3600
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 3600
+    }
+   },
+   "file": {
+    "Dhcp6": {
+     "control-sockets": [
+      {
+       "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+       "socket-type": "unix"
+      },
+      {
+       "authentication": {
+        "clients": [
+         {
+          "password-file": "q282t-api.pw",
+          "user-file": "q282t-api.user"
+         }
+        ],
+        "directory": "/etc/kea",
+        "realm": "q282t",
+        "type": "basic"
+       },
+       "socket-address": "127.0.0.1",
+       "socket-port": 8061,
+       "socket-type": "http"
+      }
+     ],
+     "interfaces-config": {
+      "interfaces": []
+     },
+     "lease-database": {
+      "persist": false,
+      "type": "memfile"
+     },
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "output": "/var/log/kea/q282t-dhcp6.log"
+        }
+       ],
+       "severity": "INFO"
+      }
+     ],
+     "preferred-lifetime": 1800,
+     "server-id": {
+      "htype": 1,
+      "identifier": "02aaa00017b1",
+      "persist": false,
+      "type": "LL"
+     },
+     "subnet6": [
+      {
+       "id": 1,
+       "pd-pools": [
+        {
+         "delegated-len": 56,
+         "prefix": "2001:db8:8000::",
+         "prefix-len": 48
+        }
+       ],
+       "pools": [
+        {
+         "pool": "2001:db8:1::1000 - 2001:db8:1::ffff"
+        }
+       ],
+       "subnet": "2001:db8:1::/64"
+      }
+     ],
+     "valid-lifetime": 3600
+    }
+   }
+  }
+ },
+ "3.2": {
+  "kea": "3.2.1",
+  "rich": {
+   "config_get": {
+    "Dhcp6": {
+     "allocator": "iterative",
+     "allow-address-registration": true,
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "client-classes": [
+      {
+       "name": "cpe",
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 7,
+         "csv-format": true,
+         "data": "10",
+         "name": "preference",
+         "never-send": false,
+         "space": "dhcp6",
+         "user-context": {
+          "comment": "class pref"
+         }
+        }
+       ],
+       "test": "vendor-class[4491].exists",
+       "user-context": {
+        "comment": "cable modems",
+        "owner": "noc"
+       },
+       "valid-lifetime": 3000
+      },
+      {
+       "name": "voip",
+       "option-data": [],
+       "test": "option[16].exists"
+      },
+      {
+       "name": "spare",
+       "option-data": [],
+       "test": "option[39].exists"
+      }
+     ],
+     "control-sockets": [
+      {
+       "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+       "socket-type": "unix"
+      },
+      {
+       "authentication": {
+        "clients": [
+         {
+          "password-file": "q282t-api.pw",
+          "user-file": "q282t-api.user"
+         }
+        ],
+        "directory": "/etc/kea",
+        "realm": "q282t",
+        "type": "basic"
+       },
+       "socket-address": "127.0.0.1",
+       "socket-port": 8061,
+       "socket-type": "http"
+      }
+     ],
+     "ddns-conflict-resolution-mode": "check-with-dhcid",
+     "ddns-generated-prefix": "myhost",
+     "ddns-override-client-update": false,
+     "ddns-override-no-update": false,
+     "ddns-qualifying-suffix": "old.example.com",
+     "ddns-replace-client-name": "never",
+     "ddns-send-updates": true,
+     "ddns-ttl-max": 7200,
+     "ddns-ttl-min": 600,
+     "ddns-ttl-percent": 0.5,
+     "ddns-update-on-renew": false,
+     "decline-probation-period": 86400,
+     "dhcp-ddns": {
+      "enable-updates": false,
+      "max-queue-size": 2048,
+      "ncr-format": "JSON",
+      "ncr-protocol": "UDP",
+      "sender-ip": "0.0.0.0",
+      "sender-port": 0,
+      "server-ip": "127.0.0.1",
+      "server-port": 53001
+     },
+     "dhcp-queue-control": {
+      "capacity": 64,
+      "enable-queue": false,
+      "queue-type": "kea-ring6"
+     },
+     "dhcp4o6-port": 0,
+     "early-global-reservations-lookup": false,
+     "expired-leases-processing": {
+      "flush-reclaimed-timer-wait-time": 25,
+      "hold-reclaimed-time": 3600,
+      "max-reclaim-leases": 100,
+      "max-reclaim-time": 250,
+      "reclaim-timer-wait-time": 10,
+      "unwarned-reclaim-cycles": 5
+     },
+     "hooks-libraries": [],
+     "host-reservation-identifiers": [
+      "hw-address",
+      "duid"
+     ],
+     "hostname-char-replacement": "",
+     "hostname-char-set": "[^A-Za-z0-9.-]",
+     "interfaces-config": {
+      "interfaces": [],
+      "re-detect": true
+     },
+     "ip-reservations-unique": true,
+     "lease-database": {
+      "persist": false,
+      "type": "memfile"
+     },
+     "loggers": [
+      {
+       "debuglevel": 0,
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "flush": true,
+         "maxsize": 10240000,
+         "maxver": 1,
+         "output": "/var/log/kea/q282t-dhcp6.log",
+         "pattern": ""
+        }
+       ],
+       "severity": "INFO"
+      }
+     ],
+     "mac-sources": [
+      "any"
+     ],
+     "multi-threading": {
+      "enable-multi-threading": true,
+      "packet-queue-size": 64,
+      "thread-pool-size": 0
+     },
+     "option-data": [
+      {
+       "always-send": true,
+       "code": 24,
+       "csv-format": true,
+       "data": "example.com",
+       "name": "domain-search",
+       "never-send": false,
+       "space": "dhcp6",
+       "user-context": {
+        "comment": "global search list",
+        "owner": "noc"
+       }
+      },
+      {
+       "always-send": false,
+       "code": 21,
+       "csv-format": true,
+       "data": "sip1.example.com",
+       "name": "sip-server-dns",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 21,
+       "csv-format": true,
+       "data": "sip2.example.com",
+       "name": "sip-server-dns",
+       "never-send": true,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 250,
+       "csv-format": true,
+       "data": "hello",
+       "name": "my-opt",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 250,
+       "csv-format": false,
+       "data": "0102",
+       "never-send": false,
+       "space": "vendor-4491"
+      }
+     ],
+     "option-def": [
+      {
+       "array": false,
+       "code": 250,
+       "encapsulate": "",
+       "name": "my-opt",
+       "record-types": "",
+       "space": "dhcp6",
+       "type": "string"
+      }
+     ],
+     "parked-packet-limit": 256,
+     "pd-allocator": "iterative",
+     "relay-supplied-options": [
+      "65"
+     ],
+     "reservations-global": false,
+     "reservations-in-subnet": true,
+     "reservations-lookup-first": false,
+     "reservations-out-of-pool": false,
+     "sanity-checks": {
+      "extended-info-checks": "fix",
+      "lease-checks": "warn"
+     },
+     "server-id": {
+      "enterprise-id": 0,
+      "htype": 1,
+      "identifier": "0A0B0C0D0E0F",
+      "persist": false,
+      "time": 0,
+      "type": "LL"
+     },
+     "server-tag": "",
+     "shared-networks": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "interface-id": "vlan70",
+       "max-valid-lifetime": 4000,
+       "min-valid-lifetime": 4000,
+       "name": "campus",
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 24,
+         "csv-format": true,
+         "data": "campus.example.com",
+         "name": "domain-search",
+         "never-send": false,
+         "space": "dhcp6"
+        }
+       ],
+       "pd-allocator": "iterative",
+       "rapid-commit": false,
+       "relay": {
+        "ip-addresses": []
+       },
+       "store-extended-info": false,
+       "subnet6": [
+        {
+         "allocator": "iterative",
+         "cache-threshold": 0.25,
+         "calculate-tee-times": true,
+         "id": 6,
+         "max-valid-lifetime": 4000,
+         "min-valid-lifetime": 4000,
+         "option-data": [],
+         "pd-allocator": "iterative",
+         "pd-pools": [],
+         "pools": [],
+         "relay": {
+          "ip-addresses": []
+         },
+         "reservations": [],
+         "store-extended-info": false,
+         "subnet": "2001:db8:6::/64",
+         "t1-percent": 0.5,
+         "t2-percent": 0.8,
+         "valid-lifetime": 4000
+        }
+       ],
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 4000
+      }
+     ],
+     "statistic-default-sample-age": 0,
+     "statistic-default-sample-count": 20,
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "evaluate-additional-classes": [
+        "voip"
+       ],
+       "id": 5,
+       "max-valid-lifetime": 4000,
+       "min-valid-lifetime": 4000,
+       "option-data": [
+        {
+         "always-send": true,
+         "code": 7,
+         "csv-format": true,
+         "data": "3",
+         "name": "preference",
+         "never-send": false,
+         "space": "dhcp6"
+        }
+       ],
+       "pd-allocator": "iterative",
+       "pd-pools": [
+        {
+         "client-classes": [
+          "voip"
+         ],
+         "delegated-len": 56,
+         "option-data": [
+          {
+           "always-send": false,
+           "code": 7,
+           "csv-format": true,
+           "data": "7",
+           "name": "preference",
+           "never-send": false,
+           "space": "dhcp6"
+          }
+         ],
+         "prefix": "2001:db8:5000::",
+         "prefix-len": 48
+        }
+       ],
+       "pools": [
+        {
+         "client-classes": [
+          "cpe"
+         ],
+         "option-data": [
+          {
+           "always-send": false,
+           "code": 24,
+           "csv-format": true,
+           "data": "pool.example.com",
+           "name": "domain-search",
+           "never-send": false,
+           "space": "dhcp6",
+           "user-context": {
+            "x": 1
+           }
+          }
+         ],
+         "pool": "2001:db8:5::100/120",
+         "user-context": {
+          "k": 1
+         }
+        }
+       ],
+       "rapid-commit": false,
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [
+        {
+         "client-classes": [
+          "voip"
+         ],
+         "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
+         "hostname": "",
+         "ip-addresses": [
+          "2001:db8:5::10"
+         ],
+         "option-data": [],
+         "prefixes": []
+        }
+       ],
+       "store-extended-info": false,
+       "subnet": "2001:db8:5::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "user-context": {
+        "comment": "lab"
+       },
+       "valid-lifetime": 4000
+      },
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 7,
+       "max-valid-lifetime": 4000,
+       "min-valid-lifetime": 4000,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [],
+       "rapid-commit": false,
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:7::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 4000
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 4000
+    }
+   },
+   "file": {
+    "Dhcp6": {
+     "client-classes": [
+      {
+       "comment": "cable modems",
+       "name": "cpe",
+       "option-data": [
+        {
+         "code": 7,
+         "comment": "class pref",
+         "data": "10"
+        }
+       ],
+       "test": "vendor-class[4491].exists",
+       "user-context": {
+        "owner": "noc"
+       },
+       "valid-lifetime": 3000
+      },
+      {
+       "name": "voip",
+       "test": "option[16].exists"
+      },
+      {
+       "name": "spare",
+       "test": "option[39].exists"
+      }
+     ],
+     "control-sockets": [
+      {
+       "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+       "socket-type": "unix"
+      },
+      {
+       "authentication": {
+        "clients": [
+         {
+          "password-file": "q282t-api.pw",
+          "user-file": "q282t-api.user"
+         }
+        ],
+        "directory": "/etc/kea",
+        "realm": "q282t",
+        "type": "basic"
+       },
+       "socket-address": "127.0.0.1",
+       "socket-port": 8061,
+       "socket-type": "http"
+      }
+     ],
+     "ddns-qualifying-suffix": "old.example.com",
+     "ddns-ttl-max": 7200,
+     "ddns-ttl-min": 600,
+     "ddns-ttl-percent": 0.5,
+     "dhcp-ddns": {
+      "enable-updates": false,
+      "max-queue-size": 2048,
+      "ncr-format": "JSON",
+      "ncr-protocol": "UDP",
+      "sender-ip": "0.0.0.0",
+      "sender-port": 0,
+      "server-ip": "127.0.0.1",
+      "server-port": 53001
+     },
+     "interfaces-config": {
+      "interfaces": []
+     },
+     "lease-database": {
+      "persist": false,
+      "type": "memfile"
+     },
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "output": "/var/log/kea/q282t-dhcp6.log"
+        }
+       ],
+       "severity": "INFO"
+      }
+     ],
+     "option-data": [
+      {
+       "always-send": true,
+       "code": 24,
+       "comment": "global search list",
+       "csv-format": true,
+       "data": "example.com",
+       "name": "domain-search",
+       "space": "dhcp6",
+       "user-context": {
+        "owner": "noc"
+       }
+      },
+      {
+       "code": 21,
+       "data": "sip1.example.com"
+      },
+      {
+       "code": 21,
+       "data": "sip2.example.com",
+       "never-send": true
+      },
+      {
+       "data": "hello",
+       "name": "my-opt"
+      },
+      {
+       "code": 250,
+       "csv-format": false,
+       "data": "0102",
+       "space": "vendor-4491"
+      }
+     ],
+     "option-def": [
+      {
+       "code": 250,
+       "name": "my-opt",
+       "space": "dhcp6",
+       "type": "string"
+      }
+     ],
+     "server-id": {
+      "htype": 1,
+      "identifier": "0a0b0c0d0e0f",
+      "persist": false,
+      "type": "LL"
+     },
+     "shared-networks": [
+      {
+       "interface-id": "vlan70",
+       "name": "campus",
+       "option-data": [
+        {
+         "code": 24,
+         "data": "campus.example.com"
+        }
+       ],
+       "subnet6": [
+        {
+         "id": 6,
+         "subnet": "2001:db8:6::/64"
+        }
+       ]
+      }
+     ],
+     "subnet6": [
+      {
+       "comment": "lab",
+       "evaluate-additional-classes": [
+        "voip"
+       ],
+       "id": 5,
+       "option-data": [
+        {
+         "always-send": true,
+         "code": 7,
+         "csv-format": true,
+         "data": "3",
+         "space": "dhcp6"
+        }
+       ],
+       "pd-pools": [
+        {
+         "client-classes": [
+          "voip"
+         ],
+         "delegated-len": 56,
+         "option-data": [
+          {
+           "code": 7,
+           "data": "7"
+          }
+         ],
+         "prefix": "2001:db8:5000::",
+         "prefix-len": 48
+        }
+       ],
+       "pools": [
+        {
+         "client-classes": [
+          "cpe"
+         ],
+         "option-data": [
+          {
+           "code": 24,
+           "data": "pool.example.com",
+           "user-context": {
+            "x": 1
+           }
+          }
+         ],
+         "pool": "2001:db8:5::100-2001:db8:5::1ff",
+         "user-context": {
+          "k": 1
+         }
+        }
+       ],
+       "reservations": [
+        {
+         "client-classes": [
+          "voip"
+         ],
+         "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
+         "ip-addresses": [
+          "2001:db8:5::10"
+         ]
+        }
+       ],
+       "subnet": "2001:db8:5::/64"
+      },
+      {
+       "id": 7,
+       "subnet": "2001:db8:7::/64"
+      }
+     ],
+     "valid-lifetime": 4000
+    }
+   }
+  },
+  "single": {
+   "config_get": {
+    "Dhcp6": {
+     "allocator": "iterative",
+     "allow-address-registration": true,
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "control-sockets": [
+      {
+       "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+       "socket-type": "unix"
+      },
+      {
+       "authentication": {
+        "clients": [
+         {
+          "password-file": "q282t-api.pw",
+          "user-file": "q282t-api.user"
+         }
+        ],
+        "directory": "/etc/kea",
+        "realm": "q282t",
+        "type": "basic"
+       },
+       "socket-address": "127.0.0.1",
+       "socket-port": 8061,
+       "socket-type": "http"
+      }
+     ],
+     "ddns-conflict-resolution-mode": "check-with-dhcid",
+     "ddns-generated-prefix": "myhost",
+     "ddns-override-client-update": false,
+     "ddns-override-no-update": false,
+     "ddns-qualifying-suffix": "",
+     "ddns-replace-client-name": "never",
+     "ddns-send-updates": true,
+     "ddns-update-on-renew": false,
+     "decline-probation-period": 86400,
+     "dhcp-ddns": {
+      "enable-updates": false,
+      "max-queue-size": 1024,
+      "ncr-format": "JSON",
+      "ncr-protocol": "UDP",
+      "sender-ip": "0.0.0.0",
+      "sender-port": 0,
+      "server-ip": "127.0.0.1",
+      "server-port": 53001
+     },
+     "dhcp-queue-control": {
+      "capacity": 64,
+      "enable-queue": false,
+      "queue-type": "kea-ring6"
+     },
+     "dhcp4o6-port": 0,
+     "early-global-reservations-lookup": false,
+     "expired-leases-processing": {
+      "flush-reclaimed-timer-wait-time": 25,
+      "hold-reclaimed-time": 3600,
+      "max-reclaim-leases": 100,
+      "max-reclaim-time": 250,
+      "reclaim-timer-wait-time": 10,
+      "unwarned-reclaim-cycles": 5
+     },
+     "hooks-libraries": [],
+     "host-reservation-identifiers": [
+      "hw-address",
+      "duid"
+     ],
+     "hostname-char-replacement": "",
+     "hostname-char-set": "[^A-Za-z0-9.-]",
+     "interfaces-config": {
+      "interfaces": [],
+      "re-detect": true
+     },
+     "ip-reservations-unique": true,
+     "lease-database": {
+      "persist": false,
+      "type": "memfile"
+     },
+     "loggers": [
+      {
+       "debuglevel": 0,
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "flush": true,
+         "maxsize": 10240000,
+         "maxver": 1,
+         "output": "/var/log/kea/q282t-dhcp6.log",
+         "pattern": ""
+        }
+       ],
+       "severity": "INFO"
+      }
+     ],
+     "mac-sources": [
+      "any"
+     ],
+     "multi-threading": {
+      "enable-multi-threading": true,
+      "packet-queue-size": 64,
+      "thread-pool-size": 0
+     },
+     "option-data": [],
+     "option-def": [],
+     "parked-packet-limit": 256,
+     "pd-allocator": "iterative",
+     "preferred-lifetime": 1800,
+     "relay-supplied-options": [
+      "65"
+     ],
+     "reservations-global": false,
+     "reservations-in-subnet": true,
+     "reservations-lookup-first": false,
+     "reservations-out-of-pool": false,
+     "sanity-checks": {
+      "extended-info-checks": "fix",
+      "lease-checks": "warn"
+     },
+     "server-id": {
+      "enterprise-id": 0,
+      "htype": 1,
+      "identifier": "02AAA00017B1",
+      "persist": false,
+      "time": 0,
+      "type": "LL"
+     },
+     "server-tag": "",
+     "shared-networks": [],
+     "statistic-default-sample-age": 0,
+     "statistic-default-sample-count": 20,
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 1,
+       "max-preferred-lifetime": 1800,
+       "max-valid-lifetime": 3600,
+       "min-preferred-lifetime": 1800,
+       "min-valid-lifetime": 3600,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [
+        {
+         "delegated-len": 56,
+         "option-data": [],
+         "prefix": "2001:db8:8000::",
+         "prefix-len": 48
+        }
+       ],
+       "pools": [
+        {
+         "option-data": [],
+         "pool": "2001:db8:1::1000-2001:db8:1::ffff"
+        }
+       ],
+       "preferred-lifetime": 1800,
+       "rapid-commit": false,
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:1::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 3600
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 3600
+    }
+   },
+   "file": {
+    "Dhcp6": {
+     "control-sockets": [
+      {
+       "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+       "socket-type": "unix"
+      },
+      {
+       "authentication": {
+        "clients": [
+         {
+          "password-file": "q282t-api.pw",
+          "user-file": "q282t-api.user"
+         }
+        ],
+        "directory": "/etc/kea",
+        "realm": "q282t",
+        "type": "basic"
+       },
+       "socket-address": "127.0.0.1",
+       "socket-port": 8061,
+       "socket-type": "http"
+      }
+     ],
+     "interfaces-config": {
+      "interfaces": []
+     },
+     "lease-database": {
+      "persist": false,
+      "type": "memfile"
+     },
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "output": "/var/log/kea/q282t-dhcp6.log"
+        }
+       ],
+       "severity": "INFO"
+      }
+     ],
+     "preferred-lifetime": 1800,
+     "server-id": {
+      "htype": 1,
+      "identifier": "02aaa00017b1",
+      "persist": false,
+      "type": "LL"
+     },
+     "subnet6": [
+      {
+       "id": 1,
+       "pd-pools": [
+        {
+         "delegated-len": 56,
+         "prefix": "2001:db8:8000::",
+         "prefix-len": 48
+        }
+       ],
+       "pools": [
+        {
+         "pool": "2001:db8:1::1000 - 2001:db8:1::ffff"
+        }
+       ],
+       "subnet": "2001:db8:1::/64"
+      }
+     ],
+     "valid-lifetime": 3600
+    }
+   }
+  }
+ },
+ "3.3": {
+  "kea": "3.3.4",
+  "rich": {
+   "config_get": {
+    "Dhcp6": {
+     "allocator": "iterative",
+     "allow-address-registration": true,
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "client-classes": [
+      {
+       "name": "cpe",
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 7,
+         "csv-format": true,
+         "data": "10",
+         "name": "preference",
+         "never-send": false,
+         "space": "dhcp6",
+         "user-context": {
+          "comment": "class pref"
+         }
+        }
+       ],
+       "test": "vendor-class[4491].exists",
+       "user-context": {
+        "comment": "cable modems",
+        "owner": "noc"
+       },
+       "valid-lifetime": 3000
+      },
+      {
+       "name": "voip",
+       "option-data": [],
+       "test": "option[16].exists"
+      },
+      {
+       "name": "spare",
+       "option-data": [],
+       "test": "option[39].exists"
+      }
+     ],
+     "control-sockets": [
+      {
+       "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+       "socket-type": "unix"
+      },
+      {
+       "authentication": {
+        "clients": [
+         {
+          "password-file": "q282t-api.pw",
+          "user-file": "q282t-api.user"
+         }
+        ],
+        "directory": "/etc/kea",
+        "realm": "q282t",
+        "type": "basic"
+       },
+       "socket-address": "127.0.0.1",
+       "socket-port": 8061,
+       "socket-type": "http"
+      }
+     ],
+     "ddns-conflict-resolution-mode": "check-with-dhcid",
+     "ddns-generated-prefix": "myhost",
+     "ddns-override-client-update": false,
+     "ddns-override-no-update": false,
+     "ddns-qualifying-suffix": "old.example.com",
+     "ddns-replace-client-name": "never",
+     "ddns-send-updates": true,
+     "ddns-ttl-max": 7200,
+     "ddns-ttl-min": 600,
+     "ddns-ttl-percent": 0.5,
+     "ddns-update-on-renew": false,
+     "decline-probation-period": 86400,
+     "dhcp-ddns": {
+      "enable-updates": false,
+      "max-queue-size": 2048,
+      "ncr-format": "JSON",
+      "ncr-protocol": "UDP",
+      "sender-ip": "0.0.0.0",
+      "sender-port": 0,
+      "server-ip": "127.0.0.1",
+      "server-port": 53001
+     },
+     "dhcp-queue-control": {
+      "capacity": 64,
+      "enable-queue": false,
+      "queue-type": "kea-ring6"
+     },
+     "dhcp4o6-port": 0,
+     "early-global-reservations-lookup": false,
+     "expired-leases-processing": {
+      "flush-reclaimed-timer-wait-time": 25,
+      "hold-reclaimed-time": 3600,
+      "max-reclaim-leases": 100,
+      "max-reclaim-time": 250,
+      "reclaim-timer-wait-time": 10,
+      "unwarned-reclaim-cycles": 5
+     },
+     "hooks-libraries": [],
+     "host-reservation-identifiers": [
+      "hw-address",
+      "duid"
+     ],
+     "hostname-char-replacement": "",
+     "hostname-char-set": "[^A-Za-z0-9.-]",
+     "interfaces-config": {
+      "interfaces": [],
+      "re-detect": true
+     },
+     "ip-reservations-unique": true,
+     "lease-database": {
+      "persist": false,
+      "type": "memfile"
+     },
+     "loggers": [
+      {
+       "debuglevel": 0,
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "flush": true,
+         "maxsize": 10240000,
+         "maxver": 1,
+         "output": "/var/log/kea/q282t-dhcp6.log",
+         "pattern": ""
+        }
+       ],
+       "severity": "INFO"
+      }
+     ],
+     "mac-sources": [
+      "any"
+     ],
+     "multi-threading": {
+      "enable-multi-threading": true,
+      "packet-queue-size": 64,
+      "thread-pool-size": 0
+     },
+     "option-data": [
+      {
+       "always-send": true,
+       "code": 24,
+       "csv-format": true,
+       "data": "example.com",
+       "name": "domain-search",
+       "never-send": false,
+       "space": "dhcp6",
+       "user-context": {
+        "comment": "global search list",
+        "owner": "noc"
+       }
+      },
+      {
+       "always-send": false,
+       "code": 21,
+       "csv-format": true,
+       "data": "sip1.example.com",
+       "name": "sip-server-dns",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 21,
+       "csv-format": true,
+       "data": "sip2.example.com",
+       "name": "sip-server-dns",
+       "never-send": true,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 250,
+       "csv-format": true,
+       "data": "hello",
+       "name": "my-opt",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 250,
+       "csv-format": false,
+       "data": "0102",
+       "never-send": false,
+       "space": "vendor-4491"
+      }
+     ],
+     "option-def": [
+      {
+       "array": false,
+       "code": 250,
+       "encapsulate": "",
+       "name": "my-opt",
+       "record-types": "",
+       "space": "dhcp6",
+       "type": "string"
+      }
+     ],
+     "parked-packet-limit": 256,
+     "pd-allocator": "iterative",
+     "relay-supplied-options": [
+      "65"
+     ],
+     "reservations-global": false,
+     "reservations-in-subnet": true,
+     "reservations-lookup-first": false,
+     "reservations-out-of-pool": false,
+     "sanity-checks": {
+      "extended-info-checks": "fix",
+      "lease-checks": "warn"
+     },
+     "server-id": {
+      "enterprise-id": 0,
+      "htype": 1,
+      "identifier": "0A0B0C0D0E0F",
+      "persist": false,
+      "time": 0,
+      "type": "LL"
+     },
+     "server-tag": "",
+     "shared-networks": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "interface-id": "vlan70",
+       "max-valid-lifetime": 4000,
+       "min-valid-lifetime": 4000,
+       "name": "campus",
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 24,
+         "csv-format": true,
+         "data": "campus.example.com",
+         "name": "domain-search",
+         "never-send": false,
+         "space": "dhcp6"
+        }
+       ],
+       "pd-allocator": "iterative",
+       "rapid-commit": false,
+       "relay": {
+        "ip-addresses": []
+       },
+       "store-extended-info": false,
+       "subnet6": [
+        {
+         "allocator": "iterative",
+         "cache-threshold": 0.25,
+         "calculate-tee-times": true,
+         "id": 6,
+         "max-valid-lifetime": 4000,
+         "min-valid-lifetime": 4000,
+         "option-data": [],
+         "pd-allocator": "iterative",
+         "pd-pools": [],
+         "pools": [],
+         "relay": {
+          "ip-addresses": []
+         },
+         "reservations": [],
+         "store-extended-info": false,
+         "subnet": "2001:db8:6::/64",
+         "t1-percent": 0.5,
+         "t2-percent": 0.8,
+         "valid-lifetime": 4000
+        }
+       ],
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 4000
+      }
+     ],
+     "statistic-default-sample-age": 0,
+     "statistic-default-sample-count": 20,
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "evaluate-additional-classes": [
+        "voip"
+       ],
+       "id": 5,
+       "max-valid-lifetime": 4000,
+       "min-valid-lifetime": 4000,
+       "option-data": [
+        {
+         "always-send": true,
+         "code": 7,
+         "csv-format": true,
+         "data": "3",
+         "name": "preference",
+         "never-send": false,
+         "space": "dhcp6"
+        }
+       ],
+       "pd-allocator": "iterative",
+       "pd-pools": [
+        {
+         "client-classes": [
+          "voip"
+         ],
+         "delegated-len": 56,
+         "option-data": [
+          {
+           "always-send": false,
+           "code": 7,
+           "csv-format": true,
+           "data": "7",
+           "name": "preference",
+           "never-send": false,
+           "space": "dhcp6"
+          }
+         ],
+         "prefix": "2001:db8:5000::",
+         "prefix-len": 48
+        }
+       ],
+       "pools": [
+        {
+         "client-classes": [
+          "cpe"
+         ],
+         "option-data": [
+          {
+           "always-send": false,
+           "code": 24,
+           "csv-format": true,
+           "data": "pool.example.com",
+           "name": "domain-search",
+           "never-send": false,
+           "space": "dhcp6",
+           "user-context": {
+            "x": 1
+           }
+          }
+         ],
+         "pool": "2001:db8:5::100/120",
+         "user-context": {
+          "k": 1
+         }
+        }
+       ],
+       "rapid-commit": false,
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [
+        {
+         "client-classes": [
+          "voip"
+         ],
+         "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
+         "hostname": "",
+         "ip-addresses": [
+          "2001:db8:5::10"
+         ],
+         "option-data": [],
+         "prefixes": []
+        }
+       ],
+       "store-extended-info": false,
+       "subnet": "2001:db8:5::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "user-context": {
+        "comment": "lab"
+       },
+       "valid-lifetime": 4000
+      },
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 7,
+       "max-valid-lifetime": 4000,
+       "min-valid-lifetime": 4000,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [],
+       "rapid-commit": false,
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:7::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 4000
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 4000
+    }
+   },
+   "file": {
+    "Dhcp6": {
+     "client-classes": [
+      {
+       "comment": "cable modems",
+       "name": "cpe",
+       "option-data": [
+        {
+         "code": 7,
+         "comment": "class pref",
+         "data": "10"
+        }
+       ],
+       "test": "vendor-class[4491].exists",
+       "user-context": {
+        "owner": "noc"
+       },
+       "valid-lifetime": 3000
+      },
+      {
+       "name": "voip",
+       "test": "option[16].exists"
+      },
+      {
+       "name": "spare",
+       "test": "option[39].exists"
+      }
+     ],
+     "control-sockets": [
+      {
+       "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+       "socket-type": "unix"
+      },
+      {
+       "authentication": {
+        "clients": [
+         {
+          "password-file": "q282t-api.pw",
+          "user-file": "q282t-api.user"
+         }
+        ],
+        "directory": "/etc/kea",
+        "realm": "q282t",
+        "type": "basic"
+       },
+       "socket-address": "127.0.0.1",
+       "socket-port": 8061,
+       "socket-type": "http"
+      }
+     ],
+     "ddns-qualifying-suffix": "old.example.com",
+     "ddns-ttl-max": 7200,
+     "ddns-ttl-min": 600,
+     "ddns-ttl-percent": 0.5,
+     "dhcp-ddns": {
+      "enable-updates": false,
+      "max-queue-size": 2048,
+      "ncr-format": "JSON",
+      "ncr-protocol": "UDP",
+      "sender-ip": "0.0.0.0",
+      "sender-port": 0,
+      "server-ip": "127.0.0.1",
+      "server-port": 53001
+     },
+     "interfaces-config": {
+      "interfaces": []
+     },
+     "lease-database": {
+      "persist": false,
+      "type": "memfile"
+     },
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "output": "/var/log/kea/q282t-dhcp6.log"
+        }
+       ],
+       "severity": "INFO"
+      }
+     ],
+     "option-data": [
+      {
+       "always-send": true,
+       "code": 24,
+       "comment": "global search list",
+       "csv-format": true,
+       "data": "example.com",
+       "name": "domain-search",
+       "space": "dhcp6",
+       "user-context": {
+        "owner": "noc"
+       }
+      },
+      {
+       "code": 21,
+       "data": "sip1.example.com"
+      },
+      {
+       "code": 21,
+       "data": "sip2.example.com",
+       "never-send": true
+      },
+      {
+       "data": "hello",
+       "name": "my-opt"
+      },
+      {
+       "code": 250,
+       "csv-format": false,
+       "data": "0102",
+       "space": "vendor-4491"
+      }
+     ],
+     "option-def": [
+      {
+       "code": 250,
+       "name": "my-opt",
+       "space": "dhcp6",
+       "type": "string"
+      }
+     ],
+     "server-id": {
+      "htype": 1,
+      "identifier": "0a0b0c0d0e0f",
+      "persist": false,
+      "type": "LL"
+     },
+     "shared-networks": [
+      {
+       "interface-id": "vlan70",
+       "name": "campus",
+       "option-data": [
+        {
+         "code": 24,
+         "data": "campus.example.com"
+        }
+       ],
+       "subnet6": [
+        {
+         "id": 6,
+         "subnet": "2001:db8:6::/64"
+        }
+       ]
+      }
+     ],
+     "subnet6": [
+      {
+       "comment": "lab",
+       "evaluate-additional-classes": [
+        "voip"
+       ],
+       "id": 5,
+       "option-data": [
+        {
+         "always-send": true,
+         "code": 7,
+         "csv-format": true,
+         "data": "3",
+         "space": "dhcp6"
+        }
+       ],
+       "pd-pools": [
+        {
+         "client-classes": [
+          "voip"
+         ],
+         "delegated-len": 56,
+         "option-data": [
+          {
+           "code": 7,
+           "data": "7"
+          }
+         ],
+         "prefix": "2001:db8:5000::",
+         "prefix-len": 48
+        }
+       ],
+       "pools": [
+        {
+         "client-classes": [
+          "cpe"
+         ],
+         "option-data": [
+          {
+           "code": 24,
+           "data": "pool.example.com",
+           "user-context": {
+            "x": 1
+           }
+          }
+         ],
+         "pool": "2001:db8:5::100-2001:db8:5::1ff",
+         "user-context": {
+          "k": 1
+         }
+        }
+       ],
+       "reservations": [
+        {
+         "client-classes": [
+          "voip"
+         ],
+         "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
+         "ip-addresses": [
+          "2001:db8:5::10"
+         ]
+        }
+       ],
+       "subnet": "2001:db8:5::/64"
+      },
+      {
+       "id": 7,
+       "subnet": "2001:db8:7::/64"
+      }
+     ],
+     "valid-lifetime": 4000
+    }
+   }
+  },
+  "single": {
+   "config_get": {
+    "Dhcp6": {
+     "allocator": "iterative",
+     "allow-address-registration": true,
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "control-sockets": [
+      {
+       "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+       "socket-type": "unix"
+      },
+      {
+       "authentication": {
+        "clients": [
+         {
+          "password-file": "q282t-api.pw",
+          "user-file": "q282t-api.user"
+         }
+        ],
+        "directory": "/etc/kea",
+        "realm": "q282t",
+        "type": "basic"
+       },
+       "socket-address": "127.0.0.1",
+       "socket-port": 8061,
+       "socket-type": "http"
+      }
+     ],
+     "ddns-conflict-resolution-mode": "check-with-dhcid",
+     "ddns-generated-prefix": "myhost",
+     "ddns-override-client-update": false,
+     "ddns-override-no-update": false,
+     "ddns-qualifying-suffix": "",
+     "ddns-replace-client-name": "never",
+     "ddns-send-updates": true,
+     "ddns-update-on-renew": false,
+     "decline-probation-period": 86400,
+     "dhcp-ddns": {
+      "enable-updates": false,
+      "max-queue-size": 1024,
+      "ncr-format": "JSON",
+      "ncr-protocol": "UDP",
+      "sender-ip": "0.0.0.0",
+      "sender-port": 0,
+      "server-ip": "127.0.0.1",
+      "server-port": 53001
+     },
+     "dhcp-queue-control": {
+      "capacity": 64,
+      "enable-queue": false,
+      "queue-type": "kea-ring6"
+     },
+     "dhcp4o6-port": 0,
+     "early-global-reservations-lookup": false,
+     "expired-leases-processing": {
+      "flush-reclaimed-timer-wait-time": 25,
+      "hold-reclaimed-time": 3600,
+      "max-reclaim-leases": 100,
+      "max-reclaim-time": 250,
+      "reclaim-timer-wait-time": 10,
+      "unwarned-reclaim-cycles": 5
+     },
+     "hooks-libraries": [],
+     "host-reservation-identifiers": [
+      "hw-address",
+      "duid"
+     ],
+     "hostname-char-replacement": "",
+     "hostname-char-set": "[^A-Za-z0-9.-]",
+     "interfaces-config": {
+      "interfaces": [],
+      "re-detect": true
+     },
+     "ip-reservations-unique": true,
+     "lease-database": {
+      "persist": false,
+      "type": "memfile"
+     },
+     "loggers": [
+      {
+       "debuglevel": 0,
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "flush": true,
+         "maxsize": 10240000,
+         "maxver": 1,
+         "output": "/var/log/kea/q282t-dhcp6.log",
+         "pattern": ""
+        }
+       ],
+       "severity": "INFO"
+      }
+     ],
+     "mac-sources": [
+      "any"
+     ],
+     "multi-threading": {
+      "enable-multi-threading": true,
+      "packet-queue-size": 64,
+      "thread-pool-size": 0
+     },
+     "option-data": [],
+     "option-def": [],
+     "parked-packet-limit": 256,
+     "pd-allocator": "iterative",
+     "preferred-lifetime": 1800,
+     "relay-supplied-options": [
+      "65"
+     ],
+     "reservations-global": false,
+     "reservations-in-subnet": true,
+     "reservations-lookup-first": false,
+     "reservations-out-of-pool": false,
+     "sanity-checks": {
+      "extended-info-checks": "fix",
+      "lease-checks": "warn"
+     },
+     "server-id": {
+      "enterprise-id": 0,
+      "htype": 1,
+      "identifier": "02AAA00017B1",
+      "persist": false,
+      "time": 0,
+      "type": "LL"
+     },
+     "server-tag": "",
+     "shared-networks": [],
+     "statistic-default-sample-age": 0,
+     "statistic-default-sample-count": 20,
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 1,
+       "max-preferred-lifetime": 1800,
+       "max-valid-lifetime": 3600,
+       "min-preferred-lifetime": 1800,
+       "min-valid-lifetime": 3600,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [
+        {
+         "delegated-len": 56,
+         "option-data": [],
+         "prefix": "2001:db8:8000::",
+         "prefix-len": 48
+        }
+       ],
+       "pools": [
+        {
+         "option-data": [],
+         "pool": "2001:db8:1::1000-2001:db8:1::ffff"
+        }
+       ],
+       "preferred-lifetime": 1800,
+       "rapid-commit": false,
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:1::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 3600
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 3600
+    }
+   },
+   "file": {
+    "Dhcp6": {
+     "control-sockets": [
+      {
+       "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+       "socket-type": "unix"
+      },
+      {
+       "authentication": {
+        "clients": [
+         {
+          "password-file": "q282t-api.pw",
+          "user-file": "q282t-api.user"
+         }
+        ],
+        "directory": "/etc/kea",
+        "realm": "q282t",
+        "type": "basic"
+       },
+       "socket-address": "127.0.0.1",
+       "socket-port": 8061,
+       "socket-type": "http"
+      }
+     ],
+     "interfaces-config": {
+      "interfaces": []
+     },
+     "lease-database": {
+      "persist": false,
+      "type": "memfile"
+     },
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "output": "/var/log/kea/q282t-dhcp6.log"
+        }
+       ],
+       "severity": "INFO"
+      }
+     ],
+     "preferred-lifetime": 1800,
+     "server-id": {
+      "htype": 1,
+      "identifier": "02aaa00017b1",
+      "persist": false,
+      "type": "LL"
+     },
+     "subnet6": [
+      {
+       "id": 1,
+       "pd-pools": [
+        {
+         "delegated-len": 56,
+         "prefix": "2001:db8:8000::",
+         "prefix-len": 48
+        }
+       ],
+       "pools": [
+        {
+         "pool": "2001:db8:1::1000 - 2001:db8:1::ffff"
+        }
+       ],
+       "subnet": "2001:db8:1::/64"
+      }
+     ],
+     "valid-lifetime": 3600
+    }
+   }
+  }
+ },
+ "_about": "(Q282, T12) A kea-dhcp6 configuration FILE a person wrote (`file`: a lower-case server-id identifier, `comment` keys, a pool that is exactly a prefix, a vendor option after the others) and the `config-get` the real daemon answered after it LOADED that file, on 3.0.5, 3.2.1 and 3.3.4. `single` is a plain subnet with a pool and a delegated prefix; `rich` carries every structure Jen authors. No secret in them."
+}

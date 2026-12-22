@@ -10,6 +10,36 @@ item below. The previous page, covering everything since 7.2.0 through
 the 7.3.0 baseline, is archived at
 [`docs/release-history/upgrading-7.2.0-to-7.3.0.md`](release-history/upgrading-7.2.0-to-7.3.0.md).
 
+## 7.4.0-beta.3: kea-dhcp6 is configured from Jen, DDNS settings need every subnet, and a text option keeps its commas
+
+Three steps (7.4.0-beta.3). It adds migration 46 (automatic: two nullable columns of Jen's own database), Kea host helper build 23 and no sudoers line. Three bundled plugin releases ship with it (Local DNS Sync 1.3.1 and 1.3.2, Host Watchdog 1.3.1); an install updates them with Jen. There is nothing you must do. What to check, and what you may notice:
+
+**An admin limited to some subnets can no longer save DDNS settings.** DDNS naming (kea-dhcp4 and kea-dhcp6) and D2's domains and TSIG keys are settings of the whole daemon, so they need an admin with every subnet. Such an admin sees the Naming and D2 Configuration tabs with their values and the sentence "DDNS naming needs access to all subnets." or "D2 configuration needs access to all subnets.", and no button that changes anything. In 7.3.2 and earlier the save was open to them; if you gave someone a subnet limit and relied on them to keep DDNS going, give the account every subnet or let another admin do it.
+
+**A text option is written with its commas escaped.** Kea sends only the text before the first comma of a single-text option, so a time zone or a bootfile URL with a comma in it reached clients cut short. Jen now writes a comma and a backslash in IPv4 options 12, 40, 47, 60, 66, 67 and IPv6 options 41, 42, 59, 103 the way Kea reads them, and shows the text as you typed it. A value an earlier release or your own hand wrote with a bare comma is shown as it is written, with the note "Kea sends this value only up to its first comma. Save it here to send all of it."; set the option again to send the whole text.
+
+**Move a subnet with the Move button.** Choose a network, then press Move. A key press on the dropdown no longer moves a subnet. In 7.3.2 and earlier, and in the earlier betas, the Move dropdown moved a subnet to the top level whatever network you chose (take a subnet out of its shared network by mistake: move it back), the Reservations CSV import and its dry run sent no file, and the IP map's picker and the Problems filters did nothing. All of these work now.
+
+**Deleting a class refuses more.** A class that an option's `client-classes` list, another class's `test` or `template-test`, a pool, a shared network or a reservation in the file still names is refused, with the list of what names it.
+
+**The DDNS Naming form refuses what Kea cannot use.** A D2 port that is not a whole number from 1 to 65535, a `hostname-char-set` Kea does not accept (checked in Kea's own dialect, not Python's) and turning updates on over a `max-queue-size` of 0 are refused, with nothing written to any server. The D2 address shown is the one Kea holds (127.0.0.1 when the file leaves it out) and is written only when you change it. `\d`, `\w` and `\s` are letters in Kea's patterns, and the form says so.
+
+**Option limits.** One option is at most 60,000 bytes, and an IPv4 list of addresses or routes at most 255 bytes. A custom code that Kea refuses whatever the value is refused with a sentence.
+
+**A change that Kea refuses over Live API is followed by the previous configuration.** A refusal at the lease database or when D2's client starts could leave kea-dhcp4 up and answering no DHCP, or holding the refused configuration. Jen now sends the previous configuration again and proves it. If it cannot, the line says to restart Kea on that host.
+
+**On Live API, a subnet's lifetime can be edited, and a hand-written file is no longer refused for a pool or a comment.** Kea's `config-get` writes a minimum and a maximum lifetime into every subnet, and an edit of the lifetime alone was refused by Kea, so the Edit page's lifetime failed on a server in Live API mode (kea-dhcp4 too, in 7.3.2 and earlier; nothing was changed by the refusal). Jen now moves the two bounds with the lifetime when both equal the old value, and leaves a range you wrote for Kea to judge. Also, a file with a pool written as a range that is exactly a prefix, a `comment` key, or a lower-case kea-dhcp6 `server-id` is read as what Kea loaded, so it no longer blocks Live API changes for that server.
+
+**kea-dhcp6 has its own write mode.** If you want kea-dhcp6 changed over Kea's API (no SSH, no restart), switch it on its server's Write mode card, in the second block headed with the server's name and "(kea-dhcp6)". Nothing changes on upgrade: a server whose kea-dhcp4 is on Live API keeps kea-dhcp6 on File over SSH until you switch it. First press **Update helper** (Settings, Kea, SSH) on that host: helper build 23 lets Jen prove kea-dhcp6's file by the daemon's own load time, and build 22 cannot. A kea-dhcp4 host needs nothing.
+
+**IPv6 pages, with IPv6 on.** Subnets adds, moves and deletes IPv6 subnets, shared networks and delegated-prefix pools; DHCP Options, Client Classes and DDNS Naming have an IPv4 / IPv6 switch. Each IPv6 write goes to every server by that server's own kea-dhcp6 mode. With IPv6 off none of it is there.
+
+**HA for kea-dhcp6 is shown and alerted on, not operated.** With IPv6 on and more than one server, the Servers page shows each kea-dhcp6's HA state and Health has "kea-dhcp6 HA state healthy". The HA failover alert covers kea-dhcp6 too, and its message names the daemon. The action buttons stay kea-dhcp4's. A kea-dhcp6 that runs no HA hook is simply not a member.
+
+**Accounts and keys can be given an IPv6 subnet by its own id** (migration 46). Every account and key starts with none, and sees what it saw. The API keys page says "No IPv4 subnet" for a key that has none (it said "All subnets"). A lifetime or an unsigned option typed as `+5` is refused, and so is IPv4 option 119 made only of commas.
+
+**Local DNS Sync 1.3.2 and Host Watchdog 1.3.1.** One name that two clients send is one client's records in both families, and an IPv6 target behind a router that says "no route to destination" is a host that is down. Update Jen first.
+
 ## 7.4.0-beta.2: kea-dhcp6 is monitored, and the REST API and three plugins reach IPv6
 
 Two steps (7.4.0-beta.2). It adds migration 45 (automatic: four columns and one table of Jen's own database), no helper build and no sudoers line. Four bundled plugins have a new release (Local DNS Sync 1.3.0, Host Watchdog 1.3.0, Switch Port Locator 1.2.0, Wake & Actions 1.3.1); an install updates them with Jen, and their own migrations run when they load. There is nothing you must do. What to check, and what you may notice:
@@ -40,7 +70,7 @@ One step (7.4.0-beta.1). It adds migration 44 (automatic: one column of Jen's ow
 
 **An install with `[kea_db] reservations = no` and no `host` line in `[kea6_db]`.** If kea-dhcp4 keeps its reservations in its configuration file (`[kea_db] reservations = no`) and `[kea6_db]` has no `host` line, `[kea6_db]` is `[kea_db]` and says no too, so Jen asks kea-dhcp6 itself for IPv6 reservations. 7.3.2 read them from the tables of the database. That needs the `host_cmds` hook library in kea-dhcp6's configuration when kea-dhcp6 keeps reservations in a hosts database; without it the IPv6 Reservations page says Not read. and names the hook. Reservations in kea-dhcp6's own configuration file are read either way. To keep reading the tables, write `reservations = yes` under `[kea6_db]` or give `[kea6_db]` a `host` line of its own; to keep asking kea-dhcp6, load `libdhcp_host_cmds.so` in its configuration.
 
-**An install with no MySQL database of Kea's now has IPv6.** Leases need the `lease_cmds` hook library in kea-dhcp6's configuration, and reservations in a hosts database need `host_cmds`; each daemon loads its own. The pages say which is missing. Reservations in kea-dhcp6's configuration file need neither to be read; changing them needs an SSH host for the Kea server and restarts kea-dhcp6.
+**An install with no MySQL database of Kea's now has IPv6.** Leases need the `lease_cmds` hook library in kea-dhcp6's configuration, and reservations in a hosts database need `host_cmds`; each daemon loads its own. The pages say which is missing. Reservations in kea-dhcp6's configuration file need neither to be read; changing them needs an SSH host for the Kea server, and restarts kea-dhcp6, or (from 7.4.0-beta.3) kea-dhcp6 switched to Live API on its server's Write mode card, which changes it with no restart.
 
 **The IPv6 pages say "Not read." where they said nothing or "0".** A kea-dhcp6 that is stopped or unreachable shows as "Not read." with the reason on the lists, the cards and the Investigation page. Health has a "kea-dhcp6 reachable" row for it too.
 

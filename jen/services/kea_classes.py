@@ -147,35 +147,135 @@ def attached_as_additional(dhcp4_cfg: dict, class_name: str, family: str = "v4")
     return any(class_name in additional_classes(c) for c in _scope_containers(dhcp4_cfg, family))
 
 
+_BLANKS = " \t\n"
+_SQ_STRING = re.compile(r"'[^'\n]*'")
+
+
+def names_class_in_expression(expression, class_name: str) -> bool:
+    """(Q282, R4 = C5, R7) Does the classification expression `expression` name `class_name` in a `member(...)`? The rule is Kea's lexer's
+    (`pass/q282/s1/FACTS.md` part D4; `D6-member-spelling-*`, `D4-member-spelling-*`): a string is a single quote, anything but a single quote or a newline,
+    and a single quote, with no escape; the word `member` is lower case; a space, a tab or a newline may sit between the four tokens `member`, `(`, a string
+    and `)`. The word inside a string is not a reference (`'member(x)' == 'y'`), so single-quoted strings are read first and skipped. A double-quoted name is
+    read as a reference too: Kea refuses it in a test (a file that holds one does not load), and a delete that would leave such a name is better refused.
+    The name is matched whole and case-sensitively."""
+    if not isinstance(expression, str) or not class_name:
+        return False
+    text, n, i = expression, len(expression), 0
+    while i < n:
+        if text[i] == "'":
+            m = _SQ_STRING.match(text, i)
+            i = m.end() if m else i + 1
+        elif text.startswith("member", i) and not (i and (text[i - 1].isalnum() or text[i - 1] in "_.")):
+            j = i + 6
+            while j < n and text[j] in _BLANKS:
+                j += 1
+            if j < n and text[j] == "(":
+                j += 1
+                while j < n and text[j] in _BLANKS:
+                    j += 1
+                for quote in ("'", '"'):
+                    token = quote + class_name + quote
+                    if text.startswith(token, j):
+                        k = j + len(token)
+                        while k < n and text[k] in _BLANKS:
+                            k += 1
+                        if k < n and text[k] == ")":
+                            return True
+            i += 6
+        else:
+            i += 1
+    return False
+
+
+def _opt_label(o: dict, family: str) -> str:
+    """(Q282) `code 23` for an option-data entry: its code, or the code its name has in the catalog, else `option <name>`."""
+    from jen.services import dhcp_options as _opts
+
+    space, key = _opts.entry_key(o, family)
+    if isinstance(key, int):
+        return f"code {key}"
+    return f"option {key}"
+
+
+def _option_hit(container: dict, class_name: str) -> list[dict]:
+    """(Q282) The `option-data` entries of `container` whose `client-classes` list names `class_name`."""
+    opts = container.get("option-data") if isinstance(container, dict) else None
+    out = []
+    for o in opts if isinstance(opts, list) else []:
+        names = o.get("client-classes") if isinstance(o, dict) else None
+        if isinstance(names, list) and class_name in names:
+            out.append(o)
+    return out
+
+
 def references(dhcp4_cfg: dict, class_name: str, family: str = "v4") -> list[str]:
-    """Every place `class_name` is referenced: a subnet/pool/shared-network
-    guard or additional-classes attachment, or another class's expression
-    via member(). Human-readable labels, e.g. 'subnet 10',
-    'pool 10.0.0.10 - 10.0.0.99 of subnet 10', 'shared network guest',
-    'class printer-vlan (member)'."""
+    """Every place `class_name` is referenced, as human-readable labels, e.g. 'subnet 10',
+    'pool 10.0.0.10 - 10.0.0.99 of subnet 10', 'shared network guest', 'class printer-vlan (member)'.
+    (Q282, R4 = C5, R7) Every place Kea's own grammar takes a class name in (`pass/q282/s1/FACTS.md` part D, `D4-*` and `D6-*`, the same on 3.0.5, 3.2.1 and 3.3.4):
+    a guard or additional-classes list (`client-classes`, `evaluate-additional-classes`, and the older `client-class` and `require-client-classes` it still
+    reads) of a subnet, an address pool, a prefix-delegation pool (IPv6) and a shared network; the `client-classes` of a reservation (global, in a subnet,
+    in a subnet of a network) for both families; the `client-classes` of an `option-data` entry at the global level, a shared network, a subnet, a pool,
+    a prefix-delegation pool, a reservation and a class; a class's `test` and `template-test` naming it in a `member()`. Kea itself accepts the deletion of a
+    class that any of these names, without a word, and sends what is left to the clients."""
     from jen.services import kea_config_view as _view
 
-    if family == "v6":
-        return _references6(dhcp4_cfg, class_name)
+    v6 = family == "v6"
     out: list[str] = []
-    for s, _sn in _view.iter_subnet4(dhcp4_cfg):
+
+    def hit(c):
+        return class_name in guard_classes(c) or class_name in additional_classes(c)
+
+    def options(c, place):
+        for o in _option_hit(c, class_name):
+            out.append(f"an option of {place} ({_opt_label(o, family)})")
+
+    subnets = _view.iter_subnet6(dhcp4_cfg) if v6 else _view.iter_subnet4(dhcp4_cfg)
+    for s, _sn in subnets:
         label = f"subnet {s.get('id')}"
-        if class_name in guard_classes(s) or class_name in additional_classes(s):
+        if hit(s):
             out.append(label)
+        options(s, label)
         for p in s.get("pools") or []:
-            if not isinstance(p, dict):
+            if isinstance(p, dict):
+                plabel = f"pool {p.get('pool')} of {label}"
+                if hit(p):
+                    out.append(plabel)
+                options(p, plabel)
+        if v6:
+            for p in s.get("pd-pools") or []:
+                if isinstance(p, dict):
+                    plabel = f"prefix-delegation pool {pd_pool_label(p)} of {label}"
+                    if hit(p):
+                        out.append(plabel)
+                    options(p, plabel)
+        for r in s.get("reservations") or []:
+            if not isinstance(r, dict):
                 continue
-            if class_name in guard_classes(p) or class_name in additional_classes(p):
-                out.append(f"pool {p.get('pool')} of {label}")
-    for sn in _view.shared_networks4_raw(dhcp4_cfg):
-        if class_name in guard_classes(sn) or class_name in additional_classes(sn):
-            out.append(f"shared network {sn.get('name')}")
+            rlabel = f"reservation {reservation_label(r, family)} of {label}"
+            if class_name in guard_classes(r):
+                out.append(rlabel)
+            options(r, rlabel)
+    for sn in _view.shared_networks6_raw(dhcp4_cfg) if v6 else _view.shared_networks4_raw(dhcp4_cfg):
+        slabel = f"shared network {sn.get('name')}"
+        if hit(sn):
+            out.append(slabel)
+        options(sn, slabel)
+    options(dhcp4_cfg, "the global level")
+    for r in dhcp4_cfg.get("reservations") or []:  # a global reservation
+        if not isinstance(r, dict):
+            continue
+        glabel = f"global reservation {reservation_label(r, family)}"
+        if class_name in guard_classes(r):
+            out.append(glabel)
+        options(r, glabel)
     for c in dhcp4_cfg.get("client-classes") or []:
         if not isinstance(c, dict) or c.get("name") == class_name:
             continue
-        test = c.get("test") or ""
-        if f"member('{class_name}')" in test or f'member("{class_name}")' in test:
+        if names_class_in_expression(c.get("test"), class_name):
             out.append(f"class {c.get('name')} (member)")
+        if names_class_in_expression(c.get("template-test"), class_name):
+            out.append(f"the template test of class {c.get('name')}")
+        options(c, f"class {c.get('name')}")
     return out
 
 
@@ -185,51 +285,20 @@ def pd_pool_label(p: dict) -> str:
     return f"{base} (delegating /{p.get('delegated-len')})" if p.get("delegated-len") is not None else base
 
 
-def reservation_label(r: dict) -> str:
-    """(Q281) How a reservation of kea-dhcp6.conf is named in a sentence: its DUID, hardware address, flex-id or circuit-id."""
-    for key in ("duid", "hw-address", "flex-id", "circuit-id"):
+def reservation_label(r: dict, family: str = "v6") -> str:
+    """(Q281) How a reservation of kea-dhcp6.conf is named in a sentence: its DUID, hardware address, flex-id or circuit-id.
+    (Q282) For `family="v4"` a reservation of kea-dhcp4.conf too: its hardware address, client id, circuit id or flex-id, else its address."""
+    keys = (
+        ("duid", "hw-address", "flex-id", "circuit-id")
+        if family == "v6"
+        else ("hw-address", "client-id", "circuit-id", "flex-id", "duid")
+    )
+    for key in keys:
         if r.get(key):
             return str(r[key])
+    if family != "v6" and r.get("ip-address"):
+        return str(r["ip-address"])
     return "(no identifier)"
-
-
-def _references6(dhcp6_cfg: dict, class_name: str) -> list[str]:
-    """(Q281) `references` for kea-dhcp6: IPv6 subnets, address pools, prefix-delegation pools, shared networks and other classes' member()."""
-    from jen.services import kea_config_view as _view
-
-    out: list[str] = []
-
-    def hit(c):
-        return class_name in guard_classes(c) or class_name in additional_classes(c)
-
-    for s, _sn in _view.iter_subnet6(dhcp6_cfg):
-        label = f"subnet {s.get('id')}"
-        if hit(s):
-            out.append(label)
-        for p in s.get("pools") or []:
-            if isinstance(p, dict) and hit(p):
-                out.append(f"pool {p.get('pool')} of {label}")
-        for p in s.get("pd-pools") or []:
-            if isinstance(p, dict) and hit(p):
-                out.append(f"prefix-delegation pool {pd_pool_label(p)} of {label}")
-        for r in s.get("reservations") or []:
-            if isinstance(r, dict) and hit(r):
-                out.append(f"reservation {reservation_label(r)} of {label}")
-    for sn in _view.shared_networks6_raw(dhcp6_cfg):
-        if hit(sn):
-            out.append(f"shared network {sn.get('name')}")
-    for r in (
-        dhcp6_cfg.get("reservations") or []
-    ):  # (FACTS B4) a reservation takes client-classes too; Kea does not look
-        if isinstance(r, dict) and hit(r):
-            out.append(f"global reservation {reservation_label(r)}")
-    for c in dhcp6_cfg.get("client-classes") or []:
-        if not isinstance(c, dict) or c.get("name") == class_name:
-            continue
-        test = c.get("test") or ""
-        if f"member('{class_name}')" in test or f'member("{class_name}")' in test:
-            out.append(f"class {c.get('name')} (member)")
-    return out
 
 
 # ── Guided rule builder ──────────────────────────────────────────────────────

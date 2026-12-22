@@ -109,7 +109,7 @@ NO_WRITE_TARGET_ROW = {
 NO_WRITE_TARGET_ROW6 = {
     "name": "no server",
     "ok": False,
-    "message": "no server takes this change: none has an SSH host (dhcp6 is changed over SSH; Settings → Kea → SSH)",
+    "message": "no server takes this change: none has an SSH host or kea-dhcp6 on Live API (dhcp6 is changed over SSH or the API; Settings → Kea → SSH or Write mode)",
 }
 
 
@@ -1346,6 +1346,10 @@ def dhcp_options_set():
         else:
             name = (request.form.get("name", "").strip() or f"custom-{code}")[:64]
             engine_name = name
+        if __opts.custom_code_refused(code, family, engine_name):
+            # (Q282, C9) a code Kea refuses to hold as a custom option, whatever the body (`custom_code_refused`): the page says so, before the preflight does
+            flash(f"Code {code} cannot be set as a custom option: Kea does not accept it.", "error")
+            return _dhcp_options_redirect(level_raw, key_raw, family)
         opt_type = "hex"
         csv_format = False
     else:
@@ -1361,6 +1365,13 @@ def dhcp_options_set():
     if err:
         flash(f"{name}: {err}", "error")
         return _dhcp_options_redirect(level_raw, key_raw, family)
+    too_long = __opts.length_error(
+        opt_type, data_raw, family
+    )  # (Q282, C9) of what was typed: `normalize` below escapes a text, which is not more bytes sent
+    if too_long:
+        flash(f"{name}: {too_long}", "error")
+        return _dhcp_options_redirect(level_raw, key_raw, family)
+    # (Q282, C3) `normalize` also writes a text option as Kea reads it (a comma and a backslash escaped), so it is sent as the operator typed it
     data = __opts.normalize(opt_type, data_raw, family=family)
 
     managed = f'"{name}" (code {code}) is managed by the Edit Subnet form — edit the subnet instead.'
@@ -1671,7 +1682,7 @@ def dhcp_class_edit_page():
     if v6:
         cfg, read_error = _read_dhcp6_config()
         if read_error:
-            flash(read_error, "error")
+            # (Q282, EH) no flash: the list page this redirects to draws `read_error` itself, so the operator reads one sentence, not two
             return _class_list_redirect(family)
     else:
         cfg = _live_dhcp4_cfg()
@@ -2095,6 +2106,13 @@ def _opened_json6(kea_data):
     )
 
 
+def _dns_list(text):
+    """(Q282, EF) A DNS server list as the edit page writes it: the parts of the comma list, each stripped, empty ones dropped, joined with a comma. The
+    posted field and the `opened` value are both read through this one function; Kea holds a list as it was written (`2001:db8::53, 2001:db8::54`,
+    a trailing comma), and an untouched field must not be a change because of its spelling."""
+    return ",".join(s.strip() for s in text.split(",") if s.strip())
+
+
 def _parse_and_validate_subnet6_edit_form(form):
     """
     v5.0 Phase 3 — v6 counterpart of _parse_and_validate_subnet_edit_form().
@@ -2113,7 +2131,7 @@ def _parse_and_validate_subnet6_edit_form(form):
     new_valid = form.get("valid_lifetime", "").strip()
     new_renew = form.get("renew_timer", "").strip()
     new_rebind = form.get("rebind_timer", "").strip()
-    new_dns = ",".join(s.strip() for s in form.get("dns_servers", "").split(",") if s.strip())
+    new_dns = _dns_list(form.get("dns_servers", ""))
 
     # (Q281) A field equal to the value the page was OPENED with is not a change and is not written (DN, DM): the page carries what it showed in
     # `opened`, and a post without it (an older page, a script) keeps the earlier meaning, every non-empty field is written
@@ -2129,7 +2147,8 @@ def _parse_and_validate_subnet6_edit_form(form):
             new_renew = ""
         if new_rebind == opened["rebind_timer"]:
             new_rebind = ""
-        if new_dns == opened["dns_servers"]:
+        # (Q282, EF) both sides are read the same way: a list the file holds with a space or a trailing comma is the same list
+        if new_dns == _dns_list(opened["dns_servers"]):
             new_dns = ""
     if not new_pool:
         extra_pools = []  # the extra pools travel with a new primary pool only
@@ -2442,7 +2461,11 @@ def _dhcp6_write_targets() -> bool:
     return any(__changeset._transport(server, "dhcp6") != "off" for server in extensions.KEA_SERVERS)
 
 
-_NO_DHCP6_TARGET = "No Kea server takes a change to kea-dhcp6.conf: kea-dhcp6 is changed over SSH. Give a server an SSH host under Settings → Kea → SSH."
+# (Q282, T8) ONE definition: every IPv6 write route, `ddns.py`, `host6_writes` and the reservations routes say this when no server takes a change to kea-dhcp6, over SSH or over the API
+_NO_DHCP6_TARGET = (
+    "No Kea server takes a change to kea-dhcp6: give a server an SSH host under Settings → Kea → SSH, "
+    "or switch its kea-dhcp6 to Live API on its Write mode card."
+)
 _ADD_SUBNET6_REFUSED = "Adding an IPv6 subnet needs access to all subnets."
 
 

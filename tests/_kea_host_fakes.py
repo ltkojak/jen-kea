@@ -72,6 +72,11 @@ class FakeHelper:
                 "socket_note": "" if self.daemon_answers else "the socket did not answer",
                 "helper_version": self.helper_version,
             }
+            build = self.builds.get(sid, self.helper_build)
+            if (
+                build is not None
+            ):  # (Q282) every reply of a real helper carries its own build; kea-dhcp6's proof reads it
+                out["helper_build"] = build
             sha = self.shas.get((sid, payload.get("service")))
             if sha is not None:
                 out["sha256"] = sha

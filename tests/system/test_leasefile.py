@@ -7,7 +7,7 @@ operator with no database runs it. Real processes throughout: Jen under gunicorn
 `install_helper`, Jen's own MariaDB. Driven with `docker compose` (the default file with `compose/docker-compose.leasefile.yml` over it) and `docker exec`.
 
 This module runs ONLY with SYS_VARIANT=leasefile (conftest.py skips it otherwise, and skips every other module then): the workflow's job "Lease-file
-scenarios" sets it. Scenarios 27 to 30 and 34 (Q276) are the critical subset of a beta tag; 31 and 32 run weekly, on rc tags and on dispatch.
+scenarios" sets it. Scenarios 27 to 30 and 34 (Q276) are the critical subset of a beta tag, and so are 35, 38 and 39 (Q277, Q280, Q281) and 42 (Q282); 31 and 32 run weekly, on rc tags and on dispatch.
 
 Stand-ins, named where they matter: there is no systemd in a container (`compose/kea-node/systemctl` is a stand-in that restarts the daemon), so scenario 30
 cannot show systemd's start limit; it asserts what the stack can show and says what it cannot.
@@ -968,6 +968,15 @@ def _s39_nothing(s):
     )
 
 
+def _s39_ddns_block(node):
+    """(Q282, EP) The `dhcp-ddns` block of that node, from the file Jen wrote and from the RUNNING kea-dhcp6's own `config-get`: `{"file": the block (None when the file has none), "daemon": the block}`.
+    The daemon always holds one, with Kea's own defaults filled in (`server-ip` 127.0.0.1: `pass/q281/s/out/<version>/C-baseline-config-get.json`). The block carries no secret."""
+    file_block = (json.loads(st.dexec(node, "cat", st.KEA6_CONF).stdout)["Dhcp6"]).get("dhcp-ddns")
+    reply = st.kea_command(node.replace("sys-", ""), "config-get", st.KEA6_PORT)
+    daemon_block = ((reply or {}).get("arguments") or {}).get("Dhcp6", {}).get("dhcp-ddns") if reply else None
+    return {"file": file_block, "daemon": daemon_block}
+
+
 def test_39_ipv6_options_a_class_and_ddns_naming_set_in_jen_are_in_kea_dhcp6s_file_on_both_hosts(stack):
     """INVARIANT (Q281): with no Kea database, an IPv6 option set at subnet level and one at global level, an IPv6 client class made from the rule builder, attached to the subnet,
     detached and deleted, and the DDNS naming of kea-dhcp6 saved (a qualifying suffix, `enable-updates` left false), then the two options removed, each through Jen's own pages as a
@@ -975,7 +984,9 @@ def test_39_ipv6_options_a_class_and_ddns_naming_set_in_jen_are_in_kea_dhcp6s_fi
     Kea hosts, and kea-dhcp6 is restarted on both. The witness after each step is the running daemon's own `config-get` (asked of each node) beside the file, and that kea-dhcp6 runs.
     STAND-INS: as scenarios 35 and 38 (no systemd in a container: `compose/kea-node/systemctl` answers the helper's restart for a kea-dhcp6 unit with `keactl6`; no DHCPv6 client).
     No D2 runs and `enable-updates` stays false, so the daemon sends nothing. Both files are put back as found afterward. NOT CHECKED BEFORE THE FIRST RUN: that the class page's
-    redirect for a save is a 302 on this stack (asserted below) and that the daemon holds the suffix under `ddns-qualifying-suffix` (asserted below as the daemon's own evidence)."""
+    redirect for a save is a 302 on this stack (asserted below) and that the daemon holds the suffix under `ddns-qualifying-suffix` (asserted below as the daemon's own evidence).
+    (Q282, EP) The naming save posts the address the form opened with (`opened-server-ip`), as the page does, and the scenario then reads `server-ip` back from the daemon's own `config-get` (Kea's default,
+    127.0.0.1) and from each file (no `server-ip`: an address nobody changed is written to no file, so a block that left it out keeps leaving it out); until Q282 it asserted the write by the flash alone."""
     web = st.Web().login()
     nodes = (st.KEA_A, st.KEA_B)
     originals = {node: st.dexec(node, "cat", st.KEA6_CONF).stdout for node in nodes}
@@ -1090,12 +1101,19 @@ def test_39_ipv6_options_a_class_and_ddns_naming_set_in_jen_are_in_kea_dhcp6s_fi
             "after the delete, neither host's kea-dhcp6 nor file holds the class",
         )
 
-        # DDNS naming: a qualifying suffix, enable-updates left false
+        # DDNS naming: a qualifying suffix, enable-updates left false. (Q282, EP) The form is opened first and posts the address it showed back: the files have no `dhcp-ddns` block, so the page
+        # shows Kea's own default (pass/q281/s/out/<version>/C.jsonl, document C-block-enable-only), and an address nobody changed is written to no file
+        form = web.get(naming_page)
+        opened = re.search(r'name="opened-server-ip"\s+value="([^"]*)"', form.text)
+        assert opened and opened.group(1) == "127.0.0.1", (
+            f"INVARIANT: the form opens with the address Kea holds for a block that leaves server-ip out: {opened and opened.group(1)}"
+        )
         r = web.post(
             "/ddns/naming/save",
             data={
                 "family": "v6",
-                "server-ip": "",
+                "server-ip": opened.group(1),
+                "opened-server-ip": opened.group(1),
                 "server-port": "",
                 "ncr-protocol": "UDP",
                 "ncr-format": "JSON",
@@ -1114,6 +1132,17 @@ def test_39_ipv6_options_a_class_and_ddns_naming_set_in_jen_are_in_kea_dhcp6s_fi
             lambda s: s["suffix"] == S39_SUFFIX and not s["updates"],
             "after the naming save, both hosts' kea-dhcp6 and file hold the qualifying suffix and send no updates",
         )
+        for node in nodes:
+            blocks = _s39_ddns_block(node)
+            assert isinstance(blocks["file"], dict) and blocks["file"].get("server-port") == 53001, (
+                f"INVARIANT: the save wrote the dhcp-ddns block of {node}'s file (the port the form posts): {blocks['file']}"
+            )
+            assert "server-ip" not in blocks["file"], (
+                f"INVARIANT: the address the form opened with, posted back unchanged, is written to no file: {blocks['file']}"
+            )
+            assert isinstance(blocks["daemon"], dict) and blocks["daemon"].get("server-ip") == "127.0.0.1", (
+                f"INVARIANT: and the running kea-dhcp6 of {node} holds Kea's own default for it: {blocks['daemon']}"
+            )
 
         # the two options removed
         r = web.post(
@@ -1141,4 +1170,198 @@ def test_39_ipv6_options_a_class_and_ddns_naming_set_in_jen_are_in_kea_dhcp6s_fi
             st.dexec(node, "/usr/local/bin/keactl6", "restart", check=False)
         for node in nodes:
             _s35_up(node)
+        _s34_switch(False)
+
+
+# ── 42. a kea-dhcp6 that will not start on what a save wrote is rolled back on every host (Q282, row C4, the file path) ──
+
+# pass/q282/s1/FACTS.md C1: a daemon with this block starts with updates off, and does NOT start once updates are on (its D2 client cannot open the address)
+S42_POISON = {"enable-updates": False, "sender-ip": "192.0.2.77"}
+S42_REFUSAL_WORDS = "Cannot assign requested address"  # the daemon's own sentence for it (FACTS C1)
+
+S42_NOTES = """
+from jen.services import kea_changeset as cs
+
+with app.app_context():
+    found = cs.attention() or {}
+    emit({"incidents": [{"status": i.get("status"), "service": i.get("service")} for i in found.get("incidents", [])]})
+"""
+
+S42_DISMISS = """
+from jen.services import kea_changeset as cs
+
+with app.app_context():
+    emit({"dismissed": cs.dismiss_rollback_notes()})
+"""
+
+S42_AUDIT = """
+from jen.models import db
+
+with app.app_context():
+    with db.jen_db() as c, c.cursor() as cur:
+        cur.execute("SELECT COALESCE(MAX(id), 0) AS m FROM audit_log")
+        top = cur.fetchone()["m"]
+        cur.execute("SELECT action, entity FROM audit_log WHERE id > %s AND action = 'CONFIG_ROLLED_BACK' ORDER BY id", (AFTER,))
+        rows = cur.fetchall()
+    emit({"top": top, "rows": rows})
+"""
+
+
+def _s42_audit(after):
+    """`{"top": the newest audit row's id, "rows": the CONFIG_ROLLED_BACK rows newer than `after`}`."""
+    out, proc = st.jen_py(f"AFTER = {after!r}\n" + S42_AUDIT, check=False)
+    assert out, f"the audit log was not read:\n{proc.stdout[-800:]}\n{proc.stderr[-800:]}"
+    return out[0]
+
+
+def _s42_block(document):
+    """The two `dhcp-ddns` keys of a kea-dhcp6 document that the scenario cares about, or None when it has no such block."""
+    block = (document.get("Dhcp6") or {}).get("dhcp-ddns")
+    return {k: block.get(k) for k in ("enable-updates", "sender-ip")} if isinstance(block, dict) else None
+
+
+def _s42_in_daemon(node):
+    """The RUNNING kea-dhcp6 of that node, by its own `config-get`: its `dhcp-ddns` keys (the daemon always holds the block, with Kea's defaults), or "unanswered". Only those two keys are kept."""
+    reply = st.kea_command(node.replace("sys-", ""), "config-get", st.KEA6_PORT)
+    if not reply or reply.get("result") != 0:
+        return "unanswered"
+    return _s42_block(reply["arguments"])
+
+
+def _s42_file(node):
+    return json.loads(st.dexec(node, "cat", st.KEA6_CONF).stdout)
+
+
+def _s42_log_words(node):
+    """How many lines of the daemon's own stdout and log on that node carry its words for the refusal (a note for the job summary, never an assertion)."""
+    p = st.sh(
+        node,
+        f"cat /var/log/kea/kea-dhcp6.stdout /var/log/kea/kea-dhcp6.log 2>/dev/null | grep -c '{S42_REFUSAL_WORDS}' || true",
+        check=False,
+    )
+    try:
+        return int((p.stdout or "0").strip() or 0)
+    except ValueError:
+        return 0
+
+
+def test_42_turning_ddns_updates_on_over_a_host_whose_kea_dhcp6_will_not_start_on_it_is_rolled_back_on_every_host_and_the_page_names_the_server(
+    stack, record_property
+):
+    """INVARIANT (Q282, row C4, the file path): kea-b's kea-dhcp6 file holds a `dhcp-ddns` block with `enable-updates` false and a `sender-ip` (192.0.2.77) that is no address of that host, and its daemon
+    runs on it. A save of the IPv6 DDNS Naming form with `enable-updates` on passes `kea-dhcp6 -t` on both hosts (a foreign `sender-ip` is not a thing `-t` or a page can see: FACTS C1) and is written to both
+    files; kea-a's kea-dhcp6 restarts on it and runs; kea-b's does not start (its D2 client cannot open the address), so the change set reports the failure and puts the PREVIOUS file back on EVERY host and
+    restarts both: afterward (a) the page's flashes say `kea-b` did not restart on the new config, never that kea-a did not, and that the change was not applied; (b) both files are what they were before the
+    save, parsed (kea-a's untouched, kea-b's still holding the foreign `sender-ip` with updates off); (c) both daemons run and answer, kea-b's own `config-get` showing the foreign address and updates off, kea-a's
+    updates off; (d) the Servers page's incident note holds a rolled_back incident of service dhcp6 and the audit log holds one CONFIG_ROLLED_BACK row for dhcp6.
+    STAND-INS: there is no systemd in a container: `compose/kea-node/systemctl` answers the helper's `restart` of a kea-dhcp6 unit with `keactl6 restart`, whose `start` fails when the daemon has died within
+    about three seconds, which is the one way this stack's restart can say "did not start" (a real unit says it through its own start limit and the hold checks); the foreign address is put into kea-b's file by
+    the scenario, by hand, with a restart so the daemon runs it. The daemons, `kea-dhcp6 -t`, the helper, SSH, the change set and the page are real. Both files are put back as found, the incident note
+    cleared of what this scenario put there, and IPv6 turned off again afterward. NOT CHECKED BEFORE THE FIRST RUN: that kea-dhcp6 exits at once on this address in a container (the job summary's note
+    says whether its own words are in the logs of kea-b)."""
+    web = st.Web().login()
+    nodes = (st.KEA_A, st.KEA_B)
+    originals = {node: st.dexec(node, "cat", st.KEA6_CONF).stdout for node in nodes}
+    for node in nodes:
+        _s35_up(node)
+    naming_page = "/ddns?tab=naming&family=v6"
+    try:
+        # the scenario's own setup: the foreign address in kea-b's file, with updates off, and kea-b's daemon restarted on it
+        poisoned = json.loads(originals[st.KEA_B])
+        poisoned["Dhcp6"]["dhcp-ddns"] = dict(S42_POISON)
+        st.dexec(st.KEA_B, "sh", "-c", f"cat > {st.KEA6_CONF}", input=json.dumps(poisoned, indent=2))
+        restarted = st.dexec(st.KEA_B, "/usr/local/bin/keactl6", "restart", check=False)
+        assert restarted.returncode == 0, (
+            f"the scenario's setup: kea-dhcp6 on kea-b starts with updates OFF and a foreign sender-ip (FACTS C1): {restarted.stderr[-600:]}"
+        )
+        _s35_up(st.KEA_B)
+        assert _s42_in_daemon(st.KEA_B) == S42_POISON, (
+            f"the premise: kea-b's daemon runs the foreign sender-ip with updates off: {_s42_in_daemon(st.KEA_B)}"
+        )
+        premise_a = _s42_in_daemon(st.KEA_A)
+        assert isinstance(premise_a, dict) and premise_a["enable-updates"] is False, (
+            f"the premise: kea-a's daemon sends no updates: {premise_a}"
+        )
+        _s34_switch(True)
+        st.wait_for(
+            lambda: web.get(naming_page, allow_redirects=False).status_code == 200,
+            timeout=90,
+            interval=3,
+            what="Jen's IPv6 gate open",
+        )
+        before_files = {node: _s42_file(node) for node in nodes}
+        marker = _s42_audit(10**12)["top"]
+
+        # updates on, from the page, with the address the page opened with posted back
+        form = web.get(naming_page)
+        opened = re.search(r'name="opened-server-ip"\s+value="([^"]*)"', form.text)
+        assert opened, "the Naming form carries `opened-server-ip`"
+        r = web.post(
+            "/ddns/naming/save",
+            data={
+                "family": "v6",
+                "enable-updates": "1",
+                "server-ip": opened.group(1),
+                "opened-server-ip": opened.group(1),
+                "server-port": "",
+                "ncr-protocol": "UDP",
+                "ncr-format": "JSON",
+                "ddns-replace-client-name": "never",
+                "ddns-generated-prefix": "",
+                "ddns-qualifying-suffix": "",
+                "ddns-conflict-resolution-mode": "check-with-dhcid",
+                "hostname-char-set": "",
+                "hostname-char-replacement": "x",
+            },
+            page=naming_page,
+        )
+        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", r.text))
+        assert "kea-b: Kea did NOT restart on the new config" in text, (
+            f"INVARIANT: the page says which server refused: {text[:1200]}"
+        )
+        assert "kea-a: Kea did NOT restart" not in text, (
+            f"INVARIANT: and never names kea-a, whose daemon runs: {text[:1200]}"
+        )
+        assert "the change was NOT applied" in text and "kea-a, kea-b are on the previous config" in text, (
+            f"INVARIANT: both servers are said to be back on the previous config: {text[:1200]}"
+        )
+
+        # both daemons run again, on what they ran before
+        def back():
+            return (
+                all(_s35_running(node) and isinstance(_s42_in_daemon(node), dict) for node in nodes)
+                and _s42_in_daemon(st.KEA_B) == S42_POISON
+            )
+
+        st.wait_for(back, timeout=90, interval=3, what="both kea-dhcp6 daemons running again on the previous files")
+        assert _s42_in_daemon(st.KEA_A)["enable-updates"] is False, "INVARIANT: kea-a's daemon sends no updates again"
+        for node in nodes:
+            assert _s42_file(node) == before_files[node], (
+                f"INVARIANT: the previous file is back on {node} (parsed): "
+                f"{_s42_block(_s42_file(node))} now, {_s42_block(before_files[node])} before"
+            )
+        assert _s42_block(_s42_file(st.KEA_B)) == S42_POISON, (
+            "INVARIANT: kea-b's file still holds the foreign sender-ip with updates off"
+        )
+        out, proc = st.jen_py(S42_NOTES, check=False)
+        incidents = (emitted(out) or {}).get("incidents") or []
+        assert [i for i in incidents if i["status"] == "rolled_back" and i["service"] == "dhcp6"], (
+            f"INVARIANT: the Servers page's note holds a rolled_back incident of dhcp6: {incidents} {proc.stderr[-300:]}"
+        )
+        rows = _s42_audit(marker)["rows"]
+        assert [(x["action"], x["entity"]) for x in rows] == [("CONFIG_ROLLED_BACK", "dhcp6")], (
+            f"INVARIANT: one audit row says the change was rolled back, for dhcp6: {rows}"
+        )
+        record_property(
+            "note",
+            f"the daemon's own refusal words are on {_s42_log_words(st.KEA_B)} line(s) of kea-b's kea-dhcp6 output and {_s42_log_words(st.KEA_A)} of kea-a's",
+        )
+    finally:
+        # both files as found, the daemons on them, the note this scenario put in the Servers banner dismissed, IPv6 off again
+        for node in nodes:
+            st.dexec(node, "sh", "-c", f"cat > {st.KEA6_CONF}", input=originals[node], check=False)
+            st.dexec(node, "/usr/local/bin/keactl6", "restart", check=False)
+        for node in nodes:
+            _s35_up(node)
+        st.jen_py(S42_DISMISS, check=False)
         _s34_switch(False)

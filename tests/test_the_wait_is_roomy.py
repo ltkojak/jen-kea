@@ -59,7 +59,8 @@ class TestOnePlaceSetsTheWait:
             and re.search(r"world\.install_wait\(", p.read_text(encoding="utf-8"))
         )
         # (Q268) thirteen: `test_q268_writes.py` drives the reservation writes against the fake Kea API and installs the same roomy wait
-        assert len(users) == 13, users
+        # (Q282) fourteen: `test_q282_transport6.py` drives kea-dhcp6's writes against the same fake Kea API
+        assert len(users) == 14, users
 
     def test_the_two_numbers(self):
         assert world.HUNG_WAIT < 1.2 < world.ROOMY_WAIT

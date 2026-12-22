@@ -30,7 +30,7 @@ import time
 from dataclasses import dataclass, fields
 
 from jen import extensions
-from jen.services.write_mode import MODE_SENTENCES
+from jen.services.write_mode import mode_sentences
 
 logger = logging.getLogger(__name__)
 
@@ -121,6 +121,8 @@ class ServerCapabilities:
     lease_cmds: bool = False
     host_cmds: bool = False
     ddns: bool = False
+    # (Q282, EG) IPv6 is on and kea-dhcp6's configuration was NOT read for this row: not a capability (it is outside CAPABILITY_NAMES), the one fact the `ddns` reason names
+    ddns6_unread: bool = False
     kea32_ready: bool = False
     # Q212: how a change reaches this server. `config_api` is a capability (the stored probe says the daemon's own API read its configuration with a digest); the transport itself is a
     # plain three-word field OUTSIDE CAPABILITY_NAMES (`why()` tests truthiness and `as_rows()` casts to bool, so a word cannot be a capability) with its own `transport_why()`.
@@ -130,35 +132,46 @@ class ServerCapabilities:
     config_probed: bool = False  # a stored probe exists
     config_probe_error: str = ""  # Kea's own text when the last probe was refused
     config_gate: str = ""  # `kea_api_config.probe_gate`'s answer for this server: why a change over the API would be refused NOW ("" when it would not) - the badge and the sentence read it (Q216 AA13)
+    # (Q282, T6) the twin for kea-dhcp6: its own write mode and its own gate. None while IPv6 is off in Jen or the server has no kea-dhcp6 address (`config_inputs6`): nothing of kea-dhcp6 is
+    # asked or said then. `config_transport6` is `kea_changeset._transport(server, "dhcp6")` (`api | file | off`).
+    config_transport6: str | None = None
+    config_gate6: str | None = None
 
     @property
     def transport_blocked(self) -> bool:
         """An `api` server whose gate is closed: the badge and the sentence say so in the same words, never "healthy" over a gate that refuses."""
         return self.config_transport == "api" and bool(self.config_gate)
 
-    def transport_why(self) -> str:
+    @property
+    def transport_blocked6(self) -> bool:
+        """(Q282) kea-dhcp6's gate is closed while its write mode is Live API."""
+        return self.config_transport6 == "api" and bool(self.config_gate6)
+
+    def transport_why(self, service: str = "dhcp4") -> str:
         """ONE word for one state everywhere (badge, result line, sentence): the sentence that goes with `config_transport`. For `api` it is derived from the GATE's answer (Q216 AA13): stale, not
-        consented, re-pointed, refused, not readable - the same state the change set will meet."""
+        consented, re-pointed, refused, not readable - the same state the change set will meet. (Q282) `service` is the daemon whose mode the object carries (a card of kea-dhcp6 derives its own
+        `ServerCapabilities`, with kea-dhcp6's mode in the `config_*` fields): the sentences of the modes say `kea-dhcp6.conf` for it."""
+        sentences = mode_sentences(service)
         if self.config_transport == "api":
             if self.config_gate:
                 return f"Live API is not ready: {self.config_gate}"
             if self.config_probed and not self.config_api:
                 return "the daemon did not answer the last readiness check; a change will stop until it does"
-            return MODE_SENTENCES["api"]
+            return sentences["api"]
         if self.config_transport == "file":
-            return MODE_SENTENCES["file"]
+            return sentences["file"]
         if self.config_declared == "file" and not self.ssh:
             return "File over SSH needs an SSH host (Settings → Kea → SSH); until it has one this server is read-only"
-        return MODE_SENTENCES["off"]
+        return sentences["off"]
 
-    def transport_why_for(self, superadmin: bool) -> str:
+    def transport_why_for(self, superadmin: bool, service: str = "dhcp4") -> str:
         """The sentence for a READER of the page (Q218 BH4 a, AC7): a superadmin reads the gate's own words (`transport_why` - they name the daemon's account, the file's mode, an include's path, an
         endpoint with no authentication); an admin or a viewer reads the mode's sentence and, when the gate is closed, that a change to it over the API will stop until a superadmin has read the
         card. No gate text and no host fact reaches them; the badge's ", blocked" is a state, not a fact."""
         if superadmin or not self.transport_blocked:
-            return self.transport_why()
+            return self.transport_why(service)
         return (
-            MODE_SENTENCES[self.config_transport].rstrip(".")
+            mode_sentences(service)[self.config_transport].rstrip(".")
             + ", and a change to it over the API will stop until a superadmin has read its Write mode card."
         )
 
@@ -232,8 +245,11 @@ def _needs_helper(what: str, minimum: int):
     return _why
 
 
-def _ddns_daemons() -> str:
-    """(Q281) "kea-dhcp4", or "kea-dhcp4 and kea-dhcp6" while IPv6 is on: the daemons the DDNS reason speaks of."""
+def _ddns_daemons(c=None) -> str:
+    """(Q281) "kea-dhcp4", or "kea-dhcp4 and kea-dhcp6" while IPv6 is on: the daemons the DDNS reason speaks of. (Q282, EG) "kea-dhcp4 (kea-dhcp6 could not be read)" when IPv6 is on and
+    kea-dhcp6's configuration was not read for this row (`c.ddns6_unread`): a daemon that was not asked is never said to be off."""
+    if c is not None and getattr(c, "ddns6_unread", False):
+        return "kea-dhcp4 (kea-dhcp6 could not be read)"
     try:
         from jen.services import kea6 as _kea6
 
@@ -311,7 +327,7 @@ _WHY = {
     "lease_cmds": _hook("Lease commands", HOOK_LEASE_CMDS),
     "host_cmds": _hook("Reservation commands", HOOK_HOST_CMDS),
     "ddns": lambda c: (
-        f"DDNS updates are off in {_ddns_daemons()} (dhcp-ddns enable-updates) — Network → DDNS."
+        f"DDNS updates are off in {_ddns_daemons(c)} (dhcp-ddns enable-updates) — Network → DDNS."
         if c.hooks_known
         else "Jen has no config for this server to read the DDNS setting from (only the active server's is read)."
     ),
@@ -367,10 +383,13 @@ def derive(
     ssh: bool = False,
     hooks: set | frozenset | None = None,
     ddns_enabled: bool | None = None,
+    ddns6_unread: bool = False,
     config_transport: str = "off",
     config_declared: str = "off",
     config_probe: dict | None = None,
     config_gate: str = "",
+    config_transport6: str | None = None,
+    config_gate6: str | None = None,
 ) -> ServerCapabilities:
     """Every capability from plain inputs — no I/O, no Flask, no DB. Q212: `config_transport` / `config_declared` are what `kea_changeset._transport` and
     `kea_api_config.declared_transport` answered for the server, and `config_probe` is the STORED probe result (never a live call: Health builds capabilities with no Kea call)."""
@@ -410,6 +429,7 @@ def derive(
         lease_cmds=HOOK_LEASE_CMDS in hooks,
         host_cmds=HOOK_HOST_CMDS in hooks,
         ddns=bool(ddns_enabled),
+        ddns6_unread=bool(ddns6_unread),
         kea32_ready=bool(ready),
         config_api=bool((config_probe or {}).get("config_api")),
         config_transport=config_transport if config_transport in ("api", "file", "off") else "off",
@@ -417,30 +437,72 @@ def derive(
         config_probed=bool(config_probe),
         config_probe_error=str((config_probe or {}).get("refused") or "")[:200],
         config_gate=str(config_gate or "")[:400],
+        config_transport6=config_transport6 if config_transport6 in ("api", "file", "off") else None,
+        config_gate6=None if config_gate6 is None else str(config_gate6)[:400],
     )
 
 
 def config_inputs(server: dict | None) -> dict:
-    """The three `derive()` inputs for a server's configuration transport, from the server dict and the stored probe (a settings read, never a Kea call)."""
+    """The three `derive()` inputs for a server's configuration transport, from the server dict and the stored probe (a settings read, never a Kea call). (Q282) While IPv6 is on and the server has
+    a kea-dhcp6 address, kea-dhcp6's twin rides along (`config_inputs6`); with IPv6 off the answer is exactly what it was."""
     if not server:
         return {}
     from jen.services import kea_api_config as _api
     from jen.services import kea_changeset as _cs
 
-    return {
+    out = {
         "config_transport": _cs._transport(server, "dhcp4"),
         "config_declared": _api.declared_transport(server),
         "config_probe": _api.stored_probe(server.get("id")),
         "config_gate": _api.probe_gate(server) if _cs._transport(server, "dhcp4") == "api" else "",
+    }
+    out.update(config_inputs6(server))
+    return out
+
+
+def has_dhcp6(server: dict | None) -> bool:
+    """(Q282, T6) Does kea-dhcp6 take part for this server: IPv6 is on in Jen AND the server has an address for it (`kea_api_config.dhcp6_address`; a settings read, no Kea call)."""
+    if not server:
+        return False
+    from jen.services import kea6 as _kea6
+    from jen.services import kea_api_config as _api
+
+    return bool(_api.dhcp6_address(server)) and _kea6.is_ipv6_enabled()
+
+
+def config_inputs6(server: dict | None) -> dict:
+    """kea-dhcp6's twin of `config_inputs`: `{}` while IPv6 is off or the server has no kea-dhcp6 address (nothing of kea-dhcp6 is read), else its write mode and its own gate."""
+    if not has_dhcp6(server):
+        return {}
+    from jen.services import kea_api_config as _api
+    from jen.services import kea_changeset as _cs
+
+    transport = _cs._transport(server, "dhcp6")
+    return {
+        "config_transport6": transport,
+        "config_gate6": _api.probe_gate(server, service="dhcp6") if transport == "api" else "",
     }
 
 
 # ── gathering the inputs ─────────────────────────────────────────────────────
 
 
+def _dhcp6_unread(cfg6: dict | None) -> bool:
+    """(Q282, EG) True when IPv6 is on and `cfg6` is not a `Dhcp6` map: kea-dhcp6 was not read for this row (a caller hands `cfg6` in only when it was). IPv6 off is never unread."""
+    if isinstance(cfg6, dict):
+        return False
+    try:
+        from jen.services import kea6 as _kea6
+
+        return bool(_kea6.is_ipv6_enabled())
+    except Exception:
+        return False
+
+
 def _hooks_and_ddns(cfg: dict | None, cfg6: dict | None = None):
     """`(hook library names, DDNS on)` of a server's `Dhcp4` map. (Q281) `cfg6`, the `Dhcp6` map (handed in only while IPv6 is on), makes DDNS on when kea-dhcp6 sends updates too;
-    the hooks stay kea-dhcp4's own, and a `cfg6` alone says nothing (no `Dhcp4` map is no answer)."""
+    the hooks stay kea-dhcp4's own, and a `cfg6` alone says nothing (no `Dhcp4` map is no answer). (Q282, EG) A `cfg6` that is not a map while IPv6 is on is kea-dhcp6 NOT READ
+    (`_dhcp6_unread`): the callers hand that to `derive(ddns6_unread=...)` and the reason says so."""
     if not isinstance(cfg, dict):
         return None, None
     libs = cfg.get("hooks-libraries") or []
@@ -575,6 +637,7 @@ def for_server(
         ssh=bool((server or {}).get("ssh_host")),
         hooks=hooks,
         ddns_enabled=ddns,
+        ddns6_unread=_dhcp6_unread(None),
         **config_inputs(server),
     )
     if memo is not None:
@@ -606,6 +669,7 @@ def from_status(status: dict, *, dhcp4_cfg: dict | None = None, dhcp6_cfg: dict 
         ssh=bool(server.get("ssh_host")),
         hooks=hooks,
         ddns_enabled=ddns,
+        ddns6_unread=_dhcp6_unread(dhcp6_cfg),
         **config_inputs(server),
     )
 
@@ -632,4 +696,23 @@ def write_gate_for(server: dict) -> ServerCapabilities:
         config_declared=_api.declared_transport(server),
         config_probe=_api.stored_probe(server.get("id")),
         config_gate=_api.probe_gate(server) if transport == "api" else "",
+    )
+
+
+def write_gate_for6(server: dict) -> ServerCapabilities | None:
+    """(Q282, T6) `write_gate_for` for kea-dhcp6: the capabilities of the server as far as kea-dhcp6's WRITE GATE goes - its own write mode, its own stored readiness result and (Live API) its own gate - in the `config_*`
+    fields, exactly as the kea-dhcp6 block of the Write mode card derives them. `None` while IPv6 is off or the server has no kea-dhcp6 address: nothing of kea-dhcp6 is read or said then. Read its sentences with
+    `transport_why_for(superadmin, "dhcp6")`."""
+    if not has_dhcp6(server):
+        return None
+    from jen.services import kea_api_config as _api
+    from jen.services import kea_changeset as _cs
+
+    transport = _cs._transport(server, "dhcp6")
+    return derive(
+        ssh=bool(server.get("ssh_host")),
+        config_transport=transport,
+        config_declared=_api.declared_transport(server, "dhcp6"),
+        config_probe=_api.stored_probe(server.get("id"), service="dhcp6"),
+        config_gate=_api.probe_gate(server, service="dhcp6") if transport == "api" else "",
     )

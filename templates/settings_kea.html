@@ -276,7 +276,7 @@
     <p class="form-hint u-da12f2">How Jen writes configuration changes to each Kea server. Pick a mode; the steps it needs appear under it. Nothing changes until you press the switch button, and a switch is audited and reversible from this card.</p>
     {% for c in config_cards %}
     <hr>
-    <div id="config-card-{{ c.id }}" class="wm-card mt-3" data-wm-card="{{ c.id }}">
+    <div id="config-card-{{ c.key }}" class="wm-card mt-3" data-wm-card="{{ c.key }}">
         <div class="wm-head">
             <strong>{{ c.name }}</strong>
             <span class="badge {{ 'badge-tone-blue' if c.transport == 'api' else ('badge-reserved' if c.transport == 'file' else 'badge-dynamic') }}" data-transport="{{ c.transport }}" data-wm-chip>Current: {{ c.mode_word }}{% if c.blocked %}, blocked{% endif %}</span>
@@ -287,17 +287,17 @@
         {% if c.pending_unreadable %}<div class="alert alert-warning" data-transport-pending-unreadable>{{ icon("triangle-alert") }} The record of an earlier change cannot be read, so nothing is sent to this server until it can.</div>{% endif %}
         {% if c.pending %}<div class="alert alert-warning" data-transport-pending>{{ icon("triangle-alert") }} A change this server's process left half-done is on record.{% if c.pending_note %} <span data-transport-pending-note>{{ c.pending_note }}</span>{% endif %}
             <form method="POST" action="/settings/infrastructure/settle-pending-change/{{ c.id }}" class="u-cccfa4" data-confirm="Settle the unfinished change on {{ c.name }}? Jen compares what the daemon runs with the change and with the file on the host, and finishes or removes the change; a file edit the daemon never loaded stops it unless the box beside the button is ticked. This is audited.">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="btn btn-sm btn-secondary">Settle it now</button>
-                <label data-settle-discard="{{ c.id }}"><input type="checkbox" name="discard_file_edit" value="{{ c.consent_value }}"> {{ c.consent_texts.discard_file_edit }} (it is kept in Config history, and the change is kept)</label>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if c.service == 'dhcp6' %}<input type="hidden" name="service" value="dhcp6">{% endif %}<button type="submit" class="btn btn-sm btn-secondary">Settle it now</button>
+                <label data-settle-discard="{{ c.key }}"><input type="checkbox" name="discard_file_edit" value="{{ c.consent_value }}"> {{ c.consent_texts.discard_file_edit }} (it is kept in Config history, and the change is kept)</label>
             </form></div>{% endif %}
         {% if c.refused %}<div class="alert alert-warning" data-transport-refused>{{ icon("triangle-alert") }} {{ c.refused }}</div>{% endif %}
         {% if c.can_claim_fixed %}
         <form method="POST" action="/settings/infrastructure/config-write-fixed/{{ c.id }}" class="u-8a77e5" data-confirm="Clear the refusal on your word? Nothing proves the daemon may write its file now; the next change will find out.">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="btn btn-sm btn-secondary">I have fixed it</button>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if c.service == 'dhcp6' %}<input type="hidden" name="service" value="dhcp6">{% endif %}<button type="submit" class="btn btn-sm btn-secondary">I have fixed it</button>
         </form>
         {% endif %}
-        <form id="wm-form-{{ c.id }}" method="POST" action="/settings/infrastructure/kea-transport/{{ c.id }}" data-wm-confirm="Switch {{ c.name }} to the selected write mode? This is audited." data-wm-form="{{ c.id }}" data-wm-name="{{ c.name }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <form id="wm-form-{{ c.key }}" method="POST" action="/settings/infrastructure/kea-transport/{{ c.id }}" data-wm-confirm="Switch {{ c.name }} to the selected write mode? This is audited." data-wm-form="{{ c.key }}" data-wm-name="{{ c.name }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if c.service == 'dhcp6' %}<input type="hidden" name="service" value="dhcp6">{% endif %}
             <input type="hidden" name="probe_at" value="{{ c.probe_at }}">
         </form>
         {% endif %}
@@ -305,12 +305,12 @@
             {% for m in c.modes %}
             <div class="wm-mode">
                 <label class="wm-mode-label">
-                    <input type="radio" name="{{ 'transport' if c.full else 'transport-' ~ c.id }}" value="{{ m.value }}" {% if c.full %}form="wm-form-{{ c.id }}"{% else %}disabled{% endif %} {% if m.value == c.transport %}checked{% endif %} data-wm-radio="{{ c.id }}" data-wm-word="{{ m.word }}">
+                    <input type="radio" name="{{ 'transport' if c.full else 'transport-' ~ c.key }}" value="{{ m.value }}" {% if c.full %}form="wm-form-{{ c.key }}"{% else %}disabled{% endif %} {% if m.value == c.transport %}checked{% endif %} data-wm-radio="{{ c.key }}" data-wm-word="{{ m.word }}">
                     <strong>{{ m.word }}{% if m.value == c.transport %} (current){% endif %}</strong>
                     <span class="form-hint">{{ m.sentence }}</span>
                 </label>
                 {% if c.full %}
-                <div class="wm-panel" data-mode-panel="{{ m.value }}" data-wm-panel-of="{{ c.id }}">
+                <div class="wm-panel" data-mode-panel="{{ m.value }}" data-wm-panel-of="{{ c.key }}">
                     {% if m.value == 'api' %}
                     <ol class="wm-steps">
                         <li class="wm-step" data-state="{{ c.row1.state }}" data-wm-row="1">
@@ -325,16 +325,16 @@
                         <li class="wm-step" data-state="{{ c.row2.state }}" data-wm-row="2">
                             <span class="wm-icon wm-icon-{{ c.row2.state }}">{{ icon({'ok': 'circle-check', 'warn': 'triangle-alert', 'bad': 'circle-x', 'idle': 'circle'}[c.row2.state]) }}</span>
                             <span class="wm-text"><strong>2.</strong> {{ c.check_row }}: {{ c.row2.text }}{% if c.probe and c.row2.state == 'ok' %} {{ c.probe.at|isofmt }}{% endif %}</span>
-                            <button type="button" class="btn btn-sm btn-secondary" data-wm-check="{{ c.id }}">{{ c.row2.button }}</button>
-                            <span class="form-hint" data-wm-check-result="{{ c.id }}"></span>
+                            <button type="button" class="btn btn-sm btn-secondary" data-wm-check="{{ c.key }}">{{ c.row2.button }}</button>
+                            <span class="form-hint" data-wm-check-result="{{ c.key }}"></span>
                             {% if c.can_allow %}
                             <form method="POST" action="/settings/infrastructure/allow-config-write/{{ c.id }}" class="u-cccfa4" data-confirm="Make {{ c.name }}'s config file writable by the account Kea runs as? It changes the file's group and mode on the host (not the directory). This is audited.">
-                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="btn btn-sm btn-secondary">Allow the daemon to write its file</button>
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if c.service == 'dhcp6' %}<input type="hidden" name="service" value="dhcp6">{% endif %}<button type="submit" class="btn btn-sm btn-secondary">Allow the daemon to write its file</button>
                             </form>
                             {% endif %}
                             {% if c.can_deny %}
                             <form method="POST" action="/settings/infrastructure/deny-config-write/{{ c.id }}" class="u-cccfa4" data-confirm="Take the write right back on {{ c.name }}? The daemon can still read its file.">
-                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="btn btn-sm btn-secondary">Take the write right back</button>
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if c.service == 'dhcp6' %}<input type="hidden" name="service" value="dhcp6">{% endif %}<button type="submit" class="btn btn-sm btn-secondary">Take the write right back</button>
                             </form>
                             {% endif %}
                             {% if c.probe %}
@@ -360,19 +360,19 @@
                         </li>
                         {# (Q228, F3) the current mode with its gate open and every box the facts call for on record: step 3 is done and says when, and each box is shown ticked and locked. Anything else is asked as before #}
                         {% set done = m.value == c.transport and not c.blocked and c.accepted_all %}
-                        <li class="wm-step" data-state="{{ 'ok' if done else 'idle' }}" data-wm-row="3"{% if done %} data-wm-accepted="{{ c.id }}"{% endif %}>
+                        <li class="wm-step" data-state="{{ 'ok' if done else 'idle' }}" data-wm-row="3"{% if done %} data-wm-accepted="{{ c.key }}"{% endif %}>
                             <span class="wm-icon wm-icon-{{ 'ok' if done else 'idle' }}">{{ icon("circle-check" if done else "circle") }}</span>
                             <span class="wm-text"><strong>3.</strong> {% if done %}Accepted {{ c.accepted_at|isofmt }}{% else %}Accept what changes{% endif %}</span>
                             <div class="wm-consents">
                                 {% for n in c.consents %}
-                                <label><input type="checkbox" name="{{ n.name }}" value="{{ c.consent_value }}" form="wm-form-{{ c.id }}" data-wm-consent="{{ c.id }}" {% if done %}checked disabled{% elif m.value != c.transport %}disabled{% endif %}> {{ n.text }}</label>
+                                <label><input type="checkbox" name="{{ n.name }}" value="{{ c.consent_value }}" form="wm-form-{{ c.key }}" data-wm-consent="{{ c.key }}" {% if done %}checked disabled{% elif m.value != c.transport %}disabled{% endif %}> {{ n.text }}</label>
                                 {% endfor %}
                             </div>
                         </li>
                     </ol>
                     <div class="wm-switch">
-                        <button type="submit" form="wm-form-{{ c.id }}" class="btn btn-sm btn-primary{% if m.value == c.transport and not c.blocked %} wm-hidden{% endif %}" data-wm-switch="{{ c.id }}" data-wm-target="api" data-holds="{{ '1' if c.holding else '' }}" {% if m.value == c.transport and not c.blocked %}data-current="1"{% endif %} {% if (m.value == c.transport and not c.blocked) or c.holding %}disabled{% endif %}>{% if m.value == c.transport %}Record consent{% else %}Switch to live API{% endif %}</button>
-                        <span class="form-hint" data-wm-holding="{{ c.id }}">{% if m.value == c.transport and not c.blocked %}This is the current mode.{% elif m.value == c.transport %}{{ c.holding or c.why }}{% else %}{{ c.holding or 'Accept what changes in step 3, then switch.' }}{% endif %}</span>
+                        <button type="submit" form="wm-form-{{ c.key }}" class="btn btn-sm btn-primary{% if m.value == c.transport and not c.blocked %} wm-hidden{% endif %}" data-wm-switch="{{ c.key }}" data-wm-target="api" data-holds="{{ '1' if c.holding else '' }}" {% if m.value == c.transport and not c.blocked %}data-current="1"{% endif %} {% if (m.value == c.transport and not c.blocked) or c.holding %}disabled{% endif %}>{% if m.value == c.transport %}Record consent{% else %}Switch to live API{% endif %}</button>
+                        <span class="form-hint" data-wm-holding="{{ c.key }}">{% if m.value == c.transport and not c.blocked %}This is the current mode.{% elif m.value == c.transport %}{{ c.holding or c.why }}{% else %}{{ c.holding or 'Accept what changes in step 3, then switch.' }}{% endif %}</span>
                     </div>
                     <div class="form-hint">Audited. Reversible from this card.</div>
                     {% elif m.value == 'file' %}
@@ -384,15 +384,15 @@
                     </ol>
                     <p class="form-hint">Jen compares the file with what the daemon runs before it writes anything; a file edit the daemon never loaded is kept.</p>
                     {% if c.ssh and c.transport != 'file' and c.probe %}
-                    <div class="wm-consents"><label><input type="checkbox" name="discard_file_edit" value="{{ c.consent_value }}" form="wm-form-{{ c.id }}" {% if m.value != c.transport %}disabled{% endif %}> {{ c.consent_texts.discard_file_edit }}</label></div>
+                    <div class="wm-consents"><label><input type="checkbox" name="discard_file_edit" value="{{ c.consent_value }}" form="wm-form-{{ c.key }}" {% if m.value != c.transport %}disabled{% endif %}> {{ c.consent_texts.discard_file_edit }}</label></div>
                     {% endif %}
                     <div class="wm-switch">
-                        <button type="submit" form="wm-form-{{ c.id }}" class="btn btn-sm btn-secondary{% if m.value == c.transport %} wm-hidden{% endif %}" data-wm-switch="{{ c.id }}" data-wm-target="file" {% if m.value == c.transport or not c.ssh %}disabled{% endif %}>Switch to file over SSH</button>
+                        <button type="submit" form="wm-form-{{ c.key }}" class="btn btn-sm btn-secondary{% if m.value == c.transport %} wm-hidden{% endif %}" data-wm-switch="{{ c.key }}" data-wm-target="file" {% if m.value == c.transport or not c.ssh %}disabled{% endif %}>Switch to file over SSH</button>
                         <span class="form-hint">{% if m.value == c.transport %}This is the current mode.{% elif not c.ssh %}Waiting on step 1: SSH host: none{% endif %}</span>
                     </div>
                     {% else %}
                     <div class="wm-switch">
-                        <button type="submit" form="wm-form-{{ c.id }}" class="btn btn-sm btn-secondary{% if m.value == c.transport %} wm-hidden{% endif %}" data-wm-switch="{{ c.id }}" data-wm-target="off" {% if m.value == c.transport %}disabled{% endif %}>Make read-only</button>
+                        <button type="submit" form="wm-form-{{ c.key }}" class="btn btn-sm btn-secondary{% if m.value == c.transport %} wm-hidden{% endif %}" data-wm-switch="{{ c.key }}" data-wm-target="off" {% if m.value == c.transport %}disabled{% endif %}>Make read-only</button>
                         <span class="form-hint">{% if m.value == c.transport %}This is the current mode.{% else %}The daemon keeps serving; Jen stops writing to it.{% endif %}</span>
                     </div>
                     {% endif %}
@@ -1335,7 +1335,7 @@ if (extraServersList) extraServersList.addEventListener('click', function(e) {
     function reopen() {
         var kept = null;
         try { kept = window.sessionStorage.getItem(REOPEN); window.sessionStorage.removeItem(REOPEN); } catch (e) { return; }
-        if (!kept || !/^\d+:(api|file|off)$/.test(kept)) return;
+        if (!kept || !/^\d+(-dhcp6)?:(api|file|off)$/.test(kept)) return;
         var parts = kept.split(':');
         var card = document.querySelector('[data-wm-card="' + parts[0] + '"]');
         var radio = card && card.querySelector('[data-wm-radio][value="' + parts[1] + '"]');
@@ -1364,15 +1364,16 @@ if (extraServersList) extraServersList.addEventListener('click', function(e) {
     document.addEventListener('click', async function (ev) {
         var btn = ev.target.closest('[data-wm-check]');
         if (!btn) return;
-        var id = btn.getAttribute('data-wm-check');
+        var id = btn.getAttribute('data-wm-check');  // (Q282) the card's key: the server's id, and `<id>-dhcp6` for the kea-dhcp6 block, whose check is its own
         var out = document.querySelector('[data-wm-check-result="' + id + '"]');
+        var parts = id.split('-');
         btn.disabled = true;
         if (out) out.textContent = ' Checking…';
         try {
-            var resp = await jenFetch('/settings/infrastructure/probe-kea-config/' + id, {
+            var resp = await jenFetch('/settings/infrastructure/probe-kea-config/' + parts[0], {
                 method: 'POST',
                 headers: {'X-CSRFToken': {{ csrf_token()|tojson }}, 'Content-Type': 'application/x-www-form-urlencoded'},
-                body: new URLSearchParams({}),
+                body: new URLSearchParams(parts[1] === 'dhcp6' ? {service: 'dhcp6'} : {}),
             });
             var data = await resp.json();
             if (data.ok) {

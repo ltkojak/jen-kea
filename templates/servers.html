@@ -146,6 +146,12 @@
 </div>
 {% endif %}
 
+{% if ha6_degraded %}
+<div class="alert alert-warning u-3bceda">
+    {{ icon("siren") }} <strong>This kea-dhcp6 HA pair currently has no working backup.</strong>
+    {{ ha6_degraded_reason|capitalize }}. If the active kea-dhcp6 fails right now, there is nothing to fail over to.
+</div>
+{% endif -%}
 {% if not single_server and ha_mode %}
 {% if ha_degraded %}
 <div class="alert alert-warning u-3bceda">
@@ -266,6 +272,22 @@
             <td class="mono u-11a508">{{ s.ha_partner }}</td></tr>
         {% endif %}
         {% endif %}
+        {%- if s.ha6_asked and s.ha6_member != false %}
+        <tr><td class="stat-label">kea-dhcp6 HA</td>
+            <td>
+                {% if s.ha6_state %}
+                <span class="badge {% if s.ha6_state in ('hot-standby','load-balancing') %}badge-reserved
+                {% elif s.ha6_state in ('partner-down','terminated') %}badge-danger
+                {% else %}badge-dynamic{% endif %}">
+                    {{ s.ha6_state }}
+                </span>
+                {% set partner6 = s.ha6_partner or (s.ha6_status.remote.state if s.ha6_status else '') %}
+                {% if partner6 %}<span class="u-5872de">partner: {{ partner6 }}</span>{% endif %}
+                {% else %}
+                <span class="u-5872de">Not read.</span>
+                {% endif %}
+            </td></tr>
+        {%- endif %}
         {{ write_mode_badge(s, 'stat-label') }}
         <tr><td class="stat-label">SSH</td>
             <td class="mono u-11a508">{{ s.server.ssh_host or '—' }}</td></tr>
@@ -326,6 +348,7 @@
         {% endif %}
 
         {% if current_user.role in ('superadmin','admin') %}
+        {%- if ha6_shown %}<p class="form-hint">These actions are sent to kea-dhcp4. kea-dhcp6's HA state is shown here and is not operated from Jen.</p>{% endif %}
         <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
             <form method="POST" action="{{ url_for('servers.ha_action', server_id=s.server.id, action='heartbeat') }}"
                   data-confirm="{{ ha_actions['heartbeat'].confirm }}" title="{{ ha_actions['heartbeat'].help }}">
@@ -374,6 +397,22 @@
             {% endif %}
         </div>
         {% endif %}
+    </div>
+    {% endif %}
+    {%- if s.ha6_status %}
+    <!-- kea-dhcp6's own HA status (Q282): shown, not operated -->
+    <div class="u-a05e95">
+        <div class="u-85c718">{{ icon("git-branch") }} kea-dhcp6 HA Status</div>
+        <table class="u-a1fa25">
+            <tr><td class="stat-label u-581be4">Local</td>
+                <td>{{ (s.ha6_status.local.role or '—')|title }} · {{ s.ha6_status.local.state or '—' }}
+                    {% if s.ha6_status.local.scopes %}<span class="u-5872de">(scopes: {{ s.ha6_status.local.scopes|join(', ') }})</span>{% endif %}
+                </td></tr>
+            <tr><td class="stat-label">Remote</td>
+                <td>{{ (s.ha6_status.remote.role or '—')|title }} · {{ s.ha6_status.remote.state or '—' }}
+                    <span class="u-5872de">({{ s.ha6_status.remote.age if s.ha6_status.remote.age is not none else '—' }}s ago, in touch: {{ '✓' if s.ha6_status.remote.in_touch else '✗' }})</span>
+                </td></tr>
+        </table>
     </div>
     {% endif %}
     {% include "_packet_health_block.html" %}

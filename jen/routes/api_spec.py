@@ -330,7 +330,21 @@ def build_spec(version: str, base_url: str = "") -> dict:
                         "ha_state": {"type": "string", "nullable": True},
                         "version": {"type": "string"},
                         "packet_health": {"$ref": "#/components/schemas/PacketHealth"},
-                        "kea6": {"$ref": "#/components/schemas/Kea6Health"},
+                        "kea6": {
+                            "allOf": [
+                                {"$ref": "#/components/schemas/Kea6Health"},
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "ha_state": {
+                                            "type": "string",
+                                            "nullable": True,
+                                            "description": "kea-dhcp6's own HA state (its `ha-heartbeat`), as the alert loop last found the server's kea-dhcp6 answering. null when it was not asked (more than one server and an answering kea-dhcp6 are needed), did not answer, or runs no HA hook.",
+                                        }
+                                    },
+                                },
+                            ]
+                        },
                     },
                 },
                 "Kea6Health": {

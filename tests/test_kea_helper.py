@@ -203,7 +203,7 @@ class TestVersion:
         assert code == 0
         assert out["ok"] is True
         assert out["helper_version"] == helper.HELPER_VERSION == 7
-        assert out["helper_build"] == helper.HELPER_BUILD == 22
+        assert out["helper_build"] == helper.HELPER_BUILD == 23
         assert out["python"].count(".") == 2
         assert err.startswith("jen-kea-helper: version ok")
 
@@ -716,11 +716,97 @@ class TestConfigLoadedOp:
 
     def test_the_op_reads_credentials_strictly(self):
         source = _SCRIPT_PATH.read_text(encoding="utf-8")
-        assert "_control_socket(config, strict=True)" in source
+        assert "_control_socket(config, strict=True, service=service)" in source
 
-    def test_the_op_is_in_the_table_and_the_build_is_22(self, helper):
+    def test_the_op_is_in_the_table_and_the_build_is_23(self, helper):
         assert helper._OPS["config-loaded"] is helper.op_config_loaded
-        assert helper.HELPER_BUILD == 22 and len(helper._OPS) == 18
+        assert helper.HELPER_BUILD == 23 and len(helper._OPS) == 18
+
+
+class TestConfigLoadedForKeaDhcp6:
+    """(Q282, build 23) `config-loaded` asks the control socket of the SERVICE's own section and reads a credential file as the SERVICE's own unit account: a kea-dhcp6.conf is judged by kea-dhcp6's daemon, never by kea-dhcp4's
+    (build 22 read only `Dhcp4`, so for a kea-dhcp6.conf `daemon` was always null). Nothing else of the op changed."""
+
+    SOCKET6 = {"Dhcp6": {"control-sockets": [{"socket-type": "unix", "socket-name": "/run/kea/kea6-ctrl.sock"}]}}
+
+    def _file(self, helper, tmp_path, monkeypatch, config, name="kea-dhcp6.conf"):
+        monkeypatch.setattr(helper, "_ALLOWED_CONF_DIRS", (str(tmp_path),))
+        monkeypatch.setattr(helper, "_socket_path_ok", lambda sock: True)
+        p = tmp_path / name
+        p.write_bytes(json.dumps(config).encode())
+        return p
+
+    def test_the_socket_is_the_services_own_section(self, helper):
+        assert helper._control_socket(self.SOCKET6, service="dhcp6")[0] == ("unix", "/run/kea/kea6-ctrl.sock")
+        spec, note = helper._control_socket(self.SOCKET6)  # kea-dhcp4's question of a kea-dhcp6 file
+        assert spec is None and note == "no control socket in the config"
+        dhcp4 = {"Dhcp4": {"control-sockets": [{"socket-type": "unix", "socket-name": "/run/kea/kea4-ctrl.sock"}]}}
+        spec, note = helper._control_socket(
+            dhcp4, service="dhcp6"
+        )  # and the reverse: a Dhcp4 section is not kea-dhcp6's
+        assert spec is None and note == "no control socket in the config"
+        assert helper._control_socket(dhcp4, service="d2")[0] is None
+
+    def test_the_daemon_asked_is_kea_dhcp6s_own(self, helper, tmp_path, monkeypatch):
+        p = self._file(helper, tmp_path, monkeypatch, self.SOCKET6)
+        asked = []
+
+        def ask(spec, command):
+            asked.append((spec, command))
+            return {"result": 0, "arguments": {"pid": 77, "uptime": 900, "reload": 40}}
+
+        monkeypatch.setattr(helper, "_ask_daemon", ask)
+        _code, out, _ = _run(helper, "config-loaded", {"service": "dhcp6", "path": str(p)})
+        assert out["ok"] is True and out["daemon"] == {"pid": 77, "uptime": 900, "reload": 40}
+        assert out["socket_note"] == "" and asked == [(("unix", "/run/kea/kea6-ctrl.sock"), "status-get")]
+        assert helper.HELPER_BUILD >= 23
+
+    def test_a_dhcp6_file_with_only_a_dhcp4_socket_is_daemon_null_never_dhcp4s_answer(
+        self, helper, tmp_path, monkeypatch
+    ):
+        p = self._file(helper, tmp_path, monkeypatch, {"Dhcp6": {}})
+        monkeypatch.setattr(helper, "_ask_daemon", lambda spec, command: pytest.fail("no socket: nothing is asked"))
+        _code, out, _ = _run(helper, "config-loaded", {"service": "dhcp6", "path": str(p)})
+        assert out["ok"] is True and out["daemon"] is None and out["socket_note"] == "no control socket in the config"
+
+    def test_a_credential_file_is_read_as_the_services_own_account(self, helper, monkeypatch):
+        import types
+
+        asked = []
+
+        def account(service):
+            asked.append(service)
+            return {"uid": 100 if service == "dhcp4" else 200, "gid": 101, "extra_groups": []}
+
+        monkeypatch.setattr(helper, "_unit_account", account)
+        st = types.SimpleNamespace(st_uid=200, st_gid=0, st_mode=0o100600, st_size=3, st_nlink=1)
+        assert helper._credential_file_ok(st, "dhcp6") is True, "owned by kea-dhcp6's account"
+        assert helper._credential_file_ok(st) is False, "kea-dhcp4's account is another one"
+        assert helper._readable_by_the_daemon(st, "dhcp6") is True
+        assert helper._readable_by_the_daemon(st) is False
+        assert asked == ["dhcp6", "dhcp4", "dhcp6", "dhcp4"]
+
+    def test_the_services_unit_reaches_every_credential_read(self, helper, monkeypatch, tmp_path):
+        """`_http_credentials` -> `_read_credential` -> `_credential_file_ok` and `_readable_by_the_daemon`: the service is passed all the way down."""
+        seen = []
+        monkeypatch.setattr(helper, "_CRED_ROOT", str(tmp_path))
+        (tmp_path / "u").write_text("jen\n")
+        (tmp_path / "p").write_text("secret\n")
+        monkeypatch.setattr(
+            helper, "_credential_file_ok", lambda st, service="dhcp4": seen.append(("ok", service)) or True
+        )
+        monkeypatch.setattr(
+            helper, "_readable_by_the_daemon", lambda st, service="dhcp4": seen.append(("read", service)) or True
+        )
+        entry = {
+            "authentication": {
+                "type": "basic",
+                "directory": str(tmp_path),
+                "clients": [{"user-file": "u", "password-file": "p"}],
+            }
+        }
+        assert helper._http_credentials(entry, True, "dhcp6") == ("jen", "secret")
+        assert {service for _kind, service in seen} == {"dhcp6"} and len(seen) == 4
 
 
 def _fake_kea_bin(helper, monkeypatch, tmp_path, name, exit_code=0, stdout="", stderr="", marker=None):

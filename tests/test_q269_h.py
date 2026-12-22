@@ -571,9 +571,9 @@ class TestTheChangeWaitsForTheServer:
         assert events.index(("restart", 2)) < events.index(("poll", 2, "hot-standby")) < events.index(("restart", 1))
 
     def test_the_other_services_are_not_polled(self, fake, monkeypatch, clock):
+        # (Q282) kea-dhcp6 is polled now (`tests/test_q282_ha6_pure.py::TestTheChangeWaitsForTheKea6Pair`); D2 has no HA and is not
         events = []
         monkeypatch.setattr(kea_svc, "kea_command", Heartbeats(events, {1: ["waiting"]}))
-        cs._wait_for_ha(types.SimpleNamespace(server=SERVER_A, name="kea-a"), "dhcp6", [])
         cs._wait_for_ha(types.SimpleNamespace(server=SERVER_A, name="kea-a"), "d2", [])
         assert events == []
         assert clock.slept == []

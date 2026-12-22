@@ -99,3 +99,28 @@ class TestTheWorkflowRunsIt:
         assert "kea_write:" in ini
         conf = (REPO / "tests" / "kea_compat" / "conftest.py").read_text(encoding="utf-8")
         assert '"kea_write" in item.keywords' in conf
+
+
+class TestTheResultsTableKeysAreNodeIds:
+    """(Q282, V7) a row of the version x check table is a test's whole node id: the cases of one parametrized function are rows of their own, and a case only the file parser answers
+    is a SKIPPED row, never a passed one."""
+
+    CASE = "tests/kea_compat/test_q281_config6.py::TestTheRowsOnlyTheFileParserAnswersAreSkipped::test_a_row_the_file_parser_answers_is_skipped_never_passed"
+
+    def test_two_cases_of_one_function_are_two_rows_and_the_skipped_one_is_marked(self):
+        results = {
+            "3.0.5": {f"{self.CASE}[ddns-older-conflict-key]": "skipped", f"{self.CASE}[ddns-another]": "skipped"},
+            "3.2.1": {f"{self.CASE}[ddns-older-conflict-key]": "skipped", f"{self.CASE}[ddns-another]": "passed"},
+        }
+        rows = summarize.render(results).splitlines()
+        first = [r for r in rows if "[ddns-older-conflict-key]" in r]
+        second = [r for r in rows if "[ddns-another]" in r]
+        assert len(first) == 1 and len(second) == 1
+        assert first[0].endswith("| ⏭️ | ⏭️ |")
+        assert second[0].endswith("| ⏭️ | ✅ |")
+        assert "tests/kea_compat/" not in "\n".join(rows)
+
+    def test_the_hook_keys_a_result_by_its_node_id(self):
+        conf = (REPO / "tests" / "kea_compat" / "conftest.py").read_text(encoding="utf-8")
+        assert "data[report.nodeid] = outcome" in conf
+        assert 'report.nodeid.split("::")[-1]] = outcome' not in conf

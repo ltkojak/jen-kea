@@ -18,6 +18,12 @@ name: Kea compatibility
 # no driver for PostgreSQL: that leg proves it by running the rows that need no database of Jen's own (what Kea itself answers, the API engine alone, the
 # reservations through Kea's host commands and the configuration file) against a Kea whose lease-database and hosts-database are of type postgresql. If the image
 # lacks libdhcp_pgsql.so the leg builds its own from the same base with that one package added and says so; a leg that cannot start fails in its first step.
+# Q282: the steps that WRITE have daemons of their OWN, apart from the leg's (tests/kea_compat/own_daemons.py): kea-dhcp4 `kea4w` (:8024) and kea-dhcp6 `kea6w` (:8036), each on a persisted lease file with the configuration directory
+# read-write from the start (steps "Start kea-dhcp4 for the write step" and "Start kea-dhcp6 for the write step"; the last steps "kea-dhcp4 for the write step started" and "kea-dhcp6 for the write step started" fail a leg
+# that lacks one). Row 10 of tests/kea_compat/test_config_write.py (Jen's own kea_api_config.apply over kea-dhcp6) runs on `kea6w`, never on `kea6f` (:8016, the lease-file daemon the IPv6 files read). The step "Configuration over
+# the API on daemons of their own" runs tests/kea_compat/test_q282_writes.py (a refused `config-set` is followed by the previous configuration, with its control; the API-only guard) and test_q282_helper6.py (the helper's build 23
+# `config-loaded` for a kea-dhcp6 file against the real daemon) in its own results column `<tag>-write`. A PAIR of kea-dhcp6 daemons (`kea6ha-a`, `kea6ha-b`, :8046 and :8056, the HA listeners :8501 and :8502, hot-standby; the step
+# "Start a kea-dhcp6 HA pair", failed by "kea-dhcp6 HA pair started") is read by Jen's HA readers in the step "Jen's HA readers on a kea-dhcp6 pair" (column `<tag>-ha6`); the no-hook class of the same file runs in the three IPv6 runs.
 # Q281: tests/kea_compat/test_q281_config6.py (the configuration Jen's IPv6 option, client-class and DDNS routes write, given to the real kea-dhcp6 with `config-test`, read-only, and the documents the pages refuse, which Kea must refuse too, and the ones only the pages refuse, answered per release line from the facts; the calls are the recorded ones of tests/vectors/q281_config6.json) runs in all three IPv6 runs of a leg and, as part of tests/kea_compat, in the main run.
 # Q280: tests/kea_compat/test_q280_config6.py (the configuration Jen's IPv6 subnet, shared-network and delegated-prefix routes write, given to the real kea-dhcp6 with `config-test`, read-only, and the documents the Subnets page refuses, which Kea must refuse too; the calls are the recorded ones of tests/vectors/q280_config6.json) runs in all three IPv6 runs of a leg and, as part of tests/kea_compat, in the main run.
 # Q279: tests/kea_compat/test_q279_api6.py (Jen's six IPv6 REST routes, through a Flask test client, against the real kea-dhcp6 of each run: the database daemon, the lease-file daemon and the daemon with no hook library) runs in all three IPv6 runs of a leg, exactly where test_q278_monitoring.py does; its rows are the file's tests in each column of the table. The plugin reads' compat classes (test_lease6_reads.py, test_reservations6.py) run in the main run and in the lease-file run.
@@ -429,7 +435,7 @@ jobs:
           KEA_COMPAT_VERSION: ${{ matrix.kea }}-leasefile
           KEA_COMPAT_RESULTS: ${{ github.workspace }}/results/${{ matrix.tag }}-leasefile.json
           KEA_COMPAT_DB_HOST: ''
-        run: python -m pytest tests/kea_compat/test_lease6_reads.py tests/kea_compat/test_reservations6.py tests/kea_compat/test_q278_monitoring.py tests/kea_compat/test_q279_api6.py tests/kea_compat/test_q280_config6.py tests/kea_compat/test_q281_config6.py -m kea_compat -v
+        run: python -m pytest tests/kea_compat/test_lease6_reads.py tests/kea_compat/test_reservations6.py tests/kea_compat/test_q278_monitoring.py tests/kea_compat/test_q279_api6.py tests/kea_compat/test_q280_config6.py tests/kea_compat/test_q281_config6.py tests/kea_compat/test_q282_ha6.py::TestAKeaDhcp6WithNoHaHook -m kea_compat -v
 
       # (Q278, BZ4) the same two things against the kea-dhcp6 started with NO hook library (:8026, no database, no lease commands): the class of test_lease6_reads.py that needs the hook's ABSENCE
       # (KEA_COMPAT_NO_LEASE_CMDS=1 is what lets it run: it skipped in every leg until now), and the monitoring file (is it up with a version line of the leg's version, are its pool sizes the daemon's own
@@ -447,7 +453,125 @@ jobs:
           KEA_COMPAT_RESULTS: ${{ github.workspace }}/results/${{ matrix.tag }}-nohook.json
           KEA_COMPAT_DB_HOST: ''
           KEA_COMPAT_NO_LEASE_CMDS: '1'
-        run: python -m pytest tests/kea_compat/test_lease6_reads.py::TestARealKeaDhcp6WithoutTheHook tests/kea_compat/test_q278_monitoring.py tests/kea_compat/test_q279_api6.py tests/kea_compat/test_q280_config6.py tests/kea_compat/test_q281_config6.py -m kea_compat -v
+        run: python -m pytest tests/kea_compat/test_lease6_reads.py::TestARealKeaDhcp6WithoutTheHook tests/kea_compat/test_q278_monitoring.py tests/kea_compat/test_q279_api6.py tests/kea_compat/test_q280_config6.py tests/kea_compat/test_q281_config6.py tests/kea_compat/test_q282_ha6.py::TestAKeaDhcp6WithNoHaHook -m kea_compat -v
+
+      # (Q282, V1) the OWN daemons of the write steps, started before the first of them. Each is the same image as the leg's, `memfile` leases PERSISTED in a file of its own (the measurement of a refused `config-set`
+      # that leaves the daemon with no lease manager used a persisted file), `"interfaces": []`, the leg's basic-authentication files, an HTTP control socket and a unix one, and its configuration directory
+      # mounted READ-WRITE (the directory is mode 777 and the file 666, so a `config-write` never depends on the account the daemon runs as; the tests put the file back). `kea4w` is kea-dhcp4 on :8024, `kea6w` is kea-dhcp6
+      # on :8036; never `kea6f` (:8016), whose daemon the IPv6 files read. Allowed to fail like the others, and failed by the steps at the end that name them.
+      - name: Start kea-dhcp4 for the write step
+        id: kea4w
+        continue-on-error: true
+        run: |
+          mkdir -p kea4w-conf kea4w-run
+          chmod 750 kea4w-run  # Kea refuses a socket directory more relaxed than 750
+          python -m tests.kea_compat.own_daemons kea4w > kea4w-conf/kea-dhcp4.conf
+          cp kea-conf/jen-api.user kea-conf/jen-api.pw kea4w-conf/
+          chmod 644 kea4w-conf/jen-api.user kea4w-conf/jen-api.pw
+          chmod 666 kea4w-conf/kea-dhcp4.conf
+          chmod 777 kea4w-conf
+          docker run -d --name kea4w --network host \
+            -v "$PWD/kea4w-run:/var/run/kea" \
+            -v "$PWD/kea4w-conf:/etc/kea" \
+            --entrypoint kea-dhcp4 "$IMAGE" -c /etc/kea/kea-dhcp4.conf
+          for i in $(seq 1 30); do
+            if curl -sf -m 2 -H 'Content-Type: application/json' \
+                 -u jen:jen_api_pw -d '{"command":"version-get"}' http://127.0.0.1:8024/ >/dev/null; then
+              echo "kea-dhcp4 for the write step answered after ${i}s"
+              echo "KEA_COMPAT_URL4W=http://127.0.0.1:8024/" >> "$GITHUB_ENV"
+              echo "KEA_COMPAT_CONF4W=$PWD/kea4w-conf/kea-dhcp4.conf" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::kea-dhcp4 for the write step ${{ matrix.kea }} never answered on :8024"
+          docker logs kea4w
+          exit 1
+
+      - name: Start kea-dhcp6 for the write step
+        id: kea6w
+        continue-on-error: true
+        run: |
+          if [ -z "${KEA_COMPAT_IMAGE6:-}" ]; then
+            echo "::error::No kea-dhcp6 image: the step 'Start kea-dhcp6' did not export KEA_COMPAT_IMAGE6, and this daemon runs the same image."
+            exit 1
+          fi
+          mkdir -p kea6w-conf kea6w-run
+          chmod 750 kea6w-run  # Kea refuses a socket directory more relaxed than 750
+          python -m tests.kea_compat.own_daemons kea6w > kea6w-conf/kea-dhcp6.conf
+          cp kea-conf/jen-api.user kea-conf/jen-api.pw kea6w-conf/
+          chmod 644 kea6w-conf/jen-api.user kea6w-conf/jen-api.pw
+          chmod 666 kea6w-conf/kea-dhcp6.conf
+          chmod 777 kea6w-conf
+          docker run -d --name kea6w --network host \
+            -v "$PWD/kea6w-run:/var/run/kea" \
+            -v "$PWD/kea6w-conf:/etc/kea" \
+            --entrypoint kea-dhcp6 "$KEA_COMPAT_IMAGE6" -c /etc/kea/kea-dhcp6.conf
+          for i in $(seq 1 30); do
+            if curl -sf -m 2 -H 'Content-Type: application/json' \
+                 -u jen:jen_api_pw -d '{"command":"version-get"}' http://127.0.0.1:8036/ >/dev/null; then
+              echo "kea-dhcp6 for the write step answered after ${i}s, image $KEA_COMPAT_IMAGE6"
+              # the helper's `config-loaded` twin asks the daemon's own unix socket from the runner (the same step the leg's kea-dhcp4 takes)
+              docker exec -u root kea6w chmod 666 /var/run/kea/kea6w-ctrl.sock || true
+              echo "KEA_COMPAT_URL6W=http://127.0.0.1:8036/" >> "$GITHUB_ENV"
+              echo "KEA_COMPAT_CONF6W=$PWD/kea6w-conf/kea-dhcp6.conf" >> "$GITHUB_ENV"
+              echo "KEA_COMPAT_SOCK6W=$PWD/kea6w-run/kea6w-ctrl.sock" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::kea-dhcp6 for the write step ${{ matrix.kea }} never answered on :8036"
+          docker logs kea6w
+          exit 1
+
+      # (Q282, V4) a PAIR of kea-dhcp6 daemons, hot-standby, on one address: each its own container, HTTP control socket (:8046, :8056) and HA listener (:8501, :8502, the peers' URLs), the same image as the others (the step
+      # asks it for `libdhcp_ha.so` and `libdhcp_stat_cmds.so` by file name and says so when it lacks one), the timings of tests/kea_compat/own_daemons.py (the `mua0` set of pass/q282/s2 part G: a survivor reaches
+      # `partner-down` in a few seconds). The run "Jen's HA readers on a kea-dhcp6 pair" shuts the second one down with Kea's own `shutdown` command, so nothing after it asks them.
+      - name: Start a kea-dhcp6 HA pair
+        id: kea6ha
+        continue-on-error: true
+        run: |
+          if [ -z "${KEA_COMPAT_IMAGE6:-}" ]; then
+            echo "::error::No kea-dhcp6 image: the step 'Start kea-dhcp6' did not export KEA_COMPAT_IMAGE6, and the pair runs the same image."
+            exit 1
+          fi
+          for lib in libdhcp_ha.so libdhcp_stat_cmds.so libdhcp_lease_cmds.so; do
+            if ! docker run --rm --entrypoint ash "$KEA_COMPAT_IMAGE6" -c "test -e /usr/lib/kea/hooks/$lib"; then
+              echo "::error::The kea-dhcp6 image $KEA_COMPAT_IMAGE6 has no /usr/lib/kea/hooks/$lib: the HA pair cannot be started."
+              exit 1
+            fi
+          done
+          for side in a b; do
+            mkdir -p kea6ha-$side-conf kea6ha-$side-run
+            chmod 750 kea6ha-$side-run  # Kea refuses a socket directory more relaxed than 750
+            python -m tests.kea_compat.own_daemons kea6ha-$side > kea6ha-$side-conf/kea-dhcp6.conf
+            cp kea-conf/jen-api.user kea-conf/jen-api.pw kea6ha-$side-conf/
+            chmod 644 kea6ha-$side-conf/kea-dhcp6.conf kea6ha-$side-conf/jen-api.user kea6ha-$side-conf/jen-api.pw
+            docker run -d --name kea6ha-$side --network host \
+              -v "$PWD/kea6ha-$side-run:/var/run/kea" \
+              -v "$PWD/kea6ha-$side-conf:/etc/kea:ro" \
+              --entrypoint kea-dhcp6 "$KEA_COMPAT_IMAGE6" -c /etc/kea/kea-dhcp6.conf
+          done
+          for port in 8046 8056; do
+            answered=""
+            for i in $(seq 1 30); do
+              if curl -sf -m 2 -H 'Content-Type: application/json' \
+                   -u jen:jen_api_pw -d '{"command":"version-get"}' "http://127.0.0.1:$port/" >/dev/null; then
+                answered=1
+                break
+              fi
+              sleep 1
+            done
+            if [ -z "$answered" ]; then
+              echo "::error::a kea-dhcp6 of the HA pair ${{ matrix.kea }} never answered on :$port"
+              docker logs kea6ha-a
+              docker logs kea6ha-b
+              exit 1
+            fi
+          done
+          echo "the kea-dhcp6 HA pair answered, image $KEA_COMPAT_IMAGE6"
+          echo "KEA_COMPAT_URL6HA_A=http://127.0.0.1:8046/" >> "$GITHUB_ENV"
+          echo "KEA_COMPAT_URL6HA_B=http://127.0.0.1:8056/" >> "$GITHUB_ENV"
 
       # Q211 - Jen's own mutation over the daemon's API on real Kea: config-get is not redacted, config-set applies live and moves the digest, config-write persists
       # across a restart, a bad config-set leaves the old one serving, config-write is confined to the -c file's directory, the digest is the only concurrency guard,
@@ -466,6 +590,32 @@ jobs:
           KEA_COMPAT_RUN_DIR: ${{ github.workspace }}/kea-run
           KEA_COMPAT_WRITE_OUT: ${{ github.workspace }}/results/config-write-${{ matrix.tag }}.json
         run: python -m pytest tests/kea_compat/test_config_write.py -m kea_write -v
+
+      # (Q282, V2, V3, V5) Jen's own `kea_api_config.apply` against a REAL kea-dhcp4 and a REAL kea-dhcp6 of their own (`kea4w`, `kea6w`): a refused `config-set` is followed by the previous configuration (the three cases
+      # of pass/q282/s2 part F, each with its control: the same document sent raw), the API-only guard refuses a candidate that would take the control channel away before anything is sent, and the helper's build 23
+      # `config-loaded` answers for a kea-dhcp6 file (tests/kea_compat/test_q282_writes.py, test_q282_helper6.py), and tests/kea_compat/test_q282_defaults6.py records the defaults kea-dhcp6 writes out (a `config-set` of a rich and of a minimal document) against `jen/data/kea_defaults6_*.json` and `config-set`s a subnet's lifetime edited by Jen on both daemons. Its own results column, `<tag>-write`. Each test puts the daemon and its file back.
+      - name: Configuration over the API on daemons of their own
+        if: always()
+        env:
+          KEA_COMPAT_URL: http://127.0.0.1:8004/
+          KEA_COMPAT_USER: jen
+          KEA_COMPAT_PASS: jen_api_pw
+          KEA_COMPAT_VERSION: ${{ matrix.kea }}-write
+          KEA_COMPAT_RESULTS: ${{ github.workspace }}/results/${{ matrix.tag }}-write.json
+        run: python -m pytest tests/kea_compat/test_q282_writes.py tests/kea_compat/test_q282_helper6.py tests/kea_compat/test_q282_defaults6.py -m kea_write -v
+
+      # (Q282, V4) Jen's HA readers against the real kea-dhcp6 PAIR: `hot-standby` on both servers with the roles and scopes of part G, `ha_config` of the configuration, and `partner-down` on the survivor after Kea's own
+      # `shutdown` of the partner. KEA_COMPAT_HA6_RUN=1 is what lets the pair's class run: it is set here and nowhere else, so the three IPv6 runs (which run the no-hook class of the file) never shut the pair down.
+      - name: Jen's HA readers on a kea-dhcp6 pair
+        if: always() && steps.kea6ha.outcome == 'success'
+        env:
+          KEA_COMPAT_URL: http://127.0.0.1:8004/
+          KEA_COMPAT_USER: jen
+          KEA_COMPAT_PASS: jen_api_pw
+          KEA_COMPAT_VERSION: ${{ matrix.kea }}-ha6
+          KEA_COMPAT_RESULTS: ${{ github.workspace }}/results/${{ matrix.tag }}-ha6.json
+          KEA_COMPAT_HA6_RUN: '1'
+        run: python -m pytest tests/kea_compat/test_q282_ha6.py::TestARealKeaDhcp6HotStandbyPair -m kea_compat -v
 
       # Q268 - reservations in Kea's configuration FILE, written by Jen's own change set (host_writes.config_add / config_replace / config_delete over
       # kea_changeset.apply_change) against the real daemon, and what `reservation-get-page` answers on a Kea with no hosts database
@@ -514,6 +664,10 @@ jobs:
           docker logs kea6 > results/kea6-${{ matrix.tag }}.log 2>&1 || true
           docker logs kea6f > results/kea6f-${{ matrix.tag }}.log 2>&1 || true
           docker logs kea6n > results/kea6n-${{ matrix.tag }}.log 2>&1 || true
+          docker logs kea4w > results/kea4w-${{ matrix.tag }}.log 2>&1 || true
+          docker logs kea6w > results/kea6w-${{ matrix.tag }}.log 2>&1 || true
+          docker logs kea6ha-a > results/kea6ha-a-${{ matrix.tag }}.log 2>&1 || true
+          docker logs kea6ha-b > results/kea6ha-b-${{ matrix.tag }}.log 2>&1 || true
 
       - name: Upload results
         if: always()
@@ -542,6 +696,25 @@ jobs:
         if: always() && steps.kea6n.outcome == 'failure'
         run: |
           echo "::error::kea-dhcp6 with no hook libraries ${{ matrix.kea }} did not start in this leg (step 'Start kea-dhcp6 with no hook libraries'): the monitoring of a kea-dhcp6 with no hooks and the lease readers' refusal that names the missing hook were skipped, not proven."
+          exit 1
+
+      # (Q282) the same for the daemons of the write steps and the pair
+      - name: kea-dhcp4 for the write step started
+        if: always() && steps.kea4w.outcome == 'failure'
+        run: |
+          echo "::error::kea-dhcp4 for the write step ${{ matrix.kea }} did not start in this leg (step 'Start kea-dhcp4 for the write step'): the refused-set rows of kea-dhcp4 were skipped, not proven."
+          exit 1
+
+      - name: kea-dhcp6 for the write step started
+        if: always() && steps.kea6w.outcome == 'failure'
+        run: |
+          echo "::error::kea-dhcp6 for the write step ${{ matrix.kea }} did not start in this leg (step 'Start kea-dhcp6 for the write step'): row 10 of the write step, the refused-set rows of kea-dhcp6 and the helper's config-loaded for kea-dhcp6 were skipped, not proven."
+          exit 1
+
+      - name: kea-dhcp6 HA pair started
+        if: always() && steps.kea6ha.outcome == 'failure'
+        run: |
+          echo "::error::the kea-dhcp6 HA pair ${{ matrix.kea }} did not start in this leg (step 'Start a kea-dhcp6 HA pair'): Jen's HA readers were not run against a pair, not proven."
           exit 1
 
   summary:

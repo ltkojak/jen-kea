@@ -81,7 +81,8 @@ def test_the_ip_version_switch_macro_renders_what_the_pasted_block_rendered(path
         + path
         + "') }}"
     ).render(**ctx)
-    assert new.strip() == old.strip()
+    # (Q282) the active link carries aria-current="page" now; written before href, so taking it out leaves the markup the pasted block had
+    assert new.replace(' aria-current="page"', "").strip() == old.strip()
 
 
 OLD_PASSKEY_B64 = """    function b64urlToBytes(s) {

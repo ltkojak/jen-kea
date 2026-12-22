@@ -360,6 +360,8 @@ def api_v1_servers():
                 entry["kea6"] = _kea6_of(
                     s["server"]
                 )  # (Q279) only while IPv6 is on: an IPv4-only install's answer is what it was
+                # (Q282) kea-dhcp6's own HA state: a string when its `ha-heartbeat` named one, null when it was not asked, did not answer or runs no HA
+                entry["kea6"]["ha_state"] = s.get("ha6_state")
             result.append(entry)
     except __store.SAID_WHY as e:
         return _store_said_why(e)

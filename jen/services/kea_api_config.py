@@ -19,7 +19,11 @@ What this module knows of Kea, from the rows of `tests/kea_compat/test_config_wr
   - `config-get` is not redacted (database passwords in plain text): a reply is NEVER logged, nor is a `config-set` payload; this module logs command names and digests only.
   - the digest is under `arguments.hash` on `config-get`, `config-set` and `config-hash-get`; Jen cannot compute it, so it is only ever compared with another digest the daemon gave.
   - Kea has NO compare-and-set (a stale `config-set` is accepted): `apply` compares first, and the daemon's own `config-get` afterward is the record.
-  - a refused `config-set` leaves the old configuration serving - but ISC says the server can also stop; so a refusal is followed by a question, never assumed.
+  - a refused `config-set` does NOT always leave the old configuration serving (Q282, T11; lane S2's records `F6-refused-set-*` in `pass/q282/s2/out/<version>/F-dhcp6.jsonl` and `F-dhcp4.jsonl`, the same on kea-dhcp4
+    and kea-dhcp6, on 3.0.5, 3.2.1 and 3.3.4; the process is alive in every case). (a) A parser refusal leaves the old document, its hash and a daemon that serves. (b) A lease-database or commit refusal
+    (`max-queue-size` 0 with updates on, a lease file in a missing directory) leaves the OLD document and the SAME hash and NO lease manager: the daemon cannot serve. (c) A D2-client start refusal (a `sender-ip`
+    that is not the host's) leaves the NEW document and a new hash although the set was refused. In (b) and (c) a `config-set` of the old document restores everything. So a refusal is followed by the previous
+    configuration sent again and proved by the daemon's own `config-get` (`_undo`), never by an assumption and never by a question whose answer (a digest) is the same in (a) and (b).
   - `config-write` (no filename) persists what runs, in place; a change a restart would lose did not stand.
 """
 
@@ -38,9 +42,9 @@ from jen.services import kea_host as _host
 
 logger = logging.getLogger(__name__)
 
-# dhcp4 only in 7.0.0-beta.1. ISC's own dhcp4 image has no kea-dhcp6 binary, so Q211's row 10 ("the same over dhcp6") could not be built against a real daemon (run 41703269176: `exec:
-# "kea-dhcp6": executable file not found`); dhcp6 joins D2 on the file path in this beta, and `kea_changeset._transport` says so for every service this module does not serve.
-SERVICE_KEY = {"dhcp4": "Dhcp4"}
+# (Q282) kea-dhcp6 takes the path kea-dhcp4 has, by parameter: this table is what "served over the API" means, and `kea_changeset._transport` says `file` or `off` for every service not in it
+# (D2 stays there). Until 7.4.0-beta.3 it held kea-dhcp4 only: ISC's own dhcp4 image has no kea-dhcp6 binary, so Q211's row 10 could not be built against a real daemon (run 41703269176).
+SERVICE_KEY = {"dhcp4": "Dhcp4", "dhcp6": "Dhcp6"}
 
 # Kea cuts a control connection at 10 s (not configurable); one second more than that is the whole wait, and a test narrows it.
 COMMAND_TIMEOUT = 15
@@ -52,15 +56,45 @@ PENDING = "pending"
 TRANSPORTS = ("api", "file", "off")
 
 
-def declared_transport(server: dict) -> str:
+def server_is_read_only(server: dict) -> bool:
+    """(Q282, T1) Is the server's own `config_transport` set to something other than `api` or `file` - `off`, or a value that reads as `off`? Absent or blank is not: it is today's behavior. Read-only covers both daemons."""
+    raw = server.get("config_transport")
+    return not (raw is None or str(raw).strip() == "") and str(raw).strip() not in ("api", "file")
+
+
+def declared_transport(server: dict, service: str = "dhcp4") -> str:
     """The server's `config_transport` setting, in ONE place (the change set, the file path's choke point and the capability badge all read it here): `api | file | off`. ABSENT (or blank) is exactly
     today's behavior - `file` when the server has an SSH host, `off` when it has none (an API-only server was never a write target and stays one until its operator switches it). A value that is not
-    one of the three, spelled exactly, reads as `off`: `API`, `yes` and `ssh` are mistakes, and a mistake never grants a write path."""
+    one of the three, spelled exactly, reads as `off`: `API`, `yes` and `ssh` are mistakes, and a mistake never grants a write path.
+
+    (Q282, T1) Each daemon has its own write mode. For `dhcp6` the answer is: `off` when the server's `config_transport` is `off` (or is a value that reads as `off`); `api` when the server's
+    `config_transport6` is exactly `api`; else what kea-dhcp6 has always had, `file` with an SSH host and `off` without. So a server whose kea-dhcp4 is on Live API keeps kea-dhcp6 on the file
+    path until a superadmin switches kea-dhcp6 too, and the server's Read-only still covers both daemons. Any other service reads as kea-dhcp4 does."""
     raw = server.get("config_transport")
-    if raw is None or str(raw).strip() == "":
+    absent = raw is None or str(raw).strip() == ""
+    if service == "dhcp6":
+        if server_is_read_only(server):
+            return "off"
+        if str(server.get("config_transport6") or "").strip() == "api":
+            return "api"
+        return "file" if server.get("ssh_host") else "off"
+    if absent:
         return "file" if server.get("ssh_host") else "off"
     value = str(raw).strip()
     return value if value in TRANSPORTS else "off"
+
+
+def _for(service: str) -> dict:
+    """(Q282, T3) The keyword a call carries for a daemon other than kea-dhcp4: nothing for `dhcp4`, so every call kea-dhcp4 makes is the call it made before this release (a caller, or a test, that
+    stands in for `stored_probe(server_id)`, `probe_gate(server, source)` or `_bound(server)` is still called exactly so), and `service=` for the daemon that is not."""
+    return {} if service == "dhcp4" else {"service": service}
+
+
+def dhcp6_address(server: dict) -> str:
+    """The address kea-dhcp6 is asked at on `server` (`kea.configured_url`: the server's `api6_url`, which is its `api_url` in Control Agent mode), or `""` when it has none."""
+    return (
+        server.get("api6_url", "") or ""
+    )  # `kea.configured_url(server, "dhcp6")` for a server dict, and a dict read: the gate reaches nothing remote (`tests/test_the_gate_is_a_read.py`)
 
 
 def endpoint_key(url) -> str:
@@ -78,13 +112,17 @@ def endpoint_key(url) -> str:
         return text.lower()
 
 
-def shares_endpoint(server: dict, servers) -> bool:
+def _endpoint_of(server: dict, service: str) -> str:
+    """(Q282, T3) The endpoint a daemon is reached at: kea-dhcp4's `api_url`, kea-dhcp6's resolved address (`dhcp6_address`)."""
+    return endpoint_key(dhcp6_address(server) if service == "dhcp6" else server.get("api_url"))
+
+
+def shares_endpoint(server: dict, servers, service: str = "dhcp4") -> bool:
     """Does another server of `servers` name the same Kea endpoint as `server`? (Two sections on one daemon make every change set abort with "changed since you started": the second server's write sees the
-    first's.)"""
-    mine = endpoint_key(server.get("api_url"))
+    first's.) (Q282) For `dhcp6` the endpoints compared are the two servers' kea-dhcp6 addresses."""
+    mine = _endpoint_of(server, service)
     return bool(mine) and any(
-        s is not server and s.get("id") != server.get("id") and endpoint_key(s.get("api_url")) == mine
-        for s in servers or []
+        s is not server and s.get("id") != server.get("id") and _endpoint_of(s, service) == mine for s in servers or []
     )
 
 
@@ -143,6 +181,33 @@ RENAMED_KEYS = {"hosts-database": "hosts-databases", "control-socket": "control-
 # here, named, never a wider rule (Q216 BF5, Q217 AB15).
 SPACE_INSENSITIVE_PATHS = frozenset({"subnet4[].pools[].pool", "subnet6[].pools[].pool", "subnet6[].pd-pools[].prefix"})
 _INDEX = re.compile(r"\[\d+\]")
+# (Q282, T12) The identifier of kea-dhcp6's `server-id` is hexadecimal and `config-get` writes it in CAPITALS whatever the file said (`02aaa00017b1` is `02AAA00017B1`; the pass on Q281, lane S2, all of 3.0.5, 3.2.1 and 3.3.4,
+# and the real run of this Q). A file a person wrote in lower case, which the daemon loaded, was therefore never "the daemon's configuration". The rule is for a string at THIS path of the section (`Dhcp6.server-id.identifier`
+# or the path without its section) and nowhere else, and compares the characters of one hexadecimal string without their case.
+CASE_INSENSITIVE_PATHS = frozenset({"server-id.identifier"})
+
+
+def _case_insensitive(path: str) -> bool:
+    blank = _INDEX.sub("[]", path)
+    return any(
+        blank == known or blank == f"{key}.{known}" for known in CASE_INSENSITIVE_PATHS for key in SERVICE_KEY.values()
+    )
+
+
+#: THE one reading of a pool string lives in the pure module `kea_config_edit` (it needs `ipaddress`, which this module does not import)
+_pool_range = _edit.pool_range
+
+
+def _same_pool(running: str, candidate: str) -> bool:
+    """(Q282, T12) Two spellings of one pool: `config-get` reports a range that is exactly a prefix AS the prefix (`2001:db8:5::100-2001:db8:5::1ff` is `2001:db8:5::100/120`; kea-dhcp4 and kea-dhcp6 on
+    3.0.5, 3.2.1 and 3.3.4 alike, lane S2's F10 and this Q's real run). The same first and last address, in one family, is one pool; a string that is not a pool is only ever equal to itself."""
+    a, b = _pool_range(running), _pool_range(candidate)
+    return a is not None and a == b
+
+
+def _is_pool_path(path: str) -> bool:
+    blank = _INDEX.sub("[]", path)
+    return blank.endswith("pools[].pool") and "pd-pools" not in blank and "user-context" not in blank
 
 
 def _space_insensitive(path: str) -> bool:
@@ -233,6 +298,13 @@ OMITTED_AT_DEFAULT = {
 _MISSING = object()
 
 
+def _comment_moved(running: dict, key: str, value: object) -> bool:
+    """(Q282, T12) `config-get` does not keep a `comment` key: Kea's parser moves it into the object's `user-context` (`{"comment": "..."}`; the pass on Q281, lane S2, kea-dhcp4 and kea-dhcp6 on 3.0.5, 3.2.1 and 3.3.4
+    alike). A file that says `comment` at one object is carried by a daemon whose SAME object holds that text at `user-context.comment`, and by nothing else."""
+    context = running.get("user-context")
+    return key == "comment" and isinstance(value, str) and isinstance(context, dict) and context.get("comment") == value
+
+
 def _walk(running: object, candidate: object, under: str | None = None, path: str = ""):
     """THE one walk (Q217 BG3 b): `None` when the configuration the daemon RUNS carries everything the candidate said, else `(path, candidate_leaf, running_leaf)` for the FIRST thing it does not -
     the path built as the walk descends (`Dhcp4.subnet4[2].pools[0].pool`; the caller prefixes the section). `config-get` returns the daemon's configuration with Kea's own defaults written out (45 keys
@@ -264,6 +336,8 @@ def _walk(running: object, candidate: object, under: str | None = None, path: st
                     v,
                     renamed,
                 )  # (Q218 BH5 c, AC16) the daemon runs MORE (or fewer) than the one the file says: named by its count, never "nothing"
+            if _comment_moved(running, k, v):
+                continue
             if (
                 under == "interfaces-config"
                 and k in OMITTED_AT_DEFAULT
@@ -287,6 +361,10 @@ def _walk(running: object, candidate: object, under: str | None = None, path: st
     if isinstance(running, str) and isinstance(candidate, str):
         if _space_insensitive(path):
             same = running.replace(" ", "") == candidate.replace(" ", "")
+            if not same and _is_pool_path(path):
+                same = _same_pool(running, candidate)
+        elif _case_insensitive(path):
+            same = running.upper() == candidate.upper()
         elif _is_reservation_identifier(path):
             same = _same_identifier(running, candidate)
         else:
@@ -325,6 +403,14 @@ def _same_scalar(a: object, b: object) -> bool:
     return type(a) is type(b) and a == b
 
 
+_BOUND_OF = {
+    "min-valid-lifetime": "valid-lifetime",
+    "max-valid-lifetime": "valid-lifetime",
+    "min-preferred-lifetime": "preferred-lifetime",
+    "max-preferred-lifetime": "preferred-lifetime",
+}
+
+
 def _is_default(path: str, value: object, defaults: frozenset, chain: tuple = ()) -> bool:
     """Is a key the daemon runs and the file does not say one of Kea's own written-out defaults? (Q217 row 1 of the second pass; Q218 D1.) Its path must be in the vector AND its VALUE must be what a
     default is: an empty list, an object whose every child is itself a default, the recorded list for a list that Kea defaults to non-empty - so a populated `option-data`, `reservations`, `relay` or
@@ -339,16 +425,31 @@ def _is_default(path: str, value: object, defaults: frozenset, chain: tuple = ()
         return all(_is_default(f"{path}.{k}", v, defaults, chain + (value,)) for k, v in value.items())
     if isinstance(value, list):
         return not value or getattr(defaults, "populated", {}).get(blank) == value
+    key = re.split(r"[.\[\]]+", path)[-1]
+    lifetime = _BOUND_OF.get(key)
+    if lifetime is not None:
+        # (Q282, T12, T13) `config-get` writes `min-<lifetime>` and `max-<lifetime>` into a subnet, a shared network and the section, each equal to the lifetime in force there (kea-dhcp4 and kea-dhcp6 on
+        # 3.0.5, 3.2.1 and 3.3.4; lane S1's part H): the daemon's rendering of the lifetime, a default exactly while it says what the lifetime says
+        for scope in reversed(chain):
+            if isinstance(scope, dict) and lifetime in scope:
+                return _same_scalar(scope[lifetime], value)
     scalars = getattr(defaults, "scalars", None)
     if scalars is None:
         return True
-    key = re.split(r"[.\[\]]+", path)[-1]
     for scope in reversed(chain[:-1]):
         if isinstance(scope, dict) and key in scope:
             return _same_scalar(
                 scope[key], value
             )  # (Q219, AD1) Kea inherits an omitted scalar from the NEAREST scope above that carries it: that scope decides, never a value some recording saw
     return blank in scalars and _same_scalar(scalars[blank], value)
+
+
+def _option_key_derived(path: str, key: str, candidate: dict) -> bool:
+    """(Q282, T12) An option written by its `code` comes back with its `name`, and one written by its `name` with its `code` (lane S2's P0; kea-dhcp4 and kea-dhcp6 on 3.0.5, 3.2.1 and 3.3.4 alike): the
+    other half of the pair is Kea reading its own table, never a key a person deleted. The entry at an `option-data` list that says one of the two does not lack the other."""
+    blank = _INDEX.sub("[]", path)
+    other = {"name": "code", "code": "name"}.get(key)
+    return other is not None and other in candidate and blank.endswith("option-data[]." + key)
 
 
 def _lacks(running: object, candidate: object, defaults: frozenset, path: str = "", scope: tuple = ()):
@@ -361,7 +462,20 @@ def _lacks(running: object, candidate: object, defaults: frozenset, path: str = 
             here = f"{path}.{k}" if path else k
             if k in running:
                 accounted.add(k)
-                found = _lacks(running[k], v, defaults, here, scope + (running,))
+                seen = running[k]
+                if (
+                    k == "user-context"
+                    and isinstance(seen, dict)
+                    and isinstance(v, dict)
+                    and "comment" not in v
+                    and "comment" in candidate
+                ):
+                    seen = {
+                        kk: vv
+                        for kk, vv in seen.items()
+                        if kk != "comment" or not _comment_moved(running, "comment", candidate["comment"])
+                    }
+                found = _lacks(seen, v, defaults, here, scope + (running,))
                 if found is not None:
                     return found
                 continue
@@ -380,6 +494,15 @@ def _lacks(running: object, candidate: object, defaults: frozenset, path: str = 
             if k in accounted:
                 continue
             here = f"{path}.{k}" if path else k
+            if (
+                k == "user-context"
+                and isinstance(v, dict)
+                and set(v) == {"comment"}
+                and _comment_moved(running, "comment", candidate.get("comment"))
+            ):
+                continue  # (the text the file says as `comment`: see `_comment_moved`)
+            if _option_key_derived(here, k, candidate):
+                continue
             if _is_default(here, v, defaults, scope + (running,)):
                 continue
             return (here, _MISSING, v)
@@ -503,19 +626,29 @@ def difference_text(
 # ── Kea's written-out defaults, per minor version (Q217 AB6) ─────────────────────────────────────────────────────────────
 # `config-get` writes Kea's defaults out, so "the daemon runs a key the file does not say" is a deletion only when that key is NOT one of them. The set is the daemon's own answer, never a guess:
 # `tests/kea_compat/test_config_write.py` row 12 sends a rich minimal configuration, reads `config-get`, and records every key path that appeared and was not sent; the recorded file is committed
-# under `jen/data/` (keys only, one per Kea minor, dhcp4) and the row FAILS when the daemon's answer differs from it, so a Kea release that adds a default is caught by the weekly run.
+# under `jen/data/` (keys only, one per Kea minor and per service: `kea_defaults_` is kea-dhcp4's, `kea_defaults6_` kea-dhcp6's, Q282) and the row FAILS when the daemon's answer differs from it, so a Kea release that adds a default is caught by the weekly run.
 KEA_DEFAULTS_DIR = pathlib.Path(__file__).resolve().parent.parent / "data"
 _VERSION = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
 _VECTOR_NAME = re.compile(r"kea_defaults_(\d+)\.(\d+)\.json")
+# (Q282, T12) the same recording for kea-dhcp6, in files of their own: the daemon writes out other keys (`preferred-lifetime`, `pd-pools`, `server-id`...) and none of dhcp4's `subnet4[]...`. The dhcp4 name,
+# its regex and the way it is loaded are exactly as they were; a service's files are never read for the other.
+_VECTOR_NAME6 = re.compile(r"kea_defaults6_(\d+)\.(\d+)\.json")
+_VECTOR_PREFIX = {"dhcp4": "kea_defaults_", "dhcp6": "kea_defaults6_"}
 
 
-def vector_path(major: int, minor: int) -> pathlib.Path:
-    return KEA_DEFAULTS_DIR / f"kea_defaults_{major}.{minor}.json"
+def vector_path(major: int, minor: int, service: str = "dhcp4") -> pathlib.Path:
+    return KEA_DEFAULTS_DIR / f"{_VECTOR_PREFIX[service]}{major}.{minor}.json"
 
 
-def load_vector(version: str, directory: pathlib.Path | None = None) -> tuple[frozenset | None, str]:
+def load_vector(
+    version: str, directory: pathlib.Path | None = None, service: str = "dhcp4"
+) -> tuple[frozenset | None, str]:
     """`(paths, vector_name)` for a Kea version text: the vector of its own major.minor, else the nearest LOWER minor of the same major (a newer Kea that has not been recorded yet), else
-    `(None, "")` - nothing is known about its defaults and the reverse compare is not asked (Q217 AB6)."""
+    `(None, "")` - nothing is known about its defaults and the reverse compare is not asked (Q217 AB6). `service` picks the family of files (`kea_defaults_` for kea-dhcp4, `kea_defaults6_`
+    for kea-dhcp6, Q282 T12); an unknown service has none."""
+    name_pattern = _VECTOR_NAME if service == "dhcp4" else _VECTOR_NAME6 if service == "dhcp6" else None
+    if name_pattern is None:
+        return None, ""
     m = _VERSION.search(version or "")
     if not m:
         return None, ""
@@ -524,7 +657,7 @@ def load_vector(version: str, directory: pathlib.Path | None = None) -> tuple[fr
     best = None
     try:
         for entry in directory.iterdir():
-            f = _VECTOR_NAME.fullmatch(entry.name)
+            f = name_pattern.fullmatch(entry.name)
             if f and int(f.group(1)) == major and int(f.group(2)) <= minor:
                 key = int(f.group(2))
                 if best is None or key > best[0]:
@@ -572,14 +705,15 @@ def daemon_version(server: dict, service: str = "dhcp4") -> str:
 
 
 def defaults_for(server: dict, service: str = "dhcp4") -> tuple[frozenset | None, dict]:
-    """`(paths, facts)` for the daemon on `server`: its defaults vector (dhcp4 only; recorded per minor) and `{"version", "vector", "exact"}`. `paths` is None when the version is unknown or no vector
-    covers it, and the facts say which (the card reads them)."""
+    """`(paths, facts)` for the daemon on `server`: its defaults vector (recorded per minor and per service, Q282 T12) and `{"version", "vector", "exact"}`. `paths` is None when the version is unknown or
+    no vector covers it, and the facts say which (the card reads them)."""
     facts = {"version": "", "vector": "", "exact": False}
-    if service != "dhcp4":
+    if service not in _VECTOR_PREFIX:
         return None, facts
     version = daemon_version(server, service)
     facts["version"] = version
-    paths, name = load_vector(version)
+    # a dhcp4 call is exactly the call it was (a test that stands in for `load_vector` takes two arguments)
+    paths, name = load_vector(version, **({} if service == "dhcp4" else {"service": service}))
     facts["vector"] = name
     m = _VERSION.search(version)
     facts["exact"] = bool(paths is not None and m and name == f"{m.group(1)}.{m.group(2)}")
@@ -764,6 +898,14 @@ def file_proof(server: dict, service: str = "dhcp4", *, planned_sha: str | None 
             why=f"the file on {host} could not be read, so a write cannot be proved against it (check the SSH connection)",
         )
     sid = server.get("id")
+    if (
+        times is not None
+        and service == "dhcp6"
+        and not _host.helper_reads_dhcp6_clock((times or {}).get("helper_build"))
+    ):
+        # (Q282, T4) a helper below build 23 answers `config-loaded` from kea-dhcp4's control socket section only, so for kea-dhcp6 it knows no load time: what it did report is not the daemon's own
+        # answer, and the proof is made as it is for a host with no `config-loaded` at all
+        times = None
     mtime = _int_or_none((times or {}).get("mtime"))
     now = _int_or_none((times or {}).get("now"))
     daemon = (times or {}).get("daemon") if isinstance((times or {}).get("daemon"), dict) else None
@@ -820,7 +962,12 @@ def file_proof(server: dict, service: str = "dhcp4", *, planned_sha: str | None 
         else f"the file on {host} is not one Jen rendered or proved"
     )
     if times is None:
-        why = f"{written}; the daemon's own load time needs helper build 22 on {host} - press Update helper{at}"
+        need = (
+            f"the daemon's own load time needs helper build {_host.CONFIG_LOADED_MIN_HELPER_BUILD}"
+            if service == "dhcp4"
+            else f"the daemon's own load time for kea-dhcp6 needs helper build {_host.CONFIG_LOADED6_MIN_HELPER_BUILD}"
+        )  # (Q282, T4) the sentence for kea-dhcp4 is the one it always was
+        why = f"{written}; {need} on {host} - press Update helper{at}"
     elif daemon is None or loaded_at is None:
         why = f"{written}; the daemon's own load time could not be read on {host} ({(times or {}).get('socket_note') or 'no answer'}){at}"
     elif planned_sha:
@@ -922,6 +1069,11 @@ GUARD_SENTENCE = (
 )
 
 
+#: (Q282, T11) kea-dhcp6's `server-id`: `config-get` upper-cases the identifier, shows a PERSISTED one as `""`, and SENDING an identifier replaces the persisted DUID (`pass/q282/s2/FACTS.md` F14). The
+#: candidate is built from what the daemon answered, so it sends back what the daemon holds; until the default (no `server-id`, a persisted DUID-LLT) has been measured the API path may not CHANGE the key.
+SERVER_ID_SENTENCE = "a change to kea-dhcp6's server-id goes through the file path"
+
+
 def _hooks(sec: dict) -> list:
     """The `hooks-libraries` list AS VALUES - each entry's `library` and its `parameters`, in order (Q216 AA4): an HA peer's address or a lease_cmds setting is a hook's `parameters`, and a restore
     of a revision from before such a change would otherwise be sent over the API with the paths and the order unchanged."""
@@ -941,6 +1093,8 @@ def _api_only_guard(service: str, running: dict | None, candidate: dict) -> str:
             return GUARD_SENTENCE
     if _hooks(before) != _hooks(after):
         return GUARD_SENTENCE
+    if service == "dhcp6" and (before.get("server-id") or None) != (after.get("server-id") or None):
+        return SERVER_ID_SENTENCE  # a key absent on both sides is equal
     tls = _tls.remote_tls_paths(service)
     if sorted(_auth.referenced_tls_paths(running or {}, tls)) != sorted(_auth.referenced_tls_paths(candidate, tls)):
         return GUARD_SENTENCE
@@ -1274,13 +1428,33 @@ LEASE_CLEANUP_SENTENCE = (
 )
 
 
-def _after_a_set_failure(server: dict, service: str, expect_hash: str, reply: dict) -> dict:
-    """`config-set` was refused by Kea: ISC's rule is that the old configuration keeps serving, and Jen asks the daemon rather than assume it."""
+def _after_a_set_failure(
+    server: dict, service: str, expect_hash: str, reply: dict, before_cfg: dict | None = None
+) -> dict:
+    """`config-set` was refused by Kea (Q282, T11). With `before_cfg` known the previous configuration is SENT AGAIN (`_undo`, proved by the daemon's own `config-get`): a refusal may leave the old document
+    and no lease manager (b), or the new document (c), and no question has one answer for all three - the previous configuration is the answer. Proved: `set-failed`, and the sentence says Jen applied it again.
+    Not proved (refused, no answer, or the daemon holds something else): `noanswer` when no `config-get` came back, else `unverified` with both digests, `needs_hands` either way. Without `before_cfg` the daemon is
+    asked for its digest and a digest equal to the one before is a `set-failed`, as before."""
+    said = _text(reply) or "config-set was refused"
+    if LEASE_CLEANUP_TEXT in said.lower():
+        said = f"{said} {LEASE_CLEANUP_SENTENCE}"
+    if before_cfg is not None:
+        if _undo(server, service, before_cfg, expect_hash):
+            return _result(
+                False, "set-failed", f"{said}. Kea refused the change; Jen applied the previous configuration again."
+            )
+        now = hash(server, service)
+        stopped = (
+            f"{_name(server)} refused the change and the previous configuration could not be applied again; the daemon may have stopped serving - "
+            "restart Kea on that host (a restart reloads its file, which this change never touched)"
+        )
+        if LEASE_CLEANUP_TEXT in said.lower():
+            stopped = f"{stopped}. {LEASE_CLEANUP_SENTENCE}"
+        if now is None:
+            return _unproved("noanswer", stopped)
+        return _unproved("unverified", stopped, before_hash=expect_hash, after_hash=now)
     now = hash(server, service)
     if now == expect_hash:
-        said = _text(reply) or "config-set was refused"
-        if LEASE_CLEANUP_TEXT in said.lower():
-            said = f"{said} {LEASE_CLEANUP_SENTENCE}"
         return _result(False, "set-failed", said)
     if now is None:
         return _unproved(
@@ -1380,7 +1554,7 @@ def apply(
         refresh_if_stale(
             server, service
         )  # (Q221, AE8) a caller with no Plan - a restore, an import - is never refused on a stored fact a restart has already answered; (Q222, AG6) the Plan's caller says it has asked
-    gated = probe_gate(server, source)
+    gated = probe_gate(server, source, **_for(service))
     if gated:
         return _result(False, "guard", gated)
 
@@ -1535,7 +1709,7 @@ def apply(
                 "unverified", f"{_name(server)} accepted the change but returned no digest; it may be live"
             )
     elif _answered(reply):
-        outcome = _after_a_set_failure(server, service, expect_hash or now, reply)
+        outcome = _after_a_set_failure(server, service, expect_hash or now, reply, before_cfg)
         return outcome if outcome.get("needs_hands") else _drop_pending(outcome)
     else:
         h1, stop = _after_a_set_without_an_answer(server, service, cfg, before_cfg, expect_hash or now)
@@ -1559,7 +1733,7 @@ def apply(
     if not wrote_ok:
         if wrote is not None and _answered(wrote):
             remember_refusal(
-                server, _text(wrote)
+                server, _text(wrote), **_for(service)
             )  # BB9 a: a fleet does not undo the same change on every edit; cleared only by evidence
             proved_back = _undo(server, service, before_cfg, expect_hash or now)
             if proved_back and maybe_written:
@@ -1685,7 +1859,7 @@ def api_daemon_differs(server: dict, service: str, restore: bool = False, must_a
 
     (Q236, AU3) `must_answer=True` is the turn-on of investigation logging (INV-016): the one write that may always be declined. A daemon that cannot be read is then a
     refusal and not "no difference" - the reload that follows that write would take out of the daemon whatever its file lacks, and nobody could say there was nothing."""
-    if declared_transport(server) != "api" or service not in SERVICE_KEY:
+    if declared_transport(server, service) != "api" or service not in SERVICE_KEY:
         return ""
     if not restore:
         unresolved = pending_block(server, service)
@@ -1730,6 +1904,15 @@ def api_daemon_differs(server: dict, service: str, restore: bool = False, must_a
 
 
 PROBE_KEY = "config_transport_probe:{}"
+PROBE_KEY6 = "config_transport_probe:{}:dhcp6"  # (Q282, T3) kea-dhcp6's own record; kea-dhcp4's key is the one every earlier release wrote, and nothing of it is rewritten
+
+
+def probe_key(server_id, service: str = "dhcp4") -> str:
+    """(Q282, T3) THE one place the settings key of a stored readiness check is built, from the server and the daemon: the check, the consents and the remembered refusal of kea-dhcp4 and of
+    kea-dhcp6 are two records, and a reader or a writer of one never touches the other. Every reader and writer of the record goes through here (`TestTheProbeKeyIsOne`)."""
+    return (PROBE_KEY6 if service == "dhcp6" else PROBE_KEY).format(server_id)
+
+
 # (Q241, AZ2) which rule masked the values of a stored `agree_at`. A stored result without it was written by a release whose sentence printed a query value,
 # what follows a `#` and the password of an address that is not http(s); `stored_probe` withholds the values of such a sentence at every read
 AGREE_AT_RULE = 2
@@ -1749,6 +1932,18 @@ def _agree_at_as_read(data: dict) -> dict:
 
 PROBE_MAX_AGE_DAYS = 7
 PROBE_SENTENCE = "run the readiness check on the server's Write mode card first"
+PROBE_SENTENCE6 = "run the readiness check of kea-dhcp6 on the server's Write mode card first"  # (Q282, T5) the card has a block for each daemon
+
+
+def _probe_sentence(service: str) -> str:
+    return PROBE_SENTENCE6 if service == "dhcp6" else PROBE_SENTENCE
+
+
+def _who(server: dict, service: str) -> str:
+    """(Q282) What a sentence about the gate calls the thing that is gated: the server for kea-dhcp4 (as it always did), `<server> (kea-dhcp6)` for kea-dhcp6."""
+    return (
+        _name(server) if service == "dhcp4" else f"{_name(server)} ({'kea-dhcp6' if service == 'dhcp6' else service})"
+    )
 
 
 def _now_iso() -> str:
@@ -1757,25 +1952,25 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def stored_probe(server_id) -> dict | None:
-    """The stored result of the last probe of this server (`settings` key `config_transport_probe:<id>`), or None. It is what `capabilities.derive` reads and what the card renders - a
-    settings read, never a Kea call."""
+def stored_probe(server_id, service: str = "dhcp4") -> dict | None:
+    """The stored result of the last probe of this server's daemon (`settings` key `config_transport_probe:<id>`, and `...:<id>:dhcp6` for kea-dhcp6; `probe_key`), or None. It is what
+    `capabilities.derive` reads and what the card renders - a settings read, never a Kea call."""
     if server_id is None:
         return None
     from jen.models import user as _user
 
     try:
-        raw = _user.get_global_setting(PROBE_KEY.format(server_id))
+        raw = _user.get_global_setting(probe_key(server_id, service))
         data = json.loads(raw) if raw else None
     except (TypeError, ValueError):
         return None
     return _agree_at_as_read(data) if isinstance(data, dict) else None
 
 
-def store_probe(server_id, data: dict) -> bool:
+def store_probe(server_id, data: dict, service: str = "dhcp4") -> bool:
     from jen.models import user as _user
 
-    return bool(_user.set_global_setting(PROBE_KEY.format(server_id), json.dumps(data, sort_keys=True)))
+    return bool(_user.set_global_setting(probe_key(server_id, service), json.dumps(data, sort_keys=True)))
 
 
 def _age_days(iso: str | None) -> float | None:
@@ -1798,12 +1993,28 @@ BOUND_KEYS = (
 )  # (Q223, AH9) the four identity keys of a server (CLAUDE.md, "Configuration is a single choke point")
 
 
-def _bound(server: dict) -> str:
+def _bound(server: dict, service: str = "dhcp4") -> str:
     """Which Kea, and which FILE, a stored probe was read from: a hash of the four identity keys (never stored in the clear). Server ids are reused (the next free number) and `api_url` can be re-pointed,
     so consent given to one Kea must not carry to another that inherits its number (fix row 6); `include`, `agree` and `write` are facts about the file `ssh_user` reads at `kea_conf`, so a re-pointed
-    user or path is a different file (Q223, AH9). A result bound by the two keys an earlier release hashed (`_bound_legacy`) is checked again, never taken for the current file."""
+    user or path is a different file (Q223, AH9). A result bound by the two keys an earlier release hashed (`_bound_legacy`) is checked again, never taken for the current file.
+
+    (Q282, T3) kea-dhcp6's record is bound to the address kea-dhcp6 is asked at (`dhcp6_address`), `ssh_host`, `ssh_user` and kea-dhcp6's own configuration path (`kea_authoring.conf_path_for`: the sibling of
+    `kea_conf`, which is why a re-pointed `kea_conf` is a different file for it too)."""
     import hashlib
 
+    if service == "dhcp6":
+        from jen.services import (
+            kea_authoring as _auth,  # lazy, and pure: the path of kea-dhcp6's file is a string made from `kea_conf`
+        )
+
+        parts = [
+            "dhcp6",
+            dhcp6_address(server),
+            server.get("ssh_host") or "",
+            server.get("ssh_user") or "",
+            _auth.conf_path_for(server, "dhcp6") or "",
+        ]
+        return hashlib.sha256("|".join(str(p) for p in parts).encode()).hexdigest()[:16]
     return hashlib.sha256("|".join(str(server.get(k) or "") for k in BOUND_KEYS).encode()).hexdigest()[:16]
 
 
@@ -1905,71 +2116,83 @@ def consent_allowed(name: str, facts: dict | None, consents, *, has_ssh: bool, s
     return consent_gap(name, facts, consents, has_ssh=has_ssh, strict=strict)[0]
 
 
-def probe_gate(server: dict, source: str = "jen") -> str:
+def probe_gate(server: dict, source: str = "jen", service: str = "dhcp4") -> str:
     """NO API write without it: a sentence for a server whose stored result is absent, older than 7 days, has `config_api` false, carries no `consented_at` (the operator's named consent, from
     the card), carries a fact the consent given does not cover (a refresh found an include, or the endpoint lost its authentication - Q216 AA12), or remembers a refused write (BB9 a); "" otherwise. A
     server added through Settings with `api` written by the save route therefore cannot be written to until its operator has read the probe's facts once: the probe is a click, the facts are the gate.
     A READ (Q221, AE8): a settings read and pure rules - it never asks Kea or a host and never writes the stored result, because every page that prints the badge derives it from this. The write path
     refreshes a stored fact before it asks (`refresh_if_stale`), and the file itself is judged live, there, by `file_proof`."""
-    stored = stored_probe(server.get("id"))
+    stored = stored_probe(server.get("id"), **_for(service))
+    who, again, first = (
+        _who(server, service),
+        _probe_sentence(service).replace("first", "again"),
+        _probe_sentence(service),
+    )
     if not stored:
-        return PROBE_SENTENCE
+        return first
     if not stored.get("bound"):
         # (Q218 BH3 d, AC6) a stored result that names no endpoint cannot say which Kea it was read from: it is checked again, never taken for the current one
-        return f"{_name(server)} was checked before this version recorded which Kea it was - {PROBE_SENTENCE.replace('first', 'again')}"
-    if stored["bound"] != _bound(server):
-        if stored["bound"] == _bound_legacy(server):
+        return f"{who} was checked before this version recorded which Kea it was - {again}"
+    if stored["bound"] != _bound(server, **_for(service)):
+        if service == "dhcp4" and stored["bound"] == _bound_legacy(server):
             # (Q223, AH9) a result from before this version was bound to the API url and the SSH host alone, not to the user and the path the file is read by
-            return f"{_name(server)} was checked before this version recorded which file its facts were read from (the SSH user and the config path) - {PROBE_SENTENCE.replace('first', 'again')}"
-        return f"{_name(server)} now points at a different Kea, or reads a different file, than the one that was checked - {PROBE_SENTENCE.replace('first', 'again')}"
+            return f"{who} was checked before this version recorded which file its facts were read from (the SSH user and the config path) - {again}"
+        return (
+            f"{who} now points at a different Kea, or reads a different file, than the one that was checked - {again}"
+        )
     age = _age_days(stored.get("at"))
     if age is not None and age < 0:
         # (Q222, AG5) a time this box could not have written yet - the clock was ahead when the check was stored and has been put right since - is not a fresh check
-        return f"the last check of {_name(server)} is dated in the future ({stored.get('at')}); the clock was wrong when it was stored - {PROBE_SENTENCE.replace('first', 'again')}"
+        return f"the last check of {who} is dated in the future ({stored.get('at')}); the clock was wrong when it was stored - {again}"
     if age is None or age > PROBE_MAX_AGE_DAYS:
-        return f"the last check of {_name(server)} is older than {PROBE_MAX_AGE_DAYS} days - {PROBE_SENTENCE.replace('first', 'again')}"
+        return f"the last check of {who} is older than {PROBE_MAX_AGE_DAYS} days - {again}"
     if not stored.get("config_api"):
-        return f"the daemon on {_name(server)} could not be read over its API at the last check - {PROBE_SENTENCE.replace('first', 'again')}"
+        return f"the daemon on {who} could not be read over its API at the last check - {again}"
     if not stored.get("consented_at"):
-        return f"changes over the API to {_name(server)} have not been allowed yet - read the facts and allow them from the server's card"
+        return f"changes over the API to {who} have not been allowed yet - read the facts and allow them from the server's card"
     # the consent on record covers the facts it was given for; a stored result from before the consents were recorded (7.0.0-beta.1) counts as having been given all of them
     given = stored.get("consents", LEGACY_CONSENTS)
-    uncovered = consent_allowed(_name(server), stored, given, has_ssh=_has_ssh(server), strict=False)
+    uncovered = consent_allowed(who, stored, given, has_ssh=_has_ssh(server), strict=False)
     if uncovered:
-        prefix = f"{_name(server)}: "
+        prefix = f"{who}: "
         return (
             uncovered[len(prefix) :] if uncovered.startswith(prefix) else uncovered
         )  # (the caller names the server: "❌ kea-d: ...")
     return (
-        "" if source in ("rollback", "restore") else refusal_sentence(server)
+        "" if source in ("rollback", "restore") else refusal_sentence(server, **_for(service))
     )  # a rollback puts back a change that DID stand on this server, and a restore is the way out of a REFUSED write (Q216 AA14, Q219 BI2 d): a remembered refusal must not stop either. A restart of Kea (or a reload of its configuration) is the way out of an UNLOADED edit - the attention note names which
 
 
-def refusal_sentence(server: dict) -> str:
+def refusal_sentence(server: dict, service: str = "dhcp4") -> str:
     """BB9 a: after a `write-failed` the stored result carries `refused` (Kea's own text) and a change set refuses to PLAN against the server, so a fleet does not undo the same change on every edit."""
-    stored = stored_probe(server.get("id"))
+    stored = stored_probe(server.get("id"), **_for(service))
     if stored and stored.get("refused"):
-        return f"the daemon on {_name(server)} may not write its file ({stored['refused']}); fix it, then run the readiness check on the server's Write mode card"
+        check = (
+            "the readiness check on the server's Write mode card"
+            if service == "dhcp4"
+            else "the readiness check of kea-dhcp6 on the server's Write mode card"
+        )
+        return f"the daemon on {_who(server, service)} may not write its file ({stored['refused']}); fix it, then run {check}"
     return ""
 
 
-def remember_refusal(server: dict, text: str) -> bool:
+def remember_refusal(server: dict, text: str, service: str = "dhcp4") -> bool:
     """Record Kea's own refusal of `config-write` in the stored result. Cleared only by evidence (`probe` with the helper's `config-write-check` saying the account may write, or the operator's
     "I have fixed it" with its audit row) - never by a probe that proves nothing."""
     sid = server.get("id")
     if sid is None:
         return False
-    stored = stored_probe(sid) or {"at": _now_iso()}
+    stored = stored_probe(sid, **_for(service)) or {"at": _now_iso()}
     stored["refused"] = (text or "config-write was refused")[:300]
-    return store_probe(sid, stored)
+    return store_probe(sid, stored, **_for(service))
 
 
-def clear_refusal(server_id) -> bool:
-    stored = stored_probe(server_id)
+def clear_refusal(server_id, service: str = "dhcp4") -> bool:
+    stored = stored_probe(server_id, **_for(service))
     if not stored or "refused" not in stored:
         return True
     stored.pop("refused", None)
-    return store_probe(server_id, stored)
+    return store_probe(server_id, stored, **_for(service))
 
 
 def _endpoint_facts(server: dict, service: str) -> dict:
@@ -1997,10 +2220,10 @@ def refresh_probe(server: dict, service: str = "dhcp4") -> bool:
     is unchanged. True when the stored facts were replaced. A daemon (or a host's helper) that does not answer keeps the previous facts and their age - reachability is runtime (BB2 b) - and a fact that
     now stands outside the consent given closes the gate with its own sentence (`probe_gate`)."""
     sid = server.get("id")
-    stored = stored_probe(sid)
+    stored = stored_probe(sid, **_for(service))
     if not stored or not stored.get("consented_at") or service not in SERVICE_KEY:
         return False
-    if not stored.get("bound") or stored["bound"] != _bound(server):
+    if not stored.get("bound") or stored["bound"] != _bound(server, **_for(service)):
         return False  # a re-pointed server is for its operator to check again - and so is a result that names no endpoint (Q218 BH3 d): the refresh never binds a consent to a Kea nobody checked
     cfg, _digest, _why = _get(server, service)
     if cfg is None:
@@ -2011,14 +2234,14 @@ def refresh_probe(server: dict, service: str = "dhcp4") -> bool:
     ):
         return False  # (second pass, row 4) the host did not answer this time - or its file could not be read: what was known stays known, never an unknown that closes the gate
     latest = (
-        stored_probe(sid) or {}
+        stored_probe(sid, **_for(service)) or {}
     )  # (row 10) re-read just before the write: a consent or a refusal given while the facts were being read is the operator's, not ours to discard
     for key in ("consented_at", "consents", "refused"):
         if key in latest:
             fresh[key] = latest[key]
         else:
             fresh.pop(key, None)
-    return store_probe(sid, fresh)
+    return store_probe(sid, fresh, **_for(service))
 
 
 def refresh_if_stale(server: dict, service: str = "dhcp4") -> bool:
@@ -2026,7 +2249,7 @@ def refresh_if_stale(server: dict, service: str = "dhcp4") -> bool:
     (Q219 E1, moved here from the gate by Q221, AE8): a restart or a reload since the check may have made the file the daemon's, and a change must not be refused on a fact the operator has already
     answered. One `at` covers every fact a refresh stores (AE10). True when the stored facts were replaced. While the file stays unloaded every change re-reads once (Q222, AG6: the question is
     whether a restart happened since the last change, and only the host can answer it), and never twice - `apply(refreshed=True)` is the Plan's word that it has asked."""
-    stored = stored_probe(server.get("id"))
+    stored = stored_probe(server.get("id"), **_for(service))
     if not stored:
         return False
     age = _age_days(stored.get("at"))
@@ -2045,8 +2268,8 @@ def probe(server: dict, service: str = "dhcp4", *, consent: bool = False, consen
     `consent` records the operator's named consent (`consented_at`, and the `consents` it was given with) ONLY when `consent_allowed` answers "" for the consents the caller carries - the switch's terms
     exactly (Q216 AA1). `persist=False` returns the facts without storing them (the refresh decides)."""
     sid = server.get("id")
-    prev = stored_probe(sid) or {}
-    out = {"at": _now_iso(), "service": service, "bound": _bound(server)}
+    prev = stored_probe(sid, **_for(service)) or {}
+    out = {"at": _now_iso(), "service": service, "bound": _bound(server, **_for(service))}
     if prev.get("bound") != out["bound"]:
         prev = {}  # a different endpoint - or a result that names none (Q218 BH3 d): nothing carries over (consent, a remembered refusal)
     cfg, _digest, why = _get(server, service)
@@ -2125,12 +2348,12 @@ def probe(server: dict, service: str = "dhcp4", *, consent: bool = False, consen
             out["consents"] = prev["consents"]
     if consent:
         given = sorted(set(consents or ()) & set(CONSENTS))
-        gap = consent_allowed(_name(server), out, given, has_ssh=_has_ssh(server))
+        gap = consent_allowed(_who(server, service), out, given, has_ssh=_has_ssh(server))
         if not gap:
             out["consented_at"] = _now_iso()
             out["consents"] = given
         else:
             out["consent_refused"] = gap
     if persist:
-        store_probe(sid, out)
+        store_probe(sid, out, **_for(service))
     return out

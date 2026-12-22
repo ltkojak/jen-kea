@@ -381,6 +381,10 @@ def _write_mode_of(server: dict) -> dict:
         "config_transport": server.get("config_transport"),
         "write_mode": write_mode.mode_word(changeset._transport(server, "dhcp4")),
     }
+    # (Q282, T6) kea-dhcp6's own write mode and facts, only while IPv6 is on and the server has an address for it: with IPv6 off the file has no key of kea-dhcp6
+    if capabilities.has_dhcp6(server):
+        out["config_transport6"] = server.get("config_transport6")
+        out["write_mode6"] = write_mode.mode_word(changeset._transport(server, "dhcp6"))
     try:
         probe = api.stored_probe(server.get("id")) or {}
         out["write_mode_facts"] = {k: probe[k] for k in WRITE_MODE_FACT_KEYS if k in probe}
@@ -390,6 +394,13 @@ def _write_mode_of(server: dict) -> dict:
         caps = capabilities.write_gate_for(server)
         out["transport_blocked"] = bool(caps.transport_blocked)
         out["transport_why"] = caps.transport_why_for(True)
+        caps6 = capabilities.write_gate_for6(server)
+        if caps6 is not None:
+            probe6 = api.stored_probe(server.get("id"), service="dhcp6") or {}
+            out["write_mode_facts6"] = {k: probe6[k] for k in WRITE_MODE_FACT_KEYS if k in probe6}
+            out["write_mode_checked6"] = bool(probe6)
+            out["transport_blocked6"] = bool(caps6.transport_blocked)
+            out["transport_why6"] = caps6.transport_why_for(True, "dhcp6")
     except Exception as e:  # a settings row that cannot be read is said so, in words
         logger.warning(f"support bundle: the readiness facts of server {server.get('id')} were not read: {e}")
         out["write_mode_facts_error"] = type(e).__name__

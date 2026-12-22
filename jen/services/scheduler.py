@@ -165,7 +165,7 @@ def _run_probe_refresh(app):
     with app.app_context():
         try:
             from jen import extensions
-            from jen.services import kea_api_config
+            from jen.services import capabilities, kea_api_config
 
             for server in extensions.KEA_SERVERS or []:
                 if kea_api_config.declared_transport(server) != "api":
@@ -175,6 +175,16 @@ def _run_probe_refresh(app):
                 except Exception as e:  # one server's refresh never stops the next
                     logger.warning(
                         f"probe refresh failed for {server.get('name') or server.get('id')}: {type(e).__name__}"
+                    )
+            # (Q282, T3) kea-dhcp6 has its own record: refreshed on its own, only while IPv6 is on and the server has an address for it
+            for server in extensions.KEA_SERVERS or []:
+                if kea_api_config.declared_transport(server, "dhcp6") != "api" or not capabilities.has_dhcp6(server):
+                    continue
+                try:
+                    kea_api_config.refresh_probe(server, "dhcp6")
+                except Exception as e:
+                    logger.warning(
+                        f"probe refresh of kea-dhcp6 failed for {server.get('name') or server.get('id')}: {type(e).__name__}"
                     )
         except Exception as e:
             logger.error(f"Probe refresh error: {e}")

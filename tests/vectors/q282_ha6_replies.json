@@ -1,0 +1,557 @@
+{
+ "about": "kea-dhcp6 replies of a real daemon: part G of pass/q282/s2 (record file G-hot-standby-mua0.jsonl of each version, the id and the key named under `record`). Read by tests/test_q282_ha6_pure.py.",
+ "versions": {
+  "3.0.5": {
+   "no-hook": {
+    "ha-heartbeat": {
+     "result": 2,
+     "text": "'ha-heartbeat' command not supported."
+    },
+    "record": "pass/q282/s2/out/3.0.5/G-hot-standby-mua0.jsonl id G-replies-6-no-hook-at-3s",
+    "status-get": {
+     "arguments": {
+      "dhcp-state": {
+       "disabled-by-db-connection": [],
+       "disabled-by-local-command": [],
+       "disabled-by-remote-command": [],
+       "disabled-by-user": false,
+       "globally-disabled": false
+      },
+      "extended-info-tables": false,
+      "multi-threading-enabled": true,
+      "packet-queue-size": 64,
+      "packet-queue-statistics": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "pid": 119,
+      "reload": 3,
+      "sockets": {
+       "status": "ready"
+      },
+      "thread-pool-size": 4,
+      "uptime": 221
+     },
+     "result": 0
+    }
+   },
+   "partner-down": {
+    "ha-heartbeat": {
+     "arguments": {
+      "date-time": "Mon, 21 Dec 2026 20:14:25 GMT",
+      "scopes": [
+       "s6a"
+      ],
+      "state": "partner-down",
+      "unsent-update-count": 0
+     },
+     "result": 0,
+     "text": "HA peer status returned."
+    },
+    "record": "pass/q282/s2/out/3.0.5/G-hot-standby-mua0.jsonl id G-replies-6-s6a-survivor-at-30s",
+    "status-get": {
+     "arguments": {
+      "dhcp-state": {
+       "disabled-by-db-connection": [],
+       "disabled-by-local-command": [],
+       "disabled-by-remote-command": [],
+       "disabled-by-user": false,
+       "globally-disabled": false
+      },
+      "extended-info-tables": false,
+      "high-availability": [
+       {
+        "ha-mode": "hot-standby",
+        "ha-servers": {
+         "local": {
+          "role": "primary",
+          "scopes": [
+           "s6a"
+          ],
+          "server-name": "s6a",
+          "state": "partner-down",
+          "system-time": null
+         },
+         "remote": {
+          "age": 30,
+          "analyzed-packets": 0,
+          "clock-skew": null,
+          "communication-interrupted": true,
+          "connecting-clients": 0,
+          "in-touch": true,
+          "last-scopes": [],
+          "last-state": "unavailable",
+          "role": "standby",
+          "server-name": "s6b",
+          "system-time": null,
+          "unacked-clients": 0,
+          "unacked-clients-left": 1
+         }
+        }
+       }
+      ],
+      "multi-threading-enabled": true,
+      "packet-queue-size": 64,
+      "packet-queue-statistics": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "pid": 30,
+      "reload": 98,
+      "sockets": {
+       "status": "ready"
+      },
+      "thread-pool-size": 4,
+      "uptime": 98
+     },
+     "result": 0
+    }
+   },
+   "steady": {
+    "ha-heartbeat": {
+     "arguments": {
+      "date-time": "Mon, 21 Dec 2026 20:12:55 GMT",
+      "scopes": [
+       "s6a"
+      ],
+      "state": "hot-standby",
+      "unsent-update-count": 0
+     },
+     "result": 0,
+     "text": "HA peer status returned."
+    },
+    "record": "pass/q282/s2/out/3.0.5/G-hot-standby-mua0.jsonl id G-replies-steady",
+    "status-get": {
+     "arguments": {
+      "dhcp-state": {
+       "disabled-by-db-connection": [],
+       "disabled-by-local-command": [],
+       "disabled-by-remote-command": [],
+       "disabled-by-user": false,
+       "globally-disabled": false
+      },
+      "extended-info-tables": false,
+      "high-availability": [
+       {
+        "ha-mode": "hot-standby",
+        "ha-servers": {
+         "local": {
+          "role": "primary",
+          "scopes": [
+           "s6a"
+          ],
+          "server-name": "s6a",
+          "state": "hot-standby",
+          "system-time": "2026-12-21 20:12:54"
+         },
+         "remote": {
+          "age": 1,
+          "analyzed-packets": 0,
+          "clock-skew": 0,
+          "communication-interrupted": false,
+          "connecting-clients": 0,
+          "in-touch": true,
+          "last-scopes": [],
+          "last-state": "hot-standby",
+          "role": "standby",
+          "server-name": "s6b",
+          "system-time": "2026-12-21 20:12:54",
+          "unacked-clients": 0,
+          "unacked-clients-left": 0
+         }
+        }
+       }
+      ],
+      "multi-threading-enabled": true,
+      "packet-queue-size": 64,
+      "packet-queue-statistics": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "pid": 30,
+      "reload": 8,
+      "sockets": {
+       "status": "ready"
+      },
+      "thread-pool-size": 4,
+      "uptime": 8
+     },
+     "result": 0
+    }
+   }
+  },
+  "3.2.1": {
+   "no-hook": {
+    "ha-heartbeat": {
+     "result": 2,
+     "text": "'ha-heartbeat' command not supported."
+    },
+    "record": "pass/q282/s2/out/3.2.1/G-hot-standby-mua0.jsonl id G-replies-6-no-hook-at-3s",
+    "status-get": {
+     "arguments": {
+      "csv-lease-file": "/var/lib/kea/q282s2-ghsm0-321-s6a-leases6.csv",
+      "dhcp-state": {
+       "disabled-by-db-connection": [],
+       "disabled-by-local-command": [],
+       "disabled-by-remote-command": [],
+       "disabled-by-user": false,
+       "globally-disabled": false
+      },
+      "extended-info-tables": false,
+      "multi-threading-enabled": true,
+      "packet-queue-size": 64,
+      "packet-queue-statistics": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "pid": 119,
+      "reload": 3,
+      "sockets": {
+       "status": "ready"
+      },
+      "thread-pool-size": 4,
+      "uptime": 223
+     },
+     "result": 0
+    }
+   },
+   "partner-down": {
+    "ha-heartbeat": {
+     "arguments": {
+      "date-time": "Mon, 21 Dec 2026 20:14:25 GMT",
+      "scopes": [
+       "s6a"
+      ],
+      "state": "partner-down",
+      "unsent-update-count": 0
+     },
+     "result": 0,
+     "text": "HA peer status returned."
+    },
+    "record": "pass/q282/s2/out/3.2.1/G-hot-standby-mua0.jsonl id G-replies-6-s6a-survivor-at-30s",
+    "status-get": {
+     "arguments": {
+      "csv-lease-file": "/var/lib/kea/q282s2-ghsm0-321-s6a-leases6.csv",
+      "dhcp-state": {
+       "disabled-by-db-connection": [],
+       "disabled-by-local-command": [],
+       "disabled-by-remote-command": [],
+       "disabled-by-user": false,
+       "globally-disabled": false
+      },
+      "extended-info-tables": false,
+      "high-availability": [
+       {
+        "ha-mode": "hot-standby",
+        "ha-servers": {
+         "local": {
+          "role": "primary",
+          "scopes": [
+           "s6a"
+          ],
+          "server-name": "s6a",
+          "state": "partner-down",
+          "system-time": null
+         },
+         "remote": {
+          "age": 30,
+          "analyzed-packets": 0,
+          "clock-skew": null,
+          "communication-interrupted": true,
+          "connecting-clients": 0,
+          "in-touch": true,
+          "last-scopes": [],
+          "last-state": "unavailable",
+          "role": "standby",
+          "server-name": "s6b",
+          "system-time": null,
+          "unacked-clients": 0,
+          "unacked-clients-left": 1
+         }
+        }
+       }
+      ],
+      "multi-threading-enabled": true,
+      "packet-queue-size": 64,
+      "packet-queue-statistics": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "pid": 30,
+      "reload": 98,
+      "sockets": {
+       "status": "ready"
+      },
+      "thread-pool-size": 4,
+      "uptime": 98
+     },
+     "result": 0
+    }
+   },
+   "steady": {
+    "ha-heartbeat": {
+     "arguments": {
+      "date-time": "Mon, 21 Dec 2026 20:12:55 GMT",
+      "scopes": [
+       "s6a"
+      ],
+      "state": "hot-standby",
+      "unsent-update-count": 0
+     },
+     "result": 0,
+     "text": "HA peer status returned."
+    },
+    "record": "pass/q282/s2/out/3.2.1/G-hot-standby-mua0.jsonl id G-replies-steady",
+    "status-get": {
+     "arguments": {
+      "csv-lease-file": "/var/lib/kea/q282s2-ghsm0-321-s6a-leases6.csv",
+      "dhcp-state": {
+       "disabled-by-db-connection": [],
+       "disabled-by-local-command": [],
+       "disabled-by-remote-command": [],
+       "disabled-by-user": false,
+       "globally-disabled": false
+      },
+      "extended-info-tables": false,
+      "high-availability": [
+       {
+        "ha-mode": "hot-standby",
+        "ha-servers": {
+         "local": {
+          "role": "primary",
+          "scopes": [
+           "s6a"
+          ],
+          "server-name": "s6a",
+          "state": "hot-standby",
+          "system-time": "2026-12-21 20:12:54"
+         },
+         "remote": {
+          "age": 1,
+          "analyzed-packets": 0,
+          "clock-skew": 0,
+          "communication-interrupted": false,
+          "connecting-clients": 0,
+          "in-touch": true,
+          "last-scopes": [],
+          "last-state": "hot-standby",
+          "role": "standby",
+          "server-name": "s6b",
+          "system-time": "2026-12-21 20:12:54",
+          "unacked-clients": 0,
+          "unacked-clients-left": 0
+         }
+        }
+       }
+      ],
+      "multi-threading-enabled": true,
+      "packet-queue-size": 64,
+      "packet-queue-statistics": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "pid": 30,
+      "reload": 8,
+      "sockets": {
+       "status": "ready"
+      },
+      "thread-pool-size": 4,
+      "uptime": 8
+     },
+     "result": 0
+    }
+   }
+  },
+  "3.3.4": {
+   "no-hook": {
+    "ha-heartbeat": {
+     "result": 2,
+     "text": "'ha-heartbeat' command not supported."
+    },
+    "record": "pass/q282/s2/out/3.3.4/G-hot-standby-mua0.jsonl id G-replies-6-no-hook-at-3s",
+    "status-get": {
+     "arguments": {
+      "csv-lease-file": "/var/lib/kea/q282s2-ghsm0-334-s6a-leases6.csv",
+      "dhcp-state": {
+       "disabled-by-db-connection": [],
+       "disabled-by-local-command": [],
+       "disabled-by-remote-command": [],
+       "disabled-by-user": false,
+       "globally-disabled": false
+      },
+      "extended-info-tables": false,
+      "multi-threading-enabled": true,
+      "packet-queue-size": 64,
+      "packet-queue-statistics": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "pid": 119,
+      "reload": 3,
+      "sockets": {
+       "status": "ready"
+      },
+      "thread-pool-size": 4,
+      "uptime": 222
+     },
+     "result": 0
+    }
+   },
+   "partner-down": {
+    "ha-heartbeat": {
+     "arguments": {
+      "date-time": "Mon, 21 Dec 2026 20:14:20 GMT",
+      "scopes": [
+       "s6a"
+      ],
+      "state": "partner-down",
+      "unsent-update-count": 0
+     },
+     "result": 0,
+     "text": "HA peer status returned."
+    },
+    "record": "pass/q282/s2/out/3.3.4/G-hot-standby-mua0.jsonl id G-replies-6-s6a-survivor-at-30s",
+    "status-get": {
+     "arguments": {
+      "csv-lease-file": "/var/lib/kea/q282s2-ghsm0-334-s6a-leases6.csv",
+      "dhcp-state": {
+       "disabled-by-db-connection": [],
+       "disabled-by-local-command": [],
+       "disabled-by-remote-command": [],
+       "disabled-by-user": false,
+       "globally-disabled": false
+      },
+      "extended-info-tables": false,
+      "high-availability": [
+       {
+        "ha-mode": "hot-standby",
+        "ha-servers": {
+         "local": {
+          "role": "primary",
+          "scopes": [
+           "s6a"
+          ],
+          "server-name": "s6a",
+          "state": "partner-down",
+          "system-time": null
+         },
+         "remote": {
+          "age": 31,
+          "analyzed-packets": 0,
+          "clock-skew": null,
+          "communication-interrupted": true,
+          "connecting-clients": 0,
+          "in-touch": true,
+          "last-scopes": [],
+          "last-state": "unavailable",
+          "role": "standby",
+          "server-name": "s6b",
+          "system-time": null,
+          "unacked-clients": 0,
+          "unacked-clients-left": 1
+         }
+        }
+       }
+      ],
+      "multi-threading-enabled": true,
+      "packet-queue-size": 64,
+      "packet-queue-statistics": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "pid": 30,
+      "reload": 93,
+      "sockets": {
+       "status": "ready"
+      },
+      "thread-pool-size": 4,
+      "uptime": 93
+     },
+     "result": 0
+    }
+   },
+   "steady": {
+    "ha-heartbeat": {
+     "arguments": {
+      "date-time": "Mon, 21 Dec 2026 20:12:55 GMT",
+      "scopes": [
+       "s6a"
+      ],
+      "state": "hot-standby",
+      "unsent-update-count": 0
+     },
+     "result": 0,
+     "text": "HA peer status returned."
+    },
+    "record": "pass/q282/s2/out/3.3.4/G-hot-standby-mua0.jsonl id G-replies-steady",
+    "status-get": {
+     "arguments": {
+      "csv-lease-file": "/var/lib/kea/q282s2-ghsm0-334-s6a-leases6.csv",
+      "dhcp-state": {
+       "disabled-by-db-connection": [],
+       "disabled-by-local-command": [],
+       "disabled-by-remote-command": [],
+       "disabled-by-user": false,
+       "globally-disabled": false
+      },
+      "extended-info-tables": false,
+      "high-availability": [
+       {
+        "ha-mode": "hot-standby",
+        "ha-servers": {
+         "local": {
+          "role": "primary",
+          "scopes": [
+           "s6a"
+          ],
+          "server-name": "s6a",
+          "state": "hot-standby",
+          "system-time": "2026-12-21 20:12:54"
+         },
+         "remote": {
+          "age": 1,
+          "analyzed-packets": 0,
+          "clock-skew": 0,
+          "communication-interrupted": false,
+          "connecting-clients": 0,
+          "in-touch": true,
+          "last-scopes": [],
+          "last-state": "hot-standby",
+          "role": "standby",
+          "server-name": "s6b",
+          "system-time": "2026-12-21 20:12:54",
+          "unacked-clients": 0,
+          "unacked-clients-left": 0
+         }
+        }
+       }
+      ],
+      "multi-threading-enabled": true,
+      "packet-queue-size": 64,
+      "packet-queue-statistics": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "pid": 30,
+      "reload": 8,
+      "sockets": {
+       "status": "ready"
+      },
+      "thread-pool-size": 4,
+      "uptime": 8
+     },
+     "result": 0
+    }
+   }
+  }
+ }
+}

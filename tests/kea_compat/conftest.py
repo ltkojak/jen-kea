@@ -97,7 +97,8 @@ def pytest_runtest_logreport(report):
         data = {}
     # an expected failure (a `known_bug`) reports "skipped" with `wasxfail`; the summary table shows it as one
     outcome = "xfailed" if hasattr(report, "wasxfail") and report.outcome == "skipped" else report.outcome
-    data[report.nodeid.split("::")[-1]] = outcome
+    # (Q282, V7) the key is the test's whole node id: two cases of one function (`test_x[a]`, `test_x[b]`) are two rows, and two files that name a test alike are not one row
+    data[report.nodeid] = outcome
     with open(RESULTS, "w") as fh:
         json.dump(data, fh)
 

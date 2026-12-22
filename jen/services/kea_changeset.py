@@ -145,14 +145,14 @@ def _transport(server: dict, service: str) -> str:
     """`"api" | "file" | "off"` - a PURE function of the server dict and the service. It never calls `capabilities.for_server` (that resolves from `extensions.KEA_SERVERS`, fires `version-get` and
     would turn every change-set test whose server dict is not in KEA_SERVERS into `noservers`); `capabilities.derive` calls this for the badge, never the reverse. `file` with no SSH host is `off`;
     `api` is `api` whatever the last probe said (reachability is runtime: a chosen transport that cannot be used aborts the set, it is never silently "not a target"); D2 is `file` where SSH exists
-    and `off` where it does not (no row proves `config-set` with TSIG keys)."""
-    declared = _declared(server)
+    and `off` where it does not (no row proves `config-set` with TSIG keys). (Q282) kea-dhcp6 is served over the API exactly as kea-dhcp4 is: where its own write mode (`declared_transport(server, "dhcp6")`) says so."""
+    declared = _declared(
+        server, **_api._for(service)
+    )  # (Q282, T1) each daemon has its own write mode: kea-dhcp6's is `config_transport6` where the server is not Read-only
     if declared == "off":
         return "off"
     ssh = bool(server.get("ssh_host"))
-    if (
-        service not in _api.SERVICE_KEY
-    ):  # d2 and dhcp6: the file path (Q214: no compat image carries kea-dhcp6, so no row proves the API for it)
+    if service not in _api.SERVICE_KEY:  # d2: the file path (no row proves `config-set` with TSIG keys)
         return "file" if ssh else "off"
     if declared == "file":
         return "file" if ssh else "off"
@@ -187,7 +187,7 @@ def _transport_for_run(server: dict, service: str, force: str | None) -> str:
     """`_transport`, or - for a caller that passed `transport="file"` - the file path for a server that has SSH and is not switched off: a change to the control sockets is never sent over the
     socket it changes, and investigation logging's marker is restored by the HOST from the file (INV-001)."""
     if force == "file":
-        return "file" if _declared(server) != "off" and server.get("ssh_host") else "off"
+        return "file" if _declared(server, **_api._for(service)) != "off" and server.get("ssh_host") else "off"
     return _transport(server, service)
 
 
@@ -244,14 +244,17 @@ def _restart(t, service: str, daemon_label: str, lines: list) -> dict:
 def _wait_for_ha(t, service: str, lines: list) -> None:
     """Wait (at most `HA_SETTLE_SECONDS`, polling every `HA_SETTLE_STEP`) until `t`'s server reports an HA state it rests in. A server that answers with no
     HA state (HA is not configured on it) is not waited for. A timeout does not stop the change - the config is already proved by the phases before - and
-    adds one warning line. Never called for a single target."""
-    if service != "dhcp4":
+    adds one warning line. Never called for a single target.
+
+    (Q282) For `dhcp6` the same wait asks kea-dhcp6's own `ha-heartbeat`, with the same bound and the same states; a kea-dhcp6 that is not an HA member (Kea's
+    own "no such command", or no address for kea-dhcp6 at all) returns at once. `d2` has no HA and is not waited for."""
+    if service not in ("dhcp4", "dhcp6"):
         return
     from jen.services import kea as _kea
 
     deadline = _ha_clock() + HA_SETTLE_SECONDS
     while True:
-        reply = _kea.kea_command("ha-heartbeat", "dhcp4", server=t.server, timeout=3)
+        reply = _kea.kea_command("ha-heartbeat", service, server=t.server, timeout=3)
         args = _kea.ha_arguments(reply)
         if args is not None:
             state = _kea.ha_text(args, "state", "")
@@ -323,9 +326,9 @@ def _default_conflict_phrase(name: str) -> str:
 ENDPOINT_NOTE = " (two servers name one Kea endpoint)"  # Q219 BI5 b (AD8): what a conflict line adds when the Doctor's `kea_duplicate_endpoint` finding is true of the target
 
 
-def _conflict_line(t, phrase: str) -> str:
-    """The conflict line of one target, with the endpoint note when another configured server names the same Kea endpoint."""
-    note = ENDPOINT_NOTE if _api.shares_endpoint(t.server, extensions.KEA_SERVERS) else ""
+def _conflict_line(t, phrase: str, service: str = "dhcp4") -> str:
+    """The conflict line of one target, with the endpoint note when another configured server names the same Kea endpoint (for kea-dhcp6, the same kea-dhcp6 address)."""
+    note = ENDPOINT_NOTE if _api.shares_endpoint(t.server, extensions.KEA_SERVERS, service) else ""
     return f"❌ {t.name}: {phrase}{note}"
 
 
@@ -517,11 +520,11 @@ def _run_change_unlocked(
                     server, service
                 )  # (Q216 AA12) facts older than a day are re-read before the gate is asked; consent is never re-asked
                 gated = _api.probe_gate(
-                    server
+                    server, **_api._for(service)
                 )  # no write without the probe's facts and the operator's consent; a remembered refusal (BB9 a) is needs-hands BEFORE the first read
                 if gated:
                     lines.append(("error", f"❌ {name}: {_gate_for_reader(gated)}"))
-                    refused = bool(_api.refusal_sentence(server))
+                    refused = bool(_api.refusal_sentence(server, **_api._for(service)))
                     return ChangeSetResult(
                         "aborted",
                         "needs-hands" if refused else "needs-probe",
@@ -640,7 +643,7 @@ def _run_change_unlocked(
         if not res.get("ok"):
             preflight_failed = True
             if res.get("code") == "conflict":
-                lines.append(("error", _conflict_line(t, conflict_phrase(t.name))))
+                lines.append(("error", _conflict_line(t, conflict_phrase(t.name), service)))
             else:
                 lines.append(("error", _failure_line(t.name, res, daemon_label)))
     if preflight_failed:
@@ -687,7 +690,7 @@ def _run_change_unlocked(
 
         # First failure — revert every already-committed target.
         if res.get("code") == "conflict":
-            lines.append(("error", _conflict_line(t, conflict_phrase(t.name))))
+            lines.append(("error", _conflict_line(t, conflict_phrase(t.name), service)))
         else:
             lines.append(("error", _failure_line(t.name, res, daemon_label)))
 
@@ -927,7 +930,7 @@ def _run_change_unlocked(
             continue
         lines.append(("success", f"✅ {t.name}: {summary}" + (f", {daemon_label} restarted" if restart else "")))
         if (
-            _declared(t.server) == "api" and restart
+            _declared(t.server, **_api._for(service)) == "api" and restart
         ):  # a FILE write onto a server whose transport is api: record what its daemon runs now, so the next API write is not read as external
             _safe(_api.record_daemon_after_file_change, t.server, service, summary)
     return ChangeSetResult("ok", "ok", lines, covered=[t.name for t in targets], covered_ids=[t.key for t in targets])

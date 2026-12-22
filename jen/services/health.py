@@ -11,7 +11,7 @@ message, never a 500.
 
 Groups and check ids are stable (tests and the JSON twin key off them):
 
-  kea       kea_reachable · kea6_reachable · kea_version_supported · kea_ha_state · kea_pair ·
+  kea       kea_reachable · kea6_reachable · kea_version_supported · kea_ha_state · kea6_ha_state · kea_pair ·
             kea_hooks · kea_time_sync · debug_logging_left_on · problems_sweep ·
             kea_config_drift ·
             kea_subnets_declared · config_doctor · packet_health ·
@@ -305,6 +305,32 @@ def _kea_ha_state(ctx) -> Check:
     if unhealthy:
         c.status = "warn"
         c.detail = "; ".join(f"{_server_name(srv)}: {st}" for srv, st in unhealthy)
+        return c
+    c.status, c.detail = "ok", f"{', '.join(sorted(set(reported)))}"
+    return c
+
+
+def _kea6_ha_state(ctx) -> Check | None:
+    """(Q282) `kea_ha_state` for kea-dhcp6: each server's kea-dhcp6 HA state, as the status rows say it (`ha6_state`, from `ha-heartbeat` of service dhcp6,
+    asked only of a server whose kea-dhcp6 answered, with IPv6 on and more than one server). While IPv6 is off there is NO row (None). Nothing here is
+    asked of a daemon. A kea-dhcp6 that runs no HA hook, or that no server answered for, is not an HA member: `skip`. The kea-dhcp4 check's rules,
+    with kea-dhcp6 named where a sentence names the daemon."""
+    if not _ipv6_on():
+        return None
+    c = Check("kea6_ha_state", "kea-dhcp6 HA state healthy", "kea", fix_url="/servers")
+    states = [(s["server"], s.get("ha6_state")) for s in ctx["server_status"]]
+    reported = [st for _srv, st in states if st]
+    if not reported:
+        c.status, c.detail = "skip", "kea-dhcp6 is not an HA member"
+        return c
+    if any(st == "terminated" for st in reported):
+        bad = [f"kea-dhcp6 on {_server_name(srv)}" for srv, st in states if st == "terminated"]
+        c.status, c.detail = "fail", f"{', '.join(bad)} in 'terminated' — HA has stopped"
+        return c
+    unhealthy = [(srv, st) for srv, st in states if st and st not in HEALTHY_HA_STATES]
+    if unhealthy:
+        c.status = "warn"
+        c.detail = "; ".join(f"kea-dhcp6 on {_server_name(srv)}: {st}" for srv, st in unhealthy)
         return c
     c.status, c.detail = "ok", f"{', '.join(sorted(set(reported)))}"
     return c
@@ -759,6 +785,43 @@ def _kea_write_gate(ctx) -> Check:
         c.status, c.detail = (
             "ok",
             f"{_plural(on_api, 'Live API server')}: every gate was open at each server's last check; the file on the host is proved again before every change",
+        )
+    return c
+
+
+def _kea6_write_gate(ctx) -> Check | None:
+    """(Q282, T6) `kea_write_gate` for kea-dhcp6, which has its own write mode and its own gate: is the gate closed on any server whose kea-dhcp6 is on Live API? While IPv6 is off there is NO row (an IPv4-only
+    install's Health page is the one it had), and a server with no kea-dhcp6 address is not asked. `warn` names each such server and the gate's sentence by the reader's role, as the kea-dhcp4 row does; `skip` when no
+    kea-dhcp6 is on Live API (a server whose kea-dhcp6 is on the file path has no gate)."""
+    from flask import has_request_context
+    from flask_login import current_user
+
+    from jen.services import capabilities as _caps
+    from jen.services import kea6 as _kea6
+
+    if not _kea6.is_ipv6_enabled():
+        return None
+    c = Check("kea6_write_gate", "kea-dhcp6 Live API changes are open", "kea", fix_url="/settings/kea")
+    if not ctx.get("unrestricted", True):
+        c.status, c.detail = "skip", "fleet-wide summary is for unrestricted accounts"
+        return c
+    superadmin = bool(has_request_context() and getattr(current_user, "is_superadmin", False))
+    on_api, held = 0, []
+    for s in extensions.KEA_SERVERS or []:
+        caps = _caps.write_gate_for6(s)
+        if caps is None or caps.config_transport != "api":
+            continue
+        on_api += 1
+        if caps.transport_blocked:
+            held.append(f"{_server_name(s)}: {caps.transport_why_for(superadmin, 'dhcp6')}")
+    if not on_api:
+        c.status, c.detail = "skip", "no server has kea-dhcp6 on Live API"
+    elif held:
+        c.status, c.detail = "warn", "; ".join(held)
+    else:
+        c.status, c.detail = (
+            "ok",
+            f"{_plural(on_api, 'kea-dhcp6 on Live API')}: every gate was open at each server's last check; the file on the host is proved again before every change",
         )
     return c
 
@@ -1283,7 +1346,23 @@ def _ddns_off_phrase(ctx) -> str:
     return "dhcp4 and dhcp6" if isinstance(ctx.get("dhcp6_config"), dict) else "dhcp4"
 
 
+#: (Q282, EG) what the two D2 checks add to their detail when IPv6 is on and kea-dhcp6 could not be read: it may be the daemon that sends, and the check cannot say
+DHCP6_UNREAD_TAIL = " kea-dhcp6 could not be read."
+
+
+def _say_dhcp6_unread(ctx, c: Check) -> Check:
+    """(Q282, EG) `c` with `DHCP6_UNREAD_TAIL` at the end of its detail when the context asked kea-dhcp6 (`dhcp6_config` is a key) and got no answer (None), and kea-dhcp4's
+    own configuration was read. A context that never asked (IPv6 off, the dashboard's) says nothing."""
+    if "dhcp6_config" in ctx and ctx["dhcp6_config"] is None and ctx.get("dhcp4_config") is not None:
+        c.detail = c.detail.rstrip(".") + "." + DHCP6_UNREAD_TAIL
+    return c
+
+
 def _d2_reachable(ctx) -> Check:
+    return _say_dhcp6_unread(ctx, _d2_reachable_core(ctx))
+
+
+def _d2_reachable_core(ctx) -> Check:
     c = Check("d2_reachable", "kea-dhcp-ddns reachable", "ddns", fix_url="/ddns")
     if ctx["dhcp4_config"] is None:
         c.status, c.detail = "skip", "config-get unavailable"
@@ -1309,6 +1388,10 @@ def _d2_reachable(ctx) -> Check:
 
 
 def _d2_errors(ctx) -> Check:
+    return _say_dhcp6_unread(ctx, _d2_errors_core(ctx))
+
+
+def _d2_errors_core(ctx) -> Check:
     c = Check("d2_errors", "kea-dhcp-ddns error counters", "ddns", fix_url="/ddns")
     if ctx["dhcp4_config"] is None or not _ddns_updates_enabled(ctx):
         c.status, c.detail = "skip", "DDNS updates disabled"
@@ -2415,6 +2498,7 @@ _CHECKS = [
     _kea_version_supported,
     _kea_ha_state,
     _kea_pair,
+    _kea6_ha_state,
     _kea_hooks,
     _kea_store,
     _kea_time_sync,
@@ -2422,6 +2506,7 @@ _CHECKS = [
     _problems_sweep,
     _kea_config_drift,
     _kea_write_gate,
+    _kea6_write_gate,
     _kea_subnets_declared,
     _config_doctor,
     _endpoint_credentials,
@@ -2462,6 +2547,7 @@ _CHECK_META = {
     "kea_version_supported": ("Kea version supported", "kea"),
     "kea_ha_state": ("HA state healthy", "kea"),
     "kea_pair": ("Kea pair", "kea"),
+    "kea6_ha_state": ("kea-dhcp6 HA state healthy", "kea"),
     "kea_hooks": ("Kea hooks loaded", "kea"),
     "kea_store": ("Where Kea keeps its data", "kea"),
     "kea_time_sync": ("Kea clock in sync", "kea"),
@@ -2469,6 +2555,7 @@ _CHECK_META = {
     "problems_sweep": ("Problems inbox sweep", "kea"),
     "kea_config_drift": ("Subnet map matches Kea", "kea"),
     "kea_write_gate": ("Live API changes are open", "kea"),
+    "kea6_write_gate": ("kea-dhcp6 Live API changes are open", "kea"),
     "kea_subnets_declared": ("Every Kea subnet is named", "kea"),
     "config_doctor": ("Configuration Doctor", "kea"),
     "endpoint_credentials": ("Every endpoint has a credential", "kea"),

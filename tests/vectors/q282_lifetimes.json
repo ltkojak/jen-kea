@@ -1,0 +1,4323 @@
+{
+ "3.0.5": {
+  "before": {
+   "dhcp4-inherit-jen-rebind-2000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp4-inherit-jen-renew-1000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp4-inherit-jen-valid-3000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (3000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp4-inherit-jen-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp4-inherit-raw-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp4-own-jen-rebind-2000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp4-own-jen-renew-1000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp4-own-jen-valid-3000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (3000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp4-own-jen-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp4-own-raw-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp6-inherit-jen-preferred-2000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) preferred-lifetime (2000) is not between min-preferred-lifetime (3000) and max-preferred-lifetime (3000)"
+   },
+   "dhcp6-inherit-jen-preferred-3500": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) preferred-lifetime (3500) is not between min-preferred-lifetime (3000) and max-preferred-lifetime (3000)"
+   },
+   "dhcp6-inherit-jen-preferred-valid": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) preferred-lifetime (3500) is not between min-preferred-lifetime (3000) and max-preferred-lifetime (3000)"
+   },
+   "dhcp6-inherit-jen-rebind-2000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp6-inherit-jen-renew-1000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp6-inherit-jen-valid-3000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (3000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp6-inherit-jen-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp6-inherit-raw-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp6-own-jen-preferred-2000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) preferred-lifetime (2000) is not between min-preferred-lifetime (3000) and max-preferred-lifetime (3000)"
+   },
+   "dhcp6-own-jen-preferred-3500": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) preferred-lifetime (3500) is not between min-preferred-lifetime (3000) and max-preferred-lifetime (3000)"
+   },
+   "dhcp6-own-jen-preferred-valid": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) preferred-lifetime (3500) is not between min-preferred-lifetime (3000) and max-preferred-lifetime (3000)"
+   },
+   "dhcp6-own-jen-rebind-2000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp6-own-jen-renew-1000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp6-own-jen-valid-3000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (3000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp6-own-jen-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp6-own-raw-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   }
+  },
+  "documents": {
+   "dhcp4-inherit": {
+    "after": {
+     "global-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-rebind-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-renew-1000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-3000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-9000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "new-subnet-valid-7200": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "raw-valid-5000": {
+      "set": null,
+      "test": 1,
+      "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+     }
+    },
+    "config_get": {
+     "Dhcp4": {
+      "allocator": "iterative",
+      "authoritative": false,
+      "boot-file-name": "",
+      "cache-threshold": 0.25,
+      "calculate-tee-times": false,
+      "control-sockets": [
+       {
+        "socket-name": "/var/run/kea/q282t-dhcp4.sock",
+        "socket-type": "unix"
+       },
+       {
+        "authentication": {
+         "clients": [
+          {
+           "password-file": "q282t-api.pw",
+           "user-file": "q282t-api.user"
+          }
+         ],
+         "directory": "/etc/kea",
+         "realm": "q282t",
+         "type": "basic"
+        },
+        "socket-address": "127.0.0.1",
+        "socket-port": 8041,
+        "socket-type": "http"
+       }
+      ],
+      "ddns-conflict-resolution-mode": "check-with-dhcid",
+      "ddns-generated-prefix": "myhost",
+      "ddns-override-client-update": false,
+      "ddns-override-no-update": false,
+      "ddns-qualifying-suffix": "",
+      "ddns-replace-client-name": "never",
+      "ddns-send-updates": true,
+      "ddns-update-on-renew": false,
+      "decline-probation-period": 86400,
+      "dhcp-ddns": {
+       "enable-updates": false,
+       "max-queue-size": 1024,
+       "ncr-format": "JSON",
+       "ncr-protocol": "UDP",
+       "sender-ip": "0.0.0.0",
+       "sender-port": 0,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001
+      },
+      "dhcp-queue-control": {
+       "capacity": 64,
+       "enable-queue": false,
+       "queue-type": "kea-ring4"
+      },
+      "dhcp4o6-port": 0,
+      "early-global-reservations-lookup": false,
+      "echo-client-id": true,
+      "expired-leases-processing": {
+       "flush-reclaimed-timer-wait-time": 25,
+       "hold-reclaimed-time": 3600,
+       "max-reclaim-leases": 100,
+       "max-reclaim-time": 250,
+       "reclaim-timer-wait-time": 10,
+       "unwarned-reclaim-cycles": 5
+      },
+      "hooks-libraries": [],
+      "host-reservation-identifiers": [
+       "hw-address",
+       "duid",
+       "circuit-id",
+       "client-id"
+      ],
+      "hostname-char-replacement": "",
+      "hostname-char-set": "[^A-Za-z0-9.-]",
+      "interfaces-config": {
+       "interfaces": [],
+       "re-detect": true
+      },
+      "ip-reservations-unique": true,
+      "lease-database": {
+       "persist": false,
+       "type": "memfile"
+      },
+      "loggers": [
+       {
+        "debuglevel": 0,
+        "name": "kea-dhcp4",
+        "output-options": [
+         {
+          "flush": true,
+          "maxsize": 10240000,
+          "maxver": 1,
+          "output": "/var/log/kea/q282t-dhcp4.log",
+          "pattern": ""
+         }
+        ],
+        "severity": "INFO"
+       }
+      ],
+      "match-client-id": true,
+      "multi-threading": {
+       "enable-multi-threading": true,
+       "packet-queue-size": 64,
+       "thread-pool-size": 0
+      },
+      "next-server": "0.0.0.0",
+      "option-data": [],
+      "option-def": [],
+      "parked-packet-limit": 256,
+      "reservations-global": false,
+      "reservations-in-subnet": true,
+      "reservations-lookup-first": false,
+      "reservations-out-of-pool": false,
+      "sanity-checks": {
+       "extended-info-checks": "fix",
+       "lease-checks": "warn"
+      },
+      "server-hostname": "",
+      "server-tag": "",
+      "shared-networks": [],
+      "stash-agent-options": false,
+      "statistic-default-sample-age": 0,
+      "statistic-default-sample-count": 20,
+      "store-extended-info": false,
+      "subnet4": [
+       {
+        "4o6-interface": "",
+        "4o6-interface-id": "",
+        "4o6-subnet": "",
+        "allocator": "iterative",
+        "cache-threshold": 0.25,
+        "calculate-tee-times": false,
+        "id": 1,
+        "max-valid-lifetime": 4000,
+        "min-valid-lifetime": 4000,
+        "option-data": [],
+        "pools": [
+         {
+          "option-data": [],
+          "pool": "192.0.2.100-192.0.2.200"
+         }
+        ],
+        "relay": {
+         "ip-addresses": []
+        },
+        "reservations": [],
+        "store-extended-info": false,
+        "subnet": "192.0.2.0/24",
+        "t1-percent": 0.5,
+        "t2-percent": 0.875,
+        "valid-lifetime": 4000
+       }
+      ],
+      "t1-percent": 0.5,
+      "t2-percent": 0.875,
+      "valid-lifetime": 4000
+     }
+    }
+   },
+   "dhcp4-own": {
+    "after": {
+     "global-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-rebind-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-renew-1000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-3000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-9000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "new-subnet-valid-7200": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "raw-valid-5000": {
+      "set": null,
+      "test": 1,
+      "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+     }
+    },
+    "config_get": {
+     "Dhcp4": {
+      "allocator": "iterative",
+      "authoritative": false,
+      "boot-file-name": "",
+      "cache-threshold": 0.25,
+      "calculate-tee-times": false,
+      "control-sockets": [
+       {
+        "socket-name": "/var/run/kea/q282t-dhcp4.sock",
+        "socket-type": "unix"
+       },
+       {
+        "authentication": {
+         "clients": [
+          {
+           "password-file": "q282t-api.pw",
+           "user-file": "q282t-api.user"
+          }
+         ],
+         "directory": "/etc/kea",
+         "realm": "q282t",
+         "type": "basic"
+        },
+        "socket-address": "127.0.0.1",
+        "socket-port": 8041,
+        "socket-type": "http"
+       }
+      ],
+      "ddns-conflict-resolution-mode": "check-with-dhcid",
+      "ddns-generated-prefix": "myhost",
+      "ddns-override-client-update": false,
+      "ddns-override-no-update": false,
+      "ddns-qualifying-suffix": "",
+      "ddns-replace-client-name": "never",
+      "ddns-send-updates": true,
+      "ddns-update-on-renew": false,
+      "decline-probation-period": 86400,
+      "dhcp-ddns": {
+       "enable-updates": false,
+       "max-queue-size": 1024,
+       "ncr-format": "JSON",
+       "ncr-protocol": "UDP",
+       "sender-ip": "0.0.0.0",
+       "sender-port": 0,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001
+      },
+      "dhcp-queue-control": {
+       "capacity": 64,
+       "enable-queue": false,
+       "queue-type": "kea-ring4"
+      },
+      "dhcp4o6-port": 0,
+      "early-global-reservations-lookup": false,
+      "echo-client-id": true,
+      "expired-leases-processing": {
+       "flush-reclaimed-timer-wait-time": 25,
+       "hold-reclaimed-time": 3600,
+       "max-reclaim-leases": 100,
+       "max-reclaim-time": 250,
+       "reclaim-timer-wait-time": 10,
+       "unwarned-reclaim-cycles": 5
+      },
+      "hooks-libraries": [],
+      "host-reservation-identifiers": [
+       "hw-address",
+       "duid",
+       "circuit-id",
+       "client-id"
+      ],
+      "hostname-char-replacement": "",
+      "hostname-char-set": "[^A-Za-z0-9.-]",
+      "interfaces-config": {
+       "interfaces": [],
+       "re-detect": true
+      },
+      "ip-reservations-unique": true,
+      "lease-database": {
+       "persist": false,
+       "type": "memfile"
+      },
+      "loggers": [
+       {
+        "debuglevel": 0,
+        "name": "kea-dhcp4",
+        "output-options": [
+         {
+          "flush": true,
+          "maxsize": 10240000,
+          "maxver": 1,
+          "output": "/var/log/kea/q282t-dhcp4.log",
+          "pattern": ""
+         }
+        ],
+        "severity": "INFO"
+       }
+      ],
+      "match-client-id": true,
+      "multi-threading": {
+       "enable-multi-threading": true,
+       "packet-queue-size": 64,
+       "thread-pool-size": 0
+      },
+      "next-server": "0.0.0.0",
+      "option-data": [],
+      "option-def": [],
+      "parked-packet-limit": 256,
+      "reservations-global": false,
+      "reservations-in-subnet": true,
+      "reservations-lookup-first": false,
+      "reservations-out-of-pool": false,
+      "sanity-checks": {
+       "extended-info-checks": "fix",
+       "lease-checks": "warn"
+      },
+      "server-hostname": "",
+      "server-tag": "",
+      "shared-networks": [],
+      "stash-agent-options": false,
+      "statistic-default-sample-age": 0,
+      "statistic-default-sample-count": 20,
+      "store-extended-info": false,
+      "subnet4": [
+       {
+        "4o6-interface": "",
+        "4o6-interface-id": "",
+        "4o6-subnet": "",
+        "allocator": "iterative",
+        "cache-threshold": 0.25,
+        "calculate-tee-times": false,
+        "id": 1,
+        "max-valid-lifetime": 4000,
+        "min-valid-lifetime": 4000,
+        "option-data": [],
+        "pools": [
+         {
+          "option-data": [],
+          "pool": "192.0.2.100-192.0.2.200"
+         }
+        ],
+        "relay": {
+         "ip-addresses": []
+        },
+        "reservations": [],
+        "store-extended-info": false,
+        "subnet": "192.0.2.0/24",
+        "t1-percent": 0.5,
+        "t2-percent": 0.875,
+        "valid-lifetime": 4000
+       }
+      ],
+      "t1-percent": 0.5,
+      "t2-percent": 0.875,
+      "valid-lifetime": 4000
+     }
+    }
+   },
+   "dhcp4-own-range": {
+    "after": {
+     "global-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-rebind-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-renew-1000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-3000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-9000": {
+      "set": null,
+      "test": 1,
+      "text": "subnet configuration failed: the value of (default) valid-lifetime (9000) is not between min-valid-lifetime (1000) and max-valid-lifetime (8000)"
+     },
+     "new-subnet-valid-7200": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "raw-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     }
+    },
+    "config_get": {
+     "Dhcp4": {
+      "allocator": "iterative",
+      "authoritative": false,
+      "boot-file-name": "",
+      "cache-threshold": 0.25,
+      "calculate-tee-times": false,
+      "control-sockets": [
+       {
+        "socket-name": "/var/run/kea/q282t-dhcp4.sock",
+        "socket-type": "unix"
+       },
+       {
+        "authentication": {
+         "clients": [
+          {
+           "password-file": "q282t-api.pw",
+           "user-file": "q282t-api.user"
+          }
+         ],
+         "directory": "/etc/kea",
+         "realm": "q282t",
+         "type": "basic"
+        },
+        "socket-address": "127.0.0.1",
+        "socket-port": 8041,
+        "socket-type": "http"
+       }
+      ],
+      "ddns-conflict-resolution-mode": "check-with-dhcid",
+      "ddns-generated-prefix": "myhost",
+      "ddns-override-client-update": false,
+      "ddns-override-no-update": false,
+      "ddns-qualifying-suffix": "",
+      "ddns-replace-client-name": "never",
+      "ddns-send-updates": true,
+      "ddns-update-on-renew": false,
+      "decline-probation-period": 86400,
+      "dhcp-ddns": {
+       "enable-updates": false,
+       "max-queue-size": 1024,
+       "ncr-format": "JSON",
+       "ncr-protocol": "UDP",
+       "sender-ip": "0.0.0.0",
+       "sender-port": 0,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001
+      },
+      "dhcp-queue-control": {
+       "capacity": 64,
+       "enable-queue": false,
+       "queue-type": "kea-ring4"
+      },
+      "dhcp4o6-port": 0,
+      "early-global-reservations-lookup": false,
+      "echo-client-id": true,
+      "expired-leases-processing": {
+       "flush-reclaimed-timer-wait-time": 25,
+       "hold-reclaimed-time": 3600,
+       "max-reclaim-leases": 100,
+       "max-reclaim-time": 250,
+       "reclaim-timer-wait-time": 10,
+       "unwarned-reclaim-cycles": 5
+      },
+      "hooks-libraries": [],
+      "host-reservation-identifiers": [
+       "hw-address",
+       "duid",
+       "circuit-id",
+       "client-id"
+      ],
+      "hostname-char-replacement": "",
+      "hostname-char-set": "[^A-Za-z0-9.-]",
+      "interfaces-config": {
+       "interfaces": [],
+       "re-detect": true
+      },
+      "ip-reservations-unique": true,
+      "lease-database": {
+       "persist": false,
+       "type": "memfile"
+      },
+      "loggers": [
+       {
+        "debuglevel": 0,
+        "name": "kea-dhcp4",
+        "output-options": [
+         {
+          "flush": true,
+          "maxsize": 10240000,
+          "maxver": 1,
+          "output": "/var/log/kea/q282t-dhcp4.log",
+          "pattern": ""
+         }
+        ],
+        "severity": "INFO"
+       }
+      ],
+      "match-client-id": true,
+      "multi-threading": {
+       "enable-multi-threading": true,
+       "packet-queue-size": 64,
+       "thread-pool-size": 0
+      },
+      "next-server": "0.0.0.0",
+      "option-data": [],
+      "option-def": [],
+      "parked-packet-limit": 256,
+      "reservations-global": false,
+      "reservations-in-subnet": true,
+      "reservations-lookup-first": false,
+      "reservations-out-of-pool": false,
+      "sanity-checks": {
+       "extended-info-checks": "fix",
+       "lease-checks": "warn"
+      },
+      "server-hostname": "",
+      "server-tag": "",
+      "shared-networks": [],
+      "stash-agent-options": false,
+      "statistic-default-sample-age": 0,
+      "statistic-default-sample-count": 20,
+      "store-extended-info": false,
+      "subnet4": [
+       {
+        "4o6-interface": "",
+        "4o6-interface-id": "",
+        "4o6-subnet": "",
+        "allocator": "iterative",
+        "cache-threshold": 0.25,
+        "calculate-tee-times": false,
+        "id": 1,
+        "max-valid-lifetime": 8000,
+        "min-valid-lifetime": 1000,
+        "option-data": [],
+        "pools": [
+         {
+          "option-data": [],
+          "pool": "192.0.2.100-192.0.2.200"
+         }
+        ],
+        "relay": {
+         "ip-addresses": []
+        },
+        "reservations": [],
+        "store-extended-info": false,
+        "subnet": "192.0.2.0/24",
+        "t1-percent": 0.5,
+        "t2-percent": 0.875,
+        "valid-lifetime": 4000
+       }
+      ],
+      "t1-percent": 0.5,
+      "t2-percent": 0.875,
+      "valid-lifetime": 4000
+     }
+    }
+   },
+   "dhcp6-inherit": {
+    "after": {
+     "global-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-3500": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-valid": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-rebind-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-renew-1000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-3000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-9000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "new-subnet-valid-7200": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "raw-valid-5000": {
+      "set": null,
+      "test": 1,
+      "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+     }
+    },
+    "config_get": {
+     "Dhcp6": {
+      "allocator": "iterative",
+      "cache-threshold": 0.25,
+      "calculate-tee-times": true,
+      "control-sockets": [
+       {
+        "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+        "socket-type": "unix"
+       },
+       {
+        "authentication": {
+         "clients": [
+          {
+           "password-file": "q282t-api.pw",
+           "user-file": "q282t-api.user"
+          }
+         ],
+         "directory": "/etc/kea",
+         "realm": "q282t",
+         "type": "basic"
+        },
+        "socket-address": "127.0.0.1",
+        "socket-port": 8061,
+        "socket-type": "http"
+       }
+      ],
+      "ddns-conflict-resolution-mode": "check-with-dhcid",
+      "ddns-generated-prefix": "myhost",
+      "ddns-override-client-update": false,
+      "ddns-override-no-update": false,
+      "ddns-qualifying-suffix": "",
+      "ddns-replace-client-name": "never",
+      "ddns-send-updates": true,
+      "ddns-update-on-renew": false,
+      "decline-probation-period": 86400,
+      "dhcp-ddns": {
+       "enable-updates": false,
+       "max-queue-size": 1024,
+       "ncr-format": "JSON",
+       "ncr-protocol": "UDP",
+       "sender-ip": "0.0.0.0",
+       "sender-port": 0,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001
+      },
+      "dhcp-queue-control": {
+       "capacity": 64,
+       "enable-queue": false,
+       "queue-type": "kea-ring6"
+      },
+      "dhcp4o6-port": 0,
+      "early-global-reservations-lookup": false,
+      "expired-leases-processing": {
+       "flush-reclaimed-timer-wait-time": 25,
+       "hold-reclaimed-time": 3600,
+       "max-reclaim-leases": 100,
+       "max-reclaim-time": 250,
+       "reclaim-timer-wait-time": 10,
+       "unwarned-reclaim-cycles": 5
+      },
+      "hooks-libraries": [],
+      "host-reservation-identifiers": [
+       "hw-address",
+       "duid"
+      ],
+      "hostname-char-replacement": "",
+      "hostname-char-set": "[^A-Za-z0-9.-]",
+      "interfaces-config": {
+       "interfaces": [],
+       "re-detect": true
+      },
+      "ip-reservations-unique": true,
+      "lease-database": {
+       "persist": false,
+       "type": "memfile"
+      },
+      "loggers": [
+       {
+        "debuglevel": 0,
+        "name": "kea-dhcp6",
+        "output-options": [
+         {
+          "flush": true,
+          "maxsize": 10240000,
+          "maxver": 1,
+          "output": "/var/log/kea/q282t-dhcp6.log",
+          "pattern": ""
+         }
+        ],
+        "severity": "INFO"
+       }
+      ],
+      "mac-sources": [
+       "any"
+      ],
+      "multi-threading": {
+       "enable-multi-threading": true,
+       "packet-queue-size": 64,
+       "thread-pool-size": 0
+      },
+      "option-data": [],
+      "option-def": [],
+      "parked-packet-limit": 256,
+      "pd-allocator": "iterative",
+      "preferred-lifetime": 3000,
+      "relay-supplied-options": [
+       "65"
+      ],
+      "reservations-global": false,
+      "reservations-in-subnet": true,
+      "reservations-lookup-first": false,
+      "reservations-out-of-pool": false,
+      "sanity-checks": {
+       "extended-info-checks": "fix",
+       "lease-checks": "warn"
+      },
+      "server-id": {
+       "enterprise-id": 0,
+       "htype": 1,
+       "identifier": "02AAA00017B1",
+       "persist": false,
+       "time": 0,
+       "type": "LL"
+      },
+      "server-tag": "",
+      "shared-networks": [],
+      "statistic-default-sample-age": 0,
+      "statistic-default-sample-count": 20,
+      "store-extended-info": false,
+      "subnet6": [
+       {
+        "allocator": "iterative",
+        "cache-threshold": 0.25,
+        "calculate-tee-times": true,
+        "id": 1,
+        "max-preferred-lifetime": 3000,
+        "max-valid-lifetime": 4000,
+        "min-preferred-lifetime": 3000,
+        "min-valid-lifetime": 4000,
+        "option-data": [],
+        "pd-allocator": "iterative",
+        "pd-pools": [
+         {
+          "delegated-len": 56,
+          "option-data": [],
+          "prefix": "2001:db8:8000::",
+          "prefix-len": 48
+         }
+        ],
+        "pools": [
+         {
+          "option-data": [],
+          "pool": "2001:db8:1::1000-2001:db8:1::ffff"
+         }
+        ],
+        "preferred-lifetime": 3000,
+        "rapid-commit": false,
+        "relay": {
+         "ip-addresses": []
+        },
+        "reservations": [],
+        "store-extended-info": false,
+        "subnet": "2001:db8:1::/64",
+        "t1-percent": 0.5,
+        "t2-percent": 0.8,
+        "valid-lifetime": 4000
+       }
+      ],
+      "t1-percent": 0.5,
+      "t2-percent": 0.8,
+      "valid-lifetime": 4000
+     }
+    }
+   },
+   "dhcp6-own": {
+    "after": {
+     "global-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-3500": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-valid": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-rebind-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-renew-1000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-3000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-9000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "new-subnet-valid-7200": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "raw-valid-5000": {
+      "set": null,
+      "test": 1,
+      "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+     }
+    },
+    "config_get": {
+     "Dhcp6": {
+      "allocator": "iterative",
+      "cache-threshold": 0.25,
+      "calculate-tee-times": true,
+      "control-sockets": [
+       {
+        "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+        "socket-type": "unix"
+       },
+       {
+        "authentication": {
+         "clients": [
+          {
+           "password-file": "q282t-api.pw",
+           "user-file": "q282t-api.user"
+          }
+         ],
+         "directory": "/etc/kea",
+         "realm": "q282t",
+         "type": "basic"
+        },
+        "socket-address": "127.0.0.1",
+        "socket-port": 8061,
+        "socket-type": "http"
+       }
+      ],
+      "ddns-conflict-resolution-mode": "check-with-dhcid",
+      "ddns-generated-prefix": "myhost",
+      "ddns-override-client-update": false,
+      "ddns-override-no-update": false,
+      "ddns-qualifying-suffix": "",
+      "ddns-replace-client-name": "never",
+      "ddns-send-updates": true,
+      "ddns-update-on-renew": false,
+      "decline-probation-period": 86400,
+      "dhcp-ddns": {
+       "enable-updates": false,
+       "max-queue-size": 1024,
+       "ncr-format": "JSON",
+       "ncr-protocol": "UDP",
+       "sender-ip": "0.0.0.0",
+       "sender-port": 0,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001
+      },
+      "dhcp-queue-control": {
+       "capacity": 64,
+       "enable-queue": false,
+       "queue-type": "kea-ring6"
+      },
+      "dhcp4o6-port": 0,
+      "early-global-reservations-lookup": false,
+      "expired-leases-processing": {
+       "flush-reclaimed-timer-wait-time": 25,
+       "hold-reclaimed-time": 3600,
+       "max-reclaim-leases": 100,
+       "max-reclaim-time": 250,
+       "reclaim-timer-wait-time": 10,
+       "unwarned-reclaim-cycles": 5
+      },
+      "hooks-libraries": [],
+      "host-reservation-identifiers": [
+       "hw-address",
+       "duid"
+      ],
+      "hostname-char-replacement": "",
+      "hostname-char-set": "[^A-Za-z0-9.-]",
+      "interfaces-config": {
+       "interfaces": [],
+       "re-detect": true
+      },
+      "ip-reservations-unique": true,
+      "lease-database": {
+       "persist": false,
+       "type": "memfile"
+      },
+      "loggers": [
+       {
+        "debuglevel": 0,
+        "name": "kea-dhcp6",
+        "output-options": [
+         {
+          "flush": true,
+          "maxsize": 10240000,
+          "maxver": 1,
+          "output": "/var/log/kea/q282t-dhcp6.log",
+          "pattern": ""
+         }
+        ],
+        "severity": "INFO"
+       }
+      ],
+      "mac-sources": [
+       "any"
+      ],
+      "multi-threading": {
+       "enable-multi-threading": true,
+       "packet-queue-size": 64,
+       "thread-pool-size": 0
+      },
+      "option-data": [],
+      "option-def": [],
+      "parked-packet-limit": 256,
+      "pd-allocator": "iterative",
+      "preferred-lifetime": 3000,
+      "relay-supplied-options": [
+       "65"
+      ],
+      "reservations-global": false,
+      "reservations-in-subnet": true,
+      "reservations-lookup-first": false,
+      "reservations-out-of-pool": false,
+      "sanity-checks": {
+       "extended-info-checks": "fix",
+       "lease-checks": "warn"
+      },
+      "server-id": {
+       "enterprise-id": 0,
+       "htype": 1,
+       "identifier": "02AAA00017B1",
+       "persist": false,
+       "time": 0,
+       "type": "LL"
+      },
+      "server-tag": "",
+      "shared-networks": [],
+      "statistic-default-sample-age": 0,
+      "statistic-default-sample-count": 20,
+      "store-extended-info": false,
+      "subnet6": [
+       {
+        "allocator": "iterative",
+        "cache-threshold": 0.25,
+        "calculate-tee-times": true,
+        "id": 1,
+        "max-preferred-lifetime": 3000,
+        "max-valid-lifetime": 4000,
+        "min-preferred-lifetime": 3000,
+        "min-valid-lifetime": 4000,
+        "option-data": [],
+        "pd-allocator": "iterative",
+        "pd-pools": [
+         {
+          "delegated-len": 56,
+          "option-data": [],
+          "prefix": "2001:db8:8000::",
+          "prefix-len": 48
+         }
+        ],
+        "pools": [
+         {
+          "option-data": [],
+          "pool": "2001:db8:1::1000-2001:db8:1::ffff"
+         }
+        ],
+        "preferred-lifetime": 3000,
+        "rapid-commit": false,
+        "relay": {
+         "ip-addresses": []
+        },
+        "reservations": [],
+        "store-extended-info": false,
+        "subnet": "2001:db8:1::/64",
+        "t1-percent": 0.5,
+        "t2-percent": 0.8,
+        "valid-lifetime": 4000
+       }
+      ],
+      "t1-percent": 0.5,
+      "t2-percent": 0.8,
+      "valid-lifetime": 4000
+     }
+    }
+   },
+   "dhcp6-own-range": {
+    "after": {
+     "global-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-3500": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-valid": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-rebind-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-renew-1000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-3000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-9000": {
+      "set": null,
+      "test": 1,
+      "text": "subnet configuration failed: the value of (default) valid-lifetime (9000) is not between min-valid-lifetime (1000) and max-valid-lifetime (8000)"
+     },
+     "new-subnet-valid-7200": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "raw-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     }
+    },
+    "config_get": {
+     "Dhcp6": {
+      "allocator": "iterative",
+      "cache-threshold": 0.25,
+      "calculate-tee-times": true,
+      "control-sockets": [
+       {
+        "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+        "socket-type": "unix"
+       },
+       {
+        "authentication": {
+         "clients": [
+          {
+           "password-file": "q282t-api.pw",
+           "user-file": "q282t-api.user"
+          }
+         ],
+         "directory": "/etc/kea",
+         "realm": "q282t",
+         "type": "basic"
+        },
+        "socket-address": "127.0.0.1",
+        "socket-port": 8061,
+        "socket-type": "http"
+       }
+      ],
+      "ddns-conflict-resolution-mode": "check-with-dhcid",
+      "ddns-generated-prefix": "myhost",
+      "ddns-override-client-update": false,
+      "ddns-override-no-update": false,
+      "ddns-qualifying-suffix": "",
+      "ddns-replace-client-name": "never",
+      "ddns-send-updates": true,
+      "ddns-update-on-renew": false,
+      "decline-probation-period": 86400,
+      "dhcp-ddns": {
+       "enable-updates": false,
+       "max-queue-size": 1024,
+       "ncr-format": "JSON",
+       "ncr-protocol": "UDP",
+       "sender-ip": "0.0.0.0",
+       "sender-port": 0,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001
+      },
+      "dhcp-queue-control": {
+       "capacity": 64,
+       "enable-queue": false,
+       "queue-type": "kea-ring6"
+      },
+      "dhcp4o6-port": 0,
+      "early-global-reservations-lookup": false,
+      "expired-leases-processing": {
+       "flush-reclaimed-timer-wait-time": 25,
+       "hold-reclaimed-time": 3600,
+       "max-reclaim-leases": 100,
+       "max-reclaim-time": 250,
+       "reclaim-timer-wait-time": 10,
+       "unwarned-reclaim-cycles": 5
+      },
+      "hooks-libraries": [],
+      "host-reservation-identifiers": [
+       "hw-address",
+       "duid"
+      ],
+      "hostname-char-replacement": "",
+      "hostname-char-set": "[^A-Za-z0-9.-]",
+      "interfaces-config": {
+       "interfaces": [],
+       "re-detect": true
+      },
+      "ip-reservations-unique": true,
+      "lease-database": {
+       "persist": false,
+       "type": "memfile"
+      },
+      "loggers": [
+       {
+        "debuglevel": 0,
+        "name": "kea-dhcp6",
+        "output-options": [
+         {
+          "flush": true,
+          "maxsize": 10240000,
+          "maxver": 1,
+          "output": "/var/log/kea/q282t-dhcp6.log",
+          "pattern": ""
+         }
+        ],
+        "severity": "INFO"
+       }
+      ],
+      "mac-sources": [
+       "any"
+      ],
+      "multi-threading": {
+       "enable-multi-threading": true,
+       "packet-queue-size": 64,
+       "thread-pool-size": 0
+      },
+      "option-data": [],
+      "option-def": [],
+      "parked-packet-limit": 256,
+      "pd-allocator": "iterative",
+      "preferred-lifetime": 3000,
+      "relay-supplied-options": [
+       "65"
+      ],
+      "reservations-global": false,
+      "reservations-in-subnet": true,
+      "reservations-lookup-first": false,
+      "reservations-out-of-pool": false,
+      "sanity-checks": {
+       "extended-info-checks": "fix",
+       "lease-checks": "warn"
+      },
+      "server-id": {
+       "enterprise-id": 0,
+       "htype": 1,
+       "identifier": "02AAA00017B1",
+       "persist": false,
+       "time": 0,
+       "type": "LL"
+      },
+      "server-tag": "",
+      "shared-networks": [],
+      "statistic-default-sample-age": 0,
+      "statistic-default-sample-count": 20,
+      "store-extended-info": false,
+      "subnet6": [
+       {
+        "allocator": "iterative",
+        "cache-threshold": 0.25,
+        "calculate-tee-times": true,
+        "id": 1,
+        "max-preferred-lifetime": 3000,
+        "max-valid-lifetime": 8000,
+        "min-preferred-lifetime": 3000,
+        "min-valid-lifetime": 1000,
+        "option-data": [],
+        "pd-allocator": "iterative",
+        "pd-pools": [
+         {
+          "delegated-len": 56,
+          "option-data": [],
+          "prefix": "2001:db8:8000::",
+          "prefix-len": 48
+         }
+        ],
+        "pools": [
+         {
+          "option-data": [],
+          "pool": "2001:db8:1::1000-2001:db8:1::ffff"
+         }
+        ],
+        "preferred-lifetime": 3000,
+        "rapid-commit": false,
+        "relay": {
+         "ip-addresses": []
+        },
+        "reservations": [],
+        "store-extended-info": false,
+        "subnet": "2001:db8:1::/64",
+        "t1-percent": 0.5,
+        "t2-percent": 0.8,
+        "valid-lifetime": 4000
+       }
+      ],
+      "t1-percent": 0.5,
+      "t2-percent": 0.8,
+      "valid-lifetime": 4000
+     }
+    }
+   }
+  }
+ },
+ "3.2.1": {
+  "before": {
+   "dhcp4-inherit-jen-rebind-2000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp4-inherit-jen-renew-1000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp4-inherit-jen-valid-3000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (3000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp4-inherit-jen-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp4-inherit-raw-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp4-own-jen-rebind-2000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp4-own-jen-renew-1000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp4-own-jen-valid-3000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (3000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp4-own-jen-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp4-own-raw-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp6-inherit-jen-preferred-2000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) preferred-lifetime (2000) is not between min-preferred-lifetime (3000) and max-preferred-lifetime (3000)"
+   },
+   "dhcp6-inherit-jen-preferred-3500": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) preferred-lifetime (3500) is not between min-preferred-lifetime (3000) and max-preferred-lifetime (3000)"
+   },
+   "dhcp6-inherit-jen-preferred-valid": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) preferred-lifetime (3500) is not between min-preferred-lifetime (3000) and max-preferred-lifetime (3000)"
+   },
+   "dhcp6-inherit-jen-rebind-2000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp6-inherit-jen-renew-1000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp6-inherit-jen-valid-3000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (3000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp6-inherit-jen-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp6-inherit-raw-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp6-own-jen-preferred-2000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) preferred-lifetime (2000) is not between min-preferred-lifetime (3000) and max-preferred-lifetime (3000)"
+   },
+   "dhcp6-own-jen-preferred-3500": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) preferred-lifetime (3500) is not between min-preferred-lifetime (3000) and max-preferred-lifetime (3000)"
+   },
+   "dhcp6-own-jen-preferred-valid": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) preferred-lifetime (3500) is not between min-preferred-lifetime (3000) and max-preferred-lifetime (3000)"
+   },
+   "dhcp6-own-jen-rebind-2000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp6-own-jen-renew-1000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp6-own-jen-valid-3000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (3000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp6-own-jen-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp6-own-raw-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   }
+  },
+  "documents": {
+   "dhcp4-inherit": {
+    "after": {
+     "global-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-rebind-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-renew-1000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-3000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-9000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "new-subnet-valid-7200": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "raw-valid-5000": {
+      "set": null,
+      "test": 1,
+      "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+     }
+    },
+    "config_get": {
+     "Dhcp4": {
+      "allocator": "iterative",
+      "authoritative": false,
+      "boot-file-name": "",
+      "cache-threshold": 0.25,
+      "calculate-tee-times": false,
+      "control-sockets": [
+       {
+        "socket-name": "/var/run/kea/q282t-dhcp4.sock",
+        "socket-type": "unix"
+       },
+       {
+        "authentication": {
+         "clients": [
+          {
+           "password-file": "q282t-api.pw",
+           "user-file": "q282t-api.user"
+          }
+         ],
+         "directory": "/etc/kea",
+         "realm": "q282t",
+         "type": "basic"
+        },
+        "socket-address": "127.0.0.1",
+        "socket-port": 8041,
+        "socket-type": "http"
+       }
+      ],
+      "ddns-conflict-resolution-mode": "check-with-dhcid",
+      "ddns-generated-prefix": "myhost",
+      "ddns-override-client-update": false,
+      "ddns-override-no-update": false,
+      "ddns-qualifying-suffix": "",
+      "ddns-replace-client-name": "never",
+      "ddns-send-updates": true,
+      "ddns-update-on-renew": false,
+      "decline-probation-period": 86400,
+      "dhcp-ddns": {
+       "enable-updates": false,
+       "max-queue-size": 1024,
+       "ncr-format": "JSON",
+       "ncr-protocol": "UDP",
+       "sender-ip": "0.0.0.0",
+       "sender-port": 0,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001
+      },
+      "dhcp-queue-control": {
+       "capacity": 64,
+       "enable-queue": false,
+       "queue-type": "kea-ring4"
+      },
+      "dhcp4o6-port": 0,
+      "early-global-reservations-lookup": false,
+      "echo-client-id": true,
+      "expired-leases-processing": {
+       "flush-reclaimed-timer-wait-time": 25,
+       "hold-reclaimed-time": 3600,
+       "max-reclaim-leases": 100,
+       "max-reclaim-time": 250,
+       "reclaim-timer-wait-time": 10,
+       "unwarned-reclaim-cycles": 5
+      },
+      "hooks-libraries": [],
+      "host-reservation-identifiers": [
+       "hw-address",
+       "duid",
+       "circuit-id",
+       "client-id"
+      ],
+      "hostname-char-replacement": "",
+      "hostname-char-set": "[^A-Za-z0-9.-]",
+      "interfaces-config": {
+       "interfaces": [],
+       "re-detect": true
+      },
+      "ip-reservations-unique": true,
+      "lease-database": {
+       "persist": false,
+       "type": "memfile"
+      },
+      "loggers": [
+       {
+        "debuglevel": 0,
+        "name": "kea-dhcp4",
+        "output-options": [
+         {
+          "flush": true,
+          "maxsize": 10240000,
+          "maxver": 1,
+          "output": "/var/log/kea/q282t-dhcp4.log",
+          "pattern": ""
+         }
+        ],
+        "severity": "INFO"
+       }
+      ],
+      "match-client-id": true,
+      "multi-threading": {
+       "enable-multi-threading": true,
+       "packet-queue-size": 64,
+       "thread-pool-size": 0
+      },
+      "next-server": "0.0.0.0",
+      "option-data": [],
+      "option-def": [],
+      "parked-packet-limit": 256,
+      "reservations-global": false,
+      "reservations-in-subnet": true,
+      "reservations-lookup-first": false,
+      "reservations-out-of-pool": false,
+      "sanity-checks": {
+       "extended-info-checks": "fix",
+       "lease-checks": "warn"
+      },
+      "server-hostname": "",
+      "server-tag": "",
+      "shared-networks": [],
+      "stash-agent-options": false,
+      "statistic-default-sample-age": 0,
+      "statistic-default-sample-count": 20,
+      "store-extended-info": false,
+      "subnet4": [
+       {
+        "4o6-interface": "",
+        "4o6-interface-id": "",
+        "4o6-subnet": "",
+        "allocator": "iterative",
+        "cache-threshold": 0.25,
+        "calculate-tee-times": false,
+        "id": 1,
+        "max-valid-lifetime": 4000,
+        "min-valid-lifetime": 4000,
+        "option-data": [],
+        "pools": [
+         {
+          "option-data": [],
+          "pool": "192.0.2.100-192.0.2.200"
+         }
+        ],
+        "relay": {
+         "ip-addresses": []
+        },
+        "reservations": [],
+        "store-extended-info": false,
+        "subnet": "192.0.2.0/24",
+        "t1-percent": 0.5,
+        "t2-percent": 0.875,
+        "valid-lifetime": 4000
+       }
+      ],
+      "t1-percent": 0.5,
+      "t2-percent": 0.875,
+      "valid-lifetime": 4000
+     }
+    }
+   },
+   "dhcp4-own": {
+    "after": {
+     "global-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-rebind-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-renew-1000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-3000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-9000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "new-subnet-valid-7200": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "raw-valid-5000": {
+      "set": null,
+      "test": 1,
+      "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+     }
+    },
+    "config_get": {
+     "Dhcp4": {
+      "allocator": "iterative",
+      "authoritative": false,
+      "boot-file-name": "",
+      "cache-threshold": 0.25,
+      "calculate-tee-times": false,
+      "control-sockets": [
+       {
+        "socket-name": "/var/run/kea/q282t-dhcp4.sock",
+        "socket-type": "unix"
+       },
+       {
+        "authentication": {
+         "clients": [
+          {
+           "password-file": "q282t-api.pw",
+           "user-file": "q282t-api.user"
+          }
+         ],
+         "directory": "/etc/kea",
+         "realm": "q282t",
+         "type": "basic"
+        },
+        "socket-address": "127.0.0.1",
+        "socket-port": 8041,
+        "socket-type": "http"
+       }
+      ],
+      "ddns-conflict-resolution-mode": "check-with-dhcid",
+      "ddns-generated-prefix": "myhost",
+      "ddns-override-client-update": false,
+      "ddns-override-no-update": false,
+      "ddns-qualifying-suffix": "",
+      "ddns-replace-client-name": "never",
+      "ddns-send-updates": true,
+      "ddns-update-on-renew": false,
+      "decline-probation-period": 86400,
+      "dhcp-ddns": {
+       "enable-updates": false,
+       "max-queue-size": 1024,
+       "ncr-format": "JSON",
+       "ncr-protocol": "UDP",
+       "sender-ip": "0.0.0.0",
+       "sender-port": 0,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001
+      },
+      "dhcp-queue-control": {
+       "capacity": 64,
+       "enable-queue": false,
+       "queue-type": "kea-ring4"
+      },
+      "dhcp4o6-port": 0,
+      "early-global-reservations-lookup": false,
+      "echo-client-id": true,
+      "expired-leases-processing": {
+       "flush-reclaimed-timer-wait-time": 25,
+       "hold-reclaimed-time": 3600,
+       "max-reclaim-leases": 100,
+       "max-reclaim-time": 250,
+       "reclaim-timer-wait-time": 10,
+       "unwarned-reclaim-cycles": 5
+      },
+      "hooks-libraries": [],
+      "host-reservation-identifiers": [
+       "hw-address",
+       "duid",
+       "circuit-id",
+       "client-id"
+      ],
+      "hostname-char-replacement": "",
+      "hostname-char-set": "[^A-Za-z0-9.-]",
+      "interfaces-config": {
+       "interfaces": [],
+       "re-detect": true
+      },
+      "ip-reservations-unique": true,
+      "lease-database": {
+       "persist": false,
+       "type": "memfile"
+      },
+      "loggers": [
+       {
+        "debuglevel": 0,
+        "name": "kea-dhcp4",
+        "output-options": [
+         {
+          "flush": true,
+          "maxsize": 10240000,
+          "maxver": 1,
+          "output": "/var/log/kea/q282t-dhcp4.log",
+          "pattern": ""
+         }
+        ],
+        "severity": "INFO"
+       }
+      ],
+      "match-client-id": true,
+      "multi-threading": {
+       "enable-multi-threading": true,
+       "packet-queue-size": 64,
+       "thread-pool-size": 0
+      },
+      "next-server": "0.0.0.0",
+      "option-data": [],
+      "option-def": [],
+      "parked-packet-limit": 256,
+      "reservations-global": false,
+      "reservations-in-subnet": true,
+      "reservations-lookup-first": false,
+      "reservations-out-of-pool": false,
+      "sanity-checks": {
+       "extended-info-checks": "fix",
+       "lease-checks": "warn"
+      },
+      "server-hostname": "",
+      "server-tag": "",
+      "shared-networks": [],
+      "stash-agent-options": false,
+      "statistic-default-sample-age": 0,
+      "statistic-default-sample-count": 20,
+      "store-extended-info": false,
+      "subnet4": [
+       {
+        "4o6-interface": "",
+        "4o6-interface-id": "",
+        "4o6-subnet": "",
+        "allocator": "iterative",
+        "cache-threshold": 0.25,
+        "calculate-tee-times": false,
+        "id": 1,
+        "max-valid-lifetime": 4000,
+        "min-valid-lifetime": 4000,
+        "option-data": [],
+        "pools": [
+         {
+          "option-data": [],
+          "pool": "192.0.2.100-192.0.2.200"
+         }
+        ],
+        "relay": {
+         "ip-addresses": []
+        },
+        "reservations": [],
+        "store-extended-info": false,
+        "subnet": "192.0.2.0/24",
+        "t1-percent": 0.5,
+        "t2-percent": 0.875,
+        "valid-lifetime": 4000
+       }
+      ],
+      "t1-percent": 0.5,
+      "t2-percent": 0.875,
+      "valid-lifetime": 4000
+     }
+    }
+   },
+   "dhcp4-own-range": {
+    "after": {
+     "global-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-rebind-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-renew-1000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-3000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-9000": {
+      "set": null,
+      "test": 1,
+      "text": "subnet configuration failed: the value of (default) valid-lifetime (9000) is not between min-valid-lifetime (1000) and max-valid-lifetime (8000)"
+     },
+     "new-subnet-valid-7200": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "raw-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     }
+    },
+    "config_get": {
+     "Dhcp4": {
+      "allocator": "iterative",
+      "authoritative": false,
+      "boot-file-name": "",
+      "cache-threshold": 0.25,
+      "calculate-tee-times": false,
+      "control-sockets": [
+       {
+        "socket-name": "/var/run/kea/q282t-dhcp4.sock",
+        "socket-type": "unix"
+       },
+       {
+        "authentication": {
+         "clients": [
+          {
+           "password-file": "q282t-api.pw",
+           "user-file": "q282t-api.user"
+          }
+         ],
+         "directory": "/etc/kea",
+         "realm": "q282t",
+         "type": "basic"
+        },
+        "socket-address": "127.0.0.1",
+        "socket-port": 8041,
+        "socket-type": "http"
+       }
+      ],
+      "ddns-conflict-resolution-mode": "check-with-dhcid",
+      "ddns-generated-prefix": "myhost",
+      "ddns-override-client-update": false,
+      "ddns-override-no-update": false,
+      "ddns-qualifying-suffix": "",
+      "ddns-replace-client-name": "never",
+      "ddns-send-updates": true,
+      "ddns-update-on-renew": false,
+      "decline-probation-period": 86400,
+      "dhcp-ddns": {
+       "enable-updates": false,
+       "max-queue-size": 1024,
+       "ncr-format": "JSON",
+       "ncr-protocol": "UDP",
+       "sender-ip": "0.0.0.0",
+       "sender-port": 0,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001
+      },
+      "dhcp-queue-control": {
+       "capacity": 64,
+       "enable-queue": false,
+       "queue-type": "kea-ring4"
+      },
+      "dhcp4o6-port": 0,
+      "early-global-reservations-lookup": false,
+      "echo-client-id": true,
+      "expired-leases-processing": {
+       "flush-reclaimed-timer-wait-time": 25,
+       "hold-reclaimed-time": 3600,
+       "max-reclaim-leases": 100,
+       "max-reclaim-time": 250,
+       "reclaim-timer-wait-time": 10,
+       "unwarned-reclaim-cycles": 5
+      },
+      "hooks-libraries": [],
+      "host-reservation-identifiers": [
+       "hw-address",
+       "duid",
+       "circuit-id",
+       "client-id"
+      ],
+      "hostname-char-replacement": "",
+      "hostname-char-set": "[^A-Za-z0-9.-]",
+      "interfaces-config": {
+       "interfaces": [],
+       "re-detect": true
+      },
+      "ip-reservations-unique": true,
+      "lease-database": {
+       "persist": false,
+       "type": "memfile"
+      },
+      "loggers": [
+       {
+        "debuglevel": 0,
+        "name": "kea-dhcp4",
+        "output-options": [
+         {
+          "flush": true,
+          "maxsize": 10240000,
+          "maxver": 1,
+          "output": "/var/log/kea/q282t-dhcp4.log",
+          "pattern": ""
+         }
+        ],
+        "severity": "INFO"
+       }
+      ],
+      "match-client-id": true,
+      "multi-threading": {
+       "enable-multi-threading": true,
+       "packet-queue-size": 64,
+       "thread-pool-size": 0
+      },
+      "next-server": "0.0.0.0",
+      "option-data": [],
+      "option-def": [],
+      "parked-packet-limit": 256,
+      "reservations-global": false,
+      "reservations-in-subnet": true,
+      "reservations-lookup-first": false,
+      "reservations-out-of-pool": false,
+      "sanity-checks": {
+       "extended-info-checks": "fix",
+       "lease-checks": "warn"
+      },
+      "server-hostname": "",
+      "server-tag": "",
+      "shared-networks": [],
+      "stash-agent-options": false,
+      "statistic-default-sample-age": 0,
+      "statistic-default-sample-count": 20,
+      "store-extended-info": false,
+      "subnet4": [
+       {
+        "4o6-interface": "",
+        "4o6-interface-id": "",
+        "4o6-subnet": "",
+        "allocator": "iterative",
+        "cache-threshold": 0.25,
+        "calculate-tee-times": false,
+        "id": 1,
+        "max-valid-lifetime": 8000,
+        "min-valid-lifetime": 1000,
+        "option-data": [],
+        "pools": [
+         {
+          "option-data": [],
+          "pool": "192.0.2.100-192.0.2.200"
+         }
+        ],
+        "relay": {
+         "ip-addresses": []
+        },
+        "reservations": [],
+        "store-extended-info": false,
+        "subnet": "192.0.2.0/24",
+        "t1-percent": 0.5,
+        "t2-percent": 0.875,
+        "valid-lifetime": 4000
+       }
+      ],
+      "t1-percent": 0.5,
+      "t2-percent": 0.875,
+      "valid-lifetime": 4000
+     }
+    }
+   },
+   "dhcp6-inherit": {
+    "after": {
+     "global-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-3500": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-valid": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-rebind-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-renew-1000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-3000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-9000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "new-subnet-valid-7200": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "raw-valid-5000": {
+      "set": null,
+      "test": 1,
+      "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+     }
+    },
+    "config_get": {
+     "Dhcp6": {
+      "allocator": "iterative",
+      "allow-address-registration": true,
+      "cache-threshold": 0.25,
+      "calculate-tee-times": true,
+      "control-sockets": [
+       {
+        "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+        "socket-type": "unix"
+       },
+       {
+        "authentication": {
+         "clients": [
+          {
+           "password-file": "q282t-api.pw",
+           "user-file": "q282t-api.user"
+          }
+         ],
+         "directory": "/etc/kea",
+         "realm": "q282t",
+         "type": "basic"
+        },
+        "socket-address": "127.0.0.1",
+        "socket-port": 8061,
+        "socket-type": "http"
+       }
+      ],
+      "ddns-conflict-resolution-mode": "check-with-dhcid",
+      "ddns-generated-prefix": "myhost",
+      "ddns-override-client-update": false,
+      "ddns-override-no-update": false,
+      "ddns-qualifying-suffix": "",
+      "ddns-replace-client-name": "never",
+      "ddns-send-updates": true,
+      "ddns-update-on-renew": false,
+      "decline-probation-period": 86400,
+      "dhcp-ddns": {
+       "enable-updates": false,
+       "max-queue-size": 1024,
+       "ncr-format": "JSON",
+       "ncr-protocol": "UDP",
+       "sender-ip": "0.0.0.0",
+       "sender-port": 0,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001
+      },
+      "dhcp-queue-control": {
+       "capacity": 64,
+       "enable-queue": false,
+       "queue-type": "kea-ring6"
+      },
+      "dhcp4o6-port": 0,
+      "early-global-reservations-lookup": false,
+      "expired-leases-processing": {
+       "flush-reclaimed-timer-wait-time": 25,
+       "hold-reclaimed-time": 3600,
+       "max-reclaim-leases": 100,
+       "max-reclaim-time": 250,
+       "reclaim-timer-wait-time": 10,
+       "unwarned-reclaim-cycles": 5
+      },
+      "hooks-libraries": [],
+      "host-reservation-identifiers": [
+       "hw-address",
+       "duid"
+      ],
+      "hostname-char-replacement": "",
+      "hostname-char-set": "[^A-Za-z0-9.-]",
+      "interfaces-config": {
+       "interfaces": [],
+       "re-detect": true
+      },
+      "ip-reservations-unique": true,
+      "lease-database": {
+       "persist": false,
+       "type": "memfile"
+      },
+      "loggers": [
+       {
+        "debuglevel": 0,
+        "name": "kea-dhcp6",
+        "output-options": [
+         {
+          "flush": true,
+          "maxsize": 10240000,
+          "maxver": 1,
+          "output": "/var/log/kea/q282t-dhcp6.log",
+          "pattern": ""
+         }
+        ],
+        "severity": "INFO"
+       }
+      ],
+      "mac-sources": [
+       "any"
+      ],
+      "multi-threading": {
+       "enable-multi-threading": true,
+       "packet-queue-size": 64,
+       "thread-pool-size": 0
+      },
+      "option-data": [],
+      "option-def": [],
+      "parked-packet-limit": 256,
+      "pd-allocator": "iterative",
+      "preferred-lifetime": 3000,
+      "relay-supplied-options": [
+       "65"
+      ],
+      "reservations-global": false,
+      "reservations-in-subnet": true,
+      "reservations-lookup-first": false,
+      "reservations-out-of-pool": false,
+      "sanity-checks": {
+       "extended-info-checks": "fix",
+       "lease-checks": "warn"
+      },
+      "server-id": {
+       "enterprise-id": 0,
+       "htype": 1,
+       "identifier": "02AAA00017B1",
+       "persist": false,
+       "time": 0,
+       "type": "LL"
+      },
+      "server-tag": "",
+      "shared-networks": [],
+      "statistic-default-sample-age": 0,
+      "statistic-default-sample-count": 20,
+      "store-extended-info": false,
+      "subnet6": [
+       {
+        "allocator": "iterative",
+        "cache-threshold": 0.25,
+        "calculate-tee-times": true,
+        "id": 1,
+        "max-preferred-lifetime": 3000,
+        "max-valid-lifetime": 4000,
+        "min-preferred-lifetime": 3000,
+        "min-valid-lifetime": 4000,
+        "option-data": [],
+        "pd-allocator": "iterative",
+        "pd-pools": [
+         {
+          "delegated-len": 56,
+          "option-data": [],
+          "prefix": "2001:db8:8000::",
+          "prefix-len": 48
+         }
+        ],
+        "pools": [
+         {
+          "option-data": [],
+          "pool": "2001:db8:1::1000-2001:db8:1::ffff"
+         }
+        ],
+        "preferred-lifetime": 3000,
+        "rapid-commit": false,
+        "relay": {
+         "ip-addresses": []
+        },
+        "reservations": [],
+        "store-extended-info": false,
+        "subnet": "2001:db8:1::/64",
+        "t1-percent": 0.5,
+        "t2-percent": 0.8,
+        "valid-lifetime": 4000
+       }
+      ],
+      "t1-percent": 0.5,
+      "t2-percent": 0.8,
+      "valid-lifetime": 4000
+     }
+    }
+   },
+   "dhcp6-own": {
+    "after": {
+     "global-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-3500": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-valid": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-rebind-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-renew-1000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-3000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-9000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "new-subnet-valid-7200": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "raw-valid-5000": {
+      "set": null,
+      "test": 1,
+      "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+     }
+    },
+    "config_get": {
+     "Dhcp6": {
+      "allocator": "iterative",
+      "allow-address-registration": true,
+      "cache-threshold": 0.25,
+      "calculate-tee-times": true,
+      "control-sockets": [
+       {
+        "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+        "socket-type": "unix"
+       },
+       {
+        "authentication": {
+         "clients": [
+          {
+           "password-file": "q282t-api.pw",
+           "user-file": "q282t-api.user"
+          }
+         ],
+         "directory": "/etc/kea",
+         "realm": "q282t",
+         "type": "basic"
+        },
+        "socket-address": "127.0.0.1",
+        "socket-port": 8061,
+        "socket-type": "http"
+       }
+      ],
+      "ddns-conflict-resolution-mode": "check-with-dhcid",
+      "ddns-generated-prefix": "myhost",
+      "ddns-override-client-update": false,
+      "ddns-override-no-update": false,
+      "ddns-qualifying-suffix": "",
+      "ddns-replace-client-name": "never",
+      "ddns-send-updates": true,
+      "ddns-update-on-renew": false,
+      "decline-probation-period": 86400,
+      "dhcp-ddns": {
+       "enable-updates": false,
+       "max-queue-size": 1024,
+       "ncr-format": "JSON",
+       "ncr-protocol": "UDP",
+       "sender-ip": "0.0.0.0",
+       "sender-port": 0,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001
+      },
+      "dhcp-queue-control": {
+       "capacity": 64,
+       "enable-queue": false,
+       "queue-type": "kea-ring6"
+      },
+      "dhcp4o6-port": 0,
+      "early-global-reservations-lookup": false,
+      "expired-leases-processing": {
+       "flush-reclaimed-timer-wait-time": 25,
+       "hold-reclaimed-time": 3600,
+       "max-reclaim-leases": 100,
+       "max-reclaim-time": 250,
+       "reclaim-timer-wait-time": 10,
+       "unwarned-reclaim-cycles": 5
+      },
+      "hooks-libraries": [],
+      "host-reservation-identifiers": [
+       "hw-address",
+       "duid"
+      ],
+      "hostname-char-replacement": "",
+      "hostname-char-set": "[^A-Za-z0-9.-]",
+      "interfaces-config": {
+       "interfaces": [],
+       "re-detect": true
+      },
+      "ip-reservations-unique": true,
+      "lease-database": {
+       "persist": false,
+       "type": "memfile"
+      },
+      "loggers": [
+       {
+        "debuglevel": 0,
+        "name": "kea-dhcp6",
+        "output-options": [
+         {
+          "flush": true,
+          "maxsize": 10240000,
+          "maxver": 1,
+          "output": "/var/log/kea/q282t-dhcp6.log",
+          "pattern": ""
+         }
+        ],
+        "severity": "INFO"
+       }
+      ],
+      "mac-sources": [
+       "any"
+      ],
+      "multi-threading": {
+       "enable-multi-threading": true,
+       "packet-queue-size": 64,
+       "thread-pool-size": 0
+      },
+      "option-data": [],
+      "option-def": [],
+      "parked-packet-limit": 256,
+      "pd-allocator": "iterative",
+      "preferred-lifetime": 3000,
+      "relay-supplied-options": [
+       "65"
+      ],
+      "reservations-global": false,
+      "reservations-in-subnet": true,
+      "reservations-lookup-first": false,
+      "reservations-out-of-pool": false,
+      "sanity-checks": {
+       "extended-info-checks": "fix",
+       "lease-checks": "warn"
+      },
+      "server-id": {
+       "enterprise-id": 0,
+       "htype": 1,
+       "identifier": "02AAA00017B1",
+       "persist": false,
+       "time": 0,
+       "type": "LL"
+      },
+      "server-tag": "",
+      "shared-networks": [],
+      "statistic-default-sample-age": 0,
+      "statistic-default-sample-count": 20,
+      "store-extended-info": false,
+      "subnet6": [
+       {
+        "allocator": "iterative",
+        "cache-threshold": 0.25,
+        "calculate-tee-times": true,
+        "id": 1,
+        "max-preferred-lifetime": 3000,
+        "max-valid-lifetime": 4000,
+        "min-preferred-lifetime": 3000,
+        "min-valid-lifetime": 4000,
+        "option-data": [],
+        "pd-allocator": "iterative",
+        "pd-pools": [
+         {
+          "delegated-len": 56,
+          "option-data": [],
+          "prefix": "2001:db8:8000::",
+          "prefix-len": 48
+         }
+        ],
+        "pools": [
+         {
+          "option-data": [],
+          "pool": "2001:db8:1::1000-2001:db8:1::ffff"
+         }
+        ],
+        "preferred-lifetime": 3000,
+        "rapid-commit": false,
+        "relay": {
+         "ip-addresses": []
+        },
+        "reservations": [],
+        "store-extended-info": false,
+        "subnet": "2001:db8:1::/64",
+        "t1-percent": 0.5,
+        "t2-percent": 0.8,
+        "valid-lifetime": 4000
+       }
+      ],
+      "t1-percent": 0.5,
+      "t2-percent": 0.8,
+      "valid-lifetime": 4000
+     }
+    }
+   },
+   "dhcp6-own-range": {
+    "after": {
+     "global-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-3500": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-valid": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-rebind-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-renew-1000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-3000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-9000": {
+      "set": null,
+      "test": 1,
+      "text": "subnet configuration failed: the value of (default) valid-lifetime (9000) is not between min-valid-lifetime (1000) and max-valid-lifetime (8000)"
+     },
+     "new-subnet-valid-7200": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "raw-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     }
+    },
+    "config_get": {
+     "Dhcp6": {
+      "allocator": "iterative",
+      "allow-address-registration": true,
+      "cache-threshold": 0.25,
+      "calculate-tee-times": true,
+      "control-sockets": [
+       {
+        "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+        "socket-type": "unix"
+       },
+       {
+        "authentication": {
+         "clients": [
+          {
+           "password-file": "q282t-api.pw",
+           "user-file": "q282t-api.user"
+          }
+         ],
+         "directory": "/etc/kea",
+         "realm": "q282t",
+         "type": "basic"
+        },
+        "socket-address": "127.0.0.1",
+        "socket-port": 8061,
+        "socket-type": "http"
+       }
+      ],
+      "ddns-conflict-resolution-mode": "check-with-dhcid",
+      "ddns-generated-prefix": "myhost",
+      "ddns-override-client-update": false,
+      "ddns-override-no-update": false,
+      "ddns-qualifying-suffix": "",
+      "ddns-replace-client-name": "never",
+      "ddns-send-updates": true,
+      "ddns-update-on-renew": false,
+      "decline-probation-period": 86400,
+      "dhcp-ddns": {
+       "enable-updates": false,
+       "max-queue-size": 1024,
+       "ncr-format": "JSON",
+       "ncr-protocol": "UDP",
+       "sender-ip": "0.0.0.0",
+       "sender-port": 0,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001
+      },
+      "dhcp-queue-control": {
+       "capacity": 64,
+       "enable-queue": false,
+       "queue-type": "kea-ring6"
+      },
+      "dhcp4o6-port": 0,
+      "early-global-reservations-lookup": false,
+      "expired-leases-processing": {
+       "flush-reclaimed-timer-wait-time": 25,
+       "hold-reclaimed-time": 3600,
+       "max-reclaim-leases": 100,
+       "max-reclaim-time": 250,
+       "reclaim-timer-wait-time": 10,
+       "unwarned-reclaim-cycles": 5
+      },
+      "hooks-libraries": [],
+      "host-reservation-identifiers": [
+       "hw-address",
+       "duid"
+      ],
+      "hostname-char-replacement": "",
+      "hostname-char-set": "[^A-Za-z0-9.-]",
+      "interfaces-config": {
+       "interfaces": [],
+       "re-detect": true
+      },
+      "ip-reservations-unique": true,
+      "lease-database": {
+       "persist": false,
+       "type": "memfile"
+      },
+      "loggers": [
+       {
+        "debuglevel": 0,
+        "name": "kea-dhcp6",
+        "output-options": [
+         {
+          "flush": true,
+          "maxsize": 10240000,
+          "maxver": 1,
+          "output": "/var/log/kea/q282t-dhcp6.log",
+          "pattern": ""
+         }
+        ],
+        "severity": "INFO"
+       }
+      ],
+      "mac-sources": [
+       "any"
+      ],
+      "multi-threading": {
+       "enable-multi-threading": true,
+       "packet-queue-size": 64,
+       "thread-pool-size": 0
+      },
+      "option-data": [],
+      "option-def": [],
+      "parked-packet-limit": 256,
+      "pd-allocator": "iterative",
+      "preferred-lifetime": 3000,
+      "relay-supplied-options": [
+       "65"
+      ],
+      "reservations-global": false,
+      "reservations-in-subnet": true,
+      "reservations-lookup-first": false,
+      "reservations-out-of-pool": false,
+      "sanity-checks": {
+       "extended-info-checks": "fix",
+       "lease-checks": "warn"
+      },
+      "server-id": {
+       "enterprise-id": 0,
+       "htype": 1,
+       "identifier": "02AAA00017B1",
+       "persist": false,
+       "time": 0,
+       "type": "LL"
+      },
+      "server-tag": "",
+      "shared-networks": [],
+      "statistic-default-sample-age": 0,
+      "statistic-default-sample-count": 20,
+      "store-extended-info": false,
+      "subnet6": [
+       {
+        "allocator": "iterative",
+        "cache-threshold": 0.25,
+        "calculate-tee-times": true,
+        "id": 1,
+        "max-preferred-lifetime": 3000,
+        "max-valid-lifetime": 8000,
+        "min-preferred-lifetime": 3000,
+        "min-valid-lifetime": 1000,
+        "option-data": [],
+        "pd-allocator": "iterative",
+        "pd-pools": [
+         {
+          "delegated-len": 56,
+          "option-data": [],
+          "prefix": "2001:db8:8000::",
+          "prefix-len": 48
+         }
+        ],
+        "pools": [
+         {
+          "option-data": [],
+          "pool": "2001:db8:1::1000-2001:db8:1::ffff"
+         }
+        ],
+        "preferred-lifetime": 3000,
+        "rapid-commit": false,
+        "relay": {
+         "ip-addresses": []
+        },
+        "reservations": [],
+        "store-extended-info": false,
+        "subnet": "2001:db8:1::/64",
+        "t1-percent": 0.5,
+        "t2-percent": 0.8,
+        "valid-lifetime": 4000
+       }
+      ],
+      "t1-percent": 0.5,
+      "t2-percent": 0.8,
+      "valid-lifetime": 4000
+     }
+    }
+   }
+  }
+ },
+ "3.3.4": {
+  "before": {
+   "dhcp4-inherit-jen-rebind-2000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp4-inherit-jen-renew-1000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp4-inherit-jen-valid-3000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (3000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp4-inherit-jen-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp4-inherit-raw-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp4-own-jen-rebind-2000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp4-own-jen-renew-1000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp4-own-jen-valid-3000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (3000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp4-own-jen-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp4-own-raw-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp6-inherit-jen-preferred-2000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) preferred-lifetime (2000) is not between min-preferred-lifetime (3000) and max-preferred-lifetime (3000)"
+   },
+   "dhcp6-inherit-jen-preferred-3500": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) preferred-lifetime (3500) is not between min-preferred-lifetime (3000) and max-preferred-lifetime (3000)"
+   },
+   "dhcp6-inherit-jen-preferred-valid": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) preferred-lifetime (3500) is not between min-preferred-lifetime (3000) and max-preferred-lifetime (3000)"
+   },
+   "dhcp6-inherit-jen-rebind-2000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp6-inherit-jen-renew-1000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp6-inherit-jen-valid-3000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (3000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp6-inherit-jen-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp6-inherit-raw-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp6-own-jen-preferred-2000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) preferred-lifetime (2000) is not between min-preferred-lifetime (3000) and max-preferred-lifetime (3000)"
+   },
+   "dhcp6-own-jen-preferred-3500": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) preferred-lifetime (3500) is not between min-preferred-lifetime (3000) and max-preferred-lifetime (3000)"
+   },
+   "dhcp6-own-jen-preferred-valid": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) preferred-lifetime (3500) is not between min-preferred-lifetime (3000) and max-preferred-lifetime (3000)"
+   },
+   "dhcp6-own-jen-rebind-2000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp6-own-jen-renew-1000": {
+    "set": 0,
+    "test": 0,
+    "text": ""
+   },
+   "dhcp6-own-jen-valid-3000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (3000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp6-own-jen-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   },
+   "dhcp6-own-raw-valid-5000": {
+    "set": null,
+    "test": 1,
+    "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+   }
+  },
+  "documents": {
+   "dhcp4-inherit": {
+    "after": {
+     "global-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-rebind-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-renew-1000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-3000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-9000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "new-subnet-valid-7200": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "raw-valid-5000": {
+      "set": null,
+      "test": 1,
+      "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+     }
+    },
+    "config_get": {
+     "Dhcp4": {
+      "allocator": "iterative",
+      "authoritative": false,
+      "boot-file-name": "",
+      "cache-threshold": 0.25,
+      "calculate-tee-times": false,
+      "control-sockets": [
+       {
+        "socket-name": "/var/run/kea/q282t-dhcp4.sock",
+        "socket-type": "unix"
+       },
+       {
+        "authentication": {
+         "clients": [
+          {
+           "password-file": "q282t-api.pw",
+           "user-file": "q282t-api.user"
+          }
+         ],
+         "directory": "/etc/kea",
+         "realm": "q282t",
+         "type": "basic"
+        },
+        "socket-address": "127.0.0.1",
+        "socket-port": 8041,
+        "socket-type": "http"
+       }
+      ],
+      "ddns-conflict-resolution-mode": "check-with-dhcid",
+      "ddns-generated-prefix": "myhost",
+      "ddns-override-client-update": false,
+      "ddns-override-no-update": false,
+      "ddns-qualifying-suffix": "",
+      "ddns-replace-client-name": "never",
+      "ddns-send-updates": true,
+      "ddns-update-on-renew": false,
+      "decline-probation-period": 86400,
+      "dhcp-ddns": {
+       "enable-updates": false,
+       "max-queue-size": 1024,
+       "ncr-format": "JSON",
+       "ncr-protocol": "UDP",
+       "sender-ip": "0.0.0.0",
+       "sender-port": 0,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001
+      },
+      "dhcp-queue-control": {
+       "capacity": 64,
+       "enable-queue": false,
+       "queue-type": "kea-ring4"
+      },
+      "dhcp4o6-port": 0,
+      "early-global-reservations-lookup": false,
+      "echo-client-id": true,
+      "expired-leases-processing": {
+       "flush-reclaimed-timer-wait-time": 25,
+       "hold-reclaimed-time": 3600,
+       "max-reclaim-leases": 100,
+       "max-reclaim-time": 250,
+       "reclaim-timer-wait-time": 10,
+       "unwarned-reclaim-cycles": 5
+      },
+      "hooks-libraries": [],
+      "host-reservation-identifiers": [
+       "hw-address",
+       "duid",
+       "circuit-id",
+       "client-id"
+      ],
+      "hostname-char-replacement": "",
+      "hostname-char-set": "[^A-Za-z0-9.-]",
+      "interfaces-config": {
+       "interfaces": [],
+       "re-detect": true
+      },
+      "ip-reservations-unique": true,
+      "lease-database": {
+       "persist": false,
+       "type": "memfile"
+      },
+      "loggers": [
+       {
+        "debuglevel": 0,
+        "name": "kea-dhcp4",
+        "output-options": [
+         {
+          "flush": true,
+          "maxsize": 10240000,
+          "maxver": 1,
+          "output": "/var/log/kea/q282t-dhcp4.log",
+          "pattern": ""
+         }
+        ],
+        "severity": "INFO"
+       }
+      ],
+      "match-client-id": true,
+      "multi-threading": {
+       "enable-multi-threading": true,
+       "packet-queue-size": 64,
+       "thread-pool-size": 0
+      },
+      "next-server": "0.0.0.0",
+      "option-data": [],
+      "option-def": [],
+      "parked-packet-limit": 256,
+      "reservations-global": false,
+      "reservations-in-subnet": true,
+      "reservations-lookup-first": false,
+      "reservations-out-of-pool": false,
+      "sanity-checks": {
+       "extended-info-checks": "fix",
+       "lease-checks": "warn"
+      },
+      "server-hostname": "",
+      "server-tag": "",
+      "shared-networks": [],
+      "stash-agent-options": false,
+      "statistic-default-sample-age": 0,
+      "statistic-default-sample-count": 20,
+      "store-extended-info": false,
+      "subnet4": [
+       {
+        "4o6-interface": "",
+        "4o6-interface-id": "",
+        "4o6-subnet": "",
+        "allocator": "iterative",
+        "cache-threshold": 0.25,
+        "calculate-tee-times": false,
+        "id": 1,
+        "max-valid-lifetime": 4000,
+        "min-valid-lifetime": 4000,
+        "option-data": [],
+        "pools": [
+         {
+          "option-data": [],
+          "pool": "192.0.2.100-192.0.2.200"
+         }
+        ],
+        "relay": {
+         "ip-addresses": []
+        },
+        "reservations": [],
+        "store-extended-info": false,
+        "subnet": "192.0.2.0/24",
+        "t1-percent": 0.5,
+        "t2-percent": 0.875,
+        "valid-lifetime": 4000
+       }
+      ],
+      "t1-percent": 0.5,
+      "t2-percent": 0.875,
+      "valid-lifetime": 4000
+     }
+    }
+   },
+   "dhcp4-own": {
+    "after": {
+     "global-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-rebind-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-renew-1000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-3000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-9000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "new-subnet-valid-7200": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "raw-valid-5000": {
+      "set": null,
+      "test": 1,
+      "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+     }
+    },
+    "config_get": {
+     "Dhcp4": {
+      "allocator": "iterative",
+      "authoritative": false,
+      "boot-file-name": "",
+      "cache-threshold": 0.25,
+      "calculate-tee-times": false,
+      "control-sockets": [
+       {
+        "socket-name": "/var/run/kea/q282t-dhcp4.sock",
+        "socket-type": "unix"
+       },
+       {
+        "authentication": {
+         "clients": [
+          {
+           "password-file": "q282t-api.pw",
+           "user-file": "q282t-api.user"
+          }
+         ],
+         "directory": "/etc/kea",
+         "realm": "q282t",
+         "type": "basic"
+        },
+        "socket-address": "127.0.0.1",
+        "socket-port": 8041,
+        "socket-type": "http"
+       }
+      ],
+      "ddns-conflict-resolution-mode": "check-with-dhcid",
+      "ddns-generated-prefix": "myhost",
+      "ddns-override-client-update": false,
+      "ddns-override-no-update": false,
+      "ddns-qualifying-suffix": "",
+      "ddns-replace-client-name": "never",
+      "ddns-send-updates": true,
+      "ddns-update-on-renew": false,
+      "decline-probation-period": 86400,
+      "dhcp-ddns": {
+       "enable-updates": false,
+       "max-queue-size": 1024,
+       "ncr-format": "JSON",
+       "ncr-protocol": "UDP",
+       "sender-ip": "0.0.0.0",
+       "sender-port": 0,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001
+      },
+      "dhcp-queue-control": {
+       "capacity": 64,
+       "enable-queue": false,
+       "queue-type": "kea-ring4"
+      },
+      "dhcp4o6-port": 0,
+      "early-global-reservations-lookup": false,
+      "echo-client-id": true,
+      "expired-leases-processing": {
+       "flush-reclaimed-timer-wait-time": 25,
+       "hold-reclaimed-time": 3600,
+       "max-reclaim-leases": 100,
+       "max-reclaim-time": 250,
+       "reclaim-timer-wait-time": 10,
+       "unwarned-reclaim-cycles": 5
+      },
+      "hooks-libraries": [],
+      "host-reservation-identifiers": [
+       "hw-address",
+       "duid",
+       "circuit-id",
+       "client-id"
+      ],
+      "hostname-char-replacement": "",
+      "hostname-char-set": "[^A-Za-z0-9.-]",
+      "interfaces-config": {
+       "interfaces": [],
+       "re-detect": true
+      },
+      "ip-reservations-unique": true,
+      "lease-database": {
+       "persist": false,
+       "type": "memfile"
+      },
+      "loggers": [
+       {
+        "debuglevel": 0,
+        "name": "kea-dhcp4",
+        "output-options": [
+         {
+          "flush": true,
+          "maxsize": 10240000,
+          "maxver": 1,
+          "output": "/var/log/kea/q282t-dhcp4.log",
+          "pattern": ""
+         }
+        ],
+        "severity": "INFO"
+       }
+      ],
+      "match-client-id": true,
+      "multi-threading": {
+       "enable-multi-threading": true,
+       "packet-queue-size": 64,
+       "thread-pool-size": 0
+      },
+      "next-server": "0.0.0.0",
+      "option-data": [],
+      "option-def": [],
+      "parked-packet-limit": 256,
+      "reservations-global": false,
+      "reservations-in-subnet": true,
+      "reservations-lookup-first": false,
+      "reservations-out-of-pool": false,
+      "sanity-checks": {
+       "extended-info-checks": "fix",
+       "lease-checks": "warn"
+      },
+      "server-hostname": "",
+      "server-tag": "",
+      "shared-networks": [],
+      "stash-agent-options": false,
+      "statistic-default-sample-age": 0,
+      "statistic-default-sample-count": 20,
+      "store-extended-info": false,
+      "subnet4": [
+       {
+        "4o6-interface": "",
+        "4o6-interface-id": "",
+        "4o6-subnet": "",
+        "allocator": "iterative",
+        "cache-threshold": 0.25,
+        "calculate-tee-times": false,
+        "id": 1,
+        "max-valid-lifetime": 4000,
+        "min-valid-lifetime": 4000,
+        "option-data": [],
+        "pools": [
+         {
+          "option-data": [],
+          "pool": "192.0.2.100-192.0.2.200"
+         }
+        ],
+        "relay": {
+         "ip-addresses": []
+        },
+        "reservations": [],
+        "store-extended-info": false,
+        "subnet": "192.0.2.0/24",
+        "t1-percent": 0.5,
+        "t2-percent": 0.875,
+        "valid-lifetime": 4000
+       }
+      ],
+      "t1-percent": 0.5,
+      "t2-percent": 0.875,
+      "valid-lifetime": 4000
+     }
+    }
+   },
+   "dhcp4-own-range": {
+    "after": {
+     "global-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-rebind-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-renew-1000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-3000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-9000": {
+      "set": null,
+      "test": 1,
+      "text": "subnet configuration failed: the value of (default) valid-lifetime (9000) is not between min-valid-lifetime (1000) and max-valid-lifetime (8000)"
+     },
+     "new-subnet-valid-7200": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "raw-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     }
+    },
+    "config_get": {
+     "Dhcp4": {
+      "allocator": "iterative",
+      "authoritative": false,
+      "boot-file-name": "",
+      "cache-threshold": 0.25,
+      "calculate-tee-times": false,
+      "control-sockets": [
+       {
+        "socket-name": "/var/run/kea/q282t-dhcp4.sock",
+        "socket-type": "unix"
+       },
+       {
+        "authentication": {
+         "clients": [
+          {
+           "password-file": "q282t-api.pw",
+           "user-file": "q282t-api.user"
+          }
+         ],
+         "directory": "/etc/kea",
+         "realm": "q282t",
+         "type": "basic"
+        },
+        "socket-address": "127.0.0.1",
+        "socket-port": 8041,
+        "socket-type": "http"
+       }
+      ],
+      "ddns-conflict-resolution-mode": "check-with-dhcid",
+      "ddns-generated-prefix": "myhost",
+      "ddns-override-client-update": false,
+      "ddns-override-no-update": false,
+      "ddns-qualifying-suffix": "",
+      "ddns-replace-client-name": "never",
+      "ddns-send-updates": true,
+      "ddns-update-on-renew": false,
+      "decline-probation-period": 86400,
+      "dhcp-ddns": {
+       "enable-updates": false,
+       "max-queue-size": 1024,
+       "ncr-format": "JSON",
+       "ncr-protocol": "UDP",
+       "sender-ip": "0.0.0.0",
+       "sender-port": 0,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001
+      },
+      "dhcp-queue-control": {
+       "capacity": 64,
+       "enable-queue": false,
+       "queue-type": "kea-ring4"
+      },
+      "dhcp4o6-port": 0,
+      "early-global-reservations-lookup": false,
+      "echo-client-id": true,
+      "expired-leases-processing": {
+       "flush-reclaimed-timer-wait-time": 25,
+       "hold-reclaimed-time": 3600,
+       "max-reclaim-leases": 100,
+       "max-reclaim-time": 250,
+       "reclaim-timer-wait-time": 10,
+       "unwarned-reclaim-cycles": 5
+      },
+      "hooks-libraries": [],
+      "host-reservation-identifiers": [
+       "hw-address",
+       "duid",
+       "circuit-id",
+       "client-id"
+      ],
+      "hostname-char-replacement": "",
+      "hostname-char-set": "[^A-Za-z0-9.-]",
+      "interfaces-config": {
+       "interfaces": [],
+       "re-detect": true
+      },
+      "ip-reservations-unique": true,
+      "lease-database": {
+       "persist": false,
+       "type": "memfile"
+      },
+      "loggers": [
+       {
+        "debuglevel": 0,
+        "name": "kea-dhcp4",
+        "output-options": [
+         {
+          "flush": true,
+          "maxsize": 10240000,
+          "maxver": 1,
+          "output": "/var/log/kea/q282t-dhcp4.log",
+          "pattern": ""
+         }
+        ],
+        "severity": "INFO"
+       }
+      ],
+      "match-client-id": true,
+      "multi-threading": {
+       "enable-multi-threading": true,
+       "packet-queue-size": 64,
+       "thread-pool-size": 0
+      },
+      "next-server": "0.0.0.0",
+      "option-data": [],
+      "option-def": [],
+      "parked-packet-limit": 256,
+      "reservations-global": false,
+      "reservations-in-subnet": true,
+      "reservations-lookup-first": false,
+      "reservations-out-of-pool": false,
+      "sanity-checks": {
+       "extended-info-checks": "fix",
+       "lease-checks": "warn"
+      },
+      "server-hostname": "",
+      "server-tag": "",
+      "shared-networks": [],
+      "stash-agent-options": false,
+      "statistic-default-sample-age": 0,
+      "statistic-default-sample-count": 20,
+      "store-extended-info": false,
+      "subnet4": [
+       {
+        "4o6-interface": "",
+        "4o6-interface-id": "",
+        "4o6-subnet": "",
+        "allocator": "iterative",
+        "cache-threshold": 0.25,
+        "calculate-tee-times": false,
+        "id": 1,
+        "max-valid-lifetime": 8000,
+        "min-valid-lifetime": 1000,
+        "option-data": [],
+        "pools": [
+         {
+          "option-data": [],
+          "pool": "192.0.2.100-192.0.2.200"
+         }
+        ],
+        "relay": {
+         "ip-addresses": []
+        },
+        "reservations": [],
+        "store-extended-info": false,
+        "subnet": "192.0.2.0/24",
+        "t1-percent": 0.5,
+        "t2-percent": 0.875,
+        "valid-lifetime": 4000
+       }
+      ],
+      "t1-percent": 0.5,
+      "t2-percent": 0.875,
+      "valid-lifetime": 4000
+     }
+    }
+   },
+   "dhcp6-inherit": {
+    "after": {
+     "global-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-3500": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-valid": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-rebind-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-renew-1000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-3000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-9000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "new-subnet-valid-7200": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "raw-valid-5000": {
+      "set": null,
+      "test": 1,
+      "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+     }
+    },
+    "config_get": {
+     "Dhcp6": {
+      "allocator": "iterative",
+      "allow-address-registration": true,
+      "cache-threshold": 0.25,
+      "calculate-tee-times": true,
+      "control-sockets": [
+       {
+        "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+        "socket-type": "unix"
+       },
+       {
+        "authentication": {
+         "clients": [
+          {
+           "password-file": "q282t-api.pw",
+           "user-file": "q282t-api.user"
+          }
+         ],
+         "directory": "/etc/kea",
+         "realm": "q282t",
+         "type": "basic"
+        },
+        "socket-address": "127.0.0.1",
+        "socket-port": 8061,
+        "socket-type": "http"
+       }
+      ],
+      "ddns-conflict-resolution-mode": "check-with-dhcid",
+      "ddns-generated-prefix": "myhost",
+      "ddns-override-client-update": false,
+      "ddns-override-no-update": false,
+      "ddns-qualifying-suffix": "",
+      "ddns-replace-client-name": "never",
+      "ddns-send-updates": true,
+      "ddns-update-on-renew": false,
+      "decline-probation-period": 86400,
+      "dhcp-ddns": {
+       "enable-updates": false,
+       "max-queue-size": 1024,
+       "ncr-format": "JSON",
+       "ncr-protocol": "UDP",
+       "sender-ip": "0.0.0.0",
+       "sender-port": 0,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001
+      },
+      "dhcp-queue-control": {
+       "capacity": 64,
+       "enable-queue": false,
+       "queue-type": "kea-ring6"
+      },
+      "dhcp4o6-port": 0,
+      "early-global-reservations-lookup": false,
+      "expired-leases-processing": {
+       "flush-reclaimed-timer-wait-time": 25,
+       "hold-reclaimed-time": 3600,
+       "max-reclaim-leases": 100,
+       "max-reclaim-time": 250,
+       "reclaim-timer-wait-time": 10,
+       "unwarned-reclaim-cycles": 5
+      },
+      "hooks-libraries": [],
+      "host-reservation-identifiers": [
+       "hw-address",
+       "duid"
+      ],
+      "hostname-char-replacement": "",
+      "hostname-char-set": "[^A-Za-z0-9.-]",
+      "interfaces-config": {
+       "interfaces": [],
+       "re-detect": true
+      },
+      "ip-reservations-unique": true,
+      "lease-database": {
+       "persist": false,
+       "type": "memfile"
+      },
+      "loggers": [
+       {
+        "debuglevel": 0,
+        "name": "kea-dhcp6",
+        "output-options": [
+         {
+          "flush": true,
+          "maxsize": 10240000,
+          "maxver": 1,
+          "output": "/var/log/kea/q282t-dhcp6.log",
+          "pattern": ""
+         }
+        ],
+        "severity": "INFO"
+       }
+      ],
+      "mac-sources": [
+       "any"
+      ],
+      "multi-threading": {
+       "enable-multi-threading": true,
+       "packet-queue-size": 64,
+       "thread-pool-size": 0
+      },
+      "option-data": [],
+      "option-def": [],
+      "parked-packet-limit": 256,
+      "pd-allocator": "iterative",
+      "preferred-lifetime": 3000,
+      "relay-supplied-options": [
+       "65"
+      ],
+      "reservations-global": false,
+      "reservations-in-subnet": true,
+      "reservations-lookup-first": false,
+      "reservations-out-of-pool": false,
+      "sanity-checks": {
+       "extended-info-checks": "fix",
+       "lease-checks": "warn"
+      },
+      "server-id": {
+       "enterprise-id": 0,
+       "htype": 1,
+       "identifier": "02AAA00017B1",
+       "persist": false,
+       "time": 0,
+       "type": "LL"
+      },
+      "server-tag": "",
+      "shared-networks": [],
+      "statistic-default-sample-age": 0,
+      "statistic-default-sample-count": 20,
+      "store-extended-info": false,
+      "subnet6": [
+       {
+        "allocator": "iterative",
+        "cache-threshold": 0.25,
+        "calculate-tee-times": true,
+        "id": 1,
+        "max-preferred-lifetime": 3000,
+        "max-valid-lifetime": 4000,
+        "min-preferred-lifetime": 3000,
+        "min-valid-lifetime": 4000,
+        "option-data": [],
+        "pd-allocator": "iterative",
+        "pd-pools": [
+         {
+          "delegated-len": 56,
+          "option-data": [],
+          "prefix": "2001:db8:8000::",
+          "prefix-len": 48
+         }
+        ],
+        "pools": [
+         {
+          "option-data": [],
+          "pool": "2001:db8:1::1000-2001:db8:1::ffff"
+         }
+        ],
+        "preferred-lifetime": 3000,
+        "rapid-commit": false,
+        "relay": {
+         "ip-addresses": []
+        },
+        "reservations": [],
+        "store-extended-info": false,
+        "subnet": "2001:db8:1::/64",
+        "t1-percent": 0.5,
+        "t2-percent": 0.8,
+        "valid-lifetime": 4000
+       }
+      ],
+      "t1-percent": 0.5,
+      "t2-percent": 0.8,
+      "valid-lifetime": 4000
+     }
+    }
+   },
+   "dhcp6-own": {
+    "after": {
+     "global-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-3500": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-valid": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-rebind-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-renew-1000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-3000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-9000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "new-subnet-valid-7200": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "raw-valid-5000": {
+      "set": null,
+      "test": 1,
+      "text": "subnet configuration failed: the value of (default) valid-lifetime (5000) is not between min-valid-lifetime (4000) and max-valid-lifetime (4000)"
+     }
+    },
+    "config_get": {
+     "Dhcp6": {
+      "allocator": "iterative",
+      "allow-address-registration": true,
+      "cache-threshold": 0.25,
+      "calculate-tee-times": true,
+      "control-sockets": [
+       {
+        "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+        "socket-type": "unix"
+       },
+       {
+        "authentication": {
+         "clients": [
+          {
+           "password-file": "q282t-api.pw",
+           "user-file": "q282t-api.user"
+          }
+         ],
+         "directory": "/etc/kea",
+         "realm": "q282t",
+         "type": "basic"
+        },
+        "socket-address": "127.0.0.1",
+        "socket-port": 8061,
+        "socket-type": "http"
+       }
+      ],
+      "ddns-conflict-resolution-mode": "check-with-dhcid",
+      "ddns-generated-prefix": "myhost",
+      "ddns-override-client-update": false,
+      "ddns-override-no-update": false,
+      "ddns-qualifying-suffix": "",
+      "ddns-replace-client-name": "never",
+      "ddns-send-updates": true,
+      "ddns-update-on-renew": false,
+      "decline-probation-period": 86400,
+      "dhcp-ddns": {
+       "enable-updates": false,
+       "max-queue-size": 1024,
+       "ncr-format": "JSON",
+       "ncr-protocol": "UDP",
+       "sender-ip": "0.0.0.0",
+       "sender-port": 0,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001
+      },
+      "dhcp-queue-control": {
+       "capacity": 64,
+       "enable-queue": false,
+       "queue-type": "kea-ring6"
+      },
+      "dhcp4o6-port": 0,
+      "early-global-reservations-lookup": false,
+      "expired-leases-processing": {
+       "flush-reclaimed-timer-wait-time": 25,
+       "hold-reclaimed-time": 3600,
+       "max-reclaim-leases": 100,
+       "max-reclaim-time": 250,
+       "reclaim-timer-wait-time": 10,
+       "unwarned-reclaim-cycles": 5
+      },
+      "hooks-libraries": [],
+      "host-reservation-identifiers": [
+       "hw-address",
+       "duid"
+      ],
+      "hostname-char-replacement": "",
+      "hostname-char-set": "[^A-Za-z0-9.-]",
+      "interfaces-config": {
+       "interfaces": [],
+       "re-detect": true
+      },
+      "ip-reservations-unique": true,
+      "lease-database": {
+       "persist": false,
+       "type": "memfile"
+      },
+      "loggers": [
+       {
+        "debuglevel": 0,
+        "name": "kea-dhcp6",
+        "output-options": [
+         {
+          "flush": true,
+          "maxsize": 10240000,
+          "maxver": 1,
+          "output": "/var/log/kea/q282t-dhcp6.log",
+          "pattern": ""
+         }
+        ],
+        "severity": "INFO"
+       }
+      ],
+      "mac-sources": [
+       "any"
+      ],
+      "multi-threading": {
+       "enable-multi-threading": true,
+       "packet-queue-size": 64,
+       "thread-pool-size": 0
+      },
+      "option-data": [],
+      "option-def": [],
+      "parked-packet-limit": 256,
+      "pd-allocator": "iterative",
+      "preferred-lifetime": 3000,
+      "relay-supplied-options": [
+       "65"
+      ],
+      "reservations-global": false,
+      "reservations-in-subnet": true,
+      "reservations-lookup-first": false,
+      "reservations-out-of-pool": false,
+      "sanity-checks": {
+       "extended-info-checks": "fix",
+       "lease-checks": "warn"
+      },
+      "server-id": {
+       "enterprise-id": 0,
+       "htype": 1,
+       "identifier": "02AAA00017B1",
+       "persist": false,
+       "time": 0,
+       "type": "LL"
+      },
+      "server-tag": "",
+      "shared-networks": [],
+      "statistic-default-sample-age": 0,
+      "statistic-default-sample-count": 20,
+      "store-extended-info": false,
+      "subnet6": [
+       {
+        "allocator": "iterative",
+        "cache-threshold": 0.25,
+        "calculate-tee-times": true,
+        "id": 1,
+        "max-preferred-lifetime": 3000,
+        "max-valid-lifetime": 4000,
+        "min-preferred-lifetime": 3000,
+        "min-valid-lifetime": 4000,
+        "option-data": [],
+        "pd-allocator": "iterative",
+        "pd-pools": [
+         {
+          "delegated-len": 56,
+          "option-data": [],
+          "prefix": "2001:db8:8000::",
+          "prefix-len": 48
+         }
+        ],
+        "pools": [
+         {
+          "option-data": [],
+          "pool": "2001:db8:1::1000-2001:db8:1::ffff"
+         }
+        ],
+        "preferred-lifetime": 3000,
+        "rapid-commit": false,
+        "relay": {
+         "ip-addresses": []
+        },
+        "reservations": [],
+        "store-extended-info": false,
+        "subnet": "2001:db8:1::/64",
+        "t1-percent": 0.5,
+        "t2-percent": 0.8,
+        "valid-lifetime": 4000
+       }
+      ],
+      "t1-percent": 0.5,
+      "t2-percent": 0.8,
+      "valid-lifetime": 4000
+     }
+    }
+   },
+   "dhcp6-own-range": {
+    "after": {
+     "global-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-3500": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-preferred-valid": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-rebind-2000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-renew-1000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-3000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "jen-valid-9000": {
+      "set": null,
+      "test": 1,
+      "text": "subnet configuration failed: the value of (default) valid-lifetime (9000) is not between min-valid-lifetime (1000) and max-valid-lifetime (8000)"
+     },
+     "new-subnet-valid-7200": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     },
+     "raw-valid-5000": {
+      "set": 0,
+      "test": 0,
+      "text": ""
+     }
+    },
+    "config_get": {
+     "Dhcp6": {
+      "allocator": "iterative",
+      "allow-address-registration": true,
+      "cache-threshold": 0.25,
+      "calculate-tee-times": true,
+      "control-sockets": [
+       {
+        "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+        "socket-type": "unix"
+       },
+       {
+        "authentication": {
+         "clients": [
+          {
+           "password-file": "q282t-api.pw",
+           "user-file": "q282t-api.user"
+          }
+         ],
+         "directory": "/etc/kea",
+         "realm": "q282t",
+         "type": "basic"
+        },
+        "socket-address": "127.0.0.1",
+        "socket-port": 8061,
+        "socket-type": "http"
+       }
+      ],
+      "ddns-conflict-resolution-mode": "check-with-dhcid",
+      "ddns-generated-prefix": "myhost",
+      "ddns-override-client-update": false,
+      "ddns-override-no-update": false,
+      "ddns-qualifying-suffix": "",
+      "ddns-replace-client-name": "never",
+      "ddns-send-updates": true,
+      "ddns-update-on-renew": false,
+      "decline-probation-period": 86400,
+      "dhcp-ddns": {
+       "enable-updates": false,
+       "max-queue-size": 1024,
+       "ncr-format": "JSON",
+       "ncr-protocol": "UDP",
+       "sender-ip": "0.0.0.0",
+       "sender-port": 0,
+       "server-ip": "127.0.0.1",
+       "server-port": 53001
+      },
+      "dhcp-queue-control": {
+       "capacity": 64,
+       "enable-queue": false,
+       "queue-type": "kea-ring6"
+      },
+      "dhcp4o6-port": 0,
+      "early-global-reservations-lookup": false,
+      "expired-leases-processing": {
+       "flush-reclaimed-timer-wait-time": 25,
+       "hold-reclaimed-time": 3600,
+       "max-reclaim-leases": 100,
+       "max-reclaim-time": 250,
+       "reclaim-timer-wait-time": 10,
+       "unwarned-reclaim-cycles": 5
+      },
+      "hooks-libraries": [],
+      "host-reservation-identifiers": [
+       "hw-address",
+       "duid"
+      ],
+      "hostname-char-replacement": "",
+      "hostname-char-set": "[^A-Za-z0-9.-]",
+      "interfaces-config": {
+       "interfaces": [],
+       "re-detect": true
+      },
+      "ip-reservations-unique": true,
+      "lease-database": {
+       "persist": false,
+       "type": "memfile"
+      },
+      "loggers": [
+       {
+        "debuglevel": 0,
+        "name": "kea-dhcp6",
+        "output-options": [
+         {
+          "flush": true,
+          "maxsize": 10240000,
+          "maxver": 1,
+          "output": "/var/log/kea/q282t-dhcp6.log",
+          "pattern": ""
+         }
+        ],
+        "severity": "INFO"
+       }
+      ],
+      "mac-sources": [
+       "any"
+      ],
+      "multi-threading": {
+       "enable-multi-threading": true,
+       "packet-queue-size": 64,
+       "thread-pool-size": 0
+      },
+      "option-data": [],
+      "option-def": [],
+      "parked-packet-limit": 256,
+      "pd-allocator": "iterative",
+      "preferred-lifetime": 3000,
+      "relay-supplied-options": [
+       "65"
+      ],
+      "reservations-global": false,
+      "reservations-in-subnet": true,
+      "reservations-lookup-first": false,
+      "reservations-out-of-pool": false,
+      "sanity-checks": {
+       "extended-info-checks": "fix",
+       "lease-checks": "warn"
+      },
+      "server-id": {
+       "enterprise-id": 0,
+       "htype": 1,
+       "identifier": "02AAA00017B1",
+       "persist": false,
+       "time": 0,
+       "type": "LL"
+      },
+      "server-tag": "",
+      "shared-networks": [],
+      "statistic-default-sample-age": 0,
+      "statistic-default-sample-count": 20,
+      "store-extended-info": false,
+      "subnet6": [
+       {
+        "allocator": "iterative",
+        "cache-threshold": 0.25,
+        "calculate-tee-times": true,
+        "id": 1,
+        "max-preferred-lifetime": 3000,
+        "max-valid-lifetime": 8000,
+        "min-preferred-lifetime": 3000,
+        "min-valid-lifetime": 1000,
+        "option-data": [],
+        "pd-allocator": "iterative",
+        "pd-pools": [
+         {
+          "delegated-len": 56,
+          "option-data": [],
+          "prefix": "2001:db8:8000::",
+          "prefix-len": 48
+         }
+        ],
+        "pools": [
+         {
+          "option-data": [],
+          "pool": "2001:db8:1::1000-2001:db8:1::ffff"
+         }
+        ],
+        "preferred-lifetime": 3000,
+        "rapid-commit": false,
+        "relay": {
+         "ip-addresses": []
+        },
+        "reservations": [],
+        "store-extended-info": false,
+        "subnet": "2001:db8:1::/64",
+        "t1-percent": 0.5,
+        "t2-percent": 0.8,
+        "valid-lifetime": 4000
+       }
+      ],
+      "t1-percent": 0.5,
+      "t2-percent": 0.8,
+      "valid-lifetime": 4000
+     }
+    }
+   }
+  }
+ },
+ "_about": "(Q282, T13) kea-dhcp4 and kea-dhcp6 `config-get` documents of a subnet with a lifetime, on 3.0.5, 3.2.1 and 3.3.4 (a private network namespace), and the answers of `config-test` and `config-set` to the edits Jen's own functions made of them. `before` is what Jen's functions did BEFORE the bounds moved with the lifetime (refused on every version), `after` is with the rule; `raw` is the control: the lifetime alone written into the document."
+}
