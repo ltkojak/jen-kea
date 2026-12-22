@@ -7,6 +7,7 @@ DB-backed (the page and the audit); the daemon is a stub.
 """
 
 import json
+import re
 
 import pytest
 
@@ -189,7 +190,8 @@ class TestTheGateSentencesAreASuperadminsToRead:
         self._stored(monkeypatch)
         restricted_client(client, db, None, role=role, username=f"reader-q218-{role}")
         _only(monkeypatch, SERVER_API)
-        html = client.get("/servers").data.decode()
+        # The body carries the clock as epoch seconds (data-session-*); a time that holds the digits of the mode is not the mode.
+        html = re.sub(r'data-session-[a-z]+="[^"]*"', "", client.get("/servers").data.decode())
         assert self.STOP in html
         for needle in self.NEEDLES:
             assert needle not in html, (role, needle)
