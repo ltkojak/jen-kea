@@ -488,6 +488,9 @@ def _jens_modules(monkeypatch):
     store = world.install_store(monkeypatch)
     world.install_probes(monkeypatch)
     monkeypatch.setattr("jen.services.investigation_logging.file_write_refusal", lambda server, cfg: "")
+    monkeypatch.setattr(
+        "jen.services.investigation_logging.file_write_refusal_for", lambda server, cfg, service="dhcp4": ""
+    )
     monkeypatch.setattr("jen.services.investigation_logging.restore_window", lambda server, now=None: "")
     return api, store
 

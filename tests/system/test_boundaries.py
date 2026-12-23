@@ -5479,7 +5479,8 @@ def test_43_a_kea_dhcp6_ha_pair_is_shown_on_servers_health_and_the_rest_list_and
     """INVARIANT (Q282, H): with IPv6 on, a kea-dhcp6 address on both hosts and kea-dhcp6 run as a hot-standby HA pair next to a kea-dhcp4 HA pair, (a) after the alert loop's passes the Servers page draws
     a `kea-dhcp6 HA` row of `hot-standby` on each server, Health's `kea6_ha_state` is ok, `/api/v1/servers` carries `kea6.ha_state` and the stored HA record holds `<id>:dhcp6` beside the kea-dhcp4 keys; (b) with
     kea-dhcp6 stopped on the primary, the survivor (the standby) reads `partner-down` from its own daemon, the Servers page shows it (and the banner for a kea-dhcp6 pair with no working backup), Health
-    says `warn` and names `kea-dhcp6 on kea-b`, the REST list says `partner-down`, and the webhook channel receives ONE `ha_failover` whose message names `kea-b (kea-dhcp6)`; the kea-dhcp4 pair never
+    says `warn` and names `kea-dhcp6 on kea-b`, the REST list says `partner-down`, and the webhook channel receives one or two `ha_failover` messages about `kea-b (kea-dhcp6)`, the LAST naming `partner-down` as the new state (two: first from
+    `hot-standby` to `hot-standby (partner unavailable)`, then from that to `partner-down`; one: from `hot-standby` to `partner-down`, the loop never having read the state between), none naming any other state; the kea-dhcp4 pair never
     moved (its states by the daemons' own `status-get`, its two records in the HA record unchanged, and no alert of its own); (c) with kea-dhcp6 started again the survivor returns to `hot-standby`, the
     return is told to the channel the same way, and every page says `hot-standby` again.
     STAND-INS: no systemd in a container (`keactl6` and `keactl` stop and start the daemons); a webhook receiver on the Jen container's loopback, the one of scenario 36 (it answers 200 and keeps nothing, so
@@ -5628,30 +5629,40 @@ def test_43_a_kea_dhcp6_ha_pair_is_shown_on_servers_health_and_the_rest_list_and
             "INVARIANT: the kea-dhcp4 pair did not move when kea-dhcp6 stopped"
         )
 
-        def told_once():
+        def move(message):
+            """`(old state, new state)` of an `ha_failover` message, None when it names none."""
+            found = re.search(r"state changed: (.*?) → (.*?)\s*$", _s36_plain(message), re.M)
+            return (found[1], found[2]) if found else None
+
+        def told_down():
             seen = _s36_read(before)
-            rows = [
+            down = [
                 x
                 for x in seen["rows"]
-                if x["alert_type"] == "ha_failover" and "kea-b (kea-dhcp6)" in _s36_plain(x["message"])
+                if x["alert_type"] == "ha_failover"
+                and "kea-b (kea-dhcp6)" in _s36_plain(x["message"])
+                and (move(x["message"]) or ("", ""))[1] == "partner-down"
             ]
-            return seen if rows else None
+            return seen if down else None
 
         seen = st.wait_for(
-            told_once, timeout=180, interval=5, what="the ha_failover of kea-b's kea-dhcp6 delivered to the webhook"
+            told_down,
+            timeout=180,
+            interval=5,
+            what="the ha_failover of kea-b's kea-dhcp6 naming partner-down delivered to the webhook",
         )
         sent = [x for x in seen["rows"] if x["alert_type"] == "ha_failover"]
         plain = [_s36_plain(x["message"]) for x in sent]
         about_b = [p for p in plain if "kea-b (kea-dhcp6)" in p]
-        assert len(about_b) == 1 and all(x["status"] == "ok" for x in sent), (
-            f"INVARIANT: the failover of kea-b's kea-dhcp6 is told once and delivered: {seen['rows']}"
-        )
+        assert all(x["status"] == "ok" for x in sent), f"INVARIANT: every failover alert is delivered: {seen['rows']}"
         assert all("(kea-dhcp6)" in p for p in plain), (
             f"INVARIANT: every failover alert of this scenario names kea-dhcp6, none is kea-dhcp4's: {plain}"
         )
-        assert 0 <= about_b[0].find("hot-standby") < about_b[0].find("partner-down"), (
-            f"INVARIANT: the alert says from hot-standby to partner-down: {about_b}"
-        )
+        interim = "hot-standby (partner unavailable)"
+        assert [move(m) for m in about_b] in (
+            [("hot-standby", "partner-down")],
+            [("hot-standby", interim), (interim, "partner-down")],
+        ), f"INVARIANT: the alerts go from hot-standby to partner-down, over the interim state at most once: {about_b}"
         st.wait_for(
             lambda: _s43_record(before)[1].get("2:dhcp6") == ["partner-down", "partner-down"],
             timeout=60,
@@ -5759,6 +5770,21 @@ S44_STATE = "/var/lib/jen-kea-helper/investigation-dhcp6.json"
 S44_DUIDS = {"before": "00030001025a83440001", "on": "00030001025a83440002", "after": "00030001025a83440003"}
 S44_NUMBERS = {"before": 0x41, "on": 0x42, "after": 0x43}
 S45_PAST = S19_PAST.replace("investigation-dhcp4.json", "investigation-dhcp6.json")
+S45_LOGGER = r"""
+import base64, json, urllib.request
+out = {}
+try:
+    req = urllib.request.Request(f"http://127.0.0.1:{PORT}/", data=json.dumps({"command": "config-get"}).encode(),
+                                 headers={"Content-Type": "application/json", "Authorization": "Basic " + base64.b64encode(b"jen:jen_api_pw").decode()})
+    out = json.load(urllib.request.urlopen(req, timeout=6))
+    out = out[0] if isinstance(out, list) else out
+except (OSError, ValueError):
+    pass
+loggers = (out.get("arguments") or {}).get(SECTION, {}).get("loggers") or []
+entry = next((x for x in loggers if x.get("name") == NAME), {})
+print(json.dumps({"answered": out.get("result") == 0, "severity": entry.get("severity"), "debuglevel": entry.get("debuglevel"),
+                  "marker": "jen-investigation" in (entry.get("user-context") or {})}))
+"""
 
 
 def _s44_logger(port=st.KEA6_PORT, section="Dhcp6", name="kea-dhcp6"):
@@ -5773,6 +5799,12 @@ def _s44_logger(port=st.KEA6_PORT, section="Dhcp6", name="kea-dhcp6"):
         "debuglevel": entry.get("debuglevel"),
         "marker": "jen-investigation" in (entry.get("user-context") or {}),
     }
+
+
+def _s45_logger(port=st.KEA6_PORT, section="Dhcp6", name="kea-dhcp6"):
+    """`_s44_logger` asked from inside the kea-a container, not through the Jen container: scenario 45 stops Jen. Only these four values leave the container."""
+    head = f"PORT, SECTION, NAME = {port!r}, {section!r}, {name!r}\n"
+    return json.loads(st.dexec(st.KEA_A, "python3", "-", input=head + S45_LOGGER).stdout.strip().splitlines()[-1])
 
 
 def _s44_restored_logger(logger):
@@ -5987,13 +6019,13 @@ def test_45_the_kea_host_puts_kea_dhcp6s_investigation_logging_back_at_the_deadl
         web = _s44_begin()
         pids6, pids4 = _s44_pids(), _s44_pids("kea-dhcp4")
         assert len(pids6) == 1 and pids4, f"one kea-dhcp6 and a kea-dhcp4 run on kea-a: {pids6} {pids4}"
-        logger4 = _s44_logger(8004, "Dhcp4", "kea-dhcp4")
+        logger4 = _s45_logger(8004, "Dhcp4", "kea-dhcp4")
         _s44_on(web)
         st.dexec(st.KEA_A, "python3", "-", input=S45_PAST)
         st.run(["docker", "stop", st.JEN])
 
         def restored():
-            logger, state = _s44_logger(), _s44_state()
+            logger, state = _s45_logger(), _s44_state()
             return (
                 _s44_restored_logger(logger)
                 and '"jen-investigation"' not in _s44_conf()
@@ -6004,7 +6036,7 @@ def test_45_the_kea_host_puts_kea_dhcp6s_investigation_logging_back_at_the_deadl
             )
 
         def said():
-            return f"the daemon: {_s44_logger()}; the host's record: {_s44_state()}"
+            return f"the daemon: {_s45_logger()}; the host's record: {_s44_state()}"
 
         try:
             st.wait_for(restored, timeout=60, interval=2, what="the Kea host to restore kea-dhcp6's logger by itself")
@@ -6013,7 +6045,7 @@ def test_45_the_kea_host_puts_kea_dhcp6s_investigation_logging_back_at_the_deadl
         assert _s44_pids() == pids6, (
             "INVARIANT: the host told the running kea-dhcp6 by SIGHUP: the process is the same one"
         )
-        assert _s44_pids("kea-dhcp4") == pids4 and _s44_logger(8004, "Dhcp4", "kea-dhcp4") == logger4, (
+        assert _s44_pids("kea-dhcp4") == pids4 and _s45_logger(8004, "Dhcp4", "kea-dhcp4") == logger4, (
             "INVARIANT: kea-dhcp4 on the same host was neither restarted nor given another logger"
         )
         st.run(["docker", "start", st.JEN])
