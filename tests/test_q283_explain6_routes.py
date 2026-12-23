@@ -12,6 +12,7 @@ import pytest
 
 from jen.services import explain_context as ctx
 from jen.services import kea_log_inputs as kli
+from tests._page import without_the_clock
 from tests.test_client_v6 import (  # noqa: F401 - v6world and six_subnets are fixtures
     A_MAC,
     DUID_B,
@@ -48,9 +49,13 @@ def _colon(duid):
 
 
 def _same(body):
-    """A page without what differs between two requests of one session: the nonce and the CSRF token."""
+    """A page without what differs between two requests of one session: the nonce, the CSRF token (the hidden field, the body's header and
+    the script's copy: the signed token carries the second it was made), the body's session clock and the print-only stamp."""
     body = re.sub(r'nonce="[^"]*"', "", body)
-    return re.sub(r'name="csrf_token" value="[^"]*"', "", body)
+    body = re.sub(r'(name="csrf_token" value=|X-CSRFToken": )"[^"]*"', "", body)
+    body = re.sub(r'var CSRF = "[^"]*"', "", body)
+    body = re.sub(r'(<p class="print-only">Printed from Jen[^<]*)<time [^>]*>[^<]*</time>', r"\1", body)
+    return without_the_clock(body)
 
 
 @pytest.fixture
