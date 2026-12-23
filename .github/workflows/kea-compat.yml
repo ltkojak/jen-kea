@@ -18,6 +18,13 @@ name: Kea compatibility
 # no driver for PostgreSQL: that leg proves it by running the rows that need no database of Jen's own (what Kea itself answers, the API engine alone, the
 # reservations through Kea's host commands and the configuration file) against a Kea whose lease-database and hosts-database are of type postgresql. If the image
 # lacks libdhcp_pgsql.so the leg builds its own from the same base with that one package added and says so; a leg that cannot start fails in its first step.
+# Q283: investigation logging for kea-dhcp6. A kea-dhcp6 that HEARS a client (step "Start kea-dhcp6 for the log step", container `kea6l`): started with `--network none`, so its network namespace has `lo` and
+# nothing else; the runner makes a veth pair with BOTH ends inside that namespace (tests/kea_compat/dhcp6_wire.py, entered with `nsenter -t <pid> -n`) and the daemon listens on one end. No DHCPv6 packet of the job
+# can reach a network: neither end is bridged to anything. The step "What kea-dhcp6's log carries at each level" (tests/kea_compat/test_log_levels6.py, its own column `<tag>-log6`) changes the daemon's logger with a
+# `config-reload` on its unix socket, sends a SOLICIT and a REQUEST as a new client at INFO, DEBUG 45 and DEBUG 55, and reads the daemon's log FILE through Jen's own parsers, keyed by the DUID; the last step
+# "kea-dhcp6 for the log step started" fails a leg that lacks the daemon. The step "The Kea host's investigation logging for kea-dhcp6" (tests/kea_compat/test_q283_helper6.py, its own column `<tag>-helper`) runs
+# jen-kea-helper build 24's investigation-arm, -status, -disarm and the timer's routine on `kea6w` (and the file with no `loggers` key on `kea6w` and `kea4w`), with the daemon's own `config-get` as the witness: the
+# `-t` it runs is the daemon's own binary in its container and the SIGHUP it sends is `docker kill -s HUP` (the two executables the start steps write into own-bin/).
 # Q282: the steps that WRITE have daemons of their OWN, apart from the leg's (tests/kea_compat/own_daemons.py): kea-dhcp4 `kea4w` (:8024) and kea-dhcp6 `kea6w` (:8036), each on a persisted lease file with the configuration directory
 # read-write from the start (steps "Start kea-dhcp4 for the write step" and "Start kea-dhcp6 for the write step"; the last steps "kea-dhcp4 for the write step started" and "kea-dhcp6 for the write step started" fail a leg
 # that lacks one). Row 10 of tests/kea_compat/test_config_write.py (Jen's own kea_api_config.apply over kea-dhcp6) runs on `kea6w`, never on `kea6f` (:8016, the lease-file daemon the IPv6 files read). The step "Configuration over
@@ -480,6 +487,16 @@ jobs:
               echo "kea-dhcp4 for the write step answered after ${i}s"
               echo "KEA_COMPAT_URL4W=http://127.0.0.1:8024/" >> "$GITHUB_ENV"
               echo "KEA_COMPAT_CONF4W=$PWD/kea4w-conf/kea-dhcp4.conf" >> "$GITHUB_ENV"
+              # (Q283) the helper's restore asks the daemon's own unix socket from the runner, validates with the daemon's own `-t` and signals the daemon: the socket is opened to the runner,
+              # and own-bin/t4w and own-bin/hup4w are that binary (run on the copy the helper wrote into the mounted directory) and that signal
+              docker exec -u root kea4w chmod 666 /var/run/kea/kea4w-ctrl.sock || true
+              mkdir -p own-bin
+              printf '#!/bin/sh\nexport HOME=%s\nexec docker exec -u root kea4w kea-dhcp4 -t "/etc/kea/$(basename "$2")"\n' "$HOME" > own-bin/t4w
+              printf '#!/bin/sh\nexec docker kill -s HUP kea4w\n' > own-bin/hup4w
+              chmod 755 own-bin/t4w own-bin/hup4w
+              echo "KEA_COMPAT_SOCK4W=$PWD/kea4w-run/kea4w-ctrl.sock" >> "$GITHUB_ENV"
+              echo "KEA_COMPAT_T4W=$PWD/own-bin/t4w" >> "$GITHUB_ENV"
+              echo "KEA_COMPAT_HUP4W=$PWD/own-bin/hup4w" >> "$GITHUB_ENV"
               exit 0
             fi
             sleep 1
@@ -516,12 +533,62 @@ jobs:
               echo "KEA_COMPAT_URL6W=http://127.0.0.1:8036/" >> "$GITHUB_ENV"
               echo "KEA_COMPAT_CONF6W=$PWD/kea6w-conf/kea-dhcp6.conf" >> "$GITHUB_ENV"
               echo "KEA_COMPAT_SOCK6W=$PWD/kea6w-run/kea6w-ctrl.sock" >> "$GITHUB_ENV"
+              # (Q283) the same two stand-ins as kea-dhcp4's, for the helper's investigation ops on this daemon
+              mkdir -p own-bin
+              printf '#!/bin/sh\nexport HOME=%s\nexec docker exec -u root kea6w kea-dhcp6 -t "/etc/kea/$(basename "$2")"\n' "$HOME" > own-bin/t6w
+              printf '#!/bin/sh\nexec docker kill -s HUP kea6w\n' > own-bin/hup6w
+              chmod 755 own-bin/t6w own-bin/hup6w
+              echo "KEA_COMPAT_T6W=$PWD/own-bin/t6w" >> "$GITHUB_ENV"
+              echo "KEA_COMPAT_HUP6W=$PWD/own-bin/hup6w" >> "$GITHUB_ENV"
               exit 0
             fi
             sleep 1
           done
           echo "::error::kea-dhcp6 for the write step ${{ matrix.kea }} never answered on :8036"
           docker logs kea6w
+          exit 1
+
+      # (Q283) the kea-dhcp6 that hears a client. `--network none`: the container's network namespace has `lo` and no link to anything, so nothing this daemon or its client sends can leave it. The container waits
+      # for the runner to make the veth pair inside that namespace (tests/kea_compat/dhcp6_wire.py `up`, entered with nsenter; both ends stay inside), then runs kea-dhcp6 on the pair's server end. It runs as root
+      # (port 547 on an interface), is reached on its unix socket only, and logs to a FILE the runner reads. Allowed to fail like the others, and failed by the step at the end that names it.
+      - name: Start kea-dhcp6 for the log step
+        id: kea6l
+        continue-on-error: true
+        run: |
+          if [ -z "${KEA_COMPAT_IMAGE6:-}" ]; then
+            echo "::error::No kea-dhcp6 image: the step 'Start kea-dhcp6' did not export KEA_COMPAT_IMAGE6, and this daemon runs the same image."
+            exit 1
+          fi
+          mkdir -p kea6l-conf kea6l-run kea6l-log
+          chmod 750 kea6l-run  # Kea refuses a socket directory more relaxed than 750
+          python -m tests.kea_compat.kea6_log_config > kea6l-conf/kea-dhcp6.conf
+          chmod 666 kea6l-conf/kea-dhcp6.conf
+          chmod 777 kea6l-conf kea6l-log
+          docker run -d --name kea6l --network none -u root \
+            -v "$PWD/kea6l-run:/var/run/kea" \
+            -v "$PWD/kea6l-conf:/etc/kea" \
+            -v "$PWD/kea6l-log:/var/log/kea" \
+            --entrypoint ash "$KEA_COMPAT_IMAGE6" -c 'until [ -e /etc/kea/wire-up ]; do sleep 0.2; done; exec kea-dhcp6 -c /etc/kea/kea-dhcp6.conf'
+          pid=$(docker inspect -f '{{.State.Pid}}' kea6l)
+          echo "the namespace of kea6l before the pair: $(sudo nsenter -t "$pid" -n ip -br link | awk '{print $1}' | tr '\n' ' ')"
+          sudo nsenter -t "$pid" -n python3 tests/kea_compat/dhcp6_wire.py up
+          touch kea6l-conf/wire-up
+          for i in $(seq 1 30); do
+            listening=$(sudo nsenter -t "$pid" -n ss -uln | grep -c ':547 ' || true)
+            if [ -S kea6l-run/kea6l-ctrl.sock ] && [ "${listening:-0}" -gt 0 ]; then
+              echo "kea-dhcp6 for the log step listens on the pair after ${i}s, image $KEA_COMPAT_IMAGE6"
+              docker exec -u root kea6l chmod 666 /var/run/kea/kea6l-ctrl.sock || true
+              echo "KEA_COMPAT_LOG6_SOCK=$PWD/kea6l-run/kea6l-ctrl.sock" >> "$GITHUB_ENV"
+              echo "KEA_COMPAT_LOG6_CONF=$PWD/kea6l-conf/kea-dhcp6.conf" >> "$GITHUB_ENV"
+              echo "KEA_COMPAT_LOG6_LOG=$PWD/kea6l-log/kea-dhcp6.log" >> "$GITHUB_ENV"
+              echo "KEA_COMPAT_LOG6_NETNS=sudo -n nsenter -t $pid -n" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::kea-dhcp6 for the log step ${{ matrix.kea }} never listened on its veth pair"
+          docker logs kea6l
+          sudo cat kea6l-log/kea-dhcp6.log || true
           exit 1
 
       # (Q282, V4) a PAIR of kea-dhcp6 daemons, hot-standby, on one address: each its own container, HTTP control socket (:8046, :8056) and HA listener (:8501, :8502, the peers' URLs), the same image as the others (the step
@@ -604,6 +671,19 @@ jobs:
           KEA_COMPAT_RESULTS: ${{ github.workspace }}/results/${{ matrix.tag }}-write.json
         run: python -m pytest tests/kea_compat/test_q282_writes.py tests/kea_compat/test_q282_helper6.py tests/kea_compat/test_q282_defaults6.py -m kea_write -v
 
+      # (Q283) jen-kea-helper build 24's investigation ops for a kea-dhcp6 file against the REAL daemon (`kea6w`): arm, status, the timer's routine (`--self-restore --now`) and disarm, the daemon's own `config-get`
+      # as the witness of every restore, with the build-23 reading (kea-dhcp4 only) as the control; and a file that had no `loggers` key ending as it began, accepted by the daemon's own `-t`, on `kea6w` and on
+      # `kea4w`, with build 23's restore (an empty list left behind, which Kea refuses) as the control on kea-dhcp4 (tests/kea_compat/test_q283_helper6.py). Its own results column, `<tag>-helper`
+      - name: The Kea host's investigation logging for kea-dhcp6
+        if: always()
+        env:
+          KEA_COMPAT_URL: http://127.0.0.1:8004/
+          KEA_COMPAT_USER: jen
+          KEA_COMPAT_PASS: jen_api_pw
+          KEA_COMPAT_VERSION: ${{ matrix.kea }}-helper
+          KEA_COMPAT_RESULTS: ${{ github.workspace }}/results/${{ matrix.tag }}-helper.json
+        run: python -m pytest tests/kea_compat/test_q283_helper6.py -m kea_write -v
+
       # (Q282, V4) Jen's HA readers against the real kea-dhcp6 PAIR: `hot-standby` on both servers with the roles and scopes of part G, `ha_config` of the configuration, and `partner-down` on the survivor after Kea's own
       # `shutdown` of the partner. KEA_COMPAT_HA6_RUN=1 is what lets the pair's class run: it is set here and nowhere else, so the three IPv6 runs (which run the no-hook class of the file) never shut the pair down.
       - name: Jen's HA readers on a kea-dhcp6 pair
@@ -657,6 +737,21 @@ jobs:
           KEA_COMPAT_DB_NAME: kea
         run: python -m pytest tests/kea_compat/test_log_levels.py -m kea_log -v
 
+      # (Q283) what a real kea-dhcp6 writes about one DHCPv6 client at INFO, DEBUG 45 and DEBUG 55, read through Jen's own parsers and keyed by the DUID (tests/kea_compat/test_log_levels6.py), on the daemon of
+      # the log step (`kea6l`, alone in a network namespace with no link out). The findings are in results/log-levels6-<version>.json and the raw lines of each level in results/logs6-<version>/. Its own
+      # results column, `<tag>-log6`
+      - name: What kea-dhcp6's log carries at each level
+        if: always() && steps.kea6l.outcome == 'success'
+        env:
+          KEA_COMPAT_URL: http://127.0.0.1:8004/
+          KEA_COMPAT_USER: jen
+          KEA_COMPAT_PASS: jen_api_pw
+          KEA_COMPAT_VERSION: ${{ matrix.kea }}-log6
+          KEA_COMPAT_RESULTS: ${{ github.workspace }}/results/${{ matrix.tag }}-log6.json
+          KEA_COMPAT_LOG6_DIR: ${{ github.workspace }}/results/logs6-${{ matrix.tag }}
+          KEA_COMPAT_LOG6_OUT: ${{ github.workspace }}/results/log-levels6-${{ matrix.tag }}.json
+        run: python -m pytest tests/kea_compat/test_log_levels6.py -m kea_log -v
+
       - name: Kea log
         if: always()
         run: |
@@ -666,6 +761,8 @@ jobs:
           docker logs kea6n > results/kea6n-${{ matrix.tag }}.log 2>&1 || true
           docker logs kea4w > results/kea4w-${{ matrix.tag }}.log 2>&1 || true
           docker logs kea6w > results/kea6w-${{ matrix.tag }}.log 2>&1 || true
+          docker logs kea6l > results/kea6l-${{ matrix.tag }}.log 2>&1 || true
+          sudo cat kea6l-log/kea-dhcp6.log > results/kea6l-file-${{ matrix.tag }}.log 2>/dev/null || true
           docker logs kea6ha-a > results/kea6ha-a-${{ matrix.tag }}.log 2>&1 || true
           docker logs kea6ha-b > results/kea6ha-b-${{ matrix.tag }}.log 2>&1 || true
 
@@ -702,13 +799,20 @@ jobs:
       - name: kea-dhcp4 for the write step started
         if: always() && steps.kea4w.outcome == 'failure'
         run: |
-          echo "::error::kea-dhcp4 for the write step ${{ matrix.kea }} did not start in this leg (step 'Start kea-dhcp4 for the write step'): the refused-set rows of kea-dhcp4 were skipped, not proven."
+          echo "::error::kea-dhcp4 for the write step ${{ matrix.kea }} did not start in this leg (step 'Start kea-dhcp4 for the write step'): the refused-set rows of kea-dhcp4 and the helper's restore of a kea-dhcp4 file with no loggers key were skipped, not proven."
           exit 1
 
       - name: kea-dhcp6 for the write step started
         if: always() && steps.kea6w.outcome == 'failure'
         run: |
-          echo "::error::kea-dhcp6 for the write step ${{ matrix.kea }} did not start in this leg (step 'Start kea-dhcp6 for the write step'): row 10 of the write step, the refused-set rows of kea-dhcp6 and the helper's config-loaded for kea-dhcp6 were skipped, not proven."
+          echo "::error::kea-dhcp6 for the write step ${{ matrix.kea }} did not start in this leg (step 'Start kea-dhcp6 for the write step'): row 10 of the write step, the refused-set rows of kea-dhcp6 and the helper's config-loaded and investigation ops for kea-dhcp6 were skipped, not proven."
+          exit 1
+
+      # (Q283) the same for the daemon of the kea-dhcp6 log step
+      - name: kea-dhcp6 for the log step started
+        if: always() && steps.kea6l.outcome == 'failure'
+        run: |
+          echo "::error::kea-dhcp6 for the log step ${{ matrix.kea }} did not start in this leg (step 'Start kea-dhcp6 for the log step'): what kea-dhcp6's log carries at each level was not read, not proven."
           exit 1
 
       - name: kea-dhcp6 HA pair started

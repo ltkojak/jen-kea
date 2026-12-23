@@ -101,6 +101,7 @@ def aw(monkeypatch, db, ipv6_flag_on):
         "api_pass": "",
         "api6_user": "",
         "api6_pass": "",
+        "config_transport": "api",  # (Q283, F1) not Read-only: kea-dhcp6 has a write mode only where kea-dhcp4 has one
         "config_transport6": "api",
     }
     monkeypatch.setattr(extensions, "KEA_SERVERS", [server])

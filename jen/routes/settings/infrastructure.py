@@ -606,6 +606,9 @@ def settings_kea():
         "kea_conf": extensions.cfg.get("kea_ssh", "kea_conf", fallback="/etc/kea/kea-dhcp4.conf"),
         # v5.69.0-beta.6 (Q175): what is STORED (blank = the default), not the derived value, so the field shows what an admin set
         "dhcp4_log_path": extensions.cfg.get("kea", "dhcp4_log_path", fallback=""),
+        "dhcp6_log_path": extensions.cfg.get(
+            "kea6", "dhcp6_log_path", fallback=""
+        ),  # Q283 (D14): the same, for kea-dhcp6
         "ddns_log": extensions.cfg.get("ddns", "log_path", fallback=""),
         "ddns_url": extensions.cfg.get("ddns", "api_url", fallback=""),
         "ddns_user": extensions.cfg.get("ddns", "api_user", fallback=""),
@@ -4965,6 +4968,9 @@ def save_infra_ssh():
     # Q252 (BL4): the form posts the Kea log path only while the page draws the field. A save that did not post it neither judges nor changes what is stored.
     log_path_posted = "dhcp4_log_path" in request.form
     dhcp4_log_path = request.form.get("dhcp4_log_path", "").strip()
+    # Q283 (D14): kea-dhcp6's own path, posted only while IPv6 is on and the field above is drawn; a save that did not post it neither judges nor changes what is stored
+    log6_path_posted = "dhcp6_log_path" in request.form
+    dhcp6_log_path = request.form.get("dhcp6_log_path", "").strip()
     if host and not _ssh_host_unchanged(host, 1) and not __auth.valid_ssh_target(host):
         flash_field(
             "host",
@@ -4988,6 +4994,12 @@ def save_infra_ssh():
             "Invalid Kea log path — it must be an absolute path to a .log file under /var/log (for example /var/log/kea/kea-dhcp4.log), with no special characters.",
         )
         return redirect(url_for("settings.settings_kea"))
+    if log6_path_posted and dhcp6_log_path and not __auth.valid_log_path(dhcp6_log_path):
+        flash_field(
+            "dhcp6_log_path",
+            "Invalid kea-dhcp6 log path — it must be an absolute path to a .log file under /var/log (for example /var/log/kea/kea-dhcp6.log), with no special characters.",
+        )
+        return redirect(url_for("settings.settings_kea"))
     if not host:
         # v5.68.0-beta.9 (Q144): without an SSH host Jen cannot put a log level back on the primary
         refusal = __inv.removal_refusal([1], actor=current_user.username)
@@ -4999,6 +5011,8 @@ def save_infra_ssh():
         items.append(("kea_ssh", "kea_conf", kea_conf))
     if log_path_posted and dhcp4_log_path:
         items.append(("kea", "dhcp4_log_path", dhcp4_log_path))
+    if log6_path_posted and dhcp6_log_path:
+        items.append(("kea6", "dhcp6_log_path", dhcp6_log_path))
 
     def _apply(parser):
         for section, key, value in items:
@@ -5009,6 +5023,8 @@ def save_infra_ssh():
             parser.remove_option(
                 "kea", "dhcp4_log_path"
             )  # blank is the default again: the key is removed, not saved empty
+        if log6_path_posted and not dhcp6_log_path and parser.has_section("kea6"):
+            parser.remove_option("kea6", "dhcp6_log_path")
 
     __config.app_config.mutate(_apply)  # one write: the SSH settings and the log path land together or not at all
     from jen.services import log_tail as __log_tail
@@ -5020,7 +5036,8 @@ def save_infra_ssh():
     if mismatch:
         flash(mismatch, "warning")
     log_path_said = (dhcp4_log_path or "default") if log_path_posted else "kept"
-    __user.audit("SAVE_INFRA", "ssh", f"host={host} user={user} log_path={log_path_said}")
+    log6_said = f" log6_path={dhcp6_log_path or 'default'}" if log6_path_posted else ""
+    __user.audit("SAVE_INFRA", "ssh", f"host={host} user={user} log_path={log_path_said}{log6_said}")
     return redirect(url_for("settings.settings_kea"))
 
 

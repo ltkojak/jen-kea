@@ -445,9 +445,17 @@ BUILDERS = {
         "jen/services/win_dhcp_import.py",
         "_options_to_kea",
     ): "WRITER of any catalog option, for the Windows and the ISC importer: `data` is `normalize`d",
+    (
+        "jen/services/dhcp_options.py",
+        "database_form",
+    ): "(Q283, E6) the hosts-database form of an entry `normalize` made: unescapes it, never escapes",
     ("jen/services/dhcp_options.py", "options_at"): "READER: rows for the page (`text_from_kea`)",
     ("jen/services/dhcp_options.py", "effective_options"): "READER: rows for the page (`text_from_kea`)",
     ("jen/services/dhcp_explain.py", "_merge_options"): "READER: Explain's options (`text_from_kea`)",
+    (
+        "jen/services/dhcp_explain6.py",
+        "merge_options",
+    ): "READER: (Q283) Explain's options for a DHCPv6 client (`text_from_kea`)",
     ("jen/services/client_subject.py", "load_reservations4"): "READER of a host database row; feeds `_merge_options`",
     ("jen/routes/reports.py", "reports"): "not an option: a chart series of the Reports page",
 }
@@ -468,9 +476,19 @@ READERS = {
         "_options_of",
     ): "reads a reservation's options for `load_reservations`, shown through `_merge_options`",
     ("jen/services/dhcp_options.py", "options_at"): "text aware",
+    (
+        "jen/services/dhcp_options.py",
+        "database_form",
+    ): "text aware (Q283, E6: the file form read to make the database form)",
+    ("jen/services/dhcp_options.py", "hex_text"): "(Q283, E6) the text of a text option held as `csv-format` false hex",
     ("jen/services/dhcp_options.py", "effective_options"): "text aware",
     ("jen/services/dhcp_explain.py", "_merge_options"): "text aware",
     ("jen/services/dhcp_explain.py", "explain"): "formats the rows `_merge_options` made",
+    (
+        "jen/services/dhcp_explain6.py",
+        "merge_options",
+    ): "(Q283) text aware: a text option is shown through `text_from_kea`",
+    ("jen/services/dhcp_explain6.py", "explain6"): "(Q283) formats the rows `merge_options` made",
     ("jen/routes/reservations.py", "_held6"): "text aware (a held IPv6 reservation's options)",
     ("jen/routes/reports.py", "reports"): "not an option: a chart series",
     ("jen/routes/subnets.py", "dhcp_options_set"): "the `data` field the operator typed: the writer's own input",
@@ -667,13 +685,23 @@ class TestTheReadersShowTheText:
         )
         assert {r["code"]: r["data"] for r in rows} == {12: "a,b", 66: "h\\x", 6: "10.0.0.1,10.0.0.2"}
 
-    def test_explain_leaves_a_hex_entry_and_a_database_row_alone(self):
+    def test_explain_shows_a_text_held_as_hex_as_the_text_and_leaves_a_database_row_alone(self):
+        # (Q283, E6) it was "leaves a hex entry alone": a text option held as `csv-format` false hex is how a hosts database holds a text with a comma
         from jen.services import dhcp_explain as ex
 
         rows = ex._merge_options(
-            [("reservation", [{"code": 12, "data": "612c62", "csv-format": False}, {"code": 66, "data": "abc"}])]
+            [
+                (
+                    "reservation",
+                    [
+                        {"code": 12, "data": "612c62", "csv-format": False},
+                        {"code": 66, "data": "abc"},
+                        {"code": 224, "data": "612c62", "csv-format": False},
+                    ],
+                )
+            ]
         )
-        assert {r["code"]: r["data"] for r in rows} == {12: "612c62", 66: "abc"}
+        assert {r["code"]: r["data"] for r in rows} == {12: "a,b", 66: "abc", 224: "612c62"}
 
     def test_a_held_ipv6_reservation_shows_the_text(self):
         from jen.routes import reservations as r

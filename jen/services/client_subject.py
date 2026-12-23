@@ -108,21 +108,51 @@ _MAC_IN_TEXT = re.compile(
 _IPV4_IN_TEXT = re.compile(r"(?<![0-9.])(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d|/\d)")
 
 
+# (Q283) A DUID as an alert or an event names it: the word, a colon, then the hex (`DUID: 000300...` in the IPv6 new-lease alert, `duid:0003...` in the Problems
+# alert and wherever Jen prints the identifier `/client` takes), bare or with one separator between octets. Seven octets at least: a MAC is six. And an IPv6
+# address: a run of hex groups and colons that `ipaddress` accepts. The boundaries keep a prefix (`2001:db8::/32`) and a subnet from reading as an address.
+_DUID_IN_TEXT = re.compile(
+    r"(?<![A-Za-z0-9])duid:[ \t]?((?:[0-9A-Fa-f]{2}[:\-]?){6,129}[0-9A-Fa-f]{2})(?![0-9A-Fa-f:\-])", re.IGNORECASE
+)
+_IPV6_IN_TEXT = re.compile(
+    r"(?<![0-9A-Za-z:.])(?:[0-9A-Fa-f]{1,4})?(?::[0-9A-Fa-f]{0,4}){2,7}(?![0-9A-Za-z:]|\.\d|/\d)"
+)
+
+
 def identifier_in_text(text: str) -> str:
     """The client a piece of free text names, as an identifier `/client?q=` accepts: the first MAC in it (normalized to
-    `aa:bb:cc:dd:ee:ff`), else the first valid IPv4 address, else "". Pure. (v5.68.0-beta.1, Q134 - the rule the Alerts
+    `aa:bb:cc:dd:ee:ff`), else the first DUID it names as one (`duid:<lowercase hex>`: a DHCPv6 client IS its DUID), else the
+    first valid IPv4 address, else the first IPv6 address, else "". Pure. (v5.68.0-beta.1, Q134 - the rule the Alerts
     log and the dashboard's alert strip use to offer an Investigate link: an alert row carries no client column, only the
-    message Jen rendered, so the message is where the client is named.)"""
+    message Jen rendered, so the message is where the client is named. Q283: the DUID and the IPv6 address, so an alert about
+    a DHCPv6 client carries the link too. Eight groups of two hex digits are octets - an identifier somebody printed with
+    colons - and are not read as an address.)"""
     text = text or ""
     for m in _MAC_IN_TEXT.finditer(text):
         body = _SEPARATORS_RE.sub("", m.group(0))
         return ":".join(body[i : i + 2] for i in range(0, 12, 2)).lower()
+    for m in _DUID_IN_TEXT.finditer(text):
+        body = _hex_body(m.group(1))
+        if body and len(body) % 2 == 0:
+            return "duid:" + body.lower()
     for m in _IPV4_IN_TEXT.finditer(text):
         try:
             ipaddress.IPv4Address(m.group(0))
         except ValueError:
             continue
         return m.group(0)
+    for m in _IPV6_IN_TEXT.finditer(text):
+        found = m.group(0)
+        groups = found.split(":")
+        if "::" not in found and all(len(g) == 2 for g in groups):
+            continue
+        try:
+            address = ipaddress.IPv6Address(found)
+        except ValueError:
+            continue
+        if address.is_unspecified:
+            continue
+        return found.lower()
     return ""
 
 
@@ -342,9 +372,13 @@ def load_reservations4(hw_hex: str = "", cid_hex: str = "") -> list[dict]:
                 classes = [c.strip() for c in str(r.get("dhcp4_client_classes") or "").split(",") if c.strip()]
                 cur.client_subject_load_reservations4_1(r=r)
                 options = [
-                    {
+                    # (Q283, E6) a value Kea holds as bytes is marked as one (`csv-format` false), so `_merge_options` shows a text held that way as the text
+                    {"code": o["code"], "data": o["formatted_value"]}
+                    if o["formatted_value"]
+                    else {
                         "code": o["code"],
-                        "data": o["formatted_value"] if o["formatted_value"] else (o["value_hex"] or ""),
+                        "data": o["value_hex"] or "",
+                        **({"csv-format": False} if o["value_hex"] else {}),
                     }
                     for o in cur.fetchall()
                 ]

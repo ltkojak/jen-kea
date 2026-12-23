@@ -1736,6 +1736,10 @@ S16_REVIEWED = {
     ("jen/services/alerts.py", "check_pool_alerts6"): (
         "(Q278) the background alert loop's IPv6 pool conditions, no principal; the alert goes to a channel whose own subnet scope is applied at delivery (shape c)"
     ),
+    ("jen/services/client_problems.py", "event_subnet6"): (
+        "(Q283) the background Problems sweep placing a kea-dhcp6 log event in the IPv6 subnet its address is in, no principal; the row it writes is shown only through "
+        "`client_problems.scope_clause`, which judges a DHCPv6 row on the reader's own IPv6 subnets (RBAC-010) (shape c)"
+    ),
     ("jen/services/alerts.py", "check_new_lease6"): (
         "(Q278) the background alert loop's new IPv6 lease, no principal; the alert goes to a channel whose own subnet scope is applied at delivery (shape c)"
     ),

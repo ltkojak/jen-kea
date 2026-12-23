@@ -458,11 +458,49 @@ def is_text_entry(o: dict, family="v4") -> bool:
     """(Q282, C3) Is the option-data entry `o` a catalog option of type "string" written as `csv-format` text, so that `text_from_kea` is how its value is read."""
     if not isinstance(o, dict) or not o.get("csv-format", True):
         return False
+    return _is_text_code(o, family)
+
+
+def _is_text_code(o: dict, family="v4") -> bool:
     table, _names = _tables(family)
     space, code = entry_key(o, family)
-    if space != SPACE["v6" if family == "v6" else "v4"] or not isinstance(code, int):
-        return False
-    return (table.get(code) or {}).get("type") == "string"
+    return (
+        space == SPACE["v6" if family == "v6" else "v4"]
+        and isinstance(code, int)
+        and (table.get(code) or {}).get("type") == "string"
+    )
+
+
+def database_form(entries, family="v4") -> list:
+    """(Q283, E6) The option-data entries of a reservation as Kea's hosts DATABASE takes them, from the entries the configuration FILE takes (a text escaped, as
+    `normalize` writes it). Kea keeps the `data` of a database host as written and reads it back split on every comma with NO unescape (the wire cells of
+    `pass/q283/e6/FACTS.md`, kea-dhcp4 3.0.5, 3.2.1 and 3.3.4 alike: the escaped `boot\\\\x64` went out with both backslashes, `a\\,b` went out as `a\\`), so the
+    escape is right only in the file. A text with no comma and no backslash is sent as the plain text; a text with either is sent as `csv-format` false
+    with the hex of its UTF-8 bytes, the one form that put the intended bytes on the wire from the database and from the file. Everything that is not a
+    catalog text option is returned as it is. The entries given are not changed."""
+    out = []
+    for o in entries or []:
+        if is_text_entry(o, family):
+            text = text_from_kea(o.get("data", ""))
+            o = dict(o)
+            if "\\" in text or "," in text:
+                o["csv-format"], o["data"] = False, text.encode("utf-8").hex()
+            else:
+                o["data"] = text
+        out.append(o)
+    return out
+
+
+def hex_text(o: dict, family="v4") -> str | None:
+    """(Q283, E6) The text of a catalog text option held as `csv-format` false hex (what `database_form` writes and what Kea's `reservation-get` answers for it,
+    in upper case), or None when `o` is not one or its bytes are not UTF-8 text: a reader shows the text and a writer re-sends the entry as it was read."""
+    if not isinstance(o, dict) or o.get("csv-format") is not False or not _is_text_code(o, family):
+        return None
+    body = str(o.get("data") or "").replace(":", "").replace(" ", "")
+    try:
+        return bytes.fromhex(body[2:] if body.lower().startswith("0x") else body).decode("utf-8")
+    except ValueError:
+        return None
 
 
 # ── effective options ─────────────────────────────────────────────────────

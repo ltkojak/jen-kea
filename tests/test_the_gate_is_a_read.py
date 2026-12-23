@@ -96,7 +96,9 @@ class TestTheGateReachesNothingRemote:
     def test_the_live_reproof_is_gone_from_the_module(self):
         assert "_reprove" not in API_SRC.read_text(encoding="utf-8")
 
-    @pytest.mark.parametrize("name", ["write_gate_for", "config_inputs"])
+    @pytest.mark.parametrize(
+        "name", ["write_gate_for", "config_inputs", "write_gate_for6", "config_inputs6"]
+    )  # (Q283, B7) kea-dhcp6's twins too
     def test_capabilities_reads_the_gate_through_three_pure_names(self, name):
         _seen, attrs = _reach(ROOT / "jen/services/capabilities.py", name)
         asked = {a.split(".")[1] for a in attrs if a.startswith("_api.")}
@@ -217,6 +219,29 @@ class TestHealthSaysWhatItKnowsAndWhen:
             in src
         )
         assert 'every gate open"' not in src
+
+
+class TestTheHealthRowsOfTheGateReachNothingRemote:
+    """(Q283, B7) CFG-007's kea-dhcp6 half. Health's two rows read the gate through `capabilities` (walked above) and may reach nothing remote themselves: no host, no Kea, no store, no module of the
+    configuration-over-the-API client - for kea-dhcp4's row and for kea-dhcp6's."""
+
+    HEALTH = ROOT / "jen/services/health.py"
+
+    @pytest.mark.parametrize("name", ["_kea_write_gate", "_kea6_write_gate"])
+    def test_the_row_reads_the_gate_and_asks_nothing(self, name):
+        seen, attrs = _reach(self.HEALTH, name)
+        assert {a for a in attrs if a.split(".")[0] in REMOTE_MODULES | {"_api"}} == set(), sorted(attrs)
+        assert {a for a in attrs if a.startswith(("_caps.", "_cs."))} <= {
+            "_caps.write_gate_for",
+            "_caps.write_gate_for6",
+            "_cs._transport",
+        }, sorted(attrs)
+        assert "_caps.write_gate_for6" in attrs or "_caps.write_gate_for" in attrs
+
+    def test_the_walk_sees_the_gate_it_walks_to(self):
+        """The control: each row's walk finds ITS gate read, so an empty answer above is a finding and not a blind walk."""
+        assert "_caps.write_gate_for" in _reach(self.HEALTH, "_kea_write_gate")[1]
+        assert "_caps.write_gate_for6" in _reach(self.HEALTH, "_kea6_write_gate")[1]
 
 
 class TestAStoredTimeInTheFutureIsNotFresh:

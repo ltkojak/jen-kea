@@ -263,6 +263,25 @@
 {% endfor %}
 {% endif %}
 
+{% elif tab == "explain" and explain6_qs %}
+{# Q283 (D16): a client with a DUID is evaluated for DHCPv6, and with a MAC for DHCPv4 too, each under its family's heading #}
+<p class="u-865c33" id="explain-families">This tab evaluates DHCPv6, for the DUID {{ explain6_duid }}{% if view.mac %}, and DHCPv4, for the MAC {{ view.mac }}{% if view.mac_source == 'duid' %} (read out of the DUID by Jen — the hardware address Kea itself captured is not on any of its leases){% elif view.mac_source == 'link' %} (the device this DUID is linked to){% endif %}.{% else %}; this client has no IPv4 identity Jen can see.{% endif %}</p>
+{% if view.mac %}
+<h2 class="u-865c33" id="explain-family-4">DHCPv4</h2>
+{% if chosen_subnet is none %}
+{{ subnet_picker(q, 'explain', subnet_choices) }}
+{% else %}
+<div hx-get="/tools/explain?{{ explain_qs }}" hx-trigger="load" hx-target="this" hx-swap="innerHTML">
+    <p class="u-5872de">Loading…</p>
+</div>
+<div class="u-865c33">Evaluated against subnet {{ chosen_subnet }} ({{ chosen_how }}).</div>
+{% endif %}
+{% endif %}
+<h2 class="u-865c33" id="explain-family-6">DHCPv6</h2>
+<div hx-get="/tools/explain?{{ explain6_qs }}" hx-trigger="load" hx-target="this" hx-swap="innerHTML">
+    <p class="u-5872de">Loading…</p>
+</div>
+
 {% elif tab == "explain" %}
 {{ v4_note(view) }}
 {% if view.mac and chosen_subnet is none %}
@@ -273,17 +292,19 @@
 </div>
 <div class="u-865c33">Evaluated against subnet {{ chosen_subnet }} ({{ chosen_how }}).</div>
 {% else %}
-{% if view.kind not in ('ipv6', 'duid') %}<div class="card"><p class="u-5872de">Explain needs a MAC — this identifier didn't resolve to one.</p></div>{% endif %}
+{% if view.kind not in ('ipv6', 'duid') %}<div class="card"><p class="u-5872de">Explain needs a MAC{% if ipv6_enabled %} or a DUID{% endif %} — this identifier didn't resolve to {% if ipv6_enabled %}either{% else %}one{% endif %}.</p></div>{% endif %}
 {% endif %}
 
 {% elif tab == "trace" %}
-{{ v4_note(view) }}
+{# Q283: with a DHCPv6 identifier to trace, the sentence under it names both families and this note (the DHCPv4 tabs') would contradict it #}
+{% if not trace_v6 %}{{ v4_note(view) }}{% endif %}
 {% if not trace_allowed %}
 <div class="card"><p class="u-5872de">Trace needs admin access to every subnet (docs/ARCHITECTURE.md §2).</p></div>
-{% elif not view.mac %}
-{% if view.kind not in ('ipv6', 'duid') %}<div class="card"><p class="u-5872de">Trace needs a MAC — this identifier didn't resolve to one.</p></div>{% endif %}
+{% elif not view.mac and not trace_v6 %}
+{% if view.kind not in ('ipv6', 'duid') %}<div class="card"><p class="u-5872de">Trace needs a MAC{% if ipv6_enabled %}, a DUID or an IPv6 address{% endif %} — this identifier didn't resolve to one.</p></div>{% endif %}
 {% else %}
-<div hx-get="/tools/trace?mac={{ view.mac|urlencode }}" hx-trigger="load" hx-target="this" hx-swap="innerHTML">
+{% if trace_v6 %}<p class="u-865c33">Kea's own log, for each family this client speaks: kea-dhcp4 by the MAC{% if not view.mac %} (none Jen can see for this client){% endif %}, kea-dhcp6 by the DUID or the IPv6 address.</p>
+{% endif %}<div hx-get="{{ trace_url if trace_v6 else '/tools/trace?mac=' ~ (view.mac|urlencode) }}" hx-trigger="load" hx-target="this" hx-swap="innerHTML">
     <p class="u-5872de">Loading…</p>
 </div>
 {% endif %}

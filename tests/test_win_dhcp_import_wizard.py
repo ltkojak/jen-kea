@@ -636,3 +636,78 @@ class TestTheImportNamesItsWriteTarget:
             assert "primary Kea server" not in text and "the primary server" not in text.replace(
                 'never "the primary"', ""
             )
+
+
+class TestAnImportedReservationsTextOptionInAHostsDatabase:
+    """(Q283, E6) Kea's hosts database keeps a reservation option's `data` as written and reads it with no unescape (`pass/q283/e6/FACTS.md`: the escaped
+    WDS boot file went to the client with every backslash doubled). The import's database call sends the database form (`dhcp_options.database_form`):
+    plain text, or `csv-format` false hex for a text with a comma or a backslash. The configuration-file path keeps the escaped text."""
+
+    BS = chr(92)
+    VALUES = {
+        "10.0.1.5": f"boot{BS}x64{BS}wdsnbp.com",
+        "10.0.1.6": "a,b",
+        "10.0.1.7": f"a{BS}b,c",
+        "10.0.1.8": "pxelinux.0",
+    }
+
+    def _xml(self):
+        from xml.sax.saxutils import escape
+
+        rows = "".join(
+            f'<Reservation IPAddress="{ip}" ClientId="00-11-22-33-44-{50 + n}" Name="h{n}" Type="Dhcp"><OptionValues>'
+            f'<OptionValue OptionId="67"><Value>{escape(value)}</Value></OptionValue></OptionValues></Reservation>'
+            for n, (ip, value) in enumerate(self.VALUES.items())
+        )
+        return (
+            '<?xml version="1.0" encoding="utf-8"?><DHCPServer xmlns="http://schemas.microsoft.com/2011/01/DHCP"><IPv4><Scopes>'
+            '<Scope ScopeId="10.0.1.0" SubnetMask="255.255.255.0" StartRange="10.0.1.10" EndRange="10.0.1.250" '
+            f'LeaseDuration="8.00:00:00" Name="LAN" State="Active"><ExclusionRanges /><Reservations>{rows}</Reservations>'
+            "</Scope></Scopes></IPv4><IPv6></IPv6></DHCPServer>"
+        ).encode()
+
+    def _apply(self, logged_in_client, monkeypatch):
+        wizard = TestWinDhcpImportWizard()
+        fake = wizard._wire(monkeypatch)
+        logged_in_client.post(
+            "/subnets/import-windows",
+            data={"xml_file": (io.BytesIO(self._xml()), "export.xml")},
+            content_type="multipart/form-data",
+        )
+        form = {"id_10.0.1.0": "50", "name_10.0.1.0": "LAN", "include_10.0.1.0": "1"}
+        assert logged_in_client.post("/subnets/import-windows/preview", data=form).status_code == 200
+        r = logged_in_client.post("/subnets/import-windows/apply", follow_redirects=True)
+        assert r.status_code == 200
+        return wizard, fake
+
+    def test_the_database_gets_the_intended_bytes_and_never_the_escaped_text(
+        self, logged_in_client, monkeypatch, mock_kea
+    ):
+        wizard, _fake = self._apply(logged_in_client, monkeypatch)
+        sent = {r["ip-address"]: r for r in wizard._reservation_calls}
+        assert set(sent) == set(self.VALUES)
+        for ip, value in self.VALUES.items():
+            (option,) = [o for o in sent[ip]["option-data"] if o["code"] == 67]
+            if self.BS in value or "," in value:
+                assert option["csv-format"] is False and bytes.fromhex(option["data"]) == value.encode(), (ip, option)
+            else:
+                assert option["csv-format"] is True and option["data"] == value, (ip, option)
+        # the property of the row: no TEXT entry that reaches the database holds a backslash or a comma
+        for r in wizard._reservation_calls:
+            for o in r["option-data"]:
+                if o["code"] == 67 and o["csv-format"]:
+                    assert self.BS not in o["data"] and "," not in o["data"]
+
+    def test_the_configuration_file_gets_the_escaped_text(self, logged_in_client, monkeypatch, mock_kea):
+        from jen.services import dhcp_options
+        from jen.services.kea_store import host_writes
+
+        got = []
+        monkeypatch.setattr(host_writes, "new_goes_to", lambda: host_writes.CONFIG)
+        monkeypatch.setattr(host_writes, "config_add", lambda items, summary: (got.extend(items), (True, [], 0))[1])
+        wizard, _fake = self._apply(logged_in_client, monkeypatch)
+        assert wizard._reservation_calls == [] and len(got) == len(self.VALUES)
+        for _subnet, row in got:
+            (option,) = [o for o in row["option-data"] if o["code"] == 67]
+            assert option["csv-format"] is True
+            assert option["data"] == dhcp_options.text_to_kea(self.VALUES[row["ip-address"]])

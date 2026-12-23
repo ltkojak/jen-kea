@@ -112,7 +112,19 @@ def _packet_health_for_server(server_id, window_minutes=60):
     }
 
 
+def _service_is_here(service):
+    """(Q283, R2) The one definition: kea-dhcp6 is not there while IPv6 is off. A page, a download or a restore that names it, by the query or by a stored revision, is a not-found."""
+    return not (service == "dhcp6" and not __kea6.is_ipv6_enabled())
+
+
+def _revision_is_here(rev, server_id):
+    """(Q283, R2) A stored revision is there when it is this server's and its service is."""
+    return bool(rev) and rev["server_id"] == server_id and _service_is_here(rev["service"])
+
+
 def _history_service(raw):
+    if not _service_is_here(raw):
+        abort(404)
     return raw if raw in _HISTORY_SERVICES else "dhcp4"
 
 
@@ -289,11 +301,18 @@ def servers():
                     (cfg_result.get("arguments") or {}).get("Dhcp4", {}) if cfg_result.get("result") == 0 else {}
                 )
                 s["ha_config"] = __ha.ha_config(dhcp4_cfg)
+                # (Q282) kea-dhcp6's own status block, read only for a server whose kea-dhcp6 named an HA state a moment ago (`status-get` of service dhcp6)
+                # (Q283, R3) and only for a server that is up: a server that does not answer is not asked, for a view waits ten seconds on every question
+                s["ha6_status"] = __ha.ha_status(s["server"], "dhcp6") if s.get("ha6_member") else None
             else:
                 s["ha_status"] = None
                 s["ha_config"] = None
-            # (Q282) kea-dhcp6's own status block, read only for a server whose kea-dhcp6 named an HA state a moment ago (`status-get` of service dhcp6)
-            s["ha6_status"] = __ha.ha_status(s["server"], "dhcp6") if s.get("ha6_member") else None
+                s["ha6_status"] = None
+            # (Q283, F2) the page asks the one definition of what it has just read, so a badge is never green beside a partner that does not answer
+            if s["ha_status"] is not None:
+                s["ha_partner_unreachable"] = __ha.partner_unreachable(s["ha_status"])
+            if s["ha6_status"] is not None:
+                s["ha6_partner_unreachable"] = __ha.partner_unreachable(s["ha6_status"])
         if any(s["ha_status"] for s in statuses):
             compare_rows = __ha.compare_assigned(
                 [s["server"] for s in statuses if s["up"]], subnet_filter=current_user.can_access_subnet
@@ -316,7 +335,8 @@ def servers():
         compare_rows=compare_rows,
         changeset_attention=__changeset.attention(),
         recovery_record_unreadable=current_user.role == "superadmin" and __changeset.note_state() == "malformed",
-        investigation={e["server_id"]: e for e in __inv.active()},
+        # (Q283) {server id: {"dhcp4": row, "dhcp6": row}}: each daemon of a server has a session of its own
+        investigation=__inv.by_server(),
         investigation_orphans=[{**e, "by_hand": __inv.by_hand(e)} for e in __inv.active() if e.get("removed")],
         investigation_damaged=[
             {**e, "by_hand": __inv.by_hand_damaged(e)}
@@ -465,6 +485,11 @@ def investigation_logging(server_id, action):
     back = request.form.get("back")
     mac = (request.form.get("mac") or "").strip().lower()[:17]
     server = _find_server(server_id)
+    # (Q283, D9) the daemon: exactly `dhcp4` or `dhcp6`, kea-dhcp4 when the form names none (every form made before kea-dhcp6 had a session)
+    service = request.form.get("service", "dhcp4")
+    if service not in ("dhcp4", "dhcp6"):
+        abort(400)
+    daemon = {} if service == "dhcp4" else {"service": service}
 
     def done():
         if back == "trace" and server:
@@ -492,9 +517,9 @@ def investigation_logging(server_id, action):
                 minutes = int(request.form.get("minutes", ""))
             except ValueError:
                 minutes = 0
-            result = __inv.turn_on(server, minutes, actor=current_user.username)
+            result = __inv.turn_on(server, minutes, actor=current_user.username, **daemon)
         else:
-            result = __inv.turn_off(server, actor=current_user.username)
+            result = __inv.turn_off(server, actor=current_user.username, **daemon)
     except Exception as e:
         logger.error(f"investigation logging {action} on {server.get('name')} failed: {e}")
         flash("Could not change the log level - check server logs for details.", "error")
@@ -503,7 +528,7 @@ def investigation_logging(server_id, action):
         flash(line, "success" if result["ok"] else "error")
     if result["ok"] and action == "on":
         flash(
-            f"Investigation logging is on for {server['name']} until {result['until']}; the Kea host puts the log level back by itself.",
+            f"Investigation logging is on for {server['name']}{'' if service == 'dhcp4' else ' (kea-dhcp6)'} until {result['until']}; the Kea host puts the log level back by itself.",
             "success",
         )
     return done()
@@ -538,9 +563,12 @@ def investigation_logging_forget(server_id):
     """v5.68.0-beta.9 (Q144) - an admin who restored a removed server's Kea by hand tells Jen to stop failing its Health row. Only an entry
     marked removed, or one whose marker is damaged and whose config no longer carries it (v5.68.0-beta.14, Q149), can be forgotten; a
     server Jen can reach with a readable marker is put back with the Turn it off button."""
+    service = request.form.get("service", "dhcp4")  # (Q283) the daemon whose entry is forgotten, as in the route above
+    if service not in ("dhcp4", "dhcp6"):
+        abort(400)
     if not current_user.all_subnets:
         flash("Only an admin with access to all subnets can do this.", "error")
-    elif __inv.forget(server_id, actor=current_user.username):
+    elif __inv.forget(server_id, actor=current_user.username, **({} if service == "dhcp4" else {"service": service})):
         flash("Forgotten. Jen no longer expects investigation logging to be on there.", "success")
     else:
         flash(
@@ -958,7 +986,7 @@ def _get_revision_or_flash(server_id, rev_id):
     except SecretDecryptError as exc:
         flash(str(exc), "error")
         return None, redirect(url_for("servers.config_history", server_id=server_id))
-    if not rev or rev["server_id"] != server_id:
+    if not _revision_is_here(rev, server_id):
         flash("Revision not found.", "error")
         return None, redirect(url_for("servers.config_history", server_id=server_id))
     return rev, None
@@ -1041,7 +1069,7 @@ def config_history_download(server_id, rev_id):
     except SecretDecryptError as exc:
         flash(str(exc), "error")
         return redirect(url_for("servers.config_history", server_id=server_id))
-    if not rev or rev["server_id"] != server_id:
+    if not _revision_is_here(rev, server_id):
         abort(404)
     masked = __rev.canonical(__authoring.redact_secrets(json.loads(rev["config"])))
     return Response(
@@ -1067,7 +1095,7 @@ def config_history_download_raw(server_id, rev_id):
     except SecretDecryptError as exc:
         flash(str(exc), "error")
         return redirect(url_for("servers.config_history", server_id=server_id))
-    if not rev or rev["server_id"] != server_id:
+    if not _revision_is_here(rev, server_id):
         abort(404)
     __user.audit("DOWNLOAD_KEA_CONFIG_RAW", server["name"], f"service={rev['service']} revision={rev_id}")
     return Response(
@@ -1155,7 +1183,7 @@ def config_history_restore(server_id, rev_id):
     back = redirect(url_for("servers.config_history", server_id=server_id, service=service))
 
     transport = __changeset._transport(server, service)
-    if str(server.get("config_transport") or "").strip() == "off":
+    if __api.server_is_read_only(server):
         flash(f"{server['name']} is Read-only: pick File over SSH or Live API on its Write mode card first.", "error")
         return back
     if transport == "off":

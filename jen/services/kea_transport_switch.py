@@ -66,8 +66,8 @@ def _write_guard(server: dict, name: str, live: dict | None, service: str = "dhc
     if refusal:
         return f"{name}: {refusal}; nothing was changed"
     window = (
-        _inv.restore_window(server) if service == "dhcp4" else ""
-    )  # (Q282) investigation logging is kea-dhcp4's alone (INV-016)
+        _inv.restore_window(server) if service == "dhcp4" else _inv.restore_window_for(server, service)
+    )  # (Q283) each daemon has a session, and a window, of its own
     if window:
         return f"{name}: {window}; nothing was changed"
     return ""
@@ -353,7 +353,9 @@ def switch(server: dict, target: str, *, consents=(), actor: str = "", service: 
                 unreadable = _api.record_unreadable(server, service)
                 if unreadable:
                     return _refuse(f"{name}: {unreadable}; nothing was changed")
-                blocked = _api.pending_block(server, service)
+                # (Q283, lane S) the switch TO Live API settles a pending row of this daemon as part of the switch: the settlement's first question reads the mode the switch is going to
+                # (a row left on a daemon in File over SSH or Read-only could not be settled, and this refusal kept it there). A switch to File over SSH asks the stored mode, as before
+                blocked = _api.pending_block(server, service, switching_to="api" if target == "api" else None)
                 if blocked:
                     return _refuse(f"{name}: {blocked}; nothing was changed")
             if target == "api":

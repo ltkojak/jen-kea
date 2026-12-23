@@ -645,6 +645,9 @@ class AppConfig:
         extensions.DHCP4_LOG = (
             cfg.get("kea", "dhcp4_log_path", fallback="").strip() or "/var/log/kea/kea-dhcp4.log"
         )  # v5.69.0-beta.6 (Q175): an empty value is the default, as it reads on the form
+        extensions.DHCP6_LOG = (
+            cfg.get("kea6", "dhcp6_log_path", fallback="").strip() or "/var/log/kea/kea-dhcp6.log"
+        )  # Q283 (D14): kea-dhcp6's counterpart, an optional key of [kea6]
         extensions.CLIENT_PROBLEM_THRESHOLD = _parse_problem_threshold(
             cfg.get("alerts", "client_problem_threshold", fallback="")
         )

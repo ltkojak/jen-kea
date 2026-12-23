@@ -1240,7 +1240,8 @@ def _client_problems_scope_state(cur) -> tuple[bool, bool]:
         # Migration 36 replaces this key with one that carries the generation; a database at (or past) 36 is in the FINAL state of 33 - re-running 33 over it
         # (run_migrations at head) must not delete the rows and put the old key back
         gen_cols, gen_unique = _unique_key_columns(cur, "client_problems", "uq_client_problem_gen")
-        key_ok = gen_cols == _CLIENT_PROBLEMS_GEN_KEY and gen_unique
+        # (Q283) and migration 47 replaces THAT key with one that carries the DUID: a database at (or past) 47 is in the final state of 33 as well
+        key_ok = (gen_cols == _CLIENT_PROBLEMS_GEN_KEY and gen_unique) or _client_problems_duid_key_ok(cur)
     return column_ok, key_ok
 
 
@@ -1263,6 +1264,9 @@ def _m034_lease_history_pool_used(db):
 
 _CLIENT_PROBLEMS_GEN_KEY = ["server_id", "generation", "kind", "mac", "ip", "scope_key"]
 
+#: (Q283) the unique key migration 47 leaves: one row per (server, generation, kind, client, address, subnet), the client a MAC (DHCPv4) or a DUID (DHCPv6)
+_CLIENT_PROBLEMS_DUID_KEY = ["server_id", "generation", "kind", "mac", "duid_key", "ip", "scope_key"]
+
 
 def _unique_key_columns(cur, table: str, index: str) -> tuple[list[str], bool]:
     """(columns in order, every one of them UNIQUE) of one named index, read from information_schema; ([], False) when the index is not there."""
@@ -1273,6 +1277,12 @@ def _unique_key_columns(cur, table: str, index: str) -> tuple[list[str], bool]:
     )
     rows = cur.fetchall()
     return [r["COLUMN_NAME"] for r in rows], bool(rows) and all(not r["NON_UNIQUE"] for r in rows)
+
+
+def _client_problems_duid_key_ok(cur) -> bool:
+    """`uq_client_problem_duid` is a UNIQUE key on exactly the seven columns of migration 47, in order."""
+    columns, unique = _unique_key_columns(cur, "client_problems", "uq_client_problem_duid")
+    return columns == _CLIENT_PROBLEMS_DUID_KEY and unique
 
 
 def _m036_client_problems_generation(db):
@@ -1301,7 +1311,9 @@ def _m036_client_problems_generation(db):
         ):
             cur.execute("ALTER TABLE client_problems MODIFY COLUMN generation INT NOT NULL DEFAULT 0")
         columns, unique = _unique_key_columns(cur, "client_problems", "uq_client_problem_gen")
-        if not (columns == _CLIENT_PROBLEMS_GEN_KEY and unique):
+        # (Q283) migration 47 replaces this key with one that carries the DUID. A database at (or past) 47 is in the FINAL state of 36: a rerun over it
+        # (run_migrations at head) must not put the six-column key back, under which two DHCPv6 clients with no address could not both have a row
+        if not (columns == _CLIENT_PROBLEMS_GEN_KEY and unique) and not _client_problems_duid_key_ok(cur):
             if columns:
                 cur.execute("ALTER TABLE client_problems DROP INDEX uq_client_problem_gen")
             cur.execute(
@@ -1619,6 +1631,61 @@ def _m046_subnet6_access(db):
     logger.info("Migration 46: users.subnet6_access, api_keys.subnet6_access")
 
 
+#: (Q283) a DUID is at most 130 octets (RFC 8415): 260 hexadecimal characters, lowercase, no separator, as `device_duids.duid` holds it
+CLIENT_PROBLEMS_DUID = "VARCHAR(260) CHARACTER SET ascii COLLATE ascii_bin"
+
+
+def _m047_client_problems_ipv6(db):
+    """
+    (Q283, D18) - the Problems inbox holds DHCPv6 clients. Three changes to `client_problems`, none of which touches a row:
+
+    `ip` is VARCHAR(45) (it was 15): an IPv6 address, or a delegated prefix with its length, fits.
+
+    `duid` (nullable) says which family a row is about and, for a DHCPv6 client, who: NULL is a DHCPv4 row (every row there before this
+    migration), a DUID as lowercase hex is a DHCPv6 client, and the empty string is a DHCPv6 row about an ADDRESS alone (a declined IPv6
+    lease: Kea clears the client). `mac` stays the DHCPv4 client and is empty on a DHCPv6 row: a DHCPv6 client is keyed by its DUID (D21).
+
+    `duid_key` (NOT NULL, default '') is COALESCE(duid, '') and is in the unique key, as `scope_key` is for the subnet: a NULL cannot be
+    (MySQL and MariaDB treat NULLs as distinct). The unique key becomes `uq_client_problem_duid` (server_id, generation, kind, mac,
+    duid_key, ip, scope_key): one row per (server, kind, client, address) for a client of either family.
+
+    THE KEY'S LENGTH, measured (pass/q283/p/keylen.py, MariaDB 10.11.14): both DUID columns are ASCII, so the DUID is 260 bytes in the key
+    and the whole key is 656 bytes (4 + 4 + 130 + 70 + 262 + 182 + 4). In the table's own utf8mb4 the DUID alone would be 1040 bytes,
+    which a table in ROW_FORMAT=COMPACT or REDUNDANT (one created by an old server and upgraded) refuses with error 1709, "The maximum
+    column size is 767 bytes"; the ASCII column was accepted in DYNAMIC, COMPACT and REDUNDANT. 656 bytes is under MySQL 8's 3072 too, and under 767.
+
+    SIX DDL statements, each with its own guard, in the order that never leaves the table without a unique key: the wider `ip`, the two
+    columns, the NEW key (dropped when its name is there with other columns, then added when absent), and only then the old key
+    `uq_client_problem_gen` is dropped. A crash after any statement is finished by the next start; a rerun over the final state changes
+    nothing. Migrations 33 and 36 read this final state as their own (their guards), so a rerun of either never puts an older key back.
+    """
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT CHARACTER_MAXIMUM_LENGTH AS width, IS_NULLABLE FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'client_problems' AND COLUMN_NAME = 'ip'"
+        )
+        ip = cur.fetchone()
+        if not ip or int(ip["width"] or 0) < 45 or str(ip["IS_NULLABLE"]).upper() != "NO":
+            cur.execute("ALTER TABLE client_problems MODIFY COLUMN ip VARCHAR(45) NOT NULL DEFAULT ''")
+        if _column_missing(cur, "client_problems", "duid"):
+            cur.execute(f"ALTER TABLE client_problems ADD COLUMN duid {CLIENT_PROBLEMS_DUID} NULL AFTER mac")
+        if _column_missing(cur, "client_problems", "duid_key"):
+            cur.execute(
+                f"ALTER TABLE client_problems ADD COLUMN duid_key {CLIENT_PROBLEMS_DUID} NOT NULL DEFAULT '' AFTER duid"
+            )
+        columns, _unique = _unique_key_columns(cur, "client_problems", "uq_client_problem_duid")
+        if columns and not _client_problems_duid_key_ok(cur):
+            cur.execute("ALTER TABLE client_problems DROP INDEX uq_client_problem_duid")
+        if not _client_problems_duid_key_ok(cur):
+            cur.execute(
+                "ALTER TABLE client_problems ADD UNIQUE KEY uq_client_problem_duid "
+                "(server_id, generation, kind, mac, duid_key, ip, scope_key)"
+            )
+        if _index_exists(cur, "client_problems", "uq_client_problem_gen"):
+            cur.execute("ALTER TABLE client_problems DROP INDEX uq_client_problem_gen")
+    logger.info("Migration 47: client_problems holds DHCPv6 clients (ip 45, duid, the unique key)")
+
+
 MIGRATIONS = [
     (1, "Baseline schema (all tables, current definitions)", _m001_baseline),
     (2, "users.avatar_url column", _m002_users_avatar),
@@ -1749,6 +1816,11 @@ MIGRATIONS = [
         46,
         "users.subnet6_access and api_keys.subnet6_access: an IPv6 subnet given by its own id (Q280)",
         _m046_subnet6_access,
+    ),
+    (
+        47,
+        "client_problems for IPv6: ip widened to 45, duid and duid_key, the unique key carries the DUID (Q283)",
+        _m047_client_problems_ipv6,
     ),
 ]
 

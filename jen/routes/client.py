@@ -146,6 +146,26 @@ def _typed_inputs() -> dict:
     return {f: (request.args.get(f) or "").strip()[:255] for f in _TYPED_INPUTS if (request.args.get(f) or "").strip()}
 
 
+def _typed_inputs6() -> dict:
+    """(Q283) What the person typed into the Explain tab's DHCPv6 form: they ride the query string of /client under their own names."""
+    from jen.routes.explain import V6_PREFIX
+    from jen.services.explain_inputs import TYPED6
+
+    names = [V6_PREFIX + f for f in TYPED6]
+    return {n: (request.args.get(n) or "").strip()[:255] for n in names if (request.args.get(n) or "").strip()}
+
+
+def _duid_of_view(view) -> str:
+    """(Q283) The DUID the Explain tab evaluates for DHCPv6: the subject's own, else the DUID of the first IPv6 lease the view holds
+    (a MAC whose client also has DHCPv6 leases). The view was judged by `authorize()`: a lease the caller may not see is not in it."""
+    if getattr(view, "duid", ""):
+        return str(view.duid).replace(":", "").lower()
+    for lease in getattr(view, "leases6", None) or []:
+        if lease.get("duid_hex"):
+            return str(lease["duid_hex"]).replace(":", "").lower()
+    return ""
+
+
 def _may_read_kea_log() -> bool:
     """Kea's log has no subnet boundary Jen can trust: only an admin with access to every subnet gets log-derived inputs
     (the Trace rule, docs/ARCHITECTURE.md section 2)."""
@@ -276,6 +296,29 @@ def _duid_row(view):
     return row if row.get("duid") else None
 
 
+def _trace_v6_identifiers(view) -> list[str]:
+    """(Q283, D16) What the Trace tab asks kea-dhcp6's log about for this client: its DUID, the DUIDs linked to its MAC and the DUIDs of its IPv6 leases, else the IPv6 address
+    typed. [] with IPv6 off (the tab is then what it was), for a client with none of them and for a hostname that named several clients."""
+    if not view or view.candidates or not __kea6.is_ipv6_enabled():
+        return []
+    found = [view.duid] if getattr(view, "duid", "") else []
+    found += [link["duid"] for link in view.duid_links]
+    found += [a.get("duid_hex") or "" for a in view.leases6]
+    found = list(dict.fromkeys(d.lower() for d in found if d))
+    if not found and view.kind == "ipv6":
+        found = [view.identifier or view.ip]
+    return [d for d in found if d]
+
+
+def _trace_url(view, v6_identifiers: list[str]) -> str:
+    """The Trace tab's own request: the MAC (the IPv4 trace) and the DUIDs or the address (the DHCPv6 trace), each under its family's heading on the page it loads."""
+    parts = []
+    if view and view.mac:
+        parts.append(("mac", view.mac))
+    parts += [("duid", d) for d in v6_identifiers]
+    return "/tools/trace?" + urlencode(parts) if parts else ""
+
+
 @bp.route("/client")
 @login_required
 @diagnostic_surface(subject="client")
@@ -329,6 +372,7 @@ def client_page():
         alert = _alert_status(view.mac, view.ip, [a["address"] for a in view.leases6])
 
     trace_allowed = bool(current_user.role in ("superadmin", "admin") and current_user.all_subnets)
+    trace_v6 = _trace_v6_identifiers(view)
 
     config_result = None
     config_sha = ""
@@ -358,6 +402,19 @@ def client_page():
             explain_qs = urlencode(params)
         if tab == "overview":
             explain_line = _overview_line(view)
+
+    # (Q283, D16) a client with a DUID is evaluated for DHCPv6 as well: the embedded fetch is told the DUID, the identifier to go back
+    # to and what was typed into the DHCPv6 form. Only while IPv6 is on; "" leaves the tab exactly as it was.
+    explain6_qs, explain6_duid = "", ""
+    if view and tab == "explain" and not view.candidates and __kea6.is_ipv6_enabled():
+        explain6_duid = _duid_of_view(view)
+        if explain6_duid:
+            params6 = {"duid": explain6_duid, "embed_q": q, **_typed_inputs6()}
+            if is_whole((request.args.get("subnet6") or "").strip()):
+                params6["subnet6"] = request.args.get("subnet6").strip()
+            if request.args.get("auto") == "0":
+                params6["auto"] = "0"
+            explain6_qs = urlencode(params6)
 
     # v5.68.0-beta.4 (Q139): what each plugin knows about this client, one card per plugin. The view handed to them is the one
     # `authorize` already judged for this caller, and a client the caller cannot place in a subnet never got this far (the
@@ -392,6 +449,8 @@ def client_page():
         changes=changes,
         element=element,
         explain_qs=explain_qs,
+        explain6_qs=explain6_qs,
+        explain6_duid=":".join(explain6_duid[i : i + 2] for i in range(0, len(explain6_duid), 2)),
         explain_line=explain_line,
         plugin_cards=plugin_cards,
         plugin_warnings=plugin_warnings,
@@ -404,6 +463,8 @@ def client_page():
         subnet6_choices=accessible_subnet6_map(),  # Q248 (V32): the names the IPv6 rows print, from the caller's own map
         alert=alert,
         trace_allowed=trace_allowed,
+        trace_v6=trace_v6,
+        trace_url=_trace_url(view, trace_v6),
         config_result=config_result,
         config_sha=config_sha,
         dns_results=dns_results,

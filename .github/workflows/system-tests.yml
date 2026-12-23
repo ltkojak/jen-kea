@@ -82,7 +82,9 @@ jobs:
           # 40 (Q282) kea-dhcp6 switched to Live API on its own Write mode card takes a change with no restart, the other host is changed over SSH by the same change set, and the switch back is shown
           # 41 (Q282) a config-set the daemon refuses is followed by the previous configuration, on a real kea-dhcp6 and a real kea-dhcp4
           # 43 (Q282) is NOT in this list: the kea-dhcp6 HA pair shown and alerted on runs weekly, on rc tags and on dispatch
-          CRITICAL: 'test_00 or test_01 or test_02 or test_03 or test_11 or test_12 or test_14 or test_16 or test_17 or test_19 or test_21 or test_22 or test_23 or test_24 or test_25 or test_26 or test_33 or test_36 or test_37 or test_40 or test_41'
+          # 44 (Q283) investigation logging turned on for kea-dhcp6 on Jen's page, a real DHCPv6 exchange (on a veth pair inside the kea-a container's own network namespace) in Trace and Explain by its DUID, and off
+          # 45 (Q283) the Kea host puts kea-dhcp6's logger back at the deadline with Jen stopped, read from the daemon's own config-get
+          CRITICAL: 'test_00 or test_01 or test_02 or test_03 or test_11 or test_12 or test_14 or test_16 or test_17 or test_19 or test_21 or test_22 or test_23 or test_24 or test_25 or test_26 or test_33 or test_36 or test_37 or test_40 or test_41 or test_44 or test_45'
         run: |
           mkdir -p system-results
           if [ -z "$SELECT" ] && [ "$EVENT" = "push" ] && [[ "$REF_NAME" == *-beta.* ]]; then

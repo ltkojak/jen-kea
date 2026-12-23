@@ -1404,7 +1404,7 @@ window.jenDialog = (function() {
         <div>{{ icon("eye") }} <strong>Investigation logging is on for {{ e.name }}</strong> — Kea is writing a packet dump for every client until {{ e.until }}
             ({{ (e.remaining_s // 60) }} min left); {% if e.armed %}the Kea host puts the log level back by itself at that time, whatever happens to Jen{% else %}Jen puts the log level back by itself{% endif %}.{% if e.host_error %} <em>{{ e.host_error }}</em>{% endif %}{% if e.overdue %} <strong>The time is up and it has not been put back yet.</strong>{% endif %}
             {% if current_user.all_subnets %}<form method="POST" action="/servers/{{ e.server_id }}/investigation-logging/off" class="u-cccfa4">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="servers">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="servers">{% if e.service == "dhcp6" %}<input type="hidden" name="service" value="dhcp6">{% endif %}
                 <button type="submit" class="btn btn-sm btn-secondary">{{ icon("eye-off") }} Turn it off now</button></form>{% endif %}</div>
         {% endfor %}
     </div>

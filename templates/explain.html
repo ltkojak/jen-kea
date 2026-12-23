@@ -70,6 +70,46 @@
     </form>
 </div>
 
+{% if explain6 %}
+{# Q283 - a DHCPv6 client, by its DUID. Shown only while IPv6 is on. #}
+<div class="card" id="explain6-form">
+    <div class="card-header"><span class="card-title">A DHCPv6 client</span>
+        <span class="u-865c33">evaluated against kea-dhcp6's configuration</span></div>
+    <form method="GET" action="/tools/explain" autocomplete="off">
+        <div class="form-row explain-grid">
+            <div class="form-group u-116966">
+                <label for="f6-duid">DUID <span class="u-497726">*</span></label>
+                <input id="f6-duid" type="text" name="duid" class="mono" value="{{ v6_duid }}" placeholder="00:03:00:01:aa:bb:cc:dd:ee:ff" required autocapitalize="off" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="form-group u-116966">
+                <label for="f6-subnet">IPv6 subnet</label>
+                <select id="f6-subnet" name="subnet6">
+                    <option value="">auto (as Kea selects it, else the lease, then a reservation)</option>
+                    {% for sid, info in v6_subnet_map.items() %}
+                    <option value="{{ sid }}" {% if v6_subnet_id == sid %}selected{% endif %}>{{ info.name }} ({{ info.cidr }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% for f in v6_fields %}
+            <div class="form-group u-116966">
+                <label for="f6-{{ f }}">{{ v6_labels.get(f, f) }}</label>
+                <input id="f6-{{ f }}" type="text" name="{{ v6_prefix }}{{ f }}" class="mono" value="{{ v6_values[f] }}" autocapitalize="off" autocomplete="off" spellcheck="false">
+            </div>
+            {% endfor %}
+        </div>
+        <div class="u-012c80">
+            <button type="submit" class="btn btn-primary">{{ icon("compass") }} Explain</button>
+            <span class="form-hint u-116966">Only the DUID is required. Kea selects a DHCPv6 subnet by the interface a directly connected client's packet arrives on, or by a relay's interface-id and link-address; give the one that applies, or choose the subnet.</span>
+        </div>
+    </form>
+</div>
+{% endif %}
+
+{% if explain6 and v6 and result %}<h2 class="u-865c33" id="explain-family-4">DHCPv4</h2>{% endif %}
 {% include "_explain_result.html" %}
+{% if explain6 %}
+{% if v6 and result %}<h2 class="u-865c33" id="explain-family-6">DHCPv6</h2>{% endif %}
+{% include "_explain_result6.html" %}
+{% endif %}
 
 {% endblock %}

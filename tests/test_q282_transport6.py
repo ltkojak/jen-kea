@@ -150,6 +150,9 @@ def server(fake, stranger, service):
         "api_pass": "",
         "api6_user": "",
         "api6_pass": "",
+        # (Q283, lane S) both daemons are on Live API: a settlement sends its `config-set` to no other
+        "config_transport": "api",
+        "config_transport6": "api",
     }
 
 
@@ -168,6 +171,32 @@ def _plan(server, service):
 def _apply(server, service, summary="a change", **kw):
     cfg, digest = _plan(server, service)
     return api.apply(server, service, _candidate(cfg, service), digest, summary, before_cfg=cfg, **kw), cfg, digest
+
+
+def _hang_once(fake, command, when):
+    """(Q283, D2) The FIRST `command` hangs (`when`: "before" never runs it, "after" runs it and loses the reply); every later one is answered at once."""
+    fake.hang = {command: when}
+
+    def stop(f):
+        if f.commands.count(command) >= 2:
+            f.hang.pop(command, None)
+
+    fake.hooks[command] = stop
+
+
+class _TheNthHangs(dict):
+    """(Q283, D2) `fake.hang` for exactly the N-th `command`: the test's sender reads `command in hang` BEFORE it sends (to pick the short wait) and the stand-in reads `hang.get(command)` when the
+    command has ARRIVED, so the two are asked at counts one apart."""
+
+    def __init__(self, fake, command, n, when):
+        super().__init__()
+        self.fake, self.command, self.n, self.when = fake, command, n, when
+
+    def __contains__(self, key):
+        return key == self.command and self.fake.commands.count(key) == self.n - 1
+
+    def get(self, key, default=None):
+        return self.when if key == self.command and self.fake.commands.count(key) == self.n else default
 
 
 class TestApplyInOrder:
@@ -321,11 +350,12 @@ class TestAWriteTimeoutIsNeverOk:
         assert result["code"] == "unverified" and not result["ok"] and result["needs_hands"]
         assert "file may not carry" in result["detail"]
 
-    def test_a_set_that_was_applied_and_then_no_answer_is_asked_about_and_continues(self, fake, server, service):
-        fake.hang = {"config-set": "after"}
+    def test_a_set_that_was_applied_and_then_no_answer_is_sent_again_and_continues(self, fake, server, service):
+        # (Q283, D2) it was "asked about": every `config-set` hung. One lost reply is the case that continues; a set that is never answered is below
+        _hang_once(fake, "config-set", "after")
         result, _c, _d = _apply(server, service)
         assert result["ok"], result
-        assert fake.running["valid-lifetime"] == 7200
+        assert fake.running["valid-lifetime"] == 7200 and fake.commands.count("config-set") == 2
 
 
 def _clock_world(monkeypatch, fake, store, server, service, build=None):
@@ -481,9 +511,10 @@ class TestThePendingRecord:
         self._pending(fake, server, store, service)
         notes = []
         api.read(server, service, capture=False, notes=notes)
-        assert notes and "never reached" in notes[0]
+        assert notes and "does not show in the daemon" in notes[0]
         lines, _settled = api.settle_pending(server, service)
-        assert store.rows == [] and "never reached" in lines[0]
+        # (Q283, lane S) removed on Kea's answer to a set of the daemon's own configuration, never on the digest alone
+        assert store.rows == [] and f"kea-{service} on kea-a accepted its own configuration again" in lines[0]
 
     def test_the_record_of_one_daemon_never_blocks_the_other(self, fake, server, store, service):
         """A pending change of kea-dhcp4 on a server is not a pending change of its kea-dhcp6: the store keys a row by (server, daemon)."""
@@ -695,15 +726,16 @@ class TestTheProbeKeyIsOne:
 # ── the transport of one server (T1) ──────────────────────────────────────────────────────────────────────────
 
 # (config_transport, config_transport6, ssh host) -> what kea-dhcp6's transport is. Written out row by row: the rule is "off where the server is Read-only; api where kea-dhcp6's own key says api;
-# else what kea-dhcp6 has always had - the file path with an SSH host, off without".
+# else what kea-dhcp6 has always had - the file path with an SSH host, off without". (Q283, F1) Read-only is one reading: a server with no write path for kea-dhcp4 (no setting or `file`, and no
+# SSH host) is Read-only as an `off` is, so the two rows that said `api` there say `off`.
 DHCP6_TABLE = [
     (None, None, False, "off"),
     (None, None, True, "file"),
-    (None, "api", False, "api"),
+    (None, "api", False, "off"),  # Read-only by derivation covers both daemons (Q283, F1)
     (None, "api", True, "api"),
     ("file", None, False, "off"),
     ("file", None, True, "file"),
-    ("file", "api", False, "api"),
+    ("file", "api", False, "off"),  # File over SSH with no SSH host is Read-only too (Q283, F1)
     ("file", "api", True, "api"),
     ("api", None, False, "off"),
     ("api", None, True, "file"),  # the upgrade world: kea-dhcp4 on Live API, kea-dhcp6 untouched
@@ -728,6 +760,52 @@ class TestTheTransportOfKeaDhcp6:
             server["ssh_host"] = "10.0.0.1"
         assert cs._transport(server, "dhcp6") == want
         assert api.declared_transport(server, "dhcp6") == want
+
+    @pytest.mark.parametrize(("c4", "c6", "ssh", "_want"), DHCP6_TABLE)
+    def test_a_server_whose_kea_dhcp4_takes_no_change_is_read_only_for_kea_dhcp6_too(self, c4, c6, ssh, _want):
+        """(Q283, F1) One definition of Read-only, derived and explicit: wherever a change set writes nothing to kea-dhcp4, it writes nothing to kea-dhcp6, and `server_is_read_only` says so."""
+        server = {"id": 1, "name": "s"}
+        if c4 is not None:
+            server["config_transport"] = c4
+        if c6 is not None:
+            server["config_transport6"] = c6
+        if ssh:
+            server["ssh_host"] = "10.0.0.1"
+        four = cs._transport(server, "dhcp4")
+        assert api.server_is_read_only(server) is (four == "off")
+        if four == "off":
+            assert cs._transport(server, "dhcp6") == "off" and api.declared_transport(server, "dhcp6") == "off"
+
+    #: (Q283, F1) every place under `jen/` and `plugins/` that reads the `config_transport` key itself, with why it may: anything else asks `declared_transport` or `server_is_read_only`
+    READS_THE_KEY = {
+        "jen/config.py": 2,  # the parse of `[kea]` and of each `[kea_server_N]` into the server dict
+        "jen/services/config_doctor.py": 2,  # the Doctor judges the INI text, before there is a server dict
+        "jen/services/kea_api_config.py": 1,  # `declared_transport`: the one reading
+        "jen/services/kea_changeset.py": 1,  # a line of the result for a server its operator SET to `off`; it decides no target (`_transport_for_run` does)
+        "jen/services/support_bundle.py": 1,  # the bundle prints the key as it is on file
+    }
+
+    def test_read_only_is_read_in_one_place_over_the_whole_tree(self):
+        import re
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        reads = re.compile(r"""\.get\(\s*(?:[\w."']+\s*,\s*)?["']config_transport["']""")
+        found = {}
+        for top in ("jen", "plugins"):
+            for path in sorted((root / top).rglob("*.py")):
+                n = len(reads.findall(path.read_text(encoding="utf-8")))
+                if n:
+                    found[path.relative_to(root).as_posix()] = n
+        assert found == self.READS_THE_KEY
+        source = (root / "jen/services/kea_api_config.py").read_text(encoding="utf-8")
+        body = source.split("def server_is_read_only", 1)[1].split("\ndef ", 1)[0]
+        assert 'declared_transport(server, "dhcp4")' in body and "config_transport" not in body.split('"""')[2]
+        restore = (root / "jen/routes/servers.py").read_text(encoding="utf-8")
+        assert (
+            "__api.server_is_read_only(server)"
+            in restore.split("def config_history_restore", 1)[1].split("\ndef ", 1)[0]
+        )
 
     @pytest.mark.parametrize(("c4", "c6", "ssh", "_want"), DHCP6_TABLE)
     def test_kea_dhcp4_is_what_it_was_whatever_kea_dhcp6_says(self, c4, c6, ssh, _want):
@@ -835,8 +913,16 @@ def lifetime6(value):
 
 
 def api6_server(daemon6, daemon4=None, **extra):
-    """A server whose kea-dhcp6 is on Live API: its own `config_transport6`, its own address; its kea-dhcp4 address (if any) is a tripwire."""
-    out = {"id": 1, "name": "kea-a", "api6_url": daemon6.url, "config_transport6": "api", **extra}
+    """A server whose kea-dhcp6 is on Live API: its own `config_transport6`, its own address; its kea-dhcp4 address (if any) is a tripwire. (Q283, F1) The server is not Read-only: kea-dhcp4's own
+    write mode is Live API too, which is what lets kea-dhcp6 have one."""
+    out = {
+        "id": 1,
+        "name": "kea-a",
+        "api6_url": daemon6.url,
+        "config_transport": "api",
+        "config_transport6": "api",
+        **extra,
+    }
     if daemon4 is not None:
         out["api_url"] = daemon4.url
     return out
@@ -928,7 +1014,7 @@ class TestTheChangeSetOverTheApi:
         self, daemon6, helper, store, monkeypatch
     ):
         a = api6_server(daemon6)
-        b = {"id": 3, "name": "kea-c", "api6_url": daemon6.url, "config_transport6": "api"}
+        b = {"id": 3, "name": "kea-c", "api6_url": daemon6.url, "config_transport": "api", "config_transport6": "api"}
         monkeypatch.setattr(extensions, "KEA_SERVERS", [a, b])
         result = cs.apply_change("dhcp6", lifetime6(7200), "x", servers=[a, b])
         assert result.status == "aborted" and any(cs.ENDPOINT_NOTE in text for _k, text in result.lines), result.lines
@@ -1040,6 +1126,7 @@ class TestTheSwitchOfKeaDhcp6:
             "api6_user": "",
             "api6_pass": "",
             "api_url": "http://127.0.0.1:9/",
+            "config_transport": "api",  # (Q283, F1) not Read-only: a server with no write path for kea-dhcp4 has none for kea-dhcp6
         }
 
     def test_the_switch_to_live_api_is_the_transaction_of_kea_dhcp4_over_kea_dhcp6(
@@ -1082,6 +1169,26 @@ class TestTheSwitchOfKeaDhcp6:
         result = switch.switch(server6, "api", consents=self.CONSENTS, service="dhcp6")
         assert not result["ok"] and "the server is Read-only, which covers kea-dhcp6" in result["line"]
         assert fake6.commands == [] and written == []
+
+    @pytest.mark.parametrize("four", [None, "", "file"])
+    def test_a_server_read_only_by_derivation_refuses_a_kea_dhcp6_switch(self, fake6, server6, closed, written, four):
+        """(Q283, F1) No `config_transport` (or `file`) and no SSH host: kea-dhcp4's card reads Read-only, and kea-dhcp6 is not switched to Live API beside it."""
+        from jen.services import kea_transport_switch as switch
+
+        server6.pop("config_transport", None)
+        if four is not None:
+            server6["config_transport"] = four
+        assert api.declared_transport(server6, "dhcp6") == "off"
+        result = switch.switch(server6, "api", consents=self.CONSENTS, service="dhcp6")
+        assert not result["ok"] and "the server is Read-only, which covers kea-dhcp6" in result["line"]
+        assert fake6.commands == [] and written == []
+
+    def test_a_key_already_on_file_changes_nothing_on_a_server_read_only_by_derivation(self, server6):
+        """(Q283, F1) An install that already has `config_transport6 = api` on such a server: kea-dhcp6 reads as Read-only, and nothing rewrites the key."""
+        server6.pop("config_transport", None)
+        server6["config_transport6"] = "api"
+        assert api.server_is_read_only(server6)
+        assert cs._transport(server6, "dhcp6") == "off" and server6["config_transport6"] == "api"
 
     def test_a_missing_consent_is_refused_with_the_field_to_tick_and_nothing_is_written(
         self, fake6, server6, closed, written
@@ -1158,7 +1265,7 @@ class TestHealthAndTheDoctorSayKeaDhcp6:
             "ssh_host": "h",
         },
         {"id": 2, "name": "kea-b", "api_url": "http://b", "api6_url": "http://b6", "ssh_host": "h"},
-        {"id": 3, "name": "kea-c", "api_url": "http://c", "config_transport6": "api"},
+        {"id": 3, "name": "kea-c", "api_url": "http://c", "config_transport": "api", "config_transport6": "api"},
     ]
 
     def _row(self, monkeypatch, servers, gate="", *, ipv6=True, superadmin=True):
@@ -1211,12 +1318,18 @@ class TestHealthAndTheDoctorSayKeaDhcp6:
             parser.read_string(text)
             return [f["id"] for f in doctor._check_config_transport(parser)]
 
-        assert ids("[kea]\napi_url = http://k\nconfig_transport6 = api\n[kea6]\napi_url = http://k6\n") == []
-        assert ids("[kea]\napi_url = http://k\nconfig_transport6 = api\n[kea6]\napi_url =\n") == [
-            "config-transport6-api-without-address"
-        ], "a present-blank [kea6] api_url is explicit: kea-dhcp6 has no address"
-        assert ids("[kea]\napi_url = http://k\nconfig_transport6 = api\n") == [], (
-            "the Control Agent's own address is kea-dhcp6's too"
+        four = "[kea]\napi_url = http://k\nconfig_transport = api\nconfig_transport6 = api\n"
+        assert ids(four + "[kea6]\napi_url = http://k6\n") == []
+        assert ids(four + "[kea6]\napi_url =\n") == ["config-transport6-api-without-address"], (
+            "a present-blank [kea6] api_url is explicit: kea-dhcp6 has no address"
+        )
+        assert ids(four) == [], "the Control Agent's own address is kea-dhcp6's too"
+        # (Q283, F1) Read-only by derivation is named as an `off` is: no setting (or `file`) and no SSH host
+        derived = "[kea]\napi_url = http://k\nconfig_transport6 = api\n[kea6]\napi_url = http://k6\n"
+        assert ids(derived) == ["config-transport6-under-read-only"]
+        assert "config-transport6-under-read-only" in ids(derived.replace("[kea6]", "config_transport = file\n[kea6]"))
+        assert ids(derived + "[kea_ssh]\nhost = h\n") == [], (
+            "with an SSH host kea-dhcp4 is on the file path: not Read-only"
         )
         assert ids("[kea]\nconfig_transport6 = API\n") == ["config-transport6-unrecognized"]
         assert ids("[kea]\nconfig_transport6 =\n") == []
@@ -1598,6 +1711,226 @@ class TestARefusedSetIsFollowedByThePreviousConfiguration:
         assert api._after_a_set_failure(server, service, digest, reply)["code"] == "noanswer"
 
 
+class TestOnlyAnAnswerToAConfigSetIsAProof:
+    """(Q283, D2; the pass on 7.4.0-beta.3: R1 = C7 = C2, C3, C4) A `config-set` that got no answer is sent again, the same document, up to `SET_ATTEMPTS`; the first reply Kea MADE is the answer; no
+    answer at all is `needs_hands`. A digest, a canonical compare or `_carries` never stands in for an answer to a `config-set`: after a refusal of kind (b) the daemon shows the previous document and its
+    digest with NO lease manager, and after one of kind (c) it shows the candidate, so each of those reads the same whether a set arrived or not. The stand-in is the one of T11, no more capable."""
+
+    LEASE = {"dhcp4": "lease4-get-all", "dhcp6": "lease6-get-all"}
+
+    def _refuses(self, fake, how):
+        fake.set_fails = "refused by Kea (case " + how + ")"
+        fake.set_fails_how = how
+
+    def test_r1_an_undo_kea_never_received_is_not_proved(self, fake, server, store, service):
+        # the forward set is refused (b): the old document, the old digest, no lease manager. The undo never arrives. `config-get` equals the previous configuration all the same
+        self._refuses(fake, "b")
+
+        def drop_every_set_after_the_first(f):
+            if f.commands.count("config-set") >= 2:
+                f.hang["config-set"] = "before"
+
+        fake.hooks["config-set"] = drop_every_set_after_the_first
+        before = copy.deepcopy(fake.running)
+        result, _c, digest = _apply(server, service)
+        assert fake.running == before and fake.digest() == digest, "the daemon shows the previous configuration"
+        assert fake.lease_manager is False and fake._answer(self.LEASE[service], {})["result"] == 1, "and serves nobody"
+        assert result["needs_hands"] and result["code"] != "set-failed", result
+        assert "could not be applied again" in result["detail"] and "restart Kea on that host" in result["detail"]
+        assert fake.commands.count("config-set") == 1 + api.SET_ATTEMPTS, "the change, then the undo sent three times"
+        assert store.pending(SID, service) is not None
+
+    def test_r1_an_undo_whose_reply_was_lost_once_is_proved_by_the_answer_to_the_second(
+        self, fake, server, store, service
+    ):
+        self._refuses(fake, "b")
+        fake.hang = _TheNthHangs(
+            fake, "config-set", 2, "after"
+        )  # the change is #1; the undo is #2: Kea applies it and its reply is lost
+        result, _c, digest = _apply(server, service)
+        assert result["code"] == "set-failed" and not result.get("needs_hands"), result
+        assert fake.lease_manager is True and fake.digest() == digest and fake.commands.count("config-set") == 3
+
+    def test_r1_the_undo_after_a_refused_write_is_held_to_the_same_rule(self, fake, server, store, service):
+        fake.write_fails = "denied"
+
+        def drop_the_undo(f):
+            if f.commands.count("config-set") >= 2:
+                f.hang["config-set"] = "before"
+
+        fake.hooks["config-set"] = drop_the_undo
+        result, _c, _d = _apply(server, service)
+        assert result["code"] == "write-failed" and result["needs_hands"], result
+        assert fake.running["valid-lifetime"] == 7200, "the daemon still runs the change"
+
+    def test_c3_a_refused_set_whose_reply_never_comes_is_not_a_set_failed(self, fake, server, store, service):
+        # (b) applied-and-refused each time, every reply lost: the daemon "still runs the previous configuration" and has no lease manager
+        self._refuses(fake, "b")
+        fake.set_fails_always = True
+        fake.hang = {"config-set": "after"}
+        result, _c, digest = _apply(server, service)
+        assert fake.digest() == digest and fake.lease_manager is False
+        assert result["code"] == "noanswer" and result["needs_hands"] and not result["ok"], result
+        assert result["before_hash"] == result["after_hash"] == digest
+        assert fake.commands.count("config-set") == api.SET_ATTEMPTS and "config-write" not in fake.commands
+        assert store.pending(SID, service) is not None, "a half-known state keeps its record"
+
+    def test_c3_a_refused_set_whose_first_reply_was_lost_is_answered_by_the_second_and_undone(
+        self, fake, server, store, service
+    ):
+        self._refuses(fake, "b")
+        _hang_once(fake, "config-set", "after")
+        result, _c, digest = _apply(server, service)
+        assert result["code"] == "set-failed" and not result.get("needs_hands"), result
+        assert result["detail"].endswith("Jen applied the previous configuration again.")
+        assert fake.lease_manager is True and fake.digest() == digest
+        assert fake.commands.count("config-set") == 3, (
+            "the change twice (one reply lost), then the previous configuration"
+        )
+        assert store.pending(SID, service) is None
+
+    def test_c4_a_refused_set_that_left_the_new_document_is_never_carried(self, fake, server, store, service):
+        # (c) the candidate is held although every set was refused, every reply lost: `_carries` of the candidate is true and proves nothing
+        self._refuses(fake, "c")
+        fake.hang = {"config-set": "after"}
+        result, _c, digest = _apply(server, service)
+        assert fake.running["valid-lifetime"] == 7200, "the daemon shows the change"
+        assert not result["ok"] and result["code"] == "noanswer" and result["needs_hands"], result
+        assert result["before_hash"] == digest != result["after_hash"]
+        assert "config-write" not in fake.commands, "nothing was written to the file"
+        assert store.pending(SID, service) is not None
+
+    def test_c4_with_the_first_reply_lost_the_second_answer_is_the_refusal_and_it_is_undone(
+        self, fake, server, store, service
+    ):
+        self._refuses(fake, "c")
+        _hang_once(fake, "config-set", "after")
+        before = copy.deepcopy(fake.running)
+        result, _c, digest = _apply(server, service)
+        assert result["code"] == "set-failed" and not result.get("needs_hands"), result
+        assert fake.running == before and fake.digest() == digest and "config-write" not in fake.commands
+
+    def test_a_set_that_is_answered_is_sent_once(self, fake, server, service):
+        result, _c, _d = _apply(server, service)
+        assert result["ok"] and fake.commands.count("config-set") == 1
+
+    def test_the_sentence_of_a_set_never_answered_says_both_digests_and_claims_nothing(self, fake, server, service):
+        fake.hang = {"config-set": "before"}
+        result, _c, digest = _apply(server, service)
+        assert f"({api.SET_ATTEMPTS} attempts)" in result["detail"] and digest in result["detail"]
+        assert "still runs the previous configuration" not in result["detail"]
+
+    def test_one_function_sends_config_set_and_nothing_stands_in_for_its_answer(self):
+        import ast
+        import pathlib
+
+        root = pathlib.Path(__file__).resolve().parent.parent
+        senders = []
+        for base in ("jen", "plugins"):
+            for path in sorted((root / base).rglob("*.py")):
+                tree = ast.parse(path.read_text(encoding="utf-8"))
+                for fn in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:
+                    for node in ast.walk(fn):
+                        if isinstance(node, ast.Call) and any(
+                            isinstance(a, ast.Constant) and a.value == "config-set" for a in node.args
+                        ):
+                            senders.append((path.relative_to(root).as_posix(), fn.name))
+        assert senders == [("jen/services/kea_api_config.py", "_set_until_answered")]
+        src = (root / "jen/services/kea_api_config.py").read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        by = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+
+        def calls(fn):
+            return {
+                getattr(n.func, "id", getattr(n.func, "attr", None))
+                for n in ast.walk(by[fn])
+                if isinstance(n, ast.Call)
+            }
+
+        # the function that follows a set with no answer compares nothing: no `_carries`, no `_canonical`
+        assert not calls("_after_a_set_without_an_answer") & {"_carries", "_canonical", "_result"}
+        # the undo reads `_ok` of the set's own reply before it reads anything else
+        undo = ast.get_source_segment(src, by["_undo"])
+        assert undo.index("if not _ok(reply):") < undo.index("_get(server, service)")
+        assert "if not _answered(" not in undo and "_set_until_answered(server, service, before_cfg)" in undo
+
+
+class TestASettlementAsksTheDaemonItSettles:
+    """(Q283, lane S) The settlement of a pending row holds to the one proof rule, for kea-dhcp6 as for kea-dhcp4 and by the same code: it sends the daemon OF THE ROW a `config-set` (of the configuration
+    the daemon shows, whether that is the one before the change or one that carries it) and closes the row on Kea's answer only. The other daemon of the server is asked nothing."""
+
+    LEASE = {"dhcp4": "lease4-get-all", "dhcp6": "lease6-get-all"}
+
+    def _left_by_no_answer(self, fake, server, service, how=None, when="after"):
+        if how:
+            fake.set_fails, fake.set_fails_how = f"refused by Kea (case {how})", how
+        fake.hang = {"config-set": when}
+        result, cfg, digest = _apply(server, service)
+        assert result["code"] == "noanswer" and result["needs_hands"], result
+        fake.hang = {}
+        fake.commands.clear()
+        return cfg, digest
+
+    def test_b_the_daemon_is_given_its_own_configuration_and_serves_again(self, fake, stranger, server, store, service):
+        _cfg, digest = self._left_by_no_answer(fake, server, service, "b")
+        assert fake.digest() == digest and fake._answer(self.LEASE[service], {})["result"] == 1, "it serves nobody"
+        assert api.pending_block(server, service) == ""
+        assert fake.commands.count("config-set") == 1 and "config-write" not in fake.commands
+        assert fake._answer(self.LEASE[service], {})["result"] == 0 and store.rows == [] and fake.digest() == digest
+        assert stranger.commands == []
+
+    def test_c_a_refused_document_is_not_written_and_the_restore_is_the_way_out(
+        self, fake, stranger, server, store, service
+    ):
+        cfg, digest = self._left_by_no_answer(fake, server, service, "c")
+        file_before = copy.deepcopy(fake.file)
+        lines, settled = api.settle_pending(server, service)
+        assert settled is False and f"kea-{service} on kea-a refused the change its configuration shows" in lines[0], (
+            lines
+        )
+        assert "restore the revision you want from Config history" in lines[0]
+        assert (
+            "config-write" not in fake.commands and fake.file == file_before and store.pending(SID, service) is not None
+        )
+        live, now = _plan(server, service)
+        out = api.apply(server, service, copy.deepcopy(cfg), now, "restore", source="restore", before_cfg=live)
+        assert out["ok"], out
+        assert fake.running == cfg[KEY[service]] and fake.digest() == digest
+        assert sorted(r["source"] for r in store.rows) == ["damaged", "restore"] and stranger.commands == []
+
+    def test_a_change_that_landed_is_written_and_one_that_never_arrived_is_removed(self, fake, server, store, service):
+        self._left_by_no_answer(fake, server, service)
+        assert api.pending_block(server, service) == ""
+        assert fake.file == fake.running and fake.running["valid-lifetime"] == 7200
+        assert [r["source"] for r in store.rows] == ["jen"]
+        store.rows.clear()
+        fake.running["valid-lifetime"] = 100  # (the next candidate differs from what runs)
+        fake.file = copy.deepcopy(fake.running)
+        self._left_by_no_answer(fake, server, service, when="before")
+        assert api.pending_block(server, service) == ""
+        assert store.rows == [] and fake.commands.count("config-set") == 1 and "config-write" not in fake.commands
+
+    def test_a_daemon_no_longer_on_live_api_gets_no_set(self, fake, server, store, service):
+        """Each daemon has its own write mode: kea-dhcp6 back on the file path (`config_transport6` no longer `api`), or the server Read-only, which covers both."""
+        self._left_by_no_answer(fake, server, service, when="before")
+        modes = [{"config_transport": "off"}]
+        modes.append({"config_transport6": ""} if service == "dhcp6" else {"config_transport": "file", "ssh_host": "h"})
+        for mode in modes:
+            there = dict(server, **mode)
+            fake.commands.clear()
+            lines, settled = api.settle_pending(there, service)
+            assert settled is False and f"kea-{service} on kea-a is no longer in write mode Live API" in lines[0], lines
+            assert "config-set" not in fake.commands and store.pending(SID, service) is not None
+            assert lines[0].endswith(f"switch kea-{service} on kea-a back to Live API on the Write mode card")
+        # the switch of THIS daemon back to Live API settles its row: the settlement reads the mode the switch is going to
+        assert api.pending_block(dict(server, **modes[-1]), service, switching_to="api") == ""
+        assert fake.commands.count("config-set") == 1 and store.rows == []
+        if service == "dhcp4":
+            self._left_by_no_answer(fake, server, service, when="before")
+            # kea-dhcp6's own mode is not kea-dhcp4's: the row of kea-dhcp4 is settled whatever `config_transport6` says
+            assert api.pending_block(dict(server, config_transport6=""), service) == ""
+
+
 class TestTheServerIdOfKeaDhcp6IsNotChangedOverTheApi:
     """(Q282, T11, FACTS F14) `config-get` upper-cases a `server-id` identifier, shows a persisted one as `""`, and SENDING an identifier replaces the persisted DUID. Until the default has been measured the API path
     does not change the key: a kea-dhcp6 candidate whose `server-id` differs from the daemon's own is refused before anything is sent; absent on both sides is equal; kea-dhcp4 has no such key."""
@@ -1625,6 +1958,53 @@ class TestTheServerIdOfKeaDhcp6IsNotChangedOverTheApi:
 
     def test_kea_dhcp4_is_not_asked(self):
         assert self._guard({"server-id": 1}, {"server-id": 2}, "dhcp4") == ""
+
+    def test_the_identifier_in_another_case_and_the_keys_the_daemon_writes_out_are_the_same_server_id(self):
+        """(Q283, R4; the pass on 7.4.0-beta.3, reader R, kea-dhcp6 3.0.5) The daemon answers the identifier in CAPITALS with `enterprise-id` and `time` written out; the file a person wrote says it in
+        lower case without them. That is the server-id the daemon holds, read as the proof reads it (`_walk`), and a revision of that file is not refused."""
+        running = {
+            "server-id": {
+                "type": "LL",
+                "htype": 1,
+                "identifier": "0A0B0C0D0E0F",
+                "persist": False,
+                "enterprise-id": 0,
+                "time": 0,
+            }
+        }
+        file = {"server-id": {"type": "LL", "htype": 1, "identifier": "0a0b0c0d0e0f", "persist": False}}
+        assert self._guard(running, file) == ""
+
+    def test_a_server_id_that_differs_in_more_than_case_is_still_refused(self):
+        running = {
+            "server-id": {
+                "type": "LL",
+                "htype": 1,
+                "identifier": "0A0B0C0D0E0F",
+                "persist": False,
+                "enterprise-id": 0,
+                "time": 0,
+            }
+        }
+
+        def said(**change):
+            out = {"type": "LL", "htype": 1, "identifier": "0a0b0c0d0e0f", "persist": False, **change}
+            return {"server-id": {k: v for k, v in out.items() if v is not None}}
+
+        assert self._guard(running, said(identifier="0a0b0c0d0e10")) == api.SERVER_ID_SENTENCE
+        assert self._guard(running, said(type="LLT")) == api.SERVER_ID_SENTENCE
+        assert self._guard(running, said(persist=True)) == api.SERVER_ID_SENTENCE
+        assert self._guard(running, said(time=5)) == api.SERVER_ID_SENTENCE
+        assert self._guard(running, said(identifier=None)) == api.SERVER_ID_SENTENCE, (
+            "an identifier left unsaid is a change"
+        )
+        assert self._guard(running, said(htype=None)) == api.SERVER_ID_SENTENCE
+        moved = copy.deepcopy(running)
+        moved["server-id"]["time"] = 7
+        assert self._guard(moved, said()) == api.SERVER_ID_SENTENCE, (
+            "a written-out key is allowed unsaid only at its default"
+        )
+        assert self._guard(running, said(extra=1)) == api.SERVER_ID_SENTENCE
 
     def test_apply_sends_nothing_for_a_changed_server_id(self, fake, server, service):
         if service != "dhcp6":

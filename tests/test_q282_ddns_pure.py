@@ -284,13 +284,13 @@ TB = d2.HCS_TRAILING_BACKSLASH
 
 
 class TestJenAgreesWithEveryRecordOfKea:
-    """(C8) The vector file holds every subnet-level answer S1 recorded (307 patterns, 217 taken and 90 refused): Jen refuses exactly what Kea refused and takes what Kea took."""
+    """(C8) The vector file holds every subnet-level answer S1 recorded and, since Q283, the readers' and lane B2's (725 patterns, 480 taken and 245 refused): Jen refuses exactly what Kea refused and takes what Kea took."""
 
     def test_the_file_is_what_it_says(self):
         cases = VECTOR["cases"]
-        assert len(cases) == 307 and len({c["pattern"] for c in cases}) == 307
+        assert len(cases) == 725 and len({c["pattern"] for c in cases}) == 725
         assert {c["kea"] for c in cases} == {"takes", "refuses"} and {c["level"] for c in cases} == {"subnet"}
-        assert sum(1 for c in cases if c["kea"] == "takes") == 217
+        assert sum(1 for c in cases if c["kea"] == "takes") == 480
         assert all(c["ids"] and c["versions"] for c in cases)
 
     @pytest.mark.parametrize("case", VECTOR["cases"], ids=lambda c: c["ids"][0] + " " + repr(c["pattern"])[:40])
@@ -438,123 +438,140 @@ class TestHostnameCharSetByConstruct:
             assert isinstance(d2.hostname_char_set_problem(p), str), p
 
 
-class TestTheCollatingNamesJenTakesBeyondTheRecords:
-    """(Q282, N4) `[.name.]` inside a bracket expression. The records (`tests/vectors/q282_hostname_char_set.json`, three Kea versions) hold only: `[[.a.]]` taken,
-    `[[.space.]]` taken, `[[.hyphen.]]` taken, `[[.zz.]]` refused, and the single characters `-`, `]` and `^` refused (`[[.-.]]`, `[[.].]]`, `[[.^.]]`). The rule for a
-    MULTI-character name beyond `space`, `hyphen` and `zz` is a GUESS of lane A's, not a measurement: Jen takes exactly the names of POSIX's portable collating-symbol
-    list (the list below, case sensitive) and refuses every other name of two or more characters. This class writes the guess down, so a change to it is a change of this
-    list and the guess is visible: if a record of a real Kea ever contradicts a name here, the list is what is wrong, not Kea."""
+class TestTheCollatingNamesJenTakesAreTheOnesKeaWasSeenTaking:
+    """(Q283, E3) `[.name.]` and `[=name=]` inside a bracket expression. Q282 took 58 names from POSIX's portable list on a guess and the pass on beta.3 measured it: Kea REFUSES eight of them
+    (`hyphen-minus`, `full-stop`, `solidus`, `reverse-solidus`, `circumflex-accent`, `low-line`, `left-brace`, `right-brace`) and a one-character element only when it is an ASCII letter. A name is
+    taken only if a record of the vector file shows a real Kea (3.0.5, 3.2.1 and 3.3.4, both families) taking it; no guessed name stays. The list below is READ from the vector file, so a name
+    cannot be taken here without a record: adding one is adding a measurement."""
 
-    MEASURED_TAKEN = ["space", "hyphen"]
-    MEASURED_REFUSED = ["zz"]
-    #: the names `kea_ddns._COLLATING_NAMES` takes, in its order (the guess; `space` and `hyphen` are measured)
-    TAKEN_BY_THE_GUESS = [
-        "NUL",
-        "tab",
-        "newline",
-        "vertical-tab",
-        "form-feed",
-        "carriage-return",
-        "space",
-        "exclamation-mark",
-        "quotation-mark",
-        "number-sign",
-        "dollar-sign",
-        "percent-sign",
-        "ampersand",
-        "apostrophe",
-        "left-parenthesis",
-        "right-parenthesis",
-        "asterisk",
-        "plus-sign",
-        "comma",
-        "hyphen",
-        "hyphen-minus",
-        "period",
-        "full-stop",
-        "slash",
-        "solidus",
-        "zero",
-        "one",
-        "two",
-        "three",
-        "four",
-        "five",
-        "six",
-        "seven",
-        "eight",
-        "nine",
-        "colon",
-        "semicolon",
-        "less-than-sign",
-        "equals-sign",
-        "greater-than-sign",
-        "question-mark",
-        "commercial-at",
-        "left-square-bracket",
-        "backslash",
-        "reverse-solidus",
-        "right-square-bracket",
-        "circumflex",
+    @staticmethod
+    def _named(kind, takes):
+        out = []
+        for c in VECTOR["cases"]:
+            pattern = c["pattern"]
+            if (
+                pattern.startswith("[[.")
+                and pattern.endswith(".]]")
+                and len(pattern) > 7
+                and "." not in pattern[3:-3]
+                and (c["kea"] == "takes") == takes
+            ):
+                out.append(pattern[3:-3])
+        return sorted(out)
+
+    TAKEN = _named.__func__("takes", True)
+    REFUSED = _named.__func__("refuses", False)
+    THE_EIGHT = [
         "circumflex-accent",
-        "underscore",
-        "low-line",
-        "grave-accent",
+        "full-stop",
+        "hyphen-minus",
         "left-brace",
-        "left-curly-bracket",
-        "vertical-line",
+        "low-line",
+        "reverse-solidus",
         "right-brace",
-        "right-curly-bracket",
-        "tilde",
-        "DEL",
-    ]
-    #: names of two or more characters that Jen refuses and nobody measured: another case of a taken name, a name that is only almost one, a number, two letters
-    REFUSED_BY_THE_GUESS = [
-        "Space",
-        "SPACE",
-        "nul",
-        "TAB",
-        "Tab",
-        "dash",
-        "minus",
-        "plus",
-        "underline",
-        "slash-mark",
-        "space ",
-        " space",
-        "hyphen-",
-        "ab",
-        "10",
-        "zz",
+        "solidus",
     ]
 
-    def test_the_list_in_this_test_is_exactly_the_list_in_the_product(self):
-        assert sorted(self.TAKEN_BY_THE_GUESS) == sorted(d2._COLLATING_NAMES)
-        assert len(self.TAKEN_BY_THE_GUESS) == len(set(self.TAKEN_BY_THE_GUESS))
+    def test_the_list_in_the_product_is_exactly_the_names_a_record_shows_taken(self):
+        assert sorted(self.TAKEN) == sorted(d2._COLLATING_NAMES)
+        assert len(self.TAKEN) == 76 and len(set(self.TAKEN)) == 76
 
-    def test_the_measured_names_are_in_the_lists_the_records_say(self):
-        assert set(self.MEASURED_TAKEN) <= set(self.TAKEN_BY_THE_GUESS)
-        assert set(self.MEASURED_REFUSED) <= set(self.REFUSED_BY_THE_GUESS)
-        assert not set(self.MEASURED_REFUSED) & set(self.TAKEN_BY_THE_GUESS)
+    def test_the_eight_the_guess_took_are_measured_refused_and_out(self):
+        assert set(self.THE_EIGHT) <= set(self.REFUSED)
+        assert not set(self.THE_EIGHT) & set(d2._COLLATING_NAMES)
 
-    @pytest.mark.parametrize("name", TAKEN_BY_THE_GUESS)
-    def test_each_name_of_the_list_is_taken(self, name):
+    @pytest.mark.parametrize("name", TAKEN)
+    def test_each_name_a_record_shows_taken_is_taken_in_both_spellings(self, name):
         assert d2.hostname_char_set_problem(f"[[.{name}.]]") == ""
         assert d2.hostname_char_set_problem(f"[a[.{name}.]b]") == ""
+        assert d2.hostname_char_set_problem(f"[[={name}=]]") == ""
 
-    @pytest.mark.parametrize("name", REFUSED_BY_THE_GUESS)
-    def test_every_other_name_of_two_or_more_characters_is_refused(self, name):
+    @pytest.mark.parametrize(
+        "name", REFUSED + ["Space", "SPACE", "nul", "TAB", "dash", "space ", " space", "hyphen-", "ab", "10", ""]
+    )
+    def test_every_other_name_is_refused_in_both_spellings(self, name):
         assert d2.hostname_char_set_problem(f"[[.{name}.]]") == d2.HCS_COLLATING_ELEMENT
+        assert d2.hostname_char_set_problem(f"[[={name}=]]") == d2.HCS_COLLATING_ELEMENT
 
-    def test_a_single_character_is_taken_except_the_three_the_records_refuse(self):
-        for char in "aZ09":
-            assert d2.hostname_char_set_problem(f"[[.{char}.]]") == ""
-        for char in "-]^":
-            assert d2.hostname_char_set_problem(f"[[.{char}.]]") == d2.HCS_COLLATING_ELEMENT
+    def test_a_one_character_element_is_taken_only_when_it_is_an_ascii_letter(self):
+        for kind in ".=":
+            for char in "aZmz" + "AQ":
+                assert d2.hostname_char_set_problem(f"[[{kind}{char}{kind}]]") == ""
+            for char in "09-]^!_ \u00e9\u00ff":
+                assert d2.hostname_char_set_problem(f"[[{kind}{char}{kind}]]") == d2.HCS_COLLATING_ELEMENT, (kind, char)
 
-    def test_an_empty_name_is_taken_and_that_is_not_measured_either(self):
-        """`[[..]]`: the function reads the name between the dots as empty and neither refusal applies. No record has it; this pins what Jen does, not what Kea does."""
-        assert d2.hostname_char_set_problem("[[..]]") == ""
+    def test_the_records_hold_every_one_character_element(self):
+        """The control: the vector file really has the 52 letters taken and the digits refused, so the rule above is read from records and not from this test."""
+        taken = {
+            c["pattern"][3]
+            for c in VECTOR["cases"]
+            if c["pattern"].startswith("[[.") and len(c["pattern"]) == 7 and c["kea"] == "takes"
+        }
+        assert {chr(x) for x in list(range(65, 91)) + list(range(97, 123))} <= taken
+        refused = {
+            c["pattern"][3]
+            for c in VECTOR["cases"]
+            if c["pattern"].startswith("[[.") and len(c["pattern"]) == 7 and c["kea"] == "refuses"
+        }
+        assert set("0123456789") <= refused
+
+
+class TestTheCountsAndTheBytesKeaHolds:
+    """(Q283, E3 and R5) The automaton's size and the byte a range is compared by. The records are in the vector file (`E3:`, `E3b1:`, `E3b2:` and `R5:` ids)."""
+
+    @pytest.mark.parametrize(
+        "pattern",
+        [
+            "a{1,49999}",
+            "x{1,65534}",
+            "(ab){33333}",
+            "a{99998}",
+            "(a){24999}",
+            "((a{255}){255}){255}",
+            "a{1,2}{30000}",
+            "a{99999,}",
+            "(a|b){20000}",
+            "a{100000}",
+        ],
+    )
+    def test_a_pattern_whose_automaton_passes_the_state_limit_is_refused(self, pattern):
+        assert d2.hostname_char_set_problem(pattern) == d2.HCS_COUNT_TOO_BIG
+
+    @pytest.mark.parametrize(
+        "pattern",
+        [
+            "a{99989}",
+            "[ab]{99990}",
+            "(a){16384}",
+            "(ab){16384}",
+            "(a{255}){255}",
+            "(a{300}){300}",
+            "a{1,45000}",
+            "a{70000,}",
+            "a{65536}",
+            "a{2,32768}",
+        ],
+    )
+    def test_the_patterns_kea_was_seen_taking_are_taken(self, pattern):
+        assert d2.hostname_char_set_problem(pattern) == ""
+
+    @pytest.mark.parametrize("pattern", ["[[..]]", "[[==]]", "[[=ab=]]"])
+    def test_an_empty_or_unnamed_element_is_refused(self, pattern):
+        assert d2.hostname_char_set_problem(pattern) == d2.HCS_COLLATING_ELEMENT
+
+    @pytest.mark.parametrize(
+        "pattern", ["[\u00e9-z]", "[\u00ff-z]", "[\u00e0-\u00e9]", "[\u00e9-\u00e9]", "[\u00e9-\u00fc]"]
+    )
+    def test_a_range_is_compared_by_the_signed_byte_as_kea_does(self, pattern):
+        assert d2.hostname_char_set_problem(pattern) == ""
+
+    @pytest.mark.parametrize("pattern", ["[z-\u00e9]", "[a-\u00e9]", "[\u00fc-\u00e9]", "[\u00e9-\u00e0]"])
+    def test_a_range_that_is_reversed_by_the_signed_byte_is_refused(self, pattern):
+        assert d2.hostname_char_set_problem(pattern) == d2.HCS_REVERSED_RANGE
+
+    @pytest.mark.parametrize("pattern", ["\u20ac", "a\u20ac", "[a\u20ac]", "\u0100", "[\u0100]", "a{2}\u0100"])
+    def test_a_character_above_u00ff_is_refused_wherever_it_stands(self, pattern):
+        assert d2.hostname_char_set_problem(pattern) == d2.HCS_WIDE_CHARACTER
 
 
 class TestTheLettersKeaReadsInPlaceOfClasses:

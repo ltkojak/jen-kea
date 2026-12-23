@@ -1,0 +1,1251 @@
+{
+ "_about": "Q283 lane M. For each kea-dhcp4 message id Jen parses (the 30 keys of kea_log_trace.MESSAGES, DHCP4_QUERY_DATA and DHCP4_CLASSES_ASSIGNED_AFTER_SUBNET_SELECTION of kea_log_inputs): the kea-dhcp6 ids that say the same thing, each with what was measured on kea-dhcp6 3.0.5, 3.2.1 and 3.3.4 (severity, logger, the lowest of INFO/D00/D15/D30/D45/D55/D99 it appeared at) and one line as logged. 'in_catalog' is the list of versions whose binaries hold the id; an id with first_level null was not produced in this run.",
+ "ids": {
+  "DHCP4_PACKET_RECEIVED": {
+   "v6": [
+    "DHCP6_PACKET_RECEIVED"
+   ],
+   "note": "same shape; the text is '<TYPE> (type N) received from <addr> to <addr> on interface <if>', where the source of a relayed packet is the RELAY's address",
+   "measured": {
+    "DHCP6_PACKET_RECEIVED": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "INFO",
+      "3.2.1": "INFO",
+      "3.3.4": "INFO"
+     },
+     "severity": [
+      "INFO"
+     ],
+     "logger": [
+      "kea-dhcp6.packets"
+     ],
+     "sample": "2026-12-22 17:28:53.846 INFO  [kea-dhcp6.packets/356.137687701735104] DHCP6_PACKET_RECEIVED duid=[00:03:00:01:02:83:06:00:00:11], [no hwaddr info], tid=0x283001: SOLICIT (type 1) received from 2001:db8:a::fe to 2001:db8:a::1 on interface q283m6a"
+    }
+   }
+  },
+  "DHCP4_PACKET_SEND": {
+   "v6": [
+    "DHCP6_PACKET_SEND"
+   ],
+   "note": "text 'trying to send packet <TYPE> (type N) from [addr]:547 to [addr]:port on interface <if>'",
+   "measured": {
+    "DHCP6_PACKET_SEND": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "INFO",
+      "3.2.1": "INFO",
+      "3.3.4": "INFO"
+     },
+     "severity": [
+      "INFO"
+     ],
+     "logger": [
+      "kea-dhcp6.packets"
+     ],
+     "sample": "2026-12-22 17:28:53.847 INFO  [kea-dhcp6.packets/356.137687701735104] DHCP6_PACKET_SEND duid=[00:03:00:01:02:83:06:00:00:11], [no hwaddr info], tid=0x283001: trying to send packet ADVERTISE (type 2) from [2001:db8:a::1]:547 to [2001:db8:a::fe]:547 on interface q283m6a"
+    }
+   }
+  },
+  "DHCP4_LEASE_OFFER": {
+   "v6": [
+    "DHCP6_LEASE_ADVERT",
+    "DHCP6_PD_LEASE_ADVERT"
+   ],
+   "note": "one line for each IA: an address line and a prefix line in one ADVERTISE",
+   "measured": {
+    "DHCP6_LEASE_ADVERT": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "INFO",
+      "3.2.1": "INFO",
+      "3.3.4": "INFO"
+     },
+     "severity": [
+      "INFO"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:53.847 INFO  [kea-dhcp6.leases/356.137687701735104] DHCP6_LEASE_ADVERT duid=[00:03:00:01:02:83:06:00:00:11], [no hwaddr info], tid=0x283001: lease for address 2001:db8:4::1000 and iaid=17 will be advertised"
+    },
+    "DHCP6_PD_LEASE_ADVERT": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "INFO",
+      "3.2.1": "INFO",
+      "3.3.4": "INFO"
+     },
+     "severity": [
+      "INFO"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:53.952 INFO  [kea-dhcp6.leases/356.137687684949696] DHCP6_PD_LEASE_ADVERT duid=[00:01:00:01:2b:28:30:06:02:83:06:00:00:01], [no hwaddr info], tid=0x283003: lease for prefix 2001:db8:8000::/56 and iaid=4097 will be advertised"
+    }
+   }
+  },
+  "DHCP4_LEASE_ALLOC": {
+   "v6": [
+    "DHCP6_LEASE_ALLOC",
+    "DHCP6_PD_LEASE_ALLOC",
+    "DHCP6_LEASE_RENEW",
+    "DHCP6_PD_LEASE_RENEW"
+   ],
+   "note": "ALLOC on REQUEST (and on SOLICIT with rapid commit); RENEW when a RENEW or REBIND made a lease the server did not hold or extended one past the cache threshold",
+   "measured": {
+    "DHCP6_LEASE_ALLOC": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "INFO",
+      "3.2.1": "INFO",
+      "3.3.4": "INFO"
+     },
+     "severity": [
+      "INFO"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:53.898 INFO  [kea-dhcp6.leases/356.137687693342400] DHCP6_LEASE_ALLOC duid=[00:03:00:01:02:83:06:00:00:11], [no hwaddr info], tid=0x283002: lease for address 2001:db8:4::1000 and iaid=17 has been allocated for 4 seconds"
+    },
+    "DHCP6_PD_LEASE_ALLOC": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "INFO",
+      "3.2.1": "INFO",
+      "3.3.4": "INFO"
+     },
+     "severity": [
+      "INFO"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:54.004 INFO  [kea-dhcp6.leases/356.137687676556992] DHCP6_PD_LEASE_ALLOC duid=[00:01:00:01:2b:28:30:06:02:83:06:00:00:01], [no hwaddr info], tid=0x283004: lease for prefix 2001:db8:8000::/56 and iaid=4097 has been allocated for 4000 seconds"
+    },
+    "DHCP6_LEASE_RENEW": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "INFO",
+      "3.2.1": "INFO",
+      "3.3.4": "INFO"
+     },
+     "severity": [
+      "INFO"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:56.249 INFO  [kea-dhcp6.leases/356.137687684949696] DHCP6_LEASE_RENEW duid=[00:03:00:01:02:83:06:00:00:10], [no hwaddr info], tid=0x28302f: lease for address 2001:db8:1::1006 and iaid=16 has been allocated"
+    },
+    "DHCP6_PD_LEASE_RENEW": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": null,
+      "3.2.1": null,
+      "3.3.4": null
+     },
+     "severity": null,
+     "logger": null,
+     "sample": null
+    }
+   }
+  },
+  "DHCP4_LEASE_REUSE": {
+   "v6": [
+    "DHCP6_LEASE_REUSE",
+    "DHCP6_PD_LEASE_REUSE"
+   ],
+   "note": "a RENEW or REBIND soon after the allocation logs REUSE, also with no cache-threshold in the file",
+   "measured": {
+    "DHCP6_LEASE_REUSE": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "INFO",
+      "3.2.1": "INFO",
+      "3.3.4": "INFO"
+     },
+     "severity": [
+      "INFO"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:54.056 INFO  [kea-dhcp6.leases/356.137687701735104] DHCP6_LEASE_REUSE duid=[00:01:00:01:2b:28:30:06:02:83:06:00:00:01], [no hwaddr info], tid=0x283005: lease for address 2001:db8:1::1000 and iaid=1 has been reused for 4000 seconds"
+    },
+    "DHCP6_PD_LEASE_REUSE": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "INFO",
+      "3.2.1": "INFO",
+      "3.3.4": "INFO"
+     },
+     "severity": [
+      "INFO"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:54.056 INFO  [kea-dhcp6.leases/356.137687701735104] DHCP6_PD_LEASE_REUSE duid=[00:01:00:01:2b:28:30:06:02:83:06:00:00:01], [no hwaddr info], tid=0x283005: lease for prefix 2001:db8:8000::/56 and iaid=4097 has been reused for 4000 seconds"
+    }
+   }
+  },
+  "DHCP4_INIT_REBOOT": {
+   "v6": null,
+   "note": "DHCPv6 has no INIT-REBOOT. The nearest message is CONFIRM, which has no id of its own at INFO: only DHCP6_PACKET_RECEIVED / DHCP6_PACKET_SEND, and at debuglevel 55 DHCP6_ADD_GLOBAL_STATUS_CODE with the status (Success 'All addresses are on-link' or NotOnLink)",
+   "measured": {}
+  },
+  "DHCP4_RELEASE": {
+   "v6": [
+    "DHCP6_RELEASE_NA",
+    "DHCP6_RELEASE_PD"
+   ],
+   "note": "one line for each address or prefix released",
+   "measured": {
+    "DHCP6_RELEASE_NA": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "INFO",
+      "3.2.1": "INFO",
+      "3.3.4": "INFO"
+     },
+     "severity": [
+      "INFO"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:54.470 INFO  [kea-dhcp6.leases/356.137687701735104] DHCP6_RELEASE_NA duid=[00:01:00:01:2b:28:30:06:02:83:06:00:00:01], [no hwaddr info], tid=0x28300d: binding for address 2001:db8:1::1001 and iaid=1 was released properly"
+    },
+    "DHCP6_RELEASE_PD": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "INFO",
+      "3.2.1": "INFO",
+      "3.3.4": "INFO"
+     },
+     "severity": [
+      "INFO"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:54.470 INFO  [kea-dhcp6.leases/356.137687701735104] DHCP6_RELEASE_PD duid=[00:01:00:01:2b:28:30:06:02:83:06:00:00:01], [no hwaddr info], tid=0x28300d: prefix 2001:db8:8000::/56 for iaid=4097 was released properly"
+    }
+   }
+  },
+  "DHCP4_RELEASE_EXPIRED": {
+   "v6": [
+    "DHCP6_RELEASE_NA_EXPIRED",
+    "DHCP6_RELEASE_PD_EXPIRED"
+   ],
+   "note": "logged right after DHCP6_RELEASE_NA / _PD for the same tid with the default expired-leases-processing",
+   "measured": {
+    "DHCP6_RELEASE_NA_EXPIRED": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "INFO",
+      "3.2.1": "INFO",
+      "3.3.4": "INFO"
+     },
+     "severity": [
+      "INFO"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:54.470 INFO  [kea-dhcp6.leases/356.137687701735104] DHCP6_RELEASE_NA_EXPIRED duid=[00:01:00:01:2b:28:30:06:02:83:06:00:00:01], [no hwaddr info], tid=0x28300d: binding for address 2001:db8:1::1001 and iaid=1 expired on release"
+    },
+    "DHCP6_RELEASE_PD_EXPIRED": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "INFO",
+      "3.2.1": "INFO",
+      "3.3.4": "INFO"
+     },
+     "severity": [
+      "INFO"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:54.471 INFO  [kea-dhcp6.leases/356.137687701735104] DHCP6_RELEASE_PD_EXPIRED duid=[00:01:00:01:2b:28:30:06:02:83:06:00:00:01], [no hwaddr info], tid=0x28300d: prefix 2001:db8:8000::/56 for iaid=4097 expired on release"
+    }
+   }
+  },
+  "DHCP4_RELEASE_DELETED": {
+   "v6": [
+    "DHCP6_RELEASE_NA_DELETED",
+    "DHCP6_RELEASE_PD_DELETED"
+   ],
+   "note": "not produced here: the default configuration keeps a released lease as expired (the _EXPIRED line)",
+   "measured": {
+    "DHCP6_RELEASE_NA_DELETED": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": null,
+      "3.2.1": null,
+      "3.3.4": null
+     },
+     "severity": null,
+     "logger": null,
+     "sample": null
+    },
+    "DHCP6_RELEASE_PD_DELETED": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": null,
+      "3.2.1": null,
+      "3.3.4": null
+     },
+     "severity": null,
+     "logger": null,
+     "sample": null
+    }
+   }
+  },
+  "DHCP4_RELEASE_FAIL": {
+   "v6": [
+    "DHCP6_RELEASE_NA_FAIL",
+    "DHCP6_RELEASE_PD_FAIL"
+   ],
+   "note": "not produced here (a lease backend failure)",
+   "measured": {
+    "DHCP6_RELEASE_NA_FAIL": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": null,
+      "3.2.1": null,
+      "3.3.4": null
+     },
+     "severity": null,
+     "logger": null,
+     "sample": null
+    },
+    "DHCP6_RELEASE_PD_FAIL": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": null,
+      "3.2.1": null,
+      "3.3.4": null
+     },
+     "severity": null,
+     "logger": null,
+     "sample": null
+    }
+   }
+  },
+  "DHCP4_RELEASE_FAIL_NO_LEASE": {
+   "v6": [
+    "DHCP6_RELEASE_NA_FAIL_NOT_ASSIGNED",
+    "DHCP6_RELEASE_PD_FAIL_NOT_ASSIGNED"
+   ],
+   "note": "3.3.4 only. On 3.0.5 and 3.2.1 a RELEASE of an address the server never gave has NO id of its own: only DHCP6_PROCESS_IA_NA_RELEASE and DHCP6_ADD_STATUS_CODE_FOR_IA (NoBinding) at debuglevel 55",
+   "measured": {
+    "DHCP6_RELEASE_NA_FAIL_NOT_ASSIGNED": {
+     "in_catalog": [
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": null,
+      "3.2.1": null,
+      "3.3.4": "D45"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.packets"
+     ],
+     "sample": "2026-12-22 17:41:50.801 DEBUG [kea-dhcp6.packets/356.133710270584512] DHCP6_RELEASE_NA_FAIL_NOT_ASSIGNED duid=[00:03:00:01:02:83:06:00:00:10], [hwtype=1 02:83:06:00:00:10], tid=0x283031: client tried to release address 2001:db8:1::1fff which is not assigned"
+    },
+    "DHCP6_RELEASE_PD_FAIL_NOT_ASSIGNED": {
+     "in_catalog": [
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": null,
+      "3.2.1": null,
+      "3.3.4": null
+     },
+     "severity": null,
+     "logger": null,
+     "sample": null
+    }
+   }
+  },
+  "DHCP4_RELEASE_FAIL_WRONG_CLIENT": {
+   "v6": [
+    "DHCP6_RELEASE_NA_FAIL_WRONG_DUID",
+    "DHCP6_RELEASE_NA_FAIL_WRONG_IAID",
+    "DHCP6_RELEASE_PD_FAIL_WRONG_DUID",
+    "DHCP6_RELEASE_PD_FAIL_WRONG_IAID"
+   ],
+   "note": "INFO in kea-dhcp6 (DEBUG in kea-dhcp4)",
+   "measured": {
+    "DHCP6_RELEASE_NA_FAIL_WRONG_DUID": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "INFO",
+      "3.2.1": "INFO",
+      "3.3.4": "INFO"
+     },
+     "severity": [
+      "INFO"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:56.456 INFO  [kea-dhcp6.leases/356.137687684949696] DHCP6_RELEASE_NA_FAIL_WRONG_DUID duid=[00:03:00:01:02:83:06:00:00:10], [no hwaddr info], tid=0x283033: client tried to release address 2001:db8:1::10, but it belongs to another client using duid=00:03:00:01:02:83:06:00:00:02"
+    },
+    "DHCP6_RELEASE_NA_FAIL_WRONG_IAID": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": null,
+      "3.2.1": null,
+      "3.3.4": null
+     },
+     "severity": null,
+     "logger": null,
+     "sample": null
+    },
+    "DHCP6_RELEASE_PD_FAIL_WRONG_DUID": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": null,
+      "3.2.1": null,
+      "3.3.4": null
+     },
+     "severity": null,
+     "logger": null,
+     "sample": null
+    },
+    "DHCP6_RELEASE_PD_FAIL_WRONG_IAID": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": null,
+      "3.2.1": null,
+      "3.3.4": null
+     },
+     "severity": null,
+     "logger": null,
+     "sample": null
+    }
+   }
+  },
+  "DHCP4_DECLINE_LEASE": {
+   "v6": [
+    "DHCP6_DECLINE_LEASE"
+   ],
+   "note": "text 'Client <label> sent DECLINE for address <addr> and the server marked it as declined. The lease will be recovered in N seconds.': the label is INSIDE the text, not at its start",
+   "measured": {
+    "DHCP6_DECLINE_LEASE": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "INFO",
+      "3.2.1": "INFO",
+      "3.3.4": "INFO"
+     },
+     "severity": [
+      "INFO"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:54.262 INFO  [kea-dhcp6.leases/356.137687701735104] DHCP6_DECLINE_LEASE Client duid=[00:01:00:01:2b:28:30:06:02:83:06:00:00:01], [no hwaddr info], tid=0x283009 sent DECLINE for address 2001:db8:1::1000 and the server marked it as declined. The lease will be recovered in 86400 seconds."
+    }
+   }
+  },
+  "DHCP4_DECLINE_LEASE_MISMATCH": {
+   "v6": [
+    "DHCP6_DECLINE_FAIL_DUID_MISMATCH",
+    "DHCP6_DECLINE_FAIL_IAID_MISMATCH"
+   ],
+   "note": "INFO in kea-dhcp6 (WARN in kea-dhcp4)",
+   "measured": {
+    "DHCP6_DECLINE_FAIL_DUID_MISMATCH": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "INFO",
+      "3.2.1": "INFO",
+      "3.3.4": "INFO"
+     },
+     "severity": [
+      "INFO"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:56.507 INFO  [kea-dhcp6.leases/356.137687676556992] DHCP6_DECLINE_FAIL_DUID_MISMATCH Client duid=[00:03:00:01:02:83:06:00:00:10], [no hwaddr info], tid=0x283034 sent DECLINE for address 2001:db8:1::10, but it belongs to client with DUID 00:03:00:01:02:83:06:00:00:02"
+    },
+    "DHCP6_DECLINE_FAIL_IAID_MISMATCH": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": null,
+      "3.2.1": null,
+      "3.3.4": null
+     },
+     "severity": null,
+     "logger": null,
+     "sample": null
+    }
+   }
+  },
+  "DHCP4_DECLINE_LEASE_NOT_FOUND": {
+   "v6": [
+    "DHCP6_DECLINE_FAIL_NO_LEASE"
+   ],
+   "note": "INFO in kea-dhcp6 (WARN in kea-dhcp4)",
+   "measured": {
+    "DHCP6_DECLINE_FAIL_NO_LEASE": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "INFO",
+      "3.2.1": "INFO",
+      "3.3.4": "INFO"
+     },
+     "severity": [
+      "INFO"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:56.404 INFO  [kea-dhcp6.leases/356.137687693342400] DHCP6_DECLINE_FAIL_NO_LEASE Client duid=[00:03:00:01:02:83:06:00:00:10], [no hwaddr info], tid=0x283032 sent DECLINE for address 2001:db8:1::1fff, but there's no lease for it"
+    }
+   }
+  },
+  "DHCP4_PACKET_NAK_0001": {
+   "v6": null,
+   "note": "DHCPv6 has no NAK: a refusal is a REPLY or ADVERTISE that carries a status code. Read ALLOC_ENGINE_V6_ALLOC_FAIL, _FAIL_SUBNET, _FAIL_NO_POOLS, _FAIL_CLASSES (WARN, at INFO) for a failed allocation, and at debuglevel 55 DHCP6_LEASE_ADVERT_FAIL / DHCP6_LEASE_ALLOC_FAIL / DHCP6_PD_LEASE_ADVERT_FAIL / DHCP6_PD_LEASE_ALLOC_FAIL and DHCP6_ADD_STATUS_CODE_FOR_IA (the status code and its text)",
+   "measured": {}
+  },
+  "DHCP4_PACKET_NAK_0002": {
+   "v6": null,
+   "note": "as DHCP4_PACKET_NAK_0001",
+   "measured": {}
+  },
+  "DHCP4_PACKET_NAK_0003": {
+   "v6": null,
+   "note": "as DHCP4_PACKET_NAK_0001",
+   "measured": {}
+  },
+  "DHCP4_PACKET_NAK_0004": {
+   "v6": null,
+   "note": "as DHCP4_PACKET_NAK_0001",
+   "measured": {}
+  },
+  "DHCP4_DISCOVER": {
+   "v6": [
+    "DHCP6_PROCESS_IA_NA_SOLICIT",
+    "DHCP6_PROCESS_IA_PD_SOLICIT"
+   ],
+   "note": "debuglevel 55; one line for each IA, text 'server is processing IA_NA option with iaid=N and hint=<addr or (no hint)>'",
+   "measured": {
+    "DHCP6_PROCESS_IA_NA_SOLICIT": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D55",
+      "3.2.1": "D55",
+      "3.3.4": "D55"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:53.846 DEBUG [kea-dhcp6.leases/356.137687701735104] DHCP6_PROCESS_IA_NA_SOLICIT duid=[00:03:00:01:02:83:06:00:00:11], [no hwaddr info], tid=0x283001: server is processing IA_NA option with iaid=17 and hint=(no hint)"
+    },
+    "DHCP6_PROCESS_IA_PD_SOLICIT": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D55",
+      "3.2.1": "D55",
+      "3.3.4": "D55"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:53.952 DEBUG [kea-dhcp6.leases/356.137687684949696] DHCP6_PROCESS_IA_PD_SOLICIT duid=[00:01:00:01:2b:28:30:06:02:83:06:00:00:01], [no hwaddr info], tid=0x283003: server is processing IA_PD option with iaid=4097 and hint=(no hint)"
+    }
+   }
+  },
+  "DHCP4_REQUEST": {
+   "v6": [
+    "DHCP6_PROCESS_IA_NA_REQUEST",
+    "DHCP6_PROCESS_IA_PD_REQUEST",
+    "DHCP6_PROCESS_IA_NA_EXTEND",
+    "DHCP6_PROCESS_IA_PD_EXTEND",
+    "DHCP6_PROCESS_IA_NA_RELEASE"
+   ],
+   "note": "debuglevel 55; EXTEND is RENEW and REBIND; there is no DHCP6_PROCESS_IA_PD_RELEASE in any version",
+   "measured": {
+    "DHCP6_PROCESS_IA_NA_REQUEST": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D55",
+      "3.2.1": "D55",
+      "3.3.4": "D55"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:53.898 DEBUG [kea-dhcp6.leases/356.137687693342400] DHCP6_PROCESS_IA_NA_REQUEST duid=[00:03:00:01:02:83:06:00:00:11], [no hwaddr info], tid=0x283002: server is processing IA_NA option with iaid=17 and hint=2001:db8:4::1000"
+    },
+    "DHCP6_PROCESS_IA_PD_REQUEST": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D55",
+      "3.2.1": "D55",
+      "3.3.4": "D55"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:54.004 DEBUG [kea-dhcp6.leases/356.137687676556992] DHCP6_PROCESS_IA_PD_REQUEST duid=[00:01:00:01:2b:28:30:06:02:83:06:00:00:01], [no hwaddr info], tid=0x283004: server is processing IA_PD option with iaid=4097 and hint=2001:db8:8000::"
+    },
+    "DHCP6_PROCESS_IA_NA_EXTEND": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D55",
+      "3.2.1": "D55",
+      "3.3.4": "D55"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:54.055 DEBUG [kea-dhcp6.leases/356.137687701735104] DHCP6_PROCESS_IA_NA_EXTEND duid=[00:01:00:01:2b:28:30:06:02:83:06:00:00:01], [no hwaddr info], tid=0x283005: extending lease lifetime for IA_NA option with iaid=1"
+    },
+    "DHCP6_PROCESS_IA_PD_EXTEND": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D55",
+      "3.2.1": "D55",
+      "3.3.4": "D55"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:54.056 DEBUG [kea-dhcp6.leases/356.137687701735104] DHCP6_PROCESS_IA_PD_EXTEND duid=[00:01:00:01:2b:28:30:06:02:83:06:00:00:01], [no hwaddr info], tid=0x283005: extending lease lifetime for IA_PD option with iaid=4097"
+    },
+    "DHCP6_PROCESS_IA_NA_RELEASE": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D55",
+      "3.2.1": "D55",
+      "3.3.4": "D55"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.leases"
+     ],
+     "sample": "2026-12-22 17:28:54.470 DEBUG [kea-dhcp6.leases/356.137687701735104] DHCP6_PROCESS_IA_NA_RELEASE duid=[00:01:00:01:2b:28:30:06:02:83:06:00:00:01], [no hwaddr info], tid=0x28300d: releasing lease for IA_NA option with iaid=1"
+    }
+   }
+  },
+  "DHCP4_SUBNET_SELECTED": {
+   "v6": [
+    "DHCP6_SUBNET_SELECTED"
+   ],
+   "note": "debuglevel 45, text 'the subnet with ID N was selected for client assignments'",
+   "measured": {
+    "DHCP6_SUBNET_SELECTED": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D45",
+      "3.2.1": "D45",
+      "3.3.4": "D45"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.packets"
+     ],
+     "sample": "2026-12-22 17:28:53.846 DEBUG [kea-dhcp6.packets/356.137687701735104] DHCP6_SUBNET_SELECTED duid=[00:03:00:01:02:83:06:00:00:11], [no hwaddr info], tid=0x283001: the subnet with ID 4 was selected for client assignments"
+    }
+   }
+  },
+  "DHCP4_SUBNET_SELECTION_FAILED": {
+   "v6": [
+    "DHCP6_SUBNET_SELECTION_FAILED"
+   ],
+   "note": "debuglevel 55 (the selected line is at 45); the reply still goes out, with NoAddrsAvail 'Server could not select subnet for this client'",
+   "measured": {
+    "DHCP6_SUBNET_SELECTION_FAILED": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D55",
+      "3.2.1": "D55",
+      "3.3.4": "D55"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.packets"
+     ],
+     "sample": "2026-12-22 17:28:55.886 DEBUG [kea-dhcp6.packets/356.137687676556992] DHCP6_SUBNET_SELECTION_FAILED duid=[00:03:00:01:02:83:06:00:00:09], [no hwaddr info], tid=0x283028: failed to select subnet for the client"
+    }
+   }
+  },
+  "DHCP4_CLIENT_FQDN_DATA": {
+   "v6": [
+    "DHCP6_DDNS_RESPONSE_FQDN_DATA"
+   ],
+   "note": "debuglevel 55, logger kea-dhcp6.ddns",
+   "measured": {
+    "DHCP6_DDNS_RESPONSE_FQDN_DATA": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D55",
+      "3.2.1": "D55",
+      "3.3.4": "D55"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.ddns"
+     ],
+     "sample": "2026-12-22 17:28:54.789 DEBUG [kea-dhcp6.ddns/356.137687684949696] DHCP6_DDNS_RESPONSE_FQDN_DATA duid=[00:02:00:00:9f:08:71:32:38:33:6d:36:65:6e], [no hwaddr info], tid=0x283013: including FQDN option in the server's response: type=39(CLIENT_FQDN), flags: (N=1, O=1, S=0), domain-name='q283m6-c3.example.org.' (full)"
+    }
+   }
+  },
+  "DHCP4_CLIENT_FQDN_PROCESS": {
+   "v6": [
+    "DHCP6_DDNS_RECEIVE_FQDN"
+   ],
+   "note": "debuglevel 55, logger kea-dhcp6.ddns",
+   "measured": {
+    "DHCP6_DDNS_RECEIVE_FQDN": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D55",
+      "3.2.1": "D55",
+      "3.3.4": "D55"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.ddns"
+     ],
+     "sample": "2026-12-22 17:28:54.789 DEBUG [kea-dhcp6.ddns/356.137687684949696] DHCP6_DDNS_RECEIVE_FQDN duid=[00:02:00:00:9f:08:71:32:38:33:6d:36:65:6e], [no hwaddr info], tid=0x283013: received DHCPv6 Client FQDN option: type=39(CLIENT_FQDN), flags: (N=0, O=0, S=1), domain-name='q283m6-c3.example.org.' (full)"
+    }
+   }
+  },
+  "DHCP4_CLASS_ASSIGNED": {
+   "v6": [
+    "DHCP6_CLASS_ASSIGNED"
+   ],
+   "note": "debuglevel 45",
+   "measured": {
+    "DHCP6_CLASS_ASSIGNED": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D45",
+      "3.2.1": "D45",
+      "3.3.4": "D45"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.dhcp6"
+     ],
+     "sample": "2026-12-22 17:28:53.846 DEBUG [kea-dhcp6.dhcp6/356.137687701735104] DHCP6_CLASS_ASSIGNED duid=[00:03:00:01:02:83:06:00:00:11], [no hwaddr info], tid=0x283001: client packet has been assigned to the following class: UNKNOWN"
+    }
+   }
+  },
+  "DHCP4_CLASSES_ASSIGNED": {
+   "v6": [
+    "DHCP6_CLASSES_ASSIGNED"
+   ],
+   "note": "debuglevel 45, text 'client packet has been assigned on <TYPE> message to the following classes: A, B'",
+   "measured": {
+    "DHCP6_CLASSES_ASSIGNED": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D45",
+      "3.2.1": "D45",
+      "3.3.4": "D45"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.dhcp6"
+     ],
+     "sample": "2026-12-22 17:28:53.847 DEBUG [kea-dhcp6.dhcp6/356.137687701735104] DHCP6_CLASSES_ASSIGNED duid=[00:03:00:01:02:83:06:00:00:11], [no hwaddr info], tid=0x283001: client packet has been assigned on SOLICIT message to the following classes: ALL, UNKNOWN"
+    }
+   }
+  },
+  "DHCP4_CLASSES_ASSIGNED_AFTER_SUBNET_SELECTION": {
+   "v6": [
+    "DHCP6_CLASSES_ASSIGNED_AFTER_SUBNET_SELECTION"
+   ],
+   "note": "debuglevel 45, text 'client packet has been assigned to the following classes: A, B'",
+   "measured": {
+    "DHCP6_CLASSES_ASSIGNED_AFTER_SUBNET_SELECTION": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D45",
+      "3.2.1": "D45",
+      "3.3.4": "D45"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.dhcp6"
+     ],
+     "sample": "2026-12-22 17:28:53.846 DEBUG [kea-dhcp6.dhcp6/356.137687701735104] DHCP6_CLASSES_ASSIGNED_AFTER_SUBNET_SELECTION duid=[00:03:00:01:02:83:06:00:00:11], [no hwaddr info], tid=0x283001: client packet has been assigned to the following classes: ALL, UNKNOWN"
+    }
+   }
+  },
+  "DHCP4_PACKET_DROP_0007": {
+   "v6": [
+    "DHCP6_PACKET_DROP_PARSE_FAIL",
+    "DHCP6_PACKET_DROP_SERVERID_MISMATCH",
+    "DHCP6_PACKET_DROP_UNICAST",
+    "DHCP6_REQUIRED_OPTIONS_CHECK_FAIL",
+    "DHCP6_UNKNOWN_MSG_RECEIVED",
+    "DHCP6_PACKET_DROP_DROP_CLASS",
+    "DHCP6_PACKET_DROP_DROP_CLASS2",
+    "DHCP6_PACKET_DROP_DROP_CLASS_EARLY",
+    "DHCP6_PACKET_DROP_DUPLICATE",
+    "DHCP6_PACKET_PROCESS_FAIL"
+   ],
+   "note": "kea-dhcp6 drop ids are NAMED, not numbered; all on logger kea-dhcp6.bad-packets. A packet that did not parse has the label 'duid=[no info], [no hwaddr info], tid=0x0'",
+   "measured": {
+    "DHCP6_PACKET_DROP_PARSE_FAIL": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D15",
+      "3.2.1": "D15",
+      "3.3.4": "D15"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.bad-packets"
+     ],
+     "sample": "2026-12-22 17:29:02.980 DEBUG [kea-dhcp6.bad-packets/356.137687701735104] DHCP6_PACKET_DROP_PARSE_FAIL duid=[no info], [no hwaddr info], tid=0x0: failed to parse packet from fe80::83:6ff:fe00:d to ff02::1:2, received over interface q283m6a, reason: Mandatory options missing, duid=[no info], [no hwaddr info]"
+    },
+    "DHCP6_PACKET_DROP_SERVERID_MISMATCH": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D15",
+      "3.2.1": "D15",
+      "3.3.4": "D15"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.bad-packets"
+     ],
+     "sample": "2026-12-22 17:28:56.663 DEBUG [kea-dhcp6.bad-packets/356.137687684949696] DHCP6_PACKET_DROP_SERVERID_MISMATCH duid=[00:03:00:01:02:83:06:00:00:0d], [no hwaddr info], tid=0x283037: dropping packet with server identifier: 00:03:00:01:02:ff:ff:ff:ff:ff, server is using: 00:03:00:01:02:83:06:aa:00:01"
+    },
+    "DHCP6_PACKET_DROP_UNICAST": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D15",
+      "3.2.1": "D15",
+      "3.3.4": "D15"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.bad-packets"
+     ],
+     "sample": "2026-12-22 17:29:06.141 DEBUG [kea-dhcp6.bad-packets/356.137687676556992] DHCP6_PACKET_DROP_UNICAST duid=[00:03:00:01:02:83:06:00:00:0d], [no hwaddr info], tid=0x283040: dropping unicast SOLICIT packet as this packet should be sent to multicast"
+    },
+    "DHCP6_REQUIRED_OPTIONS_CHECK_FAIL": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D45",
+      "3.2.1": "D45",
+      "3.3.4": "D45"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.bad-packets"
+     ],
+     "sample": "2026-12-22 17:28:57.716 DEBUG [kea-dhcp6.bad-packets/356.137687676556992] DHCP6_REQUIRED_OPTIONS_CHECK_FAIL duid=[no info], [no hwaddr info], tid=0x283038: SOLICIT message received from fe80::83:6ff:fe00:d failed the following check: Exactly 1 client-id option expected in SOLICIT, but 0 received"
+    },
+    "DHCP6_UNKNOWN_MSG_RECEIVED": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D45",
+      "3.2.1": "D45",
+      "3.3.4": "D45"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.bad-packets"
+     ],
+     "sample": "2026-12-22 17:29:00.874 DEBUG [kea-dhcp6.bad-packets/356.137687684949696] DHCP6_UNKNOWN_MSG_RECEIVED duid=[00:03:00:01:02:83:06:00:00:0d], [no hwaddr info], tid=0x28303b: received unknown message (type 99) on interface q283m6a"
+    },
+    "DHCP6_PACKET_DROP_DROP_CLASS": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": null,
+      "3.2.1": null,
+      "3.3.4": null
+     },
+     "severity": null,
+     "logger": null,
+     "sample": null
+    },
+    "DHCP6_PACKET_DROP_DROP_CLASS2": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": null,
+      "3.2.1": null,
+      "3.3.4": null
+     },
+     "severity": null,
+     "logger": null,
+     "sample": null
+    },
+    "DHCP6_PACKET_DROP_DROP_CLASS_EARLY": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": null,
+      "3.2.1": null,
+      "3.3.4": null
+     },
+     "severity": null,
+     "logger": null,
+     "sample": null
+    },
+    "DHCP6_PACKET_DROP_DUPLICATE": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": null,
+      "3.2.1": null,
+      "3.3.4": null
+     },
+     "severity": null,
+     "logger": null,
+     "sample": null
+    },
+    "DHCP6_PACKET_PROCESS_FAIL": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": null,
+      "3.2.1": null,
+      "3.3.4": null
+     },
+     "severity": null,
+     "logger": null,
+     "sample": null
+    }
+   }
+  },
+  "DHCP4_PACKET_DROP_0008": {
+   "v6": [
+    "DHCP6_PACKET_DROP_DHCP_DISABLED"
+   ],
+   "note": "not produced here (the service disabled by dhcp-disable)",
+   "measured": {
+    "DHCP6_PACKET_DROP_DHCP_DISABLED": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": null,
+      "3.2.1": null,
+      "3.3.4": null
+     },
+     "severity": null,
+     "logger": null,
+     "sample": null
+    }
+   }
+  },
+  "DHCP4_DDNS_REQUEST_SEND_FAILED": {
+   "v6": [
+    "DHCP6_DDNS_REQUEST_SEND_FAILED"
+   ],
+   "note": "ERROR, logger kea-dhcp6.ddns; the line has NO client label: 'failed sending a request to kea-dhcp-ddns, error: 3,  ncr: Type: 0 (CHG_ADD)' and the FQDN and address are on continuation lines",
+   "measured": {
+    "DHCP6_DDNS_REQUEST_SEND_FAILED": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "INFO",
+      "3.2.1": "INFO",
+      "3.3.4": "INFO"
+     },
+     "severity": [
+      "ERROR"
+     ],
+     "logger": [
+      "kea-dhcp6.ddns"
+     ],
+     "sample": "2026-12-22 17:47:31.270 ERROR [kea-dhcp6.ddns/375.129560882312512] DHCP6_DDNS_REQUEST_SEND_FAILED failed sending a request to kea-dhcp-ddns, error: 3,  ncr: Type: 0 (CHG_ADD)"
+    }
+   }
+  },
+  "DHCP4_QUERY_DATA": {
+   "v6": [
+    "DHCP6_QUERY_DATA"
+   ],
+   "note": "debuglevel 55; a multi-line dump whose continuation lines are not all indented",
+   "measured": {
+    "DHCP6_QUERY_DATA": {
+     "in_catalog": [
+      "3.0.5",
+      "3.2.1",
+      "3.3.4"
+     ],
+     "first_level": {
+      "3.0.5": "D55",
+      "3.2.1": "D55",
+      "3.3.4": "D55"
+     },
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.packets"
+     ],
+     "sample": "2026-12-22 17:28:53.846 DEBUG [kea-dhcp6.packets/356.137687701735104] DHCP6_QUERY_DATA duid=[00:03:00:01:02:83:06:00:00:11], [no hwaddr info], tid=0x283001, packet details: local_address=[2001:db8:a::1]:0, remote_address=[2001:db8:a::fe]:547,"
+    }
+   }
+  }
+ }
+}

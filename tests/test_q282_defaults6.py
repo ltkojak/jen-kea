@@ -260,6 +260,32 @@ class TestTheThreeRules:
         assert not api.file_in_daemon(absent, {"Dhcp6": {"user-context": {"note": "lab"}}}, "dhcp6")
         assert not api.file_in_daemon({"Dhcp6": {"comment": 5}}, {"Dhcp6": {"user-context": {"comment": 5}}}, "dhcp6")
 
+    def test_a_comment_inside_a_user_context_or_a_hooks_parameters_is_a_key_like_any_other(self):
+        """(Q283, C11) Kea moves a `comment` into the SAME object's `user-context` and nowhere deeper: it keeps a `user-context` map and a hook library's `parameters` as they were written. A file
+        whose `user-context` says `comment` is not carried by a daemon whose `user-context` holds a `user-context` with that comment, in either direction of the proof."""
+        said = {"Dhcp6": {"user-context": {"comment": "x"}}}
+        nested = {"Dhcp6": {"user-context": {"user-context": {"comment": "x"}}}}
+        assert api.file_in_daemon(said, copy.deepcopy(said), "dhcp6")
+        assert not api.file_in_daemon(said, nested, "dhcp6")
+        assert not api._carries(nested["Dhcp6"], said["Dhcp6"])
+        hook = {"hooks-libraries": [{"library": "/x.so", "parameters": {"comment": "x"}}]}
+        moved = {"hooks-libraries": [{"library": "/x.so", "parameters": {"user-context": {"comment": "x"}}}]}
+        assert api._walk(moved, hook) is not None and api._walk(copy.deepcopy(hook), hook) is None
+        deep = {"subnet6": [{"id": 1, "user-context": {"site": {"comment": "x"}}}]}
+        deep_moved = {"subnet6": [{"id": 1, "user-context": {"site": {"user-context": {"comment": "x"}}}}]}
+        assert api._walk(deep_moved, deep) is not None
+        # the reverse walk: inside a `user-context`, a `user-context` holding only a comment is not "the text the file says as `comment`"
+        paths = shipped("3.0")
+        file = {"Dhcp6": {"user-context": {"comment": "x", "user-context": {"k": 1}}}}
+        runs = {"Dhcp6": {"user-context": {"comment": "x", "user-context": {"k": 1, "comment": "x"}}}}
+        assert not api.file_in_daemon(file, runs, "dhcp6", defaults=paths)
+        assert not api.file_in_daemon(
+            {"Dhcp6": {"user-context": {"comment": "x"}}},
+            {"Dhcp6": {"user-context": {"comment": "x", "user-context": {"comment": "x"}}}},
+            "dhcp6",
+            defaults=paths,
+        )
+
     def test_a_comment_the_file_does_not_say_is_a_difference_in_the_reverse_direction(self):
         """With the vector, a `user-context.comment` the daemon runs that the file does not say (said as `comment` or under its own `user-context`) is a key deleted from the file."""
         paths = shipped("3.0")

@@ -13,7 +13,10 @@ user with access to every subnet — there's no subnet to check against).
 Never part of the support bundle.
 """
 
+import ipaddress
 import logging
+import re
+from urllib.parse import quote
 
 from flask import Blueprint, abort, render_template, request
 from flask_login import current_user, login_required
@@ -21,7 +24,9 @@ from flask_login import current_user, login_required
 import jen.services.auth as __auth
 import jen.services.capabilities as __caps
 import jen.services.investigation_logging as __inv
+import jen.services.kea6 as __kea6
 import jen.services.kea_log_trace as __trace
+import jen.services.kea_log_trace6 as __trace6
 import jen.services.log_tail as __log_tail
 from jen import extensions
 from jen.routes.explain import _hex_identifier, _load_lease, _load_reservations
@@ -44,6 +49,8 @@ WATCH_MAX_S = 600  # ten minutes (v5.68.0-beta.3, Q138: was 5 s for 60 s)
 # One tail must not hold a worker for the helper's 60 s default when the host hangs.
 TAIL_TIMEOUT_S = 15
 NEEDS_HELPER = "Trace needs the Kea host helper (Settings → Kea → SSH → Install helper)."
+# (Q283, D14) where kea-dhcp6 writes the log when nothing else says: the same default the IPv4 side has, with the daemon's own name
+DEFAULT_LOG6 = "/var/log/kea/kea-dhcp6.log"
 
 
 def _pick_server(raw: str) -> dict | None:
@@ -53,6 +60,108 @@ def _pick_server(raw: str) -> dict | None:
             if str(s.get("id")) == raw:
                 return s
     return servers[0] if servers else None
+
+
+def _log_path6(server: dict | None, read: bool) -> str:
+    """Where `server`'s kea-dhcp6 writes the log Jen reads (D14): `log_tail.path_for(server, service="dhcp6")`, the one definition (the `kea-dhcp6` logger's own
+    file, else the configured path); with no server, the default path of the daemon."""
+    return __log_tail.path_for(server, read=read, service="dhcp6") if server is not None else DEFAULT_LOG6
+
+
+def _v6_subjects(raw_values: list[str]) -> tuple[list[str], list[str], str]:
+    """(DUIDs as lowercase hex, IPv6 addresses, error sentence) of the `duid` values of the query: a DUID in any spelling (`duid:` prefix, colons, hyphens, any case) or an
+    IPv6 address. Each value may hold several, separated by commas or spaces. The error is "" when every item was one or the other."""
+    duids: list[str] = []
+    addrs: list[str] = []
+    for raw in raw_values:
+        for item in re.split(r"[,\s]+", raw.strip()):
+            if not item:
+                continue
+            if item.lower().startswith("duid:"):
+                item = item[5:]
+            try:
+                ip = ipaddress.ip_address(item)
+            except ValueError:
+                ip = None
+            if ip is not None and ip.version == 6:
+                addrs.append(str(ip))
+                continue
+            body = __trace6.norm_duid(re.sub(r"[:\-. ]", "", item))
+            if ip is None and 4 <= len(body) <= 260 and all(ch in "0123456789abcdef" for ch in body):
+                duids.append(body)
+                continue
+            return (
+                [],
+                [],
+                f"{item[:60]!r} is neither a DUID (hex, for example 00:03:00:01:aa:bb:cc:dd:ee:01) nor an IPv6 address.",
+            )
+    return list(dict.fromkeys(duids)), list(dict.fromkeys(addrs)), ""
+
+
+def _tail_log(server: dict, log_path: str, lines: int) -> tuple[dict, str]:
+    """(the tail result, the sentence for a host with no helper): one cached read per server and path for WATCH_STEP_S, shared by every watcher and by Explain's log read
+    (v5.68.0-beta.17, Q152). A host Jen has recorded as having NO helper is refused without touching SSH, and tail_log(helper_only) never falls back to the legacy `sudo tail`
+    grant. Any other host - including one recorded below v5 - still gets its attempt: a recorded version can be stale (a helper updated by hand), and the attempt is how Jen
+    learns the real one, so gating on `caps.trace` here would refuse such a host forever. (v5.64.0, Q83 - "known missing" is read from capabilities, and so is the sentence.)
+    Both families' traces read through this one function (Q283)."""
+    caps = __caps.for_server(server.get("id"), probe_kea=False)
+    if caps.helper_known and not caps.helper:
+        return {"ok": False, "code": "no-helper"}, caps.why("trace")
+    res = (
+        __log_tail.tail(server, log_path, lines, timeout=TAIL_TIMEOUT_S)
+        if log_path
+        else {"ok": False, "code": "missing"}  # no file the host would read: nothing to ask it
+    )
+    return res, NEEDS_HELPER
+
+
+def _trace6(server: dict | None, duids: list[str], addrs: list[str], lines: int, ctx: dict) -> dict:
+    """The DHCPv6 half of the page (Q283, D16, D22): kea-dhcp6's log, the lines of these DUIDs (and of the DUIDs that hold these addresses), grouped by packet. Never reached
+    with IPv6 off, and subject to the same rule as the IPv4 trace (the caller has been through `authorize(rule="unrestricted")`)."""
+    v6 = {
+        "duids": duids,
+        "addresses": addrs,
+        "error": "",
+        "groups": None,
+        "note": "",
+        "total_events": 0,
+        "log_path": "",
+        "show_who": bool(addrs) or len(duids) > 1,
+    }
+    if server is None:
+        v6["error"] = "No Kea server is configured."
+        return v6
+    log_path = _log_path6(server, read=True)
+    v6["log_path"] = log_path
+    res, trace_refusal = _tail_log(server, log_path, lines)
+    if res["code"] == "no-helper":
+        v6["error"] = trace_refusal
+    elif res["code"] == "missing":
+        v6["error"] = (
+            (
+                f"Log file not found on the Kea server: {log_path}. "
+                if log_path
+                else "Jen has no log file it may read for this server's kea-dhcp6. "
+            )
+            + "If kea-dhcp6 logs to stdout or the system journal, give its logger a file output under /var/log/kea (Doctor shows the lines to paste); "
+            "if it logs elsewhere under /var/log, set the log path under Settings → Kea → SSH (dhcp6_log_path)."
+        )
+    elif not res["ok"]:
+        logger.error(f"trace: tail_log failed for kea-dhcp6: {res.get('detail')}")
+        v6["error"] = "Could not read the Kea log. Check server logs for details."
+    else:
+        log_lines = res.get("lines", [])
+        if log_lines and not __trace6.count_lines6(log_lines):
+            v6["error"] = __trace6.unreadable_note6(len(log_lines))
+        else:
+            events = __trace6.parse_lines6(log_lines, duid=duids, address=addrs[0] if addrs else None)
+            for extra in addrs[1:]:
+                events += __trace6.parse_lines6(log_lines, address=extra)
+            events = sorted({id(e): e for e in events}.values(), key=lambda e: e["ts"])
+            v6["groups"] = list(reversed(__trace6.group_packets6(events)))
+            v6["total_events"] = len(events)
+            v6["note"] = __trace6.visibility_note6(events, len(log_lines))
+    return v6
 
 
 @bp.route("/tools/trace")
@@ -87,10 +196,15 @@ def trace_page():
     # WATCH_MAX_S — enforced here, server-side (the partial simply stops
     # emitting hx-trigger), not by page JS.
     watching = watch and watched_s < WATCH_MAX_S
+    # (Q283, D16) a DHCPv6 client by DUID or IPv6 address - only while IPv6 is on; with it off the parameter is not read and the page is what it was
+    v6_on = __kea6.is_ipv6_enabled()
+    v6_raw = [x for x in request.args.getlist("duid") if x.strip()] if v6_on else []
+    v6_duids, v6_addrs, v6_error = _v6_subjects(v6_raw) if v6_raw else ([], [], "")
 
     # v5.69.0-beta.6 (Q175): where THIS server's kea-dhcp4 writes its log - its own logger's file, else [kea] dhcp4_log_path (services/log_tail.path_for, the one definition)
     # (a page that only shows the path never opens a session for it: the cached answer, else the configured one - the read happens when a client is asked about)
     log_path = __log_tail.path_for(server, read=bool(mac_raw)) if server else __trace.log_path_for(None)
+    v6_subject = v6_duids + v6_addrs
 
     ctx = {
         "mac": mac_raw,
@@ -110,8 +224,14 @@ def trace_page():
         "subnet_id": None,
         "total_events": 0,
         # v5.68.0-beta.3 (Q138): what is on, for the control card and the "turning it on would add" note
-        "investigation": {e["server_id"]: e for e in __inv.active()},
+        "investigation": __inv.by_server(),
         "server": server,
+        # (Q283) the DHCPv6 half: None with IPv6 off or no DUID/address asked, so the IPv4 page and its partial are byte-for-byte what they were
+        "v6": None,
+        "v6_value": ", ".join(v6_raw),
+        "v6_query": "".join(f"&duid={quote(x, safe='')}" for x in v6_subject),
+        "v6_back": ("duid:" + v6_duids[0]) if v6_duids else (v6_addrs[0] if v6_addrs else ""),
+        "v6_log_path": _log_path6(server, read=False) if v6_on and server else "",
     }
 
     if mac_raw:
@@ -129,27 +249,7 @@ def trace_page():
             subnet_map = get_accessible_subnet_map()
             known_subnets = {int(lease["subnet_id"])} if lease and lease.get("subnet_id") else set()
             known_subnets |= {int(r["subnet_id"]) for r in reservations if r["subnet_id"]}
-            # Helper-only: a host Jen has recorded as having NO helper is refused
-            # without touching SSH, and tail_log(helper_only) never falls back to
-            # the legacy `sudo tail` grant. Any other host — including one
-            # recorded below v5 — still gets its attempt: a recorded version can
-            # be stale (a helper updated by hand), and the attempt is how Jen
-            # learns the real one, so gating on `caps.trace` here would refuse
-            # such a host forever. (v5.64.0, Q83 — "known missing" is read from
-            # capabilities, and so is the sentence.)
-            caps = __caps.for_server(server.get("id"), probe_kea=False)
-            if caps.helper_known and not caps.helper:
-                res = {"ok": False, "code": "no-helper"}
-                trace_refusal = caps.why("trace")
-            else:
-                # v5.68.0-beta.17 (Q152): one cached read per server and path for WATCH_STEP_S, shared by every watcher and by Explain's
-                # log read - two admins watching the same server cost the Kea host one tail per step, not two
-                res = (
-                    __log_tail.tail(server, log_path, lines, timeout=TAIL_TIMEOUT_S)
-                    if log_path
-                    else {"ok": False, "code": "missing"}  # no file the host would read: nothing to ask it
-                )
-                trace_refusal = NEEDS_HELPER
+            res, trace_refusal = _tail_log(server, log_path, lines)
             if res["code"] == "no-helper":
                 ctx["error"] = trace_refusal
             elif res["code"] == "missing":
@@ -171,7 +271,9 @@ def trace_page():
                 ctx["groups"] = list(reversed(__trace.group_exchanges(events)))
                 ctx["total_events"] = len(events)
                 ctx["note"] = __trace.visibility_note(events, len(log_lines))
-                if not any(e["level"] == "DEBUG" for e in events) and str(server.get("id")) not in ctx["investigation"]:
+                if not any(e["level"] == "DEBUG" for e in events) and "dhcp4" not in ctx["investigation"].get(
+                    str(server.get("id")), {}
+                ):
                     ctx["note"] += (
                         f" Investigation logging on {server.get('name')} (the card above) adds the classes Kea assigned, subnet "
                         "selection and each packet's options for a few minutes, and the Kea host puts the level back by itself."
@@ -191,6 +293,20 @@ def trace_page():
                     if result.get("ok"):
                         ctx["explained"] = result
                         ctx["subnet_id"] = chosen
+
+    if v6_error:
+        ctx["v6"] = {
+            "error": v6_error,
+            "groups": None,
+            "duids": [],
+            "addresses": [],
+            "note": "",
+            "total_events": 0,
+            "log_path": "",
+            "show_who": False,
+        }
+    elif v6_subject:
+        ctx["v6"] = _trace6(server, v6_duids, v6_addrs, lines, ctx)
 
     if request.headers.get("HX-Request") == "true":
         return render_template("_trace_results.html", **ctx)

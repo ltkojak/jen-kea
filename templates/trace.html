@@ -3,7 +3,7 @@
 {% from '_investigation_logging.html' import investigation_controls with context %}
 {% block content %}
 {# Q248 (addition 4): a detail page keeps its parent's strip and has one way back, here. With a client being traced it goes back to that client's Investigate page. #}
-<a class="back-link" href="/client{% if mac %}?q={{ mac|urlencode }}{% endif %}">&larr; Investigate a client</a>
+<a class="back-link" href="/client{% if mac %}?q={{ mac|urlencode }}{% elif v6_back %}?q={{ v6_back|urlencode }}{% endif %}">&larr; Investigate a client</a>
 <div class="page-header">
     <h1>{{ icon("search-code", "ico-lg") }} Client trace</h1>
     <p>What Kea's own log says happened to one client — no packet capture, nothing installed. Compare it with what Jen predicts.</p>
@@ -15,7 +15,11 @@
             <div class="form-group u-116966">
                 <label for="f-mac">MAC address</label>
                 <input id="f-mac" type="text" name="mac" class="mono" value="{{ mac }}" placeholder="aa:bb:cc:dd:ee:ff" autocapitalize="off" autocomplete="off" spellcheck="false">
-            </div>
+            </div>{% if ipv6_enabled %}
+            <div class="form-group u-116966">
+                <label for="f-duid">DUID or IPv6 address (DHCPv6)</label>
+                <input id="f-duid" type="text" name="duid" class="mono" value="{{ v6_value }}" placeholder="00:03:00:01:aa:bb:cc:dd:ee:01" autocapitalize="off" autocomplete="off" spellcheck="false">
+            </div>{% endif %}
             <div class="form-group u-116966">
                 <label for="f-server">Kea server</label>
                 <select id="f-server" name="server">
@@ -31,16 +35,24 @@
         <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <button type="submit" class="btn btn-primary">{{ icon("search-code") }} Show trace</button>
             <button type="submit" name="watch" value="1" class="btn btn-secondary">{{ icon("eye") }} Watch this client for {{ watch_max // 60 }} minutes</button>
-            <span class="form-hint u-116966">{% if log_path %}Reads <span class="mono">{{ log_path }}</span> on the server.{% else %}No log file Jen may read is known for this server.{% endif %}</span>
+            <span class="form-hint u-116966">{% if log_path %}Reads <span class="mono">{{ log_path }}</span> on the server.{% else %}No log file Jen may read is known for this server.{% endif %}{% if ipv6_enabled %} For DHCPv6 it reads {% if v6_log_path %}<span class="mono">{{ v6_log_path }}</span>{% else %}the kea-dhcp6 log, which has no file Jen may read yet{% endif %}.{% endif %}</span>
         </div>
     </form>
 </div>
 
-{% if server and (investigation_logging_enabled or investigation.get(server.id|string)) %}
+{% if server and (investigation_logging_enabled or investigation.get(server.id|string, {}).get("dhcp4")) %}
 <div class="card">
     <div class="card-header"><span class="card-title">{{ icon("eye") }} Investigation logging <span class="form-hint">(early access)</span></span></div>
     <p class="form-hint">At Kea's default level this log names the client on packets, offers and allocations and nothing of the decision. Turning investigation logging on puts the <span class="mono">kea-dhcp4</span> logger at DEBUG (debuglevel 55) on <strong>{{ server.name }}</strong> for a bounded time: the classes Kea assigned, subnet selection and each packet's options then appear here and feed Explain. The Kea host restores the level itself when the time is up; it can fill a busy server's disk meanwhile.</p>
-    <div class="u-012c80">{{ investigation_controls(server, investigation.get(server.id|string), "trace", mac) }}</div>
+    <div class="u-012c80">{{ investigation_controls(server, investigation.get(server.id|string, {}).get("dhcp4"), "trace", mac) }}</div>
+</div>
+{% endif %}
+{#- (Q283) the same card for kea-dhcp6 of this server: drawn while IPv6 is on in Jen (and the switch is, and the server has a kea-dhcp6 address), or while its session exists -#}
+{%- if server and (investigation.get(server.id|string, {}).get("dhcp6") or (investigation_logging_enabled and ipv6_enabled and server.ssh_host and server.api6_url)) %}
+<div class="card">
+    <div class="card-header"><span class="card-title">{{ icon("eye") }} Investigation logging for kea-dhcp6 <span class="form-hint">(early access)</span></span></div>
+    <p class="form-hint">The DHCPv6 half of this page reads kea-dhcp6's own log. Turning investigation logging on here puts the <span class="mono">kea-dhcp6</span> logger at DEBUG (debuglevel 55) on <strong>{{ server.name }}</strong> for a bounded time, apart from kea-dhcp4's: each daemon has its own deadline, and turning one off leaves the second as it is. The Kea host restores the level itself when the time is up; it can fill a busy server's disk meanwhile.</p>
+    <div class="u-012c80">{{ investigation_controls(server, investigation.get(server.id|string, {}).get("dhcp6"), "trace", mac, service="dhcp6") }}</div>
 </div>
 {% endif %}
 

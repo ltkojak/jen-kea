@@ -30,6 +30,7 @@ import requests as http
 import urllib3
 
 from jen import extensions
+from jen.services.kea_settings_names import no_dhcp6_address_where as _where
 
 logger = logging.getLogger(__name__)
 
@@ -392,7 +393,7 @@ def _endpoint_for(server: dict, service: str):
                 )
             else:
                 text = (
-                    "IPv6 direct mode needs a kea-dhcp6 control-socket URL — set [kea6] api_url (Settings → Kea → Kea6 Control Socket)."
+                    f"IPv6 direct mode needs a kea-dhcp6 control-socket URL — set [kea6] api_url ({_where(is_first_server(server))})."
                     if direct
                     else f"{who} has no address to send to (set one under Settings → Kea)."
                 )
@@ -408,6 +409,13 @@ def _endpoint_for(server: dict, service: str):
     if server.get("api_withheld") and server.get("api_url"):
         return _no_credential(server.get("name", "This server"), server["api_url"], server["api_withheld"])
     return server.get("api_url", ""), server.get("api_user", ""), server.get("api_pass", "")
+
+
+def is_first_server(server: dict | None) -> bool:
+    """(Q283, F5) Is `server` the first configured Kea server, the one whose kea-dhcp6 address is `[kea6] api_url` (None is that one)?"""
+    if server is None or not extensions.KEA_SERVERS:
+        return True
+    return server.get("id") == extensions.KEA_SERVERS[0].get("id")
 
 
 def configured_url(server: dict | None, service: str) -> str:
@@ -652,7 +660,7 @@ _LAST_HA6: dict = {}
 _HA6_MAX_AGE_S = 90  # an answer older than this is "not asked": a page never shows a stale state
 
 
-def remember_ha6(server: dict, *, state, partner, member) -> None:
+def remember_ha6(server: dict, *, state, partner, member, partner_unreachable=False) -> None:
     """(Q282, H11) The alert loop's own answer for one server's kea-dhcp6 (the question was sent): `state` and `partner` are text or None, `member` is True (a
     state was named), False (Kea's "no such command": no HA hook) or None (no answer that was Kea's). Called only by `alerts.check_ha6_in_the_loop`."""
     _LAST_HA6[server.get("id")] = {
@@ -660,6 +668,9 @@ def remember_ha6(server: dict, *, state, partner, member) -> None:
         "state": state,
         "partner": partner,
         "member": member,
+        "partner_unreachable": bool(
+            partner_unreachable
+        ),  # (Q283, F2) `kea_ha.partner_unreachable` of the `status-get` the loop sent beside the heartbeat
         "at": time.monotonic(),
     }
 
@@ -709,8 +720,10 @@ def get_all_server_status() -> list:
         ha6_partner = None
         ha6_asked = False
         ha6_member = None
+        ha6_partner_unreachable = False
         learned = last_ha6(server) if ha6_on else None
         if learned:
+            ha6_partner_unreachable = bool(learned.get("partner_unreachable"))
             ha6_asked = learned["asked"]
             ha6_state = learned["state"]
             ha6_partner = learned["partner"]
@@ -724,6 +737,7 @@ def get_all_server_status() -> list:
                 "version": version,
                 "ha6_state": ha6_state,
                 "ha6_partner": ha6_partner,
+                "ha6_partner_unreachable": ha6_partner_unreachable,
                 "ha6_asked": ha6_asked,
                 "ha6_member": ha6_member,
             }

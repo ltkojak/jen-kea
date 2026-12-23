@@ -274,6 +274,16 @@ its three files as a SET (`_commit_file_set`): every member is staged private un
 each is then replaced, and on any failure every member already replaced is put back byte-for-byte (a member that did not exist is removed) - a failure at
 any step used to leave a new `server.key` beside an old `server.crt`. A change of behaviour inside the existing envelope: `HELPER_VERSION` stays 7.
 
+Build 24 (v7.4.0-beta.4, Q283) - investigation logging for kea-dhcp6. The three ops (`investigation-arm`, `-disarm`, `-status`) and `--self-restore [--now]` take `service` `dhcp4` OR
+`dhcp6`; anything else is refused as before. NO new op, no sudoers byte, no new file outside `/var/lib/jen-kea-helper/`: kea-dhcp6's record is `investigation-dhcp6.json` beside
+`investigation-dhcp4.json`, and the ONE timer (`jen-kea-investigation`, its two unit files unchanged byte for byte) restores every armed record whose own deadline has passed. Each
+daemon has its own record, deadline, config lock, file, control socket, unit and ids, so arming one never shortens, lengthens or touches the session of the next, and a record that
+cannot be read is `bad-state` for ITS daemon only. Everything the restore knows about a daemon is a function of the service (`_INV_SECTIONS`, `_INV_LOGGERS`, `_INV_IDS`, `_inv_socket`,
+`_resolve_unit`, `_state_path`): section `Dhcp6`, root logger `kea-dhcp6`, the reload and start ids with `DHCP6_` (measured on kea-dhcp6 3.0.5, 3.2.1, 3.3.4:
+pass/q283/m6/FACTS.md F26, F28, F29, F30), kea-dhcp6's OWN control socket and its own unit's account. `restored_at` is still written in one place and only with an `evidence`; for
+kea-dhcp6 the first evidence is the running kea-dhcp6's own `config-get` showing the logger ITS file has (an answer with no `Dhcp6` section is not an answer). A kea-dhcp6 record is
+never armed on a file that carries another daemon's own name. For kea-dhcp4 every decision is build 23's. `HELPER_VERSION` stays 7.
+
 Build 17 (v5.68.0-beta.31, Q168) - the host's evidence is the daemon's own ANSWER. Build 16 treated "Kea logged that it started reloading, and nothing failed for three seconds" as a completed
 reload; the completion line is INFO and a restored WARN level hides it, so a reload that never took was recorded as a restore. A restore is now recorded as done on exactly one of three
 pieces of evidence, preferred in this order, and the state says which (`evidence`): `config-get` - the RUNNING daemon, asked on its own control socket (unix, or plain local http), shows
@@ -328,7 +338,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 HELPER_VERSION = 7
-HELPER_BUILD = 23
+HELPER_BUILD = 24
 # v5.66.0-beta.2 (Q104) — HELPER_BUILD is bumped on EVERY change to this file, never by
 # HELPER_VERSION alone; op_update's own _HELPER_BUILD_RE parses "^HELPER_BUILD = (\d+)$" out
 # of a candidate's raw bytes, so this line (like HELPER_VERSION's own, just above) must never
@@ -1732,10 +1742,10 @@ def op_update(payload):
 
 # ── Build 15 (v5.68.0-beta.29, Q165): the host owns the restore of investigation logging ─────────────────────────────────────────────────────────
 
-_STATE_DIR = "/var/lib/jen-kea-helper"  # root 0700; holds one `investigation-<service>.json` (root 0600) per armed service
+_STATE_DIR = "/var/lib/jen-kea-helper"  # root 0700; holds one `investigation-<service>.json` (root 0600) per armed service: `investigation-dhcp4.json` and, since build 24 (Q283), `investigation-dhcp6.json`
 _SYSTEMD_DIR = "/etc/systemd/system"
 _TIMER_NAME = "jen-kea-investigation"
-_STATE_FILE_RE = re.compile(r"investigation-(dhcp4)\.json")  # used with fullmatch: `$` also matches before one trailing newline (build 21, Q217 AB14)
+_STATE_FILE_RE = re.compile(r"investigation-(dhcp4|dhcp6)\.json")  # used with fullmatch: `$` also matches before one trailing newline (build 21, Q217 AB14)
 _ARM_MAX_AHEAD = timedelta(hours=24, minutes=1)
 _HUP_WAIT_S = 8.0  # how long Kea gets to show the reload before the one restart
 _RESTART_WAIT_S = 8.0  # how long a restarted daemon gets to show the file
@@ -1747,6 +1757,19 @@ _RELOAD_OK_IDS = ("DHCP4_DYNAMIC_RECONFIGURATION_SUCCESS",)  # logged at INFO by
 _RELOAD_STARTED_IDS = ("DHCP4_DYNAMIC_RECONFIGURATION",)  # logged by the OLD logger before the file is read: quoted in an error, NEVER evidence (build 17)
 _RELOAD_FAIL_IDS = ("DHCP4_DYNAMIC_RECONFIGURATION_FAIL", "DHCP4_CONFIG_LOAD_FAIL")  # ERROR: visible at every level
 _START_FAIL_IDS = ("DHCP4_CONFIG_LOAD_FAIL", "DHCP4_INIT_FAIL", "DHCP4_SERVER_FAILED")
+# build 24 (Q283): kea-dhcp6 writes the same ids with `DHCP6_` for `DHCP4_`, in the same order - measured on kea-dhcp6 3.0.5, 3.2.1 and 3.3.4 with a kea-dhcp4 control on every tree
+# (pass/q283/m6/FACTS.md F26: the started and the completion line; F28: the two refusals of a reload; F29: `DHCP6_CONFIG_LOAD_FAIL` and `DHCP6_INIT_FAIL` at a refused start; F30:
+# the translation by prefix, and `DHCP6_SERVER_FAILED`, which is in every version's binaries and was not produced - it is here as kea-dhcp4's is). The four tuples above are
+# kea-dhcp4's and stay under their names; `_inv_ids(service)` is how the restore reads them.
+_INV_IDS = {
+    "dhcp4": {"ok": _RELOAD_OK_IDS, "started": _RELOAD_STARTED_IDS, "fail": _RELOAD_FAIL_IDS, "start_fail": _START_FAIL_IDS},
+    "dhcp6": {
+        "ok": ("DHCP6_DYNAMIC_RECONFIGURATION_SUCCESS",),
+        "started": ("DHCP6_DYNAMIC_RECONFIGURATION",),
+        "fail": ("DHCP6_DYNAMIC_RECONFIGURATION_FAIL", "DHCP6_CONFIG_LOAD_FAIL"),
+        "start_fail": ("DHCP6_CONFIG_LOAD_FAIL", "DHCP6_INIT_FAIL", "DHCP6_SERVER_FAILED"),
+    },
+}
 _MAX_UNCONFIRMED_TICKS = 10  # failed restore ticks before the state says a person has to act
 _LOG_READ_MAX = 1 << 20  # per read
 _LOG_SCAN_MAX = 64 << 20  # per verification: past this the log is "exhausted" (unconfirmed, never a guess)
@@ -1774,6 +1797,22 @@ _TIMER_TEXT = (
 _SIGHUP = getattr(signal, "SIGHUP", 1)  # (1 on every POSIX host; the name does not exist on the Windows dev box that imports this file for its tests)
 _INV_LOGGER = "kea-dhcp4"
 _INV_KEY = "jen-investigation"
+# build 24 (Q283): investigation logging is kea-dhcp4's or kea-dhcp6's. Everything the restore knows about a daemon is a function of the service, read in ONE place each: the section of
+# its file, the name of its root logger (one `kea-dhcp6` entry at DEBUG 55 governs every sub-logger, and the marker round-trips: FACTS F1, F2, F9), its ids (`_INV_IDS`), its control
+# socket (`_inv_socket`), its unit (`_resolve_unit`) and its state file (`_state_path`). A service that is not a key here has no investigation logging: the three ops refuse it.
+_INV_SECTIONS = {"dhcp4": "Dhcp4", "dhcp6": "Dhcp6"}
+_INV_LOGGERS = {"dhcp4": _INV_LOGGER, "dhcp6": "kea-dhcp6"}
+
+
+def _inv_service(service):
+    """Is `service` a daemon investigation logging exists for? `isinstance` first: a list or a dict from the payload is never looked up."""
+    return isinstance(service, str) and service in _INV_SECTIONS
+
+
+def _inv_ids(service, kind):
+    """The ids of `kind` ("ok", "started", "fail", "start_fail") the daemon of `service` writes: kea-dhcp4's are the four tuples build 23 read, kea-dhcp6's are never kea-dhcp4's (the
+    two daemons may write ONE log file, each message whole and of its own family: FACTS F36)."""
+    return _INV_IDS[service][kind]
 
 
 def _now():  # a name the tests replace
@@ -1813,17 +1852,17 @@ def _restore_shape_ok(restore):
     return level == "absent" or (isinstance(level, int) and not isinstance(level, bool))
 
 
-def _restore_logger(cfg, restore):
-    """Put the `kea-dhcp4` logger of `cfg` back from `restore` - `{"created": true}` (remove the entry) or `{"severity", "debuglevel"}` (each restored, or removed when
+def _restore_logger(cfg, restore, service="dhcp4"):
+    """Put the root logger of `service` in `cfg` (`kea-dhcp4` in `Dhcp4`; since build 24 `kea-dhcp6` in `Dhcp6`, and never the one for the other) back from `restore` - `{"created": true}` (remove the entry) or `{"severity", "debuglevel"}` (each restored, or removed when
     "absent") - and delete the `jen-investigation` marker. A port of `kea_config_edit.clear_investigation_logging`, kept identical by the shared vector file
     `tests/vectors/investigation_restore.json`. Unlike that function it does not need the marker: the logger is put back when it carries the marker OR still sits at
     DEBUG 55 (a person deleted only the marker); a logger that has neither was changed on purpose since and is left alone. Returns (new_cfg, "ok" | "nothing")."""
     cfg = copy.deepcopy(cfg)
-    section = cfg.get("Dhcp4") if isinstance(cfg, dict) else None
+    section = cfg.get(_INV_SECTIONS[service]) if isinstance(cfg, dict) else None
     loggers = section.get("loggers") if isinstance(section, dict) else None
     if not isinstance(loggers, list):
         return cfg, "nothing"
-    entry = next((x for x in loggers if isinstance(x, dict) and x.get("name") == _INV_LOGGER), None)
+    entry = next((x for x in loggers if isinstance(x, dict) and x.get("name") == _INV_LOGGERS[service]), None)
     if entry is None:
         return cfg, "nothing"
     context = entry.get("user-context")
@@ -1833,6 +1872,11 @@ def _restore_logger(cfg, restore):
         return cfg, "nothing"
     if restore.get("created"):
         loggers.remove(entry)
+        if not loggers:
+            # build 24 (Q283): Kea refuses a file whose `loggers` is an EMPTY list - `kea-dhcp4 -t` and `kea-dhcp6 -t` both exit 1 ("syntax error, unexpected ], expecting {") on 3.0.5, 3.2.1 and
+            # 3.3.4 (pass/q283/h/measure_loggers.sh; kea-dhcp6: pass/q283/m6/FACTS.md F6) - so the list Jen made for its one entry goes with the entry. Up to build 23 the list stayed, the
+            # helper's own `-t` then refused the restored file (`testerror`) on every tick, and DEBUG 55 outlived its deadline on a file that had no `loggers` key before the session.
+            del section["loggers"]
         return cfg, "ok"
     for key in ("severity", "debuglevel"):
         old = restore[key]
@@ -1882,14 +1926,14 @@ def _read_state(service):
         return "bad", f"unreadable: {e.strerror or e}"
     except (ValueError, RecursionError) as e:
         return "bad", f"not JSON: {e}"
-    if not _state_usable(state):
+    if not _state_usable(state, service):
         return "bad", "not a state this helper writes"
     return "ok", state
 
 
-def _bad_state_sentence(detail):
+def _bad_state_sentence(detail, service="dhcp4"):
     return (
-        f"the host's investigation state file exists and cannot be trusted ({detail}); nothing is known about the session it records - look at {_state_path('dhcp4')}, "
+        f"the host's investigation state file exists and cannot be trusted ({detail}); nothing is known about the session it records - look at {_state_path(service)}, "
         "then remove it or run `jen-kea-helper --self-restore --now`"
     )
 
@@ -1903,14 +1947,16 @@ def _non_negative_int(value):
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-def _state_usable(state):
-    """A state file is acted on only if every field the restore uses is still what `investigation-arm` could have written - and, since build 18 (Q170), every field that says it
+def _state_usable(state, service="dhcp4"):
+    """A state file is acted on only if every field the restore uses is still what `investigation-arm` could have written FOR THE SERVICE ITS FILE NAME SAYS (build 24: a record in
+    `investigation-dhcp6.json` that says `dhcp4` is not a record of either) - and, since build 18 (Q170), every field that says it
     is DONE is a completion this helper could have recorded. `until` parses; the counters are non-negative integers; `restored_at` is absent or a timestamp; a record with
     `restored_at` has a `how` of reload or restart, and, if it carries an `evidence` key, one of the three the helper writes (a completed build-15/16 record has NO evidence key and
     is still usable: `_status_view` calls it `legacy-unverified` - never synthesised, never damaged); a record without `restored_at` carries no completion fields at all."""
     if not (
         isinstance(state, dict)
-        and state.get("service") == "dhcp4"
+        and _inv_service(service)
+        and state.get("service") == service
         and _allowed_conf_path(state.get("path"))
         and _restore_shape_ok(state.get("restore"))
         and _parse_iso(state.get("until")) is not None
@@ -1973,18 +2019,18 @@ def _find_id(lines, ids):
     return None
 
 
-def _logger_entry(config):
-    """The `kea-dhcp4` logger of `config`, or None when the file has none."""
-    section = config.get("Dhcp4") if isinstance(config, dict) else None
+def _logger_entry(config, service="dhcp4"):
+    """The root logger of `service` in `config` (`kea-dhcp4`, or `kea-dhcp6`), or None when the file has none."""
+    section = config.get(_INV_SECTIONS[service]) if isinstance(config, dict) else None
     loggers = section.get("loggers") if isinstance(section, dict) else None
     if not isinstance(loggers, list):
         return None
-    return next((x for x in loggers if isinstance(x, dict) and x.get("name") == _INV_LOGGER), None)
+    return next((x for x in loggers if isinstance(x, dict) and x.get("name") == _INV_LOGGERS[service]), None)
 
 
-def _file_log_path(config):
-    """The first file output of the kea-dhcp4 logger under /var/log, else None (a daemon that logs to syslog or stdout has no log file to read)."""
-    entry = _logger_entry(config) or {}
+def _file_log_path(config, service="dhcp4"):
+    """The first file output of the service's root logger under /var/log, else None (a daemon that logs to syslog or stdout has no log file to read)."""
+    entry = _logger_entry(config, service) or {}
     for option in entry.get("output-options") or []:
         out = option.get("output") if isinstance(option, dict) else None
         if _allowed_log_path(out):
@@ -2092,6 +2138,10 @@ _NOTE_HTTP = "the http socket is https or not local"
 
 
 _CONTROL_SECTIONS = {"dhcp4": "Dhcp4", "dhcp6": "Dhcp6"}  # (build 23, Q282) the section of a config that holds a service's own control sockets
+# build 24 (Q283): where a daemon listens when its http control socket names no `socket-address`. kea-dhcp4: 127.0.0.1. kea-dhcp6: [::1], and it does NOT answer on 127.0.0.1 -
+# measured on 3.0.5, 3.2.1 and 3.3.4 (pass/q283/m6/FACTS.md F32). Build 23 asked 127.0.0.1 for both, which for kea-dhcp6 is at best nobody and at worst kea-dhcp4's own socket
+# (both default to port 8000).
+_HTTP_DEFAULT_ADDRESS = {"dhcp4": "127.0.0.1", "dhcp6": "::1"}
 
 
 def _control_socket(config, strict=False, service="dhcp4"):
@@ -2122,7 +2172,7 @@ def _control_socket(config, strict=False, service="dhcp4"):
         if any(k in entry for k in ("trust-anchor", "cert-file", "key-file", "cert-required")):
             notes.append(_NOTE_HTTP)  # https: the helper does not speak TLS to the daemon
             continue
-        address = _LOCAL_ADDRESSES.get(str(entry.get("socket-address") or "127.0.0.1").lower())
+        address = _LOCAL_ADDRESSES.get(str(entry.get("socket-address") or _HTTP_DEFAULT_ADDRESS.get(service, "127.0.0.1")).lower())
         port = entry.get("socket-port", 8000)
         if not (address and isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536):
             notes.append(_NOTE_HTTP)
@@ -2132,6 +2182,14 @@ def _control_socket(config, strict=False, service="dhcp4"):
             return ("http", (address, port, credentials[0], credentials[1])), ""
         notes.append(_NOTE_CREDENTIAL)
     return None, (notes[0] if notes else _NOTE_NO_SOCKET)
+
+
+def _inv_socket(service, config):
+    """(spec, note) of the control socket of the daemon whose logger is being restored: ITS OWN section of ITS OWN file and its own unit's account (build 24, Q283). kea-dhcp4 is asked
+    with the call build 23 made, so nothing about it changed; kea-dhcp6's socket is never kea-dhcp4's, whatever a file holds beside its `Dhcp6` section."""
+    if service == "dhcp4":
+        return _control_socket(config)
+    return _control_socket(config, service=service)
 
 
 def _ask_daemon(sock_spec, command):
@@ -2190,26 +2248,34 @@ def _ask_daemon(sock_spec, command):
                 s.close()
 
 
-def _daemon_logger_now(sock_spec):
-    """What the RUNNING kea-dhcp4 says its logger is: {"present", "severity", "debuglevel", "marker"} - the port of Jen's `daemon_logger` - or None when it could not be asked.
+def _daemon_logger_now(sock_spec, service="dhcp4"):
+    """What the RUNNING daemon of `service` says its root logger is (kea-dhcp4's `kea-dhcp4` in `Dhcp4`; kea-dhcp6's `kea-dhcp6` in `Dhcp6`: an answer without the service's own section is
+    not an answer, so a socket that turned out to be the other daemon's can never verify): {"present", "severity", "debuglevel", "marker"} - the port of Jen's `daemon_logger` - or None when it could not be asked.
     None is "could not see", never "restored"."""
     reply = _ask_daemon(sock_spec, "config-get")
     if reply is None or reply.get("result") != 0:
         return None
     arguments = reply.get("arguments")
-    section = arguments.get("Dhcp4") if isinstance(arguments, dict) else None
+    section = arguments.get(_INV_SECTIONS[service]) if isinstance(arguments, dict) else None
     if not isinstance(section, dict):
         return None
     loggers = section.get("loggers")
     loggers = [] if loggers is None else loggers
     if not isinstance(loggers, list):
         return None
-    entry = next((x for x in loggers if isinstance(x, dict) and x.get("name") == _INV_LOGGER), None)
+    entry = next((x for x in loggers if isinstance(x, dict) and x.get("name") == _INV_LOGGERS[service]), None)
     if entry is None:
         return {"present": False, "severity": None, "debuglevel": None, "marker": None}
     context = entry.get("user-context")
     marker = context.get(_INV_KEY) if isinstance(context, dict) else None
     return {"present": True, "severity": entry.get("severity"), "debuglevel": entry.get("debuglevel"), "marker": marker if isinstance(marker, dict) else None}
+
+
+def _inv_logger_now(service, sock_spec):
+    """`_daemon_logger_now` for the daemon being restored. As `_inv_socket`: kea-dhcp4 is asked with the call build 23 made; kea-dhcp6's answer is read from ITS section and logger."""
+    if service == "dhcp4":
+        return _daemon_logger_now(sock_spec)
+    return _daemon_logger_now(sock_spec, service)
 
 
 def _daemon_matches(seen, file_entry):
@@ -2318,31 +2384,31 @@ class _LogCursor:
         return lines
 
 
-def _await_reload(sock, cursor, file_entry):
+def _await_reload(sock, cursor, file_entry, service="dhcp4"):
     """After the SIGHUP: ("ok", evidence, None) | ("fail", None, line) | ("none", None, started_line). The socket is the arbiter for the WHOLE verification: once the daemon has
     answered even once, only its answer can verify - a completion line in the log after that, or a silence after that, is not evidence. The log's completion id counts only when the
     daemon never answered. Wall-clock bounded."""
     deadline, answered, started = _monotonic() + _HUP_WAIT_S, False, None
     while True:
-        seen = _daemon_logger_now(sock) if sock is not None else None
+        seen = _inv_logger_now(service, sock) if sock is not None else None
         answered = answered or seen is not None
         if seen is not None and _daemon_matches(seen, file_entry):
             return "ok", "config-get", None
         if cursor is not None:
             lines = cursor.new_lines()
             if lines:
-                failed = _find_id(lines, _RELOAD_FAIL_IDS)
+                failed = _find_id(lines, _inv_ids(service, "fail"))
                 if failed:
                     return "fail", None, failed
-                started = started or _find_id(lines, _RELOAD_STARTED_IDS)
-                if not answered and _find_id(lines, _RELOAD_OK_IDS):
+                started = started or _find_id(lines, _inv_ids(service, "started"))
+                if not answered and _find_id(lines, _inv_ids(service, "ok")):
                     return "ok", "log", None
         if _monotonic() >= deadline:
             return "none", None, started
         _sleep(0.5)
 
 
-def _await_restart(unit, before_pid, sock, cursor, file_entry):
+def _await_restart(unit, before_pid, sock, cursor, file_entry, service="dhcp4"):
     """After `systemctl restart`: ("ok", "config-get" | "process", None) | ("fail", None, line) | ("none", None, None). `process` - a NEW active main pid, free of a start-failure id for
     `_RESTART_SETTLE_S` - is evidence ONLY for a daemon that never answered during this verification: one that answered is judged by its answer alone. Wall-clock bounded."""
     deadline, answered, fresh_since = _monotonic() + _RESTART_WAIT_S, False, None
@@ -2350,13 +2416,13 @@ def _await_restart(unit, before_pid, sock, cursor, file_entry):
         _sleep(0.5)
         if cursor is not None:
             lines = cursor.new_lines()
-            failed = _find_id(lines, _START_FAIL_IDS) if lines else None
+            failed = _find_id(lines, _inv_ids(service, "start_fail")) if lines else None
             if failed:
                 return "fail", None, failed
         pid = _unit_main_pid(unit)
         if pid > 0 and pid != before_pid and _unit_state(unit) == "active":
             fresh_since = fresh_since if fresh_since is not None else _monotonic()
-            seen = _daemon_logger_now(sock) if sock is not None else None
+            seen = _inv_logger_now(service, sock) if sock is not None else None
             answered = answered or seen is not None
             if seen is not None and _daemon_matches(seen, file_entry):
                 return "ok", "config-get", None
@@ -2375,14 +2441,14 @@ def _reload_daemon(service, state, config):
     unit = _resolve_unit(service)
     if unit is None:
         return None, None, "no Kea unit was found on this host"
-    sock, socket_note = _control_socket(config)
+    sock, socket_note = _inv_socket(service, config)
     if sock is None:
         state["socket_note"] = socket_note  # (shown by status; Jen appends it to a failed restore's line)
     else:
         state.pop("socket_note", None)
-    file_entry = _logger_entry(config)
+    file_entry = _logger_entry(config, service)
     cursor = None
-    for candidate in (state.get("log_path"), _file_log_path(config)):  # the stored path first; the file's own output when that no longer reads
+    for candidate in (state.get("log_path"), _file_log_path(config, service)):  # the stored path first; the file's own output when that no longer reads
         if candidate and _allowed_log_path(candidate):
             trial = _LogCursor(candidate)
             if trial.usable:
@@ -2393,7 +2459,7 @@ def _reload_daemon(service, state, config):
             "the host has no way to see whether Kea re-read its file: no unix or local http control socket in the config and no readable log file"
         )
     state.pop("signalled", None)
-    if sock is not None and _daemon_matches(_daemon_logger_now(sock), file_entry):
+    if sock is not None and _daemon_matches(_inv_logger_now(service, sock), file_entry):
         state["signalled"] = False  # nothing was sent: the daemon runs the file already (a person reloaded, or the other of two concurrent restores did) - Jen's line says so
         return "reload", "config-get", None
     pid = _unit_main_pid(unit)
@@ -2404,7 +2470,7 @@ def _reload_daemon(service, state, config):
         except OSError:
             pid = 0  # no such process: the unit is not really running; fall through to the restart
         else:
-            verdict, evidence, extra = _await_reload(sock, cursor, file_entry)
+            verdict, evidence, extra = _await_reload(sock, cursor, file_entry, service)
             if verdict == "ok":
                 return "reload", evidence, None
             if verdict == "fail":
@@ -2425,7 +2491,7 @@ def _reload_daemon(service, state, config):
     if proc is None or proc.returncode != 0:
         tail = "\n".join(((proc.stderr or proc.stdout) if proc else "").splitlines()[-3:])
         return None, None, f"systemctl restart {unit} failed: {tail}"
-    verdict, evidence, extra = _await_restart(unit, pid, sock, cursor, file_entry)
+    verdict, evidence, extra = _await_restart(unit, pid, sock, cursor, file_entry, service)
     if verdict == "ok":
         return "restart", evidence, None
     if verdict == "fail":
@@ -2465,9 +2531,9 @@ def _restore_locked(service, state, path):
     if not isinstance(config, dict):
         return _restore_failed(service, state, "the config is not a JSON object")
     if not state.get("log_path"):
-        state["log_path"] = _file_log_path(config)  # a record armed by build 15 (or without a log): the log path comes from the file's own logger
+        state["log_path"] = _file_log_path(config, service)  # a record armed by build 15 (or without a log): the log path comes from the file's own logger
         state["verified_by_build"] = HELPER_BUILD
-    new_cfg, code = _restore_logger(config, state["restore"])
+    new_cfg, code = _restore_logger(config, state["restore"], service)
     # build 18 (Q170): a socket, a credential file or a port is derived from a config only after `-t` has passed on it in THIS process. The written file passed on the way out; the
     # "nothing" branch writes nothing, so the file as read is checked here, before `_reload_daemon` can ask it for anything.
     ok, result = _run_kea_test(service, path, new_cfg if code == "ok" else config, [])
@@ -2508,10 +2574,16 @@ def _restore_failed(service, state, detail):
     return False, None, state["last_error"]
 
 
+def _names_the_other_daemons_file(service, path):
+    """build 24 (Q283): a kea-dhcp6 session is never armed on, or restored from, a file that carries kea-dhcp4's own name (`_conf_names_another_service`). Asked for kea-dhcp6 only:
+    for kea-dhcp4 the answer is what build 23 gave (it had no such wall; `-t` as kea-dhcp4 is what refuses a file of another daemon there)."""
+    return service != "dhcp4" and _conf_names_another_service(service, path)
+
+
 def _arm_fields(payload):
     """Validate an `investigation-arm` payload: (state dict, None) or (None, error token)."""
     service, path = payload.get("service"), payload.get("path")
-    if service != "dhcp4" or not _allowed_conf_path(path):
+    if not _inv_service(service) or not _allowed_conf_path(path) or _names_the_other_daemons_file(service, path):
         return None, "not-allowed"
     until = _parse_iso(payload.get("until"))
     if until is None or until > _now() + _ARM_MAX_AHEAD:
@@ -2557,6 +2629,7 @@ def op_investigation_arm(payload):
 
 
 def _arm_locked(state, path):
+    service = state["service"]
     try:
         raw, _st = _open_conf(path)
         config = json.loads(raw.decode("utf-8"))
@@ -2566,30 +2639,30 @@ def _arm_locked(state, path):
         config = None
     if isinstance(config, dict):
         # build 18 (Q170): no socket or credential is derived from a file `-t` has not passed in this process
-        ok, result = _run_kea_test("dhcp4", path, config, [])
+        ok, result = _run_kea_test(service, path, config, [])
         if not ok:
             return result, path
     else:
         config = None
-    log_path = state["log_path"] or (_file_log_path(config) if isinstance(config, dict) else None)
+    log_path = state["log_path"] or (_file_log_path(config, service) if isinstance(config, dict) else None)
     cursor = _LogCursor(log_path) if log_path else None
     has_log = cursor is not None and cursor.usable
-    sock_spec, socket_note = _control_socket(config)
+    sock_spec, socket_note = _inv_socket(service, config)
     if sock_spec is None:
         state["socket_note"] = socket_note
     if sock_spec is None and not has_log:
         return {
             "ok": False,
             "error": "no-evidence",
-            "detail": "the host would have no way to see whether Kea re-read its file: no unix or local http control socket in the config and no readable log file for the kea-dhcp4 logger",
+            "detail": "the host would have no way to see whether Kea re-read its file: no unix or local http control socket in the config and no readable log file for the " + _INV_LOGGERS[service] + " logger",
         }, path
     if has_log and not state["log_path"]:
         state["log_path"] = log_path
     # build 16 (Q167): the host's record is authoritative. An UNRESOLVED one (no `restored_at`) is never replaced by whatever a caller sends - a Jen restored from an older backup, a
     # second Jen, a stale sweep: the same session again is idempotent, the same restore with a LATER deadline is an extension, anything else is refused with the record.
-    kind, existing = _read_state("dhcp4")
+    kind, existing = _read_state(service)  # (build 24: the record of THIS daemon; the other daemon's record, readable or not, is no part of this arm)
     if kind == "bad":
-        return {"ok": False, "error": "armed", "existing": {"unreadable": True, "detail": existing}, "detail": _bad_state_sentence(existing)}, path
+        return {"ok": False, "error": "armed", "existing": {"unreadable": True, "detail": existing}, "detail": _bad_state_sentence(existing, service)}, path
     existing = existing if kind == "ok" else None
     idempotent = False
     if existing is not None and not existing.get("restored_at"):
@@ -2607,7 +2680,7 @@ def _arm_locked(state, path):
     try:
         _ensure_state_dir()
         if not idempotent:
-            _save_state("dhcp4", state)
+            _save_state(service, state)
     except OSError as e:
         return {"ok": False, "error": "write-failed", "detail": str(e)}, path
     timer, detail = _ensure_timer()
@@ -2623,13 +2696,13 @@ def _arm_locked(state, path):
 
 def op_investigation_disarm(payload):
     service, path = payload.get("service"), payload.get("path")
-    if service != "dhcp4" or not _allowed_conf_path(path):
+    if not _inv_service(service) or not _allowed_conf_path(path) or _names_the_other_daemons_file(service, path):
         return {"ok": False, "error": "not-allowed"}, None
     kind, state = _read_state(service)
     if kind == "absent":
         return {"ok": True, "restored": False, "how": "nothing", "detail": "not armed"}, path
     if kind == "bad":
-        return {"ok": False, "error": "bad-state", "detail": _bad_state_sentence(state)}, path
+        return {"ok": False, "error": "bad-state", "detail": _bad_state_sentence(state, service)}, path
     if state["path"] != path:
         return {"ok": False, "error": "bad-state", "detail": "the state file is not one this helper wrote for this config"}, path
     if state.get("restored_at"):
@@ -2695,7 +2768,7 @@ def _status_view(state):
 
 def op_investigation_status(payload):
     service = payload.get("service")
-    if service != "dhcp4":
+    if not _inv_service(service):
         return {"ok": False, "error": "not-allowed"}, None
     kind, state = _read_state(service)
     if kind == "absent":
@@ -2705,7 +2778,7 @@ def op_investigation_status(payload):
             "ok": False,
             "error": "bad-state",
             "armed": None,
-            "detail": _bad_state_sentence(state),
+            "detail": _bad_state_sentence(state, service),
             "state_file": _state_path(service),
         }, _state_path(service)
     return {"ok": True, **_status_view(state)}, state.get("path")
@@ -2741,14 +2814,14 @@ def _reverify(service, state):
     if not isinstance(config, dict):
         return None
     carried = False
-    section = config.get("Dhcp4") if isinstance(config.get("Dhcp4"), dict) else {}
+    section = config.get(_INV_SECTIONS[service]) if isinstance(config.get(_INV_SECTIONS[service]), dict) else {}
     for entry in section.get("loggers") or []:
-        context = entry.get("user-context") if isinstance(entry, dict) and entry.get("name") == _INV_LOGGER else None
+        context = entry.get("user-context") if isinstance(entry, dict) and entry.get("name") == _INV_LOGGERS[service] else None
         if isinstance(context, dict) and _marker_is_the_states(context.get(_INV_KEY), state):
             carried = True
     if not carried:
-        sock, _note = _control_socket(config)
-        seen = _daemon_logger_now(sock) if sock is not None else None
+        sock, _note = _inv_socket(service, config)
+        seen = _inv_logger_now(service, sock) if sock is not None else None
         carried = seen is not None and _marker_is_the_states(seen.get("marker"), state)
     if not carried:
         return None
@@ -2767,7 +2840,9 @@ def _reverify(service, state):
 
 def _self_restore(force=False):
     """The timer's tick (and `--self-restore --now` by hand): for every armed state whose `until` has passed - every armed state with `force` - run the restore routine.
-    A state file that is not one `investigation-arm` could have written is reported and never acted on."""
+    A state file that is not one `investigation-arm` could have written is reported and never acted on. Build 24 (Q283): ONE timer and one tick for kea-dhcp4's record and kea-dhcp6's,
+    each judged by its OWN `until` and restored through its own file, lock, socket and unit; a record that cannot be read or a restore that fails is that daemon's failure and the
+    loop goes on to the next record."""
     results = []
     try:
         names = sorted(os.listdir(_STATE_DIR))
@@ -2779,7 +2854,7 @@ def _self_restore(force=False):
             "ok": False,
             "checked": 0,
             "restored": [],
-            "failed": [{"service": "dhcp4", "error": f"the state directory cannot be read: {e.strerror or e}"}],
+            "failed": [{"service": service, "error": f"the state directory cannot be read: {e.strerror or e}"} for service in _INV_SECTIONS],  # (build 24: nothing is known of either daemon's record)
         }
     failed = []
     checked = 0

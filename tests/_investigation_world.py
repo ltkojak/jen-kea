@@ -40,17 +40,36 @@ def helper():
     return _helper_module
 
 
-def _cfg(loggers="absent"):
-    section = {"valid-lifetime": 3600, "subnet4": []}
+def _cfg(loggers="absent", service="dhcp4"):
+    section = {"valid-lifetime": 3600, "subnet4" if service == "dhcp4" else "subnet6": []}
     if loggers != "absent":
         section["loggers"] = loggers
-    return {"Dhcp4": section}
+    return {SECTION[service]: section}
+
+
+#: (Q283) the two daemons of one Kea host: each its own file, section, logger, unit and host record
+SECTION = {"dhcp4": "Dhcp4", "dhcp6": "Dhcp6"}
+CONF = {"dhcp4": "/etc/kea/kea-dhcp4.conf", "dhcp6": "/etc/kea/kea-dhcp6.conf"}
+
+
+def kea_takes(cfg, service="dhcp4") -> bool:
+    """Does Kea take this file? The one thing the fake knows of Kea's parser is what was measured for Q283: `"loggers": []` is a syntax error to `kea-dhcp4 -t` and to
+    `kea-dhcp6 -t` on 3.0.5, 3.2.1 and 3.3.4 (pass/q283/i/out 0a), so a daemon does not load it, `config-set` refuses it and the helper's `-t` refuses to write it."""
+    section = cfg.get(SECTION[service]) if isinstance(cfg, dict) else None
+    return not (isinstance(section, dict) and section.get("loggers") == [])
 
 
 class FakeKea:
     """One server's config file and daemon. `commands` is what `list-commands` answers; `reload` what config-reload returns."""
 
-    def __init__(self, cfg, commands=("config-reload", "version-get"), reload_result=0, restart_ok=True):
+    def __init__(
+        self, cfg, commands=("config-reload", "version-get"), reload_result=0, restart_ok=True, service="dhcp4"
+    ):
+        self.service = (
+            service  # (Q283) the daemon this fake is: its section, its logger, its unit, its record on the host
+        )
+        self.section = SECTION[service]
+        self.refused_by_kea = 0  # how often something handed this daemon a file Kea does not take (`kea_takes`)
         self.file = copy.deepcopy(cfg)
         self.commands, self.reload_result, self.restart_ok = list(commands), reload_result, restart_ok
         self.calls = []
@@ -68,7 +87,7 @@ class FakeKea:
         self.restart_ignored = False  # the restart succeeds and the daemon does not move
         self.second = None  # config-get answers from ANOTHER daemon (api_url and ssh_host are not the same Kea)
         # v5.68.0-beta.29 (Q165): the Kea HOST - jen-kea-helper build 15 with its state file and its timer. `host_down` is a host Jen cannot reach over SSH at all.
-        self.build = 18
+        self.build = 24  # the build this tree ships (kea-dhcp6 needs it: `kea_host.investigation_min_build`)
         # v5.68.0-beta.31 (Q168): the host's EVIDENCE channel. A restore is recorded as done only on the daemon's own answer ("config-get" on its control socket), Kea's completion
         # id in its log ("log": only when no socket answered AND the restored level does not hide that line AND the log was not lost) or a NEW active process after the one restart
         # ("process"); a reload-start line is never evidence. `socket` is what the daemon has ("unix" | None); `socket_silent` and `log_rotated` and `state_bad` are the faults.
@@ -128,15 +147,18 @@ class FakeKea:
         if command == "config-hash-get":
             return {"result": 0, "arguments": {"hash": self.digest()}}
         if command == "config-set":
-            section = (kw.get("arguments") or {}).get("Dhcp4")
+            section = (kw.get("arguments") or {}).get(self.section)
             if not isinstance(section, dict):
-                return {"result": 1, "text": "missing Dhcp4"}
-            self.loaded = {"Dhcp4": copy.deepcopy(section)}
+                return {"result": 1, "text": f"missing {self.section}"}
+            if not kea_takes({self.section: section}, self.service):
+                self.refused_by_kea += 1
+                return {"result": 1, "text": "syntax error, unexpected ], expecting {"}
+            self.loaded = {self.section: copy.deepcopy(section)}
             return {"result": 0, "text": "Configuration successful.", "arguments": {"hash": self.digest()}}
         if command == "config-write":
             self.file = copy.deepcopy(self.loaded)
             self.writes += 1
-            return {"result": 0, "text": "Configuration written", "arguments": {"filename": "/etc/kea/kea-dhcp4.conf"}}
+            return {"result": 0, "text": "Configuration written", "arguments": {"filename": CONF[self.service]}}
         if command == "list-commands":
             if getattr(
                 self, "list_unreachable", False
@@ -146,6 +168,9 @@ class FakeKea:
         if command == "config-reload":
             if self.reload_ignored:
                 return {"result": 0, "text": "reloaded"}
+            if not kea_takes(self.file, self.service):
+                self.refused_by_kea += 1
+                return {"result": 1, "text": "Config reload failed: syntax error, unexpected ], expecting {"}
             if self.reload_applied_but_lost:
                 # v5.68.0-beta.23 (Q158): Kea APPLIED the reload and the HTTP reply never arrived - the daemon moved, the caller is told it failed
                 self.loaded = copy.deepcopy(self.file)
@@ -172,6 +197,9 @@ class FakeKea:
 
     def service_action(self, server, service, action):
         self.calls.append(f"{action}:{service}")
+        if not kea_takes(self.file, self.service):
+            self.refused_by_kea += 1
+            return {"ok": False, "detail": "unit failed: the daemon does not start on its file"}
         if self.restart_ok:
             if not self.restart_ignored:
                 self.loaded = copy.deepcopy(self.file)
@@ -189,6 +217,10 @@ class FakeKea:
             return ChangeSetResult("aborted", code, [("error", f"❌ {kw['code_messages'].get(code, code)}")])
         if self.fail_writes_after is not None and self.writes >= self.fail_writes_after:
             return ChangeSetResult("rolled_back", "error", [("error", "❌ the change could not be applied")])
+        if not kea_takes(after, self.service):
+            # the real change set gives the candidate to `kea-dhcpX -t` on the host before it writes anything
+            self.refused_by_kea += 1
+            return ChangeSetResult("aborted", "invalid", [("error", "❌ kea -t refused the file")])
         before = self.file
         self.file = after
         self.writes += 1
@@ -207,6 +239,8 @@ class FakeKea:
         return copy.deepcopy(self.file), "sha"
 
     # ── the Kea host (jen-kea-helper build 15) ─────────────────────────────────────────────────────────────────────
+
+    MIN_BUILD = 16  # (the build whose investigation ops this fake answers as; kea-dhcp6's are build 24's)
 
     def _host_error(self):
         return {"ok": False, "code": "error", "detail": "ssh: connection refused"}
@@ -229,7 +263,7 @@ class FakeKea:
         self.calls.append("host:arm")
         if self.host_down:
             return self._host_error()
-        if self.build < 16:
+        if self.build < self.MIN_BUILD:
             return self._too_old()
         if self.arm_fails:
             return {"ok": False, "code": "error", "detail": self.arm_fails}
@@ -286,7 +320,7 @@ class FakeKea:
         self.calls.append("host:timer")
         if self.host_down:
             return self._host_error()
-        if self.build < 16:
+        if self.build < self.MIN_BUILD:
             return self._too_old()
         if self.timer != "systemd":
             return {"ok": False, "code": "ok", "timer": "none", "detail": "no systemd here"}
@@ -297,7 +331,7 @@ class FakeKea:
         self.calls.append("host:status")
         if self.host_down:
             return self._host_error()
-        if self.build < 16:
+        if self.build < self.MIN_BUILD:
             return self._too_old()
         if self.state_bad:
             return self._bad_state()
@@ -320,7 +354,7 @@ class FakeKea:
             "ok": False,
             "code": "bad-state",
             "detail": "the host's investigation state file exists and cannot be trusted (not valid JSON)",
-            "state_file": "/var/lib/jen-kea-helper/investigation-dhcp4.json",
+            "state_file": f"/var/lib/jen-kea-helper/investigation-{self.service}.json",
         }
 
     def _answering(self):
@@ -329,15 +363,15 @@ class FakeKea:
 
     def _hides_info(self):
         """The restored logger's level hides Kea's INFO completion line (WARN and above): the log then proves nothing about a reload that applied."""
-        entry = helper()._logger_entry(self.file)
+        entry = helper()._logger_entry(self.file, self.service)
         return str((entry or {}).get("severity") or "").upper() in ("WARN", "ERROR", "FATAL", "NONE")
 
     def _hup_or_restart(self, st):
         """(how, evidence, error). The signal is taken (`loaded` moves) unless ignored; whether the host can SAY so is the evidence channel: the socket answering is `config-get`;
         without it the completion id in the log is `log` - only when the restored level shows it and the log was not lost. Anything else is unconfirmed, and an unconfirmed
         reload gets the ONE restart (confirmed by `config-get` when the socket answers, else by a NEW active process)."""
-        if self.hup_refused:
-            return None, None, "Kea refused the restored config: DHCP4_CONFIG_LOAD_FAIL"
+        if self.hup_refused or not kea_takes(self.file, self.service):
+            return None, None, f"Kea refused the restored config: DHCP{self.service[-1]}_CONFIG_LOAD_FAIL"
         if not (self.reload_ignored or self.hup_ignored):
             self.loaded = copy.deepcopy(self.file)
             if self._answering():
@@ -352,7 +386,7 @@ class FakeKea:
             )
         st["restarts"] += 1
         if not self.restart_ok:
-            return None, None, "systemctl restart kea-dhcp4-server failed"
+            return None, None, f"systemctl restart kea-{self.service}-server failed"
         self.loaded = copy.deepcopy(
             self.file
         )  # a real restart re-reads the file (`restart_ignored` models an API that answers for a different daemon)
@@ -361,7 +395,7 @@ class FakeKea:
 
     def _at_debug(self, of_state=None):
         """The running logger is at the investigation DEBUG with a marker; with `of_state`, only when that marker is the one of THAT session (build 20's re-verify)."""
-        entry = helper()._logger_entry(self.loaded)
+        entry = helper()._logger_entry(self.loaded, self.service)
         context = (entry or {}).get("user-context")
         return (
             bool(entry)
@@ -377,11 +411,11 @@ class FakeKea:
         own `_restore_logger`; the daemon is told by SIGHUP, with ONE restart as the fallback."""
         st = self.helper_state
         if self.host_restore_fails:
-            st["last_error"] = "kea-dhcp4 -t refused the restored config"
+            st["last_error"] = f"kea-{self.service} -t refused the restored config"
             st["attempts"] += 1
             st["needs_hand"] = st["attempts"] >= 10
             return False, None, st["last_error"]
-        new, code = helper()._restore_logger(self.file, st["restore"])
+        new, code = helper()._restore_logger(self.file, st["restore"], self.service)
         if code == "ok":
             self.file = new
         how, evidence, error = self._hup_or_restart(st)
@@ -405,7 +439,7 @@ class FakeKea:
         self.calls.append("host:disarm")
         if self.host_down:
             return self._host_error()
-        if self.build < 16:
+        if self.build < self.MIN_BUILD:
             return self._too_old()
         if self.state_bad:
             return self._bad_state()
@@ -436,7 +470,7 @@ class FakeKea:
         due = inv._edit._parse_until(st["until"])
         if due is None or inv._now() > due + self.REVERIFY_WINDOW:
             return None
-        entry = helper()._logger_entry(self.file)
+        entry = helper()._logger_entry(self.file, self.service)
         context = (entry or {}).get("user-context")
         # build 20: only the marker of the session this record is of - a NEW session's marker (a different deadline) is not a stray to put back
         carried = isinstance(context, dict) and helper()._marker_is_the_states(context.get("jen-investigation"), st)
@@ -464,9 +498,50 @@ class FakeKea:
         return self.host_restore()
 
 
+def _host_knob(name):
+    def get(self):
+        return getattr(self.beside, name) if self.beside is not None else self._own[name]
+
+    def put(self, value):
+        if self.beside is not None:
+            setattr(self.beside, name, value)
+        else:
+            self._own[name] = value
+
+    return property(get, put)
+
+
+class FakeKea6(FakeKea):
+    """(Q283) kea-dhcp6 of a Kea host: its own file, running config, control socket, faults and host record (`investigation-dhcp6.json`). What is the HOST's is one thing
+    for both daemons and is read from the kea-dhcp4 fake it stands `beside`: the helper and its build, whether Jen reaches the host, and the ONE timer (build 24's
+    `--self-restore` restores every armed record, each at its own deadline)."""
+
+    HOST_KNOBS = ("build", "host_down", "helper_code", "timer", "timer_running")
+    MIN_BUILD = 24
+
+    def __init__(self, cfg, beside=None, **kw):
+        self.beside, self._own = beside, {}
+        kept = {name: getattr(beside, name) for name in self.HOST_KNOBS} if beside is not None else {}
+        super().__init__(cfg, service="dhcp6", **kw)
+        for name, value in kept.items():
+            setattr(beside, name, value)
+
+    def _too_old(self):
+        return {
+            "ok": False,
+            "code": "old",
+            "detail": "the Kea host helper on this host is older than build 24 - press Update helper",
+        }
+
+
+for _name in FakeKea6.HOST_KNOBS:
+    setattr(FakeKea6, _name, _host_knob(_name))
+
+
 @pytest.fixture
 def world(monkeypatch):
-    """Servers 1 and 2, each its own FakeKea; settings in a dict; the clock fixed."""
+    """Servers 1 and 2, each its own FakeKea (kea-dhcp4) and, beside it, a FakeKea6 (kea-dhcp6: `daemons6`); settings in a dict; the clock fixed. Jen's IPv6 switch is
+    the settings row itself (`world.store["ipv6_enabled"] = "true"`), off as it is on a new install."""
     from jen import extensions
 
     store = {inv.ENABLED_KEY: "true"}  # (Q167) investigation logging on demand is opt-in; the world has it switched on
@@ -516,33 +591,51 @@ def world(monkeypatch):
     servers = [{"id": 1, "name": "kea-a", "ssh_host": "10.0.0.1"}, {"id": 2, "name": "kea-b", "ssh_host": "10.0.0.2"}]
     monkeypatch.setattr(extensions, "KEA_SERVERS", servers)
     daemons = {1: FakeKea(_cfg([{"name": "kea-dhcp4", "severity": "INFO"}])), 2: FakeKea(_cfg())}
+    daemons6 = {
+        1: FakeKea6(_cfg([{"name": "kea-dhcp6", "severity": "INFO"}], "dhcp6"), beside=daemons[1]),
+        2: FakeKea6(_cfg(service="dhcp6"), beside=daemons[2]),
+    }
 
-    def pick(server):
-        return daemons[server["id"]]
+    def pick(server, service="dhcp4"):
+        return (daemons6 if service == "dhcp6" else daemons)[server["id"]]
 
-    monkeypatch.setattr(inv._kea, "kea_command", lambda command, server=None, **kw: pick(server).kea_command(command))
+    monkeypatch.setattr(
+        inv._kea,
+        "kea_command",
+        lambda command, server=None, service="dhcp4", **kw: pick(server, service).kea_command(command),
+    )
     monkeypatch.setattr(
         inv._host,
         "service_action",
-        lambda server, service, action: pick(server).service_action(server, service, action),
+        lambda server, service, action: pick(server, service).service_action(server, service, action),
     )
     monkeypatch.setattr(
-        inv._host, "read_config_versioned", lambda server, service: pick(server).read_config_versioned(server, service)
+        inv._host,
+        "read_config_versioned",
+        lambda server, service: pick(server, service).read_config_versioned(server, service),
     )
     monkeypatch.setattr(inv._host, "helper_build", lambda server: pick(server).helper_build_info(server))
     monkeypatch.setattr(
         inv._host,
         "investigation_arm",
-        lambda server, until, restore, jen=None, log_path="": pick(server).investigation_arm(
+        lambda server, until, restore, jen=None, log_path="", service="dhcp4": pick(server, service).investigation_arm(
             server, until, restore, jen, log_path
         ),
     )
-    monkeypatch.setattr(inv._host, "investigation_disarm", lambda server: pick(server).investigation_disarm(server))
+    monkeypatch.setattr(
+        inv._host,
+        "investigation_disarm",
+        lambda server, service="dhcp4": pick(server, service).investigation_disarm(server),
+    )
     monkeypatch.setattr(inv._host, "investigation_timer", lambda server: pick(server).investigation_timer(server))
-    monkeypatch.setattr(inv._host, "investigation_status", lambda server: pick(server).investigation_status(server))
+    monkeypatch.setattr(
+        inv._host,
+        "investigation_status",
+        lambda server, service="dhcp4": pick(server, service).investigation_status(server),
+    )
 
     def fake_apply(service, mutate_fn, summary, **kw):
-        return pick(kw["servers"][0]).apply_change(service, mutate_fn, summary, **kw)
+        return pick(kw["servers"][0], service).apply_change(service, mutate_fn, summary, **kw)
 
     monkeypatch.setattr(inv._changeset, "apply_change", fake_apply)
     monkeypatch.setattr(inv, "_now", lambda: NOW)
@@ -553,7 +646,7 @@ def world(monkeypatch):
         )  # module state: one test's rebuild attempt is not the next one's
     if hasattr(inv, "_legacy_logged"):
         inv._legacy_logged.clear()
-    return type("World", (), {"store": store, "servers": servers, "daemons": daemons, "db": db})
+    return type("World", (), {"store": store, "servers": servers, "daemons": daemons, "daemons6": daemons6, "db": db})
 
 
 @pytest.fixture

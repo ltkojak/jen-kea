@@ -2184,6 +2184,7 @@ def check_ha6_in_the_loop(srv, probe) -> str:
     `kea._LAST_HA6` (`remember_ha6`; a server not asked is forgotten, `forget_ha6`), which `kea.get_all_server_status` reads for the Servers page, the
     dashboard, `/metrics`, Health and the REST list, none of which sends kea-dhcp6 anything."""
     from jen.services import kea as _kea
+    from jen.services import kea_ha as _ha
 
     if len(extensions.KEA_SERVERS or []) < 2 or not probe.get("configured") or not probe.get("up"):
         _kea.forget_ha6(srv)
@@ -2193,12 +2194,16 @@ def check_ha6_in_the_loop(srv, probe) -> str:
         state = heartbeat_state(srv, reply, " (kea-dhcp6)")
         args = _kea.ha_arguments(reply)
         if args is not None:
+            # (Q283, F2) one `status-get` beside the heartbeat, only for a steady state: is the partner answering? (a heartbeat's `partner-state` is not carried by kea-dhcp6)
+            ha = _ha.ha_status(srv, "dhcp6") if state in _ha.STEADY_STATES else None
             _kea.remember_ha6(
                 srv,
                 state=_kea.ha_text(args, "state", "unknown"),
                 partner=_kea.ha_text(args, "partner-state", ""),
                 member=True,
+                partner_unreachable=_ha.partner_unreachable(ha),
             )
+            state = _ha.effective_state(state, ha)
         else:
             # Kea's own "no such command" (result 2, no `transport`): the HA hook is not loaded in kea-dhcp6; any other answer is no answer
             no_hook = isinstance(reply, dict) and not reply.get("transport") and reply.get("result") == 2
@@ -2713,6 +2718,11 @@ def check_alerts():
                         # (Q240, AY8) an answer with no `state` used to be the state "": announced as a change to nothing, stored, and announced back
                         ha_state = heartbeat_state(srv, __kea_command("ha-heartbeat", server=srv))
                         if ha_state:
+                            # (Q283, F2) a steady state beside a partner that does not answer is announced as `<state> (partner unavailable)`: one `status-get`, asked only for a steady state
+                            from jen.services import kea_ha as _ha
+
+                            if ha_state in _ha.STEADY_STATES:
+                                ha_state = _ha.effective_state(ha_state, _ha.ha_status(srv))
                             ha_state_alert_in_the_loop(srv, ha_state)
                 # (Q278) kea-dhcp6 of every server, at the same cadence and only while IPv6 is on
                 check_kea6_servers_in_the_loop()

@@ -203,7 +203,7 @@ class TestVersion:
         assert code == 0
         assert out["ok"] is True
         assert out["helper_version"] == helper.HELPER_VERSION == 7
-        assert out["helper_build"] == helper.HELPER_BUILD == 23
+        assert out["helper_build"] == helper.HELPER_BUILD == 24
         assert out["python"].count(".") == 2
         assert err.startswith("jen-kea-helper: version ok")
 
@@ -219,6 +219,7 @@ class TestBuildBumpReminder:
     RELEASED = {
         21: "0cb830fcf281e8b1f7ff916c940afa6de480c51cffdf80a4f660f71b37f85274",
         22: "58f1f4d241851f9f1181259f513763b05815a65eebe97478932e93c9dd79b5d0",
+        23: "745123121fee1244a6984b721711e387f8f7f0f68f5079b746067b40f5a741cf",  # shipped in v7.4.0-beta.3 (Q283: build 24 follows it)
     }
     A, B, C = "a" * 64, "b" * 64, "c" * 64
 
@@ -718,9 +719,9 @@ class TestConfigLoadedOp:
         source = _SCRIPT_PATH.read_text(encoding="utf-8")
         assert "_control_socket(config, strict=True, service=service)" in source
 
-    def test_the_op_is_in_the_table_and_the_build_is_23(self, helper):
+    def test_the_op_is_in_the_table_and_the_build_is_24(self, helper):
         assert helper._OPS["config-loaded"] is helper.op_config_loaded
-        assert helper.HELPER_BUILD == 23 and len(helper._OPS) == 18
+        assert helper.HELPER_BUILD == 24 and len(helper._OPS) == 18
 
 
 class TestConfigLoadedForKeaDhcp6:
@@ -807,6 +808,37 @@ class TestConfigLoadedForKeaDhcp6:
         }
         assert helper._http_credentials(entry, True, "dhcp6") == ("jen", "secret")
         assert {service for _kind, service in seen} == {"dhcp6"} and len(seen) == 4
+
+    def test_an_http_socket_with_no_address_is_asked_on_the_loopback_kea_dhcp6_listens_on(
+        self, helper, tmp_path, monkeypatch
+    ):
+        """(Q283, build 24) kea-dhcp6 with an http control socket and no `socket-address` listens on [::1] and does not answer on 127.0.0.1 (pass/q283/m6/FACTS.md F32, kea-dhcp6 3.0.5,
+        3.2.1, 3.3.4); kea-dhcp4 listens on 127.0.0.1. Build 23 asked 127.0.0.1 for both: for a kea-dhcp6 file that is nobody, or kea-dhcp4 (both default to port 8000)."""
+        auth = {"type": "basic", "clients": [{"user": "jen", "password": "pw"}]}
+        config = {"Dhcp6": {"control-sockets": [{"socket-type": "http", "authentication": auth}]}}
+        p = self._file(helper, tmp_path, monkeypatch, config)
+        asked = []
+        monkeypatch.setattr(
+            helper,
+            "_ask_daemon",
+            lambda spec, command: (
+                asked.append(spec) or {"result": 0, "arguments": {"pid": 7, "uptime": 9, "reload": 4}}
+            ),
+        )
+        _code, out, _ = _run(helper, "config-loaded", {"service": "dhcp6", "path": str(p)})
+        assert out["daemon"] == {"pid": 7, "uptime": 9, "reload": 4} and asked == [("http", ("::1", 8000, "jen", "pw"))]
+        four = {"Dhcp4": config["Dhcp6"]}
+        assert helper._control_socket(four)[0] == ("http", ("127.0.0.1", 8000, "jen", "pw")), (
+            "kea-dhcp4's default is what it was"
+        )
+        explicit = {
+            "Dhcp6": {
+                "control-sockets": [{"socket-type": "http", "socket-address": "127.0.0.1", "authentication": auth}]
+            }
+        }
+        assert helper._control_socket(explicit, service="dhcp6")[0][1][0] == "127.0.0.1", (
+            "an address the file names is the address asked"
+        )
 
 
 def _fake_kea_bin(helper, monkeypatch, tmp_path, name, exit_code=0, stdout="", stderr="", marker=None):

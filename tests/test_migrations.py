@@ -576,27 +576,34 @@ class TestMigration30ClientProblems:
                 "qualified_count",
                 "scope_key",
                 "generation",
+                "duid",
+                "duid_key",
                 "resolved_at",
             }
-        )  # fmt: skip  (alert_attempted_at: migration 31, v5.68.0-beta.9; qualified_*: migration 32, v5.68.0-beta.13; scope_key: 33; generation: 36, v5.69.0-beta.9)
+        )  # fmt: skip  (alert_attempted_at: migration 31, v5.68.0-beta.9; qualified_*: migration 32, v5.68.0-beta.13; scope_key: 33; generation: 36, v5.69.0-beta.9; duid, duid_key: 47, Q283)
         # mac and ip are NOT NULL with an empty default: a NULL would make the unique key useless (MySQL treats NULLs as distinct)
         assert cols["mac"]["Null"] == "NO" and cols["ip"]["Null"] == "NO"
         assert cols["subnet_id"]["Null"] == "YES" and cols["resolved_at"]["Null"] == "YES"
         assert cols["server_id"]["Default"] == "0"
 
-    def test_the_unique_key_is_server_generation_kind_mac_ip_and_the_scope_key(self):
+    def test_the_unique_key_is_server_generation_kind_mac_duid_ip_and_the_scope_key(self):
         # migration 33 (v5.68.0-beta.14, Q149) added `scope_key`: the subnet is part of a row's identity; migration 36 (v5.69.0-beta.9, Q178) put the generation into
-        # the key and replaced `uq_client_problem` with `uq_client_problem_gen` (Q178 adjustment: this pinned the five-column key under its old name)
+        # the key and replaced `uq_client_problem` with `uq_client_problem_gen` (Q178 adjustment: this pinned the five-column key under its old name); migration 47
+        # (Q283) put the DUID's key twin into it and replaced `uq_client_problem_gen` with `uq_client_problem_duid` (Q283 adjustment: this pinned the six-column key)
         with jen_db() as db, db.cursor() as cur:
-            cur.execute("SHOW INDEX FROM client_problems WHERE Key_name='uq_client_problem_gen'")
+            cur.execute("SHOW INDEX FROM client_problems WHERE Key_name='uq_client_problem_duid'")
             parts = sorted((r["Seq_in_index"], r["Column_name"]) for r in cur.fetchall())
-            cur.execute("SHOW INDEX FROM client_problems WHERE Key_name='uq_client_problem_gen' AND Non_unique=0")
+            cur.execute("SHOW INDEX FROM client_problems WHERE Key_name='uq_client_problem_duid' AND Non_unique=0")
             unique = cur.fetchall()
-            cur.execute("SHOW INDEX FROM client_problems WHERE Key_name='uq_client_problem'")
+            cur.execute(
+                "SHOW INDEX FROM client_problems WHERE Key_name IN ('uq_client_problem', 'uq_client_problem_gen')"
+            )
             old = cur.fetchall()
-        assert [c for _s, c in parts] == ["server_id", "generation", "kind", "mac", "ip", "scope_key"] and unique
+        assert [c for _s, c in parts] == ["server_id", "generation", "kind", "mac", "duid_key", "ip", "scope_key"]
+        assert unique
         assert not old, (
-            "the old key (no generation) is gone: it would make a replaced host's rows collide with the old host's"
+            "the old keys are gone: one with no generation would make a replaced host's rows collide with the old host's, one with no DUID would make "
+            "two DHCPv6 clients one row"
         )
 
     def test_rerun_is_idempotent(self):
@@ -705,17 +712,19 @@ class TestMigration33ClientProblemsScopeKey:
     the per-server watermarks, and runs only when the column is absent.
 
     Q178 adjustment: these tests are about migration 33's own world - the five-column key under the name `uq_client_problem` - and the database they run on is at the
-    head, where migration 36 has replaced it. Each test therefore starts in migration 33's end state and puts the head back afterward (36 is idempotent)."""
+    head, where migration 36 has replaced it. Each test therefore starts in migration 33's end state and puts the head back afterward (36 is idempotent).
+    Q283 adjustment: the head's key is migration 47's `uq_client_problem_duid`, so that one is taken away too, and 47 runs after 36 to put the head back."""
 
     @pytest.fixture(autouse=True)
     def _in_migration_33s_world(self):
-        from jen.models.migrations import _index_exists, _m036_client_problems_generation
+        from jen.models.migrations import _index_exists, _m036_client_problems_generation, _m047_client_problems_ipv6
 
         with jen_db() as db, db.cursor() as cur:
             cur.execute("DELETE FROM client_problems")
-            if _index_exists(cur, "client_problems", "uq_client_problem_gen"):
-                # (a key that carries scope_key also blocks a test that drops the column - MariaDB 1072 - and a database that has it is, to migration 33, already finished)
-                cur.execute("ALTER TABLE client_problems DROP INDEX uq_client_problem_gen")
+            for later in ("uq_client_problem_duid", "uq_client_problem_gen"):
+                if _index_exists(cur, "client_problems", later):
+                    # (a key that carries scope_key also blocks a test that drops the column - MariaDB 1072 - and a database that has it is, to migration 33, already finished)
+                    cur.execute(f"ALTER TABLE client_problems DROP INDEX {later}")
             if not _index_exists(cur, "client_problems", "uq_client_problem"):
                 cur.execute(
                     "ALTER TABLE client_problems ADD UNIQUE KEY uq_client_problem (server_id, kind, mac, ip, scope_key)"
@@ -724,6 +733,7 @@ class TestMigration33ClientProblemsScopeKey:
         yield
         with jen_db() as db:
             _m036_client_problems_generation(db)
+            _m047_client_problems_ipv6(db)
             db.commit()
 
     def _insert(self, cur, subnet, scope, server=98, ip=""):
@@ -1167,19 +1177,24 @@ class TestRunMigrationsTakesTheAdvisoryLock:
 
 class TestMigration36ProblemsGeneration:
     """v5.69.0-beta.9 (Q178, PROBLEMS-IDENTITY-002) - `client_problems.generation` (INT NOT NULL DEFAULT 0) joins the unique key: (server_id, generation, kind, mac, ip, scope_key).
-    Every statement has its own guard; the new key is added BEFORE the old one is dropped, so a crash between never leaves the table without a unique key."""
+    Every statement has its own guard; the new key is added BEFORE the old one is dropped, so a crash between never leaves the table without a unique key.
+
+    Q283 adjustment: these tests are about migration 36's own world - the six-column key `uq_client_problem_gen` - and the database they run on is at the head, where
+    migration 47 has replaced it with `uq_client_problem_duid` (a state 36 reads as finished). Each test therefore starts in migration 36's end state, with 47's key
+    taken away, and 47 puts the head back afterward."""
 
     GEN_KEY = ["server_id", "generation", "kind", "mac", "ip", "scope_key"]
 
     @pytest.fixture(autouse=True)
-    def _head_before_and_after(self):
-        from jen.models.migrations import _m036_client_problems_generation
+    def _in_migration_36s_world(self):
+        from jen.models.migrations import _index_exists, _m036_client_problems_generation, _m047_client_problems_ipv6
 
-        with jen_db() as db:
-            _m036_client_problems_generation(db)
-            db.commit()
         with jen_db() as db, db.cursor() as cur:
-            cur.execute("DELETE FROM client_problems WHERE server_id=97")
+            cur.execute("DELETE FROM client_problems")
+            if _index_exists(cur, "client_problems", "uq_client_problem_duid"):
+                cur.execute("ALTER TABLE client_problems DROP INDEX uq_client_problem_duid")
+            db.commit()
+            _m036_client_problems_generation(db)
             db.commit()
         yield
         with jen_db() as db, db.cursor() as cur:
@@ -1187,6 +1202,7 @@ class TestMigration36ProblemsGeneration:
             db.commit()
         with jen_db() as db:
             _m036_client_problems_generation(db)
+            _m047_client_problems_ipv6(db)
             db.commit()
 
     @staticmethod
@@ -2368,3 +2384,263 @@ class TestMigration46Subnet6Access:
             finally:
                 cur.execute("DELETE FROM users WHERE username='_m046_list'")
                 db.commit()
+
+
+class TestMigration47ClientProblemsIpv6:
+    """(Q283, D18) `client_problems` holds DHCPv6 clients: `ip` VARCHAR(45), `duid` (NULL for a DHCPv4 row) and its NOT NULL key twin `duid_key`, both ASCII, and the
+    unique key `uq_client_problem_duid` (server_id, generation, kind, mac, duid_key, ip, scope_key) in place of `uq_client_problem_gen`. SIX DDL statements, each with
+    its own guard: stopped after any of them, the next start finishes it; a rerun over the final state changes nothing; no row is touched, by this migration or by a
+    rerun of 33 or 36 over its final state."""
+
+    KEY = ["server_id", "generation", "kind", "mac", "duid_key", "ip", "scope_key"]
+    GEN_KEY = ["server_id", "generation", "kind", "mac", "ip", "scope_key"]
+    LONGEST = "ab" * 130  # a DUID is at most 130 octets (RFC 8415)
+    OTHER_LONGEST = (
+        "ab" * 129 + "ac"
+    )  # the same but for its last octet: a key that held a prefix of the column would call them one
+
+    #: the statements of the migration, in its order, as a run that stops after the n-th has executed them
+    STEPS = (
+        "ALTER TABLE client_problems MODIFY COLUMN ip VARCHAR(45) NOT NULL DEFAULT ''",
+        "ALTER TABLE client_problems ADD COLUMN duid VARCHAR(260) CHARACTER SET ascii COLLATE ascii_bin NULL AFTER mac",
+        "ALTER TABLE client_problems ADD COLUMN duid_key VARCHAR(260) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '' AFTER duid",
+        "ALTER TABLE client_problems ADD UNIQUE KEY uq_client_problem_duid (server_id, generation, kind, mac, duid_key, ip, scope_key)",
+        "ALTER TABLE client_problems DROP INDEX uq_client_problem_gen",
+    )
+
+    @pytest.fixture(autouse=True)
+    def _head_before_and_after(self):
+        from jen.models.migrations import _m047_client_problems_ipv6
+
+        def head():
+            with jen_db() as db, db.cursor() as cur:
+                cur.execute("DELETE FROM client_problems WHERE server_id=96")
+                db.commit()
+                _m047_client_problems_ipv6(db)
+                db.commit()
+
+        head()
+        yield
+        head()
+
+    @staticmethod
+    def _key(cur, name):
+        cur.execute(
+            "SELECT COLUMN_NAME, SUB_PART, NON_UNIQUE, INDEX_TYPE FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() "
+            "AND TABLE_NAME = 'client_problems' AND INDEX_NAME = %s ORDER BY SEQ_IN_INDEX",
+            (name,),
+        )
+        return cur.fetchall()
+
+    def _names(self, cur, name):
+        return [r["COLUMN_NAME"] for r in self._key(cur, name)]
+
+    @staticmethod
+    def _columns(cur):
+        cur.execute(
+            "SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, CHARACTER_SET_NAME, COLLATION_NAME FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'client_problems' AND COLUMN_NAME IN ('ip', 'duid', 'duid_key')"
+        )
+        return {r["COLUMN_NAME"]: r for r in cur.fetchall()}
+
+    @staticmethod
+    def _insert(cur, mac="", duid=None, ip="", scope=-1, kind="refused", generation=0):
+        cur.execute(
+            "INSERT INTO client_problems (server_id, generation, kind, mac, duid, duid_key, ip, subnet_id, scope_key, first_seen, last_seen) "
+            "VALUES (96, %s, %s, %s, %s, COALESCE(%s, ''), %s, NULL, %s, NOW(), NOW())",
+            (generation, kind, mac, duid, duid, ip, scope),
+        )
+
+    def _to_the_world_before(self, cur):
+        """Migration 46's end state: `ip` 15 wide, no DUID column, the six-column key."""
+        from jen.models.migrations import _column_missing, _index_exists
+
+        cur.execute("DELETE FROM client_problems")  # rows of two DUIDs are one key to the six-column key
+        if not _index_exists(cur, "client_problems", "uq_client_problem_gen"):
+            cur.execute(
+                "ALTER TABLE client_problems ADD UNIQUE KEY uq_client_problem_gen (server_id, generation, kind, mac, ip, scope_key)"
+            )
+        if _index_exists(cur, "client_problems", "uq_client_problem_duid"):
+            cur.execute("ALTER TABLE client_problems DROP INDEX uq_client_problem_duid")
+        for column in ("duid_key", "duid"):
+            if not _column_missing(cur, "client_problems", column):
+                cur.execute(f"ALTER TABLE client_problems DROP COLUMN {column}")
+        cur.execute("ALTER TABLE client_problems MODIFY COLUMN ip VARCHAR(15) NOT NULL DEFAULT ''")
+
+    def test_registered_and_applied(self):
+        by_version = {v: fn.__name__ for v, _d, fn in MIGRATIONS}
+        assert by_version[47] == "_m047_client_problems_ipv6" and by_version[46] == "_m046_subnet6_access"
+        assert MIGRATIONS[-1][0] >= 47 and 47 in applied_versions()
+
+    def test_the_columns(self):
+        with jen_db() as db, db.cursor() as cur:
+            cols = self._columns(cur)
+        assert cols["ip"]["COLUMN_TYPE"].lower() == "varchar(45)" and cols["ip"]["IS_NULLABLE"] == "NO"
+        assert cols["duid"]["COLUMN_TYPE"].lower() == "varchar(260)" and cols["duid"]["IS_NULLABLE"] == "YES"
+        assert cols["duid_key"]["COLUMN_TYPE"].lower() == "varchar(260)" and cols["duid_key"]["IS_NULLABLE"] == "NO"
+        assert str(cols["duid_key"]["COLUMN_DEFAULT"]).strip("'") == ""
+        for name in ("duid", "duid_key"):
+            # ASCII is what keeps the key under the 767 bytes a COMPACT or REDUNDANT table allows a column (measured: pass/q283/p/keylen.py)
+            assert (cols[name]["CHARACTER_SET_NAME"], cols[name]["COLLATION_NAME"]) == ("ascii", "ascii_bin"), name
+
+    def test_the_key_is_the_seven_columns_whole_and_the_old_keys_are_gone(self):
+        with jen_db() as db, db.cursor() as cur:
+            key = self._key(cur, "uq_client_problem_duid")
+            assert [r["COLUMN_NAME"] for r in key] == self.KEY
+            assert all(int(r["NON_UNIQUE"]) == 0 for r in key)
+            assert all(r["SUB_PART"] is None for r in key), "no column is in the key by a prefix"
+            assert {r["INDEX_TYPE"] for r in key} == {"BTREE"}, (
+                "an index of the columns themselves: MariaDB makes a unique key that is too long a HASH one without saying so"
+            )
+            assert self._names(cur, "uq_client_problem_gen") == [] and self._names(cur, "uq_client_problem") == []
+
+    def test_one_row_per_client_of_either_family(self):
+        import pymysql
+
+        with jen_db() as db, db.cursor() as cur:
+            # two DHCPv6 clients of one kind with no address and no subnet: under the six-column key they were ONE row
+            self._insert(cur, duid=self.LONGEST)
+            self._insert(cur, duid=self.OTHER_LONGEST)
+            self._insert(cur, duid="")  # a row about an address alone, with no address: its own
+            self._insert(cur, mac="aa:bb:cc:dd:ee:47", kind="nak")
+            self._insert(cur, duid=self.LONGEST, ip="2001:db8:ffff:ffff:ffff:ffff:ffff:ffff/128")  # 43 characters
+            self._insert(cur, duid=self.LONGEST, generation=1)
+            db.commit()
+            cur.execute("SELECT COUNT(*) AS n FROM client_problems WHERE server_id=96")
+            assert cur.fetchone()["n"] == 6
+            for again in (
+                {"duid": self.LONGEST},
+                {"duid": self.OTHER_LONGEST},
+                {"duid": ""},
+                {"mac": "aa:bb:cc:dd:ee:47", "kind": "nak"},
+            ):
+                with pytest.raises(pymysql.err.IntegrityError):
+                    self._insert(cur, **again)
+                db.rollback()
+            cur.execute("SELECT duid, ip FROM client_problems WHERE server_id=96 AND ip <> ''")
+            assert cur.fetchone() == {"duid": self.LONGEST, "ip": "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff/128"}
+
+    def test_a_row_from_before_is_a_dhcp4_row_and_is_not_touched(self):
+        from jen.models.migrations import _m047_client_problems_ipv6
+
+        with jen_db() as db, db.cursor() as cur:
+            self._to_the_world_before(cur)
+            cur.execute(
+                "INSERT INTO client_problems (server_id, generation, kind, mac, ip, subnet_id, scope_key, first_seen, last_seen, `count`, detail) "
+                "VALUES (96, 3, 'nak', 'aa:bb:cc:dd:ee:47', '10.45.0.9', 2, 2, '2026-12-01 00:00:00', '2026-12-02 00:00:00', 7, 'kept')"
+            )
+            db.commit()
+            _m047_client_problems_ipv6(db)
+            db.commit()
+            cur.execute(
+                "SELECT generation, kind, mac, duid, duid_key, ip, subnet_id, scope_key, `count`, detail FROM client_problems WHERE server_id=96"
+            )
+            assert cur.fetchall() == [
+                {
+                    "generation": 3,
+                    "kind": "nak",
+                    "mac": "aa:bb:cc:dd:ee:47",
+                    "duid": None,
+                    "duid_key": "",
+                    "ip": "10.45.0.9",
+                    "subnet_id": 2,
+                    "scope_key": 2,
+                    "count": 7,
+                    "detail": "kept",
+                }
+            ]
+
+    @pytest.mark.parametrize("done", range(len(STEPS) + 1))
+    def test_a_run_that_stops_after_any_statement_is_finished_by_the_next(self, done):
+        from jen.models.migrations import _m047_client_problems_ipv6
+
+        with jen_db() as db, db.cursor() as cur:
+            self._to_the_world_before(cur)
+            cur.execute(
+                "INSERT INTO client_problems (server_id, kind, mac, ip, subnet_id, scope_key, first_seen, last_seen) "
+                "VALUES (96, 'nak', 'aa:bb:cc:dd:ee:47', '', 1, 1, NOW(), NOW())"
+            )
+            db.commit()
+            for statement in self.STEPS[:done]:
+                cur.execute(statement)
+            db.commit()
+            if 0 < done < len(self.STEPS):
+                # at no point is the table without a unique key
+                assert self._names(cur, "uq_client_problem_gen") == self.GEN_KEY
+            _m047_client_problems_ipv6(db)
+            db.commit()
+            assert self._names(cur, "uq_client_problem_duid") == self.KEY
+            assert self._names(cur, "uq_client_problem_gen") == []
+            cols = self._columns(cur)
+            assert cols["ip"]["COLUMN_TYPE"].lower() == "varchar(45)" and set(cols) == {"ip", "duid", "duid_key"}
+            cur.execute("SELECT mac, duid, duid_key FROM client_problems WHERE server_id=96")
+            assert cur.fetchall() == [{"mac": "aa:bb:cc:dd:ee:47", "duid": None, "duid_key": ""}]
+
+    def test_a_key_of_its_name_with_the_wrong_columns_is_replaced(self):
+        from jen.models.migrations import _m047_client_problems_ipv6
+
+        with jen_db() as db, db.cursor() as cur:
+            cur.execute(
+                "ALTER TABLE client_problems ADD UNIQUE KEY uq_client_problem_gen (server_id, generation, kind, mac, ip, scope_key)"
+            )
+            cur.execute("ALTER TABLE client_problems DROP INDEX uq_client_problem_duid")
+            cur.execute(
+                "ALTER TABLE client_problems ADD UNIQUE KEY uq_client_problem_duid (server_id, generation, kind, mac, ip, scope_key)"
+            )
+            db.commit()
+            _m047_client_problems_ipv6(db)
+            db.commit()
+            assert self._names(cur, "uq_client_problem_duid") == self.KEY
+            assert self._names(cur, "uq_client_problem_gen") == []
+
+    def test_a_rerun_changes_nothing(self):
+        from jen.models.migrations import _m047_client_problems_ipv6
+
+        with jen_db() as db, db.cursor() as cur:
+            self._insert(cur, duid=self.LONGEST)
+            self._insert(cur, mac="aa:bb:cc:dd:ee:47", kind="nak")
+            db.commit()
+            before = (self._columns(cur), self._key(cur, "uq_client_problem_duid"))
+            _m047_client_problems_ipv6(db)
+            _m047_client_problems_ipv6(db)
+            db.commit()
+            assert (self._columns(cur), self._key(cur, "uq_client_problem_duid")) == before
+            cur.execute("SELECT COUNT(*) AS n FROM client_problems WHERE server_id=96")
+            assert cur.fetchone()["n"] == 2
+
+    def test_a_rerun_of_33_or_36_over_it_brings_no_older_key_back_and_deletes_no_row(self):
+        """Migration 33 DELETES every row when it does not find its key, and 36 adds the six-column key when it does not find it: both read 47's key as the
+        finished state (their guards, tightened in Q283 as Q178 tightened 33's for 36)."""
+        from jen.models.migrations import (
+            _client_problems_scope_state,
+            _m033_client_problems_scope_key,
+            _m036_client_problems_generation,
+        )
+
+        with jen_db() as db, db.cursor() as cur:
+            self._insert(cur, duid=self.LONGEST)
+            self._insert(cur, duid=self.OTHER_LONGEST)
+            cur.execute("REPLACE INTO settings (setting_key, setting_value) VALUES ('client_problems_wm:96', 'kept')")
+            db.commit()
+            try:
+                assert _client_problems_scope_state(cur) == (True, True)
+                _m033_client_problems_scope_key(db)
+                _m036_client_problems_generation(db)
+                db.commit()
+                assert self._names(cur, "uq_client_problem_duid") == self.KEY
+                assert self._names(cur, "uq_client_problem_gen") == [] and self._names(cur, "uq_client_problem") == []
+                cur.execute("SELECT COUNT(*) AS n FROM client_problems WHERE server_id=96")
+                assert cur.fetchone()["n"] == 2
+                cur.execute("SELECT setting_value FROM settings WHERE setting_key='client_problems_wm:96'")
+                assert cur.fetchone() == {"setting_value": "kept"}
+            finally:
+                cur.execute("DELETE FROM settings WHERE setting_key='client_problems_wm:96'")
+                db.commit()
+
+    def test_the_new_key_is_added_before_the_old_one_is_dropped(self):
+        import inspect
+
+        from jen.models import migrations
+
+        src = inspect.getsource(migrations._m047_client_problems_ipv6)
+        assert src.index("ADD UNIQUE KEY uq_client_problem_duid") < src.index("DROP INDEX uq_client_problem_gen")

@@ -502,3 +502,227 @@ class TestItIsOptIn:
 
         _user.set_global_setting("investigation_logging_enabled", "")
         assert inv.enabled() is False
+
+
+SERVER6 = {**SERVER, "api6_url": "http://10.0.0.5:8000"}
+ON6 = {**ON, "key": "1:dhcp6", "service": "dhcp6", "name": "kea-a (kea-dhcp6)", "conf": "/etc/kea/kea-dhcp6.conf"}
+
+
+@pytest.fixture
+def stubs6(monkeypatch):
+    """`stubs`, with a service that takes a daemon (the routes' calls for kea-dhcp6) and a server that has a kea-dhcp6 address."""
+    from jen.services import investigation_logging as inv
+
+    monkeypatch.setattr(extensions, "KEA_SERVERS", [dict(SERVER6)])
+    calls = []
+    ok = {"ok": True, "mode": "reload", "lines": ["✅ on"], "until": "2026-10-04T12:15:00+00:00"}
+    monkeypatch.setattr(
+        inv,
+        "turn_on",
+        lambda server, minutes, actor="", **kw: calls.append(("on", server["id"], minutes, actor, kw)) or dict(ok),
+    )
+    monkeypatch.setattr(
+        inv,
+        "turn_off",
+        lambda server, actor="", reason="", **kw: (
+            calls.append(("off", server["id"], actor, kw)) or {"ok": True, "mode": "reload", "lines": ["✅ off"]}
+        ),
+    )
+    monkeypatch.setattr(
+        inv, "forget", lambda server_id, actor="", **kw: calls.append(("forget", server_id, kw)) or True
+    )
+    monkeypatch.setattr(inv, "active", lambda now=None: [])
+    monkeypatch.setattr(inv, "enabled", lambda: True)
+    return calls
+
+
+def _ipv6(monkeypatch, on):
+    from jen.services import kea6
+
+    monkeypatch.setattr(kea6, "is_ipv6_enabled", lambda: on)
+
+
+class TestTheRouteTakesADaemon:
+    """7.4.0-beta.4 (Q283): `POST /servers/<id>/investigation-logging/<action>` takes the form field `service`, exactly `dhcp4` or `dhcp6`; a form that names none is
+    kea-dhcp4's, and the call made for it is the call that was always made. Who may press it is the same for both daemons."""
+
+    def test_a_form_that_names_kea_dhcp6_reaches_the_service_for_kea_dhcp6(self, logged_in_client, stubs6):
+        r = logged_in_client.post(
+            "/servers/1/investigation-logging/on", data={"minutes": "15", "back": "servers", "service": "dhcp6"}
+        )
+        assert r.status_code == 302 and r.headers["Location"].endswith("/servers")
+        logged_in_client.post("/servers/1/investigation-logging/off", data={"service": "dhcp6"})
+        assert stubs6 == [("on", 1, 15, "admin", {"service": "dhcp6"}), ("off", 1, "admin", {"service": "dhcp6"})]
+
+    @pytest.mark.parametrize("data", [{}, {"service": "dhcp4"}])
+    def test_a_form_that_names_none_or_kea_dhcp4_makes_the_call_it_always_made(self, logged_in_client, stubs6, data):
+        logged_in_client.post("/servers/1/investigation-logging/on", data={"minutes": "5", **data})
+        logged_in_client.post("/servers/1/investigation-logging/off", data=data)
+        assert stubs6 == [("on", 1, 5, "admin", {}), ("off", 1, "admin", {})]
+
+    @pytest.mark.parametrize("service", ["d2", "Dhcp6", "dhcp6 ", "", "dhcp4,dhcp6", "ctrl-agent"])
+    @pytest.mark.parametrize("action", ["on", "off"])
+    def test_any_other_service_is_a_400_and_the_service_is_not_called(self, logged_in_client, stubs6, service, action):
+        r = logged_in_client.post(
+            f"/servers/1/investigation-logging/{action}", data={"minutes": "5", "service": service}
+        )
+        assert r.status_code == 400 and stubs6 == []
+
+    def test_a_viewer_cannot_for_kea_dhcp6_either(self, client, db, stubs6):
+        from tests.conftest import restricted_client
+
+        restricted_client(client, db, allowed_subnets=None, role="viewer", username="_inv6_viewer")
+        r = client.post(
+            "/servers/1/investigation-logging/on", data={"minutes": "5", "service": "dhcp6"}, follow_redirects=True
+        )
+        assert b"admin access required" in r.data.lower() and stubs6 == []
+
+    def test_anonymous_is_sent_to_login_for_kea_dhcp6_too(self, client, stubs6):
+        r = client.post("/servers/1/investigation-logging/on", data={"minutes": "5", "service": "dhcp6"})
+        assert r.status_code in (301, 302, 308) and "login" in r.headers["Location"].lower() and stubs6 == []
+
+    def test_an_admin_scoped_to_some_subnets_cannot_for_kea_dhcp6_either(self, client, db, stubs6):
+        from tests.conftest import restricted_client
+
+        restricted_client(client, db, allowed_subnets=[1], role="admin", username="_inv6_scoped_admin")
+        r = client.post(
+            "/servers/1/investigation-logging/on", data={"minutes": "5", "service": "dhcp6"}, follow_redirects=True
+        )
+        assert b"needs access to all subnets" in r.data and stubs6 == []
+
+    def test_the_opt_in_switch_refuses_the_post_for_kea_dhcp6_as_for_kea_dhcp4(
+        self, logged_in_client, stubs6, monkeypatch
+    ):
+        from jen.services import investigation_logging as inv
+
+        monkeypatch.setattr(inv, "enabled", lambda: False)
+        r = logged_in_client.post(
+            "/servers/1/investigation-logging/on", data={"minutes": "5", "service": "dhcp6"}, follow_redirects=True
+        )
+        assert b"not switched on" in r.data and stubs6 == []
+
+    def test_without_a_csrf_token_the_post_is_refused_for_both_daemons(self, app, logged_in_client, stubs6):
+        original = app.config.get("WTF_CSRF_ENABLED", False)
+        app.config["WTF_CSRF_ENABLED"] = True
+        try:
+            for data in ({"minutes": "5"}, {"minutes": "5", "service": "dhcp6"}):
+                r = logged_in_client.post("/servers/1/investigation-logging/on", data=data)
+                assert r.status_code in (400, 403), (data, r.status_code)
+        finally:
+            app.config["WTF_CSRF_ENABLED"] = original
+        assert stubs6 == []
+
+    def test_forget_takes_the_daemon_the_same_way(self, logged_in_client, stubs6):
+        logged_in_client.post("/servers/investigation-logging/forget/1", data={"service": "dhcp6"})
+        logged_in_client.post("/servers/investigation-logging/forget/1", data={})
+        assert stubs6 == [("forget", 1, {"service": "dhcp6"}), ("forget", 1, {})]
+        assert (
+            logged_in_client.post("/servers/investigation-logging/forget/1", data={"service": "d2"}).status_code == 400
+        )
+
+
+class TestWhatThePagesShowForKeaDhcp6:
+    """Q283 (D11): the kea-dhcp6 controls are drawn with Jen's IPv6 switch on, for a server with SSH and a kea-dhcp6 address; a kea-dhcp6 session that is on is drawn
+    whatever the switch says; with the switch off and no kea-dhcp6 session the pages carry nothing of it."""
+
+    MARKS = (
+        "Investigation logging (kea-dhcp6)",
+        "Investigation logging for kea-dhcp6",
+        'name="service"',
+        "kea-dhcp6 logger",
+    )
+
+    def _servers_page(self, client, monkeypatch, server=SERVER6):
+        from jen.services import kea
+
+        entry = {"server": dict(server), "up": True, "ha_state": None, "version": "3.0.3", "role": "primary"}
+        monkeypatch.setattr(kea, "get_all_server_status", lambda: [entry])
+        return client.get("/servers").data.decode()
+
+    def test_with_ipv6_on_the_servers_page_offers_kea_dhcp6_its_own_buttons(
+        self, logged_in_client, stubs6, mock_kea, monkeypatch
+    ):
+        _ipv6(monkeypatch, True)
+        page = self._servers_page(logged_in_client, monkeypatch)
+        assert "Investigation logging (kea-dhcp6):" in page
+        assert page.count('<input type="hidden" name="service" value="dhcp6">') == 3, "one per duration"
+        assert page.count('name="minutes" value="15"') == 2, "kea-dhcp4's button and kea-dhcp6's"
+
+    def test_with_ipv6_on_the_trace_page_has_a_card_for_each_daemon(self, logged_in_client, stubs6, monkeypatch):
+        _ipv6(monkeypatch, True)
+        page = logged_in_client.get("/tools/trace").data.decode()
+        assert "Investigation logging for kea-dhcp6" in page
+        assert page.count('<input type="hidden" name="service" value="dhcp6">') == 3
+
+    @pytest.mark.parametrize("path", ["/servers", "/tools/trace"])
+    def test_with_ipv6_off_and_no_kea_dhcp6_session_the_page_has_nothing_of_it(
+        self, logged_in_client, stubs6, mock_kea, monkeypatch, path
+    ):
+        _ipv6(monkeypatch, False)
+        page = (
+            self._servers_page(logged_in_client, monkeypatch)
+            if path == "/servers"
+            else logged_in_client.get(path).data.decode()
+        )
+        assert "/servers/1/investigation-logging/on" in page, "kea-dhcp4's buttons are there as ever"
+        for mark in self.MARKS:
+            assert mark not in page, (path, mark)
+
+    def test_a_server_with_no_kea_dhcp6_address_is_offered_no_kea_dhcp6_button(
+        self, logged_in_client, stubs6, mock_kea, monkeypatch
+    ):
+        _ipv6(monkeypatch, True)
+        page = self._servers_page(logged_in_client, monkeypatch, server=SERVER)
+        for mark in self.MARKS:
+            assert mark not in page, mark
+
+    def test_with_the_opt_in_switch_off_no_kea_dhcp6_button_is_drawn(
+        self, logged_in_client, stubs6, mock_kea, monkeypatch
+    ):
+        from jen.services import investigation_logging as inv
+
+        _ipv6(monkeypatch, True)
+        monkeypatch.setattr(inv, "enabled", lambda: False)
+        assert 'name="service"' not in self._servers_page(logged_in_client, monkeypatch)
+
+    @pytest.mark.parametrize("ipv6", [True, False])
+    def test_a_kea_dhcp6_session_is_shown_with_its_turn_off_whatever_the_ipv6_switch_says(
+        self, logged_in_client, stubs6, mock_kea, monkeypatch, ipv6
+    ):
+        from jen.services import investigation_logging as inv
+
+        _ipv6(monkeypatch, ipv6)
+        monkeypatch.setattr(inv, "active", lambda now=None: [ON6])
+        page = self._servers_page(logged_in_client, monkeypatch)
+        assert "Investigation logging (kea-dhcp6):" in page
+        assert "Investigation logging is on for kea-a (kea-dhcp6)" in page, "the banner names the daemon"
+        off_forms = page.count('<input type="hidden" name="service" value="dhcp6">')
+        assert off_forms == 2, "the banner's Turn it off now and the card's Turn off, both for kea-dhcp6"
+        assert 'name="minutes" value="15"' in page, "kea-dhcp4 of the same server can still be turned on"
+
+    def test_a_kea_dhcp4_session_draws_no_kea_dhcp6_field_in_the_banner(
+        self, logged_in_client, stubs6, mock_kea, monkeypatch
+    ):
+        from jen.services import investigation_logging as inv
+
+        _ipv6(monkeypatch, False)
+        monkeypatch.setattr(inv, "active", lambda now=None: [ON])
+        page = self._servers_page(logged_in_client, monkeypatch)
+        assert "Investigation logging is on for kea-a</strong>" in page and 'name="service"' not in page
+
+    def test_a_scoped_admin_is_offered_nothing_for_kea_dhcp6(self, client, db, stubs6, mock_kea, monkeypatch):
+        from tests.conftest import restricted_client
+
+        _ipv6(monkeypatch, True)
+        restricted_client(client, db, allowed_subnets=[1], role="admin", username="_inv6_scoped_page")
+        assert "investigation-logging" not in self._servers_page(client, monkeypatch)
+
+    def test_the_settings_page_says_kea_dhcp6_needs_ipv6_only_where_ipv6_is_on(
+        self, logged_in_client, stubs6, monkeypatch
+    ):
+        _ipv6(monkeypatch, False)
+        off = logged_in_client.get("/settings/kea").data.decode()
+        _ipv6(monkeypatch, True)
+        on = logged_in_client.get("/settings/kea").data.decode()
+        assert "the same switch covers kea-dhcp6" in on and "the same switch covers kea-dhcp6" not in off
+        assert "kea-dhcp6 needs the helper at build 24 or later" in on

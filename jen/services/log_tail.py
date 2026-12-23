@@ -62,8 +62,8 @@ def clear() -> None:
 READ_TIMEOUT_S = 10  # the config read is bounded well below the log read's own: a host whose helper hangs costs one short wait, not a minute
 
 
-def _read_server_config(server: dict):
-    """The parsed config FILE of `server`'s kea-dhcp4 (`{"Dhcp4": ...}`), or None when it cannot be read - or when the host is recorded as having no helper, which is not
+def _read_server_config(server: dict, service: str = "dhcp4"):
+    """The parsed config FILE of `server`'s kea-dhcp4 (`{"Dhcp4": ...}`; `service="dhcp6"`: kea-dhcp6's, `{"Dhcp6": ...}`), or None when it cannot be read - or when the host is recorded as having no helper, which is not
     asked (`tail_log` refuses such a host without SSH too). Helper only, bounded, and recording no config revision: the answer is one value out of the file, asked every
     few minutes, and must neither write history nor race a write of Jen's own. The seam the tests replace: no unit test opens an SSH session for a log path."""
     from jen.services import capabilities as _caps
@@ -72,7 +72,7 @@ def _read_server_config(server: dict):
     c = _caps.for_server(server.get("id"), probe_kea=False)
     if c.helper_known and not c.helper:
         return None
-    return _host.read_config(server, "dhcp4", timeout=READ_TIMEOUT_S, helper_only=True, capture=False)
+    return _host.read_config(server, service, timeout=READ_TIMEOUT_S, helper_only=True, capture=False)
 
 
 def identity(server: dict) -> tuple:
@@ -84,8 +84,8 @@ def identity(server: dict) -> tuple:
 _identity = identity
 
 
-def path_for(server: dict, read: bool = True) -> str:
-    """Where `server`'s kea-dhcp4 writes the log Jen reads (`kea_log_trace.log_path_for` of the config file on that host), "" when neither the logger's file nor `[kea]
+def path_for(server: dict, read: bool = True, service: str = "dhcp4") -> str:
+    """(Q283: `service="dhcp6"` asks for kea-dhcp6's, kept under its own cache key.) Where `server`'s kea-dhcp4 writes the log Jen reads (`kea_log_trace.log_path_for` of the config file on that host), "" when neither the logger's file nor `[kea]
     dhcp4_log_path` is one the helper would read. One config read per server per `PATH_TTL_S`, kept only while the server's host, user and config path are the ones it was
     read for. A config that cannot be read is the configured path - what every reader used before - kept for `FAIL_TTL_S` only, so one SSH blip does not choose the file for
     two minutes. `read=False` never opens a session: the cached answer, else the configured path (a page that only SHOWS the path)."""
@@ -93,41 +93,42 @@ def path_for(server: dict, read: bool = True) -> str:
 
     sid = server.get("id")
     who = _identity(server)
+    slot = sid if service == "dhcp4" else (sid, service)  # kea-dhcp4's key is what it always was
     while True:
         with _lock:
-            hit = _paths.get(sid)
+            hit = _paths.get(slot)
             if hit and hit[2] == who and time.monotonic() - hit[0] < hit[3]:
                 return hit[1]
             if not read:
-                return _klt.log_path_for(None)
-            pending = _flying_paths.get((sid, who))
+                return _klt.log_path_for(None, service)
+            pending = _flying_paths.get((slot, who))
             leader = pending is None
             if leader:
-                pending = _flying_paths[(sid, who)] = threading.Event()
+                pending = _flying_paths[(slot, who)] = threading.Event()
             generation = _generation
         if not leader:
             pending.wait()  # the first reader's config read answers this one too (it re-checks the cache above)
             continue
         try:
             try:
-                cfg = _read_server_config(server)
+                cfg = _read_server_config(server) if service == "dhcp4" else _read_server_config(server, service)
             except Exception as e:
                 logger.warning(
                     f"log_tail: could not read {server.get('name')}'s config to find its log: {type(e).__name__}: {e}"
                 )
                 cfg = None
-            path = _klt.log_path_for(cfg)
+            path = _klt.log_path_for(cfg, service)
             with _lock:
                 if (
                     generation == _generation
                 ):  # a clear() while the read was in flight: it was read under a configuration that has since changed
                     if len(_paths) > 64:
                         _paths.clear()
-                    _paths[sid] = (time.monotonic(), path, who, PATH_TTL_S if cfg is not None else FAIL_TTL_S)
+                    _paths[slot] = (time.monotonic(), path, who, PATH_TTL_S if cfg is not None else FAIL_TTL_S)
             return path
         finally:
             with _lock:
-                _flying_paths.pop((sid, who), None)
+                _flying_paths.pop((slot, who), None)
             pending.set()
 
 

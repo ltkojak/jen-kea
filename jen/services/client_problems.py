@@ -45,6 +45,16 @@ watermark are ONE transaction, committed BEFORE any network I/O. The send follow
 database failure after the send is "attempted, outcome unknown": the attempt and the watermark are already on disk, the same lines are never counted twice, and the
 alert is retried no sooner than the 30-minute rule says - never a second alert at once and never a count of the same lines again. TIME: the sweep's `now` is in whole
 seconds (the columns are DATETIME(0)).
+
+IPv6 (Q283, D18; migration 47). While IPv6 is on (`kea6.is_ipv6_enabled()`), and only then, each server gets a SECOND pass over kea-dhcp6's own log
+(`log_tail.path_for(server, service="dhcp6")`, `kea_log_trace6.problem_events6`) and the lease half reads declined IPv6 leases and reservations by DUID whose
+address or prefix a different DUID holds, through the door's IPv6 readers. A DHCPv6 client is its DUID (D21), never a MAC: such a row has `mac` '' and `duid` the
+DUID as lowercase hex ('' for a row about an address alone); a DHCPv4 row has `duid` NULL, which is how the two families are told apart everywhere - in the
+unique key (`duid_key`), in every statement of the sweep (`(duid IS NOT NULL) = %s`) and in what a reader may see (`scope_clause`). A row's `subnet_id` is an
+IPv6 subnet id for a DHCPv6 row (a numbering of its own), so a reader's IPv4 subnets never admit it: it is shown to an account that may see that IPv6 subnet
+(`access.accessible_subnet6_map`, the rule of Q280). The kea-dhcp6 pass has its own watermark (`client_problems_wm6:<id>`), converts times with the offset the
+host's kea-dhcp4 log was measured at (one host, one clock; zero until then) and records nothing in the per-server read status Health shows, which stays
+kea-dhcp4's: a kea-dhcp6 that logs to stdout (the packaged configuration) is not a missed read. With IPv6 off none of this runs and no DHCPv6 row is shown.
 """
 
 from __future__ import annotations
@@ -59,6 +69,7 @@ import pymysql
 from jen import extensions
 from jen.services import kea_host as _host
 from jen.services import kea_log_trace as _klt
+from jen.services import kea_log_trace6 as _klt6
 from jen.services import kea_store as __store
 from jen.services import log_tail as _log_tail
 from jen.services.text import is_whole
@@ -69,9 +80,13 @@ LOG_KINDS = _klt.LOG_PROBLEM_KINDS
 DB_KINDS = ("declined-lease", "reservation-held")
 ALL_KINDS = LOG_KINDS + DB_KINDS
 DB_SERVER_ID = 0  # the two database kinds belong to no one server's log
+#: (Q283) the kinds kea-dhcp6's log gives a client, and the ones among them that kea-dhcp4 has no row for ("refused": DHCPv6 has no NAK)
+LOG_KINDS6 = _klt6.LOG_PROBLEM_KINDS6
+KINDS6_ONLY = tuple(k for k in LOG_KINDS6 if k not in LOG_KINDS)
 
 KIND_LABELS = {
     "nak": "NAK",
+    "refused": "Request refused",
     "decline": "Declined an address",
     "drop": "Packet dropped",
     "subnet-selection-failed": "No subnet matched",
@@ -81,6 +96,7 @@ KIND_LABELS = {
 }
 KIND_HELP = {
     "nak": "Kea answered the client's request with a DHCPNAK - it asked for an address it may not have.",
+    "refused": "kea-dhcp6 gave the client no address or prefix. DHCPv6 has no NAK: a refusal is a failed allocation or a status code in the answer.",
     "decline": "The client told Kea the address it was offered is already in use (DHCPDECLINE).",
     "drop": "Kea dropped the client's packet (DEBUG logging only).",
     "subnet-selection-failed": "Kea could not choose a subnet for the client's packet (DEBUG logging only).",
@@ -122,6 +138,17 @@ def _now() -> datetime:
 # ── Pure ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 
+def kinds(ipv6: bool) -> tuple:
+    """The kinds a reader is offered: kea-dhcp4's and the lease database's, and kea-dhcp6's own while IPv6 is on."""
+    return ALL_KINDS + KINDS6_ONLY if ipv6 else ALL_KINDS
+
+
+def _ipv6_on() -> bool:
+    from jen.services import kea6
+
+    return bool(kea6.is_ipv6_enabled())
+
+
 def threshold() -> int:
     try:
         return max(1, int(extensions.CLIENT_PROBLEM_THRESHOLD))
@@ -135,8 +162,10 @@ def collect(
     window: timedelta = THRESHOLD_WINDOW,
     now: datetime | None = None,
     subnet_of=None,
+    client_of=None,
 ):
-    """Pure: what a sweep adds from one server's `problem_events`. Returns `(groups, recent, new_watermark)`:
+    """Pure: what a sweep adds from one server's `problem_events`. Returns `(groups, recent, new_watermark)`. The client of an event is its `mac`;
+    `client_of(event)` names it otherwise (Q283: the kea-dhcp6 pass passes the event's DUID, and "mac" below then reads "DUID"):
 
       groups  {(kind, mac, ip, subnet_id): {"new": events newer than the watermark, "first_ts", "last_ts", "detail", "subnet_id"}}  - only
               groups with something new; the timestamps are the events' OWN (`uts`, UTC, when the sweep converted them; else `ts`). The
@@ -162,17 +191,18 @@ def collect(
 
     anchor = now if now is not None else max(when(e) for e in events)
     where = subnet_of or (lambda event: event.get("subnet_id"))
+    who = client_of or (lambda event: event["mac"])
     groups: dict = {}
     recent: dict = {}
     for e in events:
         if when(e) >= anchor - window:
-            key = (e["kind"], e["mac"], where(e))
+            key = (e["kind"], who(e), where(e))
             recent[key] = recent.get(key, 0) + 1
         if watermark is not None and e["ts"] <= watermark:
             continue
         subnet = where(e)
         g = groups.setdefault(
-            (e["kind"], e["mac"], e["ip"], subnet),
+            (e["kind"], who(e), e["ip"], subnet),
             {"new": 0, "first_ts": when(e), "last_ts": when(e), "detail": e["detail"], "subnet_id": subnet},
         )
         g["new"] += 1
@@ -275,13 +305,70 @@ def from_held(rows: list[dict]) -> list[dict]:
     return out
 
 
+def from_declined6(rows: list[dict], now: datetime) -> list[dict]:
+    """Pure (Q283): IPv6 lease rows of the door (`kea_store/lease6.py`) -> problem entries for the ones in state 1 that have not ended. Kea clears the
+    declining client, so the entry is about the ADDRESS alone: its `duid` is ''."""
+    out = []
+    for r in rows:
+        ip = (r.get("address") or "").strip()
+        if r.get("state") != 1 or not ip:
+            continue
+        if r.get("expire") is not None and r["expire"] <= now:
+            continue
+        out.append(
+            {
+                "kind": "declined-lease",
+                "duid": "",
+                "ip": ip,
+                "subnet_id": r.get("subnet_id") or None,
+                "detail": f"{ip} was declined by a client and Kea is holding it out of service",
+            }
+        )
+    return out
+
+
+def from_held6(reservations: list[dict], leases: list[dict]) -> list[dict]:
+    """Pure (Q283): IPv6 reservation rows (`kea_store/host6.py`) and IPv6 lease rows -> problem entries, about the client a reservation by DUID is FOR
+    when an address or a prefix it names is currently leased to a different DUID. A reservation by another identifier is not judged (its client's DUID
+    is not known from the reservation). The subnet is the lease's own when the reservation is global (subnet 0)."""
+    current = {(r.get("lease_type") == 2, r.get("address")): r for r in leases if not r.get("expired")}
+    out = []
+    for h in reservations:
+        duid = (h.get("identifier_hex") or "").lower()
+        if h.get("id_name") != "duid" or not duid:
+            continue
+        for entry in h.get("reservations") or []:
+            is_prefix = entry.get("type") == 2
+            lease = current.get((is_prefix, entry.get("address")))
+            holder = (lease.get("duid_hex") or "").lower() if lease else ""
+            if lease is None or holder == duid:
+                continue
+            ip = entry["address"] + (f"/{entry['prefix_len']}" if is_prefix and entry.get("prefix_len") else "")
+            out.append(
+                {
+                    "kind": "reservation-held",
+                    "duid": duid,
+                    "ip": ip,
+                    "subnet_id": h.get("subnet_id") or lease.get("subnet_id") or None,
+                    "detail": f"its reserved {ip} is leased to {('DUID ' + holder) if holder else 'a different client'}",
+                }
+            )
+    return out
+
+
+def client_who(mac: str, duid, ip: str) -> str:
+    """Pure: what `/client?q=` is given for a row: the MAC, else `duid:<hex>` (the spelling `client_subject.detect_kind` takes for any DUID), else the address."""
+    return mac or (f"duid:{duid}" if duid else "") or ip or ""
+
+
 def group_by_client(rows: list[dict]) -> list[dict]:
     """Pure: open problem rows (newest `last_seen` first) -> one entry per client, newest first:
-    {who, mac, ip, kinds: [{kind, label, count, server_id, ip, detail, last_seen}], total, last_seen, first_seen, server_ids}.
-    A client is its MAC; a row with no MAC (a declined lease) is its address."""
+    {who, mac, duid, family, ip, kinds: [{kind, label, count, server_id, ip, detail, last_seen}], total, last_seen, first_seen, server_ids}.
+    A client is its MAC; a row with no MAC (a declined lease) is its address. (Q283) A DHCPv6 client is its DUID (`who` is `duid:<hex>`), and a DHCPv6
+    row with no DUID is its address; `family` is "v6" for a row whose `duid` is not NULL."""
     clients: dict[str, dict] = {}
     for r in rows:
-        who = r.get("mac") or r.get("ip") or ""
+        who = client_who(r.get("mac") or "", r.get("duid"), r.get("ip") or "")
         if not who:
             continue
         c = clients.setdefault(
@@ -289,6 +376,8 @@ def group_by_client(rows: list[dict]) -> list[dict]:
             {
                 "who": who,
                 "mac": r.get("mac") or "",
+                "duid": r.get("duid") or "",
+                "family": "v6" if r.get("duid") is not None else "v4",
                 "ip": r.get("ip") or "",
                 "kinds": [],
                 "total": 0,
@@ -342,15 +431,16 @@ def server_name(server_id) -> str:
 # ── Impure: the settings-table watermark and the two databases ─────────────────────────────────────────────────────────────
 
 
-def _wm_key(server_id) -> str:
-    return f"client_problems_wm:{server_id}"
+def _wm_key(server_id, v6: bool = False) -> str:
+    """(Q283) kea-dhcp6's log has a watermark of its own: it is another file with another newest line."""
+    return f"client_problems_wm6:{server_id}" if v6 else f"client_problems_wm:{server_id}"
 
 
-def _wm_get(server_id) -> datetime | None:
+def _wm_get(server_id, v6: bool = False) -> datetime | None:
     from jen.models import db as __db
 
     with __db.jen_db() as db, db.cursor() as cur:
-        cur.execute("SELECT setting_value FROM settings WHERE setting_key=%s", (_wm_key(server_id),))
+        cur.execute("SELECT setting_value FROM settings WHERE setting_key=%s", (_wm_key(server_id, v6),))
         row = cur.fetchone()
     if not row or not row.get("setting_value"):
         return None
@@ -360,11 +450,11 @@ def _wm_get(server_id) -> datetime | None:
         return None
 
 
-def _wm_set_on(cur, server_id, value: datetime) -> None:
+def _wm_set_on(cur, server_id, value: datetime, v6: bool = False) -> None:
     """The watermark, written on the CALLER's cursor so it is part of the caller's transaction (the sweep's, Q172)."""
     cur.execute(
         "INSERT INTO settings (setting_key, setting_value) VALUES (%s, %s) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)",
-        (_wm_key(server_id), value.isoformat()),
+        (_wm_key(server_id, v6), value.isoformat()),
     )
 
 
@@ -388,10 +478,10 @@ _DROPPED_KEY = "client_problems_dropped"
 
 
 def _cap_new_keys(
-    cur, server_id, groups: dict, limit: int = MAX_NEW_KEYS_PER_SWEEP, generation: int = 0
+    cur, server_id, groups: dict, limit: int = MAX_NEW_KEYS_PER_SWEEP, generation: int = 0, v6: bool = False
 ) -> tuple[dict, int]:
     """(groups to record, number of NEW groups dropped). A group whose (kind, mac, ip, subnet) already has a row for this server is never dropped; of
-    the new ones the `limit` with the newest `last_ts` are kept."""
+    the new ones the `limit` with the newest `last_ts` are kept. (Q283) `v6`: the groups are kea-dhcp6's, their client a DUID, looked up among the DHCPv6 rows."""
     # the empty MAC is a key like any other (a NAK with no client address): it was left out of the lookup, so every such group read as NEW each sweep (v5.69.0-beta.5, Q174)
     macs = sorted({key[1] or "" for key in groups})
     existing = set()
@@ -399,10 +489,13 @@ def _cap_new_keys(
         chunk = macs[i : i + 500]
         marks = ",".join(["%s"] * len(chunk))
         cur.execute(
-            f"SELECT kind, mac, ip, scope_key FROM client_problems WHERE server_id=%s AND generation=%s AND mac IN ({marks})",  # nosec B608 - %s placeholders only
-            (server_id, generation, *chunk),
+            "SELECT kind, mac, duid_key, ip, scope_key FROM client_problems WHERE server_id=%s AND generation=%s AND (duid IS NOT NULL) = %s "  # nosec B608 - %s placeholders only
+            f"AND {'duid_key' if v6 else 'mac'} IN ({marks})",
+            (server_id, generation, int(v6), *chunk),
         )
-        existing |= {(r["kind"], r["mac"] or "", r["ip"], r["scope_key"]) for r in cur.fetchall()}
+        existing |= {
+            (r["kind"], (r["duid_key"] if v6 else r["mac"]) or "", r["ip"], r["scope_key"]) for r in cur.fetchall()
+        }
     new = [k for k in groups if (k[0], k[1] or "", k[2], -1 if k[3] is None else k[3]) not in existing]
     if len(new) <= limit:
         return groups, 0
@@ -413,6 +506,7 @@ def _cap_new_keys(
 
 _SERVER_KEY_PREFIXES = (
     "client_problems_wm:",
+    "client_problems_wm6:",  # (Q283) kea-dhcp6's log: removed with a removed server, and started afresh with a replaced host, as the rest
     "client_problems_read:",
     "client_problems_err:",
     "client_problems_miss:",
@@ -684,6 +778,51 @@ def event_subnet(ip: str, selected: int | None) -> int | None:
     return selected if selected is not None else None
 
 
+def event_subnet6(ip: str, selected: int | None) -> int | None:
+    """(Q283) `event_subnet` for a DHCPv6 event: the IPv6 subnet (of the unfiltered map) whose prefix holds its address or delegated prefix - the longest
+    where two do - else the subnet kea-dhcp6 selected for the very packet, else None. An IPv6 subnet id, a numbering of its own."""
+    import ipaddress
+
+    if ip:
+        try:
+            addr = ipaddress.IPv6Network(str(ip).strip(), strict=False).network_address
+        except ValueError:
+            addr = None
+        best = None
+        for sid, info in (extensions.SUBNET6_MAP or {}).items() if addr is not None else ():
+            try:
+                net = ipaddress.IPv6Network((info or {}).get("cidr") or "", strict=False)
+            except ValueError:
+                continue
+            if addr in net and (best is None or net.prefixlen > best[0]):
+                best = (net.prefixlen, int(sid))
+        if best is not None:
+            return best[1]
+    return selected if selected is not None else None
+
+
+def _state6(now: datetime) -> tuple[list[dict], tuple]:
+    """(Q283) The two lease-database kinds for IPv6, through the door: (entries, the kinds whose evidence was READ). One read of every IPv6 lease, in any
+    state, answers both. A lease read that is refused raises (nothing is opened or resolved); reservations that could not be read leave
+    held-by-another as it was, as for IPv4 (Q270, BS22)."""
+    from jen.services import kea_store
+
+    # every subnet: the sweep is background work for the whole install; a reader of `client_problems` is restricted where it reads
+    leases = kea_store.lease6_page(kea_store.Lease6Query(show_expired=True), scope=kea_store.Scope.ALL).rows
+    entries = from_declined6(leases, now)[:MAX_DB_ROWS]
+    read = ["declined-lease"]
+    try:
+        reservations = kea_store.reservations6(scope=kea_store.Scope.ALL, complete=True).rows
+    except kea_store.StoreUnavailable as e:
+        logger.warning(
+            f"client_problems: IPv6 reservations could not be read, so held-by-another is left as it was: {e.sentence}"
+        )
+    else:
+        entries += from_held6(list(reservations), leases)[:MAX_DB_ROWS]
+        read.append("reservation-held")
+    return entries, tuple(read)
+
+
 def _lease_expiries(ips: list[str]) -> dict:
     """{ip: lease row's `expire` as naive UTC} for up to MAX_CLOCK_LEASES addresses (the clock-offset measurement)."""
     import ipaddress
@@ -784,9 +923,10 @@ def clock_notes() -> list[dict]:
 # the rows already count; the baseline upsert never adds to an unresolved row, so a harmless edit to a server's SSH settings does not double every count
 _UPSERT_LOG_BASELINE = None  # (built below, from _UPSERT_LOG)
 
+# (Q283) `duid` is NULL for a DHCPv4 row and the DUID ('' for an address alone) for a DHCPv6 one; `duid_key` = COALESCE(duid, '') is the unique key's part
 _UPSERT_LOG = (
-    "INSERT INTO client_problems (server_id, generation, kind, mac, ip, subnet_id, scope_key, first_seen, last_seen, `count`, detail) "
-    "VALUES (%s, %s, %s, %s, %s, %s, COALESCE(%s, -1), %s, %s, %s, %s) "
+    "INSERT INTO client_problems (server_id, generation, kind, mac, duid, duid_key, ip, subnet_id, scope_key, first_seen, last_seen, `count`, detail) "
+    "VALUES (%s, %s, %s, %s, %s, COALESCE(%s, ''), %s, %s, COALESCE(%s, -1), %s, %s, %s, %s) "
     "ON DUPLICATE KEY UPDATE "
     "`count` = IF(resolved_at IS NULL, `count` + VALUES(`count`), VALUES(`count`)), "
     "first_seen = IF(resolved_at IS NULL, first_seen, VALUES(first_seen)), "
@@ -806,8 +946,8 @@ assert _UPSERT_LOG_BASELINE != _UPSERT_LOG
 # (Q144 had the newest event reassign it, which carried one subnet's history and qualification onto another subnet's row.)
 
 _UPSERT_STATE = (
-    "INSERT INTO client_problems (server_id, generation, kind, mac, ip, subnet_id, scope_key, first_seen, last_seen, `count`, detail) "
-    "VALUES (%s, 0, %s, %s, %s, %s, COALESCE(%s, -1), %s, %s, 1, %s) "  # the lease-database kinds (server 0) are always generation 0
+    "INSERT INTO client_problems (server_id, generation, kind, mac, duid, duid_key, ip, subnet_id, scope_key, first_seen, last_seen, `count`, detail) "
+    "VALUES (%s, 0, %s, %s, %s, COALESCE(%s, ''), %s, %s, COALESCE(%s, -1), %s, %s, 1, %s) "  # the lease-database kinds (server 0) are always generation 0
     "ON DUPLICATE KEY UPDATE "
     "first_seen = IF(resolved_at IS NULL, first_seen, VALUES(first_seen)), "
     "alerted_at = IF(resolved_at IS NULL, alerted_at, NULL), "
@@ -818,12 +958,40 @@ _UPSERT_STATE = (
 )
 
 
-def _send_alert(server_id, kind, mac, ip, subnet_id, recent, qualified_at=None) -> list:
+def _send_alert(server_id, kind, mac, ip, subnet_id, recent, qualified_at=None, duid=None) -> list:
     """Send the alert and return what each ELIGIBLE channel answered: [(channel_type, ok, error)] - empty when no channel was eligible.
     `recent` and `qualified_at` are the PERSISTED qualification (the count when the key first crossed the threshold, and when), so a
-    retry says what the first attempt would have said."""
+    retry says what the first attempt would have said.
+
+    (Q283) `duid` not None: the client is a DHCPv6 one and `subnet_id` an IPv6 subnet id. The message names the DUID and the family (the default
+    template's text is `body`, as every alert about IPv6 since Q278; a template the operator wrote is rendered with the DUID where the MAC goes), and a
+    channel limited to some subnets receives it only through the IPv4 subnet the IPv6 one is paired with (`access.paired_v4_id`), never by the IPv6
+    subnet's own number, which is no IPv4 subnet's."""
     from jen.services import alerts as _alerts
 
+    if duid is not None:
+        from jen.services import access as _access
+
+        who = client_who("", duid, ip)
+        label = KIND_LABELS.get(kind, kind)
+        at = (qualified_at or _now()).strftime("%Y-%m-%d %H:%M")
+        server = _alerts.safe_text(server_name(server_id))
+        name = f"duid:{duid}" if duid else ""
+        return _alerts.send_alert(
+            "client_problems",
+            subnet_id=_access.paired_v4_id(subnet_id) if subnet_id is not None else None,
+            body=(
+                f"Client (DHCPv6): {(name + ' ' + ip).strip()}\nWhat: {label}, {recent} in the last hour (as of {at} UTC)\n"
+                f"Server: {server} (kea-dhcp6)\nInvestigate: /client?q={who}"
+            ),
+            mac=name,
+            ip=ip,
+            kind=label,
+            count=recent,
+            at=at,
+            server=server,
+            investigate=f"/client?q={who}",
+        )
     who = mac or ip
     return _alerts.send_alert(
         "client_problems",
@@ -860,7 +1028,11 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
     with _lock:
         if servers is None:
             servers = [s for s in extensions.KEA_SERVERS or [] if s.get("ssh_host")]
-        for server in servers:
+        v6_on = _ipv6_on()
+        # (Q283) kea-dhcp4's log of each server, and after it kea-dhcp6's while IPv6 is on. In a kea-dhcp6 pass (`v6`) the client of an event, a group and a
+        # row is a DUID (`who`), stored in `duid` / `duid_key` with `mac` ''; in a kea-dhcp4 pass it is the MAC, with `duid` NULL and `duid_key` ''
+        passes = [(srv, v6) for srv in servers for v6 in ((False, True) if v6_on else (False,))]
+        for server, v6 in passes:
             sid = server.get("id")
             log_read = (
                 False  # the miss counter is about the LOG: a database failure after a good read is not a missed read
@@ -872,7 +1044,7 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
                 gen = _generation(sid)
                 # v5.69.0-beta.6 (Q175): the file the server's own logger writes, else the configured one - the one definition every reader of this log shares. "" (no
                 # file the host would read) is a missing log without asking the host, and the path tried is recorded either way, for the Health row to name
-                log_path = _log_tail.path_for(server)
+                log_path = _log_tail.path_for(server, service="dhcp6") if v6 else _log_tail.path_for(server)
                 res = (
                     _host.tail_log(server, log_path, TAIL_LINES, timeout=TAIL_TIMEOUT_S, helper_only=True)
                     if log_path
@@ -881,30 +1053,41 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
                 if not res.get("ok"):
                     # a failure to open SSH at all is `transport`, whatever code the tail wrapper gave it: Health keeps its SSH advice for exactly that
                     code = "transport" if res.get("transport") else str(res.get("code") or "error")
+                    if v6:
+                        # a kea-dhcp6 that logs to stdout (the packaged configuration), or a host that runs none, is not a failure of the sweep; and the
+                        # read status Health shows for this server stays kea-dhcp4's
+                        if code != "missing":
+                            summary["errors"].append(f"{server.get('name')} (kea-dhcp6): {code}")
+                        continue
                     summary["errors"].append(f"{server.get('name')}: {code}")
                     _note_server(sid, False, code, now, log_path or "-")
                     continue
                 log_read = True
-                wm = _wm_get(sid)
+                wm = _wm_get(sid, v6)
                 lines = res.get("lines", [])
-                offset_s, _how = server_clock(sid, lines)
+                # one host, one clock: kea-dhcp6's lines are converted with the offset measured from kea-dhcp4's (zero until there is one)
+                offset_s = (_clock_get(sid) or 0.0) if v6 else server_clock(sid, lines)[0]
                 # the events' OWN times, in UTC; anything older than a day is history the inbox would resolve at once
-                everything = shift_events(_klt.problem_events(lines), offset_s, now)
+                everything = shift_events(
+                    _klt6.problem_events6(lines) if v6 else _klt.problem_events(lines), offset_s, now
+                )
                 events = [e for e in everything if e["uts"] >= now - RESOLVE_AFTER]
                 subnets: dict = {}
 
-                def subnet_of(e, subnets=subnets):
+                def subnet_of(e, subnets=subnets, v6=v6):
                     k = (e["ip"], e.get("subnet_id"))
                     if k not in subnets:
-                        subnets[k] = event_subnet(*k)
+                        subnets[k] = event_subnet6(*k) if v6 else event_subnet(*k)
                     return subnets[k]
 
-                groups, recent, new_wm = collect(events, wm, now=now, subnet_of=subnet_of)
+                groups, recent, new_wm = collect(
+                    events, wm, now=now, subnet_of=subnet_of, client_of=(lambda e: e["duid"]) if v6 else None
+                )
                 if wm is None:
                     # the first read sets the watermark from EVERYTHING it saw (old events and ordinary lines too), so the sweep after it
                     # is a normal one and its alerts are not suppressed for want of a mark
                     seen = [e["ts"] for e in everything]
-                    newest_line = _klt.newest_ts(lines)
+                    newest_line = _klt6.newest_ts6(lines) if v6 else _klt.newest_ts(lines)
                     if newest_line is not None:
                         seen.append(newest_line)
                     if seen:
@@ -912,16 +1095,19 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
                 first_sweep = wm is None  # a server's first read sets the watermark and records; a backlog is not news
                 alerts_due = []
                 with __db.jen_db() as db, db.cursor() as cur:
-                    groups, dropped = _cap_new_keys(cur, sid, groups, generation=gen)
+                    # (the family is named only for the kea-dhcp6 pass: the kea-dhcp4 pass calls it exactly as it did)
+                    groups, dropped = _cap_new_keys(cur, sid, groups, generation=gen, **({"v6": True} if v6 else {}))
                     summary["dropped_keys"] += dropped
-                    for (kind, mac, ip, subnet_id), g in groups.items():
+                    for (kind, who, ip, subnet_id), g in groups.items():
                         cur.execute(
                             _UPSERT_LOG_BASELINE if first_sweep else _UPSERT_LOG,
                             (
                                 sid,
                                 gen,
                                 kind,
-                                mac,
+                                "" if v6 else who,
+                                who if v6 else None,
+                                who if v6 else None,
                                 ip,
                                 subnet_id,
                                 subnet_id,
@@ -939,17 +1125,21 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
                     # client to have more trouble and without needing the qualifying lines to still be in the 1000-line tail.
                     keys = {(k, m, s) for (k, m, _ip, s) in groups}
                     cur.execute(
-                        "SELECT kind, mac, subnet_id FROM client_problems WHERE server_id=%s AND generation=%s AND resolved_at IS NULL "
+                        "SELECT kind, mac, duid_key, subnet_id FROM client_problems WHERE server_id=%s AND generation=%s AND resolved_at IS NULL "
+                        "AND (duid IS NOT NULL) = %s "
                         "AND alerted_at IS NULL AND (alert_attempted_at IS NOT NULL OR qualified_at IS NOT NULL)",
-                        (sid, gen),
+                        (sid, gen, int(v6)),
                     )
-                    keys |= {(r["kind"], r["mac"], r["subnet_id"]) for r in cur.fetchall()}
-                    for kind, mac, subnet in keys:
+                    keys |= {(r["kind"], r["duid_key"] if v6 else r["mac"], r["subnet_id"]) for r in cur.fetchall()}
+                    for kind, who, subnet in keys:
+                        # the row's two client columns: a DHCPv6 row is (mac '', duid_key the DUID), a DHCPv4 row (the MAC, duid_key '')
+                        mac, dkey = ("", who) if v6 else (who, "")
                         cur.execute(
                             "SELECT ip, alerted_at, alert_attempted_at, qualified_at, qualified_count FROM client_problems "
-                            "WHERE server_id=%s AND generation=%s AND kind=%s AND mac=%s AND subnet_id <=> %s AND resolved_at IS NULL "
+                            "WHERE server_id=%s AND generation=%s AND kind=%s AND mac=%s AND duid_key=%s AND (duid IS NOT NULL) = %s "
+                            "AND subnet_id <=> %s AND resolved_at IS NULL "
                             "ORDER BY last_seen DESC",
-                            (sid, gen, kind, mac, subnet),
+                            (sid, gen, kind, mac, dkey, int(v6), subnet),
                         )
                         rows = cur.fetchall()
                         if not rows or any(
@@ -965,21 +1155,21 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
                             # 24 hours undelivered: the qualification is dropped, and the key must earn it again from the tail
                             cur.execute(
                                 "UPDATE client_problems SET qualified_at=NULL, qualified_count=NULL WHERE server_id=%s AND generation=%s AND kind=%s "
-                                "AND mac=%s AND subnet_id <=> %s AND resolved_at IS NULL",
-                                (sid, gen, kind, mac, subnet),
+                                "AND mac=%s AND duid_key=%s AND (duid IS NOT NULL) = %s AND subnet_id <=> %s AND resolved_at IS NULL",
+                                (sid, gen, kind, mac, dkey, int(v6), subnet),
                             )
                             qualified = None
                         if qualified is not None:
                             q_at, q_count = qualified["qualified_at"], qualified["qualified_count"]
                         else:
-                            current = recent.get((kind, mac, subnet), 0)
+                            current = recent.get((kind, who, subnet), 0)
                             if first_sweep or current < threshold():
                                 continue
                             q_at, q_count = now, current
                             cur.execute(
                                 "UPDATE client_problems SET qualified_at=%s, qualified_count=%s WHERE server_id=%s AND generation=%s AND kind=%s "
-                                "AND mac=%s AND subnet_id <=> %s AND resolved_at IS NULL",
-                                (q_at, q_count, sid, gen, kind, mac, subnet),
+                                "AND mac=%s AND duid_key=%s AND (duid IS NOT NULL) = %s AND subnet_id <=> %s AND resolved_at IS NULL",
+                                (q_at, q_count, sid, gen, kind, mac, dkey, int(v6), subnet),
                             )
                         # a delivery that keeps failing is retried, but not every sweep (a row that DID deliver is the 24-hour rule's)
                         if any(
@@ -989,27 +1179,32 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
                             for r in rows
                         ):
                             continue
-                        alerts_due.append((kind, mac, rows[0]["ip"], subnet, q_count, q_at))
+                        alerts_due.append((kind, who, rows[0]["ip"], subnet, q_count, q_at))
                     # still the SAME transaction (Q172): every key that is due is marked attempted BEFORE its send, and the watermark moves with the events it
                     # covers - so nothing below can make the next sweep count these lines again or alert for them at once
-                    for kind, mac, _ip, subnet_id, _count, _q_at in alerts_due:
+                    for kind, who, _ip, subnet_id, _count, _q_at in alerts_due:
+                        mac, dkey = ("", who) if v6 else (who, "")
                         cur.execute(
                             "UPDATE client_problems SET alert_attempted_at=%s "
-                            "WHERE server_id=%s AND generation=%s AND kind=%s AND mac=%s AND subnet_id <=> %s AND resolved_at IS NULL",
-                            (now, sid, gen, kind, mac, subnet_id),
+                            "WHERE server_id=%s AND generation=%s AND kind=%s AND mac=%s AND duid_key=%s AND (duid IS NOT NULL) = %s "
+                            "AND subnet_id <=> %s AND resolved_at IS NULL",
+                            (now, sid, gen, kind, mac, dkey, int(v6), subnet_id),
                         )
                     if new_wm is not None:
-                        _wm_set_on(cur, sid, new_wm)
+                        _wm_set_on(cur, sid, new_wm, v6)
                 for (
                     kind,
-                    mac,
+                    who,
                     ip,
                     subnet_id,
                     count,
                     qualified_at,
                 ) in alerts_due:  # the network I/O after the connection is back in the pool
+                    mac, dkey = ("", who) if v6 else (who, "")
                     try:
-                        results = _send_alert(sid, kind, mac, ip, subnet_id, count, qualified_at)
+                        results = _send_alert(
+                            sid, kind, mac, ip, subnet_id, count, qualified_at, duid=who if v6 else None
+                        )
                     except Exception as e:
                         logger.error(f"client_problems: alert failed: {type(e).__name__}: {e}")
                         results = []
@@ -1024,8 +1219,9 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
                             # 24 hours. A delivered alert leaves NO pending qualification behind (Q149): `qualified_at` / `qualified_count` are what a retry reads.
                             cur.execute(
                                 "UPDATE client_problems SET alerted_at=%s, qualified_at=NULL, qualified_count=NULL "
-                                "WHERE server_id=%s AND generation=%s AND kind=%s AND mac=%s AND subnet_id <=> %s AND resolved_at IS NULL",
-                                (now, sid, gen, kind, mac, subnet_id),
+                                "WHERE server_id=%s AND generation=%s AND kind=%s AND mac=%s AND duid_key=%s AND (duid IS NOT NULL) = %s "
+                                "AND subnet_id <=> %s AND resolved_at IS NULL",
+                                (now, sid, gen, kind, mac, dkey, int(v6), subnet_id),
                             )
                     except Exception as e:
                         # delivered, but not recorded: "attempted, outcome unknown" - the 30-minute retry rule is what stands between this and a second alert
@@ -1033,9 +1229,17 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
                             f"client_problems: an alert was delivered but not recorded: {type(e).__name__}: {e}"
                         )
                         summary["errors"].append(f"{server.get('name')}: alert delivered, not recorded")
+                if v6:
+                    continue  # the count of servers scanned and the read status are kea-dhcp4's pass
                 summary["servers"] += 1
                 _note_server(sid, True, "", now, log_path or "-")
             except Exception as e:
+                if v6:
+                    logger.error(
+                        f"client_problems: kea-dhcp6 log of server {server.get('name')!r}: {type(e).__name__}: {e}"
+                    )
+                    summary["errors"].append(f"{server.get('name')} (kea-dhcp6): {type(e).__name__}")
+                    continue
                 logger.error(f"client_problems: server {server.get('name')!r}: {type(e).__name__}: {e}")
                 summary["errors"].append(f"{server.get('name')}: {type(e).__name__}")
                 # a database blip after a good read is not a missed read (the log WAS read); anything else - a deterministic error in the sweep itself, a row that can
@@ -1061,19 +1265,64 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
                     subnet_id = p["subnet_id"] or event_subnet(p["ip"], None)
                     cur.execute(
                         _UPSERT_STATE,
-                        (DB_SERVER_ID, p["kind"], p["mac"], p["ip"], subnet_id, subnet_id, now, now, p["detail"][:255]),
+                        (
+                            DB_SERVER_ID,
+                            p["kind"],
+                            p["mac"],
+                            None,
+                            None,
+                            p["ip"],
+                            subnet_id,
+                            subnet_id,
+                            now,
+                            now,
+                            p["detail"][:255],
+                        ),
                     )
                 # a state that is no longer there is resolved at once - it is a fact about now, not an event that may recur
                 marks = ",".join(["%s"] * len(held_kinds))
                 cur.execute(
                     f"UPDATE client_problems SET resolved_at=%s WHERE server_id=%s AND generation=0 AND kind IN ({marks}) "  # nosec B608 - %s placeholders only
-                    "AND resolved_at IS NULL AND last_seen < %s",
+                    "AND duid IS NULL AND resolved_at IS NULL AND last_seen < %s",  # (Q283) the IPv4 rows: an IPv6 state is resolved by the pass that read IPv6
                     (now, DB_SERVER_ID, *held_kinds, now),
                 )
             summary["state_rows"] = len(state)
         except Exception as e:
             logger.error(f"client_problems: lease database kinds: {type(e).__name__}: {e}")
             summary["errors"].append(f"lease database: {type(e).__name__}")
+        if v6_on:
+            # (Q283) the same two kinds for IPv6, read through the door. A read that was refused opens nothing and resolves nothing
+            try:
+                state6, read6 = _state6(now)
+                with __db.jen_db() as db, db.cursor() as cur:
+                    for p in state6:
+                        subnet_id = p["subnet_id"] or event_subnet6(p["ip"], None)
+                        cur.execute(
+                            _UPSERT_STATE,
+                            (
+                                DB_SERVER_ID,
+                                p["kind"],
+                                "",
+                                p["duid"],
+                                p["duid"],
+                                p["ip"],
+                                subnet_id,
+                                subnet_id,
+                                now,
+                                now,
+                                p["detail"][:255],
+                            ),
+                        )
+                    marks = ",".join(["%s"] * len(read6))
+                    cur.execute(
+                        f"UPDATE client_problems SET resolved_at=%s WHERE server_id=%s AND generation=0 AND kind IN ({marks}) "  # nosec B608 - %s placeholders only
+                        "AND duid IS NOT NULL AND resolved_at IS NULL AND last_seen < %s",
+                        (now, DB_SERVER_ID, *read6, now),
+                    )
+                summary["state_rows"] += len(state6)
+            except Exception as e:
+                logger.error(f"client_problems: IPv6 lease kinds: {type(e).__name__}: {e}")
+                summary["errors"].append(f"IPv6 leases: {type(e).__name__}")
         try:
             with __db.jen_db() as db, db.cursor() as cur:
                 # (Q270, BS22) the age rule does not close a held-by-another problem on a sweep that could not read the reservations either
@@ -1117,11 +1366,32 @@ def run_sweep_job() -> dict:
 _CURRENT_GENERATION = "COALESCE(CAST(g.setting_value AS UNSIGNED), 0)"  # a server's current generation, joined from its settings key (0 when absent)
 
 
+def scope_clause(all_subnets: bool, subnet_ids, subnet6_ids=(), ipv6: bool = False) -> tuple[str, list]:
+    """(Q283) The ONE clause on alias `p` that says which rows a reader may see, and its parameters; every reader of the table passes it to `fetch_open`.
+    A DHCPv4 row (`duid` NULL) is judged on the reader's IPv4 subnets and a DHCPv6 row on the IPv6 subnets the reader may see
+    (`access.accessible_subnet6_map`): the two numberings are never compared with each other. A row with no subnet matches only a reader of every subnet,
+    in both families. With IPv6 off no DHCPv6 row matches, for anyone."""
+
+    def half(ids) -> tuple[str, list]:
+        if all_subnets:
+            return "1=1", []
+        ids = sorted({int(i) for i in (ids or [])})
+        if not ids:
+            return "1=0", []
+        return f"p.subnet_id IN ({','.join(['%s'] * len(ids))})", ids
+
+    v4, params4 = half(subnet_ids)
+    if not ipv6:
+        return f"(p.duid IS NULL AND {v4})", params4
+    v6, params6 = half(subnet6_ids)
+    return f"((p.duid IS NULL AND {v4}) OR (p.duid IS NOT NULL AND {v6}))", params4 + params6
+
+
 def fetch_open(
     where: list[str], params: list, limit: int = 500, include_earlier: bool = False, now: datetime | None = None
 ) -> list[dict]:
     """Open (unresolved) rows of each server's CURRENT generation, newest `last_seen` first, restricted by the caller's own clauses on alias `p`
-    (`add_subnet_restriction(where, params, "p", "subnet_id")` - an unattributed row never matches a restricted caller). `include_earlier` (the Problems page; v5.69.0-beta.9,
+    (`scope_clause` first - an unattributed row never matches a restricted caller). `include_earlier` (the Problems page; v5.69.0-beta.9,
     Q178) adds the rows of an EARLIER generation - closed when their Kea host was replaced - each flagged by `generation` < `current_generation`; the dashboard's count never does."""
     from jen.models import db as __db
 
@@ -1135,7 +1405,7 @@ def fetch_open(
     clauses = [current, *where]
     with __db.jen_db() as db, db.cursor() as cur:
         cur.execute(
-            "SELECT p.id, p.server_id, p.generation, p.kind, p.mac, p.ip, p.subnet_id, p.first_seen, p.last_seen, p.`count`, p.detail, p.resolved_at, "  # nosec B608 - fixed clauses; values bound
+            "SELECT p.id, p.server_id, p.generation, p.kind, p.mac, p.duid, p.ip, p.subnet_id, p.first_seen, p.last_seen, p.`count`, p.detail, p.resolved_at, "  # nosec B608 - fixed clauses; values bound
             f"{_CURRENT_GENERATION} AS current_generation "
             "FROM client_problems p LEFT JOIN settings g ON g.setting_key = CONCAT('client_problems_gen:', p.server_id) "
             f"WHERE {' AND '.join(clauses)} ORDER BY p.last_seen DESC LIMIT %s",
@@ -1144,18 +1414,16 @@ def fetch_open(
         return list(cur.fetchall())
 
 
-def widget(accessible_subnet_ids, all_subnets: bool, now: datetime | None = None) -> dict:
+def widget(
+    accessible_subnet_ids, all_subnets: bool, now: datetime | None = None, *, subnet6_ids=(), ipv6: bool = False
+) -> dict:
     """The dashboard's "Clients with problems": distinct clients that had trouble in the last hour, counted by kind, and the five
-    most recent. A restricted caller sees only rows in their own subnets; an unattributed row is for callers who see every one."""
+    most recent. A restricted caller sees only rows in their own subnets; an unattributed row is for callers who see every one.
+    (Q283) `ipv6` and `subnet6_ids` (the IPv6 subnets the caller may see) admit the DHCPv6 rows, by `scope_clause`; without them none is counted."""
     now = now or _now()
-    where: list[str] = ["p.last_seen >= %s"]
-    params: list = [now - timedelta(hours=1)]
-    if not all_subnets:
-        ids = sorted(int(i) for i in (accessible_subnet_ids or []))
-        if not ids:
-            return {"hours": 1, "total": 0, "counts": {}, "top": []}
-        where.append(f"p.subnet_id IN ({','.join(['%s'] * len(ids))})")
-        params.extend(ids)
+    scope, scope_params = scope_clause(all_subnets, accessible_subnet_ids, subnet6_ids, ipv6)
+    where: list[str] = ["p.last_seen >= %s", scope]
+    params: list = [now - timedelta(hours=1), *scope_params]
     rows = fetch_open(where, params, limit=500)
     clients = group_by_client(rows)
     counts: dict[str, int] = {}
@@ -1166,6 +1434,7 @@ def widget(accessible_subnet_ids, all_subnets: bool, now: datetime | None = None
         {
             "who": c["who"],
             "mac": c["mac"],
+            "duid": c["duid"],
             "ip": c["ip"],
             "kinds": sorted({k["label"] for k in c["kinds"]}),
             "count": c["total"],

@@ -25,7 +25,8 @@ DHCP6 = {
 
 @pytest.fixture
 def v6_primary(monkeypatch, live_server):
-    """The primary server (id 1) with a kea-dhcp4 and a kea-dhcp6 of its own and no SSH host, IPv6 on. Put back after."""
+    """The primary server (id 1) with a kea-dhcp4 and a kea-dhcp6 of its own and no SSH host, kea-dhcp4 on Live API (Q283, F1: a server with no write path for kea-dhcp4 is Read-only for
+    both daemons, and kea-dhcp6's block offers no mode there), IPv6 on. Put back after."""
     from jen.config import app_config
     from jen.models.user import _invalidate_settings_cache, set_global_setting
 
@@ -49,7 +50,7 @@ def v6_primary(monkeypatch, live_server):
             ("kea", "api_url", d4.url),
             ("kea6", "api_url", d6.url),
             ("kea_ssh", "host", ""),
-            ("kea", "config_transport", ""),
+            ("kea", "config_transport", "api"),
         ],
         typed={"kea", "kea6", "kea_ssh"},
     )
@@ -126,8 +127,8 @@ def test_a_superadmin_switches_kea_dhcp6_to_live_api_from_its_own_block(logged_i
 
     # kea-dhcp6's block says Live API; kea-dhcp4's block says what it said; the key is on file; kea-dhcp6 was written, kea-dhcp4 was not
     assert "Current: Live API" in page.locator("#config-card-1-dhcp6 [data-wm-chip]").inner_text()
-    assert "Current: Read-only" in page.locator("#config-card-1 [data-wm-chip]").inner_text()
+    assert "Current: Live API" in page.locator("#config-card-1 [data-wm-chip]").inner_text()
     assert app_config._read_parser().get("kea", "config_transport6", fallback="") == "api"
-    assert app_config._read_parser().get("kea", "config_transport", fallback="") == ""
+    assert app_config._read_parser().get("kea", "config_transport", fallback="") == "api"
     assert d6.commands.count("config-write") == 1 and d6.file == d6.running
     assert "config-write" not in d4.commands and "config-set" not in d4.commands

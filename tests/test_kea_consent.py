@@ -427,15 +427,19 @@ class TestSecondPassRows:
         cand["Dhcp4"]["valid-lifetime"] = 4242
         store.record(4, "dhcp4", cand, digest, "interrupted", hash_kind="kea", source="pending")
         daemon.set_running(cand["Dhcp4"])  # live, its file write not proved
+        # (Q283, lane S) a settlement sends a `config-set` now, so it asks the stored readiness result as a restore does: this server has one
+        probes[4] = {"at": _iso(), "consented_at": _iso(), **GOOD}
         monkeypatch.setattr(
             "jen.services.investigation_logging.restore_window",
             lambda server, now=None: "the host is restoring logging at T; try again after it",
         )
         daemon.commands.clear()
         lines, _settled = api.settle_pending(server, "dhcp4")
+        # (Q283, lane S) the two questions now precede the settlement's `config-set` too: nothing at all is sent inside the window, and the line no longer calls the change live
         assert (
-            "waits" in " ".join(lines)
+            "is not settled yet: the host is restoring logging" in " ".join(lines)
             and "config-write" not in daemon.commands
+            and "config-set" not in daemon.commands
             and store.pending(4, "dhcp4") is not None
         )
         monkeypatch.setattr("jen.services.investigation_logging.restore_window", lambda server, now=None: "")

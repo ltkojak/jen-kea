@@ -38,6 +38,7 @@ from jen.services import plugins as plugins_svc
 from jen.services import support_bundle as sb
 from tests import test_a_lost_plugin_commit_does_not_stop_the_plugins_after_it as P
 from tests import test_migrate_contract as M
+from tests._page import without_the_clock
 from tests.conftest import TEST_DB
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -987,6 +988,7 @@ class TestAPutBackThatFailedInPartIsNotCalledExact:
             {"action": "DB_IMPORT_FAILED", "entity": "jen", "details": "state=rollback_failed"}
         ]
         assert "putting the database back did not complete" in page and "put back exactly" not in page
+        page = without_the_clock(page)  # (Q283, A11) the body's epoch holds 1064 for 38,622 s of the year
         assert "THIS IS NOT SQL" not in page and "1064" not in page, (
             "the lines of the put-back are in the log, not on the page"
         )

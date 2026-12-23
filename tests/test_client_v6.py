@@ -366,7 +366,19 @@ class TestRouteAnIpv6AddressOrADuid:
         assert CAPTURED_MAC in body and "(captured by Kea)" in body and "read from the DUID" not in body
 
     def test_the_dhcp4_tabs_say_what_they_evaluate(self, logged_in_client, v6world):
+        # (Q283) Explain evaluates both families for this client and says so; so does Trace, which no longer calls itself the DHCPv4 tab; Config is DHCPv4
         body = logged_in_client.get("/client", query_string={"q": "2001:db8:a::10", "tab": "explain"}).data.decode()
+        assert (
+            "This tab evaluates DHCPv6, for the DUID 00:03:00:01:aa:bb:cc:dd:ee:11, and DHCPv4, for the MAC aa:bb:cc:dd:ee:11"
+            in body
+        )
+        body = logged_in_client.get("/client", query_string={"q": "2001:db8:a::10", "tab": "trace"}).data.decode()
+        assert "This tab evaluates DHCPv4" not in body
+        assert (
+            "for each family this client speaks: kea-dhcp4 by the MAC, kea-dhcp6 by the DUID or the IPv6 address."
+            in body
+        )
+        body = logged_in_client.get("/client", query_string={"q": "2001:db8:a::10", "tab": "config"}).data.decode()
         assert "This tab evaluates DHCPv4, for the MAC aa:bb:cc:dd:ee:11" in body
 
     def test_a_client_with_no_ipv4_identity_says_so_on_every_dhcp4_tab(self, logged_in_client, v6world, db):
@@ -378,9 +390,13 @@ class TestRouteAnIpv6AddressOrADuid:
                 (packed("2001:db8:a::99"), bytes.fromhex(DUID_EN)),
             )
         db.commit()
-        for tab in ("explain", "trace", "config"):
+        for tab in ("explain", "config"):
             body = logged_in_client.get("/client", query_string={"q": "2001:db8:a::99", "tab": tab}).data.decode()
             assert "this client has no IPv4 identity Jen can see" in body, tab
+        # (Q283) the Trace tab reads kea-dhcp6's log for this client and says which family it has nothing to ask about
+        trace = logged_in_client.get("/client", query_string={"q": "2001:db8:a::99", "tab": "trace"}).data.decode()
+        assert "kea-dhcp4 by the MAC (none Jen can see for this client), kea-dhcp6 by the DUID" in trace
+        assert "This tab evaluates the DHCPv4 decision" not in trace and "Trace needs a MAC" not in trace
         timeline = logged_in_client.get(
             "/client", query_string={"q": "2001:db8:a::99", "tab": "timeline"}
         ).data.decode()

@@ -23,6 +23,13 @@ the helper's OWN `_restore_logger`), a `HostTimer` actor fires every fake's time
 guarantee now is: a daemon the host was armed for is never at investigation DEBUG more than 120 s after its deadline - however the rest of the walk went: Jen's database
 unavailable or garbage, an identity changed under the entry, or Jen not running at all (`jen_dead_from`).
 
+7.4.0-beta.4 (Q283): kea-dhcp6 is part of the world. Every host has a second daemon (its own file, logger, control socket and host record; the ONE host timer restores each at its
+own deadline, as helper build 24 does), and about three steps in ten (`JEN_MODEL_V6_SHARE`, default 0.3; 0 is the walk exactly as it was before kea-dhcp6, step for step) are
+about kea-dhcp6: every operation and every fault. Jen's IPv6 switch goes off and on during a walk. Five invariants were added: I18 Kea is never handed a file it does not take
+(the fake refuses `"loggers": []` as kea-dhcp4 and kea-dhcp6 do); I19 kea-dhcp6 is never turned on with IPv6 off, and every stored session is shown under its own server and
+daemon; I20 one SERVER at a time; I21 an operation on one daemon never changes its twin's file, running configuration or host record, and no call made for one daemon names the
+file or the section of its twin; I22 a conflict stored for a daemon is one that daemon's own host record reported. `TestKeaDhcp6BesideKeaDhcp4` holds the mutation check of each.
+
 Where it lives in the process (CLAUDE.md, "Test environment notes"): any change under jen/services/investigation_logging.py, jen/services/explain_context.py or the Kea
 settings routes runs this file locally before the push, and a new operation, state or fault in those modules is added to the walk in the same commit.
 """
@@ -48,7 +55,7 @@ from jen.services import kea_config_edit as ed
 from jen.services import kea_host
 from jen.services import kea_log_trace as _klt
 from tests import _kea_api_world as _api_world
-from tests._investigation_world import FUTURE, NOW, FakeKea, _cfg, helper
+from tests._investigation_world import CONF, FUTURE, NOW, SECTION, FakeKea, FakeKea6, _cfg, helper, kea_takes
 
 pytest_plugins = ("tests._investigation_world",)
 
@@ -75,13 +82,44 @@ class InvariantViolated(AssertionError):
 # ── what the stored record, the fakes and the config on disk say, read independently of the code under test ─────────────────────────────────────
 
 
+#: (Q283) a Kea host runs two daemons. A fake is ONE daemon; the walk names kea-dhcp4 of a host by the host's address (as it always did) and kea-dhcp6 by the address + V6
+V6 = "#6"
+HOSTS6 = tuple(h + V6 for h in HOSTS)
+
+
+def host_part(daemon_key) -> str:
+    return str(daemon_key or "").split("#")[0]
+
+
+def entry_dkey(entry):
+    """The daemon a stored entry is about, as the walk names its fakes - read from the entry's own fields, never through the service's key functions."""
+    host = entry.get("ssh_host")
+    return host + V6 if host and entry.get("service") == "dhcp6" else host
+
+
+def key_sid(key) -> str:
+    """The server id of a record key (`"2"` is kea-dhcp4 of server 2, `"2:dhcp6"` its kea-dhcp6) - the walk's own reading of the shape."""
+    return str(key).split(":")[0]
+
+
+def key_svc(key) -> str:
+    return "dhcp6" if str(key).endswith(":dhcp6") else "dhcp4"
+
+
 def _logger_of(cfg):
-    section = (cfg or {}).get("Dhcp4") or {}
-    return next((x for x in section.get("loggers") or [] if isinstance(x, dict) and x.get("name") == "kea-dhcp4"), None)
+    """The daemon's own logger entry of `cfg`: `kea-dhcp4` of a `Dhcp4` document, `kea-dhcp6` of a `Dhcp6` one."""
+    for service, section_name in SECTION.items():
+        section = (cfg or {}).get(section_name)
+        if isinstance(section, dict):
+            return next(
+                (x for x in section.get("loggers") or [] if isinstance(x, dict) and x.get("name") == f"kea-{service}"),
+                None,
+            )
+    return None
 
 
 def at_debug(cfg) -> bool:
-    """The kea-dhcp4 logger of `cfg` is at investigation DEBUG (severity DEBUG, debuglevel 55) AND carries Jen's marker."""
+    """The daemon's logger of `cfg` (kea-dhcp4's or kea-dhcp6's) is at investigation DEBUG (severity DEBUG, debuglevel 55) AND carries Jen's marker."""
     entry = _logger_of(cfg)
     if not entry:
         return False
@@ -145,6 +183,10 @@ class Walk:
     #: Q249: how often the step is followed by `op_log_output` - the Kea logging card's change of where a server writes its log. Its own random source.
     LOG_OUTPUT_SHARE = float(os.environ.get("JEN_MODEL_LOG_OUTPUT_SHARE", "0.05"))  # 0 takes it out of every walk
 
+    #: Q283: how often a step's operation is about kea-dhcp6 of the server it picks (and how often a fault of kea-dhcp6's own is drawn). Its own random source. 0 is the walk
+    #: as it was before kea-dhcp6 had investigation logging: IPv6 stays off in Jen, no operation and no fault touches a kea-dhcp6, and every seed draws what it drew.
+    V6_SHARE = float(os.environ.get("JEN_MODEL_V6_SHARE", "0.3"))
+
     #: Q165: the HostTimer actor. False is the mutation check of I10 - the walk must go red without the host's timer.
     HOST_TIMER = True
 
@@ -162,6 +204,17 @@ class Walk:
         self.extend_rng = random.Random(f"extend-{seed}")  # Q217: and for the extension of a live session
         self.api_on_rng = random.Random(f"api-on-{seed}")  # Q214: and for turning logging on over an API server
         self.log_rng = random.Random(f"log-output-{seed}")  # Q249: and for the Kea logging card's change
+        self.v6_rng = random.Random(f"v6-{seed}")  # Q283: and for everything that is kea-dhcp6's
+        self.svc = "dhcp4"  # the daemon the step's operation is about
+        self._pool = HOSTS  # the daemons a fault is drawn over (HOSTS6 while a fault of kea-dhcp6's is being drawn)
+        self.i1_open6 = (
+            True  # kea-dhcp6 is in the full scan's reach only while Jen's IPv6 switch is on (see `_faults6`)
+        )
+        self.kea_refused: list = []  # I18: (op, daemon, how) every time Jen handed a Kea a file it does not take
+        self.cross: str | None = None  # I21: a wire call that named one daemon and carried the other's file or section
+        self.said: dict = {}  # I22: daemon -> the (until, armed_at) of every session the host's own record of THAT daemon has reported to Jen
+        self.both_on = 0  # the steps that ended with a live session Jen armed on BOTH daemons of one host
+        self.ticks = 0  # how often a host's timer has fired (I21 does not judge an operation the timer fired inside)
         self.log_reads = 0
         # Q252: the stub's Kea WRITES its log when a command arrives, as the real daemon was measured to (`_kea_writes`). (host, path) -> lines; `kea_asked` is every value
         # the card's proof sent and where the stub's Kea wrote its line; `cannot_write` the hosts whose kea-dhcp4 may not write its log directory (their file is root's,
@@ -248,6 +301,38 @@ class Walk:
                 fake.socket = (
                     None  # Kea 3.0+ with no local control socket: the host's evidence is then the log (or the process)
                 )
+        self.hosts = dict(self.physical)  # host -> its kea-dhcp4: the host's ONE timer hangs here
+        # Q283: kea-dhcp6 of every host - its own file, logger, control socket, faults and host record - drawn from its own source
+        v6 = random.Random(f"v6-world-{self.seed}")
+        shapes = (
+            lambda: _cfg(service="dhcp6"),
+            lambda: _cfg([{"name": "kea-dhcp6", "severity": "INFO"}], "dhcp6"),
+            lambda: _cfg(
+                [
+                    {
+                        "name": "kea-dhcp6",
+                        "output-options": [{"output": "/var/log/kea/kea-dhcp6.log"}],
+                        "severity": "WARN",
+                        "debuglevel": 0,
+                    },
+                    {"name": "kea-dhcp6.hosts", "severity": "INFO"},
+                ],
+                "dhcp6",
+            ),
+        )
+        for host in HOSTS:
+            fake = FakeKea6(v6.choice(shapes)(), beside=self.hosts[host])
+            fake.host = host + V6
+            if v6.random() < 0.35:
+                fake.commands = ["version-get"]
+            if v6.random() < 0.25:
+                fake.socket = None
+            self.physical[fake.host] = fake
+        if self.V6_SHARE and v6.random() < 0.85:
+            w.store["ipv6_enabled"] = (
+                "true"  # Jen's IPv6 switch: the settings row itself (`kea6.is_ipv6_enabled` reads it)
+            )
+            self.i1_open6 = False
         self.original = {host: copy.deepcopy(f.file) for host, f in self.physical.items()}
         ini = configparser.ConfigParser(interpolation=None)
         ini["kea"] = {"name": "kea-a", "api_url": "http://10.0.0.1:8000", "api_user": "u", "api_pass": "p"}
@@ -296,7 +381,7 @@ class Walk:
         monkeypatch.setattr(kea_host, "investigation_disarm", self._host_disarm)
         monkeypatch.setattr(kea_host, "investigation_status", self._host_status)
         monkeypatch.setattr(kea_host, "investigation_timer", self._host_timer_ensure)
-        monkeypatch.setattr(kea_host, "test_config", lambda server, service, cfg, **kw: {"ok": True, "code": "ok"})
+        monkeypatch.setattr(kea_host, "test_config", self._test_config)
         monkeypatch.setattr(kea_host, "tail_log", self._tail_log)  # Q249: the log read of the Kea logging card's proof
         monkeypatch.setattr(_klt, "_proof_sleep", lambda seconds: None)
         monkeypatch.setattr(
@@ -304,7 +389,7 @@ class Walk:
         )  # Q251: the sweep's record is the database's; the walk has none
         monkeypatch.setattr(kea_host, "_record_from_resp", lambda *a, **k: None)
         monkeypatch.setattr(kea_host, "_record_revision_after_apply", lambda *a, **k: None)
-        monkeypatch.setattr(kea_host, "_conf_path", lambda server, service: DEFAULT_CONF)
+        monkeypatch.setattr(kea_host, "_conf_path", lambda server, service: CONF.get(service, DEFAULT_CONF))
         monkeypatch.setattr(inv._changeset, "apply_change", _REAL_APPLY_CHANGE)
         monkeypatch.setattr(_changeset_mod._events, "emit", lambda *a, **k: None)
         monkeypatch.setattr(_changeset_mod, "record_outcome", lambda *a, **k: None)
@@ -349,18 +434,54 @@ class Walk:
         mode = parser.get("kea", "connection_mode", fallback="ca").strip().lower()
         extensions.KEA_CONNECTION_MODE = mode if mode in ("ca", "direct") else "ca"
 
-    def api_fake(self, server):
-        return self.physical.get(host_of((server or {}).get("api_url")))
+    def _suffix(self, service=None):
+        return V6 if (service or self.svc) == "dhcp6" else ""
 
-    def ssh_fake(self, server):
-        return self.physical.get((server or {}).get("ssh_host"))
+    def api_fake(self, server, service=None):
+        """The daemon the server's API reaches: `service`'s, or the one the step's operation is about."""
+        host = host_of((server or {}).get("api_url"))
+        return self.physical.get(host + self._suffix(service)) if host else None
+
+    def ssh_fake(self, server, service=None):
+        host = (server or {}).get("ssh_host")
+        return self.physical.get(host + self._suffix(service)) if host else None
+
+    def kw(self):
+        """What a call of the service carries for the step's daemon: nothing for kea-dhcp4 (the call it always was)."""
+        return {} if self.svc == "dhcp4" else {"service": self.svc}
+
+    def key(self, server):
+        return f"{server['id']}:dhcp6" if self.svc == "dhcp6" else str(server["id"])
+
+    def ipv6_on(self):
+        return self.world.store.get("ipv6_enabled") == "true"
+
+    def as_api_server(self, server):
+        """`server` with the step's daemon on the API transport (each daemon has its own write mode)."""
+        return {**server, "config_transport" if self.svc == "dhcp4" else "config_transport6": "api"}
+
+    def _test_config(self, server, service, cfg, **kw):
+        """The host's `kea-dhcpX -t`: it refuses what Kea refuses (`kea_takes`), and I18 is told."""
+        if kea_takes(cfg, service):
+            return {"ok": True, "code": "ok"}
+        fake = self.ssh_fake(server, service)
+        self.kea_refused.append((self.op, getattr(fake, "host", None), "test-config"))
+        return {"ok": False, "code": "invalid", "detail": "syntax error, unexpected ], expecting {"}
 
     def _kea_command(self, command, *args, server=None, **kw):
-        fake = self.api_fake(server)
-        if fake is None:
+        service = kw.get("service") or (args[0] if args else "dhcp4")
+        fake = self.api_fake(server, service)
+        if fake is None or (service == "dhcp6" and not (server or {}).get("api6_url")):
+            # (Q283) kea-dhcp6 is asked at the server's `api6_url`: the Control Agent's in `ca` mode, and nothing at all in `direct` mode unless one is configured
             return {"result": 1, "text": "no route to host", "transport": "connect"}
         arguments = kw.get("arguments") if kw.get("arguments") is not None else (args[1] if len(args) > 1 else None)
-        proof = self._kea_writes(fake, command, arguments)  # Q252
+        if (
+            command in ("config-set", "config-test")
+            and isinstance(arguments, dict)
+            and SECTION[fake.service] not in arguments
+        ):
+            self.cross = f"{command} for {fake.service} on {fake.host} carried {sorted(arguments)}"
+        proof = self._kea_writes(fake, command, arguments) if fake.service == "dhcp4" else None  # Q252
         if proof is not None:
             return proof
         reply = fake.kea_command(command, arguments=arguments)
@@ -369,7 +490,7 @@ class Walk:
         return reply
 
     def _service_action(self, server, service, action):
-        fake = self.ssh_fake(server)
+        fake = self.ssh_fake(server, service)
         if fake is None:
             return {"ok": False, "detail": "ssh: no route to host"}
         out = fake.service_action(server, service, action)
@@ -432,7 +553,7 @@ class Walk:
         """The host's log read: the file the stub's Kea on THAT host wrote (`_kea_writes`); "missing" when its logger does not name the file and nothing ever wrote it.
         On a host whose Kea cannot write (`cannot_write`) the file is root's and is there, and another writer adds a line of Kea's own shape on every read: a line
         that does not carry what Jen asked for (the worlds of BL1, BL2 and BL16)."""
-        fake = self.ssh_fake(server)
+        fake = self.ssh_fake(server, "dhcp4")
         if fake is None:
             return {"ok": False, "code": "error", "detail": "ssh: no route to host", "transport": True}
         self.log_reads += 1
@@ -448,7 +569,7 @@ class Walk:
         return {"ok": True, "code": "ok", "lines": list(held or [])[-int(lines) :], "via": "helper"}
 
     def _read_config(self, server, service, *, errors=None, **kw):
-        fake = self.ssh_fake(server)
+        fake = self.ssh_fake(server, service)
         if fake is None:
             if errors is not None:
                 errors.append("ssh: no route to host")
@@ -459,20 +580,25 @@ class Walk:
     _NO_ROUTE = {"ok": False, "code": "error", "detail": "ssh: no route to host"}
 
     def _host_build(self, server):
-        fake = self.ssh_fake(server)
+        fake = self.ssh_fake(server, "dhcp4")
         if fake is None:
             return {"code": "unreachable", "version": None, "build": None, "detail": "ssh: no route to host"}
         return fake.helper_build_info(server)
 
-    def _host_arm(self, server, until, restore, jen=None, log_path=""):
-        fake = self.ssh_fake(server)
+    def _host_arm(self, server, until, restore, jen=None, log_path="", service="dhcp4"):
+        fake = self.ssh_fake(server, service)
         if fake is None:
             return dict(self._NO_ROUTE)
         if fake.tick_before_arm:  # the fault `tick_between_write_and_arm`: the host's timer fires after Jen's file write and before this arm replaces the finished session's record
             fake.tick_before_arm = False
+            self.ticks += 1
             result = fake.host_tick()
+            self.twin(
+                fake
+            ).host_tick()  # ONE timer: the tick that fires for this daemon's record is the tick of the host's other record too
             self.say(f"  host timer on {fake.host} fired BETWEEN the file write and the arm: {result}")
         reply = fake.investigation_arm(server, until, restore, jen, log_path)
+        self._heard(fake, reply.get("existing"))
         if reply.get("ok") and self._turning_on and not reply.get("idempotent"):
             self._armed_by_this_turn_on = (fake.host, until)
             theirs = ((_logger_of(fake.file) or {}).get("user-context") or {}).get("jen-investigation")
@@ -489,8 +615,12 @@ class Walk:
                 )
         return reply
 
-    def _host_disarm(self, server):
-        fake = self.ssh_fake(server)
+    def twin(self, fake):
+        """The host's other daemon."""
+        return self.physical[host_part(fake.host) + ("" if fake.service == "dhcp6" else V6)]
+
+    def _host_disarm(self, server, service="dhcp4"):
+        fake = self.ssh_fake(server, service)
         if fake is not None:
             self.armed.pop(
                 fake.host, None
@@ -498,38 +628,58 @@ class Walk:
         return dict(self._NO_ROUTE) if fake is None else fake.investigation_disarm(server)
 
     def _host_timer_ensure(self, server):
-        fake = self.ssh_fake(server)
+        fake = self.ssh_fake(server, "dhcp4")
         return dict(self._NO_ROUTE) if fake is None else fake.investigation_timer(server)
 
-    def _host_status(self, server):
-        fake = self.ssh_fake(server)
-        return dict(self._NO_ROUTE) if fake is None else fake.investigation_status(server)
+    def _host_status(self, server, service="dhcp4"):
+        fake = self.ssh_fake(server, service)
+        if fake is None:
+            return dict(self._NO_ROUTE)
+        reply = fake.investigation_status(server)
+        self._heard(fake, reply)
+        return reply
+
+    def _heard(self, fake, said):
+        """I22: what the host's record of THIS daemon has told Jen (a status, or the `existing` of a refused arm)."""
+        if isinstance(said, dict) and said.get("until"):
+            self.said.setdefault(fake.host, set()).add((said.get("until"), said.get("armed_at")))
 
     def _host_timers(self):
         """The HostTimer actor: every host's timer fires every 60 s of the walk's clock, at the moment it fires, whether or not Jen runs, is reachable or is right about
         anything (`jen-kea-helper --self-restore` reads only its own state file and the Kea config). Jen's clock is the host's clock, so the tick sees the time it fired at."""
         if not self.HOST_TIMER:
             return
-        for host, fake in self.physical.items():
-            while fake.next_tick <= self.now:
-                at, kept = fake.next_tick, self.now
+        for host, first in self.hosts.items():
+            while first.next_tick <= self.now:
+                at, kept = first.next_tick, self.now
                 self.now = at
-                try:
-                    result = fake.host_tick()
-                finally:
-                    self.now = kept
-                if result is not None and not result[0]:
-                    fake.last_failed_tick = at
-                if result is not None:
-                    self.say(
-                        f"  host timer on {host} fired at {at.isoformat(timespec='seconds')}: restore ok={result[0]} how={result[1]}"
-                    )
-                fake.next_tick = at + timedelta(seconds=60)
+                self.ticks += 1
+                # (Q283, build 24) ONE timer and one tick for the host's two records: each is judged by its OWN deadline and restored through its own file and daemon
+                for fake in (first, self.physical[host + V6]):
+                    try:
+                        result = fake.host_tick()
+                    finally:
+                        self.now = kept
+                    if result is not None and not result[0]:
+                        fake.last_failed_tick = at
+                    if result is not None:
+                        self.say(
+                            f"  host timer on {fake.host} fired at {at.isoformat(timespec='seconds')}: restore ok={result[0]} how={result[1]}"
+                        )
+                    self.now = at
+                self.now = kept
+                first.next_tick = at + timedelta(seconds=60)
 
     def _helper_call(self, server, op, payload=None, timeout=60):
-        fake = self.ssh_fake(server)
+        service = (payload or {}).get("service") or "dhcp4"
+        fake = self.ssh_fake(server, service)
         if fake is None:
             raise kea_host.HelperError("ssh: no route to host")
+        if (payload or {}).get("path") not in (None, CONF[service]) or (
+            op == "apply-config" and SECTION[service] not in (payload.get("config") or {})
+        ):
+            # I21: the helper was asked for one daemon with the other's file or the other's section
+            self.cross = f"{op} for {service} on {fake.host} named {(payload or {}).get('path')} and carried {sorted((payload or {}).get('config') or {})}"
         if op == "config-loaded":
             # Q219: the host answers the proof's one call (`kea_host.read_config_proof`): the file, and the host's own clock. The file was written BEFORE the daemon's last load exactly when the daemon runs what the
             # file says about the logger (the host's restore wrote the file and the daemon has not taken it yet = after the load)
@@ -544,12 +694,17 @@ class Walk:
                 "now": now,
                 "daemon": {"pid": 1, "uptime": 3600, "reload": 50},
                 "socket_note": "",
+                "helper_build": fake.build,  # the reply's envelope (Q282: kea-dhcp6's proof is made only from a helper that asks kea-dhcp6's own section)
             }
         assert op == "apply-config", op
         if fake.fail_writes_after is not None and fake.writes >= fake.fail_writes_after:
             return {"ok": False, "error": "write", "detail": "the helper could not write the file"}
         if getattr(fake, "rollback_fails", False) and getattr(fake, "_restart_failed", False):
             return {"ok": False, "error": "write", "detail": "the rollback could not be written"}
+        if not kea_takes(payload["config"], service):
+            # the helper runs the daemon's own `-t` before it writes: Kea does not take this file, nothing is written, and I18 is told
+            self.kea_refused.append((self.op, fake.host, "apply-config"))
+            return {"ok": False, "error": "testerror", "detail": "syntax error, unexpected ], expecting {"}
         before_marker = has_marker(fake.file)
         fake.file = copy.deepcopy(payload["config"])
         earlier = self.stale_next.pop(fake.host, None)
@@ -561,7 +716,7 @@ class Walk:
         fake.writes += 1
         self.applies.append((self.op, fake.host))
         if before_marker and not has_marker(fake.file):
-            self.marker_removals.append((fake.host, bool(getattr(kea_host._investigation_writer, "on", False))))
+            self.marker_removals.append((fake.host, bool(kea_host._investigation_write(service))))
             if self.marker_removals[-1][1]:
                 self.armed.pop(
                     fake.host, None
@@ -585,6 +740,8 @@ class Walk:
             return "damaged", {}
         if not all(inv._valid_entry(e) for e in data["servers"].values()):
             return "damaged", {}
+        if any((e.get("service") == "dhcp6") != (key_svc(k) == "dhcp6") for k, e in data["servers"].items()):
+            return "damaged", {}  # (Q283) an entry of one daemon under the other's key is not one Jen wrote
         return "ok", {str(k): v for k, v in data["servers"].items()}
 
     def outstanding(self):
@@ -627,7 +784,7 @@ class Walk:
         for host, f in self.physical.items():
             lines.append(
                 f"kea {host}: loaded_debug={at_debug(f.loaded)} file_marker={has_marker(f.file)} reload={'config-reload' in f.commands} "
-                f"restarts={f.calls.count('restart:dhcp4')} reloads={f.calls.count('config-reload')} faults="
+                f"restarts={f.calls.count('restart:' + f.service)} reloads={f.calls.count('config-reload')} faults="
                 f"{[k for k in ('reload_applied_but_lost', 'api_silent', 'list_unreachable', 'reload_ignored', 'restart_ignored', 'rollback_fails') if getattr(f, k, False)]}"
                 f"{'' if f.restart_ok else ' restart_ok=False'}{'' if not f.reload_result else ' reload_refused'} host_state="
                 f"{None if f.helper_state is None else {k: f.helper_state[k] for k in ('until', 'restored_at', 'how', 'last_error')}} last calls: {f.calls[-10:]}"
@@ -650,11 +807,15 @@ class Walk:
             self.writes.clear()
             self.applies.clear()
             self.marker_removals.clear()
+            self.kea_refused.clear()
             self.exempt_i7 = False
             self._faults()
+            self._faults6()
             self.op = self.rng.choices(names, weights)[0]
             if self.jen_dead_from is not None and n >= self.jen_dead_from:
                 self.op = "idle"  # Jen is not running: no sweep, no page, no scheduler job - the clock moves and the hosts' timers fire
+            # Q283: is this step's operation about kea-dhcp6 of the server it picks? (the sweep, the job and the views are about every daemon whatever is drawn)
+            self.svc = "dhcp6" if self.V6_SHARE and self.v6_rng.random() < self.V6_SHARE else "dhcp4"
             self.start_kind, self.start_entries = self.raw_state()
             self.start_counts = {h: self._counts(f) for h, f in self.physical.items()}
             self.start_audits = {
@@ -695,7 +856,7 @@ class Walk:
             self._invariants()
 
     def _counts(self, fake):
-        return (fake.calls.count("restart:dhcp4"), fake.calls.count("config-reload"))
+        return (fake.calls.count("restart:" + fake.service), fake.calls.count("config-reload"))
 
     def _tick(self):
         step = self.rng.randint(1, 120)
@@ -703,7 +864,7 @@ class Walk:
             self.went_back = True
             step = -self.rng.randint(5, 900)  # the clock steps backwards once
             self.say(f"clock steps BACK {-step}s")
-            for fake in self.physical.values():
+            for fake in self.hosts.values():
                 fake.next_tick += timedelta(
                     seconds=step
                 )  # a systemd timer is MONOTONIC: it fires 60 s of elapsed time after the last run, whatever the wall clock was set to
@@ -776,6 +937,54 @@ class Walk:
         kind = self.rng.choices(kinds, [weights.get(k, 1) for k in kinds])[0]
         getattr(self, "fault_" + kind)()
 
+    #: Q283: the faults a kea-dhcp6 has of its own (the daemon's, its file's, its control socket's, its record's). What is the HOST's (`host_down`) or Jen's (the database,
+    #: the server list) is drawn once, by the main source, and is the same fact for both daemons.
+    V6_FAULTS = (
+        "reload_applied_but_lost",
+        "api_silent",
+        "list_unreachable",
+        "silent_gets",
+        "reload_ignored",
+        "reload_refused",
+        "restart_ignored",
+        "restart_fails",
+        "fail_writes",
+        "rollback_fails",
+        "second",
+        "bad_entry",
+        "hand_file",
+        "hand_reload",
+        "host_restore_fails",
+        "hup_ignored",
+        "hup_refused",
+        "foreign_session",
+        "socket_silent",
+        "state_bad",
+        "log_rotated",
+        "socket_flaky",
+    )
+
+    def _faults6(self):
+        """Q283: what happens to kea-dhcp6. Drawn from its own source, so the main stream is what it was; the fault functions are the ones kea-dhcp4 has, run over the
+        kea-dhcp6 fakes. And Jen's IPv6 switch moves: a kea-dhcp6 session that is on must still be shown and restored with the switch off (D11)."""
+        rng = self.v6_rng
+        if not self.V6_SHARE:
+            return
+        if rng.random() < (0.01 if self.ipv6_on() else 0.10):  # (off for a while, not for the rest of the walk)
+            on = not self.ipv6_on()
+            self.world.store["ipv6_enabled"] = "true" if on else "false"
+            # a kea-dhcp6 nobody has an entry for is in the full scan's reach only while the switch is on: the next healthy full scan with it on is what finds one
+            self.i1_open6 = True
+            self.say(f"FAULT Jen's IPv6 switch is turned {'on' if on else 'off'}")
+        if rng.random() > 0.30 * min(1.0, 2 * self.V6_SHARE):
+            return
+        kind = rng.choice(self.V6_FAULTS)
+        kept, self.rng, self._pool = self.rng, rng, HOSTS6
+        try:
+            getattr(self, "fault_" + kind)()
+        finally:
+            self.rng, self._pool = kept, HOSTS
+
     def _timed(self, fake, attr, value, text):
         """Switch a knob of one fake for a few steps and put it back. One fault per knob at a time: two overlapping ones would each restore the OTHER's value."""
         if (fake.host, attr) in self.active_knobs:
@@ -793,7 +1002,7 @@ class Walk:
         self.say(f"FAULT {text} on {fake.host} for {duration} steps")
 
     def _fake(self):
-        return self.physical[self.rng.choice(HOSTS)]
+        return self.physical[self.rng.choice(self._pool)]
 
     def fault_reload_applied_but_lost(self):
         self._timed(self._fake(), "reload_applied_but_lost", True, "reload_applied_but_lost")
@@ -831,10 +1040,10 @@ class Walk:
         """The API answers for ANOTHER daemon - only for a Kea no entry is about (an entry made while it lies is the `contradiction` the code names)."""
         fake = self._fake()
         _kind, entries = self.raw_state()
-        if any(e.get("ssh_host") == fake.host for e in entries.values()):
+        if any(entry_dkey(e) == fake.host for e in entries.values()):
             return
         self.i1_open = True  # a Kea that is reloaded while the API lies cannot be SEEN at DEBUG: the first healthy full scan afterward is what finds it
-        other = self.physical[self.rng.choice([h for h in HOSTS if h != fake.host])]
+        other = self.physical[self.rng.choice([h for h in self._pool if h != fake.host])]
         self._timed(fake, "second", copy.deepcopy(other.loaded), "second (API answers for another daemon)")
 
     def fault_host_down(self):
@@ -884,7 +1093,7 @@ class Walk:
             "restarts": 0,
             "attempts": 0,
             "needs_hand": False,
-            "log_path": "/var/log/kea/kea-dhcp4.log",
+            "log_path": f"/var/log/kea/kea-{fake.service}.log",
             "armed_at": self.now.isoformat(timespec="seconds"),
             "jen": {"server_id": "9", "name": "another jen"},
         }
@@ -919,7 +1128,14 @@ class Walk:
                 None,
             ]
         )
-        data = {"servers": {**entries, str(self.rng.choice([2, 3, 7])): bad}}
+        key = str(self.rng.choice([2, 3, 7]))
+        if self._pool is HOSTS6:
+            # (Q283) the same under kea-dhcp6's key - or an entry that says it is kea-dhcp6's under kea-dhcp4's key, which is no entry Jen wrote
+            if self.rng.random() < 0.3:
+                bad = {"name": "x", "until": NOW.isoformat(), "file": "debug", "daemon": "debug", "service": "dhcp6"}
+            else:
+                key += ":dhcp6"
+        data = {"servers": {**entries, key: bad}}
         self.world.store[inv.RECORD_KEY] = json.dumps(data)
         self.exempt_i7 = True
         self.say("FAULT the stored record gets an entry with a bad field")
@@ -927,10 +1143,10 @@ class Walk:
     def fault_hand_file(self):
         fake = self._fake()
         how = self.rng.choice(["marker_removed", "severity_changed", "loggers_deleted"])
-        section = fake.file.setdefault("Dhcp4", {})
+        section = fake.file.setdefault(fake.section, {})
         entry = _logger_of(fake.file)
         if how == "marker_removed" and entry is not None:
-            fake.file, _code = ed.clear_investigation_logging(fake.file)
+            fake.file, _code = ed.clear_investigation_logging(fake.file, service=fake.service)
         elif how == "severity_changed" and entry is not None:
             entry["severity"], entry["debuglevel"] = "INFO", 0
         elif how == "loggers_deleted":
@@ -985,15 +1201,63 @@ class Walk:
         minutes = self.rng.choice(inv.DURATIONS)
         self._turn_on(server, minutes)
 
+    def _snap(self, server):
+        """I21: what the host's OTHER daemon is before an operation on this one - its file, what it runs and the host's record of it."""
+        other = self.ssh_fake(server, "dhcp4" if self.svc == "dhcp6" else "dhcp6")
+        if other is None:
+            return None
+        return (
+            other,
+            copy.deepcopy(other.file),
+            copy.deepcopy(other.loaded),
+            copy.deepcopy(other.helper_state),
+            self.ticks,
+        )
+
+    def _unmoved(self, snap, what):
+        """I21 - an operation on one daemon never changes the other daemon of the host: not its file, not what it runs, not the host's record of it. (An operation the
+        host's own timer fired inside is not judged: the tick is the host's, for both records.)"""
+        if snap is None or snap[4] != self.ticks:
+            return
+        other = snap[0]
+        moved = [
+            name
+            for name, was, now in (
+                ("file", snap[1], other.file),
+                ("running configuration", snap[2], other.loaded),
+                ("host record", snap[3], other.helper_state),
+            )
+            if was != now
+        ]
+        if moved:
+            self.fail(
+                "I21",
+                f"{what} (kea-{self.svc}) changed the {' and the '.join(moved)} of kea-{other.service} on {other.host}",
+            )
+
     def _turn_on(self, server, minutes):
         sfake, afake = self.ssh_fake(server), self.api_fake(server)
         listed = bool(afake and "config-reload" in afake.commands and not afake.list_unreachable)
-        restarts0 = sfake.calls.count("restart:dhcp4") if sfake else 0
+        restarts0 = sfake.calls.count("restart:" + self.svc) if sfake else 0
         self._turning_on, self._armed_by_this_turn_on = True, None
+        kind0, entries0 = self.raw_state()
+        applies0, snap = len(self.applies), self._snap(server)
         try:
-            out = inv.turn_on(server, minutes, actor="walk")
+            out = inv.turn_on(server, minutes, actor="walk", **self.kw())
         finally:
             self._turning_on = False
+        self._unmoved(snap, f"turn_on of {server['id']}")
+        if self.svc == "dhcp6" and not self.ipv6_on() and (out["ok"] or len(self.applies) != applies0):
+            self.fail(
+                "I19",
+                f"investigation logging was turned on for kea-dhcp6 of {server['id']} (ok={out['ok']}, writes on the wire={self.applies[applies0:]}) with Jen's IPv6 switch off",
+            )
+        elsewhere = sorted(k for k in entries0 if key_sid(k) != str(server["id"]))
+        if out["ok"] and kind0 == "ok" and elsewhere:
+            self.fail(
+                "I20",
+                f"investigation logging was turned on for server {server['id']} (kea-{self.svc}) while another server has an entry: {elsewhere}",
+            )
         out = self._after_turn_on(server, minutes, sfake, listed, restarts0, out)
         if out["ok"] and self._armed_by_this_turn_on is not None:
             # a session Jen SAYS is on: only that one is Jen's to keep (a turn-on that did not take reverts its own file)
@@ -1001,8 +1265,10 @@ class Walk:
         return out
 
     def _after_turn_on(self, server, minutes, sfake, listed, restarts0, out):
-        restarts = (sfake.calls.count("restart:dhcp4") if sfake else 0) - restarts0
-        self.say(f"turn_on {server['id']} {minutes}m -> ok={out['ok']} {out['lines'][-1][:90] if out['lines'] else ''}")
+        restarts = (sfake.calls.count("restart:" + self.svc) if sfake else 0) - restarts0
+        self.say(
+            f"turn_on {self.key(server)} {minutes}m -> ok={out['ok']} {out['lines'][-1][:90] if out['lines'] else ''}"
+        )
         self.turn_on_listed = listed
         if out["ok"]:
             state = sfake.helper_state if sfake else None
@@ -1023,7 +1289,7 @@ class Walk:
             self.fail("I6/I9", f"turn_on succeeded or wrote to a Kea while the record was {self.start_kind}: {out}")
         self.last_turn_on = (server["id"], listed)
         self._life.pop(
-            str(server["id"]), None
+            self.key(server), None
         )  # a person pressing Turn on writes a FRESH entry: its counters start over
         return out
 
@@ -1045,9 +1311,9 @@ class Walk:
             return
         if not self._turn_on(server, rng.choice(inv.DURATIONS))["ok"]:
             return
-        off = inv.turn_off(server, actor="walk")
+        off = inv.turn_off(server, actor="walk", **self.kw())
         state = sfake.helper_state
-        self.say(f"window: turn_off {server['id']} -> ok={off['ok']}")
+        self.say(f"window: turn_off {self.key(server)} -> ok={off['ok']}")
         if not off["ok"] or state is None or not state["restored_at"]:
             return
         self.now += timedelta(seconds=rng.randint(1, 240))  # still inside the finished session's deadline + 15 minutes
@@ -1056,7 +1322,7 @@ class Walk:
             out = self._turn_on(server, rng.choice(inv.DURATIONS))
         finally:
             sfake.tick_before_arm = False
-        self.say(f"window: turn_on again {server['id']} -> ok={out['ok']}")
+        self.say(f"window: turn_on again {self.key(server)} -> ok={out['ok']}")
 
     def op_extend(self):
         """Q217 (AB-n), the cell nobody had built: a LIVE session's deadline is extended (`turn_on` with a later deadline is how Jen extends one) and the extension's file write leaves the marker of the FIRST
@@ -1071,8 +1337,9 @@ class Walk:
         if not live or self.raw_state()[0] != "ok" or self.start_kind != "ok":
             return
         host, until = rng.choice(live)
-        server = next((s for s in self.world.servers if s.get("ssh_host") == host), None)
+        server = next((s for s in self.world.servers if s.get("ssh_host") == host_part(host)), None)
         sfake = self.physical[host]
+        self.svc = sfake.service  # the session's own daemon
         if server is None or sfake.host_down or sfake.helper_state["restored_at"]:
             return
         longer = [
@@ -1094,8 +1361,10 @@ class Walk:
         server = self._pick_server()
         if server is None:
             return
-        out = inv.turn_off(server, actor="walk")
-        self.say(f"turn_off {server['id']} -> ok={out['ok']} {out['lines'][-1][:90] if out['lines'] else ''}")
+        snap = self._snap(server)
+        out = inv.turn_off(server, actor="walk", **self.kw())
+        self._unmoved(snap, f"turn_off of {server['id']}")
+        self.say(f"turn_off {self.key(server)} -> ok={out['ok']} {out['lines'][-1][:90] if out['lines'] else ''}")
         if self._started_damaged() and (out["ok"] or self.applies or self.writes):
             self.fail(
                 "I6/I9",
@@ -1133,6 +1402,11 @@ class Walk:
         faulted = any(
             f.api_silent or f.list_unreachable or f.silent_gets or f.second is not None for f in self.physical.values()
         )
+        clean = self.start_kind != "unavailable" and not self.db_fail_budget and not faulted and not summary["errors"]
+        if clean and not any(not ok for _op, _key, ok in self.writes) and self.ipv6_on():
+            self.i1_open6 = (
+                False  # ... and with Jen's IPv6 switch on, its chance to find a kea-dhcp6 nobody has an entry for
+            )
         wrote_badly = any(
             not ok for _op, _key, ok in self.writes
         )  # (a write the database refused this very scan is not a scan that took responsibility)
@@ -1152,11 +1426,11 @@ class Walk:
 
     def op_forget(self):
         kind, entries = self.raw_state()
-        sids = list(entries) or [str(self.rng.choice([1, 2, 3]))]
+        sids = list(entries) or [str(self.rng.choice([1, 2, 3])) + (":dhcp6" if self.svc == "dhcp6" else "")]
         sid = self.rng.choice(sids)
         entry = entries.get(sid) or {}
         fixed = False
-        host = entry.get("ssh_host")
+        host = entry_dkey(entry)
         honest = all(
             f.second is None for f in self.physical.values()
         )  # (while an API answers for another daemon a person's "look" through it proves nothing)
@@ -1172,11 +1446,11 @@ class Walk:
             fixed = True
         if host is not None:
             self.armed.pop(host, None)  # Forget is the person taking the session over
-        out = inv.forget(sid, actor="walk")
+        out = inv.forget(key_sid(sid), actor="walk", **({"service": "dhcp6"} if key_svc(sid) == "dhcp6" else {}))
         self.say(f"forget {sid} (by hand first: {fixed}) -> {out}")
         if out:
             self.exempt_i7 = True
-            host = entry.get("ssh_host")
+            host = entry_dkey(entry)
             if host in self.physical and at_debug(self.physical[host].loaded) and not entry.get("removed"):
                 self.fail("I7", f"forget dropped the entry of {sid} while its Kea is at investigation DEBUG")
         if kind != "ok" and out:
@@ -1227,7 +1501,9 @@ class Walk:
         kind, outstanding = (
             self.raw_state()
         )  # (every entry blocks the removal - a `removed` one too: Jen still owes that Kea its restore)
-        expected = kind != "ok" or str(sid) in outstanding
+        expected = kind != "ok" or any(
+            key_sid(k) == str(sid) for k in outstanding
+        )  # (Q283, D10: an entry of EITHER daemon of the server blocks its removal)
         self.say(f"removal of {sid}: refusal={'yes' if text else 'no'}")
         if bool(text) != expected:
             self.fail(
@@ -1322,22 +1598,20 @@ class Walk:
         mode_after = "direct" if mode_after == "direct" else "ca"
         touched = [k for k in before if k not in after or before[k] != after[k]]
         state, outstanding = self.outstanding()
+        owing: dict = {}  # server id -> its outstanding entries (Q283: one per daemon)
+        for k, e in outstanding.items():
+            owing.setdefault(key_sid(k), []).append(e)
         if state != "ok":
             expected = bool(touched) or mode_after != mode_before
         else:
             # (a server ADDED under the number of a live entry must name the Kea that entry is about: its recorded SSH host and config path)
             readded = any(
-                k in outstanding
-                and (
-                    (outstanding[k].get("ssh_host") or after[k][1]) != after[k][1]
-                    or (outstanding[k].get("kea_conf") or after[k][3]) != after[k][3]
-                )
+                (e.get("ssh_host") or after[k][1]) != after[k][1] or (e.get("kea_conf") or after[k][3]) != after[k][3]
                 for k in after
                 if k not in before
+                for e in owing.get(k, [])
             )
-            expected = (
-                (mode_after != mode_before and bool(outstanding)) or any(k in outstanding for k in touched) or readded
-            )
+            expected = (mode_after != mode_before and bool(outstanding)) or any(k in owing for k in touched) or readded
         try:
             # (Q182: the preflight now asks CRED-004's question too, with the route's typed set - the walk's operator types every password, for the preflight as for the write, so
             # I4's "the preflight and the write agree" is still about the investigation record and nothing else)
@@ -1394,19 +1668,24 @@ class Walk:
             return
         flavor = self.rng.choice(["without_marker", "keep_marker", "old_config"])
         if flavor == "without_marker":
-            candidate, _code = ed.clear_investigation_logging(copy.deepcopy(fake.file))
+            candidate, _code = ed.clear_investigation_logging(copy.deepcopy(fake.file), service=self.svc)
         elif flavor == "keep_marker":
             candidate = copy.deepcopy(fake.file)
-            candidate["Dhcp4"]["subnet4"] = [{"id": self.rng.randint(1, 9), "subnet": "10.1.0.0/24"}]
+            candidate[fake.section]["subnet" + self.svc[-1]] = [
+                {"id": self.rng.randint(1, 9), "subnet": "10.1.0.0/24" if self.svc == "dhcp4" else "2001:db8:1::/64"}
+            ]
         else:
             candidate = copy.deepcopy(self.original[fake.host])
         state, everything = self.raw_state()
-        sid_here = str(server["id"])
+        sid_here = self.key(server)
 
         def same_kea(e):
+            # (Q283) a Kea is its SSH host, its config path AND its daemon: a session of kea-dhcp6 is nothing a write of kea-dhcp4's file owes anything
             conf = e.get("kea_conf") or ""
-            return e.get("ssh_host") == server.get("ssh_host") and (
-                not conf or conf == (server.get("kea_conf") or DEFAULT_CONF)
+            return (
+                e.get("ssh_host") == server.get("ssh_host")
+                and (e.get("service") or "dhcp4") == self.svc
+                and (not conf or conf == (server.get("kea_conf") or DEFAULT_CONF))
             )
 
         # (Q165, found by the walk) the entry is about a KEA: this server's own live entry, or one under another id that names the same SSH host and config path
@@ -1434,19 +1713,21 @@ class Walk:
             )
         )
         expected = state != "ok" or bool(entry and entry.get("file", "debug") == "debug" and (not carries or differs))
+        snap = self._snap(server)
         res = kea_host.apply_config(
-            server, "dhcp4", candidate, summary="walk", source=self.rng.choice(["jen", "restore"])
+            server, self.svc, candidate, summary="walk", source=self.rng.choice(["jen", "restore"])
         )
+        self._unmoved(snap, f"a file write to {server['id']}")
         refused = res.get("code") == "investigation-on"
         rows = (
             self.audits("INVESTIGATION_LOGGING_FILE_WRITE_REFUSED")
             - self.start_audits["INVESTIGATION_LOGGING_FILE_WRITE_REFUSED"]
         )
-        self.say(f"file_write {flavor} on {server['id']}: code={res.get('code')} expected_refusal={expected}")
+        self.say(f"file_write {flavor} on {self.key(server)}: code={res.get('code')} expected_refusal={expected}")
         if refused != expected:
             self.fail(
                 "I8",
-                f"a non-investigation write ({flavor}) to server {server['id']} was {'refused' if refused else 'allowed'}; it should be {'refused' if expected else 'allowed'}",
+                f"a non-investigation write ({flavor}) to server {self.key(server)} was {'refused' if refused else 'allowed'}; it should be {'refused' if expected else 'allowed'}",
             )
         if rows != (1 if refused else 0):
             self.fail("I5", f"a file write {'refused' if refused else 'allowed'} wrote {rows} audit row(s)")
@@ -1464,7 +1745,7 @@ class Walk:
         fake = self.api_fake(server)
         if fake is None or fake.api_silent or fake.list_unreachable or fake.silent_gets or fake.second is not None:
             return
-        api_server = {**server, "config_transport": "api"}
+        api_server = self.as_api_server(server)
         flavor = self.api_rng.choice(
             os.environ.get(
                 "JEN_MODEL_API_FLAVORS", "without_marker,keep_marker,old_config,landing_over_the_restore"
@@ -1472,27 +1753,36 @@ class Walk:
         )  # (the env knob narrows a replay to one flavor)
         fake.include_hash = True
         try:
-            cfg, digest, _why = _api._get(api_server, "dhcp4")
+            cfg, digest, _why = _api._get(api_server, self.svc)
             if cfg is None:
-                self.say(f"api_write on {server['id']}: the daemon did not give its configuration")
+                self.say(f"api_write on {self.key(server)}: the daemon did not give its configuration")
                 return
             if flavor == "without_marker":
-                candidate, _code = ed.clear_investigation_logging(copy.deepcopy(cfg))
+                candidate, _code = ed.clear_investigation_logging(copy.deepcopy(cfg), service=self.svc)
             elif flavor == "old_config":
                 candidate = copy.deepcopy(self.original[fake.host])
             else:
                 candidate = copy.deepcopy(cfg)
-                candidate["Dhcp4"]["subnet4"] = [{"id": self.api_rng.randint(1, 9), "subnet": "10.1.0.0/24"}]
+                candidate[fake.section]["subnet" + self.svc[-1]] = [
+                    {
+                        "id": self.api_rng.randint(1, 9),
+                        "subnet": "10.1.0.0/24" if self.svc == "dhcp4" else "2001:db8:1::/64",
+                    }
+                ]
             if flavor == "landing_over_the_restore":
                 # the host's timer fires (when it is due) at the moment Jen's `config-set` arrives
                 fake.before_command["config-set"] = lambda f: self._host_timers_for(f)
             state, everything = self.raw_state()
-            sid_here = str(server["id"])
+            sid_here = self.key(server)
 
-            def same_kea(e):  # (the file write's definition above: a Kea is its SSH host AND its config path)
+            def same_kea(
+                e,
+            ):  # (the file write's definition above: a Kea is its SSH host, its config path AND its daemon)
                 conf = e.get("kea_conf") or ""
-                return e.get("ssh_host") == server.get("ssh_host") and (
-                    not conf or conf == (server.get("kea_conf") or DEFAULT_CONF)
+                return (
+                    e.get("ssh_host") == server.get("ssh_host")
+                    and (e.get("service") or "dhcp4") == self.svc
+                    and (not conf or conf == (server.get("kea_conf") or DEFAULT_CONF))
                 )
 
             owed = [
@@ -1508,12 +1798,12 @@ class Walk:
             self.rev_store.unreadable = unreadable
             try:
                 with _changeset_mod.change_lock():
-                    res = _api.apply(api_server, "dhcp4", candidate, digest, "walk", before_cfg=cfg)
+                    res = _api.apply(api_server, self.svc, candidate, digest, "walk", before_cfg=cfg)
             finally:
                 self.rev_store.unreadable = False
             if unreadable:
                 self.say(
-                    f"api_write {flavor} on {server['id']}: the revision store could not be read: code={res.get('code')}"
+                    f"api_write {flavor} on {self.key(server)}: the revision store could not be read: code={res.get('code')}"
                 )
                 sent = [c for c in fake.calls[len(sent_before) :] if c in ("config-set", "config-write")]
                 refused_elsewhere = res.get("code") in (
@@ -1532,7 +1822,7 @@ class Walk:
                         f"an API write ({flavor}) to server {server['id']} while the record of pending changes could not be read was not refused (ok={res.get('ok')}, sent={sent}, detail={res.get('detail')!r})",
                     )
                 return
-            self.say(f"api_write {flavor} on {server['id']}: code={res.get('code')} erases_marker={erases}")
+            self.say(f"api_write {flavor} on {self.key(server)}: code={res.get('code')} erases_marker={erases}")
             if res.get("ok") and (erases or state != "ok"):
                 self.fail(
                     "I8",
@@ -1549,6 +1839,7 @@ class Walk:
         file. Since Q252 the stub's Kea writes the line the proof asks for only where the real daemon would (`_kea_writes`), so the change is proven on some hosts and put back
         on the rest, and I17 says which: a change that stands as proven is one whose asked line the stub's Kea really wrote to the file Jen reads."""
         rng = self.log_rng
+        self.svc = "dhcp4"  # the Kea logging card is kea-dhcp4's
         candidates = [s for s in self.world.servers if s.get("ssh_host")]
         if not candidates:
             return
@@ -1644,41 +1935,45 @@ class Walk:
             or fake.host_down
         ):
             return  # a daemon nobody can reach at all is the walk's other faults. (Q236, AU3) One whose `config-get` alone is silent is NOT skipped: the turn-on is refused there
-        api_server = {**server, "config_transport": "api"}
-        section = fake.loaded.get("Dhcp4") if isinstance(fake.loaded, dict) else None
+        api_server = self.as_api_server(server)
+        sub = "subnet" + self.svc[-1]
+        section = fake.loaded.get(fake.section) if isinstance(fake.loaded, dict) else None
         if not isinstance(section, dict):
             return
         fake.include_hash = True
         try:
-            _api.record_daemon_after_file_change(api_server, "dhcp4", "walk: what the daemon ran when it was switched")
-            had = copy.deepcopy(section.get("subnet4"))
-            change = {"id": 4000 + self.step_no, "subnet": "10.250.0.0/24"}
+            _api.record_daemon_after_file_change(api_server, self.svc, "walk: what the daemon ran when it was switched")
+            had = copy.deepcopy(section.get(sub))
+            change = {
+                "id": 4000 + self.step_no,
+                "subnet": "10.250.0.0/24" if self.svc == "dhcp4" else "2001:db8:250::/64",
+            }
             if hand:
-                section["subnet4"] = [*(had or []), change]
+                section[sub] = [*(had or []), change]
                 self.say(f"FAULT hand_set: the daemon on {fake.host} runs a subnet its file does not carry")
             out = self._turn_on(api_server, minutes)
             refused = (not out["ok"]) and any(
                 "restore or resolve it from Config history first" in x for x in out["lines"]
             )
             self.say(
-                f"api_turn_on on {server['id']} hand_set={hand}: ok={out['ok']} refused_for_the_difference={refused} {out['lines'][-1][:230] if out['lines'] else ''}"
+                f"api_turn_on on {self.key(server)} hand_set={hand}: ok={out['ok']} refused_for_the_difference={refused} {out['lines'][-1][:230] if out['lines'] else ''}"
             )
             if hand:
-                now = fake.loaded.get("Dhcp4") if isinstance(fake.loaded, dict) else None
-                kept = isinstance(now, dict) and change in (now.get("subnet4") or [])
+                now = fake.loaded.get(fake.section) if isinstance(fake.loaded, dict) else None
+                kept = isinstance(now, dict) and change in (now.get(sub) or [])
                 if not kept:
                     self.fail(
                         "I14",
-                        f"turning logging on for API server {server['id']} took a change out of the daemon that its file did not carry (ok={out['ok']}, lines={out['lines'][-2:]})",
+                        f"turning logging on for API server {self.key(server)} took a change out of the daemon that its file did not carry (ok={out['ok']}, lines={out['lines'][-2:]})",
                     )
                 # the fault is undone: the daemon runs what it ran, in the file's terms, for every later step of the main stream
                 for cfg in (fake.loaded, fake.file):
-                    sec = cfg.get("Dhcp4") if isinstance(cfg, dict) else None
-                    if isinstance(sec, dict) and change in (sec.get("subnet4") or []):
+                    sec = cfg.get(fake.section) if isinstance(cfg, dict) else None
+                    if isinstance(sec, dict) and change in (sec.get(sub) or []):
                         if had is None:
-                            sec.pop("subnet4", None)
+                            sec.pop(sub, None)
                         else:
-                            sec["subnet4"] = copy.deepcopy(had)
+                            sec[sub] = copy.deepcopy(had)
         finally:
             fake.include_hash = False
 
@@ -1690,6 +1985,7 @@ class Walk:
             return
         due = ed._parse_until(state["until"])
         if due is not None and due <= self.now:
+            self.ticks += 1
             fake.host_restore()
 
     def op_views(self):
@@ -1699,6 +1995,17 @@ class Walk:
         blocked = inv.blocking_removal([1, 2, 3])
         check = health._debug_logging_left_on({})
         kind, _entries = self.raw_state()
+        # Q283 (D11, I19): every stored session is SHOWN - under its own server and its own daemon, whatever Jen's IPv6 switch says now - and none is shown as the other daemon's
+        shown = inv.by_server()
+        where = {(sid, svc): row for sid, per in shown.items() for svc, row in per.items()}
+        if kind == "ok" and set(where) != {(key_sid(k), key_svc(k)) for k in _entries}:
+            self.fail(
+                "I19",
+                f"the pages show the sessions {sorted(where)} and the stored record holds {sorted(_entries)} (IPv6 switch on: {self.ipv6_on()})",
+            )
+        for (sid, svc), row in where.items():
+            if (row.get("service") or "dhcp4") != svc or str(row.get("server_id")) != sid:
+                self.fail("I21", f"the session shown for server {sid} kea-{svc} is the row of {row.get('key')}")
         self.say(f"views: {len(rows)} active, {len(blocked)} blocking, health={check.status}")
         if kind != "ok" and check.status != "fail":
             self.fail("I6", f"Health is {check.status} while the record is {kind}")
@@ -1737,7 +2044,7 @@ class Walk:
                 self.say(f"  > {host} was asked: {interesting}")
         mine = {
             sid: (
-                e.get("ssh_host"),
+                entry_dkey(e),
                 e.get("file"),
                 e.get("daemon"),
                 bool(e.get("removed")),
@@ -1756,6 +2063,32 @@ class Walk:
     def _invariants(self):
         kind, entries = self.raw_state()
         self._narrate(kind, entries)
+        # I18 - Kea is never handed a file it does not take (Q283: `"loggers": []` is a syntax error to kea-dhcp4 and to kea-dhcp6)
+        if self.kea_refused:
+            self.fail(
+                "I18",
+                f"Jen handed a Kea a configuration it does not take (an empty `loggers` list): {self.kea_refused}",
+            )
+        for host, fake in self.physical.items():
+            if not kea_takes(fake.file, fake.service) or not kea_takes(fake.loaded, fake.service):
+                self.fail("I18", f"the Kea at {host} holds a configuration it does not take (an empty `loggers` list)")
+        # I21 - one daemon's call never carries the other's file or section
+        if self.cross is not None:
+            cross, self.cross = self.cross, None
+            self.fail("I21", cross)
+        # I22 - what an entry says of the Kea host is that daemon's own record: a session another daemon's record reported is never stored as this one's conflict
+        for key, entry in entries.items() if kind == "ok" else ():
+            conflict = entry.get("host_conflict")
+            if (
+                isinstance(conflict, dict)
+                and conflict.get("until")
+                and (conflict.get("until"), conflict.get("armed_at")) not in self.said.get(entry_dkey(entry), ())
+            ):
+                self.fail(
+                    "I22",
+                    f"the entry {key} holds a host session ({conflict.get('until')}, armed {conflict.get('armed_at')}) that the host's record of {entry_dkey(entry)} never reported",
+                )
+        self.both_on += any(h + V6 in self.armed for h in self.armed if "#" not in h)
         rec = inv._record()
         # I2 - the record is valid or damaged, and a damaged value is kept before anything overwrites it
         if bool(rec["damaged"] or rec.get("unavailable")) != (kind != "ok"):
@@ -1782,7 +2115,7 @@ class Walk:
         # ... on a Kea some entry is about. (A marker that NO entry knows - the record was rebuilt without the server, which then came into scope - is the
         # ten-minute scan's to find; until it does, a restore/import/authoring write could erase it. That window is named in ARCHITECTURE, not closed here.)
         owed = {
-            e.get("ssh_host")
+            entry_dkey(e)
             for e in self.start_entries.values()
             if not e.get("removed") and e.get("file", "debug") == "debug"
         }
@@ -1800,22 +2133,23 @@ class Walk:
             )  # no entry owes this Kea any more (a server removed by hand): the window ARCHITECTURE names, not a session Jen is keeping
         # I4 - identity is frozen while state is outstanding
         ident, mode = self.identity()
-        for sid, entry in entries.items():
+        for key, entry in entries.items():
+            sid = key_sid(key)  # (Q283) the identity is the SERVER's: an entry of either daemon holds it
             if entry.get("removed"):
-                self.born.pop(sid, None)
+                self.born.pop(key, None)
                 continue
             if ident.get(sid) is None:
                 continue  # an entry whose server is not in the config: nothing to hold the identity of
-            born = self.born.setdefault(sid, {"ident": ident.get(sid), "mode": mode, "step": self.step_no})
+            born = self.born.setdefault(key, {"ident": ident.get(sid), "mode": mode, "step": self.step_no})
             if ident.get(sid) != born["ident"] and ident.get(sid) is not None:
                 self.fail(
                     "I4",
-                    f"server {sid}'s identity {ident.get(sid)} differs from {born['ident']} when its entry was created (step {born['step']})",
+                    f"server {sid}'s identity {ident.get(sid)} differs from {born['ident']} when its entry {key} was created (step {born['step']})",
                 )
             if ident.get(sid) is not None and entry.get("ssh_host") != ident[sid][1]:
                 self.fail(
                     "I4",
-                    f"the entry for {sid} was recorded against {entry.get('ssh_host')} and the server now points at {ident[sid][1]}",
+                    f"the entry for {key} was recorded against {entry.get('ssh_host')} and the server now points at {ident[sid][1]}",
                 )
         if kind == "ok":
             for sid in [s for s in self.born if s not in entries]:
@@ -1838,7 +2172,7 @@ class Walk:
             for sid, was in self.prev_entries.items():
                 if sid in entries:
                     continue
-                host = was.get("ssh_host")
+                host = entry_dkey(was)
                 fake = self.physical.get(host)
                 if fake is None:
                     continue
@@ -1858,9 +2192,23 @@ class Walk:
             for host, fake in self.physical.items():
                 if not at_debug(fake.loaded):
                     continue
-                mine = [e for e in entries.values() if e.get("ssh_host") == host]
-                if not mine and host not in known_hosts:
+                mine = [e for e in entries.values() if entry_dkey(e) == host]
+                if not mine and host_part(host) not in known_hosts:
                     continue  # a Kea no server of Jen's reaches any more: a rebuilt record cannot find what it was never told about (the old value is kept)
+                if (
+                    not mine
+                    and fake.service == "dhcp6"
+                    and (
+                        self.i1_open6
+                        or not self.ipv6_on()
+                        or not any(
+                            s.get("api6_url") for s in self.world.servers if s.get("ssh_host") == host_part(host)
+                        )
+                    )
+                ):
+                    # (Q283) a kea-dhcp6 NO entry names is in the full scan's reach only while Jen's IPv6 switch is on and Jen has an address to ask it at; the host's
+                    # timer restores it whatever Jen sees (I10)
+                    continue
                 if not mine:
                     self.fail(
                         "I1",
@@ -1906,7 +2254,7 @@ class Walk:
                 continue
             if kind != "ok":
                 continue  # the record cannot be read: nothing is known about who owes this Kea (I1, I6 and I9 are about that step)
-            if not any(e.get("ssh_host") == host and not e.get("removed") for e in entries.values()):
+            if not any(entry_dkey(e) == host and not e.get("removed") for e in entries.values()):
                 del self.armed[
                     host
                 ]  # no live entry owes it any more (the record was rebuilt, the server removed by hand): the window ARCHITECTURE names - the scan's to find, not a session Jen is keeping
@@ -1996,7 +2344,7 @@ class Walk:
             )
 
     def _new_life(self, entry):
-        return {"host": entry.get("ssh_host"), "auto_restarts": 0, "auto_reloads": 0}
+        return {"host": entry_dkey(entry), "auto_restarts": 0, "auto_reloads": 0}
 
     def _i3(self, entries, kind):
         """The daemon step is bounded. What the AUTOMATIC operations (the sweep and the scheduler job) ask of one daemon during one entry's lifetime: at most
@@ -2065,6 +2413,7 @@ class TestTheWalk:
     #: Every public function of the service, and how the walk reaches it: an operation (`op_<name>` mentions it) or the reason it is reached only through another.
     COVERAGE = {
         "active": "op:views",
+        "by_server": "op:views",
         "hand_text": "op:views",
         "daemon_logger": "through observe, which every turn_on, turn_off and sweep calls",
         "observe": "through turn_on / turn_off / sweep",
@@ -2082,7 +2431,9 @@ class TestTheWalk:
         "identity_guard": "through the config writer: op:identity (preflight_identity_change and mutate)",
         "endpoint_change_refusal": "the same engine as the writer's guard; driven by tests/test_investigation_logging.py::TestAnEndpointChangeKeepsTheServerIdentity",
         "file_write_refusal": "through kea_host.apply_config: op:file_write",
+        "file_write_refusal_for": "through kea_host.apply_config for either daemon: op:file_write on a step that is kea-dhcp6's (Q283)",
         "restore_window": "through kea_api_config.apply: op:api_write (the host's restore landing between hash-get and set)",
+        "restore_window_for": "through kea_api_config.apply for kea-dhcp6: op:api_write on a step that is kea-dhcp6's (Q283)",
         "forget": "op:forget",
         "marker_invalid_text": "through the sweep's full scan and the restore of a damaged marker",
         "by_hand_damaged": "op:views",
@@ -2276,6 +2627,9 @@ class TestTheApiWriteCannotLandOverTheHostsRestore:
         monkeypatch.setattr(
             Walk, "EXTEND_SHARE", 0.0
         )  # (Q217) this check measures ONE fault; an extended session lives past the deadline the fault needs, so the extension is taken out of THESE walks (its own check follows the class below)
+        monkeypatch.setattr(
+            Walk, "V6_SHARE", 0.0
+        )  # (Q283) and for the same reason the steps about kea-dhcp6 are taken out: the fault is one seed in sixty of the walk as it was, and that walk is the one measured
         try:
             walk_world(seed, STEPS).run()
         except InvariantViolated as red:
@@ -2461,6 +2815,170 @@ class TestTheStoreFaultBites:
         assert TestTheStoreFaultBites.RED
 
 
+def _restore_that_leaves_an_empty_list(real):
+    """`kea_config_edit.clear_investigation_logging` as 7.3.2 had it for kea-dhcp4: a `loggers` list the restore emptied stays in the file as `[]`."""
+
+    def clear(cfg, now=None, service="dhcp4"):
+        new, code = real(cfg, now, service=service)
+        section = SECTION[service]
+        if code == "ok" and "loggers" in (cfg.get(section) or {}) and "loggers" not in (new.get(section) or {}):
+            new[section]["loggers"] = []
+        return new, code
+
+    return clear
+
+
+class TestKeaDhcp6BesideKeaDhcp4:
+    """Q283: every host of the walk runs kea-dhcp6 beside kea-dhcp4 - its own file, logger, control socket, faults and host record, and ONE host timer for both records - and
+    about three steps in ten are kea-dhcp6's (`Walk.V6_SHARE`, its own random source). The invariants that were kea-dhcp4's are asked of each daemon (I1, I3, I7, I8, I10,
+    I11, I12 and I14 are keyed by the daemon), and five are new:
+
+      I18  Kea is never handed a file it does not take: no restore leaves `"loggers": []`, which kea-dhcp4 and kea-dhcp6 both refuse to load
+      I19  kea-dhcp6 is never turned on with Jen's IPv6 switch off, and nothing is written; a session that exists is still shown under its own server and daemon
+      I20  one SERVER at a time: a turn-on never succeeds while another server has an entry (both daemons of one server may be on)
+      I21  an operation on one daemon never changes the other daemon of the host - not its file, not what it runs, not the host's record of it - and no call for one
+           daemon carries the other's file or section
+      I22  what an entry says of the Kea host is that daemon's own record, never the other daemon's
+
+    Each has its mutation check below: the rule is taken away and the same walks must go red on that invariant."""
+
+    SEEDS = 16
+    RAN: list = []
+    RED: dict = {}
+
+    @pytest.mark.parametrize("seed", range(SEEDS))
+    def test_with_no_step_about_kea_dhcp6_nothing_of_kea_dhcp6_is_touched(self, seed, walk_world, monkeypatch):
+        """`V6_SHARE` 0 is the walk as it was before this Q (its step log was compared line for line with the walk of 7.4.0-beta.3 for twelve seeds when this was written):
+        Jen's IPv6 switch is never set and no kea-dhcp6 is asked, read, written or armed, by Jen or by the host's timer."""
+        monkeypatch.setattr(Walk, "V6_SHARE", 0.0)
+        walk = walk_world(seed, STEPS)
+        walk.run()
+        assert "ipv6_enabled" not in walk.world.store
+        for host in HOSTS6:
+            fake = walk.physical[host]
+            assert not fake.calls and not fake.writes and fake.helper_state is None, (host, fake.calls[:5])
+            assert fake.file == walk.original[host] and fake.loaded == walk.original[host]
+
+    @pytest.mark.parametrize("seed", range(24))
+    def test_the_walk_with_half_its_steps_about_kea_dhcp6_is_green(self, seed, walk_world, monkeypatch):
+        monkeypatch.setattr(Walk, "V6_SHARE", 0.5)
+        walk = walk_world(seed, STEPS)
+        walk.run()
+        log = walk.log
+        TestKeaDhcp6BesideKeaDhcp4.RAN.append(
+            {
+                "on6": sum("turn_on " in x and ":dhcp6 " in x and "ok=True" in x for x in log),
+                "off6": sum("turn_off " in x and ":dhcp6 " in x and "ok=True" in x for x in log),
+                "host6": sum("host timer on " in x and V6 + " fired" in x and "ok=True" in x for x in log),
+                "both": walk.both_on,
+                "refused6": sum("file_write" in x and ":dhcp6:" in x and "code=investigation-on" in x for x in log),
+                "written6": sum("file_write" in x and ":dhcp6:" in x and "code=ok" in x for x in log),
+                "api6": sum("api_write" in x and ":dhcp6:" in x and "code=ok" in x for x in log),
+                "api_on6": sum("api_turn_on on " in x and ":dhcp6 " in x and "ok=True" in x for x in log),
+                "api_refused6": sum(
+                    "api_turn_on on " in x and ":dhcp6 " in x and "refused_for_the_difference=True" in x for x in log
+                ),
+                "ipv6_off": sum("needs IPv6 switched on" in x for x in log),
+            }
+        )
+
+    def test_the_steps_about_kea_dhcp6_were_real(self):
+        """A walk that stopped drawing kea-dhcp6 would read as green: over the 24 walks above kea-dhcp6 was turned on and off, restored by the host's timer, on together
+        with kea-dhcp4 of the same host, refused and allowed a file write, written over its own API, turned on over the API transport and refused there (I14 for both
+        transports of kea-dhcp6), and refused with the IPv6 switch off."""
+        ran = TestKeaDhcp6BesideKeaDhcp4.RAN
+        total = {k: sum(r[k] for r in ran) for k in (ran[0] if ran else {})}
+        print(f"MODEL KEA-DHCP6 over {len(ran)} seeds at half the steps: {total}")
+        assert len(ran) == 24
+        floors = {
+            "on6": 150,
+            "off6": 40,
+            "host6": 60,
+            "both": 150,
+            "refused6": 20,
+            "written6": 60,
+            "api6": 30,
+            "api_on6": 5,
+            "api_refused6": 5,
+            "ipv6_off": 20,
+        }
+        assert all(total[k] >= floor for k, floor in floors.items()), (total, floors)
+
+    def _mutated(self, name, seed, walk_world, monkeypatch, mutate):
+        walk = walk_world(seed, STEPS)
+        mutate(walk)
+        try:
+            walk.run()
+        except InvariantViolated as red:
+            TestKeaDhcp6BesideKeaDhcp4.RED.setdefault(name, []).append((seed, str(red).strip().split(" ")[0]))
+
+    @pytest.mark.parametrize("seed", range(SEEDS))
+    def test_i18_is_red_when_a_restore_leaves_an_empty_loggers_list(self, seed, walk_world, monkeypatch):
+        """The defect of 7.3.2 put back: Jen's own file-writing restore of a kea-dhcp4 file that had no `loggers` key left `"loggers": []`."""
+        monkeypatch.setattr(
+            ed, "clear_investigation_logging", _restore_that_leaves_an_empty_list(ed.clear_investigation_logging)
+        )
+        self._mutated("I18", seed, walk_world, monkeypatch, lambda walk: None)
+
+    @pytest.mark.parametrize("seed", range(SEEDS))
+    def test_i19_is_red_when_the_ipv6_switch_is_not_asked(self, seed, walk_world, monkeypatch):
+        monkeypatch.setattr(inv, "_ipv6_on", lambda: True)
+        self._mutated("I19", seed, walk_world, monkeypatch, lambda walk: None)
+
+    @pytest.mark.parametrize("seed", range(SEEDS))
+    def test_i20_is_red_when_another_servers_session_does_not_refuse_a_turn_on(self, seed, walk_world, monkeypatch):
+        monkeypatch.setattr(inv, "_on_elsewhere", lambda record, server: [])
+        self._mutated("I20", seed, walk_world, monkeypatch, lambda walk: None)
+
+    @pytest.mark.parametrize("seed", range(SEEDS))
+    def test_i21_is_red_when_turning_one_daemon_off_disarms_the_host_for_kea_dhcp4(self, seed, walk_world, monkeypatch):
+        self._mutated(
+            "I21 (disarm)",
+            seed,
+            walk_world,
+            monkeypatch,
+            lambda walk: monkeypatch.setattr(
+                kea_host, "investigation_disarm", lambda server, service="dhcp4": walk._host_disarm(server, "dhcp4")
+            ),
+        )
+
+    @pytest.mark.parametrize("seed", range(SEEDS))
+    def test_i21_is_red_when_both_daemons_are_written_to_kea_dhcp4s_file(self, seed, walk_world, monkeypatch):
+        self._mutated(
+            "I21 (path)",
+            seed,
+            walk_world,
+            monkeypatch,
+            lambda walk: monkeypatch.setattr(kea_host, "_conf_path", lambda server, service: DEFAULT_CONF),
+        )
+
+    @pytest.mark.parametrize("seed", range(SEEDS))
+    def test_i22_is_red_when_kea_dhcp4s_host_record_is_read_for_kea_dhcp6(self, seed, walk_world, monkeypatch):
+        self._mutated(
+            "I22",
+            seed,
+            walk_world,
+            monkeypatch,
+            lambda walk: monkeypatch.setattr(
+                kea_host, "investigation_status", lambda server, service="dhcp4": walk._host_status(server, "dhcp4")
+            ),
+        )
+
+    def test_each_rule_taken_away_goes_red_on_its_own_invariant_often_enough_to_mean_something(self):
+        red = TestKeaDhcp6BesideKeaDhcp4.RED
+        floors = {"I18": 8, "I19": 3, "I20": 10, "I21 (disarm)": 4, "I21 (path)": 12, "I22": 5}
+        for name, floor in floors.items():
+            seeds = red.get(name, [])
+            own = [seed for seed, which in seeds if which == name.split(" ")[0]]
+            print(
+                f"MODEL {name} MUTATION: {len(own)} of {self.SEEDS} seeds red on {name.split(' ')[0]}: {own}; red on another invariant: {[x for x in seeds if x[1] != name.split(' ')[0]]}"
+            )
+            assert len(own) >= floor, (name, seeds)
+        # the rules whose absence can break nothing but their own invariant
+        for name in ("I18", "I19", "I20", "I21 (path)"):
+            assert all(which == name.split(" ")[0] for _seed, which in red.get(name, [])), (name, red.get(name))
+
+
 class TestSeedsThatCaughtARealDefect:
     """A seed that failed during development stays as a fixed regression (Q163 self-check c). Under the harness as shipped these four are the walks that go red
     when the fix of a defect the walk found is taken out again (the mutation check): 13 and 165 when the restore's one restart is unbounded, 24 and 98 when
@@ -2468,6 +2986,12 @@ class TestSeedsThatCaughtARealDefect:
 
     @pytest.mark.parametrize("seed", [13, 24, 98, 165, 280])
     def test_the_walk_that_found_it_stays_green(self, seed, walk_world):
+        walk_world(seed, STEPS).run()
+
+    @pytest.mark.parametrize("seed", [13, 24, 98, 165, 280])
+    def test_and_stays_green_as_the_walk_it_was_when_it_was_found(self, seed, walk_world, monkeypatch):
+        """(Q283) Since kea-dhcp6 joined the walk a seed draws other steps; with no step about kea-dhcp6 it is the walk that found the defect."""
+        monkeypatch.setattr(Walk, "V6_SHARE", 0.0)
         walk_world(seed, STEPS).run()
 
 
@@ -2606,7 +3130,7 @@ class ExplainWalk:
                 self.gate.wait(10)
                 return {"ok": False, "code": "error", "detail": "released"}
             if mode == "ok":
-                body, _tid, _cid = _exchange_lines(self.MAC, host, complete=self.complete.get(host, True))
+                body, _tid, _cid = self._lines(host, complete=self.complete.get(host, True))
                 return {"ok": True, "code": "ok", "lines": body}
             if mode == "no-exchange":
                 return {"ok": True, "code": "ok", "lines": []}
@@ -2664,7 +3188,7 @@ class ExplainWalk:
             self.say(
                 f"request: {sorted((i, s['ssh_host'], self.mode[s['ssh_host']]) for i, s in snap.items())} reload_planned={self.reload_plan}"
             )
-            view = ctx.read_log(self.MAC, allowed=True)
+            view = self._ask()
             self.gate.set()
             deadline = time.monotonic() + 5
             while self.inflight and time.monotonic() < deadline:
@@ -2708,6 +3232,16 @@ class ExplainWalk:
                 "E1",
                 f"the view names {server.get('name')!r}; the snapshot's name for server {server['id']} is {mine['name']!r}",
             )
+        self._e1_fields(view, tx, host)
+        _ = by_host
+
+    def _lines(self, host, complete=True):
+        return _exchange_lines(self.MAC, host, complete=complete)
+
+    def _ask(self):
+        return ctx.read_log(self.MAC, allowed=True)
+
+    def _e1_fields(self, view, tx, host):
         _lines, tid, cid = _exchange_lines(self.MAC, host)
         if tx["tid"] != tid:
             self.fail(
@@ -2720,15 +3254,84 @@ class ExplainWalk:
             self.fail("E1", f"the packet's hostname {view['query'].get('hostname')!r} is not host {host}'s")
         if view.get("cid") and view["cid"].get("client_id") != cid:
             self.fail("E1", f"the client id {view['cid']} is not host {host}'s ({cid})")
-        _ = by_host
+
+
+def _exchange_lines6(duid, host, complete=True):
+    """(Q283) One DHCPv6 client's exchange as host `host`'s kea-dhcp6 log shows it, in the shapes measured on kea-dhcp6 3.0.5, 3.2.1 and 3.3.4
+    (tests/vectors/q283_log6.json). Everything that names the host carries it: the tid, the interface, the subnet id, the class list and the packet
+    dump's user class - so a view assembled from two servers' lines is visible in the view itself."""
+    n = int(host.rsplit(".", 1)[-1])
+    tid = f"0x{n:x}"
+    colon = ":".join(duid[i : i + 2] for i in range(0, len(duid), 2))
+
+    def head(level, msg_id, hw="no hwaddr info"):
+        return f"2026-10-04 10:00:00.110 {level:<5} [kea-dhcp6.test/1.1] {msg_id} duid=[{colon}], [{hw}], tid={tid}"
+
+    lines = [
+        head("INFO", "DHCP6_PACKET_RECEIVED")
+        + f": SOLICIT (type 1) received from fe80::1 to ff02::1:2 on interface eth{n}"
+    ]
+    if complete:
+        user_class = ":".join(f"{b:02x}" for b in f"host-{host}".encode())
+        lines += [
+            head("DEBUG", "DHCP6_QUERY_DATA")
+            + ", packet details: local_address=[ff02::1:2]:0, remote_address=[fe80::1]:546,",
+            "msg_type=SOLICIT (1), trans_id=0x1,",
+            "options:",
+            f"  type=00001, len=00010: {colon}",
+            "  type=00003(IA_NA), len=00012: iaid=1, t1=0, t2=0",
+            f"  type=00015, len=000{len(host) + 5:02d}: {user_class}",
+            "No relays traversed.",
+            head("DEBUG", "DHCP6_SUBNET_SELECTED", "hwtype=1 aa:bb:cc:dd:ee:06")
+            + f": the subnet with ID {n} was selected for client assignments",
+            head("DEBUG", "DHCP6_CLASSES_ASSIGNED")
+            + f": client packet has been assigned on SOLICIT message to the following classes: ALL, SRV-{host}, UNKNOWN",
+        ]
+    return lines, tid, n
+
+
+class ExplainWalk6(ExplainWalk):
+    """(Q283) The same walk over `explain_context.read_log6`: the evidence of a DHCPv6 client, found by its DUID in kea-dhcp6's log. E1 is the same
+    invariant: the view's server, its transaction, its class list, its selected subnet, its interface and its packet dump all come from ONE host, the
+    one the request's snapshot named for that server id."""
+
+    DUID = "000300010283070000e1"
+
+    def _lines(self, host, complete=True):
+        return _exchange_lines6(self.DUID, host, complete=complete)
+
+    def _ask(self):
+        return ctx.read_log6(":".join(self.DUID[i : i + 2] for i in range(0, 20, 2)).upper(), allowed=True)
+
+    def _e1_fields(self, view, tx, host):
+        _lines, tid, n = _exchange_lines6(self.DUID, host)
+        if tx["tid"] != tid:
+            self.fail(
+                "E1",
+                f"the view's transaction {tx['tid']} is not the one host {host} logged ({tid}): a view from two servers",
+            )
+        if view.get("interface") != f"eth{n}":
+            self.fail("E1", f"the interface {view.get('interface')!r} is not host {host}'s")
+        if view.get("classes") and f"SRV-{host}" not in view["classes"]["classes"]:
+            self.fail("E1", f"the class list {view['classes']['classes']} is not host {host}'s")
+        if view.get("subnet") and view["subnet"].get("subnet_id") != n:
+            self.fail("E1", f"the selected subnet {view['subnet']} is not host {host}'s ({n})")
+        if view.get("query") and view["query"]["options"].get(15) != f"host-{host}".encode().hex():
+            self.fail("E1", f"the packet dump's user class {view['query']['options'].get(15)!r} is not host {host}'s")
+        if bool(view.get("classes")) != bool(view.get("query")) or bool(view.get("classes")) != bool(
+            view.get("subnet")
+        ):
+            self.fail("E1", f"the class list, the subnet and the dump are not from one exchange: {view}")
+        if view.get("cid"):
+            self.fail("E1", f"a DHCPv6 view carries a client id: {view['cid']}")
 
 
 @pytest.fixture
 def explain_world(monkeypatch):
     holder = {}
 
-    def make(seed, steps):
-        w = ExplainWalk(seed, steps, monkeypatch)
+    def make(seed, steps, walk=ExplainWalk):
+        w = walk(seed, steps, monkeypatch)
         holder["w"] = w
         return w
 
@@ -2753,6 +3356,23 @@ class TestTheExplainWalk:
     @pytest.mark.parametrize("seed", [int(ONLY_SEED)] if ONLY_SEED is not None else list(range(EXPLAIN_SEEDS)))
     def test_explain_walk(self, seed, explain_world):
         explain_world(seed, EXPLAIN_STEPS).run()
+
+    @pytest.mark.parametrize("seed", [int(ONLY_SEED)] if ONLY_SEED is not None else list(range(EXPLAIN_SEEDS)))
+    def test_explain_walk_of_a_dhcpv6_client(self, seed, explain_world):
+        """(Q283) E1 for the evidence read from kea-dhcp6's log by DUID."""
+        explain_world(seed, EXPLAIN_STEPS, ExplainWalk6).run()
+
+    def test_the_dhcpv6_walk_asks_for_kea_dhcp6s_log_and_never_kea_dhcp4s(self, explain_world, monkeypatch):
+        """(Q283, D14) The path the tail is asked for is kea-dhcp6's own."""
+        w = explain_world(3, 1, ExplainWalk6)
+        asked = []
+        real = w._tail
+        monkeypatch.setattr(
+            "jen.services.kea_host.tail_log",
+            lambda server, path, lines, **kw: asked.append(path) or real(server, path, lines, **kw),
+        )
+        w.run()
+        assert asked and all("dhcp6" in path for path in asked), asked
 
 
 # ── the six reviews, as sequences: what the walk would have caught ────────────────────────────────────────────────────────────────────────────────

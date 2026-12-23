@@ -287,7 +287,19 @@ def _capabilities(ctx) -> Check:
     return c
 
 
+def _ha_status_of(ctx, server):
+    """(Q283, F2) `kea_ha.ha_status` of one server, asked once for a Health run: `kea_ha_state` and `kea_pair` both read it and `kea_pair`'s "one `status-get` a server" stays true."""
+    from jen.services import kea_ha
+
+    cache = ctx.setdefault("_ha_status", {})
+    if server.get("id") not in cache:
+        cache[server.get("id")] = kea_ha.ha_status(server)
+    return cache[server.get("id")]
+
+
 def _kea_ha_state(ctx) -> Check:
+    from jen.services import kea_ha
+
     c = Check("kea_ha_state", "HA state healthy", "kea", fix_url="/servers")
     if not _ha_configured():
         c.status, c.detail = "skip", "not an HA deployment"
@@ -301,7 +313,17 @@ def _kea_ha_state(ctx) -> Check:
         bad = [_server_name(srv) for srv, st in states if st == "terminated"]
         c.status, c.detail = "fail", f"{', '.join(bad)} in 'terminated' — HA has stopped"
         return c
-    unhealthy = [(srv, st) for srv, st in states if st and st not in HEALTHY_HA_STATES]
+    # (Q283, F2) a steady state beside a partner that does not answer is not healthy: `kea_ha.partner_unreachable` of the server's `status-get` (asked only for a steady state, once a run: `_ha_status_of`)
+    alone = {
+        srv.get("id")
+        for srv, st in states
+        if st in HEALTHY_HA_STATES and kea_ha.partner_unreachable(_ha_status_of(ctx, srv))
+    }
+    unhealthy = [
+        (srv, st + (" (partner unavailable)" if srv.get("id") in alone else ""))
+        for srv, st in states
+        if st and (st not in HEALTHY_HA_STATES or srv.get("id") in alone)
+    ]
     if unhealthy:
         c.status = "warn"
         c.detail = "; ".join(f"{_server_name(srv)}: {st}" for srv, st in unhealthy)
@@ -327,7 +349,14 @@ def _kea6_ha_state(ctx) -> Check | None:
         bad = [f"kea-dhcp6 on {_server_name(srv)}" for srv, st in states if st == "terminated"]
         c.status, c.detail = "fail", f"{', '.join(bad)} in 'terminated' — HA has stopped"
         return c
-    unhealthy = [(srv, st) for srv, st in states if st and st not in HEALTHY_HA_STATES]
+    alone = {
+        s["server"].get("id") for s in ctx["server_status"] if s.get("ha6_partner_unreachable")
+    }  # (Q283, F2) as `kea_ha_state` reads it
+    unhealthy = [
+        (srv, st + (" (partner unavailable)" if srv.get("id") in alone else ""))
+        for srv, st in states
+        if st and (st not in HEALTHY_HA_STATES or srv.get("id") in alone)
+    ]
     if unhealthy:
         c.status = "warn"
         c.detail = "; ".join(f"kea-dhcp6 on {_server_name(srv)}: {st}" for srv, st in unhealthy)
@@ -356,11 +385,13 @@ def _kea_pair(ctx) -> Check:
         if up and not up.get(server.get("id"), True):
             problems.append(f"{name} does not answer")
             continue
-        ha = kea_ha.ha_status(server)
+        ha = _ha_status_of(ctx, server)
         if ha is None:
             problems.append(f"{name} did not answer with an HA state (the HA hook may not be loaded)")
             continue
         states[name] = str(ha["local"].get("state") or "unknown")
+        if kea_ha.partner_unreachable(ha):
+            problems.append(f"{name} is serving alone: its partner is unavailable")
     for name, state in states.items():
         if state not in kea_ha.STEADY_STATES and state != "partner-down":
             problems.append(f"{name} is in {state}")
@@ -577,8 +608,16 @@ def _debug_logging_left_on(ctx) -> Check:
             for e in timer_dead
         ]
         c.detail = "; ".join(parts)
+        # (Q283) the row is one per Jen and an entry one per daemon: the hint names the logger of every daemon that has a failing entry (kea-dhcp4's alone, as ever,
+        # when no kea-dhcp6 entry fails)
+        failing = orphaned + damaged + stuck + overdue + conflicted + needs_hand + timer_dead
+        units = " and ".join(
+            unit
+            for unit, service in (("kea-dhcp4", "dhcp4"), ("kea-dhcp6", "dhcp6"))
+            if any(e.get("service", "dhcp4") == service for e in failing)
+        )
         c.fix_hint = (
-            "The sweep retries every minute. If it keeps failing, turn logging off from Trace or Servers, or set the kea-dhcp4 logger's "
+            f"The sweep retries every minute. If it keeps failing, turn logging off from Trace or Servers, or set the {units} logger's "
             "severity back by hand and remove its jen-investigation user-context."
         )
         return c

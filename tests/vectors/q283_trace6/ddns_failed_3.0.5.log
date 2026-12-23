@@ -1,0 +1,9 @@
+2026-12-22 17:47:41.087 ERROR [kea-dhcp6.ddns/447.125701895316800] DHCP6_DDNS_REQUEST_SEND_FAILED failed sending a request to kea-dhcp-ddns, error: 3,  ncr: Type: 0 (CHG_ADD)
+Forward Change: yes
+Reverse Change: yes
+FQDN: [q283m6-d1.example.org.]
+IP Address: [2001:db8:1::1000]
+DHCID: [000201C4DA26DE2A03F713B6AA4A8B1A41147A3AA660EAFE7C241EF99BA0FC22572BC9]
+Lease Expires On: 19700101000000
+Lease Length: 1333
+Conflict Resolution Mode: check-with-dhcid

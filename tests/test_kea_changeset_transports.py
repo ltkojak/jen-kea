@@ -685,7 +685,11 @@ class TestThePlanProvesAndTheWriteChecksTheProofHeld:
         daemon.commands.clear()
         result = cs.apply_change("dhcp4", lifetime(7200), "a subnet edit", servers=[ssh_server])
         assert result.status != "ok", result.lines
-        assert "config-write" not in daemon.commands and "config-set" not in daemon.commands
+        # (Q283, lane S) the settlement asks Kea whether the pending change is live with ONE `config-set` - of that change (its subnet 96), which Kea accepts - before it asks the file;
+        # nothing is written
+        sets = [args["Dhcp4"] for command, args in daemon.received if command == "config-set"]
+        assert len(sets) == 1 and any(s.get("id") == 96 for s in sets[0]["subnet4"])
+        assert "config-write" not in daemon.commands
         assert EDIT_KEY in daemon.file, "the operator's edit is still on the host"
         text = " ".join(t for _k, t in result.lines)
         assert "not the file this change was planned over" in text and "has not loaded that edit" in text

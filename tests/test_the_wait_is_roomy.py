@@ -66,6 +66,16 @@ class TestOnePlaceSetsTheWait:
         assert world.HUNG_WAIT < 1.2 < world.ROOMY_WAIT
         assert world.ROOMY_WAIT <= api.COMMAND_TIMEOUT  # never roomier than the product's own wait
 
+    def test_two_attempts_end_inside_the_request(self):
+        """(Q283, lane S) `SET_ATTEMPTS` is 2: the two paths on which NO `config-set` is answered - a settlement (`config-get`, then its sets) and a change (`config-hash-get`, its sets,
+        `config-get`) - each end inside gunicorn's `--timeout` (run.py) with room. The measured paths on real Kea are in `pass/q283/s/for_merge.md`."""
+        text = (TESTS.parent / "run.py").read_text(encoding="utf-8")
+        timeout = int(text.split('"--timeout",')[1].split('"')[1])
+        assert api.SET_ATTEMPTS == 2 and api.COMMAND_TIMEOUT == 15 and timeout == 120
+        settlement = (1 + api.SET_ATTEMPTS) * api.COMMAND_TIMEOUT
+        change = (1 + api.SET_ATTEMPTS + 1) * api.COMMAND_TIMEOUT
+        assert settlement == 45 and change == 60 and change <= timeout // 2
+
 
 class TestAStalledRunnerIsNotATimeout:
     def test_the_old_wait_called_a_stall_a_timeout(self, fake, monkeypatch):

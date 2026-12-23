@@ -421,7 +421,9 @@ def is_sentence(text):
 class TestEveryHealthHintIsASentence:
     #: the one hint that is put together while the check runs: `_problems_sweep` joins the `_SWEEP_*_HINT` sentences its servers call for (each is
     #: checked below, by name), or keeps the hint the check was built with (`... or c.fix_hint`)
-    ASSEMBLED = [("jen/services/health.py", "BoolOp")]
+    #: and (Q283) the hint of "No DEBUG logging left on", which names the logger of each daemon that has a failing entry (`kea-dhcp4`, `kea-dhcp6` or both): an f-string
+    #: over one fixed sentence, checked by tests/test_investigation_logging_dhcp6.py::TestWhatAPersonReadsNamesTheDaemon
+    ASSEMBLED = [("jen/services/health.py", "JoinedStr"), ("jen/services/health.py", "BoolOp")]
 
     def test_every_string_given_as_a_hint_ends_with_a_period_and_holds_a_space(self):
         seen, assembled, bad = 0, [], []

@@ -533,7 +533,8 @@ def test_09_jens_own_transport_round_trip(facts, monkeypatch):
     """Q212 (BB1): `kea_api_config.apply` against the REAL daemon with the product's own `add_subnet4`, then `revert`, then the pending record: Jen "dies" between `config-set` and `config-write` and the next
     read settles the change by content."""
     api, store = _jens_modules(monkeypatch)
-    server = _compat_server()
+    # (Q283, D27) a settlement sends its set only to a daemon in write mode Live API, so the server says it is
+    server = {**_compat_server(), "config_transport": "api"}
     cfg, digest = api.read(server, "dhcp4", capture=False)
     assert cfg is not None and digest
     block = {

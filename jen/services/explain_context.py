@@ -106,6 +106,19 @@ def _tail_one(server: dict) -> dict:
     return _log_tail.tail(server, path, TAIL_LINES, timeout=TAIL_TIMEOUT_S)
 
 
+def log_path6(server: dict, read: bool = True) -> str:
+    """(Q283, D14) Where `server`'s kea-dhcp6 writes the log Jen reads: `log_tail.path_for(server, service="dhcp6")`; never the
+    kea-dhcp4 file."""
+    return _log_tail.path_for(server, read, service="dhcp6")
+
+
+def _tail_one6(server: dict) -> dict:
+    path = log_path6(server)
+    if not path:
+        return {"ok": False, "code": "missing"}
+    return _log_tail.tail(server, path, TAIL_LINES, timeout=TAIL_TIMEOUT_S)
+
+
 def pool_used(subnet_id, pool_text) -> int | None:
     """Active (state 0, unexpired) leases of `subnet_id` whose address lies inside the pool, or None when the pool cannot be
     read or the lease table cannot be reached."""
@@ -261,7 +274,7 @@ def _utc_of(server: dict, tx: dict):
     return when - timedelta(seconds=offset)
 
 
-def _before_config_change(server: dict, at_text: str) -> bool:
+def _before_config_change(server: dict, at_text: str, service: str = "dhcp4") -> bool:
     """Was an exchange logged at `at_text` (the Kea host's own clock) BEFORE the newest config revision Jen holds for `server`? Only
     answered when the host's clock offset is known (it is a comparison across two clocks); otherwise False - never a guess."""
     offset = _clock_offset_s(server)
@@ -275,7 +288,7 @@ def _before_config_change(server: dict, at_text: str) -> bool:
 
         from jen.services import config_revisions as _rev
 
-        latest = _rev.latest(server.get("id"), "dhcp4")
+        latest = _rev.latest(server.get("id"), service)
         # (Q224, AJ10) `created_at` is the DATABASE host's stamp and `when` the Kea host's, corrected by the Kea host's offset into Jen's clock: the revision is placed in Jen's clock the same
         # way, by the age the database measured with its own clock (`age_seconds`), never by its stamp. A row with no measured age (an older store) answers False, as an absent row does
         age = (latest or {}).get("age_seconds")
@@ -290,18 +303,22 @@ def _before_config_change(server: dict, at_text: str) -> bool:
         return False
 
 
-def _view_from(server: dict, tx: dict | None) -> dict:
+def _view_from(server: dict, tx: dict | None, family: str = "v4") -> dict:
     """The log view for one server's tail: the inputs of the ONE exchange chosen, and where they came from."""
     view = {"classes": None, "query": None, "cid": None, "state": "ok", "message": "", "transaction": None}
+    if family == "v6":
+        view.update(subnet=None, interface="", hwaddr="")
     view["server"] = {"id": server.get("id"), "name": _name(server)}
     if tx is None:
         return view
-    old = _before_config_change(server, tx["last"])
+    old = _before_config_change(server, tx["last"], "dhcp6" if family == "v6" else "dhcp4")
+    if family == "v6":
+        view.update(subnet=tx["subnet"], interface=tx["interface"], hwaddr=tx["hwaddr"])
     classes = dict(tx["classes"], before_config_change=True) if tx["classes"] and old else tx["classes"]
     view.update(
         classes=classes,
         query=tx["query"],
-        cid=tx["cid"],
+        cid=tx.get("cid"),
         transaction={
             "tid": tx["tid"],
             "first": tx["first"],
@@ -313,13 +330,32 @@ def _view_from(server: dict, tx: dict | None) -> dict:
     return view
 
 
+def read_log6(duid: str, *, allowed: bool, fetch: bool = True) -> dict:
+    """(Q283) What kea-dhcp6's log says about the client with this DUID: `read_log`'s view, with `subnet` ({"subnet_id", "at"},
+    {"failed": True, "at"} or None), `interface` and `hwaddr` beside `classes` and `query`, all from the ONE exchange `transaction`
+    names. The client is found by its DUID and the exchange by DUID and transaction id; a MAC is never the key (D21). Same states,
+    same restriction (only a caller with every subnet), same servers, budget and cache as `read_log`."""
+    return _read_evidence(_li.norm_duid(duid), "v6", allowed=allowed, fetch=fetch)
+
+
 def read_log(mac: str, *, allowed: bool, fetch: bool = True) -> dict:
     """What Kea's log says about `mac`: {"classes", "query", "cid", "transaction", "server", "state", "message"}. The three inputs all
     come from the ONE exchange `transaction` names ({"tid", "first", "at", "complete", "before_config_change"}), read from the
     `server` ({"id", "name"}) that supplied it. `state` is "ok", "not-allowed" (the caller may not read the log), "no-server",
     "no-helper", "missing" (no log file), "error", or "not-fetched" (`fetch=False` and nothing cached: the Overview asks without
     paying for the round trip)."""
+    return _read_evidence(mac, "v4", allowed=allowed, fetch=fetch)
+
+
+def _read_evidence(mac: str, family: str, *, allowed: bool, fetch: bool) -> dict:
+    """`read_log` (family "v4": `mac` is the MAC, kea-dhcp4's log) and `read_log6` ("v6": `mac` is the DUID as bare hex, kea-dhcp6's
+    log). One body: the servers, the order, the budget, the failures and the cache are the same for both."""
+    v6 = family == "v6"
+    daemon = "kea-dhcp6" if v6 else "kea-dhcp4"
+    path_of = log_path6 if v6 else _log_tail.path_for
     empty = {"classes": None, "query": None, "cid": None, "transaction": None, "server": None}
+    if v6:
+        empty.update(subnet=None, interface="", hwaddr="")
     if not allowed:
         return {**empty, "state": "not-allowed", "message": ""}
     # v5.68.0-beta.21 (Q156): `allowed`, the cache and `fetch` are decided BEFORE anything asks a server a question. The order of the servers
@@ -334,7 +370,7 @@ def read_log(mac: str, *, allowed: bool, fetch: bool = True) -> dict:
         return {**empty, "state": "no-server", "message": "No Kea server is configured."}
     if not any(s.get("ssh_host") for s in configured):
         return {**empty, "state": "no-helper", "message": "Reading Kea's log needs SSH access to the Kea host."}
-    key = ("log", (mac or "").lower())
+    key = ("log6" if v6 else "log", (mac or "").lower())
     cached = _log_cache.get(key)
     if cached and time.monotonic() - cached[0] < cached[2]:
         return cached[1]
@@ -345,7 +381,10 @@ def read_log(mac: str, *, allowed: bool, fetch: bool = True) -> dict:
     # Q158); the loop below reads the answers in the order the probes gave, each against the same deadline.
     deadline = time.monotonic() + EVIDENCE_BUDGET_S
     ssh_servers = [server for server in configured if server.get("ssh_host")]
-    pending = {_server_key(server): _pool(len(configured)).submit(_tail_one, server) for server in ssh_servers}
+    pending = {
+        _server_key(server): _pool(len(configured)).submit(_tail_one6 if v6 else _tail_one, server)
+        for server in ssh_servers
+    }
     servers, ha_order = _evidence_plan(deadline, configured)
     complete = []  # (server, tx, utc time or None) for every reachable server whose log holds a COMPLETE exchange of the client
     first_ok = None  # a server whose log was read but never named the client
@@ -396,9 +435,15 @@ def read_log(mac: str, *, allowed: bool, fetch: bool = True) -> dict:
                 **empty,
                 "state": "missing",
                 "message": (
-                    f"Kea's log was not found at {_log_tail.path_for(server)}."
-                    if _log_tail.path_for(server)
-                    else "Jen has no log file it may read for this server (give kea-dhcp4's logger a file output under /var/log/kea, or set the log path under Settings → Kea → SSH)."
+                    (
+                        # (D14) a packaged kea-dhcp6 logs to stdout, with no timestamp: there is then no file to read
+                        f"kea-dhcp6's log is not a readable file at {path_of(server)}. A packaged kea-dhcp6 logs to its standard "
+                        "output; give its logger a file output under /var/log/kea to have Explain read it."
+                        if v6
+                        else f"Kea's log was not found at {path_of(server)}."
+                    )
+                    if path_of(server)
+                    else f"Jen has no log file it may read for this server (give {daemon}'s logger a file output under /var/log/kea, or set the log path under Settings → Kea → SSH)."
                 ),
             }
             read_failures.append({"server": _name(server), "reason": READ_FAILURE_PHRASES["missing"]})
@@ -413,14 +458,14 @@ def read_log(mac: str, *, allowed: bool, fetch: bool = True) -> dict:
                 }
             )
             continue
-        tx = _li.latest_transaction(res.get("lines", []), mac)
+        tx = (_li.latest_transaction6 if v6 else _li.latest_transaction)(res.get("lines", []), mac)
         if tx is None:
-            first_ok = first_ok or _view_from(server, None)
+            first_ok = first_ok or _view_from(server, None, family)
             continue
         if tx["complete"]:
             complete.append((server, tx, _utc_of(server, tx)))
             continue
-        fallback = fallback or _view_from(server, tx)
+        fallback = fallback or _view_from(server, tx, family)
     view = None
     if complete:
         # v5.68.0-beta.22 (Q157): the NEWEST complete exchange across the reachable servers, not the first one in server order - after a failover the
@@ -435,7 +480,7 @@ def read_log(mac: str, *, allowed: bool, fetch: bool = True) -> dict:
                 and (candidate[2] - best[2]).total_seconds() > CLOCK_TIE_S
             ):
                 best = candidate
-        view = _view_from(best[0], best[1])
+        view = _view_from(best[0], best[1], family)
         # v5.68.0-beta.23 (Q158): every OTHER server that logged a complete exchange is named, and whether the two can be COMPARED. beta.22 named
         # a server only when both log-clock offsets were known and the times were within CLOCK_TIE_S, so with an offset unknown the second exchange
         # was silently not mentioned although the docstring said it was: "comparable" True = both offsets known and within the tie window ("at about
@@ -517,3 +562,95 @@ def hint_for(result: dict, log_view: dict) -> str:
 # re-exported so callers import one module for the whole Explain input story
 build_inputs = _inputs.build
 provenance = _inputs.provenance
+
+
+# ── a DHCPv6 client (Q283) ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def pool_used6(subnet_id, kind: str, pool) -> int | None:
+    """Current leases of IPv6 subnet `subnet_id` inside one pool: `kind` "na" an entry of `pools`, "pd" an entry of `pd-pools`. Read
+    through the store's IPv6 lease reader and counted by `pools6.use6`, the one definition of "inside a pool" the IPv6 pages share.
+    None when the pool or the leases cannot be read."""
+    from jen.services import pools6 as _pools6
+
+    try:
+        subnet_id = int(subnet_id)
+        # every subnet: a count of one subnet's pool, asked for a subject the route has already let through
+        page = _store.lease6_page(_store.Lease6Query(subnet_id=subnet_id), scope=_store.Scope.ALL)
+        shaped = {"id": subnet_id, "pools" if kind == "na" else "pd-pools": [pool]}
+        addresses, prefixes = _pools6.use6(page.rows, shaped)
+        return addresses if kind == "na" else prefixes
+    except Exception as e:
+        logger.warning(f"explain_context: IPv6 pool occupancy for subnet {subnet_id} failed: {type(e).__name__}: {e}")
+        return None
+
+
+def holder_of6(value, kind: str, duid: str, accessible_ids=None) -> dict | None:
+    """The current lease on an address (or a delegated prefix, by its own address) held by a DUID other than `duid`:
+    {"duid", "expire", "linkable": True, "who"} or None. `accessible_ids` is None for a caller who may see every subnet, else the
+    caller's subnets (`access.session_subnets()`); a lease in an IPv6 subnet the caller may not see is reported as nothing."""
+    from jen.services import access as _access
+
+    try:
+        row = _store.lease6_to_release(str(value).split("/")[0], scope=_store.Scope.ALL)
+    except Exception as e:
+        logger.warning(f"explain_context: IPv6 holder lookup failed: {type(e).__name__}: {e}")
+        return None
+    if not row or not row.get("duid_hex"):
+        return None
+    holder = _li.norm_duid(row["duid_hex"])
+    if not holder or holder == _li.norm_duid(duid):
+        return None
+    if not _access.subnet6_visible(
+        row.get("subnet_id"), accessible_ids if accessible_ids is not None else (), all_subnets=accessible_ids is None
+    ):
+        return None
+    shown = ":".join(holder[i : i + 2] for i in range(0, len(holder), 2))
+    expire = row.get("expire")
+    return {
+        "duid": shown,
+        "expire": expire.strftime("%Y-%m-%d %H:%M UTC") if hasattr(expire, "strftime") else "",
+        "linkable": True,
+        "who": shown,
+    }
+
+
+def run6(cfg, built: dict, *, subnet_id, leases, reservations, accessible_ids=None, lease_subnet_name=None) -> dict:
+    """explain6() with the lookups wired: the client, class list and selected subnet from `explain_inputs.build6()`, the pool and
+    holder lookups bound to this caller's scope."""
+    from jen.services import dhcp_explain6 as _explain6
+
+    duid = built["client"].get("duid") or ""
+    return _explain6.explain6(
+        cfg,
+        built["client"],
+        subnet_id=subnet_id,
+        reservations=reservations,
+        leases=leases,
+        assigned_classes=built["assigned"],
+        selected_by_kea=built["selected"],
+        pool_used=pool_used6,
+        holder_of=lambda value, kind: holder_of6(value, kind, duid, accessible_ids),
+        lease_subnet_name=lease_subnet_name,
+    )
+
+
+def hint_for6(result: dict, log_view: dict) -> str:
+    """`hint_for`, for a DHCPv6 result: what is still missing and the kea-dhcp6 log level that would let Jen read it; and, when Jen
+    could not tell which subnet Kea selects, the level that names it."""
+    missing = list((result or {}).get("missing_inputs") or [])
+    selection = ((result or {}).get("selection") or {}).get("state")
+    if selection in ("unknown", "undecided") and not (log_view or {}).get("subnet"):
+        missing.append("subnet")
+    if not missing:
+        return ""
+    state = (log_view or {}).get("state")
+    if state == "not-allowed":
+        return "Reading Kea's log for these needs an admin with access to every subnet; type them below."
+    if state in ("no-helper", "no-server", "missing", "error"):
+        return (log_view.get("message") or "Kea's log is not available.") + " Type what is missing below."
+    return _li.level_hint6(missing)
+
+
+build_inputs6 = _inputs.build6
+provenance6 = _inputs.provenance6

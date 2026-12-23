@@ -166,6 +166,15 @@
         }
        ],
        "subnet": "2001:db8:98::/64"
+      },
+      {
+       "id": 100,
+       "pools": [
+        {
+         "pool": "2001:db8:100::100 - 2001:db8:100::1ff"
+        }
+       ],
+       "subnet": "2001:db8:100::/64"
       }
      ]
     }
@@ -255,6 +264,15 @@
       }
      ],
      "subnet": "2001:db8:97::/64"
+    },
+    {
+     "id": 99,
+     "pools": [
+      {
+       "pool": "2001:db8:99::100 - 2001:db8:99::1ff"
+      }
+     ],
+     "subnet": "2001:db8:99::/64"
     }
    ],
    "valid-lifetime": 4000
@@ -527,6 +545,35 @@
        "t1-percent": 0.5,
        "t2-percent": 0.8,
        "valid-lifetime": 4000
+      },
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 100,
+       "max-preferred-lifetime": 3000,
+       "max-valid-lifetime": 4000,
+       "min-preferred-lifetime": 3000,
+       "min-valid-lifetime": 4000,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [
+        {
+         "option-data": [],
+         "pool": "2001:db8:100::100/120"
+        }
+       ],
+       "preferred-lifetime": 3000,
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:100::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 4000
       }
      ],
      "t1-percent": 0.5,
@@ -675,6 +722,36 @@
      "reservations": [],
      "store-extended-info": false,
      "subnet": "2001:db8:97::/64",
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 4000
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "id": 99,
+     "max-preferred-lifetime": 3000,
+     "max-valid-lifetime": 4000,
+     "min-preferred-lifetime": 3000,
+     "min-valid-lifetime": 4000,
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "pd-pools": [],
+     "pools": [
+      {
+       "option-data": [],
+       "pool": "2001:db8:99::100/120"
+      }
+     ],
+     "preferred-lifetime": 3000,
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [],
+     "store-extended-info": false,
+     "subnet": "2001:db8:99::/64",
      "t1-percent": 0.5,
      "t2-percent": 0.8,
      "valid-lifetime": 4000
@@ -969,6 +1046,15 @@
         }
        ],
        "subnet": "2001:db8:98::/64"
+      },
+      {
+       "id": 100,
+       "pools": [
+        {
+         "pool": "2001:db8:100::100 - 2001:db8:100::1ff"
+        }
+       ],
+       "subnet": "2001:db8:100::/64"
       }
      ]
     }
@@ -1058,6 +1144,15 @@
       }
      ],
      "subnet": "2001:db8:97::/64"
+    },
+    {
+     "id": 99,
+     "pools": [
+      {
+       "pool": "2001:db8:99::100 - 2001:db8:99::1ff"
+      }
+     ],
+     "subnet": "2001:db8:99::/64"
     }
    ],
    "valid-lifetime": 4000
@@ -1331,6 +1426,35 @@
        "t1-percent": 0.5,
        "t2-percent": 0.8,
        "valid-lifetime": 4000
+      },
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 100,
+       "max-preferred-lifetime": 3000,
+       "max-valid-lifetime": 4000,
+       "min-preferred-lifetime": 3000,
+       "min-valid-lifetime": 4000,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [
+        {
+         "option-data": [],
+         "pool": "2001:db8:100::100/120"
+        }
+       ],
+       "preferred-lifetime": 3000,
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:100::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 4000
       }
      ],
      "t1-percent": 0.5,
@@ -1479,6 +1603,36 @@
      "reservations": [],
      "store-extended-info": false,
      "subnet": "2001:db8:97::/64",
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 4000
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "id": 99,
+     "max-preferred-lifetime": 3000,
+     "max-valid-lifetime": 4000,
+     "min-preferred-lifetime": 3000,
+     "min-valid-lifetime": 4000,
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "pd-pools": [],
+     "pools": [
+      {
+       "option-data": [],
+       "pool": "2001:db8:99::100/120"
+      }
+     ],
+     "preferred-lifetime": 3000,
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [],
+     "store-extended-info": false,
+     "subnet": "2001:db8:99::/64",
      "t1-percent": 0.5,
      "t2-percent": 0.8,
      "valid-lifetime": 4000
@@ -1774,6 +1928,15 @@
         }
        ],
        "subnet": "2001:db8:98::/64"
+      },
+      {
+       "id": 100,
+       "pools": [
+        {
+         "pool": "2001:db8:100::100 - 2001:db8:100::1ff"
+        }
+       ],
+       "subnet": "2001:db8:100::/64"
       }
      ]
     }
@@ -1863,6 +2026,15 @@
       }
      ],
      "subnet": "2001:db8:97::/64"
+    },
+    {
+     "id": 99,
+     "pools": [
+      {
+       "pool": "2001:db8:99::100 - 2001:db8:99::1ff"
+      }
+     ],
+     "subnet": "2001:db8:99::/64"
     }
    ],
    "valid-lifetime": 4000
@@ -2136,6 +2308,35 @@
        "t1-percent": 0.5,
        "t2-percent": 0.8,
        "valid-lifetime": 4000
+      },
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 100,
+       "max-preferred-lifetime": 3000,
+       "max-valid-lifetime": 4000,
+       "min-preferred-lifetime": 3000,
+       "min-valid-lifetime": 4000,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [
+        {
+         "option-data": [],
+         "pool": "2001:db8:100::100/120"
+        }
+       ],
+       "preferred-lifetime": 3000,
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:100::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 4000
       }
      ],
      "t1-percent": 0.5,
@@ -2284,6 +2485,36 @@
      "reservations": [],
      "store-extended-info": false,
      "subnet": "2001:db8:97::/64",
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 4000
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "id": 99,
+     "max-preferred-lifetime": 3000,
+     "max-valid-lifetime": 4000,
+     "min-preferred-lifetime": 3000,
+     "min-valid-lifetime": 4000,
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "pd-pools": [],
+     "pools": [
+      {
+       "option-data": [],
+       "pool": "2001:db8:99::100/120"
+      }
+     ],
+     "preferred-lifetime": 3000,
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [],
+     "store-extended-info": false,
+     "subnet": "2001:db8:99::/64",
      "t1-percent": 0.5,
      "t2-percent": 0.8,
      "valid-lifetime": 4000

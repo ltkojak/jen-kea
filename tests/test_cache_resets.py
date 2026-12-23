@@ -46,6 +46,7 @@ REVIEWED = {
     "jen/services/onboarding.py::_pill_cache": "inert: _nav_pill_is_inert (Q220)",
     "jen/services/plugins.py::_shipped_plugin_ids_cache": "not time-based: the shipped set of one process",
     "jen/services/subnet_context.py::_cfg_cache": "UNRESET (registered, Q220): 30 s, a Kea config",
+    "jen/services/subnet_context.py::_cfg6_cache": "UNRESET (registered, Q283): 30 s, kea-dhcp6's config, as _cfg_cache is kea-dhcp4's; never filled while IPv6 is off, and the tests that read it stub dhcp6_config",
     "jen/services/subnet_context.py::_host_ips_cache": "UNRESET (registered, Q220): 300 s",
     "plugins/wol/plugin.py::_last_sent": "a per-MAC send throttle",
 }

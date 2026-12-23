@@ -50,6 +50,7 @@
 .u-3521b3.u-3521b3{max-width:320px}
 .u-37e8cf.u-37e8cf{font-size:24px;font-weight:700;color:var(--primary)}
 .u-3928fa.u-3928fa{cursor:pointer;font-size:13px}
+.u-3936d2.u-3936d2{text-align:center;padding:24px;color:var(--text-muted)}
 .u-3a9859.u-3a9859{display:flex;align-items:center;gap:8px;font-weight:400;cursor:pointer}
 .u-3b6a3a.u-3b6a3a{cursor:pointer}
 .u-3bceda.u-3bceda{border-color:var(--danger);background:rgba(200,50,50,0.08)}
@@ -149,6 +150,7 @@
 .u-9e4d95.u-9e4d95{margin-top:16px;border-top:1px solid var(--border);padding-top:16px}
 .u-9e5b2e.u-9e5b2e{text-align:center;padding:40px;color:var(--text-muted)}
 .u-9eaad6.u-9eaad6{background:var(--surface2);cursor:pointer;border:2px solid transparent}
+.u-9f6c0a.u-9f6c0a{font-size:13px;padding-left:12px}
 .u-a05e95.u-a05e95{margin-top:12px;padding-top:12px;border-top:1px solid var(--border);font-size:12px}
 .u-a1fa25.u-a1fa25{width:100%;font-size:12px}
 .u-a27006.u-a27006{font-weight:600;margin-bottom:4px}
@@ -214,6 +216,7 @@
 .u-e1549f.u-e1549f{opacity:0.5}
 .u-e25041.u-e25041{border-color:rgba(0,180,216,0.3)}
 .u-e2c960.u-e2c960{padding:8px}
+.u-e31007.u-e31007{border-top:1px solid var(--border);padding:12px 0}
 .u-eb9d61.u-eb9d61{font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px}
 .u-ec76a1.u-ec76a1{color:var(--text-muted);font-size:13px;margin-bottom:12px}
 .u-eed0f8.u-eed0f8{font-weight:600}

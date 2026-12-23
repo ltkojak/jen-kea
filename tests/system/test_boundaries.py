@@ -5749,3 +5749,277 @@ def test_43_a_kea_dhcp6_ha_pair_is_shown_on_servers_health_and_the_rest_list_and
             _s33_switch(st.Web().login(), False)
         if channel or web is not None:
             st.jen_py(f"CHANNEL = {S43_CHANNEL!r}\nKEY = {S43_KEY_NAME!r}\n" + S43_CLEAN, check=False)
+
+
+# ── 44, 45. (Q283) investigation logging for kea-dhcp6: on from Jen's page, a real DHCPv6 exchange in Trace and Explain, off; and the Kea host's own timer with Jen stopped ──
+S44_WIRE = st.ROOT / "tests" / "kea_compat" / "dhcp6_wire.py"
+S44_IF = "jen283s"
+S44_STATE = "/var/lib/jen-kea-helper/investigation-dhcp6.json"
+#: three clients, each a DUID-LL nobody else has: one heard before logging is on, one while it is on, one after it is off
+S44_DUIDS = {"before": "00030001025a83440001", "on": "00030001025a83440002", "after": "00030001025a83440003"}
+S44_NUMBERS = {"before": 0x41, "on": 0x42, "after": 0x43}
+S45_PAST = S19_PAST.replace("investigation-dhcp4.json", "investigation-dhcp6.json")
+
+
+def _s44_logger(port=st.KEA6_PORT, section="Dhcp6", name="kea-dhcp6"):
+    """The root logger the RUNNING daemon shows in its own `config-get` (kea-dhcp6 of kea-a unless told): severity, debuglevel and whether Jen's marker is on it. Only these three
+    values ever leave the reply: a `config-get` carries the database password."""
+    reply = st.kea_command("kea-a", "config-get", port)
+    loggers = ((reply or {}).get("arguments") or {}).get(section, {}).get("loggers") or []
+    entry = next((x for x in loggers if x.get("name") == name), {})
+    return {
+        "answered": bool(reply) and reply.get("result") == 0,
+        "severity": entry.get("severity"),
+        "debuglevel": entry.get("debuglevel"),
+        "marker": "jen-investigation" in (entry.get("user-context") or {}),
+    }
+
+
+def _s44_restored_logger(logger):
+    """Is this the logger of the stack's kea-dhcp6 file: INFO, not debuglevel 55, no marker (Kea's `config-get` writes a `debuglevel` of its own, 0, for an entry that names none)."""
+    return logger["answered"] and logger["severity"] == "INFO" and logger["debuglevel"] != 55 and not logger["marker"]
+
+
+def _s44_state():
+    p = st.dexec(st.KEA_A, "cat", S44_STATE, check=False)
+    return json.loads(p.stdout) if p.returncode == 0 and p.stdout.strip() else None
+
+
+def _s44_pids(daemon="kea-dhcp6"):
+    return st.dexec(st.KEA_A, "pgrep", "-x", daemon, check=False).stdout.split()
+
+
+def _s44_conf():
+    return st.dexec(st.KEA_A, "cat", st.KEA6_CONF).stdout
+
+
+def _s44_wire(*args, check=True):
+    """`tests/kea_compat/dhcp6_wire.py` run by the runner INSIDE the network namespace of the kea-a container (`nsenter -t <pid> -n`): the veth pair it makes has both ends in that
+    namespace, so the DHCPv6 packets of this scenario cross that pair and nothing else."""
+    pid = st.run(["docker", "inspect", "-f", "{{.State.Pid}}", st.KEA_A]).stdout.strip()
+    p = st.run(["sudo", "-n", "nsenter", "-t", pid, "-n", "python3", S44_WIRE, *args], check=check, timeout=90)
+    try:
+        return json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return None
+
+
+def _s44_count(needle):
+    out = st.dexec(st.KEA_A, "sh", "-c", f"grep -c {needle} {st.KEA6_LOG} || true").stdout.strip()
+    return int(out or 0)
+
+
+def _s44_exchange(who):
+    reply = _s44_wire("exchange", S44_DUIDS[who], str(S44_NUMBERS[who]))
+    assert reply and reply["request"] and reply["request"]["msgtype"] == 7 and reply["request"]["addresses"], (
+        f"kea-dhcp6 on kea-a answered the client '{who}' with a REPLY that carries an address: {reply}"
+    )
+    time.sleep(3)
+    return reply
+
+
+def _s44_on(web):
+    r = web.post(
+        "/servers/1/investigation-logging/on",
+        data={"service": "dhcp6", "minutes": "5", "back": "servers"},
+        page="/servers",
+    )
+    assert r.status_code == 200 and "Investigation logging is on for kea-a (kea-dhcp6)" in r.text, (
+        f"INVARIANT: Jen's page turns investigation logging on for kea-dhcp6 of kea-a: what Jen said: {_s19_flashes(r.text)}"
+    )
+    conf = _s44_conf()
+    assert '"jen-investigation"' in conf and '"debuglevel": 55' in conf, (
+        "INVARIANT: turning it on writes the DEBUG level and its restore record into kea-dhcp6's own file"
+    )
+    logger = _s44_logger()
+    assert logger["severity"] == "DEBUG" and logger["debuglevel"] == 55 and logger["marker"], (
+        f"INVARIANT: the running kea-dhcp6 is at DEBUG 55 by its own config-get: {logger}"
+    )
+    state = _s44_state()
+    assert state and state["service"] == "dhcp6" and state["path"] == st.KEA6_CONF and not state["restored_at"], (
+        f"INVARIANT: the Kea host holds its own record of the kea-dhcp6 session: {state}"
+    )
+    assert (
+        st.dexec(st.KEA_A, "systemctl", "is-active", "jen-kea-investigation.timer", check=False).stdout.strip()
+        == "active"
+    ), "INVARIANT: the host's timer is running"
+    return state
+
+
+def _s44_begin():
+    """kea-dhcp6 of kea-a answering, Jen's IPv6 switch on, investigation logging switched on by the superadmin, and no session of kea-dhcp6 left by anything before."""
+    _s33_kea6_up()
+    web = st.Web().login()
+    _s33_switch(web, True)
+    _s_enable_investigation_logging(web)
+    web.post("/servers/1/investigation-logging/off", data={"service": "dhcp6", "back": "servers"}, page="/servers")
+    logger = _s44_logger()
+    assert _s44_restored_logger(logger), f"kea-dhcp6 on kea-a starts the scenario on the logger of its file: {logger}"
+    return web
+
+
+def _s44_end(web_was_made):
+    with contextlib.suppress(Exception):
+        web = st.Web().login()
+        web.post("/servers/1/investigation-logging/off", data={"service": "dhcp6", "back": "servers"}, page="/servers")
+        if web_was_made:
+            _s33_switch(web, False)
+
+
+def test_44_investigation_logging_for_kea_dhcp6_is_turned_on_from_jens_page_and_a_real_dhcpv6_exchange_is_in_trace_and_explain(
+    stack,
+):
+    """INVARIANT (Q283): with IPv6 on, the Servers page's own POST turns investigation logging on for kea-dhcp6 of kea-a: kea-dhcp6's own file gets the DEBUG 55 entry and its
+    restore record, the RUNNING kea-dhcp6 shows DEBUG 55 in its own `config-get` (the same process: a reload, not a restart), the Kea host holds its own record of the session
+    and its timer runs, and kea-dhcp4 on the same host is where it was (its logger by its own `config-get`, its process, its file). A real DHCPv6 client then asks for an
+    address (SOLICIT, REQUEST) and gets one; Trace for its DUID shows the class assignment and the packet dump kea-dhcp6 logged, with the address it was given, and Explain for
+    its DUID says its inputs came from one exchange of kea-dhcp6's log on kea-a, naming the transaction of the REQUEST. Turned off on the same page, the running kea-dhcp6 shows
+    the logger of the file again (INFO, no marker), by the same process, and a third client leaves no class line in the log.
+    THE CONTROL: a client heard BEFORE logging is on is in Trace by its DUID with the address it was given and with NO class assignment and no packet dump.
+    STAND-INS: the stack's network has no IPv6 and its kea-dhcp6 opens no DHCP socket, so the scenario gives kea-dhcp6 of kea-a a link of its own: a veth pair whose two ends
+    are both inside the kea-a container's network namespace, made by the runner with `nsenter` (`tests/kea_compat/dhcp6_wire.py`; nothing bridges either end to anything, so
+    no DHCPv6 packet can leave the container), and kea-dhcp6's file is given that interface for the length of the scenario (`interfaces` and the subnet's `interface`) and
+    put back afterward, the daemon restarted on each. The client is that script's raw sender on the pair's far end. No systemd in a container: the helper's timer is the
+    stack's 5 s loop. Jen, the helper over SSH, kea-dhcp6, its log, Trace and Explain are real.
+    NOT ASSERTED: a delegated prefix (the stack's subnet has no prefix pool: the client's IA_PD is answered NoPrefixAvail)."""
+    web = None
+    original = _s44_conf()
+    given = []
+    try:
+        web = _s44_begin()
+        _s44_wire("up")
+        document = json.loads(original)
+        document["Dhcp6"]["interfaces-config"] = {"interfaces": [S44_IF]}
+        document["Dhcp6"]["subnet6"][0]["interface"] = S44_IF
+        st.dexec(st.KEA_A, "sh", "-c", f"cat > {st.KEA6_CONF}", input=json.dumps(document, indent=2))
+        restarted = st.dexec(st.KEA_A, "/usr/local/bin/keactl6", "restart", check=False)
+        assert restarted.returncode == 0, f"kea-dhcp6 did not start on the veth pair: {restarted.stderr[-600:]}"
+        st.wait_for(
+            lambda: st.kea_answers("kea-a", st.KEA6_PORT), timeout=60, interval=2, what="kea-dhcp6 on the veth pair"
+        )
+        pids6, pids4 = _s44_pids(), _s44_pids("kea-dhcp4")
+        assert len(pids6) == 1 and pids4, f"one kea-dhcp6 and a kea-dhcp4 run on kea-a: {pids6} {pids4}"
+        logger4, conf4 = _s44_logger(8004, "Dhcp4", "kea-dhcp4"), st.kea_conf_bytes(st.KEA_A)
+
+        # the control: a client heard at INFO
+        before = _s44_exchange("before")
+        given += before["request"]["addresses"]
+        trace = web.get(f"/tools/trace?duid={S44_DUIDS['before']}&server=1").text
+        assert "DHCP6_LEASE_ALLOC" in trace and before["request"]["addresses"][0] in trace, (
+            "INVARIANT: at INFO Trace finds the client by its DUID and shows the address it was given"
+        )
+        assert "DHCP6_CLASSES_ASSIGNED" not in trace and "DHCP6_QUERY_DATA" not in trace, (
+            "the control: with logging off Trace has no class assignment and no packet dump for the client"
+        )
+
+        _s44_on(web)
+        assert _s44_pids() == pids6, (
+            "INVARIANT: the new level reached the running kea-dhcp6 by a reload, not by a restart"
+        )
+        assert "Investigation logging is on for kea-a" in web.get("/servers").text, "INVARIANT: the banner shows it"
+        assert _s44_logger(8004, "Dhcp4", "kea-dhcp4") == logger4 and st.kea_conf_bytes(st.KEA_A) == conf4, (
+            "INVARIANT: turning it on for kea-dhcp6 changes neither kea-dhcp4's running logger nor its file"
+        )
+        assert _s44_pids("kea-dhcp4") == pids4, "INVARIANT: kea-dhcp4 was not restarted"
+
+        on = _s44_exchange("on")
+        given += on["request"]["addresses"]
+        trace = web.get(f"/tools/trace?duid={S44_DUIDS['on']}&server=1").text
+        assert "DHCP6_CLASSES_ASSIGNED" in trace and "DHCP6_QUERY_DATA" in trace, (
+            "INVARIANT: Trace for the DUID shows the class assignment and the packet dump kea-dhcp6 logged at DEBUG 55"
+        )
+        assert on["request"]["addresses"][0] in trace, "INVARIANT: and the address the client was given"
+        explain = web.get(f"/tools/explain?duid={S44_DUIDS['on']}").text
+        sentence = re.search(r'id="explain6-exchange">([^<]*)', explain)
+        tid = hex(0x283000 + (S44_NUMBERS["on"] << 8) + 2)
+        assert sentence and "came from one exchange" in sentence.group(1) and "on kea-a" in sentence.group(1), (
+            f"INVARIANT: Explain for the DUID reads one exchange of kea-dhcp6's log on kea-a: {sentence.group(1) if sentence else explain[:300]}"
+        )
+        assert "shows no class list" not in sentence.group(1), (
+            f"INVARIANT: that exchange has the class list and the packet dump (the sentence Explain adds for an INFO exchange is absent): {sentence.group(1)}"
+        )
+        assert tid[2:] in sentence.group(1).lower(), (
+            f"INVARIANT: the exchange Explain read is the client's REQUEST ({tid}): {sentence.group(1)}"
+        )
+
+        r = web.post(
+            "/servers/1/investigation-logging/off", data={"service": "dhcp6", "back": "servers"}, page="/servers"
+        )
+        assert r.status_code == 200
+        st.wait_for(
+            lambda: _s44_restored_logger(_s44_logger()),
+            timeout=45,
+            interval=2,
+            what="the running kea-dhcp6 showing the logger of its file again",
+        )
+        conf = _s44_conf()
+        assert '"jen-investigation"' not in conf and '"debuglevel": 55' not in conf, (
+            "INVARIANT: turned off, kea-dhcp6's file has the logger it had and no marker"
+        )
+        assert _s44_pids() == pids6, "INVARIANT: the restore is a reload too"
+        classes = _s44_count("DHCP6_CLASSES_ASSIGNED")
+        given += _s44_exchange("after")["request"]["addresses"]
+        assert _s44_count("DHCP6_CLASSES_ASSIGNED") == classes, (
+            "INVARIANT: after the restore kea-dhcp6 no longer logs at DEBUG"
+        )
+    finally:
+        _s44_end(web is not None)
+        for address in given:
+            _s33_kea6("lease6-del", {"ip-address": address})
+        st.dexec(st.KEA_A, "sh", "-c", f"cat > {st.KEA6_CONF}", input=original, check=False)
+        st.dexec(st.KEA_A, "/usr/local/bin/keactl6", "restart", check=False)
+        _s44_wire("down", check=False)
+        with contextlib.suppress(Exception):
+            _s33_kea6_up()
+
+
+def test_45_the_kea_host_puts_kea_dhcp6s_investigation_logging_back_at_the_deadline_with_jen_stopped(stack):
+    """INVARIANT (Q283): a session of kea-dhcp6 that Jen armed is ended by the Kea host alone. With investigation logging on for kea-dhcp6 of kea-a, the deadline of the HOST's
+    record passed and Jen stopped (`docker stop`), the host's timer puts kea-dhcp6's logger back: the RUNNING kea-dhcp6 shows the logger of its file in its own `config-get`
+    (INFO, no marker), by the same process (a SIGHUP, not a restart), the file has no marker, and the host's record says restored, by reload, on the evidence of the daemon's
+    own answer (`config-get`). kea-dhcp4 on the same host is not touched: its process and its running logger are what they were. Jen, started again, recognizes the host's
+    restore on its next sweep and holds no session.
+    STAND-INS: no systemd in a container (the timer is the stack's 5 s loop running the same `jen-kea-helper --self-restore`); the clock (the deadline in the host's record
+    is rewritten one minute into the past instead of waiting five minutes; Jen's sweep is called with a time ten minutes on, as in scenario 19). No DHCPv6 client is needed
+    and none is sent."""
+    web = None
+    try:
+        web = _s44_begin()
+        pids6, pids4 = _s44_pids(), _s44_pids("kea-dhcp4")
+        assert len(pids6) == 1 and pids4, f"one kea-dhcp6 and a kea-dhcp4 run on kea-a: {pids6} {pids4}"
+        logger4 = _s44_logger(8004, "Dhcp4", "kea-dhcp4")
+        _s44_on(web)
+        st.dexec(st.KEA_A, "python3", "-", input=S45_PAST)
+        st.run(["docker", "stop", st.JEN])
+
+        def restored():
+            logger, state = _s44_logger(), _s44_state()
+            return (
+                _s44_restored_logger(logger)
+                and '"jen-investigation"' not in _s44_conf()
+                and state
+                and state["restored_at"]
+                and state["how"] == "reload"
+                and state.get("evidence") == "config-get"
+            )
+
+        def said():
+            return f"the daemon: {_s44_logger()}; the host's record: {_s44_state()}"
+
+        try:
+            st.wait_for(restored, timeout=60, interval=2, what="the Kea host to restore kea-dhcp6's logger by itself")
+        except AssertionError as e:
+            raise AssertionError(f"{e.args[0]}\n{said()}") from None
+        assert _s44_pids() == pids6, (
+            "INVARIANT: the host told the running kea-dhcp6 by SIGHUP: the process is the same one"
+        )
+        assert _s44_pids("kea-dhcp4") == pids4 and _s44_logger(8004, "Dhcp4", "kea-dhcp4") == logger4, (
+            "INVARIANT: kea-dhcp4 on the same host was neither restarted nor given another logger"
+        )
+        st.run(["docker", "start", st.JEN])
+        _s19_jen_back_and_clean(web)
+    finally:
+        st.run(["docker", "start", st.JEN], check=False)
+        with contextlib.suppress(Exception):
+            st.wait_jen_healthy(timeout=180)
+        _s44_end(web is not None)

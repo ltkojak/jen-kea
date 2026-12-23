@@ -342,3 +342,213 @@ def level_hint(missing: list[str]) -> str:
             "or run Kea with `store-extended-info: true`, which keeps the relay agent's options on the lease at any log level"
         )
     return ("To have Explain read them from Kea itself: " + "; ".join(parts) + ".") if parts else ""
+
+
+# ── kea-dhcp6 (Q283) ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+#
+# What a real kea-dhcp6 writes was measured on 3.0.5, 3.2.1 and 3.3.4 (tests/vectors/q283_log6.json holds the lines):
+#
+# * every message about a client carries `duid=[00:03:…], [no hwaddr info | hwtype=1 aa:bb:…], tid=0x…`. The hardware-address part
+#   differs between versions and between lines of one exchange, so a DHCPv6 client is known by its DUID and an exchange by
+#   DUID + tid; the MAC is never the key;
+# * at INFO `DHCP6_PACKET_RECEIVED` says the message type and the interface the packet arrived on; nothing says the subnet or why;
+# * at debuglevel 45 `DHCP6_SUBNET_SELECTED` names the subnet, and `DHCP6_CLASS_ASSIGNED`, `DHCP6_CLASSES_ASSIGNED_AFTER_SUBNET_SELECTION`
+#   and `DHCP6_CLASSES_ASSIGNED` the classes (the unsuffixed list is written last, after the lease lines);
+# * at debuglevel 55 `DHCP6_QUERY_DATA` dumps the packet over several lines, the relays after the client's options and the
+#   OUTERMOST relay first (`relay[0]`), and `DHCP6_SUBNET_SELECTION_FAILED` says that no subnet was selected.
+
+_LABEL6_RE = re.compile(r"duid=\[(?P<duid>[0-9a-fA-F:]*)\],\s*\[(?P<hw>[^\]]*)\],\s*tid=(?P<tid>0x[0-9a-fA-F]+)")
+_OPTION6_RE = re.compile(
+    r"^(?P<indent>\s*)type=0*(?P<code>\d+)(?:\([A-Z_0-9]+\))?, (?:len=0*(?P<len>\d+)[:,]\s*)?(?P<value>.*?)\s*$"
+)
+_HEX_ROW_RE = re.compile(r"^(?P<hex>[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2})*)(?:\s+'.*')?$")
+_RELAY6_RE = re.compile(r"^relay\[(?P<n>\d+)\]:")
+_RELAY6_ADDR_RE = re.compile(r"link-address=(?P<link>[0-9a-fA-F:.]+), peer-address=(?P<peer>[0-9a-fA-F:.]+)")
+_RECEIVED6_RE = re.compile(
+    r":\s*(?P<name>[A-Z-]+) \(type (?P<type>\d+)\) received from (?P<src>\S+) to (?P<dst>\S+) on interface (?P<iface>\S+)"
+)
+_SELECTED6_RE = re.compile(r"the subnet with ID (?P<id>\d+) was selected")
+
+CLASS_LIST_IDS6 = ("DHCP6_CLASSES_ASSIGNED", "DHCP6_CLASSES_ASSIGNED_AFTER_SUBNET_SELECTION", "DHCP6_CLASS_ASSIGNED")
+
+
+def norm_duid(duid: str) -> str:
+    """A DUID as lowercase hex with no separators (how two are compared), or ''."""
+    return _hex_text(re.sub(r"[-\s]", "", str(duid or "")))
+
+
+def _vendor_class6(value: str) -> str | None:
+    """The bytes of a vendor class option (16) from its row of the dump, as hex, or None when the row cannot be rebuilt. 3.0 and 3.2
+    print each tuple as text (`vendor-class-data0='abc'`), 3.3 as hex and text (`vendor-class-data0=61:62:63 'abc'`)."""
+    ent = re.search(r"enterprise id=0x([0-9a-fA-F]+)", value)
+    if not ent:
+        return None
+    out = int(ent.group(1), 16).to_bytes(4, "big")
+    found = re.findall(
+        r"data-len(\d+)=(\d+), vendor-class-data\1=(?:((?:[0-9a-fA-F]{2}:?)+)(?:\s+'[^']*')?|'([^']*)')", value
+    )
+    if not found:
+        return None
+    for _index, size, hexed, text in found:
+        raw = bytes.fromhex(_hex_text(hexed)) if hexed else text.encode("latin-1", "replace")
+        if len(raw) != int(size):
+            return None
+        out += len(raw).to_bytes(2, "big") + raw
+    return out.hex()
+
+
+def _read_dump6(ts: str, header_rest: str, block: list[str]) -> dict:
+    """One DHCP6_QUERY_DATA dump: {"at", "msgtype", "options": {code: hex | None}, "relays": [{"link_address", "peer_address",
+    "options": {code: hex | None}}], "wants": [...]}. An option's value is its data as hex when the row is hex (or the vendor class
+    row, rebuilt); None when Kea printed it another way (the option is there, its bytes are not something Jen reads back). Relays
+    are in Kea's own order: the outermost first."""
+    out = {"at": ts, "msgtype": None, "options": {}, "relays": [], "wants": []}
+    target = out["options"]
+    seen_options = False
+    for row in block:
+        text = row.strip()
+        kind = re.match(r"^msg_type=\S+ \((\d+)\)", text)
+        if kind:
+            out["msgtype"] = int(kind.group(1))
+            continue
+        if _RELAY6_RE.match(text):
+            out["relays"].append({"link_address": "", "peer_address": "", "options": {}})
+            target = out["relays"][-1]["options"]
+            continue
+        addresses = _RELAY6_ADDR_RE.match(text)
+        if addresses and out["relays"]:
+            out["relays"][-1]["link_address"] = addresses.group("link")
+            out["relays"][-1]["peer_address"] = addresses.group("peer")
+            continue
+        if text == "options:" and not seen_options:
+            seen_options = True
+            continue
+        m = _OPTION6_RE.match(row)
+        if not m:
+            continue
+        if target is out["options"] and len(m.group("indent")) >= 4:
+            continue  # a sub-option of the row above (an address inside an IA)
+        code, value = int(m.group("code")), m.group("value")
+        if target is out["options"] and code == 3 and "na" not in out["wants"]:
+            out["wants"].append("na")
+        if target is out["options"] and code == 25 and "pd" not in out["wants"]:
+            out["wants"].append("pd")
+        if code in target:
+            continue
+        hexed = _HEX_ROW_RE.match(value)
+        if hexed:
+            target[code] = _hex_text(hexed.group("hex"))
+        elif value == "" and m.group("len") == "0":
+            target[code] = ""
+        elif code == 16:
+            target[code] = _vendor_class6(value)
+        else:
+            target[code] = None
+    return out
+
+
+def transactions6(lines: list[str], duid: str) -> list[dict]:
+    """Every exchange (one transaction id) kea-dhcp6's log shows for `duid`, oldest first:
+    {"tid", "first", "last", "message" ("SOLICIT", ... or ""), "interface" (the one the packet arrived on, or ""), "hwaddr" (the
+    hardware address Kea printed in the label, or ""), "classes" ({"classes", "at", "id", "message"} or None), "subnet"
+    ({"subnet_id", "at"}, {"failed": True, "at"} or None), "query" (`_read_dump6`'s shape or None), "complete"}.
+    `complete` means the exchange has a class list, a subnet line or a packet dump. Everything in one of these is that exchange's
+    own, as for kea-dhcp4 (`transactions`)."""
+    needle = norm_duid(duid)
+    if not needle:
+        return []
+    open_by_tid: dict[str, dict] = {}
+    done: list[dict] = []
+    order = 0
+    i = 0
+    while i < len(lines):
+        raw = lines[i]
+        m = _HEADER_RE.match(raw.strip())
+        label = _LABEL6_RE.search(raw)
+        if not m or not label or norm_duid(label.group("duid")) != needle:
+            i += 1
+            continue
+        tid, ts_text = label.group("tid"), m.group("ts")
+        ts = _when(ts_text)
+        tx = open_by_tid.get(tid)
+        if (
+            tx is not None
+            and ts is not None
+            and tx["_last_dt"] is not None
+            and (ts - tx["_last_dt"]).total_seconds() > TRANSACTION_GAP_S
+        ):
+            done.append(open_by_tid.pop(tid))
+            tx = None
+        if tx is None:
+            tx = open_by_tid[tid] = {
+                "tid": tid, "first": ts_text, "last": ts_text, "message": "", "interface": "", "hwaddr": "", "classes": None,
+                "subnet": None, "query": None, "_last_dt": ts, "_order": 0, "_final": False,
+            }  # fmt: skip
+        order += 1
+        tx["last"], tx["_last_dt"], tx["_order"] = ts_text, ts, order
+        hw = re.match(r"hwtype=\d+ ([0-9a-fA-F:]{17})$", label.group("hw").strip())
+        if hw:
+            tx["hwaddr"] = hw.group(1).lower()
+        msg_id, rest = m.group("id"), m.group("rest")
+        if msg_id == "DHCP6_PACKET_RECEIVED":
+            got = _RECEIVED6_RE.search(rest)
+            if got:
+                tx["message"], tx["interface"] = got.group("name"), got.group("iface")
+        elif msg_id in CLASS_LIST_IDS6:
+            listed = _CLASSES_RE.search(rest)
+            # the unsuffixed list is the final one; a later single-class line of the same exchange never replaces it
+            if listed and not (tx["_final"] and msg_id != "DHCP6_CLASSES_ASSIGNED"):
+                names = [c.strip() for c in listed.group("classes").split(",") if c.strip()]
+                if msg_id == "DHCP6_CLASS_ASSIGNED" and tx["classes"]:
+                    names = tx["classes"]["classes"] + [n for n in names if n not in tx["classes"]["classes"]]
+                on = re.search(r"assigned on (\S+) message", rest)
+                tx["classes"] = {"classes": names, "at": ts_text, "id": msg_id, "message": on.group(1) if on else ""}
+                tx["_final"] = msg_id == "DHCP6_CLASSES_ASSIGNED"
+        elif msg_id == "DHCP6_SUBNET_SELECTED":
+            chosen = _SELECTED6_RE.search(rest)
+            if chosen:
+                tx["subnet"] = {"subnet_id": int(chosen.group("id")), "at": ts_text}
+        elif msg_id == "DHCP6_SUBNET_SELECTION_FAILED":
+            tx["subnet"] = {"failed": True, "at": ts_text}
+        elif msg_id == "DHCP6_QUERY_DATA":
+            block = []
+            j = i + 1
+            while j < len(lines) and not _HEADER_RE.match(lines[j].strip()):
+                block.append(lines[j].rstrip("\n"))
+                j += 1
+            tx["query"] = _read_dump6(ts_text, rest, block)
+            i = j
+            continue
+        i += 1
+    done.extend(open_by_tid.values())
+    done.sort(key=lambda t: t["_order"])
+    for tx in done:
+        tx["complete"] = bool(tx["classes"] or tx["query"] or tx["subnet"])
+        for key in ("_last_dt", "_order", "_final"):
+            tx.pop(key, None)
+    return done
+
+
+def latest_transaction6(lines: list[str], duid: str) -> dict | None:
+    """The ONE exchange Explain reads kea-dhcp6's log from: the newest complete one for `duid`, else the newest of any kind (which
+    still says the interface the packet arrived on), else None when the log never names the client."""
+    seen = transactions6(lines, duid)
+    if not seen:
+        return None
+    complete = [t for t in seen if t["complete"]]
+    return (complete or seen)[-1]
+
+
+def level_hint6(missing: list[str]) -> str:
+    """One sentence naming the kea-dhcp6 log setting that would let Explain read what is still missing, or ''. The words follow
+    `level_hint` (kea-dhcp4): what a level shows and what it cannot."""
+    packet = [m for m in missing if m not in ("classes", "subnet", "duid")]
+    parts = []
+    if packet:
+        parts.append(
+            f"set kea-dhcp6's logger to severity DEBUG with debuglevel {LEVEL_FOR_PACKET} or higher (Kea then dumps each packet: "
+            "the client's options and every relay's link-address and options)"
+        )
+    if "classes" in missing or "subnet" in missing:
+        parts.append(f"debuglevel {LEVEL_FOR_CLASSES} names the subnet Kea selected and lists the classes it assigned")
+    return ("To have Explain read them from Kea itself: " + "; ".join(parts) + ".") if parts else ""

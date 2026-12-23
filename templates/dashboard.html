@@ -976,7 +976,7 @@ function loadProblems() {
         var kinds = Object.keys(d.counts).map(function(k) { return escapeHtml(k) + ' &times; ' + d.counts[k]; }).join(' &middot; ');
         var html = '<p class="small">' + d.total + ' client' + (d.total === 1 ? '' : 's') + ' in the last hour: ' + kinds + '</p>';
         html += '<table class="rowlist"><tbody>' + d.top.map(function(r) {
-            return '<tr><td data-m="primary" class="mono">' + escapeHtml(r.mac || r.ip) + ' ' + investigateLink(r.mac || r.ip) + '</td>' +
+            return '<tr><td data-m="primary" class="mono">' + escapeHtml(r.mac || r.duid || r.ip) + ' ' + investigateLink(r.who || r.mac || r.ip) + '</td>' +
                 '<td data-m="secondary">' + escapeHtml(r.kinds.join(', ')) + '</td>' +
                 '<td data-m="secondary">' + escapeHtml(String(r.count)) + '</td></tr>';
         }).join('') + '</tbody></table>';

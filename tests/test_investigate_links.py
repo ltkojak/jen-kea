@@ -5,7 +5,8 @@ v5.68.0-beta.1 (Q134 a, d) — the Investigation page (`/client`) is the front d
 carries the same "Investigate" action, from ONE macro (templates/_investigate.html) the next page cannot forget:
 
 * a scan of every core template that prints a MAC (it must import the macro, or be a page that is itself part of the
-  investigation, with the reason written down);
+  investigation, with the reason written down); since Q283 the same scan for a template that prints a DUID or an
+  address the way the IPv6 rows name theirs (`.duid`, `.duid_hex`, `.address`): a DHCPv6 client is a client;
 * the macro and the pure text rule behind the Alerts log and the dashboard's alert strip;
 * route tests against real subnets — a subnet-restricted admin never gets an Investigate link for a client outside
   their subnets (the pages' own queries already filter the rows; these prove the new links add no way round that);
@@ -38,6 +39,78 @@ _NOT_A_ROW = {
     "add_reservation.html": "a form: the MAC is an input being typed, not a row",
     "edit_reservation.html": "a form editing ONE reservation: the MAC is the field being edited",
 }
+
+
+# (Q283) A DHCPv6 client is named by its DUID or by its address. A template prints one as an attribute of a row: `.duid`, `.duid_hex`, `.duid_text`, or
+# `.address` (what the door's IPv6 rows call theirs; an IPv4 row's is `.ip` or `.ip_address`, so the name finds the IPv6 pages and little else).
+_PRINTS_A_DUID_OR_AN_IPV6_ADDRESS = re.compile(r"\{\{[^}]*\b[A-Za-z_0-9]+\.(?:duid(?:_hex|_text)?|address)\b")
+
+# Core templates that print one and are NOT a row naming a client to investigate - each with its reason.
+_NOT_A_ROW6 = {
+    "client.html": "the Investigation page itself",
+    "database_kea_identifiers.html": "the superadmin check of how Kea's database stores identifiers: the address names the IPv4 LEASE a sample was "
+    "read from, as evidence beside its raw bytes, and the page lists no client",
+}
+
+
+class TestEveryRowThatNamesADhcpv6ClientCarriesTheLink:
+    def _printers(self, paths):
+        return [p for p in paths if _PRINTS_A_DUID_OR_AN_IPV6_ADDRESS.search(p.read_text(encoding="utf-8"))]
+
+    def test_every_template_that_prints_a_duid_or_an_ipv6_address_imports_the_macro_or_says_why_not(self):
+        printers = self._printers(sorted(_TEMPLATES.glob("*.html")))
+        missing = [
+            p.name
+            for p in printers
+            if p.name not in _NOT_A_ROW6 and "import investigate_link" not in p.read_text(encoding="utf-8")
+        ]
+        assert not missing, (
+            f"{missing} print a DUID or an IPv6 address but do not import templates/_investigate.html's investigate_link: add the link, "
+            "or add the template to _NOT_A_ROW6 with its reason"
+        )
+        # the scan sees the pages it is for: were the pattern to stop matching, this would pass with nothing scanned
+        assert {
+            "_leases6_results.html",
+            "_reservation6_row.html",
+            "_devices6_results.html",
+            "_duid_link.html",
+            "_trace_results6.html",
+            "problems.html",
+            "search_results.html",
+        } <= {p.name for p in printers}
+
+    def test_the_list_of_exceptions_has_no_stale_entries(self):
+        for name in _NOT_A_ROW6:
+            path = _TEMPLATES / name
+            assert path.is_file(), f"{name} is on the list but no longer exists"
+            assert _PRINTS_A_DUID_OR_AN_IPV6_ADDRESS.search(path.read_text(encoding="utf-8")), (
+                f"{name} no longer prints a DUID or an address: drop it from _NOT_A_ROW6"
+            )
+
+    def test_the_bundled_plugins_too(self):
+        missing = [
+            p.relative_to(_ROOT).as_posix()
+            for p in self._printers(sorted((_ROOT / "plugins").glob("*/templates/**/*.html")))
+            if "import investigate_link" not in p.read_text(encoding="utf-8")
+        ]
+        assert not missing, f"{missing} print a DUID or an IPv6 address and carry no Investigate link"
+
+    def test_the_problems_row_links_a_dhcpv6_client_by_what_the_client_page_takes(self):
+        """The row's identifier is `client_problems.client_who`: `duid:<hex>` for a DUID, else the address. Both are what `/client?q=` reads."""
+        from jen.services import client_problems
+        from jen.services.client_subject import detect_kind
+
+        text = (_TEMPLATES / "problems.html").read_text(encoding="utf-8")
+        assert 'investigate_link(c.who, "button")' in text and "{{ c.duid }}" in text
+        assert detect_kind(client_problems.client_who("", "00030001028306000008", "2001:db8::5")) == (
+            "duid",
+            "00030001028306000008",
+        )
+        assert detect_kind(client_problems.client_who("", "", "2001:db8::5")) == ("ipv6", "2001:db8::5")
+
+    def test_the_dashboard_widget_names_a_dhcpv6_client_too(self):
+        text = (_TEMPLATES / "dashboard.html").read_text(encoding="utf-8")
+        assert "escapeHtml(r.mac || r.duid || r.ip) + ' ' + investigateLink(r.who || r.mac || r.ip)" in text
 
 
 class TestEveryRowThatNamesAClientCarriesTheLink:
@@ -189,6 +262,56 @@ class TestIdentifierInText:
 
     def test_a_mac_wins_over_an_address(self):
         assert identifier_in_text("10.0.0.5 aa:bb:cc:dd:ee:ff") == "aa:bb:cc:dd:ee:ff"
+
+    @pytest.mark.parametrize(
+        "text,expected",
+        [
+            # (Q283) the IPv6 new-lease alert as `alerts.check_new_lease6` renders it: the client is the DUID, not the address beside it
+            (
+                "IPv6 lease: 2001:db8:1::1000\nDUID: 00030001028306000008\nHostname: x\nSubnet: LAN6",
+                "duid:00030001028306000008",
+            ),
+            # the Problems alert for a DHCPv6 client
+            (
+                "Client (DHCPv6): duid:00030001028306000008\nServer: kea-a (kea-dhcp6)",
+                "duid:00030001028306000008",
+            ),
+            ("duid: 00:03:00:01:02:83:06:00:00:08 asked again", "duid:00030001028306000008"),
+            ("DUID:00-03-00-01-02-83-06-00-00-08.", "duid:00030001028306000008"),
+            ("DUID: " + "AB" * 130, "duid:" + "ab" * 130),
+            ("the DUID: is missing", ""),
+            ("DUID: aabbccddeeff is a MAC's length", ""),
+            ("DUID: 0003000102830600000 has half an octet", ""),
+            ("DUID: " + "ab" * 131 + " is longer than a DUID", ""),
+            ("myduid:00030001028306000008", ""),
+            ("lease for 2001:db8:1::1000 (printer)", "2001:db8:1::1000"),
+            ("Address 2001:DB8::A. is declined", "2001:db8::a"),
+            ("fe80::83:6ff:fe00:d and 2001:db8::1", "fe80::83:6ff:fe00:d"),
+            ("2001:db8:0:0:0:0:0:5 in full", "2001:db8:0:0:0:0:0:5"),
+            ("subnet 2001:db8:1::/64 is 91% full", ""),
+            ("prefix 2001:db8:d00::/56 was delegated", ""),
+            ("at 12:30:45 the server restarted", ""),
+            ("2026-12-22 17:28:37 kea-a", ""),
+            ("00:03:00:01:02:83:06:00 is eight octets, not an address", ""),
+            ("the unspecified :: is nobody", ""),
+            ("2001:db8::1::2 is not an address", ""),
+            ("x2001:db8::1", ""),
+        ],
+    )
+    def test_a_duid_and_an_ipv6_address(self, text, expected):
+        assert identifier_in_text(text) == expected
+
+    def test_what_wins(self):
+        """A MAC first, as it was; then a DUID that is named as one; an IPv4 address before an IPv6 one."""
+        assert identifier_in_text("DUID: 00030001028306000008 aa:bb:cc:dd:ee:ff") == "aa:bb:cc:dd:ee:ff"
+        assert identifier_in_text("2001:db8::1 duid:00030001028306000008") == "duid:00030001028306000008"
+        assert identifier_in_text("2001:db8::1 and 10.0.0.5") == "10.0.0.5"
+
+    def test_what_it_finds_is_what_the_client_page_takes(self):
+        from jen.services.client_subject import detect_kind
+
+        assert detect_kind(identifier_in_text("DUID: 00030001028306000008")) == ("duid", "00030001028306000008")
+        assert detect_kind(identifier_in_text("lease for 2001:db8:1::1000")) == ("ipv6", "2001:db8:1::1000")
 
 
 class TestTheSearchBoxRule:

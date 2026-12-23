@@ -97,6 +97,87 @@ def _iso(when: datetime) -> str:
     return when.astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
+# ── which daemon (Q283, D9) ──────────────────────────────────────────────────
+#
+# A session is a DAEMON's: kea-dhcp4 and kea-dhcp6 of one server have each their own file, logger, marker, deadline, host record and restore. The record keeps a
+# kea-dhcp4 session under the key it always had, the server id ("2"), and a kea-dhcp6 session under "2:dhcp6" - so a record written by any earlier release reads as
+# it did and nothing is migrated. `_key` and `_parse_key` are THE pair: no reader takes a key for a server id or builds one by hand
+# (tests/test_investigation_logging.py::TestTheRecordKeyIsOne walks the whole tree).
+
+SERVICES = ("dhcp4", "dhcp6")
+_KEY6 = ":dhcp6"
+_SECTION = {"dhcp4": "Dhcp4", "dhcp6": "Dhcp6"}
+
+
+def _key(server_id, service: str = "dhcp4") -> str:
+    """The record key of the session of `service` on server `server_id`."""
+    if service not in SERVICES:
+        raise ValueError(f"not a DHCP daemon: {service!r}")
+    return f"{server_id}{_KEY6}" if service == "dhcp6" else str(server_id)
+
+
+def _parse_key(key) -> tuple[str, str]:
+    """(server id as text, service) of a record key."""
+    key = str(key)
+    return (key[: -len(_KEY6)], "dhcp6") if key.endswith(_KEY6) else (key, "dhcp4")
+
+
+class _Daemon(dict):
+    """kea-dhcp6 of a server: the server's own dict (every key reads as it does there), carrying which daemon the call is about. kea-dhcp4 is the plain server dict, so
+    every call made for kea-dhcp4 is the call it was before Q283. Only this module makes one (`_for_daemon`), and what it hands to another module is `_srv(...)`,
+    the server dict itself."""
+
+    service = "dhcp6"
+
+    def __init__(self, server: dict):
+        super().__init__(server)
+        self.server = server
+
+
+def _svc(server) -> str:
+    """The daemon a call is about: `dhcp6` for a `_Daemon`, else `dhcp4`."""
+    return getattr(server, "service", "dhcp4")
+
+
+def _srv(server) -> dict:
+    """The server dict itself (the object the caller passed), whatever daemon the call is about."""
+    return getattr(server, "server", server)
+
+
+def _for_daemon(server: dict, service: str) -> dict:
+    """`server` as the daemon `service` of it."""
+    if service not in SERVICES:
+        raise ValueError(f"not a DHCP daemon: {service!r}")
+    return _Daemon(_srv(server)) if service == "dhcp6" else _srv(server)
+
+
+def _key_of(server) -> str:
+    return _key(server.get("id"), _svc(server))
+
+
+def _kw(server) -> dict:
+    """The keyword a call into another module carries for kea-dhcp6 - nothing for kea-dhcp4, so a stand-in written for the kea-dhcp4 call is still called exactly so."""
+    return {} if _svc(server) == "dhcp4" else {"service": _svc(server)}
+
+
+def _esvc(entry) -> str:
+    """The daemon of an index entry or of an `active()` row (an entry of kea-dhcp4 carries no `service`, as it never did)."""
+    return "dhcp6" if isinstance(entry, dict) and entry.get("service") == "dhcp6" else "dhcp4"
+
+
+def _unit(service: str) -> str:
+    """`kea-dhcp4` / `kea-dhcp6`: the daemon's name, which is also its logger's."""
+    return _edit.investigation_logger(service)
+
+
+def _ipv6_on() -> bool:
+    """Jen's IPv6 switch (the `ipv6_enabled` setting). It gates turning kea-dhcp6's logging ON and reading a kea-dhcp6 nobody has a session on; a session that EXISTS is
+    restored and shown whatever it says."""
+    from jen.services import kea6 as _kea6
+
+    return bool(_kea6.is_ipv6_enabled())
+
+
 # ── the index of what this Jen knows is on ───────────────────────────────────
 
 
@@ -119,6 +200,7 @@ _ENTRY_STR_FIELDS = (
     "host_restored_at",
     "log_path",
     "damaged_marker",
+    "conf",
 )
 _ENTRY_BOOL_FIELDS = (
     "armed",
@@ -163,6 +245,8 @@ def _valid_entry(e) -> bool:
         return False
     if e.get("pending") not in (None, "reload", "restart"):
         return False
+    if "service" in e and e["service"] != "dhcp6":
+        return False  # (Q283) only a kea-dhcp6 entry names its daemon; a kea-dhcp4 entry is what it always was
     if any(k in e and not isinstance(e[k], str) for k in _ENTRY_STR_FIELDS):
         return False
     if any(k in e and not isinstance(e[k], bool) for k in _ENTRY_BOOL_FIELDS):
@@ -211,22 +295,22 @@ def _record() -> dict:
     bad = []
     if raw != "" and not damaged:
         bad = [
-            str(sid) for sid, e in data["servers"].items() if not _valid_entry(e)
-        ]  # Q160 item 4: every entry, not just the outer shape
+            str(key) for key, e in data["servers"].items() if not _valid_entry(e) or _esvc(e) != _parse_key(key)[1]
+        ]  # Q160 item 4: every entry, not just the outer shape; (Q283) and an entry under a key of the daemon it is not about is no entry
         damaged = bool(bad)
         if not damaged:
-            for sid, e in data["servers"].items():
+            for key, e in data["servers"].items():
                 if (
                     "file" not in e or "daemon" not in e
                 ):  # the defined legacy shape (Q161): normalized, and said once per server
                     e.setdefault("file", "debug")
                     e.setdefault("daemon", "debug")
                     e.setdefault("pending", None)
-                    if sid not in _legacy_logged:
-                        _legacy_logged.add(sid)
+                    if key not in _legacy_logged:
+                        _legacy_logged.add(key)
                         logger.info(
                             "investigation_logging: the entry for server %s predates the file/daemon fields; read as file=debug daemon=debug",
-                            sid,
+                            key,
                         )
     servers = data["servers"] if (raw != "" and not damaged) else {}
     return {"servers": servers, "damaged": damaged, "raw": raw if damaged else "", "bad": bad}
@@ -256,8 +340,10 @@ def _save(record: dict) -> bool:
     return stored
 
 
-def _row(sid, entry: dict, now: datetime) -> dict:
-    """One index entry as the banners, the Servers page and the Health row read it."""
+def _row(key, entry: dict, now: datetime) -> dict:
+    """One index entry as the banners, the Servers page and the Health row read it. `server_id` is the SERVER's id, `service` the daemon and `key` the record key
+    (Q283): a kea-dhcp6 row's `name` already says kea-dhcp6, so every sentence built from it names the daemon."""
+    sid, service = _parse_key(key)
     due = _edit._parse_until(entry.get("until"))
     remaining = int((due - now).total_seconds()) if due else -1
     file_state, daemon = entry.get("file", "debug"), entry.get("daemon", "debug")
@@ -272,7 +358,10 @@ def _row(sid, entry: dict, now: datetime) -> dict:
     )
     return {
         "server_id": sid,
-        "name": entry.get("name") or f"Server {sid}",
+        "key": str(key),
+        "service": service,
+        "conf": entry.get("conf", ""),
+        "name": entry.get("name") or (f"Server {sid}" + ("" if service == "dhcp4" else f" ({_unit(service)})")),
         "until": entry.get("until", ""),
         "remaining_s": max(0, remaining),
         "overdue": remaining < -OVERDUE_GRACE_S,
@@ -322,7 +411,16 @@ def _row(sid, entry: dict, now: datetime) -> dict:
 def active(now: datetime | None = None) -> list[dict]:
     """What is on, for the banners and the Health row: [{server_id, name, until, remaining_s, overdue, error, ...}], soonest first."""
     now = now or _now()
-    return sorted((_row(sid, entry, now) for sid, entry in _record()["servers"].items()), key=lambda e: e["until"])
+    return sorted((_row(key, entry, now) for key, entry in _record()["servers"].items()), key=lambda e: e["until"])
+
+
+def by_server(rows=None) -> dict:
+    """`active()` as the pages look a session up: {server id as text: {"dhcp4": row, "dhcp6": row}}, a daemon with no session absent. A row made by an earlier
+    reader (no `service`) is kea-dhcp4's."""
+    out: dict = {}
+    for row in active() if rows is None else rows:
+        out.setdefault(str(row["server_id"]), {})[_esvc(row)] = row
+    return out
 
 
 def hand_text(e: dict) -> str:
@@ -334,7 +432,7 @@ def hand_text(e: dict) -> str:
         return hand_text({**e, "deadline_malformed": False}).replace(name + ":", name + ":" + note, 1)
     if e.get("contradiction"):
         return (
-            f"{name}: the Kea that Jen's API settings ([kea] api_url) answer for is not running the file Jen wrote on {e.get('ssh_host') or 'the Kea host'} "
+            f"{name}: the Kea that Jen's API settings ({'[kea] api_url' if _esvc(e) == 'dhcp4' else 'the kea-dhcp6 address, api6_url'}) answer for is not running the file Jen wrote on {e.get('ssh_host') or 'the Kea host'} "
             "over SSH (ssh_host) - api_url and ssh_host may not be the same Kea. The config file there is back as it was, but the Kea on that host was "
             f"asked to read the DEBUG file and may still be running DEBUG 55: {by_hand_daemon(e)}"
         )
@@ -382,7 +480,7 @@ def _reload_support(server: dict) -> str:
     returns result 1 from `kea_command`, `config-reload` is not in the missing answer, and turning logging ON wrote the file AND restarted
     kea-dhcp4 over SSH. On Kea 3.0+ `config-reload` is always listed, so "not listed" can only mean "could not ask". A restart of a production
     daemon must not follow from an API that did not answer."""
-    reply = _kea.kea_command("list-commands", server=server)
+    reply = _kea.kea_command("list-commands", server=_srv(server), **_kw(server))
     if reply.get("result") != 0:
         return "unknown"
     return "yes" if "config-reload" in (reply.get("arguments") or []) else "no"
@@ -395,15 +493,17 @@ def _unreachable_note(server: dict) -> str:
 # ── observing the running daemon (v5.68.0-beta.23, Q158) ────────────────────────────────────────────────────────────────────────────
 
 
-def daemon_logger(server: dict) -> dict | None:
-    """What the RUNNING kea-dhcp4 says its logger is, read with `config-get` (tests/kea_compat/test_log_levels.py records it on Kea 3.0.3 / 3.2.0 / 3.3.1):
+def daemon_logger(server: dict, service: str | None = None) -> dict | None:
+    """What the RUNNING kea-dhcp4 (kea-dhcp6: `service="dhcp6"`) says its logger is, read with `config-get` (tests/kea_compat/test_log_levels.py records it on Kea 3.0.3 / 3.2.0 / 3.3.1):
     {"present": bool, "severity", "debuglevel", "marker": the `jen-investigation` user-context or None}. None when Kea's API did not answer, or
-    answered with something that is not a Dhcp4 configuration - the caller must treat that as "could not see", never as "restored"."""
-    reply = _kea.kea_command("config-get", server=server)
+    answered with something that is not a Dhcp4 (Dhcp6) configuration - the caller must treat that as "could not see", never as "restored"."""
+    if service is not None:
+        server = _for_daemon(server, service)
+    reply = _kea.kea_command("config-get", server=_srv(server), **_kw(server))
     if reply.get("result") != 0:
         return None
     arguments = reply.get("arguments")
-    section = arguments.get("Dhcp4") if isinstance(arguments, dict) else None
+    section = arguments.get(_SECTION[_svc(server)]) if isinstance(arguments, dict) else None
     if not isinstance(section, dict):
         return None
     loggers = section.get("loggers")
@@ -411,7 +511,7 @@ def daemon_logger(server: dict) -> dict | None:
         loggers = []
     if not isinstance(loggers, list):
         return None
-    entry = next((x for x in loggers if isinstance(x, dict) and x.get("name") == _edit.INVESTIGATION_LOGGER), None)
+    entry = next((x for x in loggers if isinstance(x, dict) and x.get("name") == _unit(_svc(server))), None)
     if entry is None:
         return {"present": False, "severity": None, "debuglevel": None, "marker": None}
     context = entry.get("user-context")
@@ -457,9 +557,9 @@ def _is_original(seen: dict, restore) -> bool:
     return severity_ok and level_ok
 
 
-def _describe(seen: dict) -> str:
+def _describe(seen: dict, service: str = "dhcp4") -> str:
     if not seen["present"]:
-        return "no kea-dhcp4 logger"
+        return f"no {_unit(service)} logger"
     if (
         seen.get("marker") is not None
         and str(seen.get("severity") or "").upper() == _edit.INVESTIGATION_SEVERITY
@@ -490,7 +590,7 @@ def observe_from(entry: dict, seen: dict | None) -> str:
     if seen is None:
         state, entry["seen"] = "unknown", ""
     else:
-        entry["seen"] = _describe(seen)
+        entry["seen"] = _describe(seen, _esvc(entry))
         if seen["marker"] is not None and _at_investigation_level(seen):
             state = "debug"
         elif _is_original(seen, entry.get("restore")):
@@ -539,13 +639,13 @@ def _change(
         return None, False, support
     use_reload = support == "yes"
     with _host.investigation_writer(
-        compare=compare
-    ):  # Q164: the one writer that may add and remove the marker; apply_config refuses every other that would remove it
+        compare=compare, **_kw(server)
+    ):  # Q164: the one writer that may add and remove the marker; apply_config refuses every other that would remove it. (Q283) It is the writer of ONE daemon's file
         result = _changeset.apply_change(
-            "dhcp4",
+            _svc(server),
             mutate_fn,
             summary,
-            servers=[server],
+            servers=[_srv(server)],
             restart=(not use_reload) and allow_restart,
             code_messages={
                 "unsupported": unsupported,
@@ -567,7 +667,9 @@ def _change(
 def _declared_api(server: dict) -> bool:
     from jen.services import kea_api_config as _api  # lazy: that module imports this one's neighbors (`kea_host`)
 
-    return _api.declared_transport(server) == "api"  # (pure: a setting read, no I/O)
+    return (
+        _api.declared_transport(_srv(server), **_api._for(_svc(server))) == "api"
+    )  # (pure: a setting read, no I/O) (Q283) the write mode of the daemon the session is on
 
 
 def _record_daemon_after_reload(server: dict) -> None:
@@ -576,8 +678,8 @@ def _record_daemon_after_reload(server: dict) -> None:
     try:
         from jen.services import kea_api_config as _api
 
-        if _api.declared_transport(server) == "api":
-            _api.record_daemon_after_file_change(server, "dhcp4", "investigation logging", source="jen")
+        if _declared_api(server):
+            _api.record_daemon_after_file_change(_srv(server), _svc(server), "investigation logging", source="jen")
     except Exception as e:
         logger.warning(
             f"investigation_logging: the daemon's configuration after the reload was not recorded: {e}"
@@ -594,7 +696,7 @@ def _daemon_step(
     or a timeout - the last of which Kea may well have APPLIED - so a caller that can LOOK at the daemon says whether it is already where it should
     be (True), and then nothing is restarted."""
     if use_reload:
-        reply = _kea.kea_command("config-reload", server=server)
+        reply = _kea.kea_command("config-reload", server=_srv(server), **_kw(server))
         if reply.get("result") == 0:
             _record_daemon_after_reload(server)
             return {"ok": True, "mode": "reload", "lines": ["Kea re-read its config without a restart."]}
@@ -625,7 +727,7 @@ def _daemon_step(
                     )
                 ],
             }
-        restarted = _host.service_action(server, "dhcp4", "restart")
+        restarted = _host.service_action(_srv(server), _svc(server), "restart")
         if restarted.get("ok"):
             _record_daemon_after_reload(
                 server
@@ -643,7 +745,7 @@ def _daemon_step(
                 f"({restarted.get('detail', 'no detail')}). The daemon is still running on its previous settings."
             ],
         }
-    restarted = _host.service_action(server, "dhcp4", "restart")
+    restarted = _host.service_action(_srv(server), _svc(server), "restart")
     if restarted.get("ok"):
         _record_daemon_after_reload(server)  # (Q218 BH6 b, AC11)
         return {"ok": True, "mode": "restart", "lines": ["Kea was restarted."]}
@@ -666,13 +768,16 @@ def _audit(action: str, server_name: str, detail: str) -> None:
 
 
 def _name(server: dict) -> str:
-    return server.get("name") or server.get("ssh_host") or f"Server {server.get('id')}"
+    """The server's name; for kea-dhcp6 of it, the name and the daemon (`kea-a (kea-dhcp6)`), so that every line, audit row and index entry of a kea-dhcp6 session says
+    which daemon it is about. kea-dhcp4's is the name alone, as it always was."""
+    base = server.get("name") or server.get("ssh_host") or f"Server {server.get('id')}"
+    return base if _svc(server) == "dhcp4" else f"{base} ({_unit(_svc(server))})"
 
 
 def _entry_for(server: dict, until: str, by: str = "") -> dict:
     """A fresh index entry. It carries what Jen would need to tell a person how to restore the server by hand if the server is
     ever removed from Jen: its name, its SSH host and its config path."""
-    return {
+    entry = {
         "name": _name(server),
         "until": until,
         "by": by,
@@ -683,41 +788,45 @@ def _entry_for(server: dict, until: str, by: str = "") -> dict:
         "daemon": "unknown",
         "pending": None,
     }
+    if _svc(server) == "dhcp6":
+        # (Q283) `kea_conf` stays the server's own setting (it is what says WHICH Kea host the entry is about, `_entry_matches`); `conf` is the file a person edits
+        entry.update(service="dhcp6", conf=_host._conf_path(_srv(server), "dhcp6"))
+    return entry
 
 
-def _put(record: dict, sid, entry: dict) -> bool:
-    """Index `entry` for `sid`. True when it was STORED (v5.68.0-beta.23, Q158): turn_on does not ask the daemon on an unstored entry."""
+def _put(record: dict, key, entry: dict) -> bool:
+    """Index `entry` under the record key `key` (`_key`). True when it was STORED (v5.68.0-beta.23, Q158): turn_on does not ask the daemon on an unstored entry."""
     if record.get("damaged"):
         # v5.68.0-beta.25 (Q160): a damaged record is never written piecemeal - the one write that replaces it is the recovery's, after every server was examined
         logger.error("investigation_logging: refused to write an entry into a damaged record (a programming error)")
         return False
-    record["servers"][str(sid)] = entry
+    record["servers"][str(key)] = entry
     return _save(record)
 
 
-def _drop(record: dict, sid) -> bool:
-    """Forget `sid`'s entry. True when it is gone from the store; False when the write failed - then the entry is still stored, and the next sweep
+def _drop(record: dict, key) -> bool:
+    """Forget the entry under the record key `key`. True when it is gone from the store; False when the write failed - then the entry is still stored, and the next sweep
     observes it again and drops it (the in-memory copy is put back so the rest of this call sees what is stored)."""
-    gone = record["servers"].pop(str(sid), None)
+    gone = record["servers"].pop(str(key), None)
     if gone is None:
         return True
     if record.get("damaged"):  # never overwrite a damaged value from here (Q160)
-        record["servers"][str(sid)] = gone
+        record["servers"][str(key)] = gone
         return False
     if _save(record):
         return True
-    record["servers"][str(sid)] = gone
+    record["servers"][str(key)] = gone
     return False
 
 
 def _revert_file(server: dict, summary: str) -> tuple[bool, list[str]]:
     """Put the file back WITHOUT touching the daemon (it never took the change). (restored, lines)."""
-    with _host.investigation_writer():  # Q164 (see `_change`)
+    with _host.investigation_writer(**_kw(server)):  # Q164 (see `_change`)
         result = _changeset.apply_change(
-            "dhcp4",
-            lambda cfg: _edit.clear_investigation_logging(cfg),
+            _svc(server),
+            lambda cfg: _edit.clear_investigation_logging(cfg, **_kw(server)),
             summary,
-            servers=[server],
+            servers=[_srv(server)],
             restart=False,
             code_messages={},
             transport="file",  # the host's timer restores the FILE (INV-001): the marker's writes stay on the file path, by decision (Q214; docs/ARCHITECTURE.md 3.3)
@@ -749,8 +858,11 @@ def helper_gate(server: dict, held: dict | None = None) -> str:
     """ "" when the host's helper can arm a self-restore (build `INVESTIGATION_MIN_HELPER_BUILD` or later) and holds no unresolved session that is not `held`'s own, else the sentence that
     refuses turning logging on (v5.68.0-beta.29, Q165; the session check is v5.68.0-beta.30, Q167). Asked BEFORE anything is written: Jen no longer turns on a DEBUG logger that only Jen
     can put back, and it never arms over a record the host holds for something else."""
-    need = _host.INVESTIGATION_MIN_HELPER_BUILD
-    info = _host.helper_build(server)
+    # (Q283, D12) kea-dhcp6 needs the build whose investigation ops take `dhcp6` (24); kea-dhcp4 keeps the floor it had
+    need = (
+        _host.INVESTIGATION_MIN_HELPER_BUILD if _svc(server) == "dhcp4" else _host.investigation_min_build(_svc(server))
+    )
+    info = _host.helper_build(_srv(server))
     name = _name(server)
     if info.get("code") == "missing":
         return (
@@ -763,6 +875,11 @@ def helper_gate(server: dict, held: dict | None = None) -> str:
             "Check Settings → Kea → SSH, then try again. Nothing was changed."
         )
     build = info.get("build")
+    if (not isinstance(build, int) or build < need) and _svc(server) == "dhcp6":
+        return (
+            f"The Kea host helper on {_name(_srv(server))} must be build {need} or later to turn investigation logging on for kea-dhcp6 "
+            f"(it is build {build if build is not None else 'unknown'}): Settings → Kea → SSH → Update helper, then try again. Nothing was changed."
+        )
     if not isinstance(build, int) or build < need:
         return (
             f"The Kea host helper on {name} must be build {need} or later so the host can put the logger back by itself (it is build {build if build is not None else 'unknown'}): "
@@ -776,7 +893,7 @@ def host_session_refusal(server: dict, held: dict | None = None) -> str:
     The ONE predicate for "the host has a session": `helper_gate` asks it before a turn-on arms, and the Kea logging card asks it (with no `held`) before it changes the
     logger's output (Q249) - a restore of that session could remove the logger entry, and the new output with it."""
     name = _name(server)
-    status = _host.investigation_status(server)
+    status = _host.investigation_status(_srv(server), **_kw(server))
     if status.get("code") == "bad-state":
         return f"{name}: {conflict_sentence({'unreadable': True})}. Nothing was changed."
     if status.get("ok") and status.get("armed"):
@@ -791,10 +908,19 @@ def host_log_path(path) -> str:
     return _klt.host_log_path(path)
 
 
-def kea_log_path(cfg) -> str:
-    """Where the `kea-dhcp4` logger of `cfg` writes - `kea_log_trace.log_path_for`, the one definition every reader of the daemon's log shares (v5.69.0-beta.6, Q175; the arm's
+def kea_log_path(cfg, service: str = "dhcp4") -> str:
+    """Where the `kea-dhcp4` (`kea-dhcp6`) logger of `cfg` writes - `kea_log_trace.log_path_for`, the one definition every reader of the daemon's log shares (v5.69.0-beta.6, Q175; the arm's
     own rule since v5.68.0-beta.30, Q167): the file the host reads Kea's own reload lines from."""
-    return _klt.log_path_for(cfg)
+    return _klt.log_path_for(cfg) if service == "dhcp4" else _klt.log_path_for(cfg, service)
+
+
+#: (Q283) what a kea-dhcp6 as the package configures it (its log on stdout, a control socket named without a directory) is told when the Kea host answers that it could
+#: not see a restore there (the helper's `no-evidence`): the two settings that give the host its evidence, either of which is enough.
+NO_EVIDENCE6 = (
+    "the Kea host would have no way to see whether kea-dhcp6 re-read its file, so it will not arm its self-restore and nothing was turned on. Give kea-dhcp6 one of the "
+    "two on that host, then try again: a log FILE (an `output-options` entry of its `kea-dhcp6` logger whose `output` is a file under /var/log/kea), or a control "
+    "socket with a full path (`control-socket`: `socket-type` unix and a `socket-name` under /run/kea or /var/run/kea)"
+)
 
 
 def _arm_host(server: dict, entry: dict, until: str) -> tuple[bool, list[str], bool, dict | None]:
@@ -805,18 +931,21 @@ def _arm_host(server: dict, entry: dict, until: str) -> tuple[bool, list[str], b
     if not isinstance(restore, dict) or _edit.restore_problem(restore):
         return False, ["the marker Jen just wrote carries no restore object to arm the host with"], False, None
     reply = _host.investigation_arm(
-        server,
+        _srv(server),
         until,
         restore,
         {"server_id": str(server.get("id")), "name": _name(server)},
         host_log_path(
             entry.get("log_path")
         ),  # "" when it is not one the helper would read: the helper then finds the file's own logger output, or relies on the socket
+        **_kw(server),
     )
     if not reply.get("ok"):
         if reply.get("code") == "armed":
             existing = reply.get("existing") if isinstance(reply.get("existing"), dict) else {}
             return False, [conflict_sentence(existing)], False, existing
+        if _svc(server) == "dhcp6" and reply.get("reason") == "no-evidence":
+            return False, [NO_EVIDENCE6], False, None
         return (
             False,
             [f"the Kea host could not arm its self-restore: {reply.get('detail') or reply.get('code')}"],
@@ -842,7 +971,7 @@ def _arm_host(server: dict, entry: dict, until: str) -> tuple[bool, list[str], b
 def _abandon_host_arm(server: dict) -> None:
     """Best effort: the arm wrote the host's state (and perhaps no timer): run its restore now, which finds the file already clean and settles the state."""
     try:
-        _host.investigation_disarm(server)
+        _host.investigation_disarm(_srv(server), **_kw(server))
     except Exception as e:  # the file was put back already; this only settles the host's own record
         logger.debug(f"investigation_logging: disarm after a refused arm failed: {e}")
 
@@ -878,7 +1007,7 @@ def _still_running(held: dict | None) -> bool:
 
 
 def _did_not_take(
-    server, record, sid, entry, lines, step_lines, *, contradiction=False, held=None, armed=False
+    server, record, key, entry, lines, step_lines, *, contradiction=False, held=None, armed=False
 ) -> dict:
     """The daemon did not (visibly) take the DEBUG file: put it straight back, WITHOUT a restart - and then LOOK, because a reload whose reply was
     lost may have been applied. Seen restored: the entry is dropped ("not activated"). Seen at DEBUG: kept, the sweep finishes it. Seen at anything
@@ -892,7 +1021,7 @@ def _did_not_take(
         if contradiction:
             entry.update(daemon="other", seen=CONTRADICTION, contradiction=True, pending=None)
             entry.pop("error", None)
-            stored = _put(record, sid, entry)
+            stored = _put(record, key, entry)
             tail = [f"Logging was not activated: {CONTRADICTION}."] + ([] if stored else [UNSTORED])
             return {"ok": False, "mode": "", "lines": head + tail, "until": ""}
         if state == "restored" and _still_running(held):
@@ -902,7 +1031,7 @@ def _did_not_take(
             kept["error"] = "a later turn-on did not take; this session is still on"
             if armed:  # (second pass, row 6) the host was armed for this attempt's later deadline: the record and the host say the same deadline
                 kept["until"] = entry["until"]
-            stored = _put(record, sid, kept)
+            stored = _put(record, key, kept)
             return {
                 "ok": False,
                 "mode": "",
@@ -914,11 +1043,11 @@ def _did_not_take(
                 "until": "",
             }
         if state == "restored":
-            if _drop(record, sid):
+            if _drop(record, key):
                 if armed:  # (second pass, row 6) nothing is on: the host's record of the failed attempt would refuse the next turn-on until its deadline - settle it now (best effort)
                     _abandon_host_arm(server)
                 return {"ok": False, "mode": "", "lines": head + ["Logging was not activated."], "until": ""}
-            _put(record, sid, entry)
+            _put(record, key, entry)
             return {
                 "ok": False,
                 "mode": "",
@@ -928,7 +1057,7 @@ def _did_not_take(
             }
         entry.update(pending=None if state == "other" else "reload")
         entry.pop("error", None)
-        stored = _put(record, sid, entry)
+        stored = _put(record, key, entry)
         if state == "debug":
             tail = [
                 "Kea applied the change although its API did not confirm it. The file is back and the sweep asks Kea to re-read it within a "
@@ -944,7 +1073,7 @@ def _did_not_take(
     entry.update(pending="reload", error=note[:300])
     if contradiction:
         entry.update(daemon="other", seen=CONTRADICTION, contradiction=True)
-    stored = _put(record, sid, entry)
+    stored = _put(record, key, entry)
     return {"ok": False, "mode": "", "lines": head + [note] + ([] if stored else [UNSTORED]), "until": ""}
 
 
@@ -955,21 +1084,31 @@ def _holds_the_logger(turn_on_fn):
     Turning logging OFF, the sweep and the host's own restore are never held back by it."""
 
     @functools.wraps(turn_on_fn)
-    def held(server: dict, minutes: int, actor: str = "") -> dict:
+    def held(server: dict, minutes: int, actor: str = "", service: str = "dhcp4") -> dict:
+        # (Q283) the hold is the SERVER's, for both daemons: two turn-ons on one host never run at once, whichever daemon each is for
         if not _klt.hold_log_output(server):
             return {"ok": False, "mode": "", "lines": [_klt.busy_sentence(_name(server))], "until": ""}
         try:
-            return turn_on_fn(server, minutes, actor)
+            return turn_on_fn(server, minutes, actor, **({} if service == "dhcp4" else {"service": service}))
         finally:
             _klt.release_log_output(server)
 
     return held
 
 
+def _on_elsewhere(record: dict, server: dict) -> list[str]:
+    """(Q283, D10) The names of the entries that are ANOTHER server's: one SERVER at a time per Jen, and a session of the same server's second daemon is not "another
+    server". The walk's I20 (`tests/test_investigation_model.py`) is the rule, and its mutation check takes this function away."""
+    return [e["name"] for other, e in record["servers"].items() if _parse_key(other)[0] != str(server.get("id"))]
+
+
 @_holds_the_logger
-def turn_on(server: dict, minutes: int, actor: str = "") -> dict:
+def turn_on(server: dict, minutes: int, actor: str = "", service: str = "dhcp4") -> dict:
     """Investigation logging on `server` for `minutes` (one of DURATIONS), through apply_change. Refused while ANOTHER server has
     it on (one at a time per Jen). Returns {"ok", "mode", "lines", "until"}.
+
+    (Q283, D10) `service` is the daemon: `dhcp4` or `dhcp6`. One SERVER at a time per Jen, and on that server both daemons may be on, each with its own deadline,
+    marker, host record and restore. kea-dhcp6 also needs Jen's IPv6 switch on (D11) and helper build 24 (D12); a Read-only server is refused for either daemon (D13).
 
     v5.68.0-beta.23 (Q158): the daemon is OBSERVED after the reload (and after a restart) rather than inferred from the reply. A reload whose reply
     was lost HAS been applied, so an unconfirmed reload reverts the file and then LOOKS: seen at its original level, the entry is dropped; seen at
@@ -997,8 +1136,13 @@ def turn_on(server: dict, minutes: int, actor: str = "") -> dict:
         }
     if minutes not in DURATIONS:
         return {"ok": False, "mode": "", "lines": [f"Choose {', '.join(map(str, DURATIONS))} minutes."], "until": ""}
+    if service not in SERVICES:
+        return {"ok": False, "mode": "", "lines": ["Choose kea-dhcp4 or kea-dhcp6."], "until": ""}
+    if service == "dhcp6" and not _ipv6_on():
+        return {"ok": False, "mode": "", "lines": [IPV6_OFF], "until": ""}
+    server = _for_daemon(server, service)
     name = _name(server)
-    sid = str(server.get("id"))
+    key = _key_of(server)
     # v5.68.0-beta.28 (Q164, item 3): the whole of turn-on holds `identity_lock` (inside this module's `_lock`; the order everywhere is `_lock` ->
     # `identity_lock` -> the config writer's locks). A Settings save that passed the identity check and was about to write cannot commit between "no entry"
     # and this entry being recorded: the save waits, then the guard sees the entry and refuses. The cost is that a save of ANY config key waits for a running
@@ -1016,7 +1160,7 @@ def turn_on(server: dict, minutes: int, actor: str = "") -> dict:
                 ],
                 "until": "",
             }
-        current = next((s for s in (extensions.KEA_SERVERS or []) if str(s.get("id")) == sid), None)
+        current = next((s for s in (extensions.KEA_SERVERS or []) if str(s.get("id")) == str(server.get("id"))), None)
         if current is None or _config.normalized_identity(current) != _config.normalized_identity(server):
             # the other ordering of the same race: a save that held the lock first changed where this server is reached, and `server` is what the page read
             # BEFORE it - turning logging on against it would edit one Kea's file and record another. Nothing is written.
@@ -1029,7 +1173,9 @@ def turn_on(server: dict, minutes: int, actor: str = "") -> dict:
                 ],
                 "until": "",
             }
-        others = [e["name"] for other, e in record["servers"].items() if other != sid]
+        if _read_only(server):
+            return {"ok": False, "mode": "", "lines": [READ_ONLY.format(name=_name(_srv(server)))], "until": ""}
+        others = _on_elsewhere(record, server)
         if others:
             return {
                 "ok": False,
@@ -1039,7 +1185,7 @@ def turn_on(server: dict, minutes: int, actor: str = "") -> dict:
                 ],
                 "until": "",
             }
-        held = record["servers"].get(sid)
+        held = record["servers"].get(key)
         if held is not None and not _entry_matches(held, server):
             # (v5.68.0-beta.28, Q163) writing a fresh entry under this id would REPLACE the one for the Kea that is still at DEBUG
             return {"ok": False, "mode": "", "lines": [_other_kea_sentence(held, server)], "until": ""}
@@ -1077,18 +1223,18 @@ def turn_on(server: dict, minutes: int, actor: str = "") -> dict:
         captured: dict = {}
 
         def mutate(cfg):
-            new_cfg, code = _edit.set_investigation_logging(cfg, until)
-            marker = _edit.investigation_marker(new_cfg) if code == "ok" else None
+            new_cfg, code = _edit.set_investigation_logging(cfg, until, **_kw(server))
+            marker = _edit.investigation_marker(new_cfg, **_kw(server)) if code == "ok" else None
             if marker is not None:  # what the logger WAS: the daemon is later judged "restored" against it
                 captured["restore"] = marker.get("restore")
-                captured["log_path"] = kea_log_path(cfg)
+                captured["log_path"] = kea_log_path(cfg, **_kw(server))
             return new_cfg, code
 
         result, use_reload, _support = _change(
             server,
             mutate,
             f"investigation logging on for {minutes} min",
-            "this config has no Dhcp4 section to log from",
+            f"this config has no {_SECTION[_svc(server)]} section to log from",
             refuse_unknown=True,
             compare=True,
         )
@@ -1113,7 +1259,7 @@ def turn_on(server: dict, minutes: int, actor: str = "") -> dict:
             # the change set could not put the file back after a failed restart: the file may carry the marker and the daemon is
             # in an unknown state - take responsibility for it rather than forgetting it
             entry.update(daemon="unknown", pending="restart", error=(lines[-1] if lines else "rollback failed")[:300])
-            if not _put(record, sid, entry):
+            if not _put(record, key, entry):
                 lines.append(
                     "❌ Jen could not record this either: the next ten-minute scan finds the marker in the file."
                 )
@@ -1127,7 +1273,7 @@ def turn_on(server: dict, minutes: int, actor: str = "") -> dict:
         if not armed:
             if written:
                 _abandon_host_arm(server)
-            return _did_not_take(server, record, sid, entry, lines, arm_lines, held=held)
+            return _did_not_take(server, record, key, entry, lines, arm_lines, held=held)
 
         if not use_reload:  # the change set restarted the daemon: file and daemon moved together - and the daemon is looked at, not assumed
             entry["restarted"] = True
@@ -1148,7 +1294,7 @@ def turn_on(server: dict, minutes: int, actor: str = "") -> dict:
                 return _did_not_take(
                     server,
                     record,
-                    sid,
+                    key,
                     entry,
                     lines,
                     step_lines,
@@ -1157,7 +1303,7 @@ def turn_on(server: dict, minutes: int, actor: str = "") -> dict:
                     armed=True,
                 )
             entry.update(pending=None if state == "debug" else "reload", mode="restart")
-            if not _put(record, sid, entry):
+            if not _put(record, key, entry):
                 return _undo_activation(server, record, "Jen could not record that logging is on")
             _audit("INVESTIGATION_LOGGING_ON", name, f"DEBUG 55 until {until} (restart)")
             tail = [] if state == "debug" else [_seen_line(entry)]
@@ -1171,7 +1317,7 @@ def turn_on(server: dict, minutes: int, actor: str = "") -> dict:
         # The file now carries DEBUG 55: Jen is responsible for it from this moment, so the entry is saved BEFORE the daemon is asked - and when it
         # cannot be saved the daemon is NOT asked (a DEBUG daemon with no stored entry is exactly what this module exists to prevent).
         entry.update(daemon="unknown", pending="reload")
-        if not _put(record, sid, entry):
+        if not _put(record, key, entry):
             restored, revert_lines = _revert_file(server, "investigation logging on failed: Jen could not record it")
             note = ["Jen could not record this (its database did not take the write), so nothing was activated."]
             if not restored:
@@ -1186,14 +1332,14 @@ def turn_on(server: dict, minutes: int, actor: str = "") -> dict:
             if state == "debug":
                 entry.update(pending=None, mode=step["mode"])
                 entry.pop("error", None)
-                if not _put(record, sid, entry):
+                if not _put(record, key, entry):
                     return _undo_activation(server, record, "Jen could not record that logging is on")
                 _audit("INVESTIGATION_LOGGING_ON", name, f"DEBUG 55 until {until} ({step['mode']})")
                 return {"ok": True, "mode": step["mode"], "lines": lines + step["lines"], "until": until}
             if state == "unknown":
                 # Kea said it reloaded; its API then did not answer a config-get. The reload was confirmed, the level was not READ BACK
                 entry.update(pending=None, mode=step["mode"])
-                if not _put(record, sid, entry):
+                if not _put(record, key, entry):
                     logger.warning("investigation_logging: the unconfirmed-on entry for %s could not be stored", name)
                 _audit(
                     "INVESTIGATION_LOGGING_ON",
@@ -1220,7 +1366,7 @@ def turn_on(server: dict, minutes: int, actor: str = "") -> dict:
             return _did_not_take(
                 server,
                 record,
-                sid,
+                key,
                 entry,
                 lines,
                 step["lines"],
@@ -1229,7 +1375,22 @@ def turn_on(server: dict, minutes: int, actor: str = "") -> dict:
                 armed=True,
             )
         # The daemon did not (visibly) take it: put the file straight back, WITHOUT a restart - and then look
-        return _did_not_take(server, record, sid, entry, lines, step["lines"], held=held, armed=True)
+        return _did_not_take(server, record, key, entry, lines, step["lines"], held=held, armed=True)
+
+
+#: (Q283, D11) turning kea-dhcp6's logging ON with Jen's IPv6 switch off. Only turning ON asks: a kea-dhcp6 session that exists is shown, turned off and restored whatever the switch says.
+IPV6_OFF = (
+    "Investigation logging for kea-dhcp6 needs IPv6 switched on in Jen (Settings → Kea → IPv6). Nothing was changed. "
+    "A kea-dhcp6 session that is already on is still shown, and is still put back at its deadline."
+)
+#: (Q283, D13) a Read-only server takes no write of Jen's, for either daemon - and turning logging on is a write of the daemon's file.
+READ_ONLY = "{name} is Read-only in Jen (Settings → Kea → Write mode), and turning investigation logging on writes the daemon's configuration file. Nothing was changed."
+
+
+def _read_only(server: dict) -> bool:
+    from jen.services import kea_api_config as _api  # lazy, as in `_declared_api`
+
+    return bool(_api.server_is_read_only(_srv(server)))  # (pure: a setting read, no I/O)
 
 
 OBSERVE_AFTER_HUP_S = 6  # a SIGHUP is not acknowledged: look this long for the daemon to show the restored level before calling it still at DEBUG
@@ -1246,11 +1407,11 @@ def _settled(server: dict, entry: dict, seconds: float) -> str:
     return state
 
 
-def _restore_via_host(server: dict, record: dict, sid: str, entry: dict):
+def _restore_via_host(server: dict, record: dict, key: str, entry: dict):
     """(v5.68.0-beta.29, Q165) An entry the host holds a restore for is restored by the HOST: `investigation-disarm` runs the same routine its timer runs (the file
     from its own state, `-t`, the SIGHUP). Returns the outcome dict of the whole restore when the host did it, or - when it could not - the list of lines saying
     what it answered, and the caller goes on with Jen's own file-writing path (an old helper, a host that is not reachable over SSH, a `-t` the host refused)."""
-    reply = _host.investigation_disarm(server)
+    reply = _host.investigation_disarm(_srv(server), **_kw(server))
     if not reply.get("ok"):
         text = f"the Kea host could not restore the log level itself ({reply.get('detail') or reply.get('code')}); Jen tries it from here."
         entry["host_error"] = text[:300]
@@ -1270,7 +1431,7 @@ def _restore_via_host(server: dict, record: dict, sid: str, entry: dict):
     if how == "restart":
         entry["restarted"] = True
         entry["restore_restarted"] = True
-    if not _put(record, sid, entry):
+    if not _put(record, key, entry):
         logger.warning("investigation_logging: the host-restored entry for %s could not be stored", _name(server))
     state = _settled(server, entry, OBSERVE_AFTER_HUP_S if how != "nothing" else 0.0)
     _record_daemon_after_reload(
@@ -1291,7 +1452,7 @@ def _restore_via_host(server: dict, record: dict, sid: str, entry: dict):
 def _restore(server: dict, record: dict, now: datetime | None, summary: str) -> dict:
     """Put `server`'s logger back (see `_restore_core`). When the HOST could not do it and Jen's own file-writing path did, the host's record is still unresolved and would block the next
     session until its deadline: ask it once more, best effort, so a clean file and a verified reload resolve it (v5.68.0-beta.30, Q167)."""
-    held = record["servers"].get(str(server.get("id")))
+    held = record["servers"].get(_key_of(server))
     was_armed = bool(held and held.get("armed"))
     outcome = _restore_core(server, record, now, summary)
     if outcome.get("ok") and was_armed and not outcome.get("hosted"):
@@ -1308,11 +1469,11 @@ def _restore_core(server: dict, record: dict, now: datetime | None, summary: str
     Health fails with the by-hand text. A daemon seen at DEBUG gets `RELOAD_TRIES` reloads and then ONE restart per entry, and then nothing: the
     prose has always said "Jen keeps trying every minute" and the code did, for ever, restarting a production daemon a minute.
     Returns {"ok", "mode", "lines"}; caller holds the lock."""
-    sid = str(server.get("id"))
-    entry = record["servers"].get(sid)
+    key = _key_of(server)
+    entry = record["servers"].get(key)
     host_lines: list[str] = []
     if entry is not None and entry.get("armed"):
-        done = _restore_via_host(server, record, sid, entry)
+        done = _restore_via_host(server, record, key, entry)
         if isinstance(done, dict):
             done["hosted"] = True
             return done
@@ -1320,12 +1481,12 @@ def _restore_core(server: dict, record: dict, now: datetime | None, summary: str
     captured: dict = {}
 
     def mutate(cfg):
-        marker = _edit.investigation_marker(cfg)
+        marker = _edit.investigation_marker(cfg, **_kw(server))
         if marker is not None and not _edit.restore_problem(marker.get("restore")):
             captured["restore"] = marker["restore"]
-        if _edit.validate_investigation_marker(cfg):
-            captured["raw_marker"] = _raw_marker_text(cfg)
-        return _edit.clear_investigation_logging(cfg, now=now)
+        if _edit.validate_investigation_marker(cfg, **_kw(server)):
+            captured["raw_marker"] = _raw_marker_text(cfg, _svc(server))
+        return _edit.clear_investigation_logging(cfg, now=now, **_kw(server))
 
     # v5.68.0-beta.28 (Q163, found by the walk): for a daemon with no `config-reload` (or one whose API is silent) the restore folds a RESTART into the change set,
     # and a restart that fails is rolled back - the marker is written back, the daemon restarted AGAIN - and the entry stays due. The sweep then did the same every
@@ -1345,7 +1506,7 @@ def _restore_core(server: dict, record: dict, now: datetime | None, summary: str
             entry["damaged_marker"] = captured[
                 "raw_marker"
             ]  # (Q167) the Kea-file guard lets this very text through and nothing else
-        _put(record, sid, entry)
+        _put(record, key, entry)
         return {"ok": False, "mode": "", "lines": [f"❌ {text}"]}
     fresh = False
     if result.status == "ok":
@@ -1365,7 +1526,7 @@ def _restore_core(server: dict, record: dict, now: datetime | None, summary: str
         # the file is clean, the daemon not yet looked at: say so in the index before the daemon is asked
         entry.pop("error", None)
         entry.update(file="restored", pending="reload")
-        _put(record, sid, entry)
+        _put(record, key, entry)
         fresh = True
     elif result.status == "nothing":
         # no marker in the file: nothing to write. The daemon may still be at DEBUG - the very case a forgotten reload leaves - so LOOK before acting.
@@ -1376,7 +1537,7 @@ def _restore_core(server: dict, record: dict, now: datetime | None, summary: str
         if entry.get("contradiction"):
             # fixup 5 (F10): the daemon this entry's API answers for is NOT the one whose file was edited, so what it shows - the captured original level
             # - proves nothing about the box SSH restarted on the DEBUG file. No observation is believed here: only Forget (after a look) ends it
-            return _left_alone(record, sid, entry, lines)
+            return _left_alone(record, key, entry, lines)
         before = entry.get("daemon")
         state = observe(server, entry)
         if state == "restored":
@@ -1384,16 +1545,16 @@ def _restore_core(server: dict, record: dict, now: datetime | None, summary: str
         if state == "other":
             # neither investigation DEBUG nor what it was: a hand edit, another tool, or the API answering for a different Kea. Jen has nothing to
             # put back and a reload or restart would not be the fix: it is left alone, said so, and a person decides (Forget, after a look)
-            return _left_alone(record, sid, entry, lines)
+            return _left_alone(record, key, entry, lines)
         if state == "unknown" and before != "debug" and now is not None:
             # Kea's API did not answer and the daemon was NOT last seen at DEBUG: the sweep does not reload or restart on a guess (a restart every
             # minute of a daemon Jen cannot see is not a fix). One that was last SEEN at DEBUG, or a person pressing Turn off, goes on to the
             # documented fallback below - and the observation after it moves `daemon` off "debug", so that happens once.
             entry["pending"] = entry.get("pending") or "reload"
-            _put(record, sid, entry)
+            _put(record, key, entry)
             return {"ok": False, "mode": "", "lines": lines + [_seen_line(entry)]}
         entry["pending"] = entry.get("pending") or "reload"
-        _put(record, sid, entry)
+        _put(record, key, entry)
     else:
         if entry is not None:
             entry["error"] = (lines[-1] if lines else "restore failed")[:300]
@@ -1401,7 +1562,7 @@ def _restore_core(server: dict, record: dict, now: datetime | None, summary: str
                 # the restore's one restart was spent (and rolled back): the sweep does not try it again every minute. (`restarted` is the daemon step's own
                 # budget and a turn-on's restart counts there; this one is the restore's, so a no-reload daemon is restarted once to turn on and once to restore.)
                 entry.update(restarted=True, restore_restarted=True)
-            _put(record, sid, entry)
+            _put(record, key, entry)
         return {"ok": False, "mode": "", "lines": lines}
     return _daemon_phase(server, record, entry, lines, fresh=fresh)
 
@@ -1409,7 +1570,7 @@ def _restore_core(server: dict, record: dict, now: datetime | None, summary: str
 def _daemon_phase(server: dict, record: dict, entry: dict, lines: list[str], *, fresh: bool) -> dict:
     """The daemon step of a restore, bounded (F1): up to RELOAD_TRIES reloads, then ONE restart per entry, then nothing. `fresh` is the call that
     wrote the file back: a reload Kea refuses may fall back to the restart at once (the documented behavior of Turn off and the expiry), once."""
-    sid = str(server.get("id"))
+    key = _key_of(server)
     tries = int(entry.get("reload_tries") or 0)
     restarted = bool(entry.get("restarted"))
     reload_now = _reload_support(server)
@@ -1430,8 +1591,8 @@ def _daemon_phase(server: dict, record: dict, entry: dict, lines: list[str], *, 
         )
     else:
         entry["pending"] = None
-        _put(record, sid, entry)
-        return {"ok": False, "mode": "", "lines": lines + [hand_text(_row(sid, entry, _now()))]}
+        _put(record, key, entry)
+        return {"ok": False, "mode": "", "lines": lines + [hand_text(_row(key, entry, _now()))]}
     if step["mode"] == "restart":
         entry["restarted"] = True
     state = observe(server, entry, wait_s=OBSERVE_AFTER_RESTART_S if step["mode"] == "restart" else 0.0)
@@ -1446,18 +1607,18 @@ def _daemon_phase(server: dict, record: dict, entry: dict, lines: list[str], *, 
         pending="reload" if reload_now == "yes" else "restart",
         error=step["lines"][-1][:300],
     )
-    _put(record, sid, entry)
+    _put(record, key, entry)
     return {"ok": False, "mode": "", "lines": lines + step["lines"]}
 
 
-def _left_alone(record: dict, sid: str, entry: dict, lines: list[str]) -> dict:
+def _left_alone(record: dict, key: str, entry: dict, lines: list[str]) -> dict:
     """The daemon is seen at neither level after the file was restored: nothing is reloaded or restarted, the entry is kept (so Health says so and a
     person can Forget it after a look), and the lines say what to check."""
     entry["pending"] = None
-    if not _put(record, sid, entry):
-        logger.warning("investigation_logging: the left-alone entry %s could not be stored", sid)
+    if not _put(record, key, entry):
+        logger.warning("investigation_logging: the left-alone entry %s could not be stored", key)
     if entry.get("contradiction"):
-        return {"ok": False, "mode": "", "lines": lines + [hand_text(_row(sid, entry, _now()))]}
+        return {"ok": False, "mode": "", "lines": lines + [hand_text(_row(key, entry, _now()))]}
     return {"ok": False, "mode": "", "lines": lines + [_seen_line(entry), by_hand_running(entry)]}
 
 
@@ -1465,11 +1626,11 @@ def _finish(server: dict, record: dict, entry: dict, state: str, mode: str, line
     """The daemon step is over and the daemon has been looked at. Seen restored: the entry is dropped (and if the record cannot be cleared the
     next sweep drops it - the restore itself is done). Anything else keeps the entry and says what was seen; a daemon seen at neither level is left
     alone (nothing is owed), at DEBUG or unseen the step is still owed."""
-    sid = str(server.get("id"))
+    key = _key_of(server)
     if entry.get("contradiction"):
-        return _left_alone(record, sid, entry, lines)  # never dropped on an observation (fixup 5, F10)
+        return _left_alone(record, key, entry, lines)  # never dropped on an observation (fixup 5, F10)
     if state == "restored":
-        if not _drop(record, sid):
+        if not _drop(record, key):
             entry["pending"] = None
             return {
                 "ok": True,
@@ -1481,15 +1642,19 @@ def _finish(server: dict, record: dict, entry: dict, state: str, mode: str, line
             }
         return {"ok": True, "mode": mode, "lines": lines}
     entry["pending"] = None if state == "other" else (entry.get("pending") or "reload")
-    if not _put(record, sid, entry):
-        logger.warning("investigation_logging: the entry for %s could not be stored after the daemon step", sid)
+    if not _put(record, key, entry):
+        logger.warning("investigation_logging: the entry for %s could not be stored after the daemon step", key)
     extra = [by_hand_running(entry)] if state == "other" else []
     return {"ok": False, "mode": "", "lines": lines + [_seen_line(entry)] + extra}
 
 
-def turn_off(server: dict, actor: str = "", reason: str = "investigation logging off") -> dict:
+def turn_off(server: dict, actor: str = "", reason: str = "investigation logging off", service: str = "dhcp4") -> dict:
     """Put `server`'s logger back now. Returns {"ok", "mode", "lines"}; the index entry is dropped only when the file AND the daemon
-    are restored, so a restore the daemon did not take is retried by the sweep."""
+    are restored, so a restore the daemon did not take is retried by the sweep.
+
+    (Q283) `service` is the daemon whose logger is put back; the session of the server's second daemon, if it has one, is not read, written or restored by this.
+    Never gated: not by the opt-in switch, not by Jen's IPv6 switch."""
+    server = _for_daemon(server, service)
     name = _name(server)
     with _lock:
         record = _record()
@@ -1501,7 +1666,7 @@ def turn_off(server: dict, actor: str = "", reason: str = "investigation logging
                     "Jen's record of investigation logging cannot be read; the scan rebuilds it from the servers within a minute (see Health → No DEBUG logging left on)"
                 ],
             }
-        held = record["servers"].get(str(server.get("id")))
+        held = record["servers"].get(_key_of(server))
         if held is not None and not _entry_matches(held, server):
             # (v5.68.0-beta.28, Q163) the server this id names is not the Kea the entry is about: restoring "through" it would see ITS level, find nothing to put
             # back and drop the entry while the first Kea stays at DEBUG
@@ -1523,7 +1688,12 @@ def blocking_removal(server_ids) -> list[dict]:
         # `damaged` and this reader still read its empty server map as "nothing blocks the removal" - so a server running DEBUG 55 whose entry was in the
         # unreadable value could be removed, and with it the only way to put it back.
         return [{"server_id": sid, "name": f"Server {sid}", "damaged_record": True} for sid in sorted(wanted)]
-    return [{"server_id": sid, **entry} for sid, entry in record["servers"].items() if sid in wanted]
+    # (Q283, D10) a server is blocked while EITHER of its daemons has an entry: one row per entry, `server_id` the server's own id
+    return [
+        {"server_id": _parse_key(key)[0], **entry}
+        for key, entry in record["servers"].items()
+        if _parse_key(key)[0] in wanted
+    ]
 
 
 def _removal_sentence(names: str) -> str:
@@ -1635,12 +1805,19 @@ def identity_guard(before: dict, after: dict, actor: str = "") -> str:
         )
         _audit(IDENTITY_ACTION, names, f"change of {', '.join(what)} refused while {why}{by}")
         return UNAVAILABLE_IDENTITY_SENTENCE if record.get("unavailable") else UNREADABLE_IDENTITY_SENTENCE
-    entries = {sid: e for sid, e in record["servers"].items() if not e.get("removed")}
-    if not entries:
+    # (Q283) the views are keyed by SERVER id and an entry by its record key: every live entry is grouped under the server it is on, so a server with a session
+    # on either daemon (or on both) is the server these questions are about
+    live = [(_parse_key(key)[0], e) for key, e in record["servers"].items() if not e.get("removed")]
+    if not live:
         return ""
+    entries = {sid: [e for other, e in live if other == sid] for sid, _e in live}
+
+    def _names(sids) -> str:
+        return ", ".join(e.get("name") or f"Server {sid}" for sid in sids for e in entries[sid])
+
     sentences = []
     if mode is not None:
-        names = ", ".join(e.get("name") or f"Server {sid}" for sid, e in entries.items())
+        names = _names(entries)
         _audit(
             IDENTITY_ACTION,
             names,
@@ -1652,7 +1829,7 @@ def identity_guard(before: dict, after: dict, actor: str = "") -> str:
         )
     gone = [sid for sid in removed if sid in entries]
     if gone:
-        names = ", ".join(entries[sid].get("name") or f"Server {sid}" for sid in gone)
+        names = _names(gone)
         _audit(
             "INVESTIGATION_LOGGING_REMOVAL_REFUSED",
             names,
@@ -1667,13 +1844,14 @@ def identity_guard(before: dict, after: dict, actor: str = "") -> str:
         if sid != _MODE
         and sid not in before
         and sid in entries
-        and (
-            (entries[sid].get("ssh_host") or after[sid]["ssh_host"]) != after[sid]["ssh_host"]
-            or (entries[sid].get("kea_conf") or after[sid]["kea_conf"]) != after[sid]["kea_conf"]
+        and any(
+            (e.get("ssh_host") or after[sid]["ssh_host"]) != after[sid]["ssh_host"]
+            or (e.get("kea_conf") or after[sid]["kea_conf"]) != after[sid]["kea_conf"]
+            for e in entries[sid]
         )
     ]
     if readded:
-        names = ", ".join(entries[sid].get("name") or f"Server {sid}" for sid in readded)
+        names = _names(readded)
         _audit(
             IDENTITY_ACTION,
             names,
@@ -1685,7 +1863,7 @@ def identity_guard(before: dict, after: dict, actor: str = "") -> str:
         )
     moved = [sid for sid in changed if sid in entries]
     if moved:
-        names = ", ".join(entries[sid].get("name") or f"Server {sid}" for sid in moved)
+        names = _names(moved)
         which = sorted({k for sid in moved for k in IDENTITY_FIELDS if before[sid].get(k) != after[sid].get(k)})
         _audit(
             IDENTITY_ACTION,
@@ -1730,10 +1908,10 @@ def endpoint_change_refusal(server_id, proposed: dict, actor: str = "") -> str:
 _config.register_identity_guard(identity_guard)
 
 
-def _raw_marker_text(cfg) -> str:
+def _raw_marker_text(cfg, service: str = "dhcp4") -> str:
     """The `jen-investigation` marker of `cfg` as canonical JSON, whatever type it is (a string, a list, an object); "" when there is none."""
-    _section, loggers = _edit._dhcp4_loggers(cfg, create=False)
-    logger_entry = _edit._logger_entry(loggers or [])
+    _section, loggers = _edit._loggers(cfg, service, create=False)
+    logger_entry = _edit._logger_entry(loggers or [], service)
     context = logger_entry.get("user-context") if isinstance(logger_entry, dict) else None
     if not isinstance(context, dict) or _edit.INVESTIGATION_KEY not in context:
         return ""
@@ -1746,6 +1924,26 @@ def _raw_marker_text(cfg) -> str:
 SWEEP_INTERVAL_SECONDS = 60  # the scheduler's `jen_investigation_sweep` runs every minute (jen/services/scheduler.py); the HOST's timer ticks every 60 s too
 
 
+def _entries_about(record: dict, server: dict) -> list[dict]:
+    """The entries that are about THIS daemon of THIS Kea: the live entry under the daemon's own key, and an entry of the same daemon under another server id that
+    names this Kea (SSH host and config path), removed or not - the server it was made for is gone, the Kea is not (Q165, Q216 AA15). (Q283) An entry of the
+    server's second daemon is never among them: a record of one daemon is not read as the other's."""
+    mine = _key_of(server)
+    own = record["servers"].get(mine)
+    found = [own] if own and not own.get("removed") else []
+    return found + [
+        e
+        for other, e in record["servers"].items()
+        if other != mine and _parse_key(other)[1] == _svc(server) and e.get("ssh_host") and _entry_matches(e, server)
+    ]
+
+
+def restore_window_for(server: dict, service: str, now: datetime | None = None) -> str:
+    """`restore_window` for the daemon `service` of `server` (Q283): what a write of kea-dhcp6's configuration over ITS API asks. (A caller that writes kea-dhcp4 keeps
+    calling `restore_window(server)`, the name the tests of every kea-dhcp4 writer stand in for.)"""
+    return restore_window(_for_daemon(server, service), now)
+
+
 def restore_window(server: dict, now: datetime | None = None) -> str:
     """Q212 (BB9 d): a sentence when a write over the daemon's API must not be sent now, else "". An API write to a server whose investigation entry has a deadline within +/- two sweep intervals of
     `now` could land over the HOST's restore: Jen's `config-hash-get` is read, the host's timer puts the logger back, and Jen's `config-set` (built before the restore, marker and all) puts DEBUG 55
@@ -1755,12 +1953,7 @@ def restore_window(server: dict, now: datetime | None = None) -> str:
     if record.get("damaged"):
         return ""  # `file_write_refusal` answers for a record that cannot be read
     # (Q216 AA15) the entry is about a KEA, as in `file_write_refusal`: this server's own live entry, or one under another id that names this Kea (SSH host and config path), removed or not
-    sid = str(server.get("id"))
-    own = record["servers"].get(sid)
-    candidates = [own] if own and not own.get("removed") else []
-    candidates += [
-        e for k, e in record["servers"].items() if k != sid and e.get("ssh_host") and _entry_matches(e, server)
-    ]
+    candidates = _entries_about(record, server)
     now = now or datetime.now(timezone.utc)
     for entry in candidates:
         if entry.get("file", "debug") != "debug" and entry.get("daemon", "debug") != "debug":
@@ -1778,14 +1971,24 @@ def restore_window(server: dict, now: datetime | None = None) -> str:
 
 
 def file_write_refusal(server: dict, cfg) -> str:
-    """The Kea-FILE half of the identity invariant (v5.68.0-beta.28, Q164): "" when `cfg` may be written over `server`'s kea-dhcp4 config by a writer that is not
+    """`file_write_refusal_for` asked of kea-dhcp4: the name `kea_host.guard_kea_write` calls for a kea-dhcp4 write (and the one its tests stand in for)."""
+    return file_write_refusal_for(server, cfg, "dhcp4")
+
+
+def file_write_refusal_for(server: dict, cfg, service: str = "dhcp4") -> str:
+    """The Kea-FILE half of the identity invariant (v5.68.0-beta.28, Q164): "" when `cfg` may be written over `server`'s kea-dhcp4 (kea-dhcp6: `service`) config by a writer that is not
     investigation logging, else the sentence `kea_host.apply_config` returns as its `detail` (code `investigation-on`).
+
+    (Q283, D13) The question is the DAEMON's: a write of kea-dhcp6's file is judged against kea-dhcp6's entry and kea-dhcp6's marker, a write of kea-dhcp4's against
+    kea-dhcp4's, and neither against the other's. `kea_host.guard_kea_write` asks this by name for a kea-dhcp6 write (`kea_host.DHCP6_REFUSAL_NAME`).
 
     A config-history restore (`servers.py`), the import push (`subnets.py`) and Author Kea Config (`authoring.py`) each wrote a candidate over a file that carried
     the investigation-logging marker - the only record of what to put back - while the daemon stayed at DEBUG 55. Refused: a candidate WITHOUT the marker for a
     server whose entry says the file still carries it, and any write while Jen's record is unreadable or unavailable (it cannot be told whether the server has an
     entry). A candidate that keeps the marker - an ordinary subnet or option edit, which starts from the config it just read - is not touched by any of this; a
     marker that is itself damaged counts as carried (a write that leaves it alone does not remove it)."""
+    server = _for_daemon(server, service)
+    unit = _unit(service)
     record = _record()
     by = _actor_suffix()
     label = _name(server)
@@ -1798,7 +2001,7 @@ def file_write_refusal(server: dict, cfg) -> str:
         _audit(
             "INVESTIGATION_LOGGING_FILE_WRITE_REFUSED",
             label,
-            f"a write of kea-dhcp4's config was refused while {why}{by}",
+            f"a write of {unit}'s config was refused while {why}{by}",
         )
         if record.get("unavailable"):
             return (
@@ -1812,24 +2015,19 @@ def file_write_refusal(server: dict, cfg) -> str:
     # (v5.68.0-beta.29, Q165; found by the walk) the entry is about a KEA, not a server number: a server removed by hand and another pointed at the same Kea (or the same
     # Kea reached under a second server id) writes to the file that carries the marker with no entry under ITS id. The entry under this server's own id counts when it is live;
     # an entry under another id counts when it names this Kea (SSH host and config path), `removed` or not - the server it was made for is gone, the Kea is not.
-    sid = str(server.get("id"))
-    own = record["servers"].get(sid)
-    candidates = [own] if own and not own.get("removed") else []
-    candidates += [
-        e for k, e in record["servers"].items() if k != sid and e.get("ssh_host") and _entry_matches(e, server)
-    ]
+    candidates = _entries_about(record, server)
     entry = next((e for e in candidates if e.get("file", "debug") == "debug"), None)
     if entry is None:
         return ""
-    marker = _edit.investigation_marker(cfg)
-    problem = _edit.validate_investigation_marker(cfg)
+    marker = _edit.investigation_marker(cfg, **_kw(server))
+    problem = _edit.validate_investigation_marker(cfg, **_kw(server))
     recorded_restore = "restore" in entry and not _edit.restore_problem(entry["restore"])
     if problem:
         # v5.68.0-beta.30 (Q167): a MALFORMED marker in the candidate (`restore: {}`, a string, a list, an unreadable object) used to count as "carried" and was let through over a file
         # whose entry recorded a valid restore - the one write that damages the record of what to put back. Refused whenever the entry has a valid restore to compare with. An entry that
         # is itself `marker_invalid` has none: it lets through only the very marker it recorded as damaged at adoption (`damaged_marker`), nothing else.
         if entry.get("marker_invalid"):
-            if entry.get("damaged_marker") is not None and _raw_marker_text(cfg) == entry["damaged_marker"]:
+            if entry.get("damaged_marker") is not None and _raw_marker_text(cfg, service) == entry["damaged_marker"]:
                 return ""
             what = (
                 "differs from the damaged marker Jen recorded"
@@ -1843,7 +2041,7 @@ def file_write_refusal(server: dict, cfg) -> str:
         _audit(
             "INVESTIGATION_LOGGING_FILE_WRITE_REFUSED",
             label,
-            f"a write of kea-dhcp4's config whose investigation-logging marker {what} was refused{by}",
+            f"a write of {unit}'s config whose investigation-logging marker {what} was refused{by}",
         )
         return (
             f"Investigation logging is on for {label}: the candidate's investigation-logging marker {what}; this write would damage the record of what to put back. "
@@ -1865,7 +2063,7 @@ def file_write_refusal(server: dict, cfg) -> str:
         _audit(
             "INVESTIGATION_LOGGING_FILE_WRITE_REFUSED",
             label,
-            f"a write of kea-dhcp4's config whose investigation-logging marker has a different {' and '.join(different)} than the one recorded was refused{by}",
+            f"a write of {unit}'s config whose investigation-logging marker has a different {' and '.join(different)} than the one recorded was refused{by}",
         )
         return (
             f"Investigation logging is on for {label}: this config carries an investigation-logging marker with a different {' and '.join(different)} than the one Jen "
@@ -1874,12 +2072,12 @@ def file_write_refusal(server: dict, cfg) -> str:
     _audit(
         "INVESTIGATION_LOGGING_FILE_WRITE_REFUSED",
         label,
-        f"a write of kea-dhcp4's config that would remove the investigation-logging marker was refused{by}",
+        f"a write of {unit}'s config that would remove the investigation-logging marker was refused{by}",
     )
     return f"Investigation logging is on for {label}: this write would remove the marker that tells Jen what to put back. Turn it off from Servers first."
 
 
-def forget(server_id, actor: str = "") -> bool:
+def forget(server_id, actor: str = "", service: str = "dhcp4") -> bool:
     """Drop the index entry of a server that was removed from Jen, whose marker was damaged, or whose daemon Jen sees at neither level (or has not been
     able to see for over an hour), after a person put it right by hand. Refuses (False) any other entry: a live server with a readable marker is put
     back with turn_off, never forgotten. Jen LOOKS before it lets go (fixup 4, F5): it refuses while the running Kea is seen at investigation DEBUG,
@@ -1889,7 +2087,10 @@ def forget(server_id, actor: str = "") -> bool:
         record = _record()
         if record.get("damaged"):
             return False  # nothing in an unreadable record can be forgotten (Q161): it is rebuilt first
-        entry = record["servers"].get(str(server_id))
+        if service not in SERVICES:
+            return False
+        key = _key(server_id, service)
+        entry = record["servers"].get(key)
         if not entry:
             return False
         removed = bool(entry.get("removed"))
@@ -1901,6 +2102,7 @@ def forget(server_id, actor: str = "") -> bool:
             server = next((s for s in _ssh_servers() if str(s.get("id")) == str(server_id)), None)
             if server is None:
                 return False
+            server = _for_daemon(server, service)
             probe = dict(entry)
             state = observe(server, probe)
             if state == "debug":
@@ -1908,12 +2110,16 @@ def forget(server_id, actor: str = "") -> bool:
             if seen_other and not damaged and state == "unknown":
                 return False  # "left at something else" was an observation; forgetting needs a fresh one
             try:
-                cfg, _sha = _host.read_config_versioned(server, "dhcp4")
+                cfg, _sha = _host.read_config_versioned(_srv(server), service)
             except Exception:
                 return False
-            if not cfg or _edit.investigation_marker(cfg) is not None or _edit.validate_investigation_marker(cfg):
+            if (
+                not cfg
+                or _edit.investigation_marker(cfg, **_kw(server)) is not None
+                or _edit.validate_investigation_marker(cfg, **_kw(server))
+            ):
                 return False
-        if not _drop(record, server_id):
+        if not _drop(record, key):
             return False
     _audit(
         "INVESTIGATION_LOGGING_FORGOTTEN",
@@ -1923,13 +2129,13 @@ def forget(server_id, actor: str = "") -> bool:
     return True
 
 
-def _revision_before_on(server_id) -> int | None:
+def _revision_before_on(server_id, service: str = "dhcp4") -> int | None:
     """The Config history revision a person starts from when the marker is damaged: the one recorded just BEFORE the oldest consecutive
     "investigation logging on" revision - the config as it was before Jen touched the logger. None when there is no such revision."""
     try:
         from jen.services import config_revisions as _rev
 
-        rows = _rev.list_revisions(int(server_id), "dhcp4", limit=200)  # newest first
+        rows = _rev.list_revisions(int(server_id), service, limit=200)  # newest first
     except Exception:
         return None
     on = "investigation logging on for"
@@ -1946,7 +2152,7 @@ def marker_invalid_text(server: dict, entry: dict) -> str:
     finds the Config history revision to start from and keeps it on the entry (the Servers page links it)."""
     entry.setdefault("server_id", str(server.get("id")))
     if not entry.get("history_revision"):
-        entry["history_revision"] = _revision_before_on(server.get("id"))
+        entry["history_revision"] = _revision_before_on(server.get("id"), **_kw(server))
     return (
         f"the investigation-logging marker on {_name(server)} is damaged, so Jen cannot tell what the logger was before and changed "
         f"nothing — {by_hand_damaged(entry)}"
@@ -1960,10 +2166,23 @@ def _host_sentence(entry: dict, tail: str = "") -> str:
     """What a person does for an entry the Kea HOST holds a restore for (v5.68.0-beta.29, Q165): the host has its own record of the old values and does not need the
     marker, Jen, or anything Jen knows - so the by-hand text is one command on that host."""
     host = entry.get("ssh_host") or "the Kea host"
+    # (Q283) the command puts back EVERY session that host holds: said for a kea-dhcp6 entry, whose host may hold kea-dhcp4's too
+    every = (
+        "" if _esvc(entry) == "dhcp4" else " (it puts back every session that host holds, kea-dhcp4's too if one is on)"
+    )
     return (
         f"on {host} run `{HOST_COMMAND}` - the host armed its own restore when logging went on, keeps the original log level in its own state file and "
-        "puts it back and tells Kea to re-read it" + tail
+        "puts it back and tells Kea to re-read it" + every + tail
     )
+
+
+def _where(entry: dict) -> tuple[str, str, str]:
+    """(the daemon's name, which is its logger's; its section; the file a person edits) for an entry or a row: `kea-dhcp4`, `Dhcp4` and the server's `kea_conf`, or
+    `kea-dhcp6`, `Dhcp6` and the kea-dhcp6 file beside it (`kea_host._conf_path(server, "dhcp6")`, kept on the entry as `conf`)."""
+    service = _esvc(entry)
+    unit = _unit(service)
+    path = entry.get("kea_conf") if service == "dhcp4" else entry.get("conf")
+    return unit, _SECTION[service], path or f"its {unit}.conf"
 
 
 def by_hand_damaged(entry: dict) -> str:
@@ -1972,7 +2191,7 @@ def by_hand_damaged(entry: dict) -> str:
     (An entry the host holds a restore for needs none of that: the host's state file does not depend on the marker.)"""
     if entry.get("armed"):
         return _host_sentence(entry, ", then press Forget here")
-    where = entry.get("kea_conf") or "its kea-dhcp4.conf"
+    unit, section, where = _where(entry)
     host = entry.get("ssh_host") or "the Kea host"
     revision = entry.get("history_revision")
     server_id = entry.get("server_id")
@@ -1984,7 +2203,7 @@ def by_hand_damaged(entry: dict) -> str:
     )
     return (
         f"Jen no longer knows the logger's original settings. Open Servers → Config history and look at {found}: that is the config "
-        f"as it was before the logging went on. Then on {host}, in {where}: in the `kea-dhcp4` entry of Dhcp4 → loggers set severity and "
+        f"as it was before the logging went on. Then on {host}, in {where}: in the `{unit}` entry of {section} → loggers set severity and "
         "debuglevel back to what that config has (remove a key it does not have; remove the whole entry if it had none), delete the "
         "`jen-investigation` entry under that logger's `user-context`, check the file with Kea's own config test, reload or restart Kea, "
         "then press Forget here"
@@ -1995,10 +2214,10 @@ def by_hand(entry: dict) -> str:
     """The two-line config edit that undoes investigation logging on a server Jen can no longer reach."""
     if entry.get("armed"):
         return _host_sentence(entry, " (it also does that by itself at the deadline), then press Forget here")
-    where = entry.get("kea_conf") or "its kea-dhcp4.conf"
+    unit, section, where = _where(entry)
     host = entry.get("ssh_host") or "the Kea host"
     return (
-        f"on {host}, in {where}: in the `kea-dhcp4` entry of Dhcp4 → loggers set severity and debuglevel back to what the marker's "
+        f"on {host}, in {where}: in the `{unit}` entry of {section} → loggers set severity and debuglevel back to what the marker's "
         "`restore` object under `user-context` → `jen-investigation` says (remove a key it records as absent, and remove the whole "
         "entry when it says `created`), delete that `jen-investigation` user-context, then reload or restart Kea"
     )
@@ -2009,7 +2228,7 @@ def _original_text(entry: dict) -> str:
     if not isinstance(restore, dict) or _edit.restore_problem(restore):
         return "unknown (this entry is from before Jen kept the original)"
     if restore.get("created"):
-        return "no `kea-dhcp4` logger entry at all (Jen created it)"
+        return f"no `{_unit(_esvc(entry))}` logger entry at all (Jen created it)"
     severity, level = restore.get("severity", "absent"), restore.get("debuglevel", "absent")
     return f"severity {'not set' if severity == 'absent' else severity}, debuglevel {'not set' if level == 'absent' else level}"
 
@@ -2018,25 +2237,25 @@ def by_hand_daemon(entry: dict) -> str:
     """The config file is already restored but the RUNNING Kea is not: a person makes it re-read the file."""
     if entry.get("armed"):
         return _host_sentence(entry, ", then press Forget here once Kea shows its original level")
-    where = entry.get("kea_conf") or "its kea-dhcp4.conf"
+    unit, _section, where = _where(entry)
     host = entry.get("ssh_host") or "the Kea host"
     return (
-        f"on {host} run `config-reload` (or restart kea-dhcp4) yourself - the config file {where} is already back as it was "
+        f"on {host} run `config-reload` (or restart {unit}) yourself - the config file {where} is already back as it was "
         f"({_original_text(entry)}) and Kea is still running the DEBUG settings it loaded earlier - then press Forget here once Kea shows its original level"
     )
 
 
 def by_hand_running(entry: dict) -> str:
     """The running Kea is at neither level: a person looks, sets what they want, and tells Jen."""
+    unit, _section, where = _where(entry)
     if entry.get("armed"):
         return (
-            f"Check the `kea-dhcp4` logger on {entry.get('ssh_host') or 'the Kea host'}: it was {_original_text(entry)} before. If it is not what you want, "
+            f"Check the `{unit}` logger on {entry.get('ssh_host') or 'the Kea host'}: it was {_original_text(entry)} before. If it is not what you want, "
             f"{_host_sentence(entry)} - or set it by hand - then press Forget here"
         )
-    where = entry.get("kea_conf") or "its kea-dhcp4.conf"
     host = entry.get("ssh_host") or "the Kea host"
     return (
-        f"Check the `kea-dhcp4` logger on {host}: it was {_original_text(entry)} before. If the running level is not what you want, set it in {where}, "
+        f"Check the `{unit}` logger on {host}: it was {_original_text(entry)} before. If the running level is not what you want, set it in {where}, "
         "reload or restart Kea, then press Forget here"
     )
 
@@ -2070,12 +2289,32 @@ def _entry_matches(entry: dict, server: dict) -> bool:
 def _file_carries_marker(server: dict) -> bool | None:
     """Does the config file on `server` carry a jen-investigation marker? None when it could not be read - never a guess."""
     try:
-        cfg, _sha = _host.read_config_versioned(server, "dhcp4")
+        cfg, _sha = _host.read_config_versioned(_srv(server), _svc(server))
     except Exception:
         return None
     if not cfg:
         return None
-    return _edit.investigation_marker(cfg) is not None
+    return _edit.investigation_marker(cfg, **_kw(server)) is not None
+
+
+def _known(record: dict) -> dict:
+    """{record key: the daemon} of every daemon the sweep may act on (Q283): kea-dhcp4 of every server with SSH, as ever, and kea-dhcp6 of a server that HAS a
+    kea-dhcp6 entry (a session that exists is restored whatever Jen's IPv6 switch says, D11) or - with the switch on - of every server with SSH, so the ten-minute scan
+    finds a kea-dhcp6 marker nobody indexed. A record that cannot be read names no entry: there kea-dhcp6 is examined when the switch is on or the unreadable text
+    itself names a kea-dhcp6 key. With the switch off and no kea-dhcp6 session, nothing of kea-dhcp6 is read on any host."""
+    ipv6 = None
+    known: dict = {}
+    for server in _ssh_servers():
+        known[_key(server.get("id"))] = server
+        mine = _key(server.get("id"), "dhcp6")
+        wanted = mine in record["servers"] or (bool(record.get("damaged")) and _KEY6 in str(record.get("raw") or ""))
+        if not wanted:
+            if ipv6 is None:
+                ipv6 = _ipv6_on()
+            wanted = ipv6
+        if wanted:
+            known[mine] = _for_daemon(server, "dhcp6")
+    return known
 
 
 #: What the last recovery attempt could and could not examine - read by the Health row (v5.68.0-beta.25, Q160). {"at", "problems", "rebuilt"}.
@@ -2113,13 +2352,15 @@ def _recovery_candidates(known: dict, now: datetime) -> tuple[dict, list[str]]:
     Returns (entries by server id, problems)."""
     entries: dict = {}
     problems: list[str] = []
-    for sid, server in known.items():
+    for key, server in known.items():
         name = _name(server)
         try:
-            cfg, _sha = _host.read_config_versioned(server, "dhcp4")
+            cfg, _sha = _host.read_config_versioned(_srv(server), _svc(server))
         except Exception as e:
             problems.append(f"{name}: config unreadable ({type(e).__name__})")
             continue
+        if not cfg and _svc(server) == "dhcp6" and _sha == "":
+            continue  # (Q283) the host has no kea-dhcp6 file at all (the helper's answer for a file that is not there): there is no kea-dhcp6 to examine
         if not cfg:
             problems.append(f"{name}: config unreadable")
             continue
@@ -2128,19 +2369,27 @@ def _recovery_candidates(known: dict, now: datetime) -> tuple[dict, list[str]]:
         except Exception as e:
             problems.append(f"{name}: running daemon not observed ({type(e).__name__})")
             continue
+        marker = _edit.investigation_marker(cfg, **_kw(server))
+        damaged_marker = _edit.validate_investigation_marker(cfg, **_kw(server))
+        if (
+            seen is None
+            and _svc(server) == "dhcp6"
+            and marker is None
+            and not damaged_marker
+            and not server.get("api6_url")
+        ):
+            continue  # (Q283) a kea-dhcp6 file with no marker on a server Jen has no kea-dhcp6 address for (the package's own file, the daemon not in use): nothing to ask, nothing owed
         if seen is None:
             problems.append(f"{name}: running daemon not observed (Kea's API did not answer)")
             continue
-        marker = _edit.investigation_marker(cfg)
-        damaged_marker = _edit.validate_investigation_marker(cfg)
         if marker is not None or damaged_marker:
             until = str((marker or {}).get("until") or _iso(now))
             entry = _entry_for(server, until)
             entry["mode"] = "adopted"
             if damaged_marker:
                 entry["marker_invalid"] = True
-                if _raw_marker_text(cfg):
-                    entry["damaged_marker"] = _raw_marker_text(cfg)
+                if _raw_marker_text(cfg, _svc(server)):
+                    entry["damaged_marker"] = _raw_marker_text(cfg, _svc(server))
                 entry["error"] = marker_invalid_text(server, entry)[:900]
             elif not _edit.restore_problem(marker.get("restore")):
                 entry["restore"] = marker["restore"]
@@ -2149,7 +2398,7 @@ def _recovery_candidates(known: dict, now: datetime) -> tuple[dict, list[str]]:
             if not _candidate_ready(entry, now):
                 problems.append(f"{name}: its marker cannot be read into a valid entry")
                 continue
-            entries[sid] = entry
+            entries[key] = entry
         elif seen["marker"] is not None and _at_investigation_level(seen):
             # the file is clean and the running Kea is at investigation DEBUG: the daemon step is owed, and the NEXT sweep (once the record is healthy)
             # asks for it
@@ -2160,14 +2409,14 @@ def _recovery_candidates(known: dict, now: datetime) -> tuple[dict, list[str]]:
                 pending="reload",
                 mode="adopted",
                 observed_at=_iso(now),
-                seen=_describe(seen),
+                seen=_describe(seen, _svc(server)),
             )
             if not _edit.restore_problem(seen["marker"].get("restore")):
                 entry["restore"] = seen["marker"]["restore"]
             if not _candidate_ready(entry, now):
                 problems.append(f"{name}: its marker cannot be read into a valid entry")
                 continue
-            entries[sid] = entry
+            entries[key] = entry
     return entries, problems
 
 
@@ -2277,8 +2526,8 @@ def _host_phase(known: dict, record: dict, now: datetime) -> set:
         "host_needs_hand",
         "timer_down",
     )
-    for sid, entry in record["servers"].items():
-        server = known.get(sid)
+    for key, entry in record["servers"].items():
+        server = known.get(key)
         if (
             server is None
             or entry.get("removed")
@@ -2287,7 +2536,7 @@ def _host_phase(known: dict, record: dict, now: datetime) -> set:
         ):
             continue
         before = tuple(repr(entry.get(k)) for k in watched)
-        status = _host.investigation_status(server)
+        status = _host.investigation_status(_srv(server), **_kw(server))
         due = _edit._parse_until(entry.get("until"))
         if not status.get("ok"):
             entry["host_error"] = (
@@ -2313,7 +2562,7 @@ def _host_phase(known: dict, record: dict, now: datetime) -> set:
                 )  # (`armed` stays: the restore asks the host once more, which answers "already restored")
                 entry.pop("host_error", None)
                 entry.pop("host_conflict", None)
-                done.add(sid)
+                done.add(key)
             elif status.get("armed") and mine:
                 entry["armed"] = True
                 entry.setdefault("host_timer", "systemd")
@@ -2338,7 +2587,9 @@ def _host_phase(known: dict, record: dict, now: datetime) -> set:
                 entry["host_needs_hand"] = bool(status.get("needs_hand"))
                 if status.get("timer_active") is False:
                     entry["timer_down"] = int(entry.get("timer_down") or 0) + 1
-                    _host.investigation_timer(server)  # the next report says whether it took
+                    _host.investigation_timer(
+                        _srv(server)
+                    )  # the next report says whether it took (ONE timer on the host, for both daemons)
                 else:
                     entry.pop("timer_down", None)
             elif status.get("armed"):
@@ -2359,7 +2610,7 @@ def _host_phase(known: dict, record: dict, now: datetime) -> set:
                     entry["host_error"] = (lines[0] if lines else "the Kea host could not be armed")[:300]
                     if conflict is not None:
                         entry["host_conflict"] = conflict
-        if tuple(repr(entry.get(k)) for k in watched) != before and not _put(record, sid, entry):
+        if tuple(repr(entry.get(k)) for k in watched) != before and not _put(record, key, entry):
             logger.warning("investigation_logging: the host's report for %s could not be stored", _name(server))
     return done
 
@@ -2375,7 +2626,7 @@ def sweep(now: datetime | None = None, full: bool = False) -> dict:
     summary = {"restored": [], "adopted": [], "errors": []}
     with _lock:
         record = _record()
-        known = {str(s.get("id")): s for s in _ssh_servers()}
+        known = _known(record)
         if record.get("damaged"):
             # a damaged record is a STOP: nothing else runs (no restores, no cheap-path observation, no orphan marking) until it has been rebuilt from
             # the servers; those run on the next minute's sweep, once the record is healthy (v5.68.0-beta.25, Q160)
@@ -2386,71 +2637,71 @@ def sweep(now: datetime | None = None, full: bool = False) -> dict:
         # while it was gone, so nothing protected it. Now: the same Kea back (same SSH host and config path) resumes its entry; a different one leaves it orphaned.
         elsewhere = {}
         resumed = []
-        for sid, entry in record["servers"].items():
-            server = known.get(sid)
+        for key, entry in record["servers"].items():
+            server = known.get(key)
             if server is None:
                 continue
             if not _entry_matches(entry, server):
-                elsewhere[sid] = known.pop(sid)  # not this entry's Kea: nothing below touches it for this entry
+                elsewhere[key] = known.pop(key)  # not this entry's Kea: nothing below touches it for this entry
             elif entry.get("removed"):
                 entry.pop("removed", None)
                 entry.pop("error", None)
-                resumed.append(sid)
+                resumed.append(key)
         if resumed:
-            for sid in resumed:
+            for key in resumed:
                 _audit(
                     "INVESTIGATION_LOGGING_RESUMED",
-                    record["servers"][sid].get("name") or sid,
+                    record["servers"][key].get("name") or key,
                     "its server is back in Jen with the same SSH host and config path; the entry is live again",
                 )
             if not _save(record):
                 logger.warning("investigation_logging: the resumed entries %s could not be stored", resumed)
         host_done = _host_phase(known, record, now)
         due = [
-            (sid, known[sid])
-            for sid, entry in record["servers"].items()
-            if sid in known
+            (key, known[key])
+            for key, entry in record["servers"].items()
+            if key in known
             and (
                 entry.get("file") == "restored"
-                or sid in host_done
+                or key in host_done
                 or (_edit._parse_until(entry.get("until")) or now) <= now
             )
         ]
-        for sid, entry in record["servers"].items():
-            if sid not in known and not entry.get("removed"):
+        for key, entry in record["servers"].items():
+            if key not in known and not entry.get("removed"):
                 entry["removed"] = True
-                if sid in elsewhere:
+                if key in elsewhere:
                     entry["error"] = (
-                        f"{entry.get('name') or 'This server'}: logging was turned on at {entry.get('ssh_host') or 'its host'}, but server {sid} now names "
-                        f"{elsewhere[sid].get('ssh_host') or 'another Kea'}; Jen cannot put the log level back on {entry.get('ssh_host') or 'the first one'}"
+                        f"{entry.get('name') or 'This server'}: logging was turned on at {entry.get('ssh_host') or 'its host'}, but server {_parse_key(key)[0]} now names "
+                        f"{elsewhere[key].get('ssh_host') or 'another Kea'}; Jen cannot put the log level back on {entry.get('ssh_host') or 'the first one'}"
                     )
-                    why = f"its server id now names another Kea ({elsewhere[sid].get('ssh_host')}); the log level on {entry.get('ssh_host')} is not restored"
+                    why = f"its server id now names another Kea ({elsewhere[key].get('ssh_host')}); the log level on {entry.get('ssh_host')} is not restored"
                 else:
                     entry["error"] = (
                         f"{entry.get('name') or 'This server'} was removed from Jen while investigation logging was on; "
                         "Jen cannot put its log level back"
                     )
                     why = "its server was removed from Jen with the log level not restored"
-                _audit("INVESTIGATION_LOGGING_ORPHANED", entry.get("name") or sid, why)
+                _audit("INVESTIGATION_LOGGING_ORPHANED", entry.get("name") or key, why)
                 if not _save(record):
                     logger.warning(
                         "investigation_logging: the removed-server flag for %s could not be stored",
-                        entry.get("name") or sid,
+                        entry.get("name") or key,
                     )
-        scanned = {sid for sid, _s in due}
+        scanned = {key for key, _s in due}
         # v5.68.0-beta.23 (Q158): an entry whose daemon state is not KNOWN (a reload that said ok and could not be read back, a daemon seen at
         # something else) is looked at again every minute - one config-get - so the Health row says "unconfirmed" only for as long as it is true
-        for sid, entry in record["servers"].items():
+        for key, entry in record["servers"].items():
             if (
-                sid in known
-                and sid not in scanned
+                key in known
+                and key not in scanned
                 and entry.get("file", "debug") == "debug"
                 and entry.get("daemon") in ("unknown", "other")
                 and not entry.get("marker_invalid")
             ):
                 before = (entry.get("daemon"), entry.get("pending"), entry.get("file"))
-                state = observe(known[sid], entry)
-                carries = _file_carries_marker(known[sid])
+                state = observe(known[key], entry)
+                carries = _file_carries_marker(known[key])
                 if carries is False:
                     # the STORED entry says the file carries DEBUG and it does not (a write after a lost reply was never stored): the file is the
                     # truth - the entry becomes "file restored", the restore path above finishes it next minute (fixup 4, F4)
@@ -2459,31 +2710,31 @@ def sweep(now: datetime | None = None, full: bool = False) -> dict:
                 elif state == "debug" and carries is True:
                     entry["pending"] = None
                 if (entry.get("daemon"), entry.get("pending"), entry.get("file")) != before and not _put(
-                    record, sid, entry
+                    record, key, entry
                 ):
                     logger.warning(
-                        "investigation_logging: the observed state of %s could not be stored", entry.get("name") or sid
+                        "investigation_logging: the observed state of %s could not be stored", entry.get("name") or key
                     )
         if full:
-            for sid, server in known.items():
-                if sid in scanned:
+            for key, server in known.items():
+                if key in scanned:
                     continue
                 try:
-                    cfg, _sha = _host.read_config_versioned(server, "dhcp4")
+                    cfg, _sha = _host.read_config_versioned(_srv(server), _svc(server))
                 except Exception as e:
-                    summary["errors"].append(f"{server.get('name')}: could not read its config ({type(e).__name__})")
+                    summary["errors"].append(f"{_name(server)}: could not read its config ({type(e).__name__})")
                     continue
                 # v5.68.0-beta.14 (Q149): every marker the scan reads is validated NOW, not at its deadline. A damaged one is
                 # indexed (or its entry marked) damaged at once - Health red, the by-hand text, the DEBUG left exactly as it is
-                problem = _edit.validate_investigation_marker(cfg) if cfg else ""
+                problem = _edit.validate_investigation_marker(cfg, **_kw(server)) if cfg else ""
                 if problem:
-                    entry = record["servers"].get(sid) or _entry_for(server, _iso(now))
+                    entry = record["servers"].get(key) or _entry_for(server, _iso(now))
                     first_time = not entry.get("marker_invalid")
                     entry["marker_invalid"] = True
-                    if _raw_marker_text(cfg) and "damaged_marker" not in entry:
-                        entry["damaged_marker"] = _raw_marker_text(cfg)
+                    if _raw_marker_text(cfg, _svc(server)) and "damaged_marker" not in entry:
+                        entry["damaged_marker"] = _raw_marker_text(cfg, _svc(server))
                     entry["error"] = marker_invalid_text(server, entry)[:900]
-                    _put(record, sid, entry)
+                    _put(record, key, entry)
                     if first_time:
                         summary["errors"].append(
                             f"{_name(server)}: the investigation-logging marker is damaged ({problem})"
@@ -2494,7 +2745,7 @@ def sweep(now: datetime | None = None, full: bool = False) -> dict:
                             f"the marker's own record of the old log level is unreadable ({problem}); Jen changed nothing",
                         )
                     continue
-                marker = _edit.investigation_marker(cfg) if cfg else None
+                marker = _edit.investigation_marker(cfg, **_kw(server)) if cfg else None
                 if not marker:
                     # v5.68.0-beta.23 (Q158): the FILE is clean. The scan reads the DAEMON too - a running logger at DEBUG carrying the
                     # jen-investigation marker with no entry is the "file restored, daemon DEBUG, nothing owed" state a lost reload reply used
@@ -2502,17 +2753,17 @@ def sweep(now: datetime | None = None, full: bool = False) -> dict:
                     # restart), and the daemon is observed again afterward.
                     seen = daemon_logger(server)
                     if (
-                        record["servers"].get(sid) is None
+                        record["servers"].get(key) is None
                         and seen is not None
                         and seen["marker"] is not None
                         and _at_investigation_level(seen)
                     ):
                         entry = _entry_for(server, str(seen["marker"].get("until") or _iso(now)))
                         entry.update(file="restored", daemon="debug", pending="reload", mode="adopted")
-                        entry["observed_at"], entry["seen"] = _iso(now), _describe(seen)
+                        entry["observed_at"], entry["seen"] = _iso(now), _describe(seen, _svc(server))
                         if not _edit.restore_problem(seen["marker"].get("restore")):
                             entry["restore"] = seen["marker"]["restore"]
-                        if not _put(record, sid, entry):
+                        if not _put(record, key, entry):
                             logger.warning(
                                 "investigation_logging: the adopted entry for %s could not be stored", _name(server)
                             )
@@ -2522,24 +2773,24 @@ def sweep(now: datetime | None = None, full: bool = False) -> dict:
                             _name(server),
                             "the running Kea was at investigation DEBUG with its config file already clean; Jen is asking it to re-read the file",
                         )
-                        due.append((sid, server))
+                        due.append((key, server))
                     continue
-                held = record["servers"].get(sid)
+                held = record["servers"].get(key)
                 if held and held.get("marker_invalid"):
                     # a person repaired the marker by hand: it reads again, so the entry stops saying it is damaged
                     held.pop("marker_invalid", None)
                     held.pop("error", None)
-                    _put(record, sid, held)
+                    _put(record, key, held)
                 if (_edit._parse_until(marker.get("until")) or now) <= now:
-                    due.append((sid, server))
-                elif sid not in record["servers"]:
+                    due.append((key, server))
+                elif key not in record["servers"]:
                     entry = _entry_for(server, marker["until"])
                     entry["mode"] = "adopted"
                     if not _edit.restore_problem(marker.get("restore")):
                         entry["restore"] = marker["restore"]
                     observe(server, entry)
                     entry["pending"] = None if entry["daemon"] == "debug" else "reload"
-                    if not _put(record, sid, entry):
+                    if not _put(record, key, entry):
                         logger.warning(
                             "investigation_logging: the adopted entry for %s could not be stored", _name(server)
                         )
@@ -2549,7 +2800,7 @@ def sweep(now: datetime | None = None, full: bool = False) -> dict:
                         _name(server),
                         f"found a live investigation-logging marker (until {marker['until']}) that this Jen had not indexed",
                     )
-        for sid, server in due:
+        for key, server in due:
             name = _name(server)
             outcome = _restore(server, record, now, "investigation logging expired: log level put back")
             if outcome["ok"]:
@@ -2557,13 +2808,13 @@ def sweep(now: datetime | None = None, full: bool = False) -> dict:
                 _audit("INVESTIGATION_LOGGING_OFF", name, f"expired; restored by the sweep ({outcome['mode']})")
             else:
                 text = (outcome["lines"] or ["restore failed"])[-1]
-                entry = record["servers"].get(sid)
+                entry = record["servers"].get(key)
                 if (
                     entry is None
                 ):  # e.g. a marker found by the full scan whose restore failed: index it so the Health row sees it
                     entry = _entry_for(server, _iso(now))
                     entry["error"] = text[:300]
-                    _put(record, sid, entry)
+                    _put(record, key, entry)
                 summary["errors"].append(f"{name}: {text}")
     return summary
 

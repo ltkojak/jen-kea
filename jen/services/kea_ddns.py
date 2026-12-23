@@ -154,7 +154,8 @@ HCS_GROUP_EXTENSION = (
 HCS_LEADING_REPEAT = "a repetition operator with nothing before it"  # *a ?a +a a|*b ^* $* {1}a
 HCS_BAD_BRACE = "a brace that is not a repeat count such as {2} or {2,3}"  # a{ a{2 a{x} a{,3} a{ 1} \p{L}
 HCS_REVERSED_BOUND = "a repeat count whose minimum is above its maximum"  # a{3,2}
-HCS_COUNT_TOO_BIG = "a repeat count that is too large"  # a{100000} a{2,65535}
+HCS_COUNT_TOO_BIG = "a repeat count that is too large"  # a{100000} a{2,65535} (a){24999} ((a{255}){255}){255}
+HCS_WIDE_CHARACTER = "a character above U+00FF, which Kea cannot hold"  # € Ā
 HCS_OPEN_PAREN = "an opening parenthesis with no closing one"
 HCS_CLOSE_PAREN = "a closing parenthesis with no opening one"
 HCS_UNCLOSED_BRACKET = "a bracket expression that is never closed"  # [a- [^] [[:alpha:]
@@ -168,103 +169,134 @@ HCS_TRAILING_BACKSLASH = "a backslash at the end"
 _POSIX_CLASSES = frozenset(
     {"alnum", "alpha", "blank", "cntrl", "digit", "graph", "lower", "print", "punct", "space", "upper", "xdigit"}
 )
-#: the names a `[.name.]` element may carry beside one letter or digit (POSIX's portable collating names; the records: `[[.space.]]` and `[[.hyphen.]]` are taken, `[[.zz.]]` is refused)
+#: the names a `[.name.]` or `[=name=]` element may carry beside one ASCII letter: ONLY names a real Kea was MEASURED taking (kea-dhcp4 and kea-dhcp6, 3.0.5, 3.2.1 and 3.3.4, one answer for all six).
+#: No name is guessed (Q283, E3): `hyphen-minus`, `full-stop`, `solidus`, `reverse-solidus`, `circumflex-accent`, `low-line`, `left-brace` and `right-brace` were in the guess of Q282 and Kea REFUSES them;
+#: the records are in `tests/vectors/q282_hostname_char_set.json`.
 _COLLATING_NAMES = frozenset(
     [
+        "ACK",
+        "CAN",
+        "DC1",
+        "DC2",
+        "DC3",
+        "DC4",
+        "DEL",
+        "DLE",
+        "EM",
+        "ENQ",
+        "EOT",
+        "ESC",
+        "ETB",
+        "ETX",
+        "IS1",
+        "IS2",
+        "IS3",
+        "IS4",
+        "NAK",
         "NUL",
-        "tab",
-        "newline",
-        "vertical-tab",
-        "form-feed",
-        "carriage-return",
-        "space",
-        "exclamation-mark",
-        "quotation-mark",
-        "number-sign",
-        "dollar-sign",
-        "percent-sign",
+        "SI",
+        "SO",
+        "SOH",
+        "STX",
+        "SUB",
+        "SYN",
+        "alert",
         "ampersand",
         "apostrophe",
-        "left-parenthesis",
-        "right-parenthesis",
         "asterisk",
-        "plus-sign",
-        "comma",
-        "hyphen",
-        "hyphen-minus",
-        "period",
-        "full-stop",
-        "slash",
-        "solidus",
-        "zero",
-        "one",
-        "two",
-        "three",
-        "four",
-        "five",
-        "six",
-        "seven",
-        "eight",
-        "nine",
-        "colon",
-        "semicolon",
-        "less-than-sign",
-        "equals-sign",
-        "greater-than-sign",
-        "question-mark",
-        "commercial-at",
-        "left-square-bracket",
         "backslash",
-        "reverse-solidus",
-        "right-square-bracket",
+        "backspace",
+        "carriage-return",
         "circumflex",
-        "circumflex-accent",
-        "underscore",
-        "low-line",
+        "colon",
+        "comma",
+        "commercial-at",
+        "dollar-sign",
+        "eight",
+        "equals-sign",
+        "exclamation-mark",
+        "five",
+        "form-feed",
+        "four",
         "grave-accent",
-        "left-brace",
+        "greater-than-sign",
+        "hyphen",
         "left-curly-bracket",
-        "vertical-line",
-        "right-brace",
+        "left-parenthesis",
+        "left-square-bracket",
+        "less-than-sign",
+        "newline",
+        "nine",
+        "number-sign",
+        "one",
+        "percent-sign",
+        "period",
+        "plus-sign",
+        "question-mark",
+        "quotation-mark",
         "right-curly-bracket",
+        "right-parenthesis",
+        "right-square-bracket",
+        "semicolon",
+        "seven",
+        "six",
+        "slash",
+        "space",
+        "tab",
+        "three",
         "tilde",
-        "DEL",
+        "two",
+        "underscore",
+        "vertical-line",
+        "vertical-tab",
+        "zero",
     ]
 )
 #: the three one-letter names Kea takes beside the twelve (records `[[:d:]]`, `[[:s:]]`, `[[:w:]]`), and Kea takes the names in any case (`[[:ALPHA:]]`, `[[:AlPhA:]]`)
 _EXTRA_CLASSES = frozenset({"d", "s", "w"})
 _DIGITS = "0123456789"
-#: a count this large, or a range of counts with a top this large (and above its bottom), is refused by Kea; the records: `a{100000}`, `a{1,100000}`, `a{2147483647}` and
-#: `a{2,65535}`, `a{2,65536}`, `a{0,65536}` are refused, `a{65535}`, `a{65536}`, `a{65537}`, `a{65536,}`, `a{65536,65536}` and `a{2,32768}` are taken
-_COUNT_REFUSED_FROM = 100000
-_RANGE_TOP_REFUSED_FROM = 65535
+#: (Q283, E3) libstdc++ builds one state for each thing a pattern can match and refuses a pattern whose automaton passes about 100,000 states. A repeat of `n` copies is `n` times its atom; `{n,m}` is `n`
+#: copies and `2` states for each copy beyond them; a group is its inside and three states; a `|` is one. The records fit it: `a{99989}`, `[ab]{99990}`, `(a){16384}`, `(ab){16384}`, `(a{255}){255}`,
+#: `(a{300}){300}`, `a{1,45000}` and `a{70000,}` are taken; `a{99998}`, `a{1,49999}`, `(a){24999}`, `(ab){20000}`, `((a{255}){255}){255}`, `a{99999,}` and `a{100000}` are refused. A pattern whose estimate is
+#: above `_STATES_REFUSED_ABOVE` is refused (the numbers between the last taken and the first refused are never measured: refused, as a gap should be).
+_STATES_REFUSED_ABOVE = 99990
+#: a count that is not a plausible number of anything is refused before it can overflow a reader's patience
+_COUNT_DIGITS_MAX = 12
 
 
-def _count_problem(p: str, i: int):
-    """`p[i]` is `{` after an atom: `(problem, index after the closing brace)`; problem is "" for `{n}`, `{n,}` and `{n,m}` (ASCII digits, no blank, `m` not below `n`) whose numbers Kea takes."""
+def _count_of(p: str, i: int):
+    """`p[i]` is `{` after an atom: `(problem, (lo, hi), index after the closing brace)`; `hi` is None for `{n,}`, and the problem is "" for `{n}`, `{n,}` and `{n,m}` (ASCII digits, no blank, `m` not below `n`)."""
     n = len(p)
     j = k = i + 1
     while k < n and p[k] in _DIGITS:
         k += 1
     if k == j:
-        return HCS_BAD_BRACE, n
-    lo = int(p[j:k])
+        return HCS_BAD_BRACE, None, n
+    lo = int(p[j:k][:_COUNT_DIGITS_MAX]) if k - j <= _COUNT_DIGITS_MAX else 10**_COUNT_DIGITS_MAX
     hi = lo
     if k < n and p[k] == ",":
         k += 1
         m = k
         while k < n and p[k] in _DIGITS:
             k += 1
-        hi = int(p[m:k]) if k > m else None
+        hi = (int(p[m:k]) if k - m <= _COUNT_DIGITS_MAX else 10**_COUNT_DIGITS_MAX) if k > m else None
     if k >= n or p[k] != "}":
-        return HCS_BAD_BRACE, n
+        return HCS_BAD_BRACE, None, n
     if hi is not None and hi < lo:
-        return HCS_REVERSED_BOUND, n
-    if lo >= _COUNT_REFUSED_FROM or (hi is not None and hi >= _COUNT_REFUSED_FROM):
-        return HCS_COUNT_TOO_BIG, n
-    if hi is not None and hi != lo and hi >= _RANGE_TOP_REFUSED_FROM:
-        return HCS_COUNT_TOO_BIG, n
-    return "", k + 1
+        return HCS_REVERSED_BOUND, None, n
+    return "", (lo, hi), k + 1
+
+
+def _repeated(cost: int, bounds) -> int:
+    """The states of an atom that costs `cost`, repeated as `bounds` (`(lo, hi)`, `hi` None for `{n,}`) says."""
+    lo, hi = bounds
+    return cost * (lo + 2) if hi is None else cost * (lo + 2 * (hi - lo))
+
+
+def _byte_of(ch: str) -> int:
+    """The value Kea compares a character by in a range: its byte as a SIGNED char (`[é-z]` is a range, `[z-é]` is not: Kea holds `é` as the one byte 0xE9, which is below `z`)."""
+    code = ord(ch)
+    return code - 256 if 128 <= code <= 255 else code
 
 
 def _bracket_problem(p: str, i: int):
@@ -293,12 +325,19 @@ def _bracket_problem(p: str, i: int):
                 if name.lower() not in _POSIX_CLASSES and name.lower() not in _EXTRA_CLASSES:
                     return HCS_UNKNOWN_CLASS, n
                 prev, blocked = None, True
-            elif kind == ".":
-                if (len(name) == 1 and name in "-]^") or (len(name) > 1 and name not in _COLLATING_NAMES):
+            else:
+                # (Q283, E3) `[.x.]` and `[=x=]` take the same: ONE ASCII letter (the records: all fifty-two are taken and no digit, no sign, no other byte is) or a name of `_COLLATING_NAMES`; an empty
+                # name and a name of two characters that is no name (`[[..]]`, `[[==]]`, `[[=ab=]]`) are refused
+                if len(name) == 1:
+                    taken = name.isascii() and name.isalpha()
+                else:
+                    taken = name in _COLLATING_NAMES
+                if not taken:
                     return HCS_COLLATING_ELEMENT, n
-                prev, blocked = (name if len(name) == 1 else None), False
-            else:  # `[=a=]`: taken, but a range may not start at it (`[[=a=]-z]` is refused)
-                prev, blocked = None, True
+                if kind == ".":
+                    prev, blocked = (name if len(name) == 1 else None), False
+                else:  # `[=a=]`: taken, but a range may not start at it (`[[=a=]-z]` is refused)
+                    prev, blocked = None, True
             j = end + 2
             continue
         if c == "-" and j + 1 < n and p[j + 1] != "]":
@@ -311,7 +350,7 @@ def _bracket_problem(p: str, i: int):
             hi = p[j + 1]
             if hi == "[" and p[j + 2 : j + 3] in (":", ".", "="):
                 return HCS_RANGE_END_ELEMENT, n
-            if hi < prev:
+            if _byte_of(hi) < _byte_of(prev):
                 return HCS_REVERSED_RANGE, n
             j += 2
             prev, blocked = None, True
@@ -326,7 +365,7 @@ def hostname_char_set_problem(pattern: str) -> str:
     extended ones, not Python's (`pass/q282/s1/FACTS.md` part B): a backslash makes the next character a plain letter (`\\d` is the letter d), a repeat sign (`*`, `+`, `?` or a
     count) needs an atom right before it (so every `(?` group, `*a`, `a|*b` and `^*` are refused), stacked repeat signs are taken (`a*?`, `a*+`), parentheses balance, a count is
     `{n}`, `{n,}` or `{n,m}`, a bracket expression closes. Written as a scan of the characters, with no regular expression engine deciding: Python's `re` accepts `(?i)` and refuses
-    `a*+` (3.10), which is the other way round. The rule refuses only what a record shows Kea refusing: a construct nobody measured is taken, and Kea's own `-t` judges a
+    `a*+` (3.10), which is the other way round. The rule refuses what a record shows Kea refusing and, for a collating name nobody measured, what no record shows it taking (Q283: a name is taken only if Kea was seen taking it), and Kea's own `-t` judges a
     subnet-level pattern (at the global level Kea loads one it cannot use, which is why this check exists)."""
     p = pattern or ""
     n = len(p)
@@ -334,6 +373,8 @@ def hostname_char_set_problem(pattern: str) -> str:
     depth = 0
     atom = False  # an atom stands right before this position
     after_open = False  # the last token was a `(`
+    states = [0]  # (Q283, E3) the estimate of the automaton's states, one entry for each open group
+    last = 0  # the states of the atom right before this position, where a repeat multiplies them
     while i < n:
         c = p[i]
         opened, after_open = after_open, False
@@ -341,40 +382,63 @@ def hostname_char_set_problem(pattern: str) -> str:
             if i + 1 >= n:
                 return HCS_TRAILING_BACKSLASH
             atom = True
+            states[-1] += 1
+            last = 1
             i += 2
         elif c == "[":
             problem, i = _bracket_problem(p, i)
             if problem:
                 return problem
             atom = True
+            states[-1] += 1
+            last = 1
         elif c == "(":
             depth += 1
             atom = False
             after_open = True
+            states.append(0)
             i += 1
         elif c == ")":
             if depth == 0:
                 return HCS_CLOSE_PAREN
             depth -= 1
             atom = True
+            last = states.pop() + 3
+            states[-1] += last
             i += 1
         elif c in "*+?":
             if not atom:
                 return HCS_GROUP_EXTENSION if (c == "?" and opened) else HCS_LEADING_REPEAT
+            states[-1] += 2
             i += 1  # stacked repeat signs are taken
         elif c == "{":
             if not atom:
                 return HCS_LEADING_REPEAT
-            problem, i = _count_problem(p, i)
+            problem, bounds, i = _count_of(p, i)
             if problem:
                 return problem
+            more = _repeated(last, bounds)
+            states[-1] += more - last
+            last = (
+                more + 3
+            )  # a count after a count repeats a sub-automaton of its own, as a group does (`a{1,2}{30000}` is refused, records)
+            if states[-1] > _STATES_REFUSED_ABOVE:
+                return HCS_COUNT_TOO_BIG
         elif c in "|^$":
             atom = False
+            states[-1] += 1
             i += 1
         else:
             atom = True
+            states[-1] += 1
+            last = 1
             i += 1
-    return HCS_OPEN_PAREN if depth else ""
+    if depth:
+        return HCS_OPEN_PAREN
+    if sum(states) > _STATES_REFUSED_ABOVE:
+        return HCS_COUNT_TOO_BIG
+    # (Q283, E3) Kea holds one byte for a character: `€`, `Ā` and every character above U+00FF are refused wherever they stand (a pattern refused for another reason says that reason)
+    return HCS_WIDE_CHARACTER if any(ord(ch) > 0xFF for ch in p) else ""
 
 
 # ── what Kea reads as a letter (Q282, C8) ────────────────────────────────────

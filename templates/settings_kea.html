@@ -420,6 +420,7 @@
         <div class="form-group"><label>SSH Username</label><div class="mono">{{ infra.ssh_user or '(not set)' }}</div></div>
         <div class="form-group"><label>Kea Config Path</label><div class="mono">{{ infra.kea_conf or '(default)' }}</div></div>
         <div class="form-group"><label>Kea log path</label><div class="mono">{{ infra.dhcp4_log_path or '(default)' }}</div></div>
+        {% if ipv6_enabled and log_path_field %}<div class="form-group"><label>kea-dhcp6 log path</label><div class="mono">{{ infra.dhcp6_log_path or '(default)' }}</div></div>{% endif %}
     </div>
     <div class="form-hint">Only a superadmin changes where Jen reaches Kea.</div>
     {% else %}
@@ -445,6 +446,12 @@
                 <label for="f-dhcp4_log_path" title="Where kea-dhcp4 writes its log when its logger has no file output of its own: a .log file under /var/log. Blank is the default shown. Jen reads the logger's own file first; Tools → Doctor says when there is none.">Kea log path</label>
                 <input id="f-dhcp4_log_path" type="text" name="dhcp4_log_path" value="{{ infra.dhcp4_log_path }}" placeholder="/var/log/kea/kea-dhcp4.log" class="mono" title="A .log file under /var/log; blank is the default. Jen reads the logger's own file output first.">
             </div>
+            {% if ipv6_enabled %}
+            <div class="form-group">
+                <label for="f-dhcp6_log_path" title="Where kea-dhcp6 writes its log when its logger has no file output of its own: a .log file under /var/log. Blank is the default shown. Jen reads the logger's own file first.">kea-dhcp6 log path</label>
+                <input id="f-dhcp6_log_path" type="text" name="dhcp6_log_path" value="{{ infra.dhcp6_log_path }}" placeholder="/var/log/kea/kea-dhcp6.log" class="mono" title="A .log file under /var/log; blank is the default. Jen reads the logger's own file output first.">
+            </div>
+            {% endif %}
             {% else %}
             <div class="form-group" data-log-path-from-kea>
                 <label>Kea log path</label>
@@ -1085,7 +1092,7 @@
 <!-- Investigation logging on demand: early access, off by default (v5.68.0-beta.30, Q167) -->
 <div class="card" id="kea-investigation-logging">
     <div class="card-header"><span class="card-title">{{ icon("eye") }} Investigation logging <span class="form-hint">(early access)</span></span></div>
-    <div class="form-hint u-da12f2">Early access: temporary DEBUG 55 logging on one Kea server, restored by the Kea host itself at the deadline. Off by default. It needs the Kea host helper at build 16 or later on that server. On a busy daemon running Kea 3.0.4 or earlier, DEBUG logging can crash it (fixed in 3.0.5): upgrade the Kea host first. Switching it off removes the Turn on buttons; a session that is already on is still restored and shown.</div>
+    <div class="form-hint u-da12f2">Early access: temporary DEBUG 55 logging on one Kea server, restored by the Kea host itself at the deadline. Off by default. It needs the Kea host helper at build 16 or later on that server. On a busy daemon running Kea 3.0.4 or earlier, DEBUG logging can crash it (fixed in 3.0.5): upgrade the Kea host first. Switching it off removes the Turn on buttons; a session that is already on is still restored and shown.{% if ipv6_enabled %} With IPv6 on in Jen the same switch covers kea-dhcp6: each daemon of the one server has its own session and deadline, and kea-dhcp6 needs the helper at build 24 or later. Switching IPv6 off in Jen removes kea-dhcp6's Turn on buttons only; its session, if one is on, is still restored and shown.{% endif %}</div>
     {% if current_user.role == 'superadmin' %}
     <form method="POST" action="/settings/infrastructure/investigation-logging-enabled">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

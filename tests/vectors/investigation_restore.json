@@ -1,10 +1,10 @@
 {
- "about": "The logger transformation of investigation logging's restore. Each case: restore `before` using `restore`, get `after`. `both` cases are run through jen.services.kea_config_edit.clear_investigation_logging (the marker's own restore object) AND jen-kea-helper's _restore_logger; the others only through the helper (it restores from its state file and needs no marker). Q165.",
+ "about": "The logger transformation of investigation logging's restore. Each case: restore `before` using `restore`, get `after`. `both` cases are run through jen.services.kea_config_edit.clear_investigation_logging (the marker's own restore object) AND jen-kea-helper's _restore_logger; the others only through the helper (it restores from its state file and needs no marker). Q165. Since Q283 (helper build 24) a case may name its `service` (`dhcp4` or `dhcp6`; absent means `dhcp4`): every kea-dhcp4 case has a kea-dhcp6 twin (section `Dhcp6`, logger `kea-dhcp6`), four cases hold one daemon's restore off the logger of the next, and no restore leaves an empty `loggers` list (Kea refuses one: where the entry Jen created was the only one, the key goes with it).",
  "cases": [
   {
    "name": "an entry Jen created is removed again",
    "both": true,
-   "note": "",
+   "note": "Kea refuses a file whose loggers is an empty list (kea-dhcp4 -t and kea-dhcp6 -t exit 1 on 3.0.5, 3.2.1 and 3.3.4), so the list goes with the one entry Jen created: a file that had no loggers key before the session has none after it. Up to helper build 23 the empty list stayed and the restore was refused.",
    "before": {
     "Dhcp4": {
      "valid-lifetime": 3600,
@@ -32,8 +32,7 @@
    "after": {
     "Dhcp4": {
      "valid-lifetime": 3600,
-     "subnet4": [],
-     "loggers": []
+     "subnet4": []
     }
    }
   },
@@ -295,7 +294,7 @@
   {
    "name": "the rest of the config is byte-for-byte what it was",
    "both": true,
-   "note": "",
+   "note": "Kea refuses a file whose loggers is an empty list (kea-dhcp4 -t and kea-dhcp6 -t exit 1 on 3.0.5, 3.2.1 and 3.3.4), so the list goes with the one entry Jen created: a file that had no loggers key before the session has none after it. Up to helper build 23 the empty list stayed and the restore was refused.",
    "before": {
     "Dhcp4": {
      "valid-lifetime": 3600,
@@ -343,7 +342,6 @@
        "subnet": "10.7.0.0/24"
       }
      ],
-     "loggers": [],
      "interfaces-config": {
       "interfaces": [
        "eth0"
@@ -529,6 +527,856 @@
        "name": "kea-dhcp4",
        "severity": "INFO",
        "debuglevel": 0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "an entry Jen created beside a logger that was there is removed and the list stays",
+   "both": true,
+   "note": "",
+   "before": {
+    "Dhcp4": {
+     "valid-lifetime": 3600,
+     "subnet4": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp4.hosts",
+       "severity": "INFO"
+      },
+      {
+       "name": "kea-dhcp4",
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "created": true
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "restore": {
+    "created": true
+   },
+   "after": {
+    "Dhcp4": {
+     "valid-lifetime": 3600,
+     "subnet4": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp4.hosts",
+       "severity": "INFO"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "kea-dhcp6: an entry Jen created is removed again",
+   "service": "dhcp6",
+   "both": true,
+   "note": "Kea refuses a file whose loggers is an empty list (kea-dhcp6 -t and kea-dhcp6 -t exit 1 on 3.0.5, 3.2.1 and 3.3.4), so the list goes with the one entry Jen created: a file that had no loggers key before the session has none after it. Up to helper build 23 the empty list stayed and the restore was refused.",
+   "before": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "created": true
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "restore": {
+    "created": true
+   },
+   "after": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": []
+    }
+   }
+  },
+  {
+   "name": "kea-dhcp6: an existing entry gets its severity and debuglevel back and keeps its output options",
+   "service": "dhcp6",
+   "both": true,
+   "note": "",
+   "before": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "output": "/var/log/kea/kea-dhcp6.log",
+         "maxsize": 2048000,
+         "maxver": 4,
+         "flush": true
+        }
+       ],
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "severity": "WARN",
+          "debuglevel": 0
+         }
+        }
+       }
+      },
+      {
+       "name": "kea-dhcp6.hosts",
+       "severity": "INFO"
+      }
+     ]
+    }
+   },
+   "restore": {
+    "severity": "WARN",
+    "debuglevel": 0
+   },
+   "after": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "output": "/var/log/kea/kea-dhcp6.log",
+         "maxsize": 2048000,
+         "maxver": 4,
+         "flush": true
+        }
+       ],
+       "severity": "WARN",
+       "debuglevel": 0
+      },
+      {
+       "name": "kea-dhcp6.hosts",
+       "severity": "INFO"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "kea-dhcp6: keys the original did not have are removed, not set to defaults",
+   "service": "dhcp6",
+   "both": true,
+   "note": "",
+   "before": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "output": "stdout"
+        }
+       ],
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "severity": "absent",
+          "debuglevel": "absent"
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "restore": {
+    "severity": "absent",
+    "debuglevel": "absent"
+   },
+   "after": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "output": "stdout"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "kea-dhcp6: one key absent and one present",
+   "service": "dhcp6",
+   "both": true,
+   "note": "",
+   "before": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "severity": "INFO",
+          "debuglevel": "absent"
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "restore": {
+    "severity": "INFO",
+    "debuglevel": "absent"
+   },
+   "after": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "severity": "INFO"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "kea-dhcp6: other user-context keys survive and only the marker goes",
+   "service": "dhcp6",
+   "both": true,
+   "note": "",
+   "before": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "owner": "netops",
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "severity": "INFO",
+          "debuglevel": 0
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "restore": {
+    "severity": "INFO",
+    "debuglevel": 0
+   },
+   "after": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "severity": "INFO",
+       "debuglevel": 0,
+       "user-context": {
+        "owner": "netops"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "kea-dhcp6: a logger left at DEBUG 30 under the marker is put back too",
+   "service": "dhcp6",
+   "both": true,
+   "note": "",
+   "before": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "severity": "DEBUG",
+       "debuglevel": 30,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "severity": "WARN",
+          "debuglevel": 0
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "restore": {
+    "severity": "WARN",
+    "debuglevel": 0
+   },
+   "after": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "severity": "WARN",
+       "debuglevel": 0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "kea-dhcp6: the rest of the config is byte-for-byte what it was",
+   "service": "dhcp6",
+   "both": true,
+   "note": "Kea refuses a file whose loggers is an empty list (kea-dhcp6 -t and kea-dhcp6 -t exit 1 on 3.0.5, 3.2.1 and 3.3.4), so the list goes with the one entry Jen created: a file that had no loggers key before the session has none after it. Up to helper build 23 the empty list stayed and the restore was refused.",
+   "before": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [
+      {
+       "id": 7,
+       "subnet": "10.7.0.0/24"
+      }
+     ],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "created": true
+         }
+        }
+       }
+      }
+     ],
+     "interfaces-config": {
+      "interfaces": [
+       "eth0"
+      ]
+     },
+     "lease-database": {
+      "type": "mysql",
+      "name": "kea"
+     }
+    }
+   },
+   "restore": {
+    "created": true
+   },
+   "after": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [
+      {
+       "id": 7,
+       "subnet": "10.7.0.0/24"
+      }
+     ],
+     "interfaces-config": {
+      "interfaces": [
+       "eth0"
+      ]
+     },
+     "lease-database": {
+      "type": "mysql",
+      "name": "kea"
+     }
+    }
+   }
+  },
+  {
+   "name": "kea-dhcp6: nothing marked and not at DEBUG 55 is left alone",
+   "service": "dhcp6",
+   "both": true,
+   "note": "a logger someone set on purpose after the session is not touched",
+   "before": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "severity": "WARN",
+       "debuglevel": 0
+      }
+     ]
+    }
+   },
+   "restore": {
+    "severity": "INFO",
+    "debuglevel": 0
+   },
+   "after": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "severity": "WARN",
+       "debuglevel": 0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "kea-dhcp6: no loggers at all is left alone",
+   "service": "dhcp6",
+   "both": true,
+   "note": "",
+   "before": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": []
+    }
+   },
+   "restore": {
+    "created": true
+   },
+   "after": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": []
+    }
+   }
+  },
+  {
+   "name": "kea-dhcp6: no kea-dhcp6 logger entry is left alone",
+   "service": "dhcp6",
+   "both": true,
+   "note": "",
+   "before": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6.hosts",
+       "severity": "INFO"
+      }
+     ]
+    }
+   },
+   "restore": {
+    "created": true
+   },
+   "after": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6.hosts",
+       "severity": "INFO"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "kea-dhcp6: the marker was deleted by hand but the logger still sits at DEBUG 55: the helper puts it back, from the state, not from the marker",
+   "service": "dhcp6",
+   "both": false,
+   "note": "Jen's marker-based routine refuses a config with no marker; the host does not need one",
+   "before": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "output": "/var/log/kea/kea-dhcp6.log",
+         "maxsize": 2048000,
+         "maxver": 4,
+         "flush": true
+        }
+       ],
+       "severity": "DEBUG",
+       "debuglevel": 55
+      }
+     ]
+    }
+   },
+   "restore": {
+    "severity": "WARN",
+    "debuglevel": 0
+   },
+   "after": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "output": "/var/log/kea/kea-dhcp6.log",
+         "maxsize": 2048000,
+         "maxver": 4,
+         "flush": true
+        }
+       ],
+       "severity": "WARN",
+       "debuglevel": 0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "kea-dhcp6: a marker that lost its restore object is restored from the state",
+   "service": "dhcp6",
+   "both": false,
+   "note": "Jen reports marker-invalid and changes nothing; the host holds the way back itself",
+   "before": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "restore": {
+    "severity": "INFO",
+    "debuglevel": 0
+   },
+   "after": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "severity": "INFO",
+       "debuglevel": 0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "kea-dhcp6: an entry Jen created beside a logger that was there is removed and the list stays",
+   "service": "dhcp6",
+   "both": true,
+   "note": "",
+   "before": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6.hosts",
+       "severity": "INFO"
+      },
+      {
+       "name": "kea-dhcp6",
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "created": true
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "restore": {
+    "created": true
+   },
+   "after": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6.hosts",
+       "severity": "INFO"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a kea-dhcp6 restore leaves a kea-dhcp4 document alone",
+   "service": "dhcp6",
+   "both": true,
+   "note": "one daemon's restore never touches the logger of the next",
+   "before": {
+    "Dhcp4": {
+     "valid-lifetime": 3600,
+     "subnet4": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp4",
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "severity": "WARN",
+          "debuglevel": 0
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "restore": {
+    "severity": "WARN",
+    "debuglevel": 0
+   },
+   "after": {
+    "Dhcp4": {
+     "valid-lifetime": 3600,
+     "subnet4": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp4",
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "severity": "WARN",
+          "debuglevel": 0
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a kea-dhcp4 restore leaves a kea-dhcp6 document alone",
+   "service": "dhcp4",
+   "both": true,
+   "note": "one daemon's restore never touches the logger of the next",
+   "before": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "severity": "WARN",
+          "debuglevel": 0
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "restore": {
+    "severity": "WARN",
+    "debuglevel": 0
+   },
+   "after": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "severity": "WARN",
+          "debuglevel": 0
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a kea-dhcp6 restore leaves a logger named kea-dhcp4 in a Dhcp6 section alone",
+   "service": "dhcp6",
+   "both": true,
+   "note": "Kea accepts that name in a Dhcp6 file and it does nothing (pass/q283/m6/FACTS.md F4): it is not the kea-dhcp6 logger",
+   "before": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp4",
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "severity": "WARN",
+          "debuglevel": 0
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "restore": {
+    "severity": "WARN",
+    "debuglevel": 0
+   },
+   "after": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp4",
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "severity": "WARN",
+          "debuglevel": 0
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a kea-dhcp4 restore leaves a logger named kea-dhcp6 in a Dhcp4 section alone",
+   "service": "dhcp4",
+   "both": true,
+   "note": "it is not the kea-dhcp4 logger",
+   "before": {
+    "Dhcp4": {
+     "valid-lifetime": 3600,
+     "subnet4": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "severity": "WARN",
+          "debuglevel": 0
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "restore": {
+    "severity": "WARN",
+    "debuglevel": 0
+   },
+   "after": {
+    "Dhcp4": {
+     "valid-lifetime": 3600,
+     "subnet4": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "severity": "WARN",
+          "debuglevel": 0
+         }
+        }
+       }
       }
      ]
     }

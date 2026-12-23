@@ -89,7 +89,7 @@
     {{ icon("siren") }} <strong>Investigation logging may still be on on {{ o.name }}, which was removed from Jen.</strong>
     Jen can no longer reach it to put the log level back. Restore it by hand: {{ o.by_hand }}.
     <form method="POST" action="/servers/investigation-logging/forget/{{ o.server_id }}" class="u-8a77e5">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if o.service == "dhcp6" %}<input type="hidden" name="service" value="dhcp6">{% endif %}
         <button type="submit" class="btn btn-sm btn-secondary" data-confirm="Have you restored {{ o.name }} by hand? Jen will stop reporting it.">I restored it by hand</button>
     </form>
     </div>
@@ -106,7 +106,7 @@
     {{ o.by_hand }}.
     {% if o.history_revision %}<a href="/servers/{{ o.server_id }}/config-history/{{ o.history_revision }}">Open revision {{ o.history_revision }}</a>{% endif %}
     <form method="POST" action="/servers/investigation-logging/forget/{{ o.server_id }}" class="u-8a77e5">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if o.service == "dhcp6" %}<input type="hidden" name="service" value="dhcp6">{% endif %}
         <button type="submit" class="btn btn-sm btn-secondary" data-confirm="Have you put {{ o.name }} back by hand? Jen reads its config to check.">Forget</button>
     </form>
     </div>
@@ -123,7 +123,7 @@
     {% if investigation_record.problems %}The last rebuild attempt{% if investigation_record.at %} ({{ investigation_record.at }}){% endif %} could not examine: {{ investigation_record.problems|join("; ") }}.
     <form method="POST" action="/servers/investigation-logging/acknowledge-damaged" class="u-8a77e5">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="btn btn-sm btn-secondary" data-confirm="I have checked every Kea's kea-dhcp4 logger by hand and none is at investigation DEBUG. Replace Jen's unreadable record with an empty one? The old value is kept in the settings table.">I checked every Kea by hand</button>
+        <button type="submit" class="btn btn-sm btn-secondary" data-confirm="I have checked every Kea's kea-dhcp4 logger{% if ipv6_enabled %} and kea-dhcp6 logger{% endif %} by hand and none is at investigation DEBUG. Replace Jen's unreadable record with an empty one? The old value is kept in the settings table.">I checked every Kea by hand</button>
     </form>
     {% else %}The rebuild has not found anything it could not examine yet; it retries every minute.{% endif %}
     </div>
@@ -138,7 +138,7 @@
     {{ icon("siren") }} <strong>Kea on {{ o.name }} is not back at its original log level.</strong>
     {{ o.text }}.
     <form method="POST" action="/servers/investigation-logging/forget/{{ o.server_id }}" class="u-8a77e5">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if o.service == "dhcp6" %}<input type="hidden" name="service" value="dhcp6">{% endif %}
         <button type="submit" class="btn btn-sm btn-secondary" data-confirm="Have you checked {{ o.name }}? Jen looks at the running Kea first and will not forget it while it is still at investigation DEBUG.">Forget</button>
     </form>
     </div>
@@ -211,7 +211,10 @@
               data-confirm="Restart Kea on {{ s.server.name }}? DHCP will be briefly unavailable."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="btn btn-secondary">{{ icon("refresh-cw") }} Restart Kea</button>
         </form>
-        {% if history_allowed and (investigation_logging_enabled or investigation.get(s.server.id|string)) %}<span class="form-hint">Investigation logging:</span> {{ investigation_controls(s.server, investigation.get(s.server.id|string), "servers") }}{% endif %}
+        {% if history_allowed and (investigation_logging_enabled or investigation.get(s.server.id|string, {}).get("dhcp4")) %}<span class="form-hint">Investigation logging:</span> {{ investigation_controls(s.server, investigation.get(s.server.id|string, {}).get("dhcp4"), "servers") }}{% endif %}
+        {#- (Q283) kea-dhcp6 of the same server: its own block, drawn while IPv6 is on in Jen (and the switch is, and the server has SSH and a kea-dhcp6 address) or while its session exists -#}
+        {%- if history_allowed and (investigation.get(s.server.id|string, {}).get("dhcp6") or (investigation_logging_enabled and ipv6_enabled and s.server.ssh_host and s.server.api6_url)) %}
+        <span class="form-hint">Investigation logging (kea-dhcp6):</span> {{ investigation_controls(s.server, investigation.get(s.server.id|string, {}).get("dhcp6"), "servers", service="dhcp6") }}{% endif %}
         {% if history_allowed %}
         <a href="{{ url_for('servers.config_history', server_id=s.server.id) }}" class="btn btn-secondary">{{ icon("file-clock") }} Config history ({{ history_counts.get(s.server.id, 0) }})</a>
         {% endif %}
@@ -233,6 +236,8 @@
 
 {% else %}
 <!-- Multi-server / HA view -->
+{# (Q283, F7) once for the page, above the cards: a server whose kea-dhcp6 has HA and whose kea-dhcp4 has none has no HA console of its own to carry it #}
+{%- if ha6_shown and current_user.role in ('superadmin','admin') %}<p class="form-hint">These actions are sent to kea-dhcp4. kea-dhcp6's HA state is shown here and is not operated from Jen.</p>{% endif %}
 <div class="stat-grid">
 {% for s in statuses %}
 <div class="stat-card" style="border-left:3px solid {% if s.up %}var(--success){% else %}var(--danger){% endif %};">
@@ -261,11 +266,13 @@
         {% if s.ha_state %}
         <tr><td class="stat-label">HA State</td>
             <td>
-                <span class="badge {% if s.ha_state in ('hot-standby','load-balancing') %}badge-reserved
+                <span class="badge {% if s.ha_partner_unreachable %}badge-danger
+                {% elif s.ha_state in ('hot-standby','load-balancing') %}badge-reserved
                 {% elif s.ha_state in ('partner-down','terminated') %}badge-danger
                 {% else %}badge-dynamic{% endif %}">
                     {{ s.ha_state }}
                 </span>
+                {% if s.ha_partner_unreachable %}<span class="u-5872de">partner unavailable: this server answers alone</span>{% endif %}
             </td></tr>
         {% if s.ha_partner %}
         <tr><td class="stat-label">Partner</td>
@@ -276,11 +283,13 @@
         <tr><td class="stat-label">kea-dhcp6 HA</td>
             <td>
                 {% if s.ha6_state %}
-                <span class="badge {% if s.ha6_state in ('hot-standby','load-balancing') %}badge-reserved
+                <span class="badge {% if s.ha6_partner_unreachable %}badge-danger
+                {% elif s.ha6_state in ('hot-standby','load-balancing') %}badge-reserved
                 {% elif s.ha6_state in ('partner-down','terminated') %}badge-danger
                 {% else %}badge-dynamic{% endif %}">
                     {{ s.ha6_state }}
                 </span>
+                {% if s.ha6_partner_unreachable %}<span class="u-5872de">partner unavailable: this server answers alone</span>{% endif %}
                 {% set partner6 = s.ha6_partner or (s.ha6_status.remote.state if s.ha6_status else '') %}
                 {% if partner6 %}<span class="u-5872de">partner: {{ partner6 }}</span>{% endif %}
                 {% else %}
@@ -298,7 +307,10 @@
               data-confirm="Restart Kea on {{ s.server.name }}?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="btn btn-sm btn-secondary">{{ icon("refresh-cw") }} Restart</button>
         </form>
-        {% if history_allowed and (investigation_logging_enabled or investigation.get(s.server.id|string)) %}<span class="form-hint">Investigation logging:</span> {{ investigation_controls(s.server, investigation.get(s.server.id|string), "servers") }}{% endif %}
+        {% if history_allowed and (investigation_logging_enabled or investigation.get(s.server.id|string, {}).get("dhcp4")) %}<span class="form-hint">Investigation logging:</span> {{ investigation_controls(s.server, investigation.get(s.server.id|string, {}).get("dhcp4"), "servers") }}{% endif %}
+        {#- (Q283) kea-dhcp6 of the same server: its own block, drawn while IPv6 is on in Jen (and the switch is, and the server has SSH and a kea-dhcp6 address) or while its session exists -#}
+        {%- if history_allowed and (investigation.get(s.server.id|string, {}).get("dhcp6") or (investigation_logging_enabled and ipv6_enabled and s.server.ssh_host and s.server.api6_url)) %}
+        <span class="form-hint">Investigation logging (kea-dhcp6):</span> {{ investigation_controls(s.server, investigation.get(s.server.id|string, {}).get("dhcp6"), "servers", service="dhcp6") }}{% endif %}
         {% if history_allowed %}
         <a href="{{ url_for('servers.config_history', server_id=s.server.id) }}" class="btn btn-sm btn-secondary">{{ icon("file-clock") }} History ({{ history_counts.get(s.server.id, 0) }})</a>
         {% endif %}
@@ -315,7 +327,7 @@
                 </td></tr>
             <tr><td class="stat-label">Remote</td>
                 <td>{{ (s.ha_status.remote.role or '—')|title }} · {{ s.ha_status.remote.state or '—' }}
-                    <span class="u-5872de">({{ s.ha_status.remote.age if s.ha_status.remote.age is not none else '—' }}s ago, in touch: {{ '✓' if s.ha_status.remote.in_touch else '✗' }})</span>
+                    <span class="u-5872de">({{ s.ha_status.remote.age if s.ha_status.remote.age is not none else '—' }}s ago, in touch: {{ '✓' if s.ha_status.remote.in_touch and not s.ha_partner_unreachable else '✗' }})</span>
                 </td></tr>
             <tr><td class="stat-label">Unacked</td>
                 <td>
@@ -348,7 +360,6 @@
         {% endif %}
 
         {% if current_user.role in ('superadmin','admin') %}
-        {%- if ha6_shown %}<p class="form-hint">These actions are sent to kea-dhcp4. kea-dhcp6's HA state is shown here and is not operated from Jen.</p>{% endif %}
         <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
             <form method="POST" action="{{ url_for('servers.ha_action', server_id=s.server.id, action='heartbeat') }}"
                   data-confirm="{{ ha_actions['heartbeat'].confirm }}" title="{{ ha_actions['heartbeat'].help }}">
@@ -410,7 +421,7 @@
                 </td></tr>
             <tr><td class="stat-label">Remote</td>
                 <td>{{ (s.ha6_status.remote.role or '—')|title }} · {{ s.ha6_status.remote.state or '—' }}
-                    <span class="u-5872de">({{ s.ha6_status.remote.age if s.ha6_status.remote.age is not none else '—' }}s ago, in touch: {{ '✓' if s.ha6_status.remote.in_touch else '✗' }})</span>
+                    <span class="u-5872de">({{ s.ha6_status.remote.age if s.ha6_status.remote.age is not none else '—' }}s ago, in touch: {{ '✓' if s.ha6_status.remote.in_touch and not s.ha6_partner_unreachable else '✗' }})</span>
                 </td></tr>
         </table>
     </div>

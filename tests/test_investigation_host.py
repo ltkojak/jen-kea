@@ -21,6 +21,10 @@ from tests._investigation_world import NOW, _cfg
 
 pytest_plugins = ("tests._investigation_world",)
 
+from jen.services import kea_host as _kea_host  # noqa: E402
+
+_REAL_ARM = _kea_host.investigation_arm  # the `world` fixture stands in for it; one class below gives it back
+
 
 def _logger(cfg):
     return next(x for x in cfg["Dhcp4"]["loggers"] if x["name"] == "kea-dhcp4")
@@ -537,7 +541,8 @@ class TestTheWrappersAroundTheHelperOps:
         host, sent, replies = wire
         replies.append({"ok": False, "error": "restore-failed", "detail": "kea-dhcp4 -t refused"})
         out = host.investigation_disarm(self.SERVER)
-        assert out == {"ok": False, "code": "error", "detail": "kea-dhcp4 -t refused"}
+        # (Q283) `reason` is the helper's own error word, kept for a caller that has a sentence of its own for one of them (`no-evidence` for kea-dhcp6)
+        assert out == {"ok": False, "code": "error", "detail": "kea-dhcp4 -t refused", "reason": "restore-failed"}
         assert sent == [("investigation-disarm", {"service": "dhcp4", "path": "/etc/kea/kea-dhcp4.conf"})]
 
     def test_an_arm_the_host_refuses_because_it_holds_another_session_keeps_the_record(self, wire):
@@ -593,8 +598,8 @@ class TestTheWrappersAroundTheHelperOps:
             kea_host.INVESTIGATION_MIN_HELPER_BUILD == 18
         )  # the investigation ops arrived at 18 and still need only 18
         assert (
-            kea_host.JEN_HELPER_SHIPPED_BUILD == 23 and kea_host.CONFIG_WRITE_MIN_HELPER_BUILD == 19
-        )  # builds 20 and 21 changed the tick and a wall, not the ops: the ops still need only 19
+            kea_host.JEN_HELPER_SHIPPED_BUILD == 24 and kea_host.CONFIG_WRITE_MIN_HELPER_BUILD == 19
+        )  # builds 20 and 21 changed the tick and a wall, not the ops: the ops still need only 19; build 24 (Q283) is the one that lets them take kea-dhcp6
 
 
 class TestTheElevenRowsOfTheCandidateMarker:
@@ -1184,3 +1189,73 @@ class TestEveryBranchThatWritesTheFileRecordsTheDaemon:
         server = world.servers[0]
         restored, _lines = inv._revert_file(server, "investigation logging on failed: log level put back")
         assert recorded == [server.get("id")] and isinstance(restored, bool)
+
+
+class TestAKeaDhcp6TheHostCouldNotVerifyIsToldWhatToSet:
+    """Q283: kea-dhcp6 as the package configures it logs to stdout and names its control socket without a directory, so the Kea host has no way to see a restore there and
+    its helper refuses the arm (`no-evidence`). Jen's sentence says what to set. The answer here is the HELPER's own: `kea_host.investigation_arm` is Jen's, and its one
+    call to the host is answered by `jen-kea-helper`'s `investigation-arm` (tests/test_kea_helper_investigation.py's host: a real file, the helper's real op)."""
+
+    PACKAGED = {
+        "Dhcp6": {
+            "valid-lifetime": 3600,
+            "subnet6": [],
+            "control-socket": {"socket-type": "unix", "socket-name": "kea6-ctrl-socket"},
+            "loggers": [{"name": "kea-dhcp6", "output-options": [{"output": "stdout"}], "severity": "INFO"}],
+        }
+    }
+
+    def _host(self, world, monkeypatch, tmp_path):
+        from jen.services import kea_host
+        from tests import test_kea_helper_investigation as on_the_host
+
+        host = on_the_host.Host(on_the_host._load(), monkeypatch, tmp_path, service="dhcp6")
+        host.now = NOW
+        host.write_config(copy.deepcopy(self.PACKAGED))
+        host.socket_mode = "absent"
+        host.log.unlink()
+        # (the world's stand-ins stay; only the arm is given back to Jen's own function, and its one call to the host to the helper)
+        monkeypatch.setattr(inv._host, "investigation_arm", _REAL_ARM)
+        monkeypatch.setattr(kea_host, "_record_from_resp", lambda *a, **k: None)
+        monkeypatch.setattr(
+            kea_host,
+            "helper_call",
+            lambda server, op, payload=None, timeout=60: host.op(op, {**(payload or {}), "path": str(host.conf)}),
+        )
+        return host
+
+    def test_the_helpers_own_refusal_becomes_the_sentence_and_the_file_is_put_back(self, world, monkeypatch, tmp_path):
+        host = self._host(world, monkeypatch, tmp_path)
+        world.store["ipv6_enabled"] = "true"
+        six = world.daemons6[1]
+        six.file = copy.deepcopy(self.PACKAGED)
+        six.loaded = copy.deepcopy(self.PACKAGED)
+        out = inv.turn_on(world.servers[0], 15, actor="alice", service="dhcp6")
+        assert not out["ok"], out
+        assert any(inv.NO_EVIDENCE6 in line for line in out["lines"]), out["lines"]
+        assert six.file == self.PACKAGED and six.loaded == self.PACKAGED, (
+            "the turn-on that could not be armed was put back"
+        )
+        assert not (host.state_dir / "investigation-dhcp6.json").exists()
+        assert world.store.get(inv.RECORD_KEY, "") in ("", '{"servers": {}}')
+
+    def test_the_helper_says_no_evidence_in_the_words_the_sentence_answers(self, world, monkeypatch, tmp_path):
+        host = self._host(world, monkeypatch, tmp_path)
+        reply = host.arm(15, log_path=None)
+        assert reply["ok"] is False and reply["error"] == "no-evidence"
+        assert "control socket" in reply["detail"] and "log file" in reply["detail"] and "kea-dhcp6" in reply["detail"]
+        for word in ("control\n", "log FILE", "socket-name", "output-options"):
+            assert word.strip() in inv.NO_EVIDENCE6, word
+
+    def test_the_packaged_socket_name_is_one_the_helper_does_not_ask(self):
+        """The helper's own reading of the packaged `control-socket`: a name with no directory is no socket it will connect to."""
+        from tests import test_kea_helper_investigation as on_the_host
+
+        spec, note = on_the_host._load()._control_socket(copy.deepcopy(self.PACKAGED), service="dhcp6")
+        assert spec is None and note, (spec, note)
+
+    def test_kea_dhcp4_keeps_the_sentence_it_had_for_any_refused_arm(self, world):
+        world.daemons[1].arm_fails = "the host would have no way to see whether Kea re-read its file"
+        out = inv.turn_on(world.servers[0], 15)
+        assert not out["ok"] and any("could not arm its self-restore" in line for line in out["lines"])
+        assert not any(inv.NO_EVIDENCE6 in line for line in out["lines"])

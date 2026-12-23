@@ -3334,7 +3334,13 @@ def _finish_windows_import(token, entry):
             reservation_results["errors"].extend(text for _style, text in lines)
     elif target == __writes.DATABASE:
         for res in reservation_rows:
-            result = __writes.kea_add(res)
+            # (Q283, E6) the importers build `option-data` for Kea's FILE reader; the hosts database takes another form of a text
+            sent = (
+                dict(res, **{"option-data": __opts.database_form(res["option-data"])})
+                if res.get("option-data")
+                else res
+            )
+            result = __writes.kea_add(sent)
             if result.get("result") == 0:
                 reservation_results["added"] += 1
             else:

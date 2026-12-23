@@ -566,7 +566,12 @@ class TestEveryOneStateRollbackResultIsBucketedAsStillNew:
         send = next(
             n
             for n in ast.walk(fn)
-            if isinstance(n, ast.Call) and any(isinstance(a, ast.Constant) and a.value == "config-set" for a in n.args)
+            if isinstance(n, ast.Call)
+            and (
+                any(isinstance(a, ast.Constant) and a.value == "config-set" for a in n.args)
+                # (Q283, D2) the set is sent by `_set_until_answered`, the one sender of `config-set`; its call in `apply` is where the set is
+                or getattr(n.func, "id", "") == "_set_until_answered"
+            )
         )
         before = [
             n

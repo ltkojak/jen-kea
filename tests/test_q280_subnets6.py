@@ -17,6 +17,7 @@ import pytest
 from jen import extensions
 from jen.services import kea_store
 from tests._author_world import World
+from tests._page import without_the_clock
 
 V4 = {1: {"name": "LAN-A", "cidr": "192.168.1.0/24"}, 2: {"name": "LAN-B", "cidr": "192.168.2.0/24"}}
 V6 = {
@@ -657,7 +658,9 @@ class TestTheSubnetsPage:
 
         set_global_setting("ipv6_enabled", "false")
         _invalidate_settings_cache()
-        html = logged_in_client.get("/subnets").data.decode()
+        html = without_the_clock(
+            logged_in_client.get("/subnets").data.decode()
+        )  # (Q283, A11) the login label is 16 hex digits
         assert "add6" not in html and "shared-networks6" not in html and "move6" not in html
 
     def test_a_kea_that_cannot_be_read_says_so_and_shows_the_cards(self, logged_in_client, world, monkeypatch):

@@ -128,6 +128,29 @@ def ha_status(server: dict, service: str = "dhcp4") -> dict | None:
 #: (Q269, plan R36) The two states a pair rests in: both servers answer, or one answers for both. Anything else is a state on its way somewhere.
 STEADY_STATES = ("hot-standby", "load-balancing")
 
+
+def partner_unreachable(ha: dict | None) -> bool:
+    """(Q283, F2) THE definition of "the pair is NOT in touch": a server in a steady state whose partner's `status-get` `last-state` is `unavailable`, or whose
+    `in-touch` is false, is answering ALONE and its own state still reads `hot-standby`. The Servers page, Health (`kea_ha_state`, `kea6_ha_state`, `kea_pair`)
+    and the `ha_failover` alert all ask this one function, for kea-dhcp4 and kea-dhcp6; a state that is not steady is already said by its own name. `ha` is
+    what `ha_status` returned (None: nothing known, so False)."""
+    if not isinstance(ha, dict):
+        return False
+    local, remote = ha.get("local") or {}, ha.get("remote") or {}
+    if local.get("state") not in STEADY_STATES:
+        return False
+    return remote.get("state") == "unavailable" or remote.get("in_touch") is False
+
+
+#: (Q283, F2) What follows a steady state's name when the partner is not answering: the state the alert announces and Health and the Servers page say.
+PARTNER_UNAVAILABLE_SUFFIX = " (partner unavailable)"
+
+
+def effective_state(state: str, ha: dict | None) -> str:
+    """(Q283, F2) `state` as the operator should read it: the state itself, or `<state> (partner unavailable)` when `partner_unreachable(ha)`."""
+    return state + PARTNER_UNAVAILABLE_SUFFIX if state in STEADY_STATES and partner_unreachable(ha) else state
+
+
 #: (Q269) How far two servers' assigned counts for one subnet may differ before Health says so: the larger of this many addresses and one percent of
 #: the larger count. A difference is expected for the seconds between a client's ACK and its copy reaching the partner (and Jen asks the two servers one
 #: after the other), and a pair that is NOT copying shows a difference that only grows.

@@ -6,10 +6,15 @@ v5.68.0-beta.29 (Q165) - jen-kea-helper build 15: the Kea HOST owns the restore 
 here needs systemd, a Kea or root. The logger transformation itself is tested against the vector file Jen's own routine is tested against
 (tests/vectors/investigation_restore.json), so the two can never put a logger back differently.
 
+Build 24 (Q283): investigation logging is kea-dhcp4's or kea-dhcp6's. EVERY test of this file runs once for each daemon (the autouse `family` fixture; `FAM` is the daemon of the
+run: its service, section, logger, unit, id prefix, state file), except the ones marked `only_kea_dhcp4`, which test machinery that has no daemon in it (the log cursor, the
+transport, the credential walls, the shape of a restore object). The classes at the end hold the two daemons on ONE host: `TestTwoDaemonsOnOneHost` and the ones after it.
+
     pytest --noconftest tests/test_kea_helper_investigation.py
 """
 
 import base64
+import contextlib
 import copy
 import importlib.util
 import io
@@ -28,9 +33,56 @@ _SCRIPT = pathlib.Path(__file__).resolve().parent.parent / "jen-kea-helper"
 _VECTORS = pathlib.Path(__file__).resolve().parent / "vectors" / "investigation_restore.json"
 
 NOW = datetime(2026, 10, 10, 12, 0, tzinfo=timezone.utc)
-SERVICE = "dhcp4"
 RESTORE = {"severity": "WARN", "debuglevel": 0}
-UNIT = "kea-dhcp4-server"
+
+
+class _Family:
+    """What differs between the two daemons, as the helper has to know it."""
+
+    def __init__(self, service):
+        n = service[-1]
+        self.service = service
+        self.next = "dhcp6" if n == "4" else "dhcp4"  # the daemon beside this one
+        self.section = f"Dhcp{n}"
+        self.subnets = f"subnet{n}"
+        self.logger = f"kea-dhcp{n}"
+        self.unit = f"kea-dhcp{n}-server"
+        self.prefix = f"DHCP{n}"
+        self.word = f"DHCPv{n}"
+        self.state_file = f"investigation-{service}.json"
+
+
+class _Current:
+    """`FAM.<attribute>` is the attribute of the daemon the running test is for."""
+
+    fam = _Family("dhcp4")
+
+    def __getattr__(self, name):
+        return getattr(type(self).fam, name)
+
+
+FAM = _Current()
+
+
+@pytest.fixture(autouse=True, params=["dhcp4", "dhcp6"])
+def family(request):
+    _Current.fam = _Family(request.param)
+    yield _Current.fam
+    _Current.fam = _Family("dhcp4")
+
+
+only_kea_dhcp4 = pytest.mark.parametrize(
+    "family", ["dhcp4"], indirect=True
+)  # machinery with no daemon in it: one run says all there is
+
+
+def _socket_of(helper, config):
+    """(spec, note) of the control socket of the run's daemon in `config`: kea-dhcp4 with the call build 23 made, kea-dhcp6 by its service."""
+    if FAM.service == "dhcp4":
+        return helper._control_socket(config)
+    return helper._control_socket(config, service=FAM.service)
+
+
 posix = pytest.mark.skipif(
     os.name == "nt", reason="needs POSIX file semantics (symlinks, flock, O_NOFOLLOW, FIFOs, descriptors)"
 )
@@ -49,15 +101,16 @@ def helper():
     return _load()
 
 
-def _config(at_debug=True, marker=True):
-    entry = {"name": "kea-dhcp4", "output-options": [{"output": "/var/log/kea/kea-dhcp4.log"}]}
+def _config(at_debug=True, marker=True, service=None):
+    fam = _Family(service or FAM.service)
+    entry = {"name": fam.logger, "output-options": [{"output": f"/var/log/kea/{fam.logger}.log"}]}
     if at_debug:
         entry.update(severity="DEBUG", debuglevel=55)
     else:
         entry.update(severity="WARN", debuglevel=0)
     if marker:
         entry["user-context"] = {"jen-investigation": {"until": "2099-01-01T00:00:00+00:00", "restore": dict(RESTORE)}}
-    return {"Dhcp4": {"valid-lifetime": 3600, "subnet4": [], "loggers": [entry]}}
+    return {fam.section: {"valid-lifetime": 3600, fam.subnets: [], "loggers": [entry]}}
 
 
 class Proc:
@@ -68,11 +121,17 @@ class Proc:
 class Host:
     """One Kea host as the helper sees it: a config file, a state directory, a unit directory, a faked `systemctl` and a faked SIGHUP."""
 
-    def __init__(self, helper, monkeypatch, tmp_path):
+    def __init__(self, helper, monkeypatch, tmp_path, service=None):
         self.helper, self.tmp_path = helper, tmp_path
+        self.f = _Family(
+            service or FAM.service
+        )  # the daemon this host runs: fixed here, so two of them can stand on one machine
+        self.service = self.f.service
         self.conf_dir = tmp_path / "etc-kea"
-        self.conf_dir.mkdir()
-        self.conf = self.conf_dir / "kea-dhcp4.conf"
+        self.conf_dir.mkdir(exist_ok=True)
+        self.conf = self.conf_dir / f"{self.f.logger}.conf"
+        self.sock = str(tmp_path / f"kea{self.service[-1]}-ctrl.sock")
+        self.asked_as = []  # the service every `_control_socket` and `_run_kea_test` was called for
         self.state_dir = tmp_path / "state"
         self.units = tmp_path / "units"
         self.now = NOW
@@ -88,8 +147,10 @@ class Host:
         #   "started_not_applied" (Kea logs the START and never applies the file: THE beta.30 P1 sequence), "fail" (Kea logs a refusal; loaded unchanged), "silent" (nothing at all);
         # a restart does what `restart_mode` says - "ok" (a NEW pid, loaded := the file), "same_pid" (the restart was absorbed: same pid, loaded unchanged), "fail" (a start-failure id, no
         # process), "fresh_but_old" (a new pid still running the OLD config).
-        self.log = tmp_path / "kea-dhcp4.log"
-        self.log.write_text("old line DHCP4_DYNAMIC_RECONFIGURATION_SUCCESS from long ago\n", encoding="utf-8")
+        self.log = tmp_path / f"{self.f.logger}.log"
+        self.log.write_text(
+            f"old line {self.f.prefix}_DYNAMIC_RECONFIGURATION_SUCCESS from long ago\n", encoding="utf-8"
+        )
         self.reload_mode = "success"
         self.restart_mode = "ok"
         self.socket_mode = "answers"  # or a LIST consumed one entry per `config-get` (the last one repeats): ["at-debug", "silent", "silent"]; "at-debug" = the daemon answers with the DEBUG-55 + marker logger, "hang" = it accepts and never answers (two socket waits of the fake clock)
@@ -111,21 +172,24 @@ class Host:
         monkeypatch.setattr(helper, "_monotonic", lambda: self.clock)
         monkeypatch.setattr(helper, "_find_bin", self._find_bin)
         monkeypatch.setattr(helper, "_run_bin", self._run_bin)
-        monkeypatch.setattr(helper, "_run_kea_test", lambda service, path, cfg, tls: self.kea_test)
+        monkeypatch.setattr(helper, "_run_kea_test", self._kea_test)
         monkeypatch.setattr(os, "kill", self._kill)
-        monkeypatch.setattr(
-            helper,
-            "_control_socket",
-            lambda config: (
-                (None, "no control socket in the config")
-                if self._peek_mode() == "absent"
-                else (("unix", str(tmp_path / "kea4-ctrl.sock")), "")
-            ),
-        )
+        monkeypatch.setattr(helper, "_control_socket", self._control_socket)
         monkeypatch.setattr(helper, "_ask_daemon", self._ask)
         monkeypatch.setattr(helper, "_allowed_log_path", lambda p: isinstance(p, str) and p.endswith(".log"))
         monkeypatch.setattr(os, "fchown", lambda *a: None, raising=False)
         monkeypatch.setattr(os, "chown", lambda *a: None, raising=False)
+
+    def _kea_test(self, service, path, cfg, tls):
+        self.asked_as.append(service)
+        return self.kea_test
+
+    def _control_socket(self, config, strict=False, service="dhcp4"):
+        """The daemon's control socket as its config names it. kea-dhcp4 is asked with ONE argument, as build 23 asked it; kea-dhcp6 by its service."""
+        self.asked_as.append(service)
+        if self._peek_mode() == "absent":
+            return None, "no control socket in the config"
+        return ("unix", self.sock), ""
 
     def _append(self, *lines):
         with open(self.log, "a", encoding="utf-8") as f:
@@ -173,23 +237,27 @@ class Host:
             return None
         if command != "config-get":
             return {"result": 1, "text": "unsupported"}
-        source = _config() if mode == "at-debug" else self.loaded
-        section = copy.deepcopy((source or {}).get("Dhcp4", {}))
-        return {"result": 0, "arguments": {"Dhcp4": section}}
+        source = _config(service=self.service) if mode == "at-debug" else self.loaded
+        section = copy.deepcopy((source or {}).get(self.f.section, {}))
+        return {
+            "result": 0,
+            "arguments": {self.f.section: section},
+        }  # (the daemon answers with ITS section: a helper that read the other one sees no answer)
 
     def daemon_runs(self, cfg):
         self.loaded = copy.deepcopy(cfg)
 
     def _kill(self, pid, sig):
         self.signals.append((pid, sig))
-        started = "2026-10-10 12:00:00.001 INFO  [kea-dhcp4.dhcp4/1] DHCP4_DYNAMIC_RECONFIGURATION initiate server reconfiguration using file: x"
+        tag, pre, word = f"[{self.f.logger}.{self.service}/1]", self.f.prefix, self.f.word
+        started = f"2026-10-10 12:00:00.001 INFO  {tag} {pre}_DYNAMIC_RECONFIGURATION initiate server reconfiguration using file: x"
         if self.reload_mode in ("success", "applied_hidden"):
             self.loaded = copy.deepcopy(self._file_config())
         if self.reload_mode == "success":
             self._append(
                 started,
-                "2026-10-10 12:00:00.090 INFO  [kea-dhcp4.dhcp4/1] DHCP4_CONFIG_COMPLETE DHCPv4 server has completed configuration",
-                "2026-10-10 12:00:00.095 INFO  [kea-dhcp4.dhcp4/1] DHCP4_DYNAMIC_RECONFIGURATION_SUCCESS dynamic server reconfiguration succeeded with file: x",
+                f"2026-10-10 12:00:00.090 INFO  {tag} {pre}_CONFIG_COMPLETE {word} server has completed configuration",
+                f"2026-10-10 12:00:00.095 INFO  {tag} {pre}_DYNAMIC_RECONFIGURATION_SUCCESS dynamic server reconfiguration succeeded with file: x",
             )
         elif self.reload_mode in ("applied_hidden", "started_not_applied"):
             self._append(started)
@@ -198,14 +266,14 @@ class Host:
         ):  # Kea logs the whole success and the daemon is still running the old config: the log and the daemon DISAGREE
             self._append(
                 started,
-                "2026-10-10 12:00:00.090 INFO  [kea-dhcp4.dhcp4/1] DHCP4_CONFIG_COMPLETE DHCPv4 server has completed configuration",
-                "2026-10-10 12:00:00.095 INFO  [kea-dhcp4.dhcp4/1] DHCP4_DYNAMIC_RECONFIGURATION_SUCCESS dynamic server reconfiguration succeeded with file: x",
+                f"2026-10-10 12:00:00.090 INFO  {tag} {pre}_CONFIG_COMPLETE {word} server has completed configuration",
+                f"2026-10-10 12:00:00.095 INFO  {tag} {pre}_DYNAMIC_RECONFIGURATION_SUCCESS dynamic server reconfiguration succeeded with file: x",
             )
         elif self.reload_mode == "fail":
             self._append(
                 started,
-                "2026-10-10 12:00:00.050 ERROR [kea-dhcp4.dhcp4/1] DHCP4_CONFIG_LOAD_FAIL configuration error using file: x, reason: unsupported parameter",
-                "2026-10-10 12:00:00.051 ERROR [kea-dhcp4.dhcp4/1] DHCP4_DYNAMIC_RECONFIGURATION_FAIL dynamic server reconfiguration failed with file: x",
+                f"2026-10-10 12:00:00.050 ERROR {tag} {pre}_CONFIG_LOAD_FAIL configuration error using file: x, reason: unsupported parameter",
+                f"2026-10-10 12:00:00.051 ERROR {tag} {pre}_DYNAMIC_RECONFIGURATION_FAIL dynamic server reconfiguration failed with file: x",
             )
 
     # ── the log, rotated and flooded the way a real one is ─────────────────────────────────────────────────────────────
@@ -219,7 +287,7 @@ class Host:
 
     def log_flood(self, nbytes, last_line=""):
         """Append `nbytes` of unrelated DEBUG lines and then `last_line`."""
-        filler = "2026-10-10 12:00:01.000 DEBUG [kea-dhcp4.packets/1] DHCP4_PACKET_RECEIVED noise noise noise noise noise noise noise noise\n"
+        filler = f"2026-10-10 12:00:01.000 DEBUG [{self.f.logger}.packets/1] {self.f.prefix}_PACKET_RECEIVED noise noise noise noise noise noise noise noise\n"
         with open(self.log, "a", encoding="utf-8") as f:
             written = 0
             while written < nbytes:
@@ -265,13 +333,13 @@ class Host:
                     if self.restart_mode == "ok":
                         self.loaded = copy.deepcopy(self._file_config())
                     self._append(
-                        "2026-10-10 12:00:03.000 INFO  [kea-dhcp4.dhcp4/1] DHCP4_STARTED Kea DHCPv4 server version 3.0.3 started"
+                        f"2026-10-10 12:00:03.000 INFO  [{self.f.logger}.{self.service}/1] {self.f.prefix}_STARTED Kea {self.f.word} server version 3.0.5 started"
                     )
                 elif self.restart_mode == "fail":
                     self.unit_states = ["inactive"]
                     self.main_pid = 0
                     self._append(
-                        "2026-10-10 12:00:03.000 ERROR [kea-dhcp4.dhcp4/1] DHCP4_CONFIG_LOAD_FAIL configuration error using file: x"
+                        f"2026-10-10 12:00:03.000 ERROR [{self.f.logger}.{self.service}/1] {self.f.prefix}_CONFIG_LOAD_FAIL configuration error using file: x"
                     )
             return Proc("", self.restart_rc, "Job failed" if self.restart_rc else "")
         return Proc()
@@ -285,11 +353,11 @@ class Host:
         return json.loads(self.conf.read_text(encoding="utf-8"))
 
     def state(self):
-        return json.loads((self.state_dir / "investigation-dhcp4.json").read_text(encoding="utf-8"))
+        return json.loads((self.state_dir / self.f.state_file).read_text(encoding="utf-8"))
 
     def arm(self, minutes=5, restore=None, **extra):
         payload = {
-            "service": SERVICE,
+            "service": self.service,
             "path": str(self.conf),
             "until": (self.now + timedelta(minutes=minutes)).isoformat(),
             "restore": dict(restore or RESTORE),
@@ -326,6 +394,7 @@ def host(helper, monkeypatch, tmp_path):
     return Host(helper, monkeypatch, tmp_path)
 
 
+@only_kea_dhcp4
 class TestTheSharedVectors:
     """The logger transformation is the same one Jen's `clear_investigation_logging` performs: the vector file holds both kinds of case."""
 
@@ -334,12 +403,98 @@ class TestTheSharedVectors:
     )
     def test_restore_logger_gives_the_vectors_after(self, helper, case):
         before = copy.deepcopy(case["before"])
-        out, code = helper._restore_logger(before, case["restore"])
+        out, code = helper._restore_logger(before, case["restore"], case.get("service", "dhcp4"))
         assert out == case["after"]
         assert before == case["before"], "the caller's config is never mutated"
         assert code == ("nothing" if case["after"] == case["before"] else "ok")
 
+    def test_a_case_that_names_no_service_is_kea_dhcp4s_and_build_23s_call_gives_its_after(self, helper):
+        """The cases of before build 24 carry no `service` key and are run with the two-argument call build 23 was tested with."""
+        cases = [c for c in json.loads(_VECTORS.read_text(encoding="utf-8"))["cases"] if "service" not in c]
+        assert len(cases) == 13  # (the twelve of build 23, untouched and first, and one Q283 added)
+        for case in cases:
+            assert helper._restore_logger(copy.deepcopy(case["before"]), case["restore"])[0] == case["after"], case[
+                "name"
+            ]
 
+    def test_every_kea_dhcp4_case_has_its_kea_dhcp6_twin(self):
+        """Build 24 (Q283): the two daemons are put back by ONE transformation. A case added for one and not for the next fails here."""
+
+        def twin(value):
+            if isinstance(value, dict):
+                return {{"Dhcp4": "Dhcp6", "subnet4": "subnet6"}.get(k, k): twin(v) for k, v in value.items()}
+            if isinstance(value, list):
+                return [twin(v) for v in value]
+            return value.replace("kea-dhcp4", "kea-dhcp6") if isinstance(value, str) else value
+
+        cases = json.loads(_VECTORS.read_text(encoding="utf-8"))["cases"]
+        assert {c.get("service", "dhcp4") for c in cases} == {"dhcp4", "dhcp6"}
+        assert len({c["name"] for c in cases}) == len({c["name"][:60] for c in cases}) == len(cases), "a name is an id"
+        six = {c["name"]: c for c in cases if c.get("service") == "dhcp6"}
+        four = [c for c in cases if "service" not in c]
+        for case in four:
+            mine = six.get("kea-dhcp6: " + case["name"].replace("kea-dhcp4", "kea-dhcp6"))
+            assert mine is not None, f"no kea-dhcp6 twin of: {case['name']}"
+            assert (mine["before"], mine["after"], mine["restore"], mine["both"]) == (
+                twin(case["before"]),
+                twin(case["after"]),
+                case["restore"],
+                case["both"],
+            ), case["name"]
+        assert len(four) == 13 and len(six) == 15
+
+    def test_no_restore_leaves_the_empty_loggers_list_kea_refuses(self, helper):
+        """`kea-dhcp4 -t` and `kea-dhcp6 -t` exit 1 on `"loggers": []` (3.0.5, 3.2.1 and 3.3.4: pass/q283/h/measure_loggers.sh; pass/q283/m6/FACTS.md F6), so a restore that left one was
+        refused by the helper's own `-t` on every tick and DEBUG 55 outlived its deadline: build 23 did that for a kea-dhcp4 file that had no `loggers` key before the session. No `after`
+        of the vector file holds an empty list the restore made, and the cases whose created entry was the only one are the two of build 23 that changed, and their twins."""
+        cases = json.loads(_VECTORS.read_text(encoding="utf-8"))["cases"]
+        gone = []
+        for case in cases:
+            before, after = next(iter(case["before"].values())), next(iter(case["after"].values()))
+            if case["after"] != case["before"]:
+                assert after.get("loggers") != [], case["name"]
+            if "loggers" in before and "loggers" not in after:
+                gone.append(case["name"])
+        assert gone == [
+            "an entry Jen created is removed again",
+            "the rest of the config is byte-for-byte what it was",
+            "kea-dhcp6: an entry Jen created is removed again",
+            "kea-dhcp6: the rest of the config is byte-for-byte what it was",
+        ]
+        marker = {"jen-investigation": {"until": "2099-01-01T00:00:00+00:00", "restore": {"created": True}}}
+
+        def armed(section, logger, beside=()):
+            entry = {"name": logger, "severity": "DEBUG", "debuglevel": 55, "user-context": copy.deepcopy(marker)}
+            return {section: {"valid-lifetime": 3600, "loggers": [*copy.deepcopy(list(beside)), entry]}}
+
+        for service, section, logger in (("dhcp4", "Dhcp4", "kea-dhcp4"), ("dhcp6", "Dhcp6", "kea-dhcp6")):
+            out, code = helper._restore_logger(armed(section, logger), {"created": True}, service)
+            assert (out, code) == ({section: {"valid-lifetime": 3600}}, "ok")
+            other = [{"name": logger + ".hosts", "severity": "INFO"}]
+            out, code = helper._restore_logger(armed(section, logger, other), {"created": True}, service)
+            assert (out, code) == ({section: {"valid-lifetime": 3600, "loggers": other}}, "ok"), (
+                "a list that still holds an entry stays"
+            )
+            # an empty list that was there with no entry of Jen's in it is not the restore's to remove (and Kea would not have started on it)
+            untouched = {section: {"valid-lifetime": 3600, "loggers": []}}
+            assert helper._restore_logger(untouched, {"created": True}, service) == (untouched, "nothing")
+        assert helper._restore_logger(armed("Dhcp4", "kea-dhcp4"), {"created": True})[0] == {
+            "Dhcp4": {"valid-lifetime": 3600}
+        }, "and with the call build 23 made"
+
+    def test_one_daemons_restore_leaves_the_logger_of_the_next_alone(self, helper):
+        cases = json.loads(_VECTORS.read_text(encoding="utf-8"))["cases"]
+        crossed = [c for c in cases if c["name"].endswith("alone") and " restore leaves " in c["name"]]
+        assert len(crossed) == 4 and all(c["after"] == c["before"] and c["both"] for c in crossed)
+        assert sorted(c["service"] for c in crossed) == ["dhcp4", "dhcp4", "dhcp6", "dhcp6"]
+        for case in crossed:  # ... and the same document IS restored when the daemon is the one it belongs to (the control: these cases can change something)
+            owner = "dhcp6" if "Dhcp6" in case["before"] else "dhcp4"
+            name = case["before"][{"dhcp4": "Dhcp4", "dhcp6": "Dhcp6"}[owner]]["loggers"][0]["name"]
+            out, code = helper._restore_logger(copy.deepcopy(case["before"]), case["restore"], owner)
+            assert (code == "ok") is (name == f"kea-{owner}"), case["name"]
+
+
+@only_kea_dhcp4
 class TestRestoreShape:
     @pytest.mark.parametrize(
         "restore",
@@ -380,7 +535,7 @@ class TestArm:
         reply = host.arm(5, jen={"server_id": 1, "name": "kea-a"})
         assert reply["ok"] is True and reply["timer"] == "systemd"
         state = host.state()
-        assert state["service"] == "dhcp4" and state["path"] == str(host.conf) and state["restore"] == RESTORE
+        assert state["service"] == FAM.service and state["path"] == str(host.conf) and state["restore"] == RESTORE
         assert (
             state["restored_at"] is None
             and state["how"] is None
@@ -396,7 +551,7 @@ class TestArm:
         if os.name == "nt":
             pytest.skip("POSIX modes")
         assert (host.state_dir.stat().st_mode & 0o777) == 0o700
-        assert ((host.state_dir / "investigation-dhcp4.json").stat().st_mode & 0o777) == 0o600
+        assert ((host.state_dir / FAM.state_file).stat().st_mode & 0o777) == 0o600
         assert [n for n in os.listdir(host.state_dir) if n.endswith(".jen_tmp")] == []
 
     def test_the_units_are_written_once_and_the_daemon_reloaded_only_when_they_changed(self, host):
@@ -429,8 +584,12 @@ class TestArm:
     @pytest.mark.parametrize(
         ("change", "error"),
         [
-            ({"service": "dhcp6"}, "not-allowed"),
+            ({"service": "dhcpv6"}, "not-allowed"),
             ({"service": "d2"}, "not-allowed"),
+            ({"service": None}, "not-allowed"),
+            ({"service": ["dhcp6"]}, "not-allowed"),
+            ({"service": {"dhcp6": 1}}, "not-allowed"),
+            ({"service": "Dhcp6"}, "not-allowed"),
             ({"path": "/tmp/evil.txt"}, "not-allowed"),
             ({"path": "/etc/kea/../x.conf"}, "not-allowed"),
             ({"until": "not-a-date"}, "bad-until"),
@@ -446,7 +605,7 @@ class TestArm:
     )
     def test_a_bad_request_is_refused_and_writes_nothing(self, host, change, error):
         payload = {
-            "service": SERVICE,
+            "service": FAM.service,
             "path": str(host.conf),
             "until": (NOW + timedelta(minutes=5)).isoformat(),
             "restore": dict(RESTORE),
@@ -455,7 +614,7 @@ class TestArm:
         }
         reply = host.op("investigation-arm", payload)
         assert reply["ok"] is False and reply["error"] == error
-        assert not (host.state_dir / "investigation-dhcp4.json").exists()
+        assert not (host.state_dir / FAM.state_file).exists()
         assert host.calls == []
 
     def test_the_log_path_is_optional_when_the_daemon_has_a_control_socket(self, host):
@@ -471,7 +630,7 @@ class TestArm:
         host.log.unlink()
         reply = host.arm(5, log_path=None)
         assert reply["ok"] is False and reply["error"] == "no-evidence" and "no way to see" in reply["detail"]
-        assert not (host.state_dir / "investigation-dhcp4.json").exists()
+        assert not (host.state_dir / FAM.state_file).exists()
 
     def test_no_socket_but_a_readable_log_is_enough(self, host):
         host.socket_mode = "absent"
@@ -479,7 +638,7 @@ class TestArm:
 
     def test_the_log_path_is_found_from_the_files_own_logger_when_the_caller_sent_none(self, host):
         host.write_config(
-            {"Dhcp4": {"loggers": [{"name": "kea-dhcp4", "output-options": [{"output": str(host.log)}]}]}}
+            {FAM.section: {"loggers": [{"name": FAM.logger, "output-options": [{"output": str(host.log)}]}]}}
         )
         host.socket_mode = "absent"
         assert host.arm(5, log_path=None)["ok"] is True and host.state()["log_path"] == str(host.log)
@@ -490,7 +649,7 @@ class TestArm:
     def test_arming_after_the_last_session_was_restored_is_a_new_session(self, host):
         host.write_config(_config())
         host.arm(5, restore={"created": True})
-        host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         host.arm(15, restore=RESTORE)
         state = host.state()
         assert (
@@ -504,7 +663,7 @@ class TestDisarm:
     def test_it_restores_the_logger_and_asks_the_daemon_to_re_read_the_file(self, host):
         host.write_config(_config())
         host.arm()
-        reply = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        reply = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert reply == {
             "ok": True,
             "restored": True,
@@ -512,14 +671,14 @@ class TestDisarm:
             "signalled": True,
             "detail": "",
             "helper_version": 7,
-            "helper_build": 23,
+            "helper_build": 24,
         }
         assert host.config() == _config(at_debug=False, marker=False)
         assert host.signals and host.signals[0][0] == 4242
         assert host.restarts() == []
         state = host.state()
         assert state["restored_at"] and state["how"] == "reload" and state["last_error"] is None
-        assert json.loads((host.conf_dir / "kea-dhcp4.conf.jen_backup").read_text()) == _config(), (
+        assert json.loads((host.conf_dir / (host.conf.name + ".jen_backup")).read_text()) == _config(), (
             "the previous file is kept"
         )
 
@@ -528,12 +687,12 @@ class TestDisarm:
         host.write_config(_config(at_debug=False, marker=False))
         host.daemon_runs(_config())  # the daemon is still at DEBUG 55
         host.arm()
-        reply = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        reply = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert reply["restored"] is True and reply["how"] == "reload" and host.signals
         assert host.config() == _config(at_debug=False, marker=False)
 
     def test_not_armed_is_not_an_error(self, host):
-        reply = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        reply = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert (
             reply["ok"] is True
             and reply["restored"] is False
@@ -544,9 +703,9 @@ class TestDisarm:
     def test_a_second_disarm_does_nothing(self, host):
         host.write_config(_config())
         host.arm()
-        host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         signals = len(host.signals)
-        again = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        again = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert (
             again["ok"] is True
             and again["restored"] is False
@@ -558,19 +717,22 @@ class TestDisarm:
         host.write_config(_config())
         host.arm()
         other = host.conf_dir / "other.conf"
-        reply = host.op("investigation-disarm", {"service": SERVICE, "path": str(other)})
+        reply = host.op("investigation-disarm", {"service": FAM.service, "path": str(other)})
         assert reply["ok"] is False and reply["error"] == "bad-state"
         assert host.config() == _config(), "nothing was touched"
 
     def test_a_bad_request_is_refused(self, host):
-        assert host.op("investigation-disarm", {"service": "dhcp6", "path": str(host.conf)})["error"] == "not-allowed"
-        assert host.op("investigation-disarm", {"service": SERVICE, "path": "/tmp/x.txt"})["error"] == "not-allowed"
+        for service in ("d2", "dhcpv6", None, ["dhcp6"]):
+            assert (
+                host.op("investigation-disarm", {"service": service, "path": str(host.conf)})["error"] == "not-allowed"
+            )
+        assert host.op("investigation-disarm", {"service": FAM.service, "path": "/tmp/x.txt"})["error"] == "not-allowed"
 
     def test_a_config_that_fails_the_daemons_own_check_is_not_written(self, host):
         host.write_config(_config())
         host.arm()
         host.kea_test = (False, {"ok": False, "error": "testerror", "detail": "ERROR bad"})
-        reply = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        reply = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert reply["ok"] is False and reply["error"] == "restore-failed" and "testerror" in reply["detail"]
         assert host.config() == _config(), "the live file is untouched"
         assert host.signals == [] and host.restarts() == []
@@ -580,13 +742,13 @@ class TestDisarm:
     def test_an_unreadable_config_is_a_recorded_failure_not_a_crash(self, host):
         host.conf.write_text("{ not json", encoding="utf-8")
         host.arm()
-        reply = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        reply = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert reply["ok"] is False and "could not be read" in reply["detail"]
         assert "could not be read" in host.state()["last_error"]
 
     def test_a_missing_config_is_a_recorded_failure(self, host):
         host.arm()
-        reply = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        reply = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert reply["ok"] is False and host.state()["restored_at"] is None
 
 
@@ -595,7 +757,7 @@ class TestTheReload:
         host.write_config(_config())
         host.arm()
         host.reload_mode = "silent"  # the HUP left Kea saying nothing: not confirmed
-        reply = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        reply = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert reply["ok"] is True and reply["how"] == "restart" and len(host.restarts()) == 1
         assert host.state()["restarts"] == 1
 
@@ -603,7 +765,7 @@ class TestTheReload:
         host.write_config(_config())
         host.arm()
         host.main_pid = 0
-        reply = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        reply = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert reply["how"] == "restart" and host.signals == []
 
     def test_a_restart_that_fails_is_recorded_and_never_repeated(self, host):
@@ -611,7 +773,7 @@ class TestTheReload:
         host.arm()
         host.reload_mode = "silent"
         host.restart_rc = 1
-        first = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        first = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert first["ok"] is False and "restart" in first["detail"] and len(host.restarts()) == 1
         for _ in range(3):
             host.tick("--now")
@@ -625,36 +787,37 @@ class TestTheReload:
         host.write_config(_config())
         host.arm()
         monkeypatch.setattr(host.helper, "_resolve_unit", lambda service: None)
-        reply = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        reply = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert reply["ok"] is False and "no Kea unit" in reply["detail"]
 
 
 class TestStatus:
     def test_not_armed(self, host):
-        assert host.op("investigation-status", {"service": SERVICE})["armed"] is False
+        assert host.op("investigation-status", {"service": FAM.service})["armed"] is False
 
     def test_armed_then_restored(self, host):
         host.write_config(_config())
         host.arm(5, jen={"server_id": 2, "name": "kea-b"})
-        status = host.op("investigation-status", {"service": SERVICE})
+        status = host.op("investigation-status", {"service": FAM.service})
         assert (
             status["ok"]
             and status["armed"] is True
             and status["restored_at"] is None
             and status["jen"]["name"] == "kea-b"
         )
-        host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
-        status = host.op("investigation-status", {"service": SERVICE})
+        host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
+        status = host.op("investigation-status", {"service": FAM.service})
         assert status["armed"] is False and status["restored_at"] and status["how"] == "reload"
 
     def test_a_failed_restore_shows_the_hosts_own_error(self, host):
         host.conf.write_text("{ not json", encoding="utf-8")
         host.arm()
         host.tick("--now")
-        assert "could not be read" in host.op("investigation-status", {"service": SERVICE})["last_error"]
+        assert "could not be read" in host.op("investigation-status", {"service": FAM.service})["last_error"]
 
     def test_another_service_is_refused(self, host):
-        assert host.op("investigation-status", {"service": "d2"})["error"] == "not-allowed"
+        for service in ("d2", "dhcpv6", None, ["dhcp4"], {"dhcp4": 1}):
+            assert host.op("investigation-status", {"service": service})["error"] == "not-allowed"
 
 
 class TestSelfRestore:
@@ -667,14 +830,14 @@ class TestSelfRestore:
         assert out["restored"] == [] and host.config() == _config(), "five minutes left: not due"
         host.now = NOW + timedelta(minutes=5, seconds=1)
         out = host.tick()
-        assert out["ok"] is True and out["restored"] == [{"service": "dhcp4", "how": "reload"}]
+        assert out["ok"] is True and out["restored"] == [{"service": FAM.service, "how": "reload"}]
         assert host.config() == _config(at_debug=False, marker=False)
         assert host.tick()["restored"] == [], "restored once"
 
     def test_now_restores_what_is_armed_without_waiting(self, host):
         host.write_config(_config())
         host.arm(60)
-        assert host.tick("--now")["restored"] == [{"service": "dhcp4", "how": "reload"}]
+        assert host.tick("--now")["restored"] == [{"service": FAM.service, "how": "reload"}]
         assert host.config() == _config(at_debug=False, marker=False)
 
     def test_a_failed_restore_is_retried_on_the_next_tick(self, host):
@@ -684,7 +847,7 @@ class TestSelfRestore:
         out = host.tick()
         assert out["ok"] is False and out["failed"][0]["error"]
         host.kea_test = (True, {"ok": True})
-        assert host.tick()["restored"] == [{"service": "dhcp4", "how": "reload"}]
+        assert host.tick()["restored"] == [{"service": FAM.service, "how": "reload"}]
         assert host.state()["last_error"] is None
 
     def test_it_works_with_nothing_armed_and_with_no_state_directory(self, host):
@@ -694,7 +857,7 @@ class TestSelfRestore:
             "restored": [],
             "failed": [],
             "helper_version": 7,
-            "helper_build": 23,
+            "helper_build": 24,
         }
 
     def test_a_state_file_the_helper_did_not_write_is_reported_and_never_acted_on(self, host):
@@ -702,14 +865,14 @@ class TestSelfRestore:
         host.arm(-1)
         state = host.state()
         state["path"] = "/etc/passwd"  # tampered
-        (host.state_dir / "investigation-dhcp4.json").write_text(json.dumps(state))
+        (host.state_dir / FAM.state_file).write_text(json.dumps(state))
         out = host.tick()
         assert out["ok"] is False and out["failed"][0]["error"].startswith("the state file is not usable")
         assert host.config() == _config() and host.signals == []
 
     def test_an_unreadable_state_file_is_reported(self, host):
         host.arm(-1)
-        (host.state_dir / "investigation-dhcp4.json").write_text("not json")
+        (host.state_dir / FAM.state_file).write_text("not json")
         out = host.tick()
         assert out["ok"] is False and out["failed"]
 
@@ -725,19 +888,35 @@ class TestSelfRestore:
         )
         assert json.loads(out.getvalue())["ok"] is True
 
-    def test_two_services_worth_of_files_are_not_a_thing(self, host):
+    def test_the_record_of_the_daemon_beside_this_one_is_counted_and_a_bad_one_is_its_own_failure(self, host):
+        """Build 24 (Q283): two names match, `investigation-dhcp4.json` and `investigation-dhcp6.json`. A record that is not one the arm writes fails ITS daemon's line and nothing else."""
+        host.write_config(_config())
         host.arm(-1)
-        (host.state_dir / "investigation-dhcp6.json").write_text("{}")
-        assert host.tick()["checked"] == 1, (
-            "only dhcp4 state files are ever acted on and counted (the other name does not match)"
-        )
+        (host.state_dir / f"investigation-{FAM.next}.json").write_text("{}")
+        out = host.tick()
+        assert out["checked"] == 2 and out["ok"] is False
+        assert out["restored"] == [{"service": FAM.service, "how": "reload"}], "this daemon's restore was not held up"
+        assert [f["service"] for f in out["failed"]] == [FAM.next] and "not usable" in out["failed"][0]["error"]
+        assert host.config() == _config(at_debug=False, marker=False)
+
+    def test_a_name_that_is_not_one_of_the_two_is_never_a_record(self, host):
+        host.arm(-1)
+        for name in (
+            "investigation-d2.json",
+            "investigation-dhcp6.json.bak",
+            "investigation-dhcp46.json",
+            "investigation-dhcp6.json\n",
+        ):
+            with contextlib.suppress(OSError):  # (a name with a newline is not a file name everywhere)
+                (host.state_dir / name).write_text("{}")
+        assert host.tick()["checked"] == 1
 
 
 class TestTheContract:
     def test_the_ops_are_registered_and_the_build_is_18(self, helper):
         for name in ("investigation-arm", "investigation-disarm", "investigation-status", "investigation-timer"):
             assert name in helper._OPS
-        assert helper.HELPER_BUILD == 23 and helper.HELPER_VERSION == 7
+        assert helper.HELPER_BUILD == 24 and helper.HELPER_VERSION == 7
 
     def test_there_is_still_no_sudoers_change(self):
         # (Q213) Jen's own box has no sudoers file at all now; the timer still runs the helper as root without sudo
@@ -767,7 +946,7 @@ class TestARestoreIsDoneWhenTheDaemonSaysSo:
     (a restored WARN level hides the INFO completion line, and "started, nothing failed for three seconds" was recorded as a restore)."""
 
     def _disarm(self, host):
-        return host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        return host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
 
     def _armed_at_debug(self, host, **arm):
         host.write_config(_config())
@@ -850,7 +1029,7 @@ class TestARestoreIsDoneWhenTheDaemonSaysSo:
         assert (
             reply["ok"] is False
             and "Kea refused the restored config" in reply["detail"]
-            and "DHCP4_CONFIG_LOAD_FAIL" in reply["detail"]
+            and f"{FAM.prefix}_CONFIG_LOAD_FAIL" in reply["detail"]
         )
         assert host.restarts() == [] and host.state()["restored_at"] is None and host.state()["attempts"] == 1
 
@@ -947,7 +1126,7 @@ class TestOneAnswerAboutTheStateFile:
         if kind == "absent":
             return
         host.arm()
-        path = host.state_dir / "investigation-dhcp4.json"
+        path = host.state_dir / FAM.state_file
         if kind == "pending":
             return
         if kind == "restored":
@@ -967,14 +1146,14 @@ class TestOneAnswerAboutTheStateFile:
     )
     def test_a_file_that_exists_and_cannot_be_trusted_is_bad_state_everywhere(self, host, kind):
         self._write(host, kind)
-        status = host.op("investigation-status", {"service": SERVICE})
+        status = host.op("investigation-status", {"service": FAM.service})
         assert status["ok"] is False and status["error"] == "bad-state" and status["armed"] is None
         assert (
             "cannot be trusted" in status["detail"]
             and "--self-restore --now" in status["detail"]
-            and status["state_file"].endswith("investigation-dhcp4.json")
+            and status["state_file"].endswith(FAM.state_file)
         )
-        disarm = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        disarm = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert disarm["ok"] is False and disarm["error"] == "bad-state" and "cannot be trusted" in disarm["detail"]
         arm = host.arm(5)
         assert (
@@ -993,24 +1172,26 @@ class TestOneAnswerAboutTheStateFile:
 
     def test_an_absent_file_is_no_session_everywhere(self, host):
         self._write(host, "absent")
-        status = host.op("investigation-status", {"service": SERVICE})
+        status = host.op("investigation-status", {"service": FAM.service})
         assert status["ok"] is True and status["armed"] is False
-        assert host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})["detail"] == "not armed"
+        assert (
+            host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})["detail"] == "not armed"
+        )
         assert host.tick("--now")["checked"] == 0
         assert host.arm(5)["ok"] is True
 
     def test_a_pending_file_is_a_session_everywhere(self, host):
         self._write(host, "pending")
-        assert host.op("investigation-status", {"service": SERVICE})["armed"] is True
+        assert host.op("investigation-status", {"service": FAM.service})["armed"] is True
         assert host.arm(5)["idempotent"] is True
-        assert host.tick("--now")["restored"] == [{"service": "dhcp4", "how": "reload"}]
+        assert host.tick("--now")["restored"] == [{"service": FAM.service, "how": "reload"}]
 
     def test_a_restored_file_is_a_finished_session_everywhere(self, host):
         self._write(host, "restored")
-        status = host.op("investigation-status", {"service": SERVICE})
+        status = host.op("investigation-status", {"service": FAM.service})
         assert status["armed"] is False and status["restored_at"] and status["evidence"] == "config-get"
         assert (
-            host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})["detail"]
+            host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})["detail"]
             == "already restored"
         )
         # build 19 (Q212): a restored session whose FILE still carries the marker is asked about again at every tick (tests/test_kea_helper_config_write.py::TestTheTickKeepsVerifying); a
@@ -1026,11 +1207,14 @@ class TestOneAnswerAboutTheStateFile:
     )
     def test_an_unreadable_file_is_bad_state_too(self, host):
         self._write(host, "pending")
-        path = host.state_dir / "investigation-dhcp4.json"
+        path = host.state_dir / FAM.state_file
         path.chmod(0)
         try:
-            assert host.op("investigation-status", {"service": SERVICE})["error"] == "bad-state"
-            assert host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})["error"] == "bad-state"
+            assert host.op("investigation-status", {"service": FAM.service})["error"] == "bad-state"
+            assert (
+                host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})["error"]
+                == "bad-state"
+            )
             assert host.arm(5)["error"] == "armed"
             assert host.tick("--now")["failed"]
         finally:
@@ -1040,14 +1224,16 @@ class TestOneAnswerAboutTheStateFile:
         if os.name == "nt":
             pytest.skip("symlinks need privileges on Windows")
         host.state_dir.mkdir(parents=True, exist_ok=True)
-        (host.state_dir / "investigation-dhcp4.json").symlink_to(host.tmp_path / "nowhere")
-        assert host.op("investigation-status", {"service": SERVICE})["error"] == "bad-state"
+        (host.state_dir / FAM.state_file).symlink_to(host.tmp_path / "nowhere")
+        assert host.op("investigation-status", {"service": FAM.service})["error"] == "bad-state"
 
 
 class TestTheLogIsFollowedNotAssumed:
     """v5.68.0-beta.31 (Q168, INV-010): log evidence follows the file's identity across rotation and is read incrementally; an exhausted or unreadable log is unconfirmed, never success."""
 
-    OK = "2026-10-10 12:00:00.095 INFO  [kea-dhcp4.dhcp4/1] DHCP4_DYNAMIC_RECONFIGURATION_SUCCESS dynamic server reconfiguration succeeded"
+    @property
+    def OK(self):
+        return f"2026-10-10 12:00:00.095 INFO  [{FAM.logger}.{FAM.service}/1] {FAM.prefix}_DYNAMIC_RECONFIGURATION_SUCCESS dynamic server reconfiguration succeeded"
 
     def _cursor(self, host):
         return host.helper._LogCursor(str(host.log))
@@ -1111,7 +1297,7 @@ class TestTheLogIsFollowedNotAssumed:
             host.log_flood(4 << 20, last_line=self.OK)  # the completion line is past the scan budget
 
         monkeypatch.setattr(os, "kill", flood_then_complete)
-        reply = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        reply = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert reply["ok"] is False and host.state()["restored_at"] is None and len(host.restarts()) == 1
 
     def test_a_log_deleted_during_the_wait_reads_as_unreadable(self, host):
@@ -1128,7 +1314,7 @@ class TestTheLogIsFollowedNotAssumed:
         host.write_config(_config())
         host.arm()
         host.log.unlink()
-        reply = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        reply = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert reply["ok"] and host.state()["evidence"] == "config-get"
 
 
@@ -1138,9 +1324,11 @@ class TestABuild15RecordIsVerifiedLikeAnyOther:
     def _as_armed_by_build_15(self, host, **arm):
         host.write_config(
             {
-                "Dhcp4": {
-                    **_config()["Dhcp4"],
-                    "loggers": [{**_config()["Dhcp4"]["loggers"][0], "output-options": [{"output": str(host.log)}]}],
+                FAM.section: {
+                    **_config()[FAM.section],
+                    "loggers": [
+                        {**_config()[FAM.section]["loggers"][0], "output-options": [{"output": str(host.log)}]}
+                    ],
                 }
             }
         )
@@ -1149,7 +1337,7 @@ class TestABuild15RecordIsVerifiedLikeAnyOther:
         state.pop("log_path", None)
         for key in ("attempts", "needs_hand", "evidence", "verified_by_build"):
             state.pop(key, None)
-        (host.state_dir / "investigation-dhcp4.json").write_text(json.dumps(state))
+        (host.state_dir / FAM.state_file).write_text(json.dumps(state))
         return state
 
     def test_with_a_socket_it_is_verified_by_the_daemons_answer_and_the_log_path_is_recorded(self, host):
@@ -1201,7 +1389,7 @@ class TestADaemonThatAnsweredOnceIsJudgedByItsAnswer:
     went silent is never rescued by a completion line in the log (another instance wrote it) or by a fresh process (a unit whose `-c` is not this file)."""
 
     def _disarm(self, host):
-        return host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        return host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
 
     def _armed_at_debug(self, host):
         host.write_config(_config())
@@ -1235,7 +1423,7 @@ class TestADaemonThatAnsweredOnceIsJudgedByItsAnswer:
         host.log_on_ask = (
             3,
             [
-                "2026-10-10 12:00:00.095 INFO  [kea-dhcp4.dhcp4/1] DHCP4_DYNAMIC_RECONFIGURATION_SUCCESS dynamic server reconfiguration succeeded with file: x"
+                f"2026-10-10 12:00:00.095 INFO  [{FAM.logger}.{FAM.service}/1] {FAM.prefix}_DYNAMIC_RECONFIGURATION_SUCCESS dynamic server reconfiguration succeeded with file: x"
             ],
         )  # lands as poll 2 is asked
         reply = self._disarm(host)
@@ -1253,24 +1441,24 @@ class TestTheMatcherAcceptsTheOperatorsOwnDebug:
     """F3: the restore object may itself be DEBUG/55 (the operator's own level when logging was turned on); after the restore the FILE says so and the daemon shows the same."""
 
     def test_a_file_that_is_itself_debug_55_without_a_marker_matches_a_daemon_showing_exactly_that(self, helper):
-        file_entry = {"name": "kea-dhcp4", "severity": "DEBUG", "debuglevel": 55}
+        file_entry = {"name": FAM.logger, "severity": "DEBUG", "debuglevel": 55}
         seen = {"present": True, "severity": "DEBUG", "debuglevel": 55, "marker": None}
         assert helper._daemon_matches(seen, file_entry) is True
 
     def test_the_same_daemon_with_the_marker_still_carried_is_not_a_match(self, helper):
-        file_entry = {"name": "kea-dhcp4", "severity": "DEBUG", "debuglevel": 55}
+        file_entry = {"name": FAM.logger, "severity": "DEBUG", "debuglevel": 55}
         seen = {"present": True, "severity": "DEBUG", "debuglevel": 55, "marker": {"until": "x"}}
         assert helper._daemon_matches(seen, file_entry) is False
 
     def test_a_file_without_a_level_does_not_match_a_daemon_at_the_investigation_level(self, helper):
         seen = {"present": True, "severity": "DEBUG", "debuglevel": 55, "marker": None}
-        assert helper._daemon_matches(seen, {"name": "kea-dhcp4"}) is False
+        assert helper._daemon_matches(seen, {"name": FAM.logger}) is False
 
     def test_an_end_to_end_restore_to_the_operators_own_debug_55_is_recorded_by_the_daemons_answer(self, host):
         host.write_config(_config())
         own = {"severity": "DEBUG", "debuglevel": 55}
         host.arm(5, restore=own)
-        reply = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        reply = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert reply["ok"] and host.state()["how"] == "reload" and host.state()["evidence"] == "config-get", reply
         assert host.restarts() == [], "no restart was spent on a restore that was already right"
 
@@ -1292,7 +1480,7 @@ class TestTheRestartBudgetIsSpentOnDiskFirst:
 
         monkeypatch.setattr(host.helper, "_run_bin", dies_on_restart)
         with pytest.raises(KeyboardInterrupt):
-            host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+            host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert host.state()["restarts"] == 1, "the budget was spent on disk before systemctl was asked"
 
     def test_f4_the_next_tick_does_not_restart_kea_again(self, host, monkeypatch):
@@ -1300,7 +1488,7 @@ class TestTheRestartBudgetIsSpentOnDiskFirst:
         host.arm()
         state = host.state()
         state["restarts"] = 1
-        (host.state_dir / "investigation-dhcp4.json").write_text(json.dumps(state), encoding="utf-8")
+        (host.state_dir / FAM.state_file).write_text(json.dumps(state), encoding="utf-8")
         host.reload_mode = "silent"
         host.socket_mode = "silent"
         host.now = NOW + timedelta(minutes=6)
@@ -1312,7 +1500,7 @@ class TestTheRestartBudgetIsSpentOnDiskFirst:
         host.arm(5)
         state = host.state()
         state.update(restarts=1, attempts=4, needs_hand=True, last_error="nothing shows it", verified_by_build=17)
-        (host.state_dir / "investigation-dhcp4.json").write_text(json.dumps(state), encoding="utf-8")
+        (host.state_dir / FAM.state_file).write_text(json.dumps(state), encoding="utf-8")
         reply = host.arm(15)
         assert reply["ok"] and reply.get("extended_from"), reply
         after = host.state()
@@ -1344,7 +1532,7 @@ class TestEveryWaitIsBoundedByTheClock:
         host.main_pid = 9001  # a new, active process
         before = host.clock
         verdict = host.helper._await_restart(
-            UNIT, 4242, ("unix", "x"), None, host.helper._logger_entry(_config(at_debug=False, marker=False))
+            FAM.unit, 4242, ("unix", "x"), None, host.helper._logger_entry(_config(at_debug=False, marker=False))
         )
         assert verdict == ("ok", "process", None), (
             "a daemon that NEVER answered is judged by the process: a new active pid, settled"
@@ -1364,9 +1552,9 @@ class TestATamperedCounterIsBadState:
         host.arm()
         state = host.state()
         state["restarts"] = bad
-        (host.state_dir / "investigation-dhcp4.json").write_text(json.dumps(state), encoding="utf-8")
-        payload = {"service": SERVICE, "path": str(host.conf)}
-        status = host.op("investigation-status", {"service": SERVICE})
+        (host.state_dir / FAM.state_file).write_text(json.dumps(state), encoding="utf-8")
+        payload = {"service": FAM.service, "path": str(host.conf)}
+        status = host.op("investigation-status", {"service": FAM.service})
         assert status["ok"] is False and status["error"] == "bad-state"
         disarm = host.op("investigation-disarm", payload)
         assert disarm["ok"] is False and disarm["error"] == "bad-state"
@@ -1381,14 +1569,14 @@ class TestTheStoredLogPathFallsBackToTheFilesOwnOutput:
 
     def test_a_stored_path_that_is_gone_and_a_file_logger_that_exists_is_log_evidence(self, host, monkeypatch):
         cfg = _config()
-        cfg["Dhcp4"]["loggers"][0]["output-options"] = [{"output": str(host.log)}]
+        cfg[FAM.section]["loggers"][0]["output-options"] = [{"output": str(host.log)}]
         host.write_config(cfg)
         host.arm(log_path=str(host.log))
         state = host.state()
         state["log_path"] = str(host.tmp_path / "gone.log")
-        (host.state_dir / "investigation-dhcp4.json").write_text(json.dumps(state), encoding="utf-8")
+        (host.state_dir / FAM.state_file).write_text(json.dumps(state), encoding="utf-8")
         host.socket_mode = "absent"
-        reply = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        reply = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert reply["ok"] and reply["how"] == "reload" and host.state()["evidence"] == "log", reply
 
 
@@ -1399,10 +1587,11 @@ class TestEveryVerifiedRestoreNamesTheBuildThatVerifiedIt:
         host.write_config(_config())
         host.arm()
         assert "verified_by_build" not in host.state() or host.state()["verified_by_build"] is None
-        host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert host.state()["verified_by_build"] == host.helper.HELPER_BUILD
 
 
+@only_kea_dhcp4
 class TestALineIsNeverCutAcrossReads:
     """F11: an id split across two 1 MiB reads is found (and counted once)."""
 
@@ -1446,9 +1635,9 @@ class TestTwoRestoresAtOnce:
         host.write_config(_config())
         host.arm()
         stale = host.state()  # what a caller loaded BEFORE it took the lock
-        assert host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})["restored"] is True
+        assert host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})["restored"] is True
         signals, restarts = len(host.signals), len(host.restarts())
-        ok, how, detail = host.helper._restore_state("dhcp4", stale)
+        ok, how, detail = host.helper._restore_state(FAM.service, stale)
         assert (ok, how, detail) == (True, "reload", "already restored")
         assert len(host.signals) == signals and len(host.restarts()) == restarts, (
             "no second signal, and the one restart is not spent"
@@ -1458,10 +1647,10 @@ class TestTwoRestoresAtOnce:
         host.write_config(_config())
         host.arm()
         stale = host.state()
-        (host.state_dir / "investigation-dhcp4.json").write_text("{ garbage")
-        ok, how, detail = host.helper._restore_state("dhcp4", stale)
+        (host.state_dir / FAM.state_file).write_text("{ garbage")
+        ok, how, detail = host.helper._restore_state(FAM.service, stale)
         assert ok is False and "changed underneath" in detail
-        assert (host.state_dir / "investigation-dhcp4.json").read_text() == "{ garbage"
+        assert (host.state_dir / FAM.state_file).read_text() == "{ garbage"
 
 
 class TestTheControlSocketIsFoundInTheConfig:
@@ -1471,7 +1660,7 @@ class TestTheControlSocketIsFoundInTheConfig:
             section["control-sockets"] = sockets
         if singular is not None:
             section["control-socket"] = singular
-        return helper._control_socket({"Dhcp4": section})[0]
+        return _socket_of(helper, {FAM.section: section})[0]
 
     def test_a_unix_socket_is_preferred(self, helper):
         got = self._c(
@@ -1566,11 +1755,12 @@ class TestTheControlSocketIsFoundInTheConfig:
         assert (
             self._c(helper) is None
             and helper._control_socket(None)[0] is None
-            and helper._control_socket({"Dhcp4": {"control-sockets": "x"}})[0] is None
+            and _socket_of(helper, {FAM.section: {"control-sockets": "x"}})[0] is None
         )
         assert self._c(helper, [{"socket-type": "unix", "socket-name": "relative.sock"}]) is None
 
 
+@only_kea_dhcp4
 class TestAskingTheDaemon:
     """`_ask_daemon` against real sockets: a reply the daemon keeps the connection open after, one it closes after, a list (the Control Agent's wrapping), garbage, nothing listening."""
 
@@ -1661,6 +1851,7 @@ class TestAskingTheDaemon:
         assert helper._ask_daemon(("unix", str(tmp_path / "nothing.sock")), "config-get") is None
 
 
+@only_kea_dhcp4
 class TestWhatTheDaemonMustShowToMatchTheFile:
     """`_daemon_matches`: the running logger against the logger of the FILE the helper wrote."""
 
@@ -1711,7 +1902,7 @@ class TestAnUnresolvedHostRecordIsNeverOverwritten:
     """v5.68.0-beta.30 (Q167, INV-008): `investigation-arm` used to replace the previous state 'restored or not'. The record on the host is authoritative."""
 
     def _record(self, host):
-        return json.loads((host.state_dir / "investigation-dhcp4.json").read_text(encoding="utf-8"))
+        return json.loads((host.state_dir / FAM.state_file).read_text(encoding="utf-8"))
 
     def test_the_same_session_again_is_idempotent_and_writes_nothing(self, host):
         host.arm(5, jen={"server_id": 1, "name": "kea-a"})
@@ -1770,14 +1961,14 @@ class TestAnUnresolvedHostRecordIsNeverOverwritten:
     def test_once_it_is_restored_the_next_arm_is_a_new_session(self, host):
         host.write_config(_config())
         host.arm(5)
-        host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         reply = host.arm(5, restore={"created": True})
         assert reply["ok"] and not reply.get("idempotent")
         assert self._record(host)["restore"] == {"created": True} and self._record(host)["restored_at"] is None
 
     def test_a_state_file_that_cannot_be_read_blocks_an_arm_until_a_person_looks(self, host):
         host.arm(5)
-        (host.state_dir / "investigation-dhcp4.json").write_text("not json")
+        (host.state_dir / FAM.state_file).write_text("not json")
         reply = host.arm(5)
         assert (
             reply["ok"] is False
@@ -1790,14 +1981,18 @@ class TestAnUnresolvedHostRecordIsNeverOverwritten:
         source = _SCRIPT.read_text(encoding="utf-8")
         a = source.index("def op_investigation_arm(")
         body = source[a : source.index("def op_investigation_disarm(")]
-        assert body.index('_read_state("dhcp4")') < body.index('_save_state("dhcp4", state)')
+        body += source[source.index("def _arm_locked(") : source.index("def op_investigation_disarm(")]
+        assert body.index("_read_state(service)") < body.index("_save_state(service, state)")
+        assert '"dhcp4"' not in body and '"dhcp6"' not in body, (
+            "the arm names no daemon of its own: the service is the payload's, validated"
+        )
 
 
 class TestTheTimersOwnLiveness:
     def test_an_armed_state_with_a_stopped_timer_says_so(self, host):
         host.arm()
         host.timer = "inactive"
-        status = host.op("investigation-status", {"service": SERVICE})
+        status = host.op("investigation-status", {"service": FAM.service})
         assert status["armed"] is True and status["timer_active"] is False and status["timer_enabled"] is False
         assert status["timer_error"] == "Restoration timer is not active" and status["last_error"] is None, (
             "the timer line is its own field: the restore's reason is never overwritten"
@@ -1805,11 +2000,11 @@ class TestTheTimersOwnLiveness:
 
     def test_a_running_timer_is_reported_active_and_enabled(self, host):
         host.arm()
-        status = host.op("investigation-status", {"service": SERVICE})
+        status = host.op("investigation-status", {"service": FAM.service})
         assert status["timer_active"] is True and status["timer_enabled"] is True and status["last_error"] is None
 
     def test_nothing_armed_means_the_timer_is_not_asked_about(self, host):
-        status = host.op("investigation-status", {"service": SERVICE})
+        status = host.op("investigation-status", {"service": FAM.service})
         assert status["armed"] is False and not [c for c in host.calls if c[1][:1] == ["is-active"]]
 
     def test_the_timer_op_re_asserts_it(self, host):
@@ -1843,7 +2038,7 @@ class TestARestartIsIssuedOnlyAfterItsBudgetIsOnDisk:
         host.socket_mode = "silent"
 
     def _disarm(self, host):
-        return host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        return host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
 
     def test_a_budget_that_cannot_be_saved_refuses_the_restart(self, host, monkeypatch):
         self._stuck(host)
@@ -1963,19 +2158,19 @@ class TestTheCompletionValidator:
                 state.pop(key, None)
             else:
                 state[key] = value
-        (host.state_dir / "investigation-dhcp4.json").write_text(json.dumps(state), encoding="utf-8")
+        (host.state_dir / FAM.state_file).write_text(json.dumps(state), encoding="utf-8")
         return state
 
     @pytest.mark.parametrize("name,changes,usable", ROWS, ids=[r[0] for r in ROWS])
     def test_the_twelve_rows(self, host, name, changes, usable):
         state = self._make(host, changes)
-        assert host.helper._state_usable(state) is usable, name
-        status = host.op("investigation-status", {"service": SERVICE})
+        assert host.helper._state_usable(state, FAM.service) is usable, name
+        status = host.op("investigation-status", {"service": FAM.service})
         if usable:
             assert status["ok"] is True, (name, status)
             return
         assert status["ok"] is False and status["error"] == "bad-state", (name, status)
-        disarm = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        disarm = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert disarm["ok"] is False and disarm["error"] == "bad-state", (name, disarm)
         arm = host.arm(5)
         assert arm["ok"] is False and arm["error"] == "armed" and arm["existing"]["unreadable"] is True, (name, arm)
@@ -1984,7 +2179,7 @@ class TestTheCompletionValidator:
 
     def test_a_legacy_completed_record_is_reported_legacy_unverified_and_never_synthesised(self, host):
         self._make(host, {"restored_at": self.TS, "how": "reload", "evidence": self.GONE})
-        status = host.op("investigation-status", {"service": SERVICE})
+        status = host.op("investigation-status", {"service": FAM.service})
         assert status["armed"] is False and status["evidence"] == "legacy-unverified"
         assert "evidence" not in host.state(), (
             "the status view reports it; the file is not rewritten with an evidence it never had"
@@ -1992,7 +2187,7 @@ class TestTheCompletionValidator:
 
     def test_a_completed_record_with_evidence_reports_that_evidence(self, host):
         self._make(host, {"restored_at": self.TS, "how": "restart", "evidence": "process"})
-        assert host.op("investigation-status", {"service": SERVICE})["evidence"] == "process"
+        assert host.op("investigation-status", {"service": FAM.service})["evidence"] == "process"
 
 
 class TestTheCredentialAndSocketWalls:
@@ -2100,8 +2295,8 @@ class TestTheCredentialAndSocketWalls:
 
     def test_the_socket_rows(self, helper):
         def sock(name):
-            return helper._control_socket(
-                {"Dhcp4": {"control-sockets": [{"socket-type": "unix", "socket-name": name}]}}
+            return _socket_of(
+                helper, {FAM.section: {"control-sockets": [{"socket-type": "unix", "socket-name": name}]}}
             )[0]
 
         assert sock("/run/kea/kea4-ctrl.sock") == ("unix", "/run/kea/kea4-ctrl.sock")
@@ -2123,7 +2318,7 @@ class TestTheCredentialAndSocketWalls:
                 "clients": [{"user-file": "u", "password-file": "root/.ssh/id_ed25519"}],
             },
         }
-        assert helper._control_socket({"Dhcp4": {"control-sockets": [entry]}})[0] is None
+        assert _socket_of(helper, {FAM.section: {"control-sockets": [entry]}})[0] is None
 
     def test_the_restore_checks_the_file_with_t_before_any_socket_on_the_nothing_branch(self, host, monkeypatch):
         """The branch that writes nothing (a person changed the logger since): nothing had validated the file the helper is about to derive a socket from."""
@@ -2134,9 +2329,9 @@ class TestTheCredentialAndSocketWalls:
         host.arm(-1)
         asked = []
         real = host.helper._control_socket
-        monkeypatch.setattr(host.helper, "_control_socket", lambda config: asked.append(1) or real(config))
+        monkeypatch.setattr(host.helper, "_control_socket", lambda config, **kw: asked.append(1) or real(config, **kw))
         host.kea_test = (False, {"ok": False, "error": "testerror", "detail": "unknown parameter"})
-        reply = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        reply = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert reply["ok"] is False and "testerror" in reply["detail"], reply
         assert asked == [] and host.asks == 0 and host.signals == [], (
             "no socket was derived from, or asked, on a file that failed -t"
@@ -2146,11 +2341,11 @@ class TestTheCredentialAndSocketWalls:
         host.write_config(_config())
         asked = []
         real = host.helper._control_socket
-        monkeypatch.setattr(host.helper, "_control_socket", lambda config: asked.append(1) or real(config))
+        monkeypatch.setattr(host.helper, "_control_socket", lambda config, **kw: asked.append(1) or real(config, **kw))
         host.kea_test = (False, {"ok": False, "error": "testerror", "detail": "unknown parameter"})
         reply = host.arm()
         assert reply["ok"] is False and reply["error"] == "testerror"
-        assert asked == [] and not (host.state_dir / "investigation-dhcp4.json").exists()
+        assert asked == [] and not (host.state_dir / FAM.state_file).exists()
 
 
 @posix
@@ -2196,7 +2391,7 @@ class TestARestoreCannotBeHeldForever:
     def test_the_lock_lives_in_a_root_only_directory_and_the_old_one_is_taken_too(self, host):
         host.write_config(_config())
         host.arm(5)
-        host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         new, old = self._lock_files(host)
         assert new.exists() and old.exists(), "both locks are taken for this one build"
         assert stat.S_IMODE(os.stat(new.parent).st_mode) == 0o700 and stat.S_IMODE(os.stat(new).st_mode) == 0o600
@@ -2222,7 +2417,7 @@ class TestSymlinksNeverLeaveTheWall:
         self._link(host)
         reply = host.arm()
         assert reply["ok"] is False and reply["error"] == "symlink"
-        assert not (host.state_dir / "investigation-dhcp4.json").exists()
+        assert not (host.state_dir / FAM.state_file).exists()
 
     def test_the_restore_does_not_follow_a_symlink_planted_after_the_arm(self, host):
         host.write_config(_config())
@@ -2251,14 +2446,14 @@ class TestEveryRemainingP3OfTheHelperItems:
     def test_a_daemon_that_already_runs_the_restored_file_is_reported_as_not_signaled(self, host):
         host.write_config(_config(at_debug=False, marker=False))
         host.arm()
-        reply = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        reply = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert reply["ok"] is True and reply["how"] == "reload" and reply["signalled"] is False
         assert host.signals == []
 
     def test_a_restore_that_sent_a_signal_says_so(self, host):
         host.write_config(_config())
         host.arm()
-        reply = host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
+        reply = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
         assert reply["signalled"] is True and host.signals
 
     def test_the_dead_code_is_gone(self, helper):
@@ -2293,6 +2488,7 @@ def _within(seconds, fn):
     return box.get("v")
 
 
+@only_kea_dhcp4
 class TestACredentialIsReadFromADescriptorOfEtcKeaWithOneLink:
     """F1 (build 18 fixup). The directory is `_CRED_ROOT` itself, opened by descriptor; the name is opened relative to it; a file with a second link is refused."""
 
@@ -2346,6 +2542,7 @@ class TestACredentialIsReadFromADescriptorOfEtcKeaWithOneLink:
         assert _within(5, lambda: helper._read_credential(str(cred), "u")) is None
 
 
+@only_kea_dhcp4
 @posix
 class TestEveryDescriptorJudgedOpenIsNonBlocking:
     """F2 (build 18 fixup). A FIFO at a config path, a log path, a log cursor's path or a TLS member is seen by `fstat` before any read can wait on it."""
@@ -2452,6 +2649,7 @@ class TestALockTheTickCannotTakeIsARecordedFailure:
         assert host.clock <= host.helper._LOCK_WAIT_S + 1.0, f"one deadline for both locks, not one each: {host.clock}"
 
 
+@only_kea_dhcp4
 @posix
 class TestInstallTlsTakesTheNewLockOnly:
     """F4 (build 18 fixup)."""
@@ -2487,7 +2685,7 @@ class TestTheSocketNote:
 
     def test_the_notes(self, helper):
         def note(sockets):
-            return helper._control_socket({"Dhcp4": {"control-sockets": sockets}})[1]
+            return _socket_of(helper, {FAM.section: {"control-sockets": sockets}})[1]
 
         assert note([]) == "no control socket in the config"
         assert helper._control_socket(None)[1] == "no control socket in the config"
@@ -2522,8 +2720,8 @@ class TestTheSocketNote:
         ).startswith(
             "the credential file is not one the helper reads (it must be in /etc/kea, a regular file with one link"
         )
-        spec, ok_note = helper._control_socket(
-            {"Dhcp4": {"control-sockets": [{"socket-type": "unix", "socket-name": "/run/kea/k.sock"}]}}
+        spec, ok_note = _socket_of(
+            helper, {FAM.section: {"control-sockets": [{"socket-type": "unix", "socket-name": "/run/kea/k.sock"}]}}
         )
         assert spec == ("unix", "/run/kea/k.sock") and ok_note == ""
 
@@ -2531,16 +2729,17 @@ class TestTheSocketNote:
         host.write_config(_config())
         host.socket_mode = "absent"
         assert host.arm()["ok"] is True
-        status = host.op("investigation-status", {"service": SERVICE})
+        status = host.op("investigation-status", {"service": FAM.service})
         assert status["socket_note"] == "no control socket in the config"
 
     def test_a_restore_that_had_a_socket_carries_no_note(self, host):
         host.write_config(_config())
         host.arm()
-        host.op("investigation-disarm", {"service": SERVICE, "path": str(host.conf)})
-        assert host.op("investigation-status", {"service": SERVICE})["socket_note"] is None
+        host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
+        assert host.op("investigation-status", {"service": FAM.service})["socket_note"] is None
 
 
+@only_kea_dhcp4
 class TestReadConfigNamesAnUnreadableFile:
     """F8 (build 18 fixup)."""
 
@@ -2559,3 +2758,546 @@ class TestReadConfigNamesAnUnreadableFile:
         )
         reply = json.loads(out.getvalue())
         assert reply["ok"] is False and reply["error"] == "unreadable" and "Permission denied" in reply["detail"]
+
+
+# ── Q283 (helper build 24): kea-dhcp4 and kea-dhcp6 on ONE Kea host ──────────────────────────────────────────────────────────────────────────────────────────
+
+
+class Pair:
+    """kea-dhcp4 and kea-dhcp6 on one Kea host: ONE state directory, one timer and one clock; each daemon its own file, log, control socket, unit and process. Two `Host`s on the same
+    directories, with every call of the helper sent to the daemon it names - by the service, by the unit in a `systemctl` call, by the pid of a signal, by the socket asked. `-t` is a
+    daemon's own: a file without that daemon's section is refused, as real Kea refuses it."""
+
+    def __init__(self, helper, monkeypatch, tmp_path):
+        self.helper = helper
+        self.h4 = Host(helper, monkeypatch, tmp_path, "dhcp4")
+        self.h6 = Host(helper, monkeypatch, tmp_path, "dhcp6")
+        self.h6.main_pid = 6464
+        self.by = {"dhcp4": self.h4, "dhcp6": self.h6}
+        self.state_dir = self.h4.state_dir
+        self.now = NOW
+        self.calls = []
+        monkeypatch.setattr(helper, "_now", lambda: self.now)
+        monkeypatch.setattr(helper, "_sleep", self.h4._sleep)
+        monkeypatch.setattr(helper, "_monotonic", lambda: self.h4.clock + self.h6.clock)
+        monkeypatch.setattr(helper, "_run_kea_test", self._kea_test)
+        monkeypatch.setattr(
+            helper,
+            "_control_socket",
+            lambda config, strict=False, service="dhcp4": self.by[service]._control_socket(config, strict, service),
+        )
+        monkeypatch.setattr(helper, "_ask_daemon", lambda spec, command: self._of_socket(spec)._ask(spec, command))
+        monkeypatch.setattr(os, "kill", lambda pid, sig: self._of_pid(pid)._kill(pid, sig))
+        monkeypatch.setattr(helper, "_run_bin", self._run_bin)
+
+    def _kea_test(self, service, path, cfg, tls):
+        host = self.by[service]
+        if not isinstance(cfg, dict) or host.f.section not in cfg:
+            host.asked_as.append(service)
+            return False, {
+                "ok": False,
+                "error": "testerror",
+                "detail": f"{host.f.logger} -t: no {host.f.section} section",
+            }
+        return host._kea_test(service, path, cfg, tls)
+
+    def _of_socket(self, spec):
+        return next(h for h in self.by.values() if spec == ("unix", h.sock))
+
+    def _of_pid(self, pid):
+        return next(h for h in self.by.values() if h.main_pid == pid)
+
+    def _run_bin(self, name, args, **kw):
+        self.calls.append((name, list(args)))
+        host = (
+            self.h6 if any("dhcp6" in str(a) for a in args) else self.h4
+        )  # (the timer's own calls go to one of them: there is one timer)
+        return host._run_bin(name, args, **kw)
+
+    def arm(self, service, minutes=5, **extra):
+        host = self.by[service]
+        payload = {
+            "service": service,
+            "path": str(host.conf),
+            "until": (self.now + timedelta(minutes=minutes)).isoformat(),
+            "restore": dict(RESTORE),
+            "log_path": str(host.log),
+            **extra,
+        }
+        return self.h4.op("investigation-arm", payload)
+
+    def op(self, name, payload):
+        return self.h4.op(name, payload)
+
+    def tick(self, *flags):
+        return self.h4.tick(*flags)
+
+    def settled(self):
+        """Forget what the arming itself asked (its `-t`, its look for a socket): what is counted from here on is what happens AFTER."""
+        for host in self.by.values():
+            host.asked_as.clear()
+            host.asks, host.signals = 0, []
+        self.calls.clear()
+
+    def both_at_debug(self):
+        for host in self.by.values():
+            host.write_config(_config(service=host.service))
+
+    def record_bytes(self, service):
+        return (self.state_dir / f"investigation-{service}.json").read_bytes()
+
+    def untouched(self, service):
+        """Nothing was done to this daemon: no signal, no question on its socket, no restart or stop of its unit, no `-t` as it."""
+        host = self.by[service]
+        unit_calls = [
+            c
+            for c in self.calls
+            if c[0] == "systemctl" and c[1][:1] in (["restart"], ["stop"], ["reload"]) and host.f.unit in c[1]
+        ]
+        return host.signals == [] and host.asks == 0 and unit_calls == [] and service not in host.asked_as
+
+
+@pytest.fixture
+def pair(helper, monkeypatch, tmp_path):
+    return Pair(helper, monkeypatch, tmp_path)
+
+
+AT_DEBUG = {s: _config(service=s) for s in ("dhcp4", "dhcp6")}
+RESTORED = {s: _config(at_debug=False, marker=False, service=s) for s in ("dhcp4", "dhcp6")}
+EACH_WAY = pytest.mark.parametrize(("first", "second"), [("dhcp4", "dhcp6"), ("dhcp6", "dhcp4")])
+
+
+@only_kea_dhcp4  # (both daemons are in every test here: the family of the run says nothing)
+class TestTwoDaemonsOnOneHost:
+    """Build 24 (Q283, INV-007..011 for two daemons). Each daemon has its own record, deadline, file, lock, socket, unit and ids; the ONE timer restores each at its own deadline."""
+
+    @EACH_WAY
+    def test_each_is_restored_at_its_own_deadline_and_the_timer_goes_on_for_the_later_one(self, pair, first, second):
+        pair.both_at_debug()
+        assert pair.arm(first, 5)["ok"] and pair.arm(second, 15)["ok"]
+        pair.settled()
+        assert pair.tick()["restored"] == [], "neither is due"
+        pair.now = NOW + timedelta(minutes=5, seconds=1)
+        out = pair.tick()
+        assert out["ok"] is True and out["checked"] == 2 and out["restored"] == [{"service": first, "how": "reload"}]
+        assert pair.by[first].config() == RESTORED[first] and pair.by[first].state()["evidence"] == "config-get"
+        assert pair.by[second].config() == AT_DEBUG[second], (
+            "ten minutes left: its file still holds DEBUG 55 and the marker"
+        )
+        assert pair.by[second].state()["restored_at"] is None and pair.untouched(second)
+        status = pair.op("investigation-status", {"service": second})
+        assert status["armed"] is True and status["timer_active"] is True and status["timer_enabled"] is True
+        assert not [c for c in pair.calls if c[1][:1] in (["disable"], ["stop"])], (
+            "the timer is never stopped while a record is armed (nor at all: a tick with nothing due does nothing)"
+        )
+        pair.now = NOW + timedelta(minutes=15, seconds=1)
+        out = pair.tick()
+        assert out["restored"] == [{"service": second, "how": "reload"}]
+        assert pair.by[second].config() == RESTORED[second] and pair.by[second].state()["evidence"] == "config-get"
+        assert pair.tick()["restored"] == []
+
+    @EACH_WAY
+    def test_arming_one_never_shortens_lengthens_or_rewrites_the_session_of_the_next(self, pair, first, second):
+        pair.both_at_debug()
+        assert pair.arm(first, 5, jen={"server_id": 1, "name": "kea-a"})["ok"]
+        before = pair.record_bytes(first)
+        reply = pair.arm(second, 60, jen={"server_id": 1, "name": "kea-a"})
+        assert reply["ok"] is True and "extended_from" not in reply and "idempotent" not in reply
+        assert pair.record_bytes(first) == before, "the first record is the same bytes"
+        assert datetime.fromisoformat(pair.by[first].state()["until"]) == NOW + timedelta(minutes=5)
+        assert datetime.fromisoformat(pair.by[second].state()["until"]) == NOW + timedelta(minutes=60)
+        reply = pair.arm(
+            second, 2
+        )  # an EARLIER deadline for the second is refused against ITS record, and is never taken for the first's
+        assert reply["error"] == "armed" and reply["existing"]["service"] == second
+        assert pair.record_bytes(first) == before
+
+    @EACH_WAY
+    def test_a_restore_of_one_never_touches_the_logger_the_file_or_the_process_of_the_next(self, pair, first, second):
+        pair.both_at_debug()  # the second daemon's file holds DEBUG 55 and a marker too, and nobody armed it on this host
+        pair.arm(first, 5)
+        bytes_before, mtime_before = pair.by[second].conf.read_bytes(), pair.by[second].conf.stat().st_mtime_ns
+        reply = pair.op("investigation-disarm", {"service": first, "path": str(pair.by[first].conf)})
+        assert reply["ok"] is True and reply["restored"] is True
+        assert pair.by[first].config() == RESTORED[first]
+        assert (
+            pair.by[second].conf.read_bytes() == bytes_before
+            and pair.by[second].conf.stat().st_mtime_ns == mtime_before
+        )
+        assert not (pair.by[second].conf_dir / (pair.by[second].conf.name + ".jen_backup")).exists()
+        assert pair.untouched(second) and pair.by[second].loaded == AT_DEBUG[second]
+        assert set(pair.by[first].asked_as) == {first}, (
+            "every `-t` and every socket of the restore was the restored daemon's own"
+        )
+        assert pair.tick("--now")["restored"] == [], "and there is no record of the second to act on"
+
+    @EACH_WAY
+    @pytest.mark.parametrize("damage", ["{ nope", "[1, 2]", "{}", ""], ids=["not JSON", "a list", "no fields", "empty"])
+    def test_a_record_that_cannot_be_read_is_bad_state_for_its_daemon_only(self, pair, first, second, damage):
+        pair.both_at_debug()
+        pair.arm(first, -1)
+        pair.arm(second, -1)
+        (pair.state_dir / f"investigation-{second}.json").write_text(damage, encoding="utf-8")
+        pair.settled()
+        out = pair.tick()
+        assert out["ok"] is False and out["checked"] == 2
+        assert out["restored"] == [{"service": first, "how": "reload"}], "the readable record's restore ran"
+        assert [f["service"] for f in out["failed"]] == [second]
+        assert pair.by[first].config() == RESTORED[first] and pair.by[second].config() == AT_DEBUG[second]
+        assert pair.untouched(second), "nothing is done on the word of a record that cannot be trusted"
+        good, bad = (
+            pair.op("investigation-status", {"service": first}),
+            pair.op("investigation-status", {"service": second}),
+        )
+        assert good["ok"] is True and good["restored_at"]
+        assert bad["ok"] is False and bad["error"] == "bad-state" and bad["armed"] is None
+        assert (
+            bad["state_file"].endswith(f"investigation-{second}.json")
+            and f"investigation-{second}.json" in bad["detail"]
+        )
+        assert f"investigation-{first}.json" not in bad["detail"], (
+            "the sentence names the file that is bad, not the one beside it"
+        )
+
+    @EACH_WAY
+    def test_a_bad_record_of_one_does_not_refuse_the_arm_or_the_disarm_of_the_next(self, pair, first, second):
+        pair.both_at_debug()
+        pair.state_dir.mkdir(exist_ok=True)
+        (pair.state_dir / f"investigation-{second}.json").write_text("{ nope", encoding="utf-8")
+        assert pair.arm(first, 5)["ok"] is True, "INV-008 is the record of THIS daemon"
+        reply = pair.arm(second, 5)
+        assert (
+            reply["error"] == "armed"
+            and reply["existing"]["unreadable"] is True
+            and f"investigation-{second}.json" in reply["detail"]
+        )
+        assert pair.op("investigation-disarm", {"service": first, "path": str(pair.by[first].conf)})["restored"] is True
+        reply = pair.op("investigation-disarm", {"service": second, "path": str(pair.by[second].conf)})
+        assert (
+            reply["error"] == "bad-state"
+            and (pair.state_dir / f"investigation-{second}.json").read_text(encoding="utf-8") == "{ nope"
+        )
+
+    def test_self_restore_now_restores_both_without_waiting(self, pair):
+        pair.both_at_debug()
+        pair.arm("dhcp4", 60)
+        pair.arm("dhcp6", 600)
+        out = pair.tick("--now")
+        assert out["ok"] is True and out["checked"] == 2
+        assert out["restored"] == [{"service": "dhcp4", "how": "reload"}, {"service": "dhcp6", "how": "reload"}]
+        for service, host in pair.by.items():
+            state = host.state()
+            assert host.config() == RESTORED[service] and state["restored_at"] and state["evidence"] == "config-get", (
+                service
+            )
+            assert state["verified_by_build"] == 24 and host.signals == [(host.main_pid, pair.helper._SIGHUP)]
+
+    @EACH_WAY
+    def test_a_restore_that_fails_for_one_is_not_the_failure_of_the_next(self, pair, first, second):
+        pair.both_at_debug()
+        pair.arm(first, -1)
+        pair.arm(second, -1)
+        pair.by[first].kea_test = (False, {"ok": False, "error": "testerror", "detail": "unknown parameter"})
+        out = pair.tick()
+        assert out["ok"] is False and pair.h4.last_code == 1, "a failed restore is a failed unit"
+        assert out["restored"] == [{"service": second, "how": "reload"}] and [f["service"] for f in out["failed"]] == [
+            first
+        ]
+        assert pair.by[first].state()["restored_at"] is None and pair.by[first].state()["attempts"] == 1
+        assert pair.by[second].state()["attempts"] == 0 and pair.by[second].state()["last_error"] is None
+        pair.by[first].kea_test = (True, {"ok": True})
+        assert pair.tick()["restored"] == [{"service": first, "how": "reload"}]
+
+    @EACH_WAY
+    def test_the_one_restart_of_one_is_not_spent_from_the_budget_of_the_next(self, pair, first, second):
+        pair.both_at_debug()
+        pair.arm(first, -1)
+        pair.arm(second, -1)
+        pair.by[first].reload_mode = "silent"  # the first daemon ignores the SIGHUP: it gets its ONE restart
+        out = pair.tick()
+        assert sorted((r["service"], r["how"]) for r in out["restored"]) == sorted(
+            [(first, "restart"), (second, "reload")]
+        )
+        restarted = [c[1][1] for c in pair.calls if c[1][:1] == ["restart"]]
+        assert restarted == [pair.by[first].f.unit], "only the unit of the daemon that did not answer was restarted"
+        assert pair.by[first].state()["restarts"] == 1 and pair.by[second].state()["restarts"] == 0
+
+    def test_an_unreadable_directory_says_nothing_is_known_of_either(self, pair, monkeypatch):
+        pair.both_at_debug()
+        pair.arm("dhcp6", -1)
+        real, state_dir = os.listdir, str(pair.state_dir)
+        monkeypatch.setattr(
+            os,
+            "listdir",
+            lambda path=".": (
+                (_ for _ in ()).throw(PermissionError(13, "Permission denied"))
+                if str(path) == state_dir
+                else real(path)
+            ),
+        )
+        out = pair.tick()
+        assert out["ok"] is False and [f["service"] for f in out["failed"]] == ["dhcp4", "dhcp6"]
+        assert all("the state directory cannot be read" in f["error"] for f in out["failed"])
+
+
+@only_kea_dhcp4
+class TestOneDaemonsEvidenceIsNeverTheNextDaemons:
+    """Build 24 (Q283, INV-007 and INV-010 for two daemons). kea-dhcp4 and kea-dhcp6 may write ONE log file (pass/q283/m6/FACTS.md F36) and may both have a control socket: a completion
+    id, a refusal or an answer of one daemon never verifies, and never fails, the restore of the next."""
+
+    def _one_log(self, pair):
+        pair.h6.log = pair.h4.log  # both loggers name the same file
+
+    @EACH_WAY
+    def test_the_completion_id_of_one_in_a_shared_log_does_not_verify_the_restore_of_the_next(
+        self, pair, first, second, monkeypatch
+    ):
+        self._one_log(pair)
+        pair.both_at_debug()
+        victim, noisy = pair.by[first], pair.by[second]
+        pair.arm(first, -1)
+        victim.socket_mode, victim.reload_mode, victim.restart_mode = "absent", "silent", "same_pid"
+        real_kill = victim._kill
+
+        def the_next_daemon_reloads_just_then(pid, sig):
+            real_kill(pid, sig)
+            tag = f"[{noisy.f.logger}.{noisy.service}/1] {noisy.f.prefix}"
+            victim._append(
+                f"2026-10-10 12:00:00.001 INFO  {tag}_DYNAMIC_RECONFIGURATION initiate server reconfiguration using file: y",
+                f"2026-10-10 12:00:00.095 INFO  {tag}_DYNAMIC_RECONFIGURATION_SUCCESS dynamic server reconfiguration succeeded with file: y",
+            )
+
+        monkeypatch.setattr(victim, "_kill", the_next_daemon_reloads_just_then)
+        out = pair.tick()
+        assert out["restored"] == [] and out["failed"][0]["service"] == first
+        state = victim.state()
+        assert state["restored_at"] is None and "evidence" not in state and state["restarts"] == 1, (
+            "its own daemon never said so: the one restart was spent and it is still unresolved"
+        )
+        assert "the reload started" not in state["last_error"], (
+            "nor is the next daemon's START line quoted as this one's"
+        )
+
+    @EACH_WAY
+    def test_the_refusal_id_of_one_in_a_shared_log_does_not_fail_the_restore_of_the_next(
+        self, pair, first, second, monkeypatch
+    ):
+        self._one_log(pair)
+        pair.both_at_debug()
+        mine, noisy = pair.by[first], pair.by[second]
+        pair.arm(first, -1)
+        mine.socket_mode = "absent"  # log evidence only
+        real_kill = mine._kill
+
+        def the_next_daemon_refuses_a_file_just_then(pid, sig):
+            tag = f"[{noisy.f.logger}.{noisy.service}/1] {noisy.f.prefix}"
+            mine._append(
+                f"2026-10-10 12:00:00.000 ERROR {tag}_CONFIG_LOAD_FAIL configuration error using file: y",
+                f"2026-10-10 12:00:00.000 FATAL {tag}_DYNAMIC_RECONFIGURATION_FAIL dynamic server reconfiguration failed with file: y",
+            )
+            real_kill(pid, sig)
+
+        monkeypatch.setattr(mine, "_kill", the_next_daemon_refuses_a_file_just_then)
+        out = pair.tick()
+        assert out["ok"] is True and out["restored"] == [{"service": first, "how": "reload"}]
+        assert mine.state()["evidence"] == "log" and mine.restarts() == []
+
+    @EACH_WAY
+    def test_an_answer_that_carries_the_section_of_the_next_daemon_is_not_an_answer(
+        self, pair, first, second, monkeypatch
+    ):
+        """A socket that turned out to be the other daemon's (a copied `control-sockets` block): its `config-get` has no section of the daemon being restored."""
+        pair.both_at_debug()
+        mine, theirs = pair.by[first], pair.by[second]
+        theirs.daemon_runs(
+            RESTORED[second]
+        )  # the daemon that answers is at its own plain level: nothing about it says DEBUG
+        monkeypatch.setattr(pair.helper, "_ask_daemon", lambda spec, command: theirs._ask(spec, command))
+        assert pair.helper._daemon_logger_now(("unix", mine.sock), first) is None
+        assert pair.helper._daemon_logger_now(("unix", theirs.sock), second)["present"] is True, (
+            "the control: its own daemon is read"
+        )
+        pair.arm(first, -1)
+        mine.reload_mode = "applied_hidden"  # the completion line is hidden and the socket is not this daemon's: nothing may call it done but the restart
+        out = pair.tick()
+        assert out["restored"] == [{"service": first, "how": "restart"}] and mine.state()["evidence"] == "process"
+
+    def test_the_ids_of_kea_dhcp6_are_kea_dhcp4s_with_the_prefix_and_no_id_is_in_both(self, helper):
+        four, six = helper._INV_IDS["dhcp4"], helper._INV_IDS["dhcp6"]
+        assert four == {
+            "ok": helper._RELOAD_OK_IDS,
+            "started": helper._RELOAD_STARTED_IDS,
+            "fail": helper._RELOAD_FAIL_IDS,
+            "start_fail": helper._START_FAIL_IDS,
+        }, "kea-dhcp4's are the four tuples build 23 read (tests/kea_compat/test_log_levels.py reads them by name)"
+        assert six == {
+            "ok": ("DHCP6_DYNAMIC_RECONFIGURATION_SUCCESS",),  # pass/q283/m6/FACTS.md F26
+            "started": ("DHCP6_DYNAMIC_RECONFIGURATION",),  # F26
+            "fail": ("DHCP6_DYNAMIC_RECONFIGURATION_FAIL", "DHCP6_CONFIG_LOAD_FAIL"),  # F28
+            "start_fail": ("DHCP6_CONFIG_LOAD_FAIL", "DHCP6_INIT_FAIL", "DHCP6_SERVER_FAILED"),  # F29, F30
+        }
+        assert {k: tuple(i.replace("DHCP4_", "DHCP6_") for i in v) for k, v in four.items()} == six
+        for kind in four:
+            for line in (f"x {i} y" for i in four[kind]):
+                assert helper._find_id([line], six[kind]) is None
+            for line in (f"x {i} y" for i in six[kind]):
+                assert helper._find_id([line], four[kind]) is None
+        assert helper._find_id(["x DHCP6_DYNAMIC_RECONFIGURATION_SUCCESS y"], six["started"]) is None, (
+            "the START id is a whole word: the completion line is not a start"
+        )
+
+
+@only_kea_dhcp4
+class TestARecordBelongsToTheDaemonItsFileNameSays:
+    """Build 24 (Q283, INV-014 for two daemons)."""
+
+    @EACH_WAY
+    def test_a_record_that_names_the_next_daemon_is_bad_state_and_is_never_acted_on(self, pair, first, second):
+        pair.both_at_debug()
+        pair.arm(first, -1)
+        (pair.state_dir / f"investigation-{second}.json").write_bytes(
+            pair.record_bytes(first)
+        )  # a copy under the other name: `service` says `first`
+        (pair.state_dir / f"investigation-{first}.json").unlink()
+        pair.settled()
+        out = pair.tick()
+        assert out["restored"] == [] and [f["service"] for f in out["failed"]] == [second]
+        assert pair.by[first].config() == AT_DEBUG[first] and pair.untouched(first) and pair.untouched(second)
+        assert pair.op("investigation-status", {"service": second})["error"] == "bad-state"
+        assert pair.helper._state_usable(json.loads(pair.record_bytes(second)), first) is True, (
+            "the control: under its own name it is a record"
+        )
+
+    @posix  # (the name of a file is read with `posixpath`: these are paths on the Kea host)
+    def test_a_kea_dhcp6_session_is_never_armed_on_or_restored_from_the_file_that_carries_kea_dhcp4s_name(self, pair):
+        pair.both_at_debug()
+        payload = {
+            "service": "dhcp6",
+            "path": str(pair.h4.conf),
+            "until": (NOW + timedelta(minutes=5)).isoformat(),
+            "restore": dict(RESTORE),
+        }
+        assert pair.op("investigation-arm", payload) == {
+            "ok": False,
+            "error": "not-allowed",
+            "helper_version": 7,
+            "helper_build": 24,
+        }
+        assert (
+            pair.op("investigation-disarm", {"service": "dhcp6", "path": str(pair.h4.conf)})["error"] == "not-allowed"
+        )
+        assert not pair.state_dir.exists() and pair.calls == [] and pair.untouched("dhcp4") and pair.untouched("dhcp6")
+
+    def test_a_custom_file_name_names_no_daemon_and_kea_dhcp6s_own_check_is_what_refuses_a_kea_dhcp4_file(self, pair):
+        custom = pair.h4.conf_dir / "site.conf"
+        custom.write_text(json.dumps(AT_DEBUG["dhcp4"]), encoding="utf-8")
+        payload = {
+            "service": "dhcp6",
+            "path": str(custom),
+            "until": (NOW + timedelta(minutes=5)).isoformat(),
+            "restore": dict(RESTORE),
+        }
+        reply = pair.op("investigation-arm", payload)
+        assert (
+            reply["ok"] is False
+            and reply["error"] == "testerror"
+            and not (pair.state_dir / "investigation-dhcp6.json").exists()
+        )
+        assert json.loads(custom.read_text(encoding="utf-8")) == AT_DEBUG["dhcp4"]
+
+
+@only_kea_dhcp4
+class TestBuild24AddsNoOpNoUnitAndNoDaemonNameOutsideItsTables:
+    """Build 24 (Q283). What did NOT change, and the whole-file source rule that keeps a third `"Dhcp4"` from being typed into the restore."""
+
+    def test_the_two_timer_units_are_the_bytes_build_23_installed(self, helper):
+        import hashlib
+
+        assert (
+            hashlib.sha256(helper._TIMER_SERVICE_TEXT.encode()).hexdigest()
+            == "82c230ca5d863226fef9a926be10136b88296fe438b72a2f9f1c37f9c221d962"
+        )
+        assert (
+            hashlib.sha256(helper._TIMER_TEXT.encode()).hexdigest()
+            == "d8f825ff53c10b9be274d0fc339a429a984895a863256b35e92033c680c0383c"
+        )
+        assert helper._TIMER_NAME == "jen-kea-investigation", (
+            "a host armed by build 23 is not asked to rewrite a unit or to `daemon-reload` by build 24"
+        )
+
+    def test_there_are_eighteen_ops_and_two_state_files(self, helper):
+        assert len(helper._OPS) == 18 and helper.HELPER_BUILD == 24
+        assert (
+            sorted(helper._INV_SECTIONS) == sorted(helper._INV_LOGGERS) == sorted(helper._INV_IDS) == ["dhcp4", "dhcp6"]
+        )
+        assert [helper._state_path(s).rsplit("/", 1)[-1].rsplit("\\", 1)[-1] for s in ("dhcp4", "dhcp6")] == [
+            "investigation-dhcp4.json",
+            "investigation-dhcp6.json",
+        ]
+        for name, matches in (
+            ("investigation-dhcp4.json", True),
+            ("investigation-dhcp6.json", True),
+            ("investigation-d2.json", False),
+            ("investigation-dhcp6.json\n", False),
+        ):
+            assert bool(helper._STATE_FILE_RE.fullmatch(name)) is matches, name
+
+    def test_no_function_of_the_investigation_half_names_a_daemon_itself(self):
+        """The whole file, by `ast`: from `_restore_logger` to `_self_restore` (and every function between them) no string constant in a function BODY is a section, a logger or an id
+        of one daemon, and the two service names are spelled in only the functions whose job is to tell kea-dhcp4's build-23 call from kea-dhcp6's."""
+        import ast
+
+        tree = ast.parse(_SCRIPT.read_text(encoding="utf-8"))
+        functions = [n for n in tree.body if isinstance(n, ast.FunctionDef)]
+        names = [f.name for f in functions]
+        half = functions[names.index("_restore_logger") : names.index("_self_restore") + 1]
+        assert len(half) >= 40 and {
+            "_reload_daemon",
+            "_arm_locked",
+            "_reverify",
+            "_daemon_logger_now",
+            "_state_usable",
+        } <= {f.name for f in half}
+        may_spell_a_service = {"_inv_socket", "_inv_logger_now", "_names_the_other_daemons_file"}
+        found = []
+        for function in half:
+            for node in function.body:
+                for sub in ast.walk(node):
+                    if not (isinstance(sub, ast.Constant) and isinstance(sub.value, str)):
+                        continue
+                    if sub is getattr(function.body[0], "value", None):
+                        continue  # the docstring
+                    text = sub.value
+                    if any(w in text for w in ("Dhcp4", "Dhcp6", "kea-dhcp4", "kea-dhcp6", "DHCP4_", "DHCP6_")):
+                        found.append((function.name, text[:50]))
+                    if text in ("dhcp4", "dhcp6") and function.name not in may_spell_a_service:
+                        found.append((function.name, text))
+        assert found == []
+
+    @pytest.mark.parametrize(
+        ("address", "four", "six"),
+        [
+            (None, "127.0.0.1", "::1"),
+            ("0.0.0.0", "127.0.0.1", "127.0.0.1"),
+            ("::", "::1", "::1"),
+            ("::1", "::1", "::1"),
+            ("127.0.0.1", "127.0.0.1", "127.0.0.1"),
+        ],
+    )
+    def test_an_http_socket_with_no_address_is_asked_where_that_daemon_listens(self, helper, address, four, six):
+        """kea-dhcp4 listens on 127.0.0.1 and kea-dhcp6 on [::1] when the socket names no address, and kea-dhcp6 does not answer on 127.0.0.1 (pass/q283/m6/FACTS.md F32)."""
+        entry = {
+            "socket-type": "http",
+            "socket-port": 8000,
+            "authentication": {"type": "basic", "clients": [{"user": "jen", "password": "pw"}]},
+        }
+        if address is not None:
+            entry["socket-address"] = address
+        assert helper._control_socket({"Dhcp4": {"control-sockets": [entry]}})[0] == ("http", (four, 8000, "jen", "pw"))
+        assert helper._control_socket({"Dhcp6": {"control-sockets": [entry]}}, service="dhcp6")[0] == (
+            "http",
+            (six, 8000, "jen", "pw"),
+        )
+        assert helper._control_socket({"Dhcp4": {"control-sockets": [entry]}}, service="dhcp6")[0] is None, (
+            "kea-dhcp4's block is not kea-dhcp6's socket"
+        )

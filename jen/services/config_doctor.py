@@ -30,6 +30,7 @@ from jen.services import kea_config_edit as _edit
 from jen.services import kea_config_view as _view
 from jen.services import kea_log_trace as _klt
 from jen.services import kea_readiness as _readiness
+from jen.services import kea_settings_names as _names
 from jen.services import pools as _pools_mod
 from jen.services.netutil import ip_to_int
 
@@ -829,17 +830,26 @@ def _check_config_transport6(jen_cfg, section: str) -> list[Finding]:
                 f"[{section}] config_transport6 is `api` (kea-dhcp6 on Live API), but this server has no kea-dhcp6 address, so a change to kea-dhcp6 cannot be sent: the whole change set stops with an error.",
                 f"[{section}] api6_url" if section != "kea" else "[kea6] api_url",
                 fix_url="/settings/kea",
-                why="Live API asks the daemon itself; without kea-dhcp6's address there is nothing to ask. Add it (Settings → Kea → Kea6 Control Socket), or switch kea-dhcp6 back to File over SSH from its block of the Write mode card.",
+                why=f"Live API asks the daemon itself; without kea-dhcp6's address there is nothing to ask. Add it ({_names.no_dhcp6_address_where(section == 'kea')}), or switch kea-dhcp6 back to File over SSH from its block of the Write mode card.",
             )
         )
     raw = jen_cfg.get(section, "config_transport", fallback="", raw=True).strip()
-    if raw not in ("", "api", "file"):
+    ssh = jen_cfg.get(
+        "kea_ssh" if section == "kea" else section, "host" if section == "kea" else "ssh_host", fallback="", raw=True
+    ).strip()
+    # (Q283, F1) Read-only is one reading (`kea_api_config.server_is_read_only`): an `off` or a value that reads as `off`, and equally a server with no write path for kea-dhcp4 at all
+    if raw != "api" and not (raw in ("", "file") and ssh):
+        how = (
+            f"[{section}] config_transport is {raw!r}"
+            if raw not in ("", "file")
+            else f"this server has no SSH host and [{section}] config_transport is {raw or 'not set'!r}"
+        )
         out.append(
             _finding(
                 "config-transport6-under-read-only",
                 "info",
                 "kea-dhcp6's write mode changes nothing on a Read-only server",
-                f"[{section}] config_transport6 is `api`, but [{section}] config_transport is {raw!r}, which reads as Read-only for both daemons: nothing is written to kea-dhcp6 either.",
+                f"[{section}] config_transport6 is `api`, but {how}, which reads as Read-only for both daemons: nothing is written to kea-dhcp6 either.",
                 f"[{section}] config_transport6",
                 fix_url="/settings/kea",
                 why="A server's Read-only covers kea-dhcp4 and kea-dhcp6.",

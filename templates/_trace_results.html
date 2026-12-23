@@ -1,4 +1,4 @@
-<div id="trace-results"{% if watching %} hx-get="/tools/trace?mac={{ mac|urlencode }}&server={{ server_id }}&lines={{ lines }}&watch=1&t={{ next_t }}" hx-trigger="every {{ watch_step }}s" hx-headers='{"X-Jen-Poll": "1"}' hx-target="#trace-results" hx-swap="outerHTML"{% endif %}>
+<div id="trace-results"{% if watching %} hx-get="/tools/trace?mac={{ mac|urlencode }}{{ v6_query }}&server={{ server_id }}&lines={{ lines }}&watch=1&t={{ next_t }}" hx-trigger="every {{ watch_step }}s" hx-headers='{"X-Jen-Poll": "1"}' hx-target="#trace-results" hx-swap="outerHTML"{% endif %}>
 {% if error %}
 <div class="alert alert-error">{{ error }}</div>
 {% elif groups is not none %}
@@ -20,19 +20,19 @@
 {% endif %}
 
 <div class="card">
-    <div class="card-header"><span class="card-title">{{ icon("search-code") }} What Kea logged — {{ total_events|plural('line') }}</span></div>
+    <div class="card-header"><span class="card-title">{{ icon("search-code") }} What Kea logged{% if v6 %} (DHCPv4, kea-dhcp4){% endif %} — {{ total_events|plural('line') }}</span></div>
     {% if not groups %}
-    <div style="text-align:center;padding:24px;color:var(--text-muted);">No lines in the scanned window name {{ mac }}. The client may not have talked to this server recently, or the lines are older than the window.</div>
+    <div class="u-3936d2">No lines in the scanned window name {{ mac }}. The client may not have talked to this server recently, or the lines are older than the window.</div>
     {% endif %}
     {% for g in groups %}
-    <div style="border-top:1px solid var(--border);padding:12px 0;">
+    <div class="u-e31007">
         <div style="display:flex;gap:10px;align-items:center;margin-bottom:6px;">
             <span class="badge {% if g.outcome == 'nak' %}badge-danger{% elif g.outcome in ('ack','offer') %}badge-reserved{% else %}badge-muted{% endif %}">{{ g.outcome }}</span>
             <span class="mono u-6cb285">{{ g.start.strftime('%Y-%m-%d %H:%M:%S') if g.start else '?' }}</span>
             {% if g.ip %}<span class="mono u-6cb285">{{ g.ip }}</span>{% endif %}
         </div>
         {% for e in g.events %}
-        <div style="font-size:13px;padding-left:12px;" title="{{ e.raw }}">
+        <div class="u-9f6c0a" title="{{ e.raw }}">
             <span class="mono u-5694e6">{{ e.ts.strftime('%H:%M:%S.%f')[:-3] if e.ts else '' }} {{ e.level }}</span>
             {{ e.summary }} <span class="mono u-5694e6">{{ e.id }}</span>
         </div>
@@ -40,5 +40,5 @@
     </div>
     {% endfor %}
 </div>
-{% endif %}
+{% endif %}{% if v6 %}{% include '_trace_results6.html' %}{% endif %}
 </div>

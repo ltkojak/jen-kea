@@ -201,6 +201,8 @@ SUBNET6_MAP: dict = {}  # {subnet_id: {"name": str, "cidr": str}} — v5.0
 DDNS_LOG: str = "/var/log/kea/kea-ddns.log"
 # v5.48.0 (Q49) — kea-dhcp4's own log, tailed by the client trace page
 DHCP4_LOG: str = "/var/log/kea/kea-dhcp4.log"
+# Q283 (D14) - kea-dhcp6's own log, the fallback of `kea_log_trace.log_path_for(cfg, "dhcp6")`; [kea6] dhcp6_log_path, assigned only by AppConfig.apply
+DHCP6_LOG: str = "/var/log/kea/kea-dhcp6.log"
 # v5.68.0-beta.5 (Q140) - [alerts] client_problem_threshold: how many times in an hour a client must have the same kind of DHCP
 # trouble before the client_problems alert fires (once per client and kind per day). Optional; 3 when absent or unreadable.
 CLIENT_PROBLEM_THRESHOLD: int = 3

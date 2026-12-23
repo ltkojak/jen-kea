@@ -435,6 +435,11 @@ ALLOWLIST: list[tuple[str, str, str]] = [
     ("jen/services/investigation_logging.py", '"signalled"', _HELPER),
     ("tests/test_kea_helper_investigation.py", '"signalled"', _HELPER),
     (
+        "tests/kea_compat/test_q283_helper6.py",
+        '"signalled"',
+        _HELPER + "; the real helper's own answer, compared whole",
+    ),
+    (
         "tests/_investigation_world.py",
         '"signalled"',
         _HELPER + "; the fake models how the helper is observed, field for field",
@@ -804,6 +809,7 @@ class TestTheAllowlistIsLive:
             ("jen/services/investigation_logging.py", '"signalled"'),
             ("jen/services/provider_budget.py", "CancelledError"),
             ("tests/_investigation_world.py", '"signalled"'),
+            ("tests/kea_compat/test_q283_helper6.py", '"signalled"'),
             ("tests/test_credentials.py", "credentials_materialised"),
             ("tests/test_kea_helper_investigation.py", '"signalled"'),
         ]

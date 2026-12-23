@@ -456,14 +456,14 @@ def host_log_path(path) -> str:
     return ""
 
 
-def logger_file_outputs(cfg) -> list[str]:
-    """Every `output` of the `kea-dhcp4` logger in `cfg` (a whole `{"Dhcp4": ...}` config) that starts with "/" - the files the daemon says it writes, in order. Empty for
-    stdout, stderr, syslog and a config with no such logger. Not judged: `host_log_path` decides whether the host would read one."""
-    section = cfg.get("Dhcp4") if isinstance(cfg, dict) else None
+def logger_file_outputs(cfg, service: str = "dhcp4") -> list[str]:
+    """Every `output` of the `kea-dhcp4` (`service="dhcp6"`: `kea-dhcp6`) logger in `cfg` (a whole `{"Dhcp4": ...}` / `{"Dhcp6": ...}` config) that starts with "/" - the files the
+    daemon says it writes, in order. Empty for stdout, stderr, syslog and a config with no such logger. Not judged: `host_log_path` decides whether the host would read one."""
+    section = cfg.get(_edit._SERVICE_SECTION[service]) if isinstance(cfg, dict) else None
     loggers = section.get("loggers") if isinstance(section, dict) else None
     out = []
     for logger_entry in loggers if isinstance(loggers, list) else []:
-        if isinstance(logger_entry, dict) and logger_entry.get("name") == _edit.INVESTIGATION_LOGGER:
+        if isinstance(logger_entry, dict) and logger_entry.get("name") == _edit.investigation_logger(service):
             for option in logger_entry.get("output-options") or []:
                 path = option.get("output") if isinstance(option, dict) else None
                 if isinstance(path, str) and path.startswith("/"):
@@ -471,16 +471,16 @@ def logger_file_outputs(cfg) -> list[str]:
     return out
 
 
-def log_path_for(cfg) -> str:
+def log_path_for(cfg, service: str = "dhcp4") -> str:
     """Where kea-dhcp4 writes the log Jen reads: the `kea-dhcp4` logger's first file output in `cfg` that the host's helper would read (`host_log_path`), else the
-    configured `[kea] dhcp4_log_path` when it would, else "". EVERY reader of the daemon's log goes through here - the Problems inbox sweep, Trace, Explain's log
+    configured `[kea] dhcp4_log_path` when it would, else "". For `service="dhcp6"` (Q283, D14) the same rule with the `kea-dhcp6` logger of a `Dhcp6` config and `[kea6] dhcp6_log_path`. EVERY reader of the daemon's log goes through here - the Problems inbox sweep, Trace, Explain's log
     evidence and the investigation arm (v5.68.0-beta.30 Q167 / beta.1 Q170 had the rule for the arm alone; the sweep read the configured path for 1447 sweeps of a host
     whose logger wrote to stdout). `cfg` None (the config could not be read) is the configured path."""
-    for path in logger_file_outputs(cfg):
+    for path in logger_file_outputs(cfg, service):
         accepted = host_log_path(path)
         if accepted:
             return accepted
-    return host_log_path(extensions.DHCP4_LOG)
+    return host_log_path(extensions.DHCP6_LOG if service == "dhcp6" else extensions.DHCP4_LOG)
 
 
 # ── changing where the log is (Q249, INV-017) ───────────────────────────────────────────────────────────────────────

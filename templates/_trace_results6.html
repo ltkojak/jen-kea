@@ -1,0 +1,49 @@
+{# Q283 (lane T): the DHCPv6 half of the trace - kea-dhcp6's own log for one DUID (or the DUIDs that hold an IPv6 address), grouped by packet. Included by
+   _trace_results.html only when the page was asked about a DUID or an IPv6 address with IPv6 on; carries no script (tests/test_csp.py). #}
+{% from '_investigate.html' import investigate_link %}
+{% from '_copy.html' import copy_cell %}
+<div id="trace-results-v6">
+{% if v6.error %}
+<div class="alert alert-error">{{ v6.error }}</div>
+{% elif v6.groups is not none %}
+<div class="form-hint u-da12f2">{{ v6.note }}
+    See the <a href="https://kea.readthedocs.io/en/latest/arm/logging.html" target="_blank" rel="noopener">Kea logging section</a> to raise the level.
+</div>
+<div class="card">
+    <div class="card-header"><span class="card-title">{{ icon("search-code") }} What Kea logged (DHCPv6, kea-dhcp6) — {{ v6.total_events|plural('line') }}</span></div>
+    {% if not v6.groups %}
+    <div class="u-3936d2">No lines in the scanned window name {{ (v6.duids + v6.addresses)|join(', ') }}. The client may not have talked to kea-dhcp6 recently, or the lines are older than the window.</div>
+    {% endif %}
+    {% for g in v6.groups %}
+    <div class="u-e31007">
+        <div style="display:flex;gap:10px;align-items:center;margin-bottom:6px;flex-wrap:wrap;">
+            <span class="badge {% if g.outcome == 'refused' %}badge-danger{% elif g.outcome in ('ack','offer') %}badge-reserved{% else %}badge-muted{% endif %}">{{ g.outcome }}</span>
+            <span class="mono u-6cb285">{{ g.start.strftime('%Y-%m-%d %H:%M:%S') if g.start else '?' }}</span>
+            {% if g.request or g.reply %}<span class="mono u-6cb285">{{ g.request or '?' }}{% if g.reply %} &rarr; {{ g.reply }}{% else %} &rarr; no answer logged{% endif %}</span>{% endif %}
+            {% for a in g.addresses %}<span class="u-6cb285">{{ copy_cell(a.ip) }}{% if a.iaid is not none %} (iaid {{ a.iaid }}){% endif %}</span>{% endfor %}
+            {% if v6.show_who and g.duid_text %}<span class="mono u-5694e6">{{ g.duid_text }}</span>{{ investigate_link("duid:" ~ g.duid, "icon") }}{% endif %}
+            {% if g.relays %}<span class="mono u-5694e6">via relay {{ g.relays[0].link }}</span>{% endif %}
+        </div>
+        {% if g.bare %}
+        <div class="form-hint" style="padding-left:12px;">Kea answered {{ g.request }} with {{ g.reply }}, and this log level shows no lease and no reason: a client with no subnet, a pool with nothing free and an IA Kea left empty all look like this. Raise kea-dhcp6 to debuglevel 55 (investigation logging) to see which.</div>
+        {% endif %}
+        {% for e in g.events %}{% if e.kind != 'detail' %}
+        <div class="u-9f6c0a" title="{{ e.raw }}">
+            <span class="mono u-5694e6">{{ e.ts.strftime('%H:%M:%S.%f')[:-3] if e.ts else '' }} {{ e.level }}</span>
+            {{ e.summary }} <span class="mono u-5694e6">{{ e.id }}</span>
+        </div>
+        {% endif %}{% endfor %}
+        {% set hidden = g.events|rejectattr('kind', 'ne', 'detail')|list|length %}
+        {% if hidden %}
+        <details style="padding-left:12px;font-size:12px;">
+            <summary class="u-5694e6">{{ hidden|plural('line') }} of detail</summary>
+            {% for e in g.events %}{% if e.kind == 'detail' %}
+            <div title="{{ e.raw }}"><span class="mono u-5694e6">{{ e.ts.strftime('%H:%M:%S.%f')[:-3] if e.ts else '' }} {{ e.level }}</span> {{ e.summary }} <span class="mono u-5694e6">{{ e.id }}</span></div>
+            {% endif %}{% endfor %}
+        </details>
+        {% endif %}
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+</div>

@@ -150,6 +150,8 @@ def rich6(own):
             "pools": [{"pool": "2001:db8:97::100 - 2001:db8:97::1ff"}],
             "pd-pools": [{"prefix": "2001:db8:9700::", "prefix-len": 48, "delegated-len": 56}],
         },
+        # (Q283, C12) a subnet with NO `pd-pools`, here and one in the shared network below: a key every subnet sends can never be recorded as a default, and Kea writes `pd-pools: []` into a subnet that has none
+        {"id": 99, "subnet": "2001:db8:99::/64", "pools": [{"pool": "2001:db8:99::100 - 2001:db8:99::1ff"}]},
     ]
     rich["shared-networks"] = [
         {
@@ -162,7 +164,12 @@ def rich6(own):
                     "subnet": "2001:db8:98::/64",
                     "pools": [{"pool": "2001:db8:98::100 - 2001:db8:98::1ff"}],
                     "pd-pools": [{"prefix": "2001:db8:9800::", "prefix-len": 48, "delegated-len": 56}],
-                }
+                },
+                {
+                    "id": 100,
+                    "subnet": "2001:db8:100::/64",
+                    "pools": [{"pool": "2001:db8:100::100 - 2001:db8:100::1ff"}],
+                },
             ],
         }
     ]

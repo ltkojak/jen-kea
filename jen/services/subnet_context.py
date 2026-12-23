@@ -76,9 +76,37 @@ def dhcp4_config(force: bool = False) -> dict | None:
     return None
 
 
+_cfg6_cache: dict = {"at": 0.0, "cfg": None}
+
+
+def dhcp6_config(force: bool = False) -> dict | None:
+    """(Q283) kea-dhcp6's inner `Dhcp6` map from a cached config-get, as `dhcp4_config()` is kea-dhcp4's, or None when kea-dhcp6
+    did not answer. Never raises, and never asks while IPv6 is off."""
+    with _cfg_lock:
+        if not force and _cfg6_cache["cfg"] is not None and time.monotonic() - _cfg6_cache["at"] < _CFG_TTL_S:
+            return _cfg6_cache["cfg"]
+    cfg = None
+    try:
+        from jen.services import kea6 as _kea6
+
+        if not _kea6.is_ipv6_enabled():
+            return None
+        r = _kea6.kea6_command("config-get")
+        if r.get("result") == 0:
+            cfg = (r.get("arguments") or {}).get("Dhcp6")
+    except Exception as e:
+        logger.warning(f"subnet_context: kea-dhcp6 config-get failed: {e}")
+    if isinstance(cfg, dict):
+        with _cfg_lock:
+            _cfg6_cache["cfg"], _cfg6_cache["at"] = cfg, time.monotonic()
+        return cfg
+    return None
+
+
 def invalidate_config_cache() -> None:
     with _cfg_lock:
         _cfg_cache["cfg"], _cfg_cache["at"] = None, 0.0
+        _cfg6_cache["cfg"], _cfg6_cache["at"] = None, 0.0
 
 
 def _ip_or_none(value: str):

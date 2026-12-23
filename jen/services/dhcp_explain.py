@@ -445,7 +445,10 @@ def _merge_options(levels: list[tuple[str, list[dict]]]) -> list[dict]:
                 "code": code,
                 "name": name,
                 # (Q282, C3) a text option is shown as the text Kea sends, as the Options page shows it
-                "data": _opts.text_from_kea(o.get("data", "")) if _opts.is_text_entry(o) else o.get("data", ""),
+                # (Q283, E6) and a text held as bytes (`csv-format` false hex, how a hosts database holds one with a comma or a backslash) as that text
+                "data": _opts.text_from_kea(o.get("data", ""))
+                if _opts.is_text_entry(o)
+                else (o.get("data", "") if _opts.hex_text(o) is None else _opts.hex_text(o)),
                 "source": source,
                 "overridden": (prev["overridden"] + [prev["source"]]) if prev else [],
             }

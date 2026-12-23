@@ -762,7 +762,9 @@ class TestHeartbeatStateNamesTheDaemon:
         with caplog.at_level("WARNING"):
             assert alerts.heartbeat_state(SRV, {"result": 0, "arguments": {"state": 7}}, " (kea-dhcp6)") == ""
         assert "ha-heartbeat from kea-a (kea-dhcp6): its state is a int, not what Kea sends" in caplog.text
-        assert "7" not in caplog.text.replace("kea-dhcp6", "")
+        assert "7" not in " ".join(caplog.messages).replace(
+            "kea-dhcp6", ""
+        )  # (Q283) the messages: caplog.text carries the source line number
 
 
 class TestTheLoopsQuestion:

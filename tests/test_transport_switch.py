@@ -588,3 +588,67 @@ class TestQ216TheSwitchAsksTheWritersQuestionsAndSaysWhenTheSettingFails:
         assert "cannot be read" in sw.switch(srv(daemon, "off"), "api", consents=ALL)["line"]
         assert "cannot be read" in sw.switch(srv(daemon, "api", ssh=True), "file", consents=ALL)["line"]
         assert written == []
+
+
+class TestTheSwitchToLiveApiSettlesAPendingRow:
+    """(Q283, lane S; the dead end) A settlement sends nothing to a daemon that is not in write mode Live API, and the switch asked `pending_block` first: a daemon left with a pending row in File
+    over SSH or Read-only could be neither settled nor switched back. The switch TO Live API now settles the row as part of the switch (`pending_block(..., switching_to="api")`), every other
+    question of the settlement asked as usual; a switch that cannot settle is refused with the settlement's line, as before."""
+
+    @pytest.fixture
+    def probes(self, monkeypatch):
+        """This daemon was in Live API when the change was sent: its readiness result and consent are on record (the settlement's gate reads them)."""
+        return world.install_probes(monkeypatch, valid=True)
+
+    def _row(self, daemon, store, *, carried):
+        """A pending row old enough to settle: `carried` - the daemon runs the change; else it shows the digest before it."""
+        server = srv(daemon, "api")
+        cfg, digest = api.read(server, "dhcp4", capture=False)
+        cand = copy.deepcopy(cfg)
+        cand["Dhcp4"]["valid-lifetime"] = 4242
+        store.record(5, "dhcp4", cand, digest, "a change nobody answered", hash_kind="kea", source="pending")
+        if carried:
+            daemon.set_running(cand["Dhcp4"])
+        daemon.commands.clear()
+        return cand
+
+    @pytest.mark.parametrize("current", ["off", "file"])
+    @pytest.mark.parametrize("carried", [False, True])
+    def test_the_switch_settles_the_row_and_goes_on(self, daemon, store, probes, written, current, carried):
+        self._row(daemon, store, carried=carried)
+        there = srv(daemon, current)
+        lines, settled = api.settle_pending(there, "dhcp4")
+        assert settled is False and "is no longer in write mode Live API" in lines[0], "the control: Settle it now"
+        assert "switch kea-dhcp4 on kea-e back to Live API on the Write mode card" in lines[0]
+        assert "config-set" not in daemon.commands and store.pending(5, "dhcp4") is not None
+        r = sw.switch(there, "api", consents=ALL, actor="root")
+        assert r["ok"] and "switched to Live API" in r["line"], r
+        assert daemon.commands.count("config-set") == 1, "the settlement's one set, of the document the daemon shows"
+        assert store.pending(5, "dhcp4") is None
+        assert written == [("kea_server_5", "config_transport", "api")]
+        assert (daemon.running["valid-lifetime"] == 4242) is carried
+
+    def test_a_switch_that_cannot_settle_is_refused_with_the_line(self, daemon, store, probes, written):
+        self._row(daemon, store, carried=False)
+        daemon.set_fails, daemon.set_fails_always = "the daemon will not take it", True
+        r = sw.switch(srv(daemon, "file"), "api", consents=ALL)
+        assert not r["ok"] and "refused its own configuration (the daemon will not take it)" in r["line"], r
+        assert "nothing was changed" in r["line"] and written == [] and store.pending(5, "dhcp4") is not None
+
+    def test_a_guard_of_the_settlement_still_refuses_the_switch(self, daemon, store, probes, written, monkeypatch):
+        self._row(daemon, store, carried=True)
+        monkeypatch.setattr(
+            "jen.services.investigation_logging.restore_window",
+            lambda server, now=None: "the host is restoring logging at T; try again after it",
+        )
+        r = sw.switch(srv(daemon, "off"), "api", consents=ALL)
+        assert not r["ok"] and "is not settled yet: the host is restoring logging" in r["line"], r
+        assert "config-set" not in daemon.commands and written == [] and store.pending(5, "dhcp4") is not None
+
+    def test_a_switch_to_file_passes_no_target_mode(self, daemon, store, probes, written, monkeypatch):
+        """Only the switch TO Live API reads its target: a daemon in Read-only switched to File over SSH is still not sent a set."""
+        host(monkeypatch, daemon)
+        self._row(daemon, store, carried=False)
+        r = sw.switch(srv(daemon, "off", ssh=True), "file", consents=ALL)
+        assert not r["ok"] and "is no longer in write mode Live API" in r["line"], r
+        assert "config-set" not in daemon.commands and written == []

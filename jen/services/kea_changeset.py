@@ -532,11 +532,14 @@ def _run_change_unlocked(
                         needs_hands=[name] if refused else [],
                         needs_hands_ids=[server.get("id")] if refused else [],
                     )
-                if service == "dhcp4":
+                if service in ("dhcp4", "dhcp6"):
                     # (Q216 BF6) the host's restore window is asked at PLAN, as the probe gate is: a mixed set inside it would write its file targets and then be refused by the api target
+                    # (Q283) kea-dhcp6 has a session of its own, so its window is asked of ITS entry
                     from jen.services import investigation_logging as _inv  # lazy: that module imports this one
 
-                    window = _inv.restore_window(server)
+                    window = (
+                        _inv.restore_window(server) if service == "dhcp4" else _inv.restore_window_for(server, service)
+                    )
                     if window:
                         lines.append(("error", f"❌ {name}: {window} (nothing was written to any server)"))
                         return ChangeSetResult("aborted", "investigation-on", lines)

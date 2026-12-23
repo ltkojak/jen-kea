@@ -10,6 +10,7 @@ Pure: runs under `--noconftest`.
 
 import ast
 import copy
+import inspect
 import json
 import logging
 import pathlib
@@ -67,7 +68,8 @@ def fake(monkeypatch, store, refusal):
 
 @pytest.fixture
 def server(fake):
-    return {"id": SID, "name": "kea-a", "api_url": fake.url, "api_user": "", "api_pass": ""}
+    # (Q283, lane S) the server is on Live API: a settlement sends its `config-set` to no other
+    return {"id": SID, "name": "kea-a", "api_url": fake.url, "api_user": "", "api_pass": "", "config_transport": "api"}
 
 
 def _candidate(cfg, lifetime=7200):
@@ -350,28 +352,58 @@ class TestAWriteTimeoutIsNeverOk:
         )
 
 
+def _hang_once(fake, command, when):
+    """(Q283, D2) The FIRST `command` hangs (`when`: "before" never runs it, "after" runs it and loses the reply); every later one is answered at once."""
+    fake.hang = {command: when}
+
+    def stop(f):
+        if f.commands.count(command) >= 2:
+            f.hang.pop(command, None)
+
+    fake.hooks[command] = stop
+
+
 class TestASetTimeoutIsAsked:
-    def test_applied_then_no_answer_continues(self, fake, server):
-        fake.hang = {"config-set": "after"}
+    """(Q283, D2) It was "asked": `config-get` after a set with no answer decided `set-failed`, `ok` or `unverified`. A set with no answer is now SENT AGAIN and only Kea's own answer to a set decides."""
+
+    def test_applied_then_no_answer_is_sent_again_and_continues(self, fake, server):
+        _hang_once(fake, "config-set", "after")
         result, _c, _d = _apply(server)
         assert result["ok"], result
         assert fake.file == fake.running and fake.running["valid-lifetime"] == 7200
+        assert fake.commands.count("config-set") == 2
 
-    def test_never_run_is_set_failed(self, fake, server):
+    def test_never_run_and_then_answered_is_the_answer(self, fake, server):
+        _hang_once(fake, "config-set", "before")
+        result, _c, _d = _apply(server)
+        assert result["ok"], result
+        assert fake.commands.count("config-set") == 2
+
+    def test_never_answered_needs_hands_though_the_daemon_shows_the_previous_configuration(self, fake, server):
+        # it was `test_never_run_is_set_failed`: a daemon that shows the previous configuration may have refused the set and lost its lease manager
         fake.hang = {"config-set": "before"}
         before = copy.deepcopy(fake.running)
-        result, _c, _d = _apply(server)
-        assert result["code"] == "set-failed" and fake.running == before
+        result, _c, digest = _apply(server)
+        assert result["code"] == "noanswer" and result["needs_hands"] and fake.running == before
+        assert result["before_hash"] == result["after_hash"] == digest
+        assert fake.commands.count("config-set") == api.SET_ATTEMPTS and "config-write" not in fake.commands
 
-    def test_neither_the_change_nor_the_one_before_is_unverified(self, fake, server):
+    def test_never_answered_needs_hands_though_the_daemon_shows_the_change(self, fake, server):
+        fake.hang = {"config-set": "after"}
+        result, _c, digest = _apply(server)
+        assert result["code"] == "noanswer" and result["needs_hands"] and not result["ok"]
+        assert result["before_hash"] == digest != result["after_hash"]
+        assert "config-write" not in fake.commands
+
+    def test_neither_the_change_nor_the_one_before_needs_hands_with_both_digests(self, fake, server):
         fake.hang = {"config-set": "before"}
         stranger = copy.deepcopy(fake.running)
         stranger["valid-lifetime"] = 5
 
         fake.hooks["config-set"] = lambda f: f.set_running(stranger)
         result, _c, _d = _apply(server)
-        assert result["code"] == "unverified" and result["needs_hands"]
-        assert result["before_hash"] and result["after_hash"]
+        assert result["code"] == "noanswer" and result["needs_hands"]
+        assert result["before_hash"] and result["after_hash"] and result["before_hash"] != result["after_hash"]
 
     def test_no_answer_to_the_question_either_is_noanswer(self, fake, server):
         fake.hang = {"config-set": "before"}
@@ -464,9 +496,15 @@ class TestThePendingRecord:
         notes = []
         fake.commands.clear()
         api.read(server, "dhcp4", capture=False, notes=notes)
-        assert fake.commands == ["config-get"] and notes and "never reached" in notes[0] and store.rows != []
+        assert (
+            fake.commands == ["config-get"] and notes and "does not show in the daemon" in notes[0] and store.rows != []
+        )
         lines, _settled = api.settle_pending(server, "dhcp4")
-        assert store.rows == [] and "never reached" in lines[0]
+        # (Q283, lane S) it is removed on Kea's ANSWER to a set of the daemon's own configuration, never on the digest alone
+        assert (
+            store.rows == [] and "accepted its own configuration again" in lines[0] and "never reached" not in lines[0]
+        )
+        assert fake.commands.count("config-set") == 1 and "config-write" not in fake.commands
 
     def test_neither_state_stays_pending_and_blocks_an_apply_but_not_a_restore(self, fake, server, store):
         _cfg, digest, _cand = self._pending(fake, server, store)
@@ -490,6 +528,364 @@ class TestThePendingRecord:
         fake.stopped = True
         assert api.read(server, "dhcp4", capture=False) == (None, None)
         assert store.pending(SID, "dhcp4") is not None
+
+
+class TestASettlementAsksKeaWithASet:
+    """(Q283, lane S; Fable's review of D2) The pending row a `noanswer` leaves - and the one left when Jen died between the set and the verify - was settled BY CONTENT two minutes later, by the
+    Plan of the next change: a digest equal to the row's BEFORE digest removed the row ("never reached the daemon") although after a refusal of kind (b) the daemon shows that digest and has no
+    lease manager, and `_carries` sent `config-write` although after a refusal of kind (c) the daemon carries a document it REFUSED. A settlement now asks Kea with a `config-set` and takes Kea's
+    answer. The stand-in is T11's (`set_fails_how`), no more capable; the same cells on real kea-dhcp4 and kea-dhcp6 are `pass/q283/s/real/`."""
+
+    def _left_by_no_answer(self, fake, server, how=None, when="after"):
+        """A change whose every `config-set` got no answer (`when`: "after" Kea acted and the reply was lost, "before" it never arrived): `noanswer`, the row stays. Then the fault is over."""
+        if how:
+            fake.set_fails, fake.set_fails_how = f"refused by Kea (case {how})", how
+        fake.hang = {"config-set": when}
+        result, cfg, digest = _apply(server)
+        assert result["code"] == "noanswer" and result["needs_hands"], result
+        fake.hang = {}
+        fake.commands.clear()
+        fake.received.clear()
+        return cfg, digest
+
+    def _sets(self, fake):
+        return [args["Dhcp4"] for command, args in fake.received if command == "config-set"]
+
+    @pytest.mark.parametrize("via", ["pending_block", "settle_pending"])
+    def test_b_a_daemon_with_no_lease_manager_is_given_its_own_configuration_and_serves_again(
+        self, fake, server, store, via
+    ):
+        cfg, digest = self._left_by_no_answer(fake, server, "b")
+        assert fake.digest() == digest and fake.lease_manager is False, (
+            "the digest before the change, and nobody is served"
+        )
+        if via == "pending_block":
+            assert api.pending_block(server, "dhcp4") == ""
+        else:
+            lines, settled = api.settle_pending(server, "dhcp4")
+            assert settled and "kea-dhcp4 on kea-a accepted its own configuration again" in lines[0], lines
+        assert self._sets(fake) == [cfg["Dhcp4"]], "one set, of the document config-get returned"
+        assert fake.lease_manager is True and fake._answer("lease4-get-all", {})["result"] == 0
+        assert store.rows == [] and "config-write" not in fake.commands and fake.digest() == digest
+
+    @pytest.mark.parametrize("via", ["pending_block", "settle_pending"])
+    def test_c_a_document_kea_refused_is_never_written_to_the_file_and_the_row_stays(self, fake, server, store, via):
+        cfg, digest = self._left_by_no_answer(fake, server, "c")
+        file_before = copy.deepcopy(fake.file)
+        assert fake.running["valid-lifetime"] == 7200 and fake.digest() != digest, "the daemon carries the candidate"
+        if via == "pending_block":
+            line = api.pending_block(server, "dhcp4")
+        else:
+            lines, settled = api.settle_pending(server, "dhcp4")
+            assert settled is False
+            line = lines[0]
+        assert "kea-dhcp4 on kea-a refused the change its configuration shows (refused by Kea (case c))" in line, line
+        assert "nothing was written to its file and the record stays" in line
+        assert "restore the revision you want from Config history" in line and "restart Kea on that host" in line
+        assert self._sets(fake) == [fake.running], "Kea was asked, with the document the daemon shows"
+        assert "config-write" not in fake.commands and fake.file == file_before
+        assert store.pending(SID, "dhcp4") is not None and [r["source"] for r in store.rows] == ["pending"]
+
+    def test_c_the_restore_the_line_names_supersedes_the_row(self, fake, server, store):
+        """The way out is one a control offers (CFG-007): a restore over a row the daemon CARRIES was refused ("settle the unresolved change first"), and the settlement now keeps that row. The
+        restore asks Kea the settlement's question; a refusal makes the row stale."""
+        cfg, digest = self._left_by_no_answer(fake, server, "c")
+        assert "refused the change" in api.pending_block(server, "dhcp4")
+        live, now = _plan(server)
+        fake.received.clear()
+        out = api.apply(server, "dhcp4", copy.deepcopy(cfg), now, "restore", source="restore", before_cfg=live)
+        assert out["ok"], out
+        assert [s["valid-lifetime"] for s in self._sets(fake)] == [7200, cfg["Dhcp4"]["valid-lifetime"]]
+        assert fake.running == cfg["Dhcp4"] and fake.file == fake.running and fake.digest() == digest
+        assert sorted(r["source"] for r in store.rows) == ["damaged", "restore"]
+
+    def test_a_restore_over_a_row_whose_set_is_not_answered_is_not_placed(self, fake, server, store):
+        cfg, _digest = self._left_by_no_answer(fake, server, "c")
+        live, now = _plan(server)
+        fake.hang = {"config-set": "before"}
+        out = api.apply(server, "dhcp4", copy.deepcopy(cfg), now, "restore", source="restore", before_cfg=live)
+        assert out["code"] == "unverified" and "the daemon did not answer" in out["detail"], out
+        assert store.pending(SID, "dhcp4") is not None and fake.commands.count("config-set") == api.SET_ATTEMPTS
+
+    def test_a_change_that_landed_is_proved_by_the_answer_and_written(self, fake, server, store):
+        self._left_by_no_answer(fake, server)
+        assert fake.running["valid-lifetime"] == 7200 and fake.file != fake.running
+        assert api.pending_block(server, "dhcp4") == ""
+        assert [c for c in fake.commands if c in ("config-set", "config-write")] == ["config-set", "config-write"]
+        assert fake.file == fake.running and [r["source"] for r in store.rows] == ["jen"]
+        assert store.rows[0]["sha256"] == fake.digest(), "the digest the set returned, which config-get then carried"
+
+    def test_a_change_that_never_arrived_is_removed_once_kea_accepts_its_own_configuration(self, fake, server, store):
+        cfg, digest = self._left_by_no_answer(fake, server, when="before")
+        assert fake.digest() == digest
+        assert api.pending_block(server, "dhcp4") == ""
+        assert self._sets(fake) == [cfg["Dhcp4"]] and store.rows == [] and "config-write" not in fake.commands
+
+    @pytest.mark.parametrize("damaged", [False, True])
+    def test_a_daemon_that_refuses_its_own_configuration_keeps_the_row_and_needs_a_person(
+        self, fake, server, store, damaged
+    ):
+        self._left_by_no_answer(fake, server, "b")
+        fake.set_fails_always = True
+        if damaged:
+            store.rows[0]["config"] = "{not json"
+        lines, settled = api.settle_pending(server, "dhcp4")
+        assert settled is False and store.pending(SID, "dhcp4") is not None, lines
+        assert "kea-dhcp4 on kea-a refused its own configuration (refused by Kea (case b))" in lines[0], lines
+        assert "the record stays and the daemon needs a person" in lines[0] and "restart it there" in lines[0]
+        assert "never reached" not in lines[0] and "removed" not in lines[0]
+        if not damaged:  # (a damaged row blocks the Plan with its own sentence and is settled from the card only)
+            assert "refused its own configuration" in api.pending_block(server, "dhcp4")
+
+    def test_a_set_of_its_own_configuration_that_is_never_answered_keeps_the_row(self, fake, server, store):
+        self._left_by_no_answer(fake, server, when="before")
+        fake.hang = {"config-set": "before"}
+        line = api.pending_block(server, "dhcp4")
+        assert (
+            f"kea-dhcp4 on kea-a did not answer config-set of its own configuration ({api.SET_ATTEMPTS} attempts)"
+            in line
+        )
+        assert "needs a person" in line and store.pending(SID, "dhcp4") is not None
+        assert fake.commands.count("config-set") == api.SET_ATTEMPTS
+
+    def test_a_set_of_the_candidate_that_is_never_answered_writes_nothing(self, fake, server, store):
+        self._left_by_no_answer(fake, server)
+        file_before = copy.deepcopy(fake.file)
+        fake.hang = {"config-set": "after"}
+        line = api.pending_block(server, "dhcp4")
+        assert "did not answer config-set of the change its configuration shows" in line, line
+        assert (
+            "config-write" not in fake.commands and fake.file == file_before and store.pending(SID, "dhcp4") is not None
+        )
+
+    def test_the_finish_carries_the_digest_the_set_returned_and_a_daemon_that_moved_is_not_finished(
+        self, fake, server, store
+    ):
+        """`apply` steps (5) to (7), one definition: the digest is the one the set ANSWERED, and `config-get` afterward must carry it."""
+        self._left_by_no_answer(fake, server)
+        stranger = copy.deepcopy(fake.running)
+        stranger["valid-lifetime"] = 3
+        fake.hooks["config-write"] = lambda f: f.set_running(stranger)
+        lines, settled = api.settle_pending(server, "dhcp4")
+        assert settled is False and "did not confirm it afterward" in lines[0] and "the record stays" in lines[0], lines
+        assert store.pending(SID, "dhcp4") is not None
+
+    # ── the guards: no `config-set` is sent to a daemon a write must not reach ──────────────────────────────────────────────
+
+    def _both_rows(self, fake, server, which):
+        """`before`: the daemon shows the digest before the change; `carried`: it carries the candidate."""
+        self._left_by_no_answer(fake, server, when="before" if which == "before" else "after")
+
+    def _nothing_sent_and_the_row_stays(self, fake, server, store, expect):
+        fake.commands.clear()
+        file_before = copy.deepcopy(fake.file)
+        lines, settled = api.settle_pending(server, "dhcp4")
+        assert settled is False and expect in lines[0], lines
+        assert lines[0].startswith("a change of ") and "is not settled yet: " in lines[0]
+        assert expect in api.pending_block(server, "dhcp4")
+        assert not any(c in fake.commands for c in ("config-set", "config-write")), fake.commands
+        assert store.pending(SID, "dhcp4") is not None and fake.file == file_before
+
+    @pytest.mark.parametrize("which", ["before", "carried"])
+    @pytest.mark.parametrize(
+        "mode",
+        [{"config_transport": "off"}, {"config_transport": "file", "ssh_host": "10.0.0.9"}, {"config_transport": ""}],
+    )
+    def test_a_server_no_longer_on_live_api_gets_no_set(self, fake, server, store, which, mode):
+        self._both_rows(fake, server, which)
+        server.update(mode)
+        self._nothing_sent_and_the_row_stays(
+            fake, server, store, "kea-dhcp4 on kea-a is no longer in write mode Live API"
+        )
+        line = api.settle_pending(server, "dhcp4")[0][0]
+        assert line.endswith("switch kea-dhcp4 on kea-a back to Live API on the Write mode card"), (
+            "the line names the way out"
+        )
+
+    @pytest.mark.parametrize("which", ["before", "carried"])
+    @pytest.mark.parametrize(
+        "mode",
+        [{"config_transport": "off"}, {"config_transport": "file"}, {"config_transport": ""}],
+    )
+    def test_the_switch_to_live_api_settles_the_row_of_a_daemon_in_any_mode(self, fake, server, store, which, mode):
+        """(Fable, on the dead end) the switch TO Live API passes the mode it is going to, and the settlement's first question reads it: the row is settled as part of the switch. Control: the
+        same call with no target mode is the refusal above."""
+        self._both_rows(fake, server, which)
+        server.update(mode)
+        assert "is no longer in write mode Live API" in api.pending_block(server, "dhcp4"), "the control"
+        assert not any(c in fake.commands for c in ("config-set", "config-write"))
+        assert api.pending_block(server, "dhcp4", switching_to="api") == ""
+        assert self._sets(fake) == [fake.running] and store.pending(SID, "dhcp4") is None
+        assert [r["source"] for r in store.rows] == ([] if which == "before" else ["jen"])
+
+    @pytest.mark.parametrize("which", ["before", "carried"])
+    def test_a_switch_asks_every_other_question_as_usual(self, fake, server, store, refusal, which):
+        self._both_rows(fake, server, which)
+        server["config_transport"] = "file"
+        refusal["text"] = "investigation logging is on for kea-a"
+        fake.commands.clear()
+        assert "investigation logging is on for kea-a" in api.pending_block(server, "dhcp4", switching_to="api")
+        assert not any(c in fake.commands for c in ("config-set", "config-write"))
+        assert store.pending(SID, "dhcp4") is not None
+
+    def test_one_caller_in_the_tree_passes_a_target_mode(self):
+        """Whole tree: `switching_to` is passed by `kea_transport_switch.switch` and by nobody else; inside this module it is only handed down (`pending_block` -> `_reconcile_pending` ->
+        `_settlement_waits`), and `settle_pending` (the card's Settle it now) has no such parameter."""
+        found = []
+        for base in ("jen", "plugins"):
+            for path in sorted((ROOT / base).rglob("*.py")):
+                tree = ast.parse(path.read_text(encoding="utf-8"))
+                for fn in ast.walk(tree):
+                    if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        continue
+                    for node in ast.walk(fn):
+                        if isinstance(node, ast.Call) and any(k.arg == "switching_to" for k in node.keywords):
+                            found.append(f"{path.stem}:{fn.name}")
+        assert sorted(found) == [
+            "kea_api_config:_reconcile_pending",
+            "kea_api_config:_reconcile_pending",
+            "kea_api_config:pending_block",
+            "kea_transport_switch:switch",
+        ], found
+        assert "switching_to" not in inspect.signature(api.settle_pending).parameters
+        assert "switching_to" not in inspect.signature(api.apply).parameters
+
+    @pytest.mark.parametrize("which", ["before", "carried"])
+    def test_an_investigation_session_gets_no_set(self, fake, server, store, refusal, which):
+        self._both_rows(fake, server, which)
+        refusal["text"] = "investigation logging is on for kea-a"
+        self._nothing_sent_and_the_row_stays(fake, server, store, "investigation logging is on for kea-a")
+
+    @pytest.mark.parametrize("which", ["before", "carried"])
+    def test_the_hosts_restore_window_gets_no_set(self, fake, server, store, monkeypatch, which):
+        self._both_rows(fake, server, which)
+        monkeypatch.setattr(
+            "jen.services.investigation_logging.restore_window",
+            lambda server, now=None: "the host restores logging at 12:00",
+        )
+        self._nothing_sent_and_the_row_stays(fake, server, store, "the host restores logging at 12:00")
+
+    @pytest.mark.parametrize("which", ["before", "carried"])
+    def test_a_closed_gate_gets_no_set(self, fake, server, store, probes, which):
+        self._both_rows(fake, server, which)
+        probes[SID] = {"at": "2026-01-01T00:00:00+00:00", "config_api": True, "consented_at": None}
+        self._nothing_sent_and_the_row_stays(fake, server, store, "readiness check")
+
+    def test_a_remembered_refusal_of_config_write_does_not_stop_a_settlement(self, fake, server, store):
+        self._left_by_no_answer(fake, server)
+        assert api.remember_refusal(server, "Permission denied")
+        assert "may not write its file" in api.probe_gate(server)
+        lines, settled = api.settle_pending(server, "dhcp4")
+        assert settled and "finished" in lines[0], lines
+
+    def test_what_somebody_added_since_the_change_is_still_there(self, fake, server, store):
+        """(Fable, deviation 4 changed) `_carries` is a subset match on KEYS (`_walk`): the daemon carries the candidate AND keys somebody added with a `config-set` of their own since (a
+        `user-context` at the top and in a subnet). The settlement sends the document the daemon SHOWS, so the additions stay in the daemon and reach the file; the candidate sent whole (the
+        control, `1bb52429`) took them out. (A list of another LENGTH - a subnet added - is not carried at all: the row is "unresolved" and nothing is sent, before and after.)"""
+        cfg, digest = _plan(server)
+        cand = _candidate(cfg)
+        store.record(SID, "dhcp4", cand, digest, "interrupted", hash_kind="kea", source="pending")
+        running = copy.deepcopy(cand["Dhcp4"])
+        running["user-context"] = {"added-by": "somebody"}
+        running["subnet4"][0]["user-context"] = {"site": "lab"}
+        fake.set_running(running)
+        assert "is live" in api.pending_note(server, "dhcp4"), "the daemon carries the change"
+        fake.received.clear()
+        lines, settled = api.settle_pending(server, "dhcp4")
+        assert settled and "was finished now" in lines[0], lines
+        assert self._sets(fake) == [running], "the document sent is the daemon's own, the addition in it"
+        assert fake.running["user-context"] == {"added-by": "somebody"} and fake.running["valid-lifetime"] == 7200
+        assert fake.running["subnet4"][0]["user-context"] == {"site": "lab"}
+        assert fake.file["user-context"] == {"added-by": "somebody"}, "and the file Kea wrote has it"
+        assert [r["source"] for r in store.rows] == ["jen"]
+
+    def test_a_restore_asks_with_the_document_the_daemon_shows(self, fake, server, store):
+        """`_stale_pending` sends what the daemon shows too: a restore over a live row is refused as before, and the daemon still has what somebody added."""
+        cfg, digest = _plan(server)
+        cand = _candidate(cfg)
+        store.record(SID, "dhcp4", cand, digest, "interrupted", hash_kind="kea", source="pending")
+        running = copy.deepcopy(cand["Dhcp4"])
+        running["user-context"] = {"added-by": "somebody"}
+        running["subnet4"][0]["user-context"] = {"site": "lab"}
+        fake.set_running(running)
+        fake.received.clear()
+        assert api._stale_pending(server, "dhcp4") == "live"
+        assert self._sets(fake) == [running] and fake.running["user-context"] == {"added-by": "somebody"}
+
+    def test_a_subnet_somebody_added_is_not_carried_and_nothing_is_sent(self, fake, server, store):
+        """The other half of the same fact: with a subnet added since, the daemon runs neither state; the row stays, no set is sent and the subnet is still there."""
+        cfg, digest = _plan(server)
+        store.record(SID, "dhcp4", _candidate(cfg), digest, "interrupted", hash_kind="kea", source="pending")
+        running = copy.deepcopy(_candidate(cfg)["Dhcp4"])
+        running["subnet4"].append({"id": 77, "subnet": "10.77.0.0/24", "pools": [{"pool": "10.77.0.10-10.77.0.20"}]})
+        fake.set_running(running)
+        fake.commands.clear()
+        lines, settled = api.settle_pending(server, "dhcp4")
+        assert settled is False and "is unresolved" in lines[0], lines
+        assert "config-set" not in fake.commands and any(x["id"] == 77 for x in fake.running["subnet4"])
+
+    # ── source: Kea is asked before a row is closed, wherever one is closed ────────────────────────────────────────────────
+
+    def test_no_row_is_removed_and_no_file_written_before_kea_answered_a_set(self):
+        """In `_reconcile_pending` every `_rev.discard`, `write_file` and `_rev.finish` sits BELOW a `_set_until_answered` whose reply the branch read with `_ok`, and the guards
+        (`_settlement_waits`) sit above each set."""
+        tree = ast.parse((ROOT / "jen/services/kea_api_config.py").read_text(encoding="utf-8"))
+        fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_reconcile_pending")
+
+        def lines(target):
+            return sorted(
+                n.lineno
+                for n in ast.walk(fn)
+                if isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", "")) == target
+            )
+
+        sets, waits = lines("_set_until_answered"), lines("_settlement_waits")
+        assert len(sets) == 2 and len(waits) == 2, (sets, waits)
+        assert waits[0] < sets[0] < waits[1] < sets[1], "each set is preceded by its own guards"
+        (discard,) = lines("discard")
+        assert sets[0] < discard < waits[1], "the row of a change that is not there is removed only after the first set"
+        assert all(line > sets[1] for line in lines("write_file") + lines("finish")), (
+            "the file and the finish follow the second"
+        )
+        assert len(lines("write_file")) == 1 and len(lines("finish")) == 1
+
+    def test_the_whole_tree_closes_a_pending_row_in_this_module_only(self):
+        """A fix to a definition is a fix to every use: `discard`, `discard_pending`, `mark_damaged` and `finish` of the revision store are called from `kea_api_config` and from nowhere
+        else under jen/ or plugins/ - no route and no other service settles a pending row by what it reads."""
+        found = {}
+        for base in ("jen", "plugins"):
+            for path in sorted((ROOT / base).rglob("*.py")):
+                rel = path.relative_to(ROOT).as_posix()
+                if rel == "jen/services/config_revisions.py":
+                    continue
+                for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                    if (
+                        isinstance(node, ast.Call)
+                        and isinstance(node.func, ast.Attribute)
+                        and node.func.attr in ("discard", "discard_pending", "mark_damaged", "finish")
+                        and "rev" in ast.unparse(node.func.value).lower()
+                    ):
+                        found.setdefault(rel, []).append(node.func.attr)
+        assert set(found) == {"jen/services/kea_api_config.py"}, found
+        assert sorted(found["jen/services/kea_api_config.py"]) == [
+            "discard",
+            "discard",
+            "discard_pending",
+            "finish",
+            "finish",
+            "mark_damaged",
+            "mark_damaged",
+        ], found
+
+    def test_every_caller_of_the_one_sender_of_config_set(self):
+        callers = TestTheModuleIsTheOneSender._callers("_set_until_answered")
+        assert callers == [
+            "kea_api_config:_reconcile_pending",
+            "kea_api_config:_reconcile_pending",
+            "kea_api_config:_stale_pending",
+            "kea_api_config:_undo",
+            "kea_api_config:apply",
+        ], callers
 
 
 class TestNoReplyOrPayloadIsLogged:
@@ -980,7 +1376,8 @@ class TestADamagedPendingRecord:
         _cfg_now, digest = _plan(server)
         self._damaged(fake, server, store, "{not json", sha=digest)
         lines, settled = api.settle_pending(server, "dhcp4")
-        assert settled and "never reached the daemon" in lines[0] and store.rows == []
+        assert settled and "is not in the daemon (its record was damaged)" in lines[0] and store.rows == []
+        assert "accepted its own configuration again" in lines[0] and fake.commands.count("config-set") == 1
 
     def test_a_store_that_cannot_change_the_row_is_not_settled(self, fake, server, store, monkeypatch):
         """Q217, second pass row 4: `settled` is what the store did, not what the code meant to do."""
@@ -1242,7 +1639,7 @@ class TestKeaWritesItsDefaultsOut:
 
     def test_a_set_that_applied_with_no_answer_is_recognized_though_the_daemon_expanded_it(self, fake, server):
         fake.expand = _expands
-        fake.hang = {"config-set": "after"}
+        _hang_once(fake, "config-set", "after")  # (Q283, D2) the set is sent again and Kea's answer to it is the proof
         cfg, digest = _plan(server)
         result = api.apply(server, "dhcp4", self._new_subnet(cfg), digest, "x", before_cfg=cfg)
         assert result["ok"], result
@@ -1269,7 +1666,7 @@ class TestKeaWritesItsDefaultsOut:
         store.record(SID, "dhcp4", candidate, digest, "interrupted", hash_kind="kea", source="pending")
         notes = []
         api.read(server, "dhcp4", capture=False, notes=notes)
-        assert notes and "never reached" in notes[0], notes
+        assert notes and "does not show in the daemon" in notes[0], notes
         api.settle_pending(server, "dhcp4")
         assert store.pending(SID, "dhcp4") is None
         assert len(fake.running["subnet4"]) == 2  # nothing was set, nothing was written
@@ -1897,7 +2294,9 @@ class TestARestoreOverALivePendingChangeIsRefused:
             out["detail"]
             == f"settle the unresolved change on {server['name']} first - Settle it now on its Write mode card"
         )
-        assert "config-set" not in fake.commands and "config-write" not in fake.commands
+        # (Q283, lane S) the one set is the question the settlement asks - the PENDING candidate, which Kea accepts: the row is live. The restore's own document is never sent
+        sets = [args["Dhcp4"]["valid-lifetime"] for command, args in fake.received if command == "config-set"]
+        assert sets == [7200] and "config-write" not in fake.commands
         assert len([r for r in store.rows if r["source"] == "pending"]) == 1, "no second row"
 
     def test_a_row_the_daemon_never_took_is_superseded_by_the_restore(self, fake, server, store):

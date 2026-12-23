@@ -1,0 +1,133 @@
+{% from '_investigate.html' import investigate_link %}
+{# Q283 - Explain for a DHCPv6 client: the result of dhcp_explain6.explain6, in the IPv4 result's structure where the meaning is the same
+   (_explain_result.html). Rendered only while IPv6 is on. Context: v6 (the result or none), v6_duid, v6_values, v6_provenance, v6_hint,
+   v6_exchange, v6_log_server, v6_log_view, v6_labels, v6_fields, v6_prefix, v6_how, v6_form (set only in the Investigation page's tab),
+   link_q and can_changes as in the IPv4 partial. #}
+{% for note in notes|default([]) %}<div class="alert alert-error">{{ note }}</div>{% endfor %}
+{% if v6 %}
+{% set stage_names = {'subnet':'Subnet selection','reservation':'Reservation','classes':'Client classes','subnet-guards':'Subnet guards','pools':'Address (IA_NA)','pd-pools':'Delegated prefix (IA_PD)','options':'Options and lifetimes'} %}
+<div class="card u-e25041" id="explain6-answer">
+    <div class="card-header"><span class="card-title">Answer</span>
+        <span class="u-865c33">DUID {{ v6_duid }}{% if v6.subnet %} · subnet {{ v6.subnet.id }} · {{ v6.subnet.cidr }}{% if v6.subnet.shared_network %} · shared network {{ v6.subnet.shared_network }}{% endif %}{% if v6_how %} · {{ v6_how }}{% endif %}{% endif %}</span>
+    </div>
+    <div class="form-row">
+        {% for kind, label in (('na', 'address (IA_NA)'), ('pd', 'delegated prefix (IA_PD)')) %}
+        {% set a = v6.answer[kind] %}
+        <div>
+            <div class="u-b5d358 mono">{% if a.value %}{{ a.value }}{% elif a.verdict == 'not-asked' %}not asked for{% elif a.status %}{{ a.status }}{% elif a.verdict == 'unknown' %}Jen cannot tell{% else %}{{ a.verdict }}{% endif %}</div>
+            <div class="u-865c33">{{ label }}{% if a.how %}: {{ a.how }}{% endif %}</div>
+        </div>
+        {% endfor %}
+        {% if v6.subnet %}
+        <div>
+            <div class="u-b5d358">{{ v6.answer.lifetime }} s / {{ v6.answer.preferred }} s</div>
+            <div class="u-865c33">valid-lifetime from {{ v6.answer.lifetime_from }}, preferred-lifetime from {{ v6.answer.preferred_from }}</div>
+        </div>
+        <div>
+            <div class="u-b5d358">{{ v6.options|length }}</div>
+            <div class="u-865c33">options configured for the reply</div>
+        </div>
+        {% endif %}
+        {% if v6.answer.hostname %}
+        <div>
+            <div class="u-b5d358">{{ v6.answer.hostname }}</div>
+            <div class="u-865c33">hostname</div>
+        </div>
+        {% endif %}
+    </div>
+    {% if v6.confidence.not_evaluable or v6.confidence.classes_undecided %}
+    <div class="alert alert-warning u-d6f2af">
+        {% if v6.confidence.not_evaluable %}Jen cannot evaluate this test (shown verbatim below): <strong>{{ v6.confidence.not_evaluable|join(', ') }}</strong>.{% endif %}
+        {% if v6.confidence.classes_undecided %} Undecided until you supply more: <strong>{{ v6.confidence.classes_undecided|join(', ') }}</strong>.{% endif %}
+        The answer above assumes those classes did not match.
+    </div>
+    {% endif %}
+    {% if v6_cannot_tell %}
+    <div class="alert alert-warning u-d6f2af" id="explain6-cannot-tell">
+        {% for line in v6_cannot_tell %}<div>{{ line }}</div>{% endfor %}
+    </div>
+    {% endif %}
+</div>
+
+<div class="card" id="explain6-inputs">
+    <div class="card-header"><span class="card-title">Inputs used</span>
+        <span class="u-865c33">each labeled by where Jen got it</span></div>
+    {% if v6_form %}
+    <form method="GET" action="{{ v6_form.action }}" autocomplete="off">
+        {% for k, v in v6_form.hidden.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+        <table class="rowlist">
+            <tbody>
+            <tr><td>{{ v6_labels.duid }}</td><td class="mono">{{ v6_duid }}</td><td class="u-865c33">the DUID you asked about</td></tr>
+            {% for f in v6_fields %}
+            {% set src = (v6_provenance|selectattr('field', 'equalto', f)|list|first) %}
+            <tr>
+                <td><label for="f6-{{ f }}">{{ v6_labels.get(f, f) }}</label></td>
+                <td><input id="f6-{{ f }}" type="text" name="{{ v6_prefix }}{{ f }}" class="mono" value="{{ v6_values[f] }}" autocapitalize="off" autocomplete="off" spellcheck="false"></td>
+                <td class="u-865c33">{% if src %}{{ src.label }}{% if src.when %} {{ src.when }}{% endif %}{% elif f in v6.missing_inputs %}needed to decide a class{% else %}not known{% endif %}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        <button type="submit" class="btn btn-sm btn-primary">{{ icon("compass") }} Explain again</button>
+    </form>
+    {% else %}
+    <table class="rowlist">
+        <tbody>
+        {% for p in v6_provenance %}
+        <tr><td>{{ v6_labels.get(p.field, 'MAC Kea can learn') }}</td><td class="mono">{{ p.value }}</td><td class="u-865c33">{{ p.label }}{% if p.when %} {{ p.when }}{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+    <p class="u-865c33">A relay you describe here is taken as the only relay between the client and Kea.</p>
+    {% if v6_exchange %}<p class="u-865c33" id="explain6-exchange">What was read from kea-dhcp6's log came from one exchange: the one at {{ v6_exchange.at }}, transaction {{ v6_exchange.tid }}, on {{ v6_exchange.server }}.{% if v6_exchange.before_config_change %} It was logged before the config last changed, so Kea may decide differently now.{% endif %}{% if not v6_exchange.complete %} That exchange shows no class list, no subnet and no packet dump: at INFO kea-dhcp6 logs the message and the interface it arrived on, and nothing about why.{% elif not v6_log_view.query %} It lists the classes and the subnet; the packet itself is logged only at debuglevel 55.{% endif %}</p>
+    {% elif v6_log_server %}<p class="u-865c33" id="explain6-exchange">kea-dhcp6's log on {{ v6_log_server }} does not show this client.</p>
+    {% elif v6_log_view.message %}<p class="u-865c33" id="explain6-exchange">{{ v6_log_view.message }}</p>{% endif %}
+    {% if v6_log_view.read_failures %}<p class="u-865c33" id="explain6-read-failures">{% for f in v6_log_view.read_failures %}{{ f.server }} could not be checked ({{ f.reason }}){% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
+    {% if v6_log_view.not_checked %}<p class="u-865c33" id="explain6-not-checked">{{ v6_log_view.not_checked|length|plural('server') }} could not be checked in time ({{ v6_log_view.not_checked|join(", ") }}).</p>{% endif %}
+    {% if v6_hint %}<p class="u-865c33" id="explain6-hint">{{ v6_hint }}</p>{% endif %}
+</div>
+
+{% for step in v6.steps %}
+<div class="card">
+    <div class="card-header">
+        <span class="card-title">{{ loop.index }}. {{ stage_names[step.stage] }}</span>
+        <span class="u-865c33">{{ step.verdict }}</span>
+    </div>
+    <p>{{ step.detail }}</p>
+    {% if step.evidence %}
+    <ul class="u-865c33">
+        {% for e in step.evidence %}<li class="mono">{{ e }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% for w in step.why_not %}
+    <p class="u-865c33"><strong>{{ 'Kea disagrees' if w.kind == 'disagreement' else 'Why not' }}:</strong> {{ w.text }}
+        {% if can_changes and link_q and w.element %} · <a href="{{ url_for('client.client_page', q=link_q, tab='changes', element=w.element) }}">config changes to this</a>{% endif %}
+        {% if w.investigate %} · {{ investigate_link(w.investigate, "button") }}{% endif %}</p>
+    {% endfor %}
+</div>
+{% endfor %}
+
+{% if v6.classes %}
+<div class="card u-41d7d7">
+    <div class="card-header u-69be76"><span class="card-title">Class expressions</span></div>
+    <div class="table-wrap">
+    <table>
+        <thead><tr><th>Class</th><th>Result</th><th>Expression</th><th>Why</th></tr></thead>
+        <tbody>
+        {% for c in v6.classes %}
+        <tr>
+            <td class="mono">{{ c.name }}</td>
+            <td class="u-865c33">
+                {% if not c.evaluable %}not evaluable{% elif c.matched %}matched{% elif c.matched is none %}undecided{% else %}no{% endif %}
+            </td>
+            <td class="mono">{{ c.expression or '—' }}</td>
+            <td class="u-865c33">{{ c.reason }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</div>
+{% endif %}
+{% endif %}

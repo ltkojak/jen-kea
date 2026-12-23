@@ -95,7 +95,7 @@ def _pair(f, state6=("hot-standby", "hot-standby"), state4=("hot-standby", "hot-
 
 
 class TestTheServersPage:
-    SENTENCE = b"These actions are sent to kea-dhcp4. kea-dhcp6's HA state is shown here and is not operated from Jen."
+    SENTENCE = b"These actions are sent to kea-dhcp4. kea-dhcp6's HA state is shown here and is not operated from Jen."  # (Q283, F7) once for the page
 
     def test_each_card_has_a_kea_dhcp6_ha_row_with_its_state_and_the_partners(self, logged_in_client, fake):
         _pair(fake, ("load-balancing", "partner-down"))
@@ -124,13 +124,11 @@ class TestTheServersPage:
         assert page.count(b"kea-dhcp6 HA Status") == 1, "only kea-a has a status block in this world"
         assert ("kea-a", "dhcp6", "status-get") in fake.calls
 
-    def test_the_sentence_stands_above_the_actions_for_an_admin_and_is_once_per_card_with_actions(
-        self, logged_in_client, fake
-    ):
+    def test_the_sentence_stands_above_the_actions_for_an_admin_and_is_once_for_the_page(self, logged_in_client, fake):
         _pair(fake)
         _on_and_probed(fake)
         page = logged_in_client.get("/servers").data
-        assert self.SENTENCE in page
+        assert page.count(self.SENTENCE) == 1
         assert page.index(self.SENTENCE) < page.index(b"Heartbeat</button>")
 
     def test_a_viewer_sees_the_state_and_no_action_and_no_sentence(self, client, db, fake):
@@ -413,7 +411,7 @@ class TestTheRestField:
 
 
 class TestTheMaintenancePage:
-    SENTENCE = b"These actions are sent to kea-dhcp4. kea-dhcp6's HA state is shown here and is not operated from Jen."
+    SENTENCE = b"These actions are sent to kea-dhcp4. kea-dhcp6's HA state is shown on the Servers page and is not operated from Jen."  # (Q283, F7)
 
     def _record(self, srv_id, state="hot-standby"):
         with jen_db() as jdb, jdb.cursor() as cur:
@@ -603,11 +601,12 @@ class TestIpv6Off:
 
 class TestTheServersPageShowsKeaDhcp6sWriteMode:
     """`jen/routes/servers.py`, the block commented "(Q282, T6)", and `templates/_write_mode_badge.html`: the twin row `Write mode (kea-dhcp6)` is drawn from
-    `capabilities.write_gate_for6`, which answers None while IPv6 is off or a server has no kea-dhcp6 address. kea-a has `config_transport6 = api`; kea-b has an
+    `capabilities.write_gate_for6`, which answers None while IPv6 is off or a server has no kea-dhcp6 address. kea-a has `config_transport6 = api` (and, Q283 F1, a write mode for kea-dhcp4: Live API); kea-b has an
     SSH host and no `config_transport6`, which is the file path (`kea_api_config.declared_transport(server, "dhcp6")`)."""
 
     @staticmethod
     def _world(f):
+        f.servers[0]["config_transport"] = "api"
         f.servers[0]["config_transport6"] = "api"
         f.servers[1]["ssh_host"] = "kea-b.example"
         _pair(f)

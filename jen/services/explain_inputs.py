@@ -144,3 +144,210 @@ def provenance(built: dict) -> list[dict]:
                 }
             )
     return rows
+
+
+# ── a DHCPv6 client (Q283) ───────────────────────────────────────────────────────────────────────────────────────────────────────
+#
+# `jen.services.dhcp_explain6.explain6()` takes the client as the PACKET it sends: its DUID, its own options and the relays it came
+# through. Each part is filled from the best source there is, and what was typed overrides it:
+#
+#     the hardware address Kea captured on a lease        → the MAC, when the DUID holds none        ("the current lease")
+#     the newest packet dump in kea-dhcp6's log (55)      → every option of the client, every relay  ("Kea's log (packet dump)")
+#     typed into the form                                 → interface, relay link-address, relay
+#                                                           interface-id, option 79, vendor class,
+#                                                           user class                               ("typed")
+#
+# The interface a packet arrived on is on kea-dhcp6's log at INFO, but it says how a client is selected only for a client that is
+# directly connected, and the log says that only in the dump ("No relays traversed"). So the interface is used from the log only with
+# a dump that shows no relay; otherwise it is typed. Nothing here is inferred from a lease's subnet.
+
+FIELDS6 = (
+    "duid",
+    "interface",
+    "link_address",
+    "interface_id",
+    "client_mac",
+    "vendor_enterprise",
+    "vendor_class",
+    "user_class",
+)
+TYPED6 = tuple(f for f in FIELDS6 if f != "duid")
+
+SOURCE_LABELS6 = {
+    "duid": "the DUID you asked about",
+    "duid-mac": "inside the DUID",
+    "lease": "the current lease",
+    "log-label": "Kea's log",
+    "log-packet": "Kea's log (packet dump)",
+    "typed": "typed",
+}
+
+
+def _text_or_hex(value: str) -> str:
+    """What a person types for bytes: `0x…` or colon hex is hex, anything else is text. Returned as hex."""
+    value = str(value or "").strip()
+    if value[:2].lower() == "0x":
+        return _li._hex_text(value[2:])
+    if ":" in value and _li._hex_text(value):
+        return _li._hex_text(value)
+    return value.encode("utf-8").hex()
+
+
+def _shown(hex_value) -> str:
+    """Bytes for the table: text when printable, else colon hex."""
+    body = _li._hex_text(hex_value or "")
+    if not body:
+        return ""
+    raw = bytes.fromhex(body)
+    return _li._printable(raw) if all(32 <= b < 127 for b in raw) else _colon_hex(body)
+
+
+def build6(
+    duid: str, *, given: dict | None = None, leases: list | None = None, log: dict | None = None, auto: bool = True
+) -> dict:
+    """The DHCPv6 client and its provenance.
+
+    `given`: the form's values (any of TYPED6; blanks are ignored). `leases`: the client's current IPv6 leases
+    (`client_subject.load_leases6_for` rows: `mac`, `mac_source`). `log`: `explain_context.read_log6`'s view ({"classes", "query",
+    "subnet", "interface"}; any may be None). `auto=False` turns the lease and the log off.
+
+    Returns {"client": the dict `explain6` takes, "values": {field: what the form shows}, "sources": {field: key of SOURCE_LABELS6},
+    "when": {field: "at <log timestamp>"}, "assigned": the class list for explain6(assigned_classes=) or None, "selected": for
+    explain6(selected_by_kea=) or None}."""
+    body = _li.norm_duid(duid)
+    client: dict = {"duid": body}
+    values = dict.fromkeys(FIELDS6, "")
+    values["duid"] = _colon_hex(body)
+    sources: dict[str, str] = {"duid": "duid"}
+    when: dict[str, str] = {}
+    assigned = selected = None
+    given = {k: str(v or "").strip() for k, v in (given or {}).items() if k in TYPED6 and str(v or "").strip()}
+
+    def note(field, value, source, at=""):
+        values[field], sources[field] = value, source
+        if at:
+            when[field] = f"at {at}"
+        else:
+            when.pop(field, None)
+
+    if auto:
+        log = log or {}
+        for lease in leases or []:
+            if lease.get("mac_source") == "hwaddr" and lease.get("mac"):
+                client["mac"], client["mac_source"] = str(lease["mac"]).lower(), "hwaddr"
+                break
+        classes = log.get("classes")
+        if classes:
+            assigned = {"classes": classes["classes"], "at": classes["at"]}
+            if classes.get("before_config_change"):
+                assigned["before_config_change"] = True
+        if log.get("subnet"):
+            selected = dict(log["subnet"])
+        query = log.get("query")
+        if query:
+            at = query["at"]
+            client.update(
+                options={int(c): v for c, v in query["options"].items()},
+                options_complete=True,
+                relays=[dict(r, options={int(c): v for c, v in r["options"].items()}) for r in query["relays"]],
+                wants=list(query.get("wants") or []) or ["na", "pd"],
+            )
+            if query.get("msgtype") is not None:
+                client["msgtype"] = query["msgtype"]
+            if client["relays"]:
+                nearest = client["relays"][-1]
+                note("link_address", nearest.get("link_address") or "", "log-packet", at)
+                if nearest["options"].get(18):
+                    note("interface_id", _shown(nearest["options"][18]), "log-packet", at)
+                if nearest["options"].get(79):
+                    note("client_mac", _colon_hex(nearest["options"][79][4:]), "log-packet", at)
+            elif log.get("interface"):
+                client["interface"] = log["interface"]
+                note("interface", log["interface"], "log-packet", at)
+            vendor = _li._hex_text(client["options"].get(16) or "")
+            if len(vendor) >= 8:
+                note("vendor_enterprise", str(int(vendor[:8], 16)), "log-packet", at)
+                if len(vendor) >= 12:
+                    size = int(vendor[8:12], 16)
+                    note("vendor_class", _shown(vendor[12 : 12 + 2 * size]), "log-packet", at)
+            user = _li._hex_text(client["options"].get(15) or "")
+            if len(user) >= 4:
+                note("user_class", _shown(user[4 : 4 + 2 * int(user[:4], 16)]), "log-packet", at)
+    # what was given overrides: it changes the packet the engine is given
+    if given:
+        options = dict(client.get("options") or {})
+        relays = [dict(r, options=dict(r["options"])) for r in client.get("relays") or []]
+        if given.get("interface"):
+            client["interface"] = given["interface"]
+            note("interface", given["interface"], "given")
+            if "link_address" not in given and "interface_id" not in given:
+                relays = []
+        if any(given.get(f) for f in ("link_address", "interface_id", "client_mac")):
+            if not relays:
+                # a relay known only from what was given: an option nobody given is unknown, not absent
+                relays = [{"link_address": "", "peer_address": "", "options": {}, "partial": True}]
+            nearest = relays[-1]
+            if given.get("link_address"):
+                nearest["link_address"] = given["link_address"]
+                note("link_address", given["link_address"], "given")
+            if given.get("interface_id"):
+                nearest["options"][18] = _text_or_hex(given["interface_id"])
+                note("interface_id", given["interface_id"], "given")
+            if given.get("client_mac"):
+                mac = "".join(ch for ch in given["client_mac"].lower() if ch in "0123456789abcdef")
+                if len(mac) == 12:
+                    nearest["options"][79] = "0001" + mac
+                    note("client_mac", _colon_hex(mac), "given")
+            if not client.get("options_complete") and not given.get("interface"):
+                client.pop("interface", None)
+        if given.get("vendor_class") or given.get("vendor_enterprise"):
+            try:
+                enterprise = int(given.get("vendor_enterprise") or values["vendor_enterprise"] or 0)
+            except ValueError:
+                enterprise = 0
+            data = bytes.fromhex(_text_or_hex(given.get("vendor_class") or values["vendor_class"] or ""))
+            options[16] = (enterprise.to_bytes(4, "big") + (len(data).to_bytes(2, "big") + data if data else b"")).hex()
+            note("vendor_enterprise", str(enterprise), "given")
+            if data:
+                note("vendor_class", given.get("vendor_class") or values["vendor_class"], "given")
+        if given.get("user_class"):
+            data = bytes.fromhex(_text_or_hex(given["user_class"]))
+            options[15] = (len(data).to_bytes(2, "big") + data).hex()
+            note("user_class", given["user_class"], "given")
+        if options:
+            client["options"] = options
+        if relays or "relays" in client or given.get("interface"):
+            # a relay built only from what was given is the one nearest the client, and Jen knows no more of the chain
+            client["relays"] = relays
+    return {
+        "client": client,
+        "values": values,
+        "sources": sources,
+        "when": when,
+        "assigned": assigned,
+        "selected": selected,
+    }
+
+
+def provenance6(built: dict) -> list[dict]:
+    """The inputs that have a value, for the 'inputs used' table, in FIELDS6 order; then the MAC Kea can learn, when it can."""
+    from jen.services import dhcp_explain6 as _x6
+
+    rows = []
+    for field in FIELDS6:
+        value = built["values"].get(field)
+        if value:
+            key = built["sources"].get(field, "")
+            rows.append(
+                {
+                    "field": field,
+                    "value": value,
+                    "source": key,
+                    "label": SOURCE_LABELS6.get(key, key),
+                    "when": built["when"].get(field, ""),
+                }
+            )
+    mac, how = _x6.kea_mac(built["client"])
+    if mac:
+        rows.append({"field": "mac", "value": mac, "source": "kea", "label": how, "when": ""})
+    return rows

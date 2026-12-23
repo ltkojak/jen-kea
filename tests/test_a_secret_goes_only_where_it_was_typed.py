@@ -697,9 +697,12 @@ class TestAFileWriteAsksAboutAPendingChange:
 
     def test_the_choke_point_says_which_write_is_a_restore(self):
         src = _function("jen/services/kea_host.py", "apply_config")
+        flat = " ".join(
+            src.split()
+        )  # (Q283) the call is one argument a line since the writer became a daemon's; the shape asked for is its text, not its wrapping
         assert (
-            "_api.api_daemon_differs(" in src and 'server, service, restore=source == "restore", must_answer=' in src
-        )  # (Q236) re-wrapped
+            "_api.api_daemon_differs(" in src and 'server, service, restore=source == "restore", must_answer=' in flat
+        )
         assert (
             'and source != "rollback"' in src
         )  # a rollback and investigation logging's own writes are still not asked at all

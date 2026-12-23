@@ -1093,15 +1093,26 @@ def remove_control_socket(cfg: dict, service: str, address: str | None = None, p
 # (its `output-options` exactly as they were); an entry that did not exist is created and removed again.
 
 INVESTIGATION_KEY = "jen-investigation"
-INVESTIGATION_LOGGER = "kea-dhcp4"
+INVESTIGATION_LOGGER = "kea-dhcp4"  # the IPv4 name; `investigation_logger(service)` is the one to ask for either
 INVESTIGATION_SEVERITY = "DEBUG"
 INVESTIGATION_DEBUGLEVEL = 55
 
+# Q283 (D20): every function of this section takes `service` ("dhcp4" by default, so every caller written before kea-dhcp6 is byte for byte
+# what it was). The logger is named for the daemon (measured, pass/q283/m6/FACTS.md F1, F2: one entry named `kea-dhcp6` governs every
+# sub-logger of kea-dhcp6 and the marker round-trips on it, F9; a `kea-dhcp4` entry in a Dhcp6 file does nothing, F4).
+_SERVICE_SECTION = {"dhcp4": "Dhcp4", "dhcp6": "Dhcp6"}
+_SERVICE_LOGGER = {"dhcp4": "kea-dhcp4", "dhcp6": "kea-dhcp6"}
 
-def _dhcp4_loggers(cfg: dict, create: bool):
-    """(`Dhcp4` section, its `loggers` list) - or (None, None) when the config has no Dhcp4 block or `loggers` is not a list.
+
+def investigation_logger(service: str = "dhcp4") -> str:
+    """The name of the logger entry investigation logging puts at DEBUG 55: `kea-dhcp4` or `kea-dhcp6`."""
+    return _SERVICE_LOGGER[service]
+
+
+def _loggers(cfg: dict, service: str, create: bool):
+    """(the daemon's section, its `loggers` list) - or (None, None) when the config has no `Dhcp4` (`Dhcp6`) block or `loggers` is not a list.
     With `create`, a missing `loggers` becomes an empty list."""
-    section = cfg.get("Dhcp4")
+    section = cfg.get(_SERVICE_SECTION[service])
     if not isinstance(section, dict):
         return None, None
     loggers = section.get("loggers")
@@ -1112,34 +1123,40 @@ def _dhcp4_loggers(cfg: dict, create: bool):
     return (section, loggers) if isinstance(loggers, list) else (None, None)
 
 
-def _logger_entry(loggers: list):
-    return next((x for x in loggers if isinstance(x, dict) and x.get("name") == INVESTIGATION_LOGGER), None)
+def _dhcp4_loggers(cfg: dict, create: bool):
+    """The IPv4 spelling of `_loggers`, kept for the callers that name no service."""
+    return _loggers(cfg, "dhcp4", create)
 
 
-def investigation_marker(cfg: dict) -> dict | None:
-    """The `jen-investigation` marker on the kea-dhcp4 logger - `{"until": iso, "restore": {…}}` - or None."""
-    _section, loggers = _dhcp4_loggers(cfg, create=False)
-    entry = _logger_entry(loggers or [])
+def _logger_entry(loggers: list, service: str = "dhcp4"):
+    name = _SERVICE_LOGGER[service]
+    return next((x for x in loggers if isinstance(x, dict) and x.get("name") == name), None)
+
+
+def investigation_marker(cfg: dict, service: str = "dhcp4") -> dict | None:
+    """The `jen-investigation` marker on the kea-dhcp4 (kea-dhcp6) logger - `{"until": iso, "restore": {…}}` - or None."""
+    _section, loggers = _loggers(cfg, service, create=False)
+    entry = _logger_entry(loggers or [], service)
     marker = (entry.get("user-context") or {}).get(INVESTIGATION_KEY) if isinstance(entry, dict) else None
     return marker if isinstance(marker, dict) else None
 
 
-def set_investigation_logging(cfg: dict, until_iso: str):
-    """Put the kea-dhcp4 logger at DEBUG, debuglevel 55, until `until_iso` (UTC ISO 8601), recording what to put back.
+def set_investigation_logging(cfg: dict, until_iso: str, service: str = "dhcp4"):
+    """Put the kea-dhcp4 (kea-dhcp6) logger at DEBUG, debuglevel 55, until `until_iso` (UTC ISO 8601), recording what to put back.
     Returns (cfg, code): "ok", or "unsupported" (no `Dhcp4` block, or `loggers`/`user-context` is not the shape Kea
     documents). Idempotent: when the marker is already there only `until` moves (the ORIGINAL restore is kept, so extending
     never makes DEBUG the thing to "restore" to), and the entry's `output-options` are never touched."""
     cfg = copy.deepcopy(cfg)
-    if validate_investigation_marker(cfg):
+    if validate_investigation_marker(cfg, service):
         # a marker that cannot be read is never overwritten with the logger's CURRENT (DEBUG) values
         return cfg, "marker-invalid"
-    section, loggers = _dhcp4_loggers(cfg, create=True)
+    section, loggers = _loggers(cfg, service, create=True)
     if section is None:
         return cfg, "unsupported"
-    entry = _logger_entry(loggers)
+    entry = _logger_entry(loggers, service)
     created = entry is None
     if created:
-        entry = {"name": INVESTIGATION_LOGGER}
+        entry = {"name": investigation_logger(service)}
         loggers.append(entry)
     context = entry.get("user-context", {})
     if not isinstance(context, dict):
@@ -1178,11 +1195,11 @@ def _parse_until(text):
 _RESTORE_KEYS = ("severity", "debuglevel")
 
 
-def restore_problem(restore) -> str:
+def restore_problem(restore, service: str = "dhcp4") -> str:
     """ "" when a marker's `restore` object says, unambiguously, how to put the logger back - else a short reason. Valid is exactly
     one of: `{"created": true}` (Jen created the entry; remove it), or an object carrying BOTH `severity` and `debuglevel`, each either
     the literal "absent" (the key was not there; remove it) or a real value (a non-empty string severity, an integer debuglevel).
-    Anything else - no `restore`, not an object, a missing key, a `created` that is not `true` - is a marker that has lost the very
+    The check is the same for both daemons (`service` is accepted so every function of the section reads alike). Anything else - no `restore`, not an object, a missing key, a `created` that is not `true` - is a marker that has lost the very
     thing it exists to carry, and must not be read as proof that the keys never existed (v5.68.0-beta.13, Q148)."""
     if not isinstance(restore, dict):
         return "its restore object is missing or is not an object"
@@ -1201,14 +1218,14 @@ def restore_problem(restore) -> str:
     return ""
 
 
-def validate_investigation_marker(cfg: dict) -> str:
+def validate_investigation_marker(cfg: dict, service: str = "dhcp4") -> str:
     """ "" when the kea-dhcp4 logger carries no `jen-investigation` marker, or one whose `restore` object says unambiguously how to put the
     logger back; else a short reason (v5.68.0-beta.14, Q149). It answers ONE question - can the way back be trusted - and is separate from
     "is it due": the restore step, the full scan and the turn-on all ask it first, so a damaged marker is found the minute a scan reads it, not
     at its deadline. A marker that is not an object at all (a string, a list) is damaged too: `investigation_marker` cannot see it, and a
     turn-on over it would record the logger's current DEBUG values as what to restore."""
-    _section, loggers = _dhcp4_loggers(cfg, create=False)
-    entry = _logger_entry(loggers or [])
+    _section, loggers = _loggers(cfg, service, create=False)
+    entry = _logger_entry(loggers or [], service)
     context = entry.get("user-context") if isinstance(entry, dict) else None
     if not isinstance(context, dict) or INVESTIGATION_KEY not in context:
         return ""
@@ -1218,7 +1235,7 @@ def validate_investigation_marker(cfg: dict) -> str:
     return restore_problem(marker.get("restore"))
 
 
-def clear_investigation_logging(cfg: dict, now=None):
+def clear_investigation_logging(cfg: dict, now=None, service: str = "dhcp4"):
     """Put the kea-dhcp4 logger back as `set_investigation_logging` found it. With `now` (a timezone-aware datetime) it does
     so only when the marker's `until` has passed - the sweep's rule; an unreadable `until` counts as passed. With `now=None`
     it restores unconditionally (the button). Returns (cfg, code): "ok" (restored), "nochange" (nothing marked, or not yet
@@ -1227,11 +1244,11 @@ def clear_investigation_logging(cfg: dict, now=None):
     debuglevel together with it). An entry Jen created is removed again; one that existed gets exactly its old severity and
     debuglevel back (a key that was absent is removed), and its `output-options` and any other `user-context` keys are left alone."""
     cfg = copy.deepcopy(cfg)
-    if validate_investigation_marker(cfg):
+    if validate_investigation_marker(cfg, service):
         # whatever the deadline: a damaged marker is reported when it is seen, not when it is due (Q149)
         return cfg, "marker-invalid"
-    _section, loggers = _dhcp4_loggers(cfg, create=False)
-    entry = _logger_entry(loggers or [])
+    _section, loggers = _loggers(cfg, service, create=False)
+    entry = _logger_entry(loggers or [], service)
     context = entry.get("user-context") if isinstance(entry, dict) else None
     marker = context.get(INVESTIGATION_KEY) if isinstance(context, dict) else None
     if not isinstance(marker, dict):
@@ -1243,6 +1260,12 @@ def clear_investigation_logging(cfg: dict, now=None):
     restore = marker["restore"]
     if restore.get("created"):
         loggers.remove(entry)
+        if not loggers and _section is not None:
+            # Neither daemon takes `"loggers": []`: `kea-dhcp4 -t` and `kea-dhcp6 -t` both exit 1 on it (measured on 3.0.5, 3.2.1 and 3.3.4,
+            # pass/q283/h/measure_loggers.sh; m6 FACTS F6). The list Jen made for the entry goes with the entry, as helper build 24's
+            # `_restore_logger` does it (tests/vectors/investigation_restore.json holds the two identical). Until Q283 the kea-dhcp4 restore
+            # left the empty list, and a file that had no `loggers` key before the session could not be put back.
+            _section.pop("loggers", None)
         return cfg, "ok"
     for key in ("severity", "debuglevel"):
         old = restore.get(key, "absent")

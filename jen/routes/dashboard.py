@@ -365,7 +365,14 @@ def dashboard_catalog_data():
         if "ddns_errors" in requested:
             out["ddns_errors"] = __dcatalog.ddns_errors_widget(checks)
         if "problems" in requested:
-            out["problems"] = __dcatalog.problems_widget(accessible.keys(), current_user.all_subnets)
+            # (Q283) a DHCPv6 client's row is counted for an account that may see its IPv6 subnet, while IPv6 is on
+            problems6 = __kea6.is_ipv6_enabled()
+            out["problems"] = __dcatalog.problems_widget(
+                accessible.keys(),
+                current_user.all_subnets,
+                subnet6_ids=accessible_subnet6_map().keys() if problems6 else (),
+                ipv6=problems6,
+            )
         if "getting_started" in requested and current_user.role in ("admin", "superadmin"):
             out["getting_started"] = __dcatalog.getting_started_widget(current_user, current_user.role == "superadmin")
     except Exception as e:

@@ -16,11 +16,13 @@ from flask_login import current_user, login_required
 import jen.models.user as __user
 import jen.services.capabilities as __caps
 import jen.services.forms as __forms
+import jen.services.kea as __kea
 import jen.services.kea6 as __kea6
 import jen.services.kea_api_config as __api
 import jen.services.kea_changeset as __cs
 import jen.services.kea_host as __host
 import jen.services.kea_log_trace as __klt
+import jen.services.kea_settings_names as __names
 import jen.services.kea_transport_switch as __switch
 import jen.services.text as __text
 import jen.services.write_mode as __write_mode
@@ -63,7 +65,7 @@ def _no_dhcp6_address(server) -> str:
     """The refusal sentence of an action on kea-dhcp6 of a server that has no address for it, else ""."""
     if __api.dhcp6_address(server):
         return ""
-    return f"{server.get('name') or 'The server'} has no kea-dhcp6 address (set one under Settings → Kea → Kea6 Control Socket); nothing was changed."
+    return f"{server.get('name') or 'The server'} has no kea-dhcp6 address (set one under {__names.no_dhcp6_address_where(__kea.is_first_server(server))}); nothing was changed."
 
 
 def _audited(service: str, detail: str) -> str:

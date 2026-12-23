@@ -34,7 +34,8 @@ class TestSetAndClear:
         assert entry["user-context"]["jen-investigation"] == {"until": FUTURE, "restore": {"created": True}}
         assert "output-options" not in entry, "a created entry inherits Kea's default output"
         off, code = ed.clear_investigation_logging(on)
-        assert code == "ok" and off == {"Dhcp4": {"valid-lifetime": 3600, "subnet4": [], "loggers": []}}
+        # (Q283) neither daemon takes `"loggers": []` (measured, pass/q283/h/measure_loggers.sh): the list Jen made goes with the entry, and the file is the one it was
+        assert code == "ok" and off == original == {"Dhcp4": {"valid-lifetime": 3600, "subnet4": []}}
 
     def test_an_existing_entry_keeps_its_output_options_and_gets_its_old_level_back_exactly(self):
         outputs = [{"output": "/var/log/kea/kea-dhcp4.log", "maxsize": 2048000, "maxver": 4, "flush": True}]
@@ -523,7 +524,7 @@ class TestADamagedMarkerIsNeverReadAsProofTheKeysNeverExisted:
     def test_a_valid_created_marker_removes_the_entry_it_created(self):
         on, _ = ed.set_investigation_logging(_cfg(), PAST)
         out, code = ed.clear_investigation_logging(on)
-        assert code == "ok" and out["Dhcp4"]["loggers"] == []
+        assert code == "ok" and "loggers" not in out["Dhcp4"]
 
     def test_a_damaged_marker_is_judged_before_it_is_due_not_at_its_deadline(self):
         """v5.68.0-beta.14 (Q149): beta.13 answered "nochange" for a damaged marker whose `until` was in the future, so Jen knew logging was
@@ -3062,11 +3063,41 @@ class TestJensRestoreMatchesTheSharedVectors:
     """`tests/vectors/investigation_restore.json` holds the logger transformation of a restore. `jen-kea-helper`'s `_restore_logger` (tests/test_kea_helper_investigation.py) and
     `kea_config_edit.clear_investigation_logging` are both run against it, so the host and Jen can never put a logger back two different ways."""
 
-    @pytest.mark.parametrize("case", [c for c in _restore_vectors() if c["both"]], ids=lambda c: c["name"][:60])
+    @pytest.mark.parametrize("case", [c for c in _restore_vectors() if c["both"]], ids=lambda c: c["name"][:90])
     def test_clear_investigation_logging_gives_the_vectors_after(self, case):
-        out, code = ed.clear_investigation_logging(copy.deepcopy(case["before"]))
+        # (Q283) a case names its daemon (`service`, absent = kea-dhcp4) and the comparison is exact: no document is normalized on either side
+        before = copy.deepcopy(case["before"])
+        out, code = ed.clear_investigation_logging(before, service=case.get("service", "dhcp4"))
+        assert before == case["before"], "the argument is never mutated"
         assert out == case["after"]
-        assert code in ("ok", "nochange")
+        assert code == ("nochange" if case["after"] == case["before"] else "ok")
+
+    def test_every_case_that_names_both_restores_is_run_and_both_daemons_are_among_them(self):
+        both = [c for c in _restore_vectors() if c["both"]]
+        assert len(_restore_vectors()) == 30 and len(both) == 26
+        assert {c.get("service", "dhcp4") for c in both} == {"dhcp4", "dhcp6"}
+
+    @pytest.mark.parametrize("service", ["dhcp4", "dhcp6"])
+    def test_no_restore_leaves_an_empty_loggers_list_which_neither_daemon_takes(self, service):
+        # measured on kea 3.0.5, 3.2.1 and 3.3.4: `kea-dhcp4 -t` and `kea-dhcp6 -t` exit 1 on `"loggers": []` and take a file with no `loggers` key
+        section = {"dhcp4": "Dhcp4", "dhcp6": "Dhcp6"}[service]
+        for case in _restore_vectors():
+            if case.get("service", "dhcp4") == service and case["after"] != case["before"]:
+                assert case["after"][section].get("loggers") != [], case["name"]
+        base = {section: {"valid-lifetime": 3600}}
+        on, code = ed.set_investigation_logging(base, FUTURE, service=service)
+        assert code == "ok" and len(on[section]["loggers"]) == 1
+        off, code = ed.clear_investigation_logging(on, service=service)
+        assert code == "ok" and off == base
+        # ... and a list that still has an entry of somebody else's stays
+        beside = {section: {"loggers": [{"name": "kea-dhcp-ddns", "severity": "INFO"}]}}
+        on, _ = ed.set_investigation_logging(beside, FUTURE, service=service)
+        assert ed.clear_investigation_logging(on, service=service) == (beside, "ok")
+        # ... and an empty list Jen did not make is nobody's to remove
+        assert ed.clear_investigation_logging({section: {"loggers": []}}, service=service) == (
+            {section: {"loggers": []}},
+            "nochange",
+        )
 
     def test_the_vector_file_is_not_empty_and_has_both_kinds(self):
         cases = _restore_vectors()
