@@ -16,7 +16,7 @@
 # explicitly here anyway so a security floor (e.g. jinja2 3.1.6 for
 # CVE-2025-27516) doesn't depend on flask happening to require it.
 
-apscheduler>=3.11.3,<4
+apscheduler>=3.11.4,<4
 authlib>=1.9.11
 cryptography>=51.0.1
 dbutils>=3.2.0
