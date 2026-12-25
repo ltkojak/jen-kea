@@ -2231,8 +2231,8 @@ def test_20_a_failed_restore_tick_exits_nonzero_and_the_next_tick_still_runs_and
     held = st.KEA_CONF + ".held"
     try:
         _s19_on(web)
-        _s19_deadline_passes()
         st.dexec(st.KEA_A, "mv", st.KEA_CONF, held)
+        _s19_deadline_passes()
         st.wait_for(
             lambda: (_s19_state() or {}).get("attempts", 0) >= 3,
             timeout=90,
