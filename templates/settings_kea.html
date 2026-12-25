@@ -286,7 +286,7 @@
         {% if c.full %}
         {% if c.pending_unreadable %}<div class="alert alert-warning" data-transport-pending-unreadable>{{ icon("triangle-alert") }} The record of an earlier change cannot be read, so nothing is sent to this server until it can.</div>{% endif %}
         {% if c.pending %}<div class="alert alert-warning" data-transport-pending>{{ icon("triangle-alert") }} A change this server's process left half-done is on record.{% if c.pending_note %} <span data-transport-pending-note>{{ c.pending_note }}</span>{% endif %}
-            <form method="POST" action="/settings/infrastructure/settle-pending-change/{{ c.id }}" class="u-cccfa4" data-confirm="Settle the unfinished change on {{ c.name }}? Jen compares what the daemon runs with the change and with the file on the host, and finishes or removes the change; a file edit the daemon never loaded stops it unless the box beside the button is ticked. This is audited.">
+            <form method="POST" action="/settings/infrastructure/settle-pending-change/{{ c.id }}" class="u-cccfa4" data-confirm="Settle the unfinished change on {{ c.name }}? Jen sends the daemon the configuration it shows once more (a config-set: the daemon applies its own configuration again), and on Kea's answer writes the file on the host and finishes the change, or removes its record; a file edit the daemon never loaded stops it unless the box beside the button is ticked. This is audited.">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if c.service == 'dhcp6' %}<input type="hidden" name="service" value="dhcp6">{% endif %}<button type="submit" class="btn btn-sm btn-secondary">Settle it now</button>
                 <label data-settle-discard="{{ c.key }}"><input type="checkbox" name="discard_file_edit" value="{{ c.consent_value }}"> {{ c.consent_texts.discard_file_edit }} (it is kept in Config history, and the change is kept)</label>
             </form></div>{% endif %}
@@ -420,7 +420,7 @@
         <div class="form-group"><label>SSH Username</label><div class="mono">{{ infra.ssh_user or '(not set)' }}</div></div>
         <div class="form-group"><label>Kea Config Path</label><div class="mono">{{ infra.kea_conf or '(default)' }}</div></div>
         <div class="form-group"><label>Kea log path</label><div class="mono">{{ infra.dhcp4_log_path or '(default)' }}</div></div>
-        {% if ipv6_enabled and log_path_field %}<div class="form-group"><label>kea-dhcp6 log path</label><div class="mono">{{ infra.dhcp6_log_path or '(default)' }}</div></div>{% endif %}
+        {% if log6_path_field %}<div class="form-group"><label>kea-dhcp6 log path</label><div class="mono">{{ infra.dhcp6_log_path or '(default)' }}</div></div>{% endif %}
     </div>
     <div class="form-hint">Only a superadmin changes where Jen reaches Kea.</div>
     {% else %}
@@ -446,16 +446,18 @@
                 <label for="f-dhcp4_log_path" title="Where kea-dhcp4 writes its log when its logger has no file output of its own: a .log file under /var/log. Blank is the default shown. Jen reads the logger's own file first; Tools → Doctor says when there is none.">Kea log path</label>
                 <input id="f-dhcp4_log_path" type="text" name="dhcp4_log_path" value="{{ infra.dhcp4_log_path }}" placeholder="/var/log/kea/kea-dhcp4.log" class="mono" title="A .log file under /var/log; blank is the default. Jen reads the logger's own file output first.">
             </div>
-            {% if ipv6_enabled %}
-            <div class="form-group">
-                <label for="f-dhcp6_log_path" title="Where kea-dhcp6 writes its log when its logger has no file output of its own: a .log file under /var/log. Blank is the default shown. Jen reads the logger's own file first.">kea-dhcp6 log path</label>
-                <input id="f-dhcp6_log_path" type="text" name="dhcp6_log_path" value="{{ infra.dhcp6_log_path }}" placeholder="/var/log/kea/kea-dhcp6.log" class="mono" title="A .log file under /var/log; blank is the default. Jen reads the logger's own file output first.">
-            </div>
-            {% endif %}
             {% else %}
             <div class="form-group" data-log-path-from-kea>
                 <label>Kea log path</label>
                 <div class="form-hint">Not needed: Kea names the file itself. See <a href="#kea-logging">Kea logging</a> on this page.</div>
+            </div>
+            {% endif %}
+            {# Q284 (FP): kea-dhcp6's path is a field by kea-dhcp6's OWN need (IPv6 on, and some server's kea-dhcp6 names no file Jen may read), whatever the
+               kea-dhcp4 field above is: it used to be drawn inside that one and left the page as soon as kea-dhcp4 named its log file. #}
+            {% if log6_path_field %}
+            <div class="form-group">
+                <label for="f-dhcp6_log_path" title="Where kea-dhcp6 writes its log when its logger has no file output of its own: a .log file under /var/log. Blank is the default shown. Jen reads the logger's own file first.">kea-dhcp6 log path</label>
+                <input id="f-dhcp6_log_path" type="text" name="dhcp6_log_path" value="{{ infra.dhcp6_log_path }}" placeholder="/var/log/kea/kea-dhcp6.log" class="mono" title="A .log file under /var/log; blank is the default. Jen reads the logger's own file output first.">
             </div>
             {% endif %}
         </div>

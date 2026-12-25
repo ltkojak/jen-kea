@@ -14,7 +14,7 @@
         {% for kind, label in (('na', 'address (IA_NA)'), ('pd', 'delegated prefix (IA_PD)')) %}
         {% set a = v6.answer[kind] %}
         <div>
-            <div class="u-b5d358 mono">{% if a.value %}{{ a.value }}{% elif a.verdict == 'not-asked' %}not asked for{% elif a.status %}{{ a.status }}{% elif a.verdict == 'unknown' %}Jen cannot tell{% else %}{{ a.verdict }}{% endif %}</div>
+            <div class="u-b5d358 mono">{% if a.value %}{{ a.value }}{% elif a.verdict == 'not-asked' %}not asked for{% elif a.status %}{{ a.status }}{% elif a.verdict == 'unknown' %}Jen cannot tell{% elif a.verdict == 'undecided' %}Jen cannot tell for certain{% elif a.verdict == 'dropped' %}no answer: Kea drops the packet{% else %}{{ a.verdict }}{% endif %}</div>
             <div class="u-865c33">{{ label }}{% if a.how %}: {{ a.how }}{% endif %}</div>
         </div>
         {% endfor %}

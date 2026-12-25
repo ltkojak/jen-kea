@@ -33,6 +33,9 @@ REAL = {name: getattr(edit, name) for name in vec.ENGINE}
 def world(monkeypatch, db, mock_kea, ipv6_flag_on):
     w = World(monkeypatch)
     monkeypatch.setattr("jen.services.investigation_logging.file_write_refusal", lambda server, cfg: "")
+    monkeypatch.setattr(
+        "jen.services.investigation_logging.file_write_refusal_for", lambda server, cfg, service="dhcp4": ""
+    )
     w.fake.responses["service"] = {"ok": True, "unit": "kea-dhcp6-server", "state": "active"}
     for sid in (1, 2):
         w.put(sid, {"Dhcp6": copy.deepcopy(VECTOR["base"])}, f"sha-{sid}")

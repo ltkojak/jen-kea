@@ -131,6 +131,15 @@ class FakeKea:
         self.reverify = (
             self.REVERIFY
         )  # build 19's keeps-verifying tick; the mutation checks of the walk switch it off for every fake at once
+        # Q284 (M3, helper build 25): the OPERATOR's own `systemctl stop` of the daemon. A stopped daemon runs nothing (`loaded` is an empty section), answers nothing,
+        # and the host's restore leaves it stopped: the file is put back and the record closed with `how: "nothing"`, `evidence: "not-running"` and the unit's state.
+        self.stopped = False
+        self.unit_failed = False  # the unit ended by itself (`failed`) rather than being stopped (`inactive`)
+        self.leaves_stopped = (
+            True  # False is the helper before build 25: its fallback restart STARTS a daemon that was not running
+        )
+        self.told_jen = None  # the `restored_at` of the not-running completion the host has ANSWERED Jen with (a status or a disarm): what Jen was told
+        self.started = []  # who started this daemon while its operator had it stopped ("host", "jen"): the walk's I23
         self.tick_before_arm = False  # Q216 BF1: the host's timer fires BETWEEN Jen's file write and its arm (the walk's fault `tick_between_write_and_arm`)
 
     def digest(self):
@@ -139,11 +148,43 @@ class FakeKea:
 
         return hashlib.sha256(json.dumps(self.loaded, sort_keys=True).encode()).hexdigest()
 
+    def stop_daemon(self, failed=False):
+        """The operator stops the daemon (or its unit fails): nothing runs, nothing answers."""
+        self.stopped, self.unit_failed = True, bool(failed)
+        self.loaded = {self.section: {}}
+
+    def start_daemon(self):
+        """The operator starts it again: it reads its file."""
+        self.stopped = self.unit_failed = False
+        self.loaded = copy.deepcopy(self.file)
+
+    def _closed_as_not_running(self):
+        st = self.helper_state
+        return bool(st and st.get("restored_at") and st.get("evidence") == "not-running")
+
+    def _tells_jen(self):
+        if self._closed_as_not_running():
+            self.told_jen = self.helper_state.get("restored_at")
+
+    def _started_by(self, who):
+        """Something other than the operator starts the daemon. The HOST never may (build 25); Jen never may once the host has TOLD it that it closed the session
+        as `not-running` (an entry Jen holds no arm for is restored by Jen's own file path, which asks the host nothing: registered, not held here)."""
+        if not self.stopped:
+            return
+        if who == "host" or (self._closed_as_not_running() and self.told_jen == self.helper_state.get("restored_at")):
+            self.started.append(who)
+        self.stopped = self.unit_failed = False
+
     def kea_command(self, command, **kw):
         self.calls.append(command)
         hook = self.before_command.get(command)
         if hook is not None:
             hook(self)
+        if self.stopped:
+            return {
+                "result": 1,
+                "text": "connection refused",
+            }  # no process, no control socket, no Control Agent answer for it
         if command == "config-hash-get":
             return {"result": 0, "arguments": {"hash": self.digest()}}
         if command == "config-set":
@@ -201,6 +242,7 @@ class FakeKea:
             self.refused_by_kea += 1
             return {"ok": False, "detail": "unit failed: the daemon does not start on its file"}
         if self.restart_ok:
+            self._started_by("jen")
             if not self.restart_ignored:
                 self.loaded = copy.deepcopy(self.file)
             self.list_unreachable = False  # the restarted daemon answers on its control socket again
@@ -226,6 +268,12 @@ class FakeKea:
         self.writes += 1
         if kw.get("restart", True):  # the real change set restarts the daemon inside apply_change
             if self.restart_ok:
+                if str(summary).startswith("investigation logging"):
+                    self._started_by(
+                        "jen"
+                    )  # (a person's own change of the configuration restarting the daemon is the person's act)
+                else:
+                    self.stopped = self.unit_failed = False
                 if not self.restart_ignored:
                     self.loaded = copy.deepcopy(self.file)
                 self.list_unreachable = False  # the restarted daemon answers on its control socket again
@@ -339,6 +387,7 @@ class FakeKea:
         if st is None:
             return {"ok": True, "code": "ok", "armed": False}
         armed = not st["restored_at"]
+        self._tells_jen()
         return {
             "ok": True,
             "code": "ok",
@@ -372,7 +421,11 @@ class FakeKea:
         reload gets the ONE restart (confirmed by `config-get` when the socket answers, else by a NEW active process)."""
         if self.hup_refused or not kea_takes(self.file, self.service):
             return None, None, f"Kea refused the restored config: DHCP{self.service[-1]}_CONFIG_LOAD_FAIL"
-        if not (self.reload_ignored or self.hup_ignored):
+        if self.stopped and self.leaves_stopped:
+            # build 25: the unit is inactive or failed and no process of the daemon exists - no signal is sent and nothing is started
+            st["unit_state"] = "failed" if self.unit_failed else "inactive"
+            return "nothing", "not-running", None
+        if not (self.reload_ignored or self.hup_ignored or self.stopped):
             self.loaded = copy.deepcopy(self.file)
             if self._answering():
                 return "reload", "config-get", None
@@ -387,6 +440,7 @@ class FakeKea:
         st["restarts"] += 1
         if not self.restart_ok:
             return None, None, f"systemctl restart kea-{self.service}-server failed"
+        self._started_by("host")
         self.loaded = copy.deepcopy(
             self.file
         )  # a real restart re-reads the file (`restart_ignored` models an API that answers for a different daemon)
@@ -410,6 +464,7 @@ class FakeKea:
         """The helper's restore routine (shared by disarm, the timer and boot): (ok, how, detail). The logger is put back from the STATE's `restore`, by the helper's
         own `_restore_logger`; the daemon is told by SIGHUP, with ONE restart as the fallback."""
         st = self.helper_state
+        st.pop("unit_state", None)
         if self.host_restore_fails:
             st["last_error"] = f"kea-{self.service} -t refused the restored config"
             st["attempts"] += 1
@@ -447,6 +502,7 @@ class FakeKea:
         if st is None:
             return {"ok": True, "code": "ok", "restored": False, "how": "nothing", "detail": "not armed"}
         if st["restored_at"]:
+            self._tells_jen()
             return {
                 "ok": True,
                 "code": "ok",
@@ -457,6 +513,17 @@ class FakeKea:
         ok, how, detail = self.host_restore()
         if not ok:
             return {"ok": False, "code": "error", "detail": detail}
+        if how == "nothing":
+            self._tells_jen()
+            return {
+                "ok": True,
+                "code": "ok",
+                "restored": True,
+                "how": how,
+                "evidence": "not-running",
+                "unit_state": st.get("unit_state"),
+                "detail": "the daemon was not running and was left stopped",
+            }
         return {"ok": True, "code": "ok", "restored": True, "how": how, "signalled": self.signaled, "detail": ""}
 
     REVERIFY = True
@@ -552,7 +619,7 @@ def world(monkeypatch):
     def set_setting(key, value):
         if db.get("unavailable"):
             return False
-        if key == inv.RECORD_KEY and db["fails"] is not None and db["fails"](value):
+        if key in (inv.RECORD_KEY, inv.RECORD6_KEY) and db["fails"] is not None and db["fails"](value):
             return (
                 False  # what jen.models.user.set_global_setting answers when the write did not happen (v5.68.0-beta.22)
             )
@@ -570,7 +637,7 @@ def world(monkeypatch):
         # the real one is ONE transaction: both rows or neither (v5.68.0-beta.27, Q162, item 3)
         if db.get("unavailable"):
             return False
-        if key == inv.RECORD_KEY and db["fails"] is not None and db["fails"](value):
+        if key in (inv.RECORD_KEY, inv.RECORD6_KEY) and db["fails"] is not None and db["fails"](value):
             return False
         if db.get("audit_fails"):
             return False

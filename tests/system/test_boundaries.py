@@ -18,6 +18,7 @@ from html import unescape as _unescape
 
 import pytest
 
+from tests.system import s43_alerts
 from tests.system import stack as st
 
 pytestmark = pytest.mark.system
@@ -5480,9 +5481,13 @@ def test_43_a_kea_dhcp6_ha_pair_is_shown_on_servers_health_and_the_rest_list_and
     a `kea-dhcp6 HA` row of `hot-standby` on each server, Health's `kea6_ha_state` is ok, `/api/v1/servers` carries `kea6.ha_state` and the stored HA record holds `<id>:dhcp6` beside the kea-dhcp4 keys; (b) with
     kea-dhcp6 stopped on the primary, the survivor (the standby) reads `partner-down` from its own daemon, the Servers page shows it (and the banner for a kea-dhcp6 pair with no working backup), Health
     says `warn` and names `kea-dhcp6 on kea-b`, the REST list says `partner-down`, and the webhook channel receives one or two `ha_failover` messages about `kea-b (kea-dhcp6)`, the LAST naming `partner-down` as the new state (two: first from
-    `hot-standby` to `hot-standby (partner unavailable)`, then from that to `partner-down`; one: from `hot-standby` to `partner-down`, the loop never having read the state between), none naming any other state; the kea-dhcp4 pair never
+    `hot-standby` to `hot-standby (partner unavailable)`, then from that to `partner-down`; one: from `hot-standby` to `partner-down`, the loop not having read the state between on `kea_ha.INTERIM_LOOKS` consecutive looks, which is
+    what this stack's `max-unacked-clients` 0 gives), none naming any other state and NONE about kea-a's kea-dhcp6, which is stopped; (Q284, H5) the list is read AGAIN after the pages have been waited for and thirty seconds more, and is
+    still that list: no repeat and no recovery that did not happen follows the first `partner-down` (`tests/system/s43_alerts.py`, tried against the product's own texts in `tests/test_q284_ha.py`); the scenario prints which of one
+    or two it saw; the kea-dhcp4 pair never
     moved (its states by the daemons' own `status-get`, its two records in the HA record unchanged, and no alert of its own); (c) with kea-dhcp6 started again the survivor returns to `hot-standby`, the
-    return is told to the channel the same way, and every page says `hot-standby` again.
+    return is told to the channel the same way, and every page says `hot-standby` again; (Q284, H5) over the whole scenario the survivor's alerts are its failover and then one walk back to `hot-standby`, and kea-a's are one walk from
+    `hot-standby` back to it through Kea's own states (`s43_alerts.returned`): never the state between again, never a state Kea's way back does not pass.
     STAND-INS: no systemd in a container (`keactl6` and `keactl` stop and start the daemons); a webhook receiver on the Jen container's loopback, the one of scenario 36 (it answers 200 and keeps nothing, so
     an alert is delivered; what was sent is read from Jen's `alert_log`); no DHCP client, so no unacked clients are ever counted (FACTS G: with `max-unacked-clients` 0 both survivors reach `partner-down` in
     4 to 6 s). The two pairs, the HA hook, the daemons' states, the alert loop, the pages and the REST list are real. Every scenario but this one runs kea-dhcp6 with no HA hook; this one writes the hook
@@ -5629,10 +5634,7 @@ def test_43_a_kea_dhcp6_ha_pair_is_shown_on_servers_health_and_the_rest_list_and
             "INVARIANT: the kea-dhcp4 pair did not move when kea-dhcp6 stopped"
         )
 
-        def move(message):
-            """`(old state, new state)` of an `ha_failover` message, None when it names none."""
-            found = re.search(r"state changed: (.*?) → (.*?)\s*$", _s36_plain(message), re.M)
-            return (found[1], found[2]) if found else None
+        move = s43_alerts.move
 
         def told_down():
             seen = _s36_read(before)
@@ -5658,11 +5660,16 @@ def test_43_a_kea_dhcp6_ha_pair_is_shown_on_servers_health_and_the_rest_list_and
         assert all("(kea-dhcp6)" in p for p in plain), (
             f"INVARIANT: every failover alert of this scenario names kea-dhcp6, none is kea-dhcp4's: {plain}"
         )
-        interim = "hot-standby (partner unavailable)"
+        interim = s43_alerts.INTERIM
         assert [move(m) for m in about_b] in (
             [("hot-standby", "partner-down")],
             [("hot-standby", interim), (interim, "partner-down")],
         ), f"INVARIANT: the alerts go from hot-standby to partner-down, over the interim state at most once: {about_b}"
+        ok, saw = s43_alerts.failover(plain, "kea-b (kea-dhcp6)", "kea-a (kea-dhcp6)")
+        assert ok, (
+            f"INVARIANT: the failover is told as one alert or as two, and nothing is said of the stopped kea-dhcp6: {saw}"
+        )
+        print(f"scenario 43, the failover of kea-b's kea-dhcp6: {saw}")
         st.wait_for(
             lambda: _s43_record(before)[1].get("2:dhcp6") == ["partner-down", "partner-down"],
             timeout=60,
@@ -5706,6 +5713,13 @@ def test_43_a_kea_dhcp6_ha_pair_is_shown_on_servers_health_and_the_rest_list_and
             raise AssertionError(
                 f"INVARIANT: every page shows the failover and the kea-dhcp4 pair untouched: {_shown(failed_pages)}"
             ) from e
+        # (Q284, H5) the list again, six looks of the alert loop later: a repeat or a recovery that did not happen arrives AFTER the first partner-down
+        time.sleep(30)
+        later = [_s36_plain(x["message"]) for x in _s36_read(before)["rows"] if x["alert_type"] == "ha_failover"]
+        ok, saw_later = s43_alerts.failover(later, "kea-b (kea-dhcp6)", "kea-a (kea-dhcp6)")
+        assert ok and len(later) == len(plain), (
+            f"INVARIANT: nothing follows the first partner-down while the partner stays stopped: first {plain}, thirty seconds on {later} ({saw_later})"
+        )
 
         # (c) started again: the survivor returns, and the return is told
         _s33_kea6_up()
@@ -5731,6 +5745,10 @@ def test_43_a_kea_dhcp6_ha_pair_is_shown_on_servers_health_and_the_rest_list_and
         seen, told = st.wait_for(
             returned, timeout=240, interval=5, what="the return of kea-b's kea-dhcp6 to hot-standby told and recorded"
         )
+        whole = [_s36_plain(x["message"]) for x in seen["rows"] if x["alert_type"] == "ha_failover"]
+        ok, saw_whole = s43_alerts.returned(whole, "kea-b (kea-dhcp6)", "kea-a (kea-dhcp6)")
+        assert ok, f"INVARIANT: the way back is one walk through Kea's own states for each server: {saw_whole}: {whole}"
+        print(f"scenario 43, the whole of it: {saw_whole}")
         assert all(
             "(kea-dhcp6)" in _s36_plain(x["message"]) for x in seen["rows"] if x["alert_type"] == "ha_failover"
         ), f"INVARIANT: every ha_failover of this scenario names kea-dhcp6, and none is kea-dhcp4's: {seen['rows']}"
@@ -5932,6 +5950,9 @@ def test_44_investigation_logging_for_kea_dhcp6_is_turned_on_from_jens_page_and_
         pids6, pids4 = _s44_pids(), _s44_pids("kea-dhcp4")
         assert len(pids6) == 1 and pids4, f"one kea-dhcp6 and a kea-dhcp4 run on kea-a: {pids6} {pids4}"
         logger4, conf4 = _s44_logger(8004, "Dhcp4", "kea-dhcp4"), st.kea_conf_bytes(st.KEA_A)
+        assert logger4["answered"], (
+            f"the premise: kea-dhcp4 on kea-a answers its own config-get (a logger nobody read equals itself): {logger4}"
+        )
 
         # the control: a client heard at INFO
         before = _s44_exchange("before")
@@ -6020,6 +6041,9 @@ def test_45_the_kea_host_puts_kea_dhcp6s_investigation_logging_back_at_the_deadl
         pids6, pids4 = _s44_pids(), _s44_pids("kea-dhcp4")
         assert len(pids6) == 1 and pids4, f"one kea-dhcp6 and a kea-dhcp4 run on kea-a: {pids6} {pids4}"
         logger4 = _s45_logger(8004, "Dhcp4", "kea-dhcp4")
+        assert logger4["answered"], (
+            f"the premise: kea-dhcp4 on kea-a answers its own config-get (a logger nobody read equals itself): {logger4}"
+        )
         _s44_on(web)
         st.dexec(st.KEA_A, "python3", "-", input=S45_PAST)
         st.run(["docker", "stop", st.JEN])

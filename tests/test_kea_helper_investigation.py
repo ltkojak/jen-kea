@@ -132,6 +132,8 @@ class Host:
         self.conf = self.conf_dir / f"{self.f.logger}.conf"
         self.sock = str(tmp_path / f"kea{self.service[-1]}-ctrl.sock")
         self.asked_as = []  # the service every `_control_socket` and `_run_kea_test` was called for
+        self.test_timeouts = []  # the `timeout` every `_run_kea_test` was called with (build 25: the restore's is bounded, the arm's is not)
+        self.stray_pids = []  # processes of the daemon's binary that are not the unit's (build 25: `_daemon_pids`)
         self.state_dir = tmp_path / "state"
         self.units = tmp_path / "units"
         self.now = NOW
@@ -173,6 +175,7 @@ class Host:
         monkeypatch.setattr(helper, "_find_bin", self._find_bin)
         monkeypatch.setattr(helper, "_run_bin", self._run_bin)
         monkeypatch.setattr(helper, "_run_kea_test", self._kea_test)
+        monkeypatch.setattr(helper, "_daemon_pids", self._daemon_pids)
         monkeypatch.setattr(os, "kill", self._kill)
         monkeypatch.setattr(helper, "_control_socket", self._control_socket)
         monkeypatch.setattr(helper, "_ask_daemon", self._ask)
@@ -180,9 +183,14 @@ class Host:
         monkeypatch.setattr(os, "fchown", lambda *a: None, raising=False)
         monkeypatch.setattr(os, "chown", lambda *a: None, raising=False)
 
-    def _kea_test(self, service, path, cfg, tls):
+    def _kea_test(self, service, path, cfg, tls, timeout=None):
         self.asked_as.append(service)
+        self.test_timeouts.append(timeout)
         return self.kea_test
+
+    def _daemon_pids(self, service):
+        """(build 25) Every process of the daemon's binary on the host: the unit's main process when it has one, and any somebody started by hand (`stray_pids`)."""
+        return ([self.main_pid] if self.main_pid else []) + list(self.stray_pids)
 
     def _control_socket(self, config, strict=False, service="dhcp4"):
         """The daemon's control socket as its config names it. kea-dhcp4 is asked with ONE argument, as build 23 asked it; kea-dhcp6 by its service."""
@@ -411,7 +419,9 @@ class TestTheSharedVectors:
     def test_a_case_that_names_no_service_is_kea_dhcp4s_and_build_23s_call_gives_its_after(self, helper):
         """The cases of before build 24 carry no `service` key and are run with the two-argument call build 23 was tested with."""
         cases = [c for c in json.loads(_VECTORS.read_text(encoding="utf-8"))["cases"] if "service" not in c]
-        assert len(cases) == 13  # (the twelve of build 23, untouched and first, and one Q283 added)
+        assert (
+            len(cases) == 16
+        )  # (the twelve of build 23, untouched and first, one Q283 added and three Q284 added: a created entry that carries an output)
         for case in cases:
             assert helper._restore_logger(copy.deepcopy(case["before"]), case["restore"])[0] == case["after"], case[
                 "name"
@@ -441,7 +451,7 @@ class TestTheSharedVectors:
                 case["restore"],
                 case["both"],
             ), case["name"]
-        assert len(four) == 13 and len(six) == 15
+        assert len(four) == 16 and len(six) == 18
 
     def test_no_restore_leaves_the_empty_loggers_list_kea_refuses(self, helper):
         """`kea-dhcp4 -t` and `kea-dhcp6 -t` exit 1 on `"loggers": []` (3.0.5, 3.2.1 and 3.3.4: pass/q283/h/measure_loggers.sh; pass/q283/m6/FACTS.md F6), so a restore that left one was
@@ -458,8 +468,10 @@ class TestTheSharedVectors:
         assert gone == [
             "an entry Jen created is removed again",
             "the rest of the config is byte-for-byte what it was",
+            "an entry Jen created with an output of its own is removed whole",
             "kea-dhcp6: an entry Jen created is removed again",
             "kea-dhcp6: the rest of the config is byte-for-byte what it was",
+            "kea-dhcp6: an entry Jen created with an output of its own is removed whole",
         ]
         marker = {"jen-investigation": {"until": "2099-01-01T00:00:00+00:00", "restore": {"created": True}}}
 
@@ -671,7 +683,7 @@ class TestDisarm:
             "signalled": True,
             "detail": "",
             "helper_version": 7,
-            "helper_build": 24,
+            "helper_build": 25,
         }
         assert host.config() == _config(at_debug=False, marker=False)
         assert host.signals and host.signals[0][0] == 4242
@@ -857,7 +869,7 @@ class TestSelfRestore:
             "restored": [],
             "failed": [],
             "helper_version": 7,
-            "helper_build": 24,
+            "helper_build": 25,
         }
 
     def test_a_state_file_the_helper_did_not_write_is_reported_and_never_acted_on(self, host):
@@ -916,7 +928,7 @@ class TestTheContract:
     def test_the_ops_are_registered_and_the_build_is_18(self, helper):
         for name in ("investigation-arm", "investigation-disarm", "investigation-status", "investigation-timer"):
             assert name in helper._OPS
-        assert helper.HELPER_BUILD == 24 and helper.HELPER_VERSION == 7
+        assert helper.HELPER_BUILD == 25 and helper.HELPER_VERSION == 7
 
     def test_there_is_still_no_sudoers_change(self):
         # (Q213) Jen's own box has no sudoers file at all now; the timer still runs the helper as root without sudo
@@ -1099,8 +1111,8 @@ class TestARestoreIsDoneWhenTheDaemonSaysSo:
         assert source.count("restored_at=") == 1, "one writer of restored_at"
         a = source.index("restored_at=")
         before = source[a - 900 : a]
-        assert 'how not in ("reload", "restart")' in before and "evidence not in _EVIDENCE" in before, (
-            "after a verified how AND the evidence that verified it"
+        assert "not _completion_ok(how, evidence)" in before, (
+            "after a verified how AND the evidence that verified it (build 25: or nothing sent, on the evidence that no daemon runs)"
         )
         assert "evidence=evidence" in source[a : a + 200]
 
@@ -2375,7 +2387,7 @@ class TestARestoreCannotBeHeldForever:
         finally:
             os.close(fd)
         assert out["ok"] is False and "the config lock could not be taken" in out["failed"][0]["error"], out
-        assert host.clock >= host.helper._LOCK_WAIT_S and host.restarts() == [] and host.signals == []
+        assert host.clock >= host.helper._TICK_LOCK_WAIT_S and host.restarts() == [] and host.signals == []
         state = host.state()
         assert state["attempts"] == 1 and state["restored_at"] is None
 
@@ -2635,7 +2647,7 @@ class TestALockTheTickCannotTakeIsARecordedFailure:
         def sleeper(seconds):
             real_sleep(seconds)
             if (
-                host.clock >= 30 and not released
+                host.clock >= 10 and not released
             ):  # the holder of the NEW lock lets go half way through the wait; the OLD one never does
                 os.close(fd_new)
                 released.append(1)
@@ -2646,7 +2658,9 @@ class TestALockTheTickCannotTakeIsARecordedFailure:
         finally:
             os.close(fd_old)
         assert out["ok"] is False and "config lock" in out["failed"][0]["error"]
-        assert host.clock <= host.helper._LOCK_WAIT_S + 1.0, f"one deadline for both locks, not one each: {host.clock}"
+        assert host.clock <= host.helper._TICK_LOCK_WAIT_S + 1.0, (
+            f"one deadline for both locks, not one each: {host.clock}"
+        )
 
 
 @only_kea_dhcp4
@@ -2781,6 +2795,7 @@ class Pair:
         monkeypatch.setattr(helper, "_sleep", self.h4._sleep)
         monkeypatch.setattr(helper, "_monotonic", lambda: self.h4.clock + self.h6.clock)
         monkeypatch.setattr(helper, "_run_kea_test", self._kea_test)
+        monkeypatch.setattr(helper, "_daemon_pids", lambda service: self.by[service]._daemon_pids(service))
         monkeypatch.setattr(
             helper,
             "_control_socket",
@@ -2790,7 +2805,7 @@ class Pair:
         monkeypatch.setattr(os, "kill", lambda pid, sig: self._of_pid(pid)._kill(pid, sig))
         monkeypatch.setattr(helper, "_run_bin", self._run_bin)
 
-    def _kea_test(self, service, path, cfg, tls):
+    def _kea_test(self, service, path, cfg, tls, timeout=None):
         host = self.by[service]
         if not isinstance(cfg, dict) or host.f.section not in cfg:
             host.asked_as.append(service)
@@ -2799,7 +2814,7 @@ class Pair:
                 "error": "testerror",
                 "detail": f"{host.f.logger} -t: no {host.f.section} section",
             }
-        return host._kea_test(service, path, cfg, tls)
+        return host._kea_test(service, path, cfg, tls, timeout)
 
     def _of_socket(self, spec):
         return next(h for h in self.by.values() if spec == ("unix", h.sock))
@@ -2990,7 +3005,7 @@ class TestTwoDaemonsOnOneHost:
             assert host.config() == RESTORED[service] and state["restored_at"] and state["evidence"] == "config-get", (
                 service
             )
-            assert state["verified_by_build"] == 24 and host.signals == [(host.main_pid, pair.helper._SIGHUP)]
+            assert state["verified_by_build"] == 25 and host.signals == [(host.main_pid, pair.helper._SIGHUP)]
 
     @EACH_WAY
     def test_a_restore_that_fails_for_one_is_not_the_failure_of_the_next(self, pair, first, second):
@@ -3181,7 +3196,7 @@ class TestARecordBelongsToTheDaemonItsFileNameSays:
             "ok": False,
             "error": "not-allowed",
             "helper_version": 7,
-            "helper_build": 24,
+            "helper_build": 25,
         }
         assert (
             pair.op("investigation-disarm", {"service": "dhcp6", "path": str(pair.h4.conf)})["error"] == "not-allowed"
@@ -3218,15 +3233,15 @@ class TestBuild24AddsNoOpNoUnitAndNoDaemonNameOutsideItsTables:
             == "82c230ca5d863226fef9a926be10136b88296fe438b72a2f9f1c37f9c221d962"
         )
         assert (
-            hashlib.sha256(helper._TIMER_TEXT.encode()).hexdigest()
+            hashlib.sha256(helper._TIMER_TEXT.replace("AccuracySec=1s\n", "").encode()).hexdigest()
             == "d8f825ff53c10b9be274d0fc339a429a984895a863256b35e92033c680c0383c"
-        )
+        ), "build 25 (Q284) adds one line to the timer, `AccuracySec=1s`: TestTheTimerFiresWithinASecondOfItsMinute"
         assert helper._TIMER_NAME == "jen-kea-investigation", (
             "a host armed by build 23 is not asked to rewrite a unit or to `daemon-reload` by build 24"
         )
 
     def test_there_are_eighteen_ops_and_two_state_files(self, helper):
-        assert len(helper._OPS) == 18 and helper.HELPER_BUILD == 24
+        assert len(helper._OPS) == 18 and helper.HELPER_BUILD == 25
         assert (
             sorted(helper._INV_SECTIONS) == sorted(helper._INV_LOGGERS) == sorted(helper._INV_IDS) == ["dhcp4", "dhcp6"]
         )
@@ -3301,3 +3316,469 @@ class TestBuild24AddsNoOpNoUnitAndNoDaemonNameOutsideItsTables:
         assert helper._control_socket({"Dhcp4": {"control-sockets": [entry]}}, service="dhcp6")[0] is None, (
             "kea-dhcp4's block is not kea-dhcp6's socket"
         )
+
+
+def _watch(pair, monkeypatch):
+    """Every SIGHUP and every `systemctl restart` of a tick, in order, each with the daemon it was for and the tick's clock when it was sent."""
+    events = []
+    kill, run = os.kill, pair.helper._run_bin
+
+    def killed(pid, sig):
+        events.append(("hup", pair._of_pid(pid).service, pair.h4.clock + pair.h6.clock))
+        return kill(pid, sig)
+
+    def ran(name, args, **kw):
+        if name == "systemctl" and args[:1] == ["restart"]:
+            events.append(("restart", "dhcp6" if "dhcp6" in args[1] else "dhcp4", pair.h4.clock + pair.h6.clock))
+        return run(name, args, **kw)
+
+    monkeypatch.setattr(os, "kill", killed)
+    monkeypatch.setattr(pair.helper, "_run_bin", ran)
+    return events
+
+
+@only_kea_dhcp4  # (both daemons are in every test here: the family of the run says nothing)
+class TestOneDaemonsTroubleNeverHoldsTheNextDaemonsRestore:
+    """Build 25 (Q284, FO; INV-027). The tick works each record under its own guard, most overdue first, and leaves the two steps that can take long (a config lock somebody holds, the
+    one restart) until its other records have been worked. Every test runs both ways round: the trouble is kea-dhcp4's and then kea-dhcp6's."""
+
+    @EACH_WAY
+    def test_an_exception_out_of_one_records_restore_is_that_records_failure_and_the_next_is_restored(
+        self, pair, monkeypatch, first, second
+    ):
+        pair.both_at_debug()
+        pair.arm(first, -2)
+        pair.arm(second, -1)
+        real = pair.helper._restore_locked
+
+        def raising(service, state, path, patient=True):
+            if service == first:
+                raise RuntimeError("boom in the first record")
+            return real(service, state, path, patient)
+
+        monkeypatch.setattr(pair.helper, "_restore_locked", raising)
+        out = pair.tick()
+        assert out["ok"] is False and out["checked"] == 2
+        assert out["restored"] == [{"service": second, "how": "reload"}]
+        assert out["failed"] == [{"service": first, "error": "helper-exception: boom in the first record"}]
+        state = pair.by[first].state()
+        assert state["restored_at"] is None and state["attempts"] == 1
+        assert state["last_error"] == "helper-exception: boom in the first record"
+        assert pair.by[second].config() == RESTORED[second] and pair.by[second].state()["evidence"] == "config-get"
+        monkeypatch.setattr(pair.helper, "_restore_locked", real)
+        assert pair.tick()["restored"] == [{"service": first, "how": "reload"}], "and the next tick retries the first"
+
+    @EACH_WAY
+    def test_a_resolved_records_file_that_cannot_be_walked_never_ends_the_tick_for_the_next(self, pair, first, second):
+        """Reader H's S7: `"loggers": 5` in the file of a record that is already resolved raised out of the re-verification and ended the tick before the next record."""
+        pair.both_at_debug()
+        pair.arm(first, -2)
+        assert pair.tick()["restored"] == [{"service": first, "how": "reload"}]
+        pair.by[first].conf.write_text(json.dumps({pair.by[first].f.section: {"loggers": 5}}), encoding="utf-8")
+        pair.arm(second, -1)
+        out = pair.tick()
+        assert out["ok"] is True and out["restored"] == [{"service": second, "how": "reload"}]
+        assert pair.by[second].config() == RESTORED[second]
+
+    @EACH_WAY
+    def test_the_most_overdue_record_is_worked_first(self, pair, monkeypatch, first, second):
+        pair.both_at_debug()
+        pair.arm(first, -1)
+        pair.arm(second, -30)
+        events = _watch(pair, monkeypatch)
+        out = pair.tick()
+        assert [e[:2] for e in events] == [("hup", second), ("hup", first)]
+        assert out["restored"] == [{"service": second, "how": "reload"}, {"service": first, "how": "reload"}]
+
+    @EACH_WAY
+    def test_a_resolved_record_is_looked_at_after_every_open_one(self, pair, monkeypatch, first, second):
+        pair.both_at_debug()
+        pair.arm(first, -30)
+        assert pair.tick()["restored"] == [{"service": first, "how": "reload"}]
+        pair.by[first].write_config(
+            AT_DEBUG[first]
+        )  # the marker of the finished session is back in its file: a re-restore
+        state = pair.by[first].state()
+        marked = copy.deepcopy(AT_DEBUG[first])
+        for entry in marked[pair.by[first].f.section]["loggers"]:
+            if "user-context" in entry:
+                entry["user-context"]["jen-investigation"]["until"] = state["until"]
+        pair.by[first].write_config(marked)
+        pair.arm(second, -1)
+        events = _watch(pair, monkeypatch)
+        out = pair.tick()
+        assert [e[:2] for e in events][:1] == [("hup", second)], "the open session before the look at a finished one"
+        assert {"service": second, "how": "reload"} in out["restored"]
+
+    @posix
+    @EACH_WAY
+    def test_a_busy_config_lock_is_left_until_the_next_record_is_restored_and_then_waited_twenty_seconds(
+        self, pair, monkeypatch, first, second
+    ):
+        import fcntl
+        import hashlib
+
+        pair.both_at_debug()
+        pair.arm(first, -2)
+        pair.arm(second, -1)
+        conf = pair.by[first].conf
+        lock = pair.state_dir / "locks" / (hashlib.sha256(str(conf).encode()).hexdigest()[:16] + ".lock")
+        fd = os.open(lock, os.O_RDWR)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        events = _watch(pair, monkeypatch)
+        try:
+            out = pair.tick()
+        finally:
+            os.close(fd)
+        assert events == [("hup", second, 0.0)], "the next daemon was told before a second was waited for the lock"
+        assert out["restored"] == [{"service": second, "how": "reload"}]
+        assert [f["service"] for f in out["failed"]] == [first] and "config lock" in out["failed"][0]["error"]
+        waited = pair.h4.clock + pair.h6.clock
+        assert pair.helper._TICK_LOCK_WAIT_S <= waited <= pair.helper._TICK_LOCK_WAIT_S + 1.0, waited
+        assert pair.by[first].state()["attempts"] == 1 and pair.by[first].config() == AT_DEBUG[first]
+        assert pair.tick()["restored"] == [{"service": first, "how": "reload"}], (
+            "the holder let go: the next tick restores it"
+        )
+
+    @EACH_WAY
+    def test_the_one_restart_is_issued_only_after_the_next_record_is_restored(self, pair, monkeypatch, first, second):
+        pair.both_at_debug()
+        pair.arm(first, -2)
+        pair.arm(second, -1)
+        pair.by[first].socket_mode, pair.by[first].reload_mode = (
+            "absent",
+            "silent",
+        )  # a daemon that takes the signal and shows nothing
+        events = _watch(pair, monkeypatch)
+        out = pair.tick()
+        assert [e[:2] for e in events] == [("hup", first), ("hup", second), ("hup", first), ("restart", first)]
+        assert events[1][2] <= pair.helper._HUP_WAIT_S + 1.0, (
+            f"the next daemon waited for the first one's signal only, never for its restart: {events[1][2]}"
+        )
+        assert out["ok"] is True
+        assert out["restored"] == [{"service": second, "how": "reload"}, {"service": first, "how": "restart"}]
+        assert pair.by[first].state()["restarts"] == 1 and pair.by[first].config() == RESTORED[first]
+
+    @EACH_WAY
+    def test_a_record_that_came_due_during_a_slow_step_is_looked_at_once_more_in_the_same_tick(
+        self, pair, monkeypatch, first, second
+    ):
+        pair.both_at_debug()
+        pair.arm(first, -2)
+        pair.arm(second, 1)  # not due when the tick begins
+        pair.by[first].socket_mode, pair.by[first].reload_mode = "absent", "silent"
+        run = pair.helper._run_bin
+
+        def slow(name, args, **kw):
+            if name == "systemctl" and args[:1] == ["restart"]:
+                pair.now = NOW + timedelta(
+                    seconds=61
+                )  # the restart took a minute: the second daemon's deadline passed in it
+            return run(name, args, **kw)
+
+        monkeypatch.setattr(pair.helper, "_run_bin", slow)
+        out = pair.tick()
+        assert out["restored"] == [{"service": first, "how": "restart"}, {"service": second, "how": "reload"}]
+        assert pair.by[second].config() == RESTORED[second]
+
+    @EACH_WAY
+    def test_with_no_slow_step_a_record_that_is_not_due_is_looked_at_once(self, pair, first, second):
+        pair.both_at_debug()
+        pair.arm(first, -2)
+        pair.arm(second, 1)
+        pair.settled()
+        out = pair.tick()
+        assert out["restored"] == [{"service": first, "how": "reload"}]
+        assert pair.untouched(second) and pair.by[second].config() == AT_DEBUG[second]
+
+    def test_a_record_alone_in_the_tick_is_worked_to_its_end_at_once(self, pair, monkeypatch):
+        """The kea-dhcp4-only host: nothing is left for later when there is nobody to work first."""
+        pair.both_at_debug()
+        pair.arm("dhcp4", -1)
+        pair.h4.socket_mode, pair.h4.reload_mode = "absent", "silent"
+        events = _watch(pair, monkeypatch)
+        out = pair.tick()
+        assert [e[:2] for e in events] == [("hup", "dhcp4"), ("restart", "dhcp4")], "one signal, then the one restart"
+        assert out["restored"] == [{"service": "dhcp4", "how": "restart"}]
+
+
+class TestTheRestoresSlowStepsAreBounded:
+    """Build 25 (Q284, FO; INV-027): `-t` and `systemctl restart` of the restore have a timeout; a timeout is a failed attempt the next tick retries."""
+
+    def test_the_restore_gives_its_validation_thirty_seconds_and_the_arm_gives_it_none(self, host):
+        host.write_config(_config())
+        host.arm(-1)
+        assert host.test_timeouts == [None], "the arm's `-t` is called as build 24 called it"
+        host.tick()
+        assert host.test_timeouts == [None, 30.0] and host.helper._KEA_TEST_TIMEOUT_S == 30.0
+
+    @only_kea_dhcp4
+    def test_only_the_restore_passes_a_timeout_to_the_validation(self, helper):
+        import inspect
+
+        text = _SCRIPT.read_text(encoding="utf-8")
+        assert text.count("timeout=_KEA_TEST_TIMEOUT_S") == 1
+        assert "timeout=_KEA_TEST_TIMEOUT_S" in inspect.getsource(helper._restore_locked)
+
+    def test_a_validation_that_timed_out_is_a_failed_attempt_and_the_file_is_untouched(self, host):
+        host.write_config(_config())
+        host.arm(-1)
+        before = host.conf.read_bytes()
+        host.kea_test = (
+            False,
+            {"ok": False, "error": "testerror", "detail": "kea-dhcp4 -t did not finish in 30 s and was stopped"},
+        )
+        out = host.tick()
+        assert out["ok"] is False and "did not finish in 30 s" in out["failed"][0]["error"]
+        assert host.conf.read_bytes() == before and host.state()["attempts"] == 1 and host.signals == []
+        host.kea_test = (True, {"ok": True})
+        assert host.tick()["restored"] == [{"service": host.service, "how": "reload"}]
+
+    @posix
+    def test_a_validation_binary_that_hangs_is_stopped_and_answers_testerror(self, helper, monkeypatch, tmp_path):
+        """The real `_run_kea_test` and a real process that never ends (reader H's T4: build 24 waited for it forever, holding the config lock)."""
+        import time
+
+        stub = tmp_path / ("kea-" + FAM.service)
+        stub.write_text("#!/bin/sh\nexec sleep 60\n", encoding="utf-8")
+        stub.chmod(0o755)
+        conf_dir = tmp_path / "etc-kea"
+        conf_dir.mkdir()
+        monkeypatch.setattr(helper, "_find_kea", lambda service: {"binary": str(stub)})
+        began = time.monotonic()
+        ok, result = helper._run_kea_test(FAM.service, str(conf_dir / "kea.conf"), {FAM.section: {}}, None, timeout=1.0)
+        took = time.monotonic() - began
+        assert (
+            ok is False
+            and result["error"] == "testerror"
+            and "did not finish in 1 s and was stopped" in result["detail"]
+        )
+        assert took < 10, took
+        assert os.listdir(conf_dir) == [], "the private copy is removed after a timeout too"
+
+    def test_a_restart_that_does_not_return_in_sixty_seconds_is_a_failed_attempt_with_the_budget_spent(
+        self, host, monkeypatch
+    ):
+        import subprocess
+
+        host.write_config(_config())
+        host.arm(-1)
+        host.socket_mode, host.reload_mode = "absent", "silent"
+        run, seen = host.helper._run_bin, []
+
+        def hanging(name, args, **kw):
+            if name == "systemctl" and args[:1] == ["restart"]:
+                seen.append(kw.get("timeout"))
+                raise subprocess.TimeoutExpired(["systemctl", "restart"], kw.get("timeout"))
+            return run(name, args, **kw)
+
+        monkeypatch.setattr(host.helper, "_run_bin", hanging)
+        out = host.tick()
+        assert seen == [60.0] and out["ok"] is False
+        assert "did not finish in 60 s" in out["failed"][0]["error"]
+        state = host.state()
+        assert state["restarts"] == 1 and state["restored_at"] is None and state["attempts"] == 1
+        # systemd finished the job after the tick gave up: a new process runs the restored file and says so
+        host.socket_mode, host.loaded = "answers", host.config()
+        out = host.tick()
+        assert out["restored"] == [{"service": host.service, "how": "reload"}] and seen == [60.0], "no second restart"
+        assert host.state()["evidence"] == "config-get"
+
+
+class TestADaemonThatIsNotRunningIsLeftStopped:
+    """Build 25 (Q284, H4, decision M3; INV-007, INV-028). At the deadline (and at a disarm) a daemon whose unit is inactive or failed, with no main pid and no process of its binary on
+    the host, has its FILE restored and is not started: the record is resolved with `how: nothing` on the evidence `not-running`."""
+
+    def _stop(self, host, unit_state="inactive"):
+        host.unit_states, host.main_pid = [unit_state], 0
+
+    def _started(self, host):
+        return [c for c in host.calls if c[0] == "systemctl" and c[1][:1] in (["start"], ["restart"], ["reload"])]
+
+    @pytest.mark.parametrize("unit_state", ["inactive", "failed"])
+    def test_the_tick_restores_the_file_and_starts_nothing(self, host, unit_state):
+        host.write_config(_config())
+        host.arm(-1)
+        self._stop(host, unit_state)
+        host.calls.clear()
+        out = host.tick()
+        out.pop("helper_version", None), out.pop("helper_build", None)
+        assert out == {
+            "ok": True,
+            "checked": 1,
+            "restored": [{"service": host.service, "how": "nothing"}],
+            "failed": [],
+        }
+        assert host.config() == _config(at_debug=False, marker=False)
+        assert self._started(host) == [] and host.signals == [] and host.asks == 0
+        state = host.state()
+        assert (state["how"], state["evidence"], state["unit_state"]) == ("nothing", "not-running", unit_state)
+        assert state["restored_at"] and state["signalled"] is False and state["verified_by_build"] == 25
+        assert state.get("restarts", 0) == 0, "the one restart was not spent"
+        status = host.op("investigation-status", {"service": host.service})
+        assert status["ok"] is True and status["armed"] is False
+        assert (status["how"], status["evidence"], status["unit_state"]) == ("nothing", "not-running", unit_state)
+        assert host.tick()["restored"] == [] and self._started(host) == [], "and no later tick starts it"
+
+    @pytest.mark.parametrize("unit_state", ["inactive", "failed"])
+    def test_a_disarm_restores_the_file_starts_nothing_and_says_so(self, host, unit_state):
+        host.write_config(_config())
+        host.arm(5)
+        self._stop(host, unit_state)
+        host.calls.clear()
+        reply = host.op("investigation-disarm", {"service": host.service, "path": str(host.conf)})
+        reply.pop("helper_version", None), reply.pop("helper_build", None)
+        assert reply == {
+            "ok": True,
+            "restored": True,
+            "how": "nothing",
+            "signalled": False,
+            "evidence": "not-running",
+            "unit_state": unit_state,
+            "detail": "the daemon was not running and was left stopped",
+        }
+        assert host.config() == _config(at_debug=False, marker=False) and self._started(host) == []
+
+    def test_a_process_of_the_daemon_outside_its_unit_is_not_called_stopped(self, host):
+        """Somebody runs the daemon by hand on this very file: nothing is claimed, and the routine is build 24's (the one restart of the unit)."""
+        host.write_config(_config())
+        host.arm(-1)
+        self._stop(host)
+        host.stray_pids = [777]
+        out = host.tick()
+        assert out["restored"] == [{"service": host.service, "how": "restart"}]
+        assert host.state()["evidence"] in ("config-get", "process") and "unit_state" not in host.state()
+
+    @pytest.mark.parametrize("unit_state", ["activating", "deactivating", "reloading", "unknown", ""])
+    def test_a_unit_systemd_does_not_call_inactive_or_failed_is_not_called_stopped(self, host, unit_state):
+        host.write_config(_config())
+        host.arm(-1)
+        self._stop(host, unit_state)
+        out = host.tick()
+        assert out["restored"] == [{"service": host.service, "how": "restart"}] and len(host.restarts()) == 1
+
+    def test_a_host_whose_processes_cannot_be_listed_is_not_called_stopped(self, host, monkeypatch):
+        host.write_config(_config())
+        host.arm(-1)
+        self._stop(host)
+        monkeypatch.setattr(host.helper, "_daemon_pids", lambda service: None)
+        out = host.tick()
+        assert out["restored"] == [{"service": host.service, "how": "restart"}] and len(host.restarts()) == 1
+
+    def test_a_unit_with_a_main_process_is_never_called_stopped_whatever_is_active_says(self, host):
+        host.write_config(_config())
+        host.arm(-1)
+        host.unit_states = ["inactive"]  # (and a main pid: a unit on its way down or up)
+        out = host.tick()
+        assert out["restored"] == [{"service": host.service, "how": "reload"}] and host.signals == [(4242, 1)]
+
+    def test_a_new_session_is_armed_over_a_record_resolved_this_way(self, host):
+        host.write_config(_config())
+        host.arm(-1)
+        self._stop(host)
+        host.tick()
+        host.unit_states, host.main_pid = ["active"], 5151  # the operator started it again
+        host.write_config(_config())
+        reply = host.arm(5)
+        assert reply["ok"] is True
+        state = host.state()
+        assert state["restored_at"] is None and "unit_state" not in state and state.get("evidence") is None
+
+    @only_kea_dhcp4
+    @pytest.mark.parametrize(
+        ("how", "evidence", "ok"),
+        [
+            ("nothing", "not-running", True),
+            ("reload", "config-get", True),
+            ("restart", "process", True),
+            ("reload", "log", True),
+            ("nothing", "config-get", False),
+            ("nothing", None, False),
+            ("reload", "not-running", False),
+            ("restart", "not-running", False),
+            (None, "not-running", False),
+            ("reload", None, False),
+        ],
+    )
+    def test_nothing_and_not_running_are_a_completion_only_together(self, helper, how, evidence, ok):
+        assert helper._completion_ok(how, evidence) is ok
+
+    @pytest.mark.parametrize(
+        ("how", "evidence"), [("nothing", "config-get"), ("reload", "not-running"), ("nothing", None)]
+    )
+    def test_a_record_that_holds_one_half_of_the_pair_is_bad_state(self, host, how, evidence):
+        host.write_config(_config())
+        host.arm(-1)
+        self._stop(host)
+        host.tick()
+        state = host.state()
+        state["how"] = how
+        if evidence is None:
+            state.pop("evidence")
+        else:
+            state["evidence"] = evidence
+        (host.state_dir / host.f.state_file).write_text(json.dumps(state), encoding="utf-8")
+        assert host.op("investigation-status", {"service": host.service})["error"] == "bad-state"
+
+    @only_kea_dhcp4
+    def test_the_process_scan_reads_the_command_name_of_every_pid(self, helper, monkeypatch, tmp_path):
+        """The real `_daemon_pids` over a directory laid out as /proc is."""
+        proc = tmp_path / "proc"
+        for name, comm in (
+            ("1", "systemd\n"),
+            ("812", "kea-dhcp4\n"),
+            ("813", "kea-dhcp6\n"),
+            ("900", "kea-dhcp4-x\n"),
+        ):
+            (proc / name).mkdir(parents=True)
+            (proc / name / "comm").write_text(comm, encoding="utf-8")
+        (proc / "950").mkdir()  # a process that ended between the listing and the read
+        (proc / "self").mkdir()
+        (proc / "self" / "comm").write_text("kea-dhcp4\n", encoding="utf-8")
+        monkeypatch.setattr(helper, "_PROC_DIR", str(proc))
+        assert helper._daemon_pids("dhcp4") == [812] and helper._daemon_pids("dhcp6") == [813]
+        monkeypatch.setattr(helper, "_PROC_DIR", str(tmp_path / "absent"))
+        assert helper._daemon_pids("dhcp4") is None, "could not look is never `no process`"
+
+    @only_kea_dhcp4
+    def test_a_status_reply_of_any_other_record_has_the_keys_build_24_sent(self, host):
+        host.write_config(_config())
+        host.arm(-1)
+        armed = host.op("investigation-status", {"service": host.service})
+        host.tick()
+        done = host.op("investigation-status", {"service": host.service})
+        assert "unit_state" not in armed and "unit_state" not in done and done["evidence"] == "config-get"
+
+
+@only_kea_dhcp4
+class TestTheTimerFiresWithinASecondOfItsMinute:
+    """Build 25 (Q284, H5; INV-027). systemd's default accuracy let a tick slide a whole minute; the unit says `AccuracySec=1s`, and a host that holds build 24's unit gets the new one
+    (and a `daemon-reload`) the next time the timer is ensured."""
+
+    BUILD_24_TIMER = "d8f825ff53c10b9be274d0fc339a429a984895a863256b35e92033c680c0383c"
+
+    def test_the_timer_unit_is_build_24s_plus_the_one_line(self, helper):
+        import hashlib
+
+        lines = helper._TIMER_TEXT.splitlines(keepends=True)
+        assert lines.count("AccuracySec=1s\n") == 1
+        assert lines[lines.index("AccuracySec=1s\n") - 1] == "OnUnitActiveSec=60s\n"
+        before = "".join(line for line in lines if line != "AccuracySec=1s\n")
+        assert hashlib.sha256(before.encode()).hexdigest() == self.BUILD_24_TIMER
+
+    @posix
+    def test_a_host_with_build_24s_timer_unit_gets_the_new_one_and_one_daemon_reload(self, host):
+        before = host.helper._TIMER_TEXT.replace("AccuracySec=1s\n", "")
+        host.units.mkdir(parents=True, exist_ok=True)
+        (host.units / "jen-kea-investigation.timer").write_text(before, encoding="utf-8", newline="")
+        (host.units / "jen-kea-investigation.service").write_text(
+            host.helper._TIMER_SERVICE_TEXT, encoding="utf-8", newline=""
+        )
+        reply = host.op("investigation-timer", {"action": "ensure"})
+        assert reply["ok"] is True
+        assert (host.units / "jen-kea-investigation.timer").read_bytes() == host.helper._TIMER_TEXT.encode()
+        reloads = [c for c in host.calls if c == ("systemctl", ["daemon-reload"])]
+        assert len(reloads) == 1
+        host.calls.clear()
+        assert host.op("investigation-timer", {"action": "ensure"})["ok"] is True
+        assert ("systemctl", ["daemon-reload"]) not in host.calls, "a unit that is already the new one is not rewritten"

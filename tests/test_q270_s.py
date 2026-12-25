@@ -195,6 +195,9 @@ def world(monkeypatch, clocked, request):
     if request.config.getoption("noconftest", default=False):
         pytest.skip("the change set needs the suite's database fixtures (run on the test machine)")
     monkeypatch.setattr("jen.services.investigation_logging.file_write_refusal", lambda server, cfg: "")
+    monkeypatch.setattr(
+        "jen.services.investigation_logging.file_write_refusal_for", lambda server, cfg, service="dhcp4": ""
+    )
     f = FakeHelper()
     for sid in (1, 2):
         f.configs[(sid, "dhcp4")] = {"Dhcp4": {"subnet4": [{"id": 1}]}}

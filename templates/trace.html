@@ -44,7 +44,7 @@
 <div class="card">
     <div class="card-header"><span class="card-title">{{ icon("eye") }} Investigation logging <span class="form-hint">(early access)</span></span></div>
     <p class="form-hint">At Kea's default level this log names the client on packets, offers and allocations and nothing of the decision. Turning investigation logging on puts the <span class="mono">kea-dhcp4</span> logger at DEBUG (debuglevel 55) on <strong>{{ server.name }}</strong> for a bounded time: the classes Kea assigned, subnet selection and each packet's options then appear here and feed Explain. The Kea host restores the level itself when the time is up; it can fill a busy server's disk meanwhile.</p>
-    <div class="u-012c80">{{ investigation_controls(server, investigation.get(server.id|string, {}).get("dhcp4"), "trace", mac) }}</div>
+    <div class="u-012c80">{{ investigation_controls(server, investigation.get(server.id|string, {}).get("dhcp4"), "trace", mac, duid=v6_value) }}</div>
 </div>
 {% endif %}
 {#- (Q283) the same card for kea-dhcp6 of this server: drawn while IPv6 is on in Jen (and the switch is, and the server has a kea-dhcp6 address), or while its session exists -#}
@@ -52,7 +52,7 @@
 <div class="card">
     <div class="card-header"><span class="card-title">{{ icon("eye") }} Investigation logging for kea-dhcp6 <span class="form-hint">(early access)</span></span></div>
     <p class="form-hint">The DHCPv6 half of this page reads kea-dhcp6's own log. Turning investigation logging on here puts the <span class="mono">kea-dhcp6</span> logger at DEBUG (debuglevel 55) on <strong>{{ server.name }}</strong> for a bounded time, apart from kea-dhcp4's: each daemon has its own deadline, and turning one off leaves the second as it is. The Kea host restores the level itself when the time is up; it can fill a busy server's disk meanwhile.</p>
-    <div class="u-012c80">{{ investigation_controls(server, investigation.get(server.id|string, {}).get("dhcp6"), "trace", mac, service="dhcp6") }}</div>
+    <div class="u-012c80">{{ investigation_controls(server, investigation.get(server.id|string, {}).get("dhcp6"), "trace", mac, service="dhcp6", duid=v6_value) }}</div>
 </div>
 {% endif %}
 

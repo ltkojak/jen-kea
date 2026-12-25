@@ -56,6 +56,9 @@ from jen.services import kea_config_view as _view
 from jen.services import pools as _pools_mod
 from jen.services.reltime import plural as _plural
 
+#: (Q284, FG 3) what Kea does with a packet of a client in its own class DROP, in the words both families' pages use
+DROP_SENTENCE = "Kea drops the packet and answers nothing"
+
 # ── Expression grammar ────────────────────────────────────────────────────────
 
 # accessor -> (input the person types / the missing-input name, kind[, input that carries the BYTES Kea received]).
@@ -853,6 +856,11 @@ def explain(
         pools_verdict = "undecided"
     else:
         answer_how = "no eligible pool — Kea would NAK / not offer an address"
+    if members.get("DROP") is True:
+        # (Q284, FG 3) Kea's own class DROP: the packet is dropped, whatever the reservation, the lease and the pools say
+        answer_ip, pools_verdict = None, "dropped"
+        answer_how = f"the client is in class DROP: {DROP_SENTENCE}"
+        why_not = [{"text": answer_how, "element": "class DROP"}]
     if pools_verdict in ("pool", "full"):
         for p in full_pools:
             why_not.append(
@@ -977,6 +985,8 @@ def answer_line(result: dict) -> str:
     prefix = ""
     if steps.get("subnet", {}).get("verdict") == "NOT selected":
         prefix = "Kea would not select this subnet for the relay in use; if it did: "
+    if verdict == "dropped":
+        return f"{prefix}{DROP_SENTENCE} (the client is in class DROP)."
     if verdict == "reserved":
         return f"{prefix}Would get {answer['ip']} from the reservation."
     if verdict == "held":

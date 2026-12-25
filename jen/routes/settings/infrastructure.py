@@ -710,6 +710,10 @@ def settings_kea():
         kea_store=__kea_store_card() if current_user.role == "superadmin" else None,
         # Q251: the SSH card's "Kea log path" is the fallback for a server whose logger names no file; it is a field only while some server needs it
         log_path_field=__klt.log_path_field_needed(kea_logging),
+        # Q284 (FP): kea-dhcp6's own path is a field by kea-dhcp6's own need, whatever kea-dhcp4's logger says (one `config-get` of kea-dhcp6 per server, a
+        # superadmin's page only; everybody else is shown the stored value)
+        log6_path_field=bool(ipv6_enabled)
+        and (current_user.role != "superadmin" or __klt.log6_path_field_needed(extensions.KEA_SERVERS or [])),
         config_write_min_build=CONFIG_WRITE_MIN_HELPER_BUILD,
         # v5.10.3 — id + name only; the real server dicts carry passwords.
         # v5.11.0 — plus ssh_host + the persisted jen-kea-helper status
@@ -4968,7 +4972,7 @@ def save_infra_ssh():
     # Q252 (BL4): the form posts the Kea log path only while the page draws the field. A save that did not post it neither judges nor changes what is stored.
     log_path_posted = "dhcp4_log_path" in request.form
     dhcp4_log_path = request.form.get("dhcp4_log_path", "").strip()
-    # Q283 (D14): kea-dhcp6's own path, posted only while IPv6 is on and the field above is drawn; a save that did not post it neither judges nor changes what is stored
+    # Q283 (D14): kea-dhcp6's own path, posted only while the page draws its field (Q284: by kea-dhcp6's own need, with IPv6 on); a save that did not post it neither judges nor changes what is stored
     log6_path_posted = "dhcp6_log_path" in request.form
     dhcp6_log_path = request.form.get("dhcp6_log_path", "").strip()
     if host and not _ssh_host_unchanged(host, 1) and not __auth.valid_ssh_target(host):

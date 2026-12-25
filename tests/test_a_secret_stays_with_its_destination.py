@@ -692,6 +692,9 @@ def helper(monkeypatch):
     monkeypatch.setattr(kea_host, "record_helper_status", lambda *a, **k: None)
     monkeypatch.setattr(kea_host, "helper_status", dict)
     monkeypatch.setattr("jen.services.investigation_logging.file_write_refusal", lambda server, cfg: "")
+    monkeypatch.setattr(
+        "jen.services.investigation_logging.file_write_refusal_for", lambda server, cfg, service="dhcp4": ""
+    )
     monkeypatch.setattr("jen.services.config_revisions.latest", lambda *a, **k: None)
     monkeypatch.setattr("jen.services.config_revisions.record", lambda *a, **k: None)
     monkeypatch.setattr(cs, "record_outcome", lambda *a, **k: None)

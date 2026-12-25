@@ -133,7 +133,15 @@ def switch_kea_transport(server_id):
                 "error",
             )
             return _back()
-    result = __switch.switch(server, target, consents=consents, actor=current_user.username, **__api._for(service))
+    # (Q284, S4) the switch reads the server again inside the change lock: whoever held the lock may have changed it
+    result = __switch.switch(
+        server,
+        target,
+        consents=consents,
+        actor=current_user.username,
+        lookup=lambda: _server(server_id),
+        **__api._for(service),
+    )
     flash(result["line"], result["level"])
     if result["ok"] and not result.get("unchanged"):
         __user.audit(
@@ -156,8 +164,11 @@ def switch_kea_transport(server_id):
 @_superadmin_required
 @_recent_auth_required(minutes=10)
 def settle_pending_change(server_id):
-    """Settle a change Jen's own process left half-done by content (Q216 AA19): a read only SAYS what it would be settled as; the settlement - `config-write` and the record - is made here and by the
-    Plan of the next change, both under the change lock. Audited, with what was done."""
+    """Settle a change Jen's own process left half-done (Q216 AA19): a read only SAYS what it would be settled as; the settlement - a `config-set` of the configuration the daemon shows, then
+    `config-write` and the record on Kea's answer - is made here and by the Plan of the next change, both under the change lock. Audited, with what was done.
+
+    (Q284, S4; the pass on Q283, FK 4) The server is looked up AGAIN inside the change lock, and the settlement judges that one: whoever held the lock may have made the server Read-only, switched
+    its write mode or changed its address, and a settlement judged on the settings read before the wait sent a `config-set` to a server just made Read-only."""
     service = _daemon()
     server = _server(server_id)
     if server is None:
@@ -170,6 +181,13 @@ def settle_pending_change(server_id):
     discard = request.form.get("discard_file_edit") == __write_mode.CONSENT_VALUE
     try:
         with __cs.change_lock():
+            server = _server(server_id)
+            if server is None:
+                return _gone()
+            if service == "dhcp6" and _no_dhcp6_address(server):
+                flash(_no_dhcp6_address(server), "error")
+                return _back()
+            name = server.get("name") or str(server_id)
             lines, settled = __api.settle_pending(server, service, discard=discard)
     except __cs.ChangeBusy:
         flash(__cs.BUSY_SENTENCE, "error")

@@ -944,7 +944,16 @@ class TestServers:
     def test_an_install_with_ipv6_off_is_answered_as_it_was(self, client, keys, spy):
         _set_ipv6(False)
         servers, health = self._both(client)
-        assert set(servers["servers"][0]) == {"id", "name", "role", "up", "ha_state", "version", "packet_health"}
+        assert set(servers["servers"][0]) == {
+            "id",
+            "name",
+            "role",
+            "up",
+            "ha_state",
+            "ha_partner_unreachable",  # (Q284, H) added for kea-dhcp4 too: additive, Kea's own word stays in ha_state
+            "version",
+            "packet_health",
+        }
         assert health["servers"] and all(
             set(each) == {"name", "up", "version", "checked_at"} for each in health["servers"]
         )
@@ -963,6 +972,7 @@ class TestServers:
             assert servers["servers"][0]["kea6"] == {
                 **unknown,
                 "ha_state": None,
+                "ha_partner_unreachable": False,  # (Q284, H)
             }  # (Q282) the object of /servers also carries kea-dhcp6's HA state
             assert all(each["kea6"] == unknown for each in health["servers"]) and health["servers"]
             kea._HEALTH_CACHE[("dhcp6", 1)] = {
@@ -974,7 +984,10 @@ class TestServers:
             }
             servers, health = self._both(client)
             for got, fields in (
-                (servers["servers"][0]["kea6"], {"configured", "up", "version", "checked_at", "ha_state"}),
+                (
+                    servers["servers"][0]["kea6"],
+                    {"configured", "up", "version", "checked_at", "ha_state", "ha_partner_unreachable"},
+                ),
                 (health["servers"][0]["kea6"], {"configured", "up", "version", "checked_at"}),
             ):
                 assert set(got) == fields

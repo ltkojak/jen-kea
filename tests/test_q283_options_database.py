@@ -247,6 +247,177 @@ def _function(rel, name):
     return next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == name)
 
 
+def _simple_statements(fn):
+    """Every statement of `fn` that holds no statement of its own (an assignment, an expression, a return), wherever it is nested."""
+    return [
+        n
+        for n in ast.walk(fn)
+        if isinstance(n, ast.stmt) and not any(isinstance(c, ast.stmt) for c in ast.walk(n) if c is not n)
+    ]
+
+
+def _root(node):
+    while isinstance(node, (ast.Subscript, ast.Attribute)):
+        node = node.value
+    return node.id if isinstance(node, ast.Name) else None
+
+
+def _text(src, node):
+    """The node's own source without white space and without a comma before a closing bracket: a re-wrapped line reads the same, a changed one does not."""
+    flat = "".join(ast.get_source_segment(src, node).split())
+    for close in ")]}":
+        flat = flat.replace("," + close, close)
+    return flat
+
+
+def _writer_calls(fn):
+    return [
+        n
+        for n in ast.walk(fn)
+        if isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", None)) in DATABASE_WRITERS
+    ]
+
+
+def _sent(root=ROOT):
+    """{(file, def): {"calls": [...], "made": [...]}}: each call of a database writer in the def, and every simple statement of the def that makes what is
+    sent: one that assigns to a name the call's argument reads (or to an item of one), one that calls a method of such a name, and one that holds the
+    text "option-data". A name a `for` takes out of a list counts with that list, so `accepted.append(...)` is read where `for ... res in accepted` feeds
+    the call. (Q284, GE 7) The census above keys on (file, def, writer): a listed def that began to send something else, or called its writer a second
+    time, stayed green. This is what each listed def sends, as reviewed."""
+    out = {}
+    for rel, fn_name in sorted({(rel, fn) for rel, fn, _writer in CALLERS}):
+        src = (root / rel).read_text(encoding="utf-8")
+        fn = next(n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef) and n.name == fn_name)
+        calls = _writer_calls(fn)
+        names = {
+            n.id
+            for c in calls
+            for a in list(c.args) + [k.value for k in c.keywords]
+            for n in ast.walk(a)
+            if isinstance(n, ast.Name)
+        }
+        for loop in [n for n in ast.walk(fn) if isinstance(n, (ast.For, ast.comprehension))]:
+            if any(isinstance(n, ast.Name) and n.id in names for n in ast.walk(loop.target)) and _root(loop.iter):
+                names.add(_root(loop.iter))
+        made = set()
+        for st in _simple_statements(fn):
+            targets = (
+                st.targets
+                if isinstance(st, ast.Assign)
+                else [st.target]
+                if isinstance(st, (ast.AugAssign, ast.AnnAssign))
+                else []
+            )
+            flat = [e for t in targets for e in (t.elts if isinstance(t, (ast.Tuple, ast.List)) else [t])]
+            method = (
+                isinstance(st, ast.Expr) and isinstance(st.value, ast.Call) and isinstance(st.value.func, ast.Attribute)
+            )
+            if (
+                any(_root(t) in names for t in flat)
+                or (method and _root(st.value.func.value) in names)
+                or any(isinstance(n, ast.Constant) and n.value == "option-data" for n in ast.walk(st))
+            ):
+                made.add(_text(src, st))
+        out[(rel, fn_name)] = {"calls": sorted(_text(src, c) for c in calls), "made": sorted(made)}
+    return out
+
+
+def _option_dicts(root=ROOT):
+    """(file, def, the dict as source) for every dict written out with a "data" key in a listed def that is not a FILE FORM caller, and in each def of
+    the same file that one of its `made` statements calls by a bare name (`_with_options`, `_import_reservation`): the options Jen itself writes there."""
+    out = []
+    file_form = {(rel, fn) for rel, fn, _writer in FILE_FORM_CALLERS}
+    for rel, fn_name in sorted({(rel, fn) for rel, fn, _writer in CALLERS} - file_form):
+        src = (root / rel).read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        defs = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+        fn = defs[fn_name]
+        called = {
+            n.func.id
+            for n in ast.walk(fn)
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in defs
+        }
+        for name in [fn_name, *sorted(called)]:
+            for n in ast.walk(defs[name]):
+                if isinstance(n, ast.Dict) and any(isinstance(k, ast.Constant) and k.value == "data" for k in n.keys):
+                    out.append((rel, name, n))
+    return out
+
+
+# What each listed caller sends, read by `_sent` and reviewed against the reason in CALLERS. A change to any line here is a change to what reaches a hosts
+# database: read it against E6 (a text option goes through `database_form`, or Kea sends the client other bytes) before the line is brought up to date.
+REVIEWED_SENT = {
+    ("jen/routes/api.py", "api_v1_reservation_create"): {
+        "calls": ["__writes.kea_add(res)"],
+        "made": [
+            'res={"subnet-id":subnet_id,"hw-address":mac,"ip-address":ip,"hostname":hostname}',
+            'res["option-data"]=[{"name":"domain-name-servers","data":dns}]',
+        ],
+    },
+    ("jen/routes/reservations.py", "_edit6_in_database"): {
+        "calls": ["__writes6.kea_add6(original)", "__writes6.kea_update6(new)"],
+        "made": [
+            'new={"subnet-id":subnet_id,**__writes6.edited6(original,hostname,addresses,prefixes)}',
+            'original={**{k:vfork,vinarguments.items()ifk!="host-id"},"subnet-id":subnet_id}',
+        ],
+    },
+    ("jen/routes/reservations.py", "_edit_in_database"): {
+        "calls": ["__writes.kea_add(original)", "__writes.kea_update(res)"],
+        "made": [
+            'original=({k:vfork,vinread.items()ifk!="host-id"}|{"subnet-id":host["subnet_id"]}ifstateelse_with_options({"subnet-id":host["subnet_id"],id_type:identifier,"ip-address":ip,"hostname":host["hostname"]or"",**carried},original_dns_value))',
+            'res=_with_options({"subnet-id":host["subnet_id"],id_type:identifier,"ip-address":ip,"hostname":hostname,**carried},dns_override)',
+        ],
+    },
+    ("jen/routes/reservations.py", "add_reservation_post"): {
+        "calls": ["__writes.kea_add(res)"],
+        "made": [
+            'res={"subnet-id":subnet_id,"hw-address":mac,"ip-address":ip,"hostname":hostname}',
+            'res["option-data"]=[{"name":"domain-name-servers","data":dns_override}]',
+        ],
+    },
+    ("jen/routes/reservations.py", "import_reservations"): {
+        "calls": ["__writes.kea_add(res)"],
+        "made": [
+            "accepted.append((line,subnet_id,_import_reservation(subnet_id,id_name,identifier,ip,hostname)))",
+            "accepted=[]",
+        ],
+    },
+    ("jen/routes/reservations.py", "import_reservations6"): {
+        "calls": [
+            '__writes6.kea_add6({"subnet-id":sid,**__writes6.reservation6(name,hexed,hostname,addresses,prefixes)})'
+        ],
+        "made": [
+            "added.append(item)",
+            "added=[]",
+            "added=list(items)",
+            "items,errors=_import6_rows(reader,found)",
+            "line,sid,name,hexed,hostname,addresses,prefixes,_notes=item",
+        ],
+    },
+    ("jen/routes/subnets.py", "_finish_windows_import"): {
+        "calls": ["__writes.kea_add(sent)"],
+        "made": [
+            'sent=(dict(res,**{"option-data":__opts.database_form(res["option-data"])})ifres.get("option-data")elseres)'
+        ],
+    },
+    ("jen/services/dbexport.py", "_restore_kea_api_rows"): {
+        "calls": ["host_writes.kea_add(add)", 'host_writes.kea_add(dict(original,**{"subnet-id":subnet}))'],
+        "made": [
+            "add={k:vfork,vinraw.items()ifknotin_KEA_API_NOT_ADDABLE}",
+            'original={k:vfork,vinfound["arguments"].items()ifknotin_KEA_API_NOT_ADDABLE}ifexistselseNone',
+            'subnet=raw.get("subnet-id")ifisinstance(raw,dict)elseNone',
+        ],
+    },
+    ("jen/services/reservations6_ops.py", "add6"): {
+        "calls": ['__writes6.kea_add6({"subnet-id":subnet_id,**new})'],
+        "made": [
+            "new=__writes6.reservation6(id_type,identifier_hex,hostname,addresses,prefixes)",
+            "subnet_id=int(subnet_raw)",
+        ],
+    },
+}
+
+
 class TestEveryWriterOfAReservationToAHostsDatabase:
     def test_the_tree_is_the_whole_tree(self):
         assert len(_TREE) > 150 and any(p.as_posix().endswith("plugins/dns-sync/plugin.py") for p in _TREE)
@@ -328,6 +499,40 @@ class TestEveryWriterOfAReservationToAHostsDatabase:
         assert "option-data" not in new
         fn = _function("jen/services/kea_store/host6_writes.py", "reservation6")
         assert not any(isinstance(n, ast.Constant) and n.value == "option-data" for n in ast.walk(fn))
+
+    def test_each_caller_calls_its_writer_as_often_as_was_reviewed(self):
+        # (Q284, GE 7) a second call inside a listed def is the same (file, def, writer): the census above cannot see it
+        counted = {}
+        for rel, fn, name, _node in _calls():
+            counted[(rel, fn, name)] = counted.get((rel, fn, name), 0) + 1
+        reviewed = {}
+        for (rel, fn), what in REVIEWED_SENT.items():
+            for call in what["calls"]:
+                writer = next(w for w in sorted(DATABASE_WRITERS, key=len, reverse=True) if f".{w}(" in call)
+                reviewed[(rel, fn, writer)] = reviewed.get((rel, fn, writer), 0) + 1
+        assert counted == reviewed, "a database writer is called more or less often inside a reviewed caller"
+
+    def test_what_each_caller_sends_is_made_as_it_was_reviewed(self):
+        # (Q284, GE 7) the argument of every call and every statement that makes it, as source: a listed caller that starts to send something else is red
+        # until the new line has been read against E6 and REVIEWED_SENT says so
+        found = _sent()
+        assert set(found) == set(REVIEWED_SENT)
+        for key in sorted(found):
+            assert found[key] == REVIEWED_SENT[key], (
+                f"{key[0]}: {key[1]} makes or sends its reservation another way than was reviewed"
+            )
+
+    def test_the_one_option_a_caller_writes_itself_is_the_list_of_name_servers(self):
+        # (Q284, GE 7) outside the FILE FORM caller, the only option-data entry written out in a caller or in a def of its file that it calls is
+        # `domain-name-servers`: addresses, which have neither a comma inside a value nor a backslash. A text option written there would be E6 again
+        dicts = _option_dicts()
+        assert len(dicts) >= 2, "the two routes that write a DNS override are read"
+        for rel, fn, node in dicts:
+            pairs = {k.value: v for k, v in zip(node.keys, node.values, strict=True) if isinstance(k, ast.Constant)}
+            name = pairs.get("name")
+            assert isinstance(name, ast.Constant) and name.value == "domain-name-servers", (
+                f"{rel}: {fn} writes an option of its own that is not domain-name-servers: a text option goes through `database_form`"
+            )
 
 
 class TestAReservationReadBackIsSentAgainAsRead:

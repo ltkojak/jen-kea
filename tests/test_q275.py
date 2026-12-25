@@ -1391,7 +1391,7 @@ V6_CALLS = {
     "jen/routes/leases.py::release_lease6": "(Q276) the release of one IPv6 lease, through the door",
     "jen/services/explain_context.py::holder_of6": "(Q283) who holds the address or prefix a reservation names for a DHCPv6 client: the door's lease6_to_release, then held to the caller's subnets",
     "jen/services/explain_context.py::pool_used6": "(Q283) the leases inside one pool of the subnet Explain evaluates for a DHCPv6 client: the door's lease6_page with Scope.ALL, a count only (the route has judged the subnet)",
-    "jen/services/client_problems.py::_state6": "(Q283) the Problems sweep's one read of every IPv6 lease, in any state, through the door's lease6_page with Scope.ALL: declined leases and the holders of reserved addresses (a reader of the rows is restricted where it reads)",
+    "jen/services/client_problems.py::_all_leases6": "(Q283; Q284 moved it out of _state6, which the clock measurement of kea-dhcp6's log now shares) the Problems sweep's one read of every IPv6 lease, in any state, through the door's lease6_page with Scope.ALL: declined leases and the holders of reserved addresses (a reader of the rows is restricted where it reads)",
     "jen/services/kea6.py::count_lease6_by_subnet": "the one aggregate of current leases per subnet and type, through the door",
     "jen/services/kea_store/__init__.py::_current_lease6_by_address": "(Q277) the current leases beside a page of reservations: the door's own lease6_page, in the caller's scope",
     "jen/services/kea_store/__init__.py::_table_rows6": "(Q277) the door opens the v6 statements for the reservation rows of Kea's tables; the two `kea6.py` readers that did are gone",

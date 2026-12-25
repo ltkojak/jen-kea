@@ -1100,13 +1100,18 @@
       "3.3.4"
      ],
      "first_level": {
-      "3.0.5": null,
-      "3.2.1": null,
-      "3.3.4": null
+      "3.0.5": "D45",
+      "3.2.1": "D45",
+      "3.3.4": "D45"
      },
-     "severity": null,
-     "logger": null,
-     "sample": null
+     "severity": [
+      "DEBUG"
+     ],
+     "logger": [
+      "kea-dhcp6.packets"
+     ],
+     "sample": "2026-12-23 22:24:46.670 DEBUG [kea-dhcp6.packets/1108.126959394469568] DHCP6_PACKET_DROP_DROP_CLASS dropped as member of the special class 'DROP': duid=[00:03:00:01:02:d2:83:00:00:19], [no hwaddr info] local_address=[ff02::1:2]:0, remote_address=[fe80::d2:83ff:fe00:19]:546,",
+     "measured_by": "the pass on Q283 (reader D), on 3.0.5, 3.2.1 and 3.3.4 at debuglevel 45 and 55, never at INFO; added by Q284"
     },
     "DHCP6_PACKET_DROP_DROP_CLASS2": {
      "in_catalog": [

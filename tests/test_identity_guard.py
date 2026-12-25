@@ -605,7 +605,7 @@ class TestAnUnavailableSettingsReadIsNeverAnEmptyRecord:
         w.db["unavailable"] = True
         assert inv._record()["unavailable"] is True
         w.db["unavailable"] = False
-        assert inv._record() == {"servers": {}, "damaged": False, "raw": "", "bad": []}
+        assert inv._record() == {"servers": {}, "damaged": False, "raw": "", "raw6": "", "bad": [], "has6": False}
         assert inv.turn_on(_server(w, 1), 5)["ok"]
         assert inv.turn_off(_server(w, 1))["ok"]
         app_config.write_values([("kea_ssh", "host", "10.9.9.9")])

@@ -7,6 +7,9 @@ Q283 (F2) - a surviving HA standby whose partner is gone does not read healthy, 
 (`kea_ha.partner_unreachable`, with `kea_ha.effective_state`) is asked by the Servers page, by Health (`kea_ha_state`, `kea6_ha_state`, `kea_pair`) and by the
 `ha_failover` alert (`alerts.check_ha4_in_the_loop`, `alerts.check_ha6_in_the_loop`), which keeps its delivery contract: the state it tells is `<state> (partner unavailable)`.
 
+(Q284) The alert tells it from the `kea_ha.INTERIM_LOOKS`-th consecutive look that reads it (FZ), and Health's pair row says who is answered (GC):
+`tests/test_q284_ha.py` holds those rules; the tests here run as many looks as the rule asks.
+
 Every Kea answer comes over HTTP from real local servers (`tests/test_q282_ha6_pure.py::FakeKea`), the replies are the recorded ones of a real daemon.
 """
 
@@ -59,7 +62,8 @@ class TestHealthSaysThePartnerIsNotAnswering:
         _alone(fake)
         rows = _rows()
         assert rows["kea_ha_state"].status == "warn" and "partner unavailable" in rows["kea_ha_state"].detail
-        assert rows["kea_pair"].status == "warn" and "kea-a is serving alone" in rows["kea_pair"].detail
+        assert rows["kea_pair"].status == "warn"
+        assert "kea-a's partner is unavailable: kea-a answers alone" in rows["kea_pair"].detail
 
     def test_a_pair_in_touch_is_as_healthy_as_it_was(self, fake):  # noqa: F811
         _pair(fake)
@@ -105,7 +109,7 @@ class TestTheFailoverAlertTellsThatThePartnerIsNotAnswering:
         alerts.check_ha6_in_the_loop(srv, kea6.probe_kea6_health(srv))
         told.clear()
         fake.script[("kea-a", "dhcp6", "status-get")] = status_get("hot-standby", "unavailable")
-        for _ in range(3):
+        for _ in range(kea_ha.INTERIM_LOOKS + 2):
             alerts.check_ha6_in_the_loop(srv, kea6.probe_kea6_health(srv))
         assert [t for t in told if t[0] == "ha_failover"] == [
             ("ha_failover", "kea-a (kea-dhcp6)", "hot-standby", "hot-standby (partner unavailable)")
@@ -133,7 +137,7 @@ class TestTheFailoverAlertTellsThatThePartnerIsNotAnswering:
             alerts.check_ha_state_alert(srv, "hot-standby")  # the state both servers were last told to be in
         told.clear()
         fake.script[("kea-a", "dhcp4", "status-get")] = status_get("hot-standby", "unavailable")
-        self._run_the_loop()
+        self._run_the_loop(naps_wanted=kea_ha.INTERIM_LOOKS + 2)
         assert [t for t in told if t[0] == "ha_failover"] == [
             ("ha_failover", "kea-a", "hot-standby", "hot-standby (partner unavailable)")
         ]

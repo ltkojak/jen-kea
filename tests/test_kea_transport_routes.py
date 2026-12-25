@@ -160,7 +160,7 @@ class TestAConsentIsAnActNotAClick:
         seen = {}
         monkeypatch.setattr(
             "jen.services.kea_transport_switch.switch",
-            lambda server, target, consents=(), actor="": (
+            lambda server, target, consents=(), actor="", **k: (
                 seen.update(target=target, consents=set(consents))
                 or {
                     "ok": True,
@@ -203,7 +203,7 @@ class TestAConsentIsAnActNotAClick:
         monkeypatch.setattr("jen.models.user.audit", lambda action, entity, details="": rows.append((action, details)))
         monkeypatch.setattr(
             "jen.services.kea_transport_switch.switch",
-            lambda server, target, consents=(), actor="": {
+            lambda server, target, consents=(), actor="", **k: {
                 "ok": True,
                 "level": "success",
                 "line": "switched",

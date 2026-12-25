@@ -70,6 +70,9 @@ def world(monkeypatch, db, mock_kea):
     `ipv6_flag_on` when it wants it on."""
     w = World(monkeypatch)
     monkeypatch.setattr("jen.services.investigation_logging.file_write_refusal", lambda server, cfg: "")
+    monkeypatch.setattr(
+        "jen.services.investigation_logging.file_write_refusal_for", lambda server, cfg, service="dhcp4": ""
+    )
     w.fake.responses["service"] = {"ok": True, "unit": "kea-dhcp6-server", "state": "active"}
     for sid in (1, 2):
         w.put(sid, _dhcp6(), f"sha6-{sid}")

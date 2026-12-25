@@ -317,7 +317,8 @@ class TestWriteFailedIsUndone:
         result, _c, _d = _apply(server, service)
         assert result["code"] == "write-failed" and "Unable to open file" in result["detail"]
         assert fake.running == before and fake.file == before
-        assert fake.commands[-3:] == ["config-write", "config-set", "config-get"]
+        # (Q284, S1) the undo reads the digest its set will be sent over
+        assert fake.commands[-4:] == ["config-write", "config-hash-get", "config-set", "config-get"]
         assert store.pending(SID, service) is None and not result.get("needs_hands")
 
     def test_the_refusal_is_remembered_in_this_daemons_record_only(self, fake, server, probes, service):
@@ -350,12 +351,19 @@ class TestAWriteTimeoutIsNeverOk:
         assert result["code"] == "unverified" and not result["ok"] and result["needs_hands"]
         assert "file may not carry" in result["detail"]
 
-    def test_a_set_that_was_applied_and_then_no_answer_is_sent_again_and_continues(self, fake, server, service):
-        # (Q283, D2) it was "asked about": every `config-set` hung. One lost reply is the case that continues; a set that is never answered is below
+    def test_a_set_that_was_applied_and_then_no_answer_is_not_sent_again_and_the_settlement_finishes_it(
+        self, fake, server, store, service
+    ):
+        """(Q284, S1) It was `..._is_sent_again_and_continues`: the daemon's digest moved between the attempts, and Jen cannot tell its own lost answer from somebody's change, so no second
+        set is sent. The record stays and the settlement, which asks Kea, finishes it."""
         _hang_once(fake, "config-set", "after")
-        result, _c, _d = _apply(server, service)
-        assert result["ok"], result
-        assert fake.running["valid-lifetime"] == 7200 and fake.commands.count("config-set") == 2
+        result, _c, digest = _apply(server, service)
+        assert result["code"] == "unverified" and result["needs_hands"] and not result["ok"], result
+        assert result["before_hash"] == digest != result["after_hash"]
+        assert fake.running["valid-lifetime"] == 7200 and fake.commands.count("config-set") == 1
+        assert "config-write" not in fake.commands and store.pending(SID, service) is not None
+        lines, settled = api.settle_pending(server, service)
+        assert settled and "finished" in lines[0] and fake.file == fake.running, lines
 
 
 def _clock_world(monkeypatch, fake, store, server, service, build=None):
@@ -502,7 +510,8 @@ class TestThePendingRecord:
         fake.commands.clear()
         _cfg, new = api.read(server, service, capture=False, notes=notes)
         assert fake.commands == ["config-get"] and fake.file != fake.running
-        assert new == fake.digest() and notes and "is live" in notes[0]
+        assert new == fake.digest() and notes and "shows in the daemon's configuration" in notes[0]
+        assert "is live" not in notes[0], "(Q284, S6) a read has not asked Kea"
         lines, _settled = api.settle_pending(server, service)
         assert fake.file == fake.running and lines and "finished" in lines[0]
         assert store.pending(SID, service) is None and [r["source"] for r in store.rows] == ["jen"]
@@ -866,6 +875,9 @@ class TestTheTransportOfKeaDhcp6:
 @pytest.fixture
 def quiet(monkeypatch):
     monkeypatch.setattr("jen.services.investigation_logging.file_write_refusal", lambda server, cfg: "")
+    monkeypatch.setattr(
+        "jen.services.investigation_logging.file_write_refusal_for", lambda server, cfg, service="dhcp4": ""
+    )
     monkeypatch.setattr("jen.services.investigation_logging.restore_window", lambda server, now=None: "")
     monkeypatch.setattr(cs, "record_outcome", lambda *a, **k: None)
     monkeypatch.setattr(extensions, "KEA_CONNECTION_MODE", "direct")
@@ -1795,20 +1807,27 @@ class TestOnlyAnAnswerToAConfigSetIsAProof:
         fake.hang = {"config-set": "after"}
         result, _c, digest = _apply(server, service)
         assert fake.running["valid-lifetime"] == 7200, "the daemon shows the change"
-        assert not result["ok"] and result["code"] == "noanswer" and result["needs_hands"], result
+        # (Q284, S1) it was `noanswer` after every attempt: the digest moved after the first, so the first is the only one
+        assert not result["ok"] and result["code"] == "unverified" and result["needs_hands"], result
+        assert fake.commands.count("config-set") == 1
         assert result["before_hash"] == digest != result["after_hash"]
         assert "config-write" not in fake.commands, "nothing was written to the file"
         assert store.pending(SID, service) is not None
 
-    def test_c4_with_the_first_reply_lost_the_second_answer_is_the_refusal_and_it_is_undone(
+    def test_c4_with_the_first_reply_lost_no_second_set_is_sent_and_the_settlement_gets_the_refusal(
         self, fake, server, store, service
     ):
+        """(Q284, S1) It was `..._the_second_answer_is_the_refusal_and_it_is_undone`. The daemon holds a document it refused and its digest moved, which is also what somebody's own change looks
+        like: no second set. Nothing is written to the file, the record stays, and the settlement's set of the document the daemon shows gets Kea's refusal and names the restore."""
         self._refuses(fake, "c")
         _hang_once(fake, "config-set", "after")
-        before = copy.deepcopy(fake.running)
         result, _c, digest = _apply(server, service)
-        assert result["code"] == "set-failed" and not result.get("needs_hands"), result
-        assert fake.running == before and fake.digest() == digest and "config-write" not in fake.commands
+        assert result["code"] == "unverified" and result["needs_hands"], result
+        assert fake.commands.count("config-set") == 1 and "config-write" not in fake.commands
+        assert fake.digest() != digest and store.pending(SID, service) is not None
+        lines, settled = api.settle_pending(server, service)
+        assert settled is False and "refused the change its configuration shows" in lines[0], lines
+        assert "restore the revision you want from Config history" in lines[0] and "config-write" not in fake.commands
 
     def test_a_set_that_is_answered_is_sent_once(self, fake, server, service):
         result, _c, _d = _apply(server, service)
@@ -1852,7 +1871,11 @@ class TestOnlyAnAnswerToAConfigSetIsAProof:
         # the undo reads `_ok` of the set's own reply before it reads anything else
         undo = ast.get_source_segment(src, by["_undo"])
         assert undo.index("if not _ok(reply):") < undo.index("_get(server, service)")
-        assert "if not _answered(" not in undo and "_set_until_answered(server, service, before_cfg)" in undo
+        # (Q284, S1) the undo is sent over the digest it has just read (or the one before the change)
+        assert (
+            "if not _answered(" not in undo
+            and "_set_until_answered(server, service, before_cfg, hash(server, service)" in undo
+        )
 
 
 class TestASettlementAsksTheDaemonItSettles:
@@ -1866,7 +1889,9 @@ class TestASettlementAsksTheDaemonItSettles:
             fake.set_fails, fake.set_fails_how = f"refused by Kea (case {how})", how
         fake.hang = {"config-set": when}
         result, cfg, digest = _apply(server, service)
-        assert result["code"] == "noanswer" and result["needs_hands"], result
+        # (Q284, S1) a daemon that shows another digest after the first attempt gets no second one (`unverified`); one that shows the same digest is sent every attempt (`noanswer`)
+        left = "noanswer" if fake.digest() == digest else "unverified"
+        assert result["code"] == left and result["needs_hands"], result
         fake.hang = {}
         fake.commands.clear()
         return cfg, digest

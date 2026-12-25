@@ -35,7 +35,7 @@ import ipaddress
 import re
 from datetime import datetime
 
-from jen.services.kea_log_trace import _parse_ts
+from jen.services.kea_log_trace import CLIENT_TEXT_NOTE, _parse_ts, own_lines
 
 # Gap between consecutive lines of one (DUID, tid) above which a new packet starts: a client that retransmits reuses its tid.
 PACKET_GAP_SECONDS = 2.0
@@ -67,6 +67,7 @@ _HINT_RE = re.compile(r"hint=(\S+)")
 _PROCESS_IA_RE = re.compile(r"^DHCP6_PROCESS_IA_(?P<ia>NA|PD)_(?P<what>[A-Z]+)$")
 _RELAY_RE = re.compile(r"link-address=(?P<link>[0-9A-Fa-f:.]+), peer-address=(?P<peer>[0-9A-Fa-f:.]+)")
 _QUERY_TYPE_RE = re.compile(r"^msg_type=(?P<type>[A-Z0-9_-]+) \(\d+\)", re.M)
+_TRANS_ID_RE = re.compile(r"^msg_type=[A-Z0-9_-]+ \(\d+\), trans_id=(0x[0-9a-fA-F]+)", re.M)
 _ATTEMPTS_RE = re.compile(r"after (\d+) attempt")
 _SUBNET_FAIL_RE = re.compile(r"in the subnet (?P<net>\S+), subnet-id (?P<id>\d+)")
 _TOKEN_IP_RE = re.compile(r"[0-9A-Fa-f]*:[0-9A-Fa-f:]+")
@@ -111,6 +112,10 @@ MESSAGES6: dict[str, tuple[str, str, str, str]] = {
     "DHCP6_PACKET_DROP_PARSE_FAIL": ("DEBUG", "problem", "kea-dhcp6.bad-packets", "D15"),
     "DHCP6_PACKET_DROP_SERVERID_MISMATCH": ("DEBUG", "problem", "kea-dhcp6.bad-packets", "D15"),
     "DHCP6_PACKET_DROP_UNICAST": ("DEBUG", "problem", "kea-dhcp6.bad-packets", "D15"),
+    # (Q284) measured by the pass on Q283 on 3.0.5, 3.2.1 and 3.3.4 at debuglevel 45 and 55, never at INFO: the label has a DUID and NO `tid=`; the
+    # transaction id is on the first continuation line (`msg_type=SOLICIT (1), trans_id=0xd2917,`), which `_read_body` reads so the drop is a line of
+    # the packet it dropped and not a packet of its own
+    "DHCP6_PACKET_DROP_DROP_CLASS": ("DEBUG", "problem", "kea-dhcp6.packets", "D45"),
     # debuglevel 45: subnet, classes, the allocation engine's reasoning (F19)
     "DHCP6_REQUIRED_OPTIONS_CHECK_FAIL": ("DEBUG", "problem", "kea-dhcp6.bad-packets", "D45"),
     "DHCP6_UNKNOWN_MSG_RECEIVED": ("DEBUG", "problem", "kea-dhcp6.bad-packets", "D45"),
@@ -173,7 +178,6 @@ KNOWN_UNPARSED6 = (
     "DHCP6_RELEASE_PD_FAIL_WRONG_DUID",
     "DHCP6_RELEASE_PD_FAIL_WRONG_IAID",
     "DHCP6_DECLINE_FAIL_IAID_MISMATCH",
-    "DHCP6_PACKET_DROP_DROP_CLASS",
     "DHCP6_PACKET_DROP_DROP_CLASS2",
     "DHCP6_PACKET_DROP_DROP_CLASS_EARLY",
     "DHCP6_PACKET_DROP_DUPLICATE",
@@ -325,6 +329,8 @@ def _summarize6(msg_id: str, rest: str, level: str) -> tuple[str, str, dict]:
             "",
             extras,
         )
+    if msg_id == "DHCP6_PACKET_DROP_DROP_CLASS":
+        return "packet dropped: the client is a member of the special class DROP", "", extras
     if msg_id.startswith("DHCP6_PACKET_DROP") or msg_id in (
         "DHCP6_REQUIRED_OPTIONS_CHECK_FAIL",
         "DHCP6_UNKNOWN_MSG_RECEIVED",
@@ -416,13 +422,19 @@ def _event(m: re.Match, raw: str) -> dict:
 def _read(lines: list[str]) -> list[dict]:
     """Every kea-dhcp6 message of `lines` as an event (no client chosen yet), in log order. A multi-line message keeps its continuation lines in `raw` and `body` (they are
     not all indented, F21); a line after a header of ANOTHER daemon or of an unreadable kind is never a continuation of the last kea-dhcp6 message (F36: a multi-line message is
-    written whole), and a continuation with no header before it (the tail began inside a message) is dropped."""
+    written whole), and a continuation with no header before it (the tail began inside a message) is dropped.
+
+    (Q284) Two kinds of line are never an event. T1: a header whose timestamp cannot be read (`2026-13-45 ...`): Kea writes no such line, and nothing here
+    sorts or subtracts a None. T3: a header that is not kea-dhcp6's own by its process id (`kea_log_trace.own_lines`): it is text a client put into the
+    message above it, and stays a continuation line of that message."""
     out: list[dict] = []
     current: dict | None = None
-    for raw in lines:
+    for raw in own_lines(lines, "dhcp6"):
         text = raw.rstrip("\r\n")
         m = _LINE_RE6.match(text.strip())
-        if m:
+        if m and _parse_ts(m.group("ts")) is None:
+            current = None  # a header in shape with a date that is none: not a line, and not the start of anything
+        elif m:
             current = _event(m, text)
             current["body"] = []
             out.append(current)
@@ -455,6 +467,10 @@ def _read_body(ev: dict) -> None:
             )
         else:
             ev["summary"] = f"packet contents sent: {ev.get('msg_type', 'packet')}"
+    elif ev["id"] == "DHCP6_PACKET_DROP_DROP_CLASS":
+        t = _TRANS_ID_RE.search(body)
+        if t and not ev["tid"]:
+            ev["tid"] = t.group(1).lower()
     elif ev["id"] == "DHCP6_DDNS_REQUEST_SEND_FAILED":
         m = re.search(r"IP Address: \[\s*([0-9A-Fa-f:]+)\s*\]", body)
         if m:
@@ -468,7 +484,7 @@ def _read_body(ev: dict) -> None:
 def count_lines6(lines: list[str]) -> int:
     """How many lines of `lines` are kea-dhcp6 log lines (a header with the daemon's own bracket). 0 for a log written to stdout with the packaged pattern (F11:
     no timestamp, no bracket), for kea-dhcp4's file and for no lines."""
-    return sum(1 for raw in lines if _LINE_RE6.match(raw.strip()))
+    return sum(1 for raw in own_lines(lines, "dhcp6") if _LINE_RE6.match(raw.strip()))
 
 
 def _names_address(ev: dict, wanted: str) -> bool:
@@ -492,10 +508,11 @@ def _names_address(ev: dict, wanted: str) -> bool:
     return False
 
 
-def parse_lines6(lines: list[str], duid=None, address: str | None = None, mac: str | None = None) -> list[dict]:
+def parse_lines6(lines: list[str], duid=None, address=None, mac: str | None = None) -> list[dict]:
     """Events for a DHCPv6 client from kea-dhcp6 log `lines`, in log order: `{family, ts, level, id, kind, summary, ip, duid, tid, iaid, lifetime, msg_type, status, raw, ...}`.
 
-    `duid` is one DUID or several (hex, colons or not, any case). `address` (an IPv6 address) finds the DUIDs of the lines that name it - a lease line's address, a prefix
+    `duid` is one DUID or several (hex, colons or not, any case). `address` (an IPv6 address, or several: Q284, T6 - ONE reading of the lines answers for
+    every address asked, so a line is one event however many of a client's addresses were asked for) finds the DUIDs of the lines that name it - a lease line's address, a prefix
     holding it, the address a packet was received from - and the trace is of those DUIDs. A line belongs to a client by its DUID and by nothing else (D21): `mac` is
     ACCEPTED so a caller can hand the whole subject, and is never a key (F14: the label's hardware address is absent on every tid-labeled line of 3.0.5 and 3.2.1 and on
     some lines of one packet on 3.3.4). A line with `duid=[no info]` (a packet that did not parse, F15) is kept only when the trace is of an address and the line names it.
@@ -505,11 +522,13 @@ def parse_lines6(lines: list[str], duid=None, address: str | None = None, mac: s
         n = norm_duid(d)
         if n:
             wanted.add(n)
-    addr = norm_addr(address or "")
-    if not wanted and not addr:
+    addrs = [
+        a for a in (norm_addr(x or "") for x in ([address] if isinstance(address, str) else list(address or []))) if a
+    ]
+    if not wanted and not addrs:
         return []
     events = _read(lines)
-    if addr:
+    for addr in addrs:
         wanted |= {e["duid"] for e in events if e["duid"] and _names_address(e, addr)}
     out = []
     own_ips: set[str] = set()
@@ -521,16 +540,17 @@ def parse_lines6(lines: list[str], duid=None, address: str | None = None, mac: s
             if e["ip"]:
                 own_ips.add(e["ip"])
         elif (
-            addr
-            and e["labeled"]
+            e["labeled"]
             and not e["duid"]
-            and re.search(rf"(?<![0-9A-Fa-f:]){re.escape(addr)}(?![0-9A-Fa-f:])", e["raw"])
+            and any(re.search(rf"(?<![0-9A-Fa-f:]){re.escape(addr)}(?![0-9A-Fa-f:])", e["raw"]) for addr in addrs)
         ):
             out.append(e)
     for e in events:
         if e["id"] == "DHCP6_DDNS_REQUEST_SEND_FAILED" and e["ip"] and e["ip"] in own_ips:
             out.append(e)
-    out.sort(key=lambda e: e["ts"])
+    out.sort(
+        key=lambda e: e["ts"]
+    )  # never None (`_read`); the sort is stable, so lines of one millisecond keep the file's order
     return out
 
 
@@ -629,13 +649,15 @@ def visibility_note6(events_seen: list[dict], lines_scanned: int, kea6_lines: in
     if rank >= LEVEL_RANK["D55"]:
         return (
             head
-            + " - this server's kea-dhcp6 logs at DEBUG with the packet dump (debuglevel 55): subnet selection, classes, each IA and every status code are included."
+            + " - this server's kea-dhcp6 logs at DEBUG with the packet dump (debuglevel 55): subnet selection, classes, each IA and every status code are included. "
+            + CLIENT_TEXT_NOTE
         )
     if rank >= LEVEL_RANK["D45"]:
         return (
             head
             + " - this server's kea-dhcp6 logs at DEBUG below the packet dump (debuglevel 45 to 54): the selected subnet and the client classes are shown. "
-            "Packet contents, the status code of each answer and the reason no subnet was found need debuglevel 55."
+            "Packet contents, the status code of each answer and the reason no subnet was found need debuglevel 55. "
+            + CLIENT_TEXT_NOTE
         )
     return (
         head
@@ -653,15 +675,39 @@ def unreadable_note6(lines_scanned: int) -> str:
     )
 
 
-def newest_ts6(lines: list[str]) -> datetime | None:
-    """The newest timestamp on any kea-dhcp6 line of `lines`, in the log's own clock (None when there is none)."""
+def newest_ts6(lines: list[str], not_after: datetime | None = None) -> datetime | None:
+    """The newest timestamp on any kea-dhcp6 line of `lines`, in the log's own clock (None when there is none). (Q284, T2) A line dated later than
+    `not_after` is not counted: a line from the future never becomes a watermark."""
     best = None
-    for raw in lines:
+    for raw in own_lines(lines, "dhcp6"):
         m = _LINE_RE6.match(raw.strip())
         ts = _parse_ts(m.group("ts")) if m else None
-        if ts is not None and (best is None or ts > best):
+        if ts is not None and (not_after is None or ts <= not_after) and (best is None or ts > best):
             best = ts
     return best
+
+
+def count_after6(lines: list[str], when: datetime) -> int:
+    """(Q284, T2) How many kea-dhcp6 lines of `lines` are dated later than `when` (the log's own clock): the lines from the future a sweep leaves out."""
+    count = 0
+    for raw in own_lines(lines, "dhcp6"):
+        m = _LINE_RE6.match(raw.strip())
+        ts = _parse_ts(m.group("ts")) if m else None
+        if ts is not None and ts > when:
+            count += 1
+    return count
+
+
+def allocations6(lines: list[str]) -> list[dict]:
+    """(Q284, T4) The leases kea-dhcp6's log shows being given, in log order: `{ts, ip, seconds}` - the lines that name an address or a prefix and the
+    seconds it was given for (`DHCP6_LEASE_ALLOC`, `DHCP6_PD_LEASE_ALLOC`, `DHCP6_LEASE_RENEW`, the two `_REUSE`). `ip` is the address, or a prefix's
+    address without its length, in the compressed form. The twin of `kea_log_trace.allocations`: the Problems sweep matches them to the IPv6 leases'
+    `expire` to learn the Kea host's clock offset from kea-dhcp6's OWN log (`client_problems.server_clock6`)."""
+    out = []
+    for ev in _read(lines):
+        if ev["kind"] == "ack" and ev["ip"] and ev.get("lifetime") is not None:
+            out.append({"ts": ev["ts"], "ip": ev["ip"].split("/")[0], "seconds": ev["lifetime"]})
+    return out
 
 
 # ── The Problems inbox's reading of the same log (Q283, lane P) ──────────────────────────────────────────────────────────────

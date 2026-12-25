@@ -55,6 +55,12 @@ _HOST_RE = re.compile(
 )
 
 
+#: (Q284, E10, T6) Eight colon-separated hex pairs: a legal 8-byte DUID and an IPv6 address at once. A DHCPv6 field refuses it and names both spellings.
+EIGHT_PAIRS = re.compile(r"^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){7}$")
+#: (Q284, T6) Text WRITTEN as a DUID: hex, or hex pairs joined by `:` or `-`. A word of hex letters in other groups (`decade-face`) is a hostname.
+DUID_WRITTEN = re.compile(r"^(?:[0-9a-fA-F]+|[0-9a-fA-F]{2}(?:[:-][0-9a-fA-F]{2})+)$")
+
+
 def _hex_body(raw: str) -> str:
     """`raw` with any of `:-. ` separators stripped, or "" if what's left
     isn't purely hex digits (so a hostname like "printer-1" never reads as

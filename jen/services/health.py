@@ -42,9 +42,6 @@ from jen.services.text import is_whole
 
 logger = logging.getLogger(__name__)
 
-# Same set servers.py derives "healthy backup" from.
-HEALTHY_HA_STATES = {"hot-standby", "load-balancing"}
-
 # Q248 (V28): no page of Jen serves the docs folder, so the guide is named in words (it was printed as an address into that folder, which opens nothing)
 _ADMIN_GUIDE_HOOKS = "the admin guide, section Health Center"
 
@@ -297,6 +294,17 @@ def _ha_status_of(ctx, server):
     return cache[server.get("id")]
 
 
+def _state_beside_its_partner(name, state, alone) -> str:
+    """(Q284, GC) A state as a Health row says it: the state, or `<state> (partner unavailable): <who is answered>` for a steady state whose partner does
+    not answer (`alone` is `kea_ha.reading`'s answer for it, None for a pair in touch). `name` is who the sentence is about."""
+    from jen.services import kea_ha
+
+    if not alone:
+        return state
+    said = kea_ha.answering_sentence(alone.get("answering") or "", name)
+    return state + kea_ha.PARTNER_UNAVAILABLE_SUFFIX + (f": {said}" if said else "")
+
+
 def _kea_ha_state(ctx) -> Check:
     from jen.services import kea_ha
 
@@ -314,15 +322,18 @@ def _kea_ha_state(ctx) -> Check:
         c.status, c.detail = "fail", f"{', '.join(bad)} in 'terminated' — HA has stopped"
         return c
     # (Q283, F2) a steady state beside a partner that does not answer is not healthy: `kea_ha.partner_unreachable` of the server's `status-get` (asked only for a steady state, once a run: `_ha_status_of`)
+    # (Q284, FI) a `status-get` nobody answered is not "the partner answers": `kea_ha.reading` then says what the alert loop last learned
+    # (Q284, GC) and the row says WHO is answered, from the server's own `scopes`: a standby without its primary answers nobody
     alone = {
-        srv.get("id")
+        srv.get("id"): kea_ha.reading(srv, "dhcp4", _ha_status_of(ctx, srv))
         for srv, st in states
-        if st in HEALTHY_HA_STATES and kea_ha.partner_unreachable(_ha_status_of(ctx, srv))
+        if st in kea_ha.STEADY_STATES
     }
+    alone = {sid: r for sid, r in alone.items() if r["unreachable"]}
     unhealthy = [
-        (srv, st + (" (partner unavailable)" if srv.get("id") in alone else ""))
+        (srv, _state_beside_its_partner(_server_name(srv), st, alone.get(srv.get("id"))))
         for srv, st in states
-        if st and (st not in HEALTHY_HA_STATES or srv.get("id") in alone)
+        if st and not kea_ha.healthy(st, srv.get("id") in alone)
     ]
     if unhealthy:
         c.status = "warn"
@@ -349,13 +360,18 @@ def _kea6_ha_state(ctx) -> Check | None:
         bad = [f"kea-dhcp6 on {_server_name(srv)}" for srv, st in states if st == "terminated"]
         c.status, c.detail = "fail", f"{', '.join(bad)} in 'terminated' — HA has stopped"
         return c
+    from jen.services import kea_ha
+
+    # (Q283, F2) as `kea_ha_state` reads it; (Q284, GC) with who is answered, as the alert loop last learned it (`kea_ha.reading` sends nothing)
     alone = {
-        s["server"].get("id") for s in ctx["server_status"] if s.get("ha6_partner_unreachable")
-    }  # (Q283, F2) as `kea_ha_state` reads it
+        s["server"].get("id"): kea_ha.reading(s["server"], "dhcp6")
+        for s in ctx["server_status"]
+        if s.get("ha6_partner_unreachable")
+    }
     unhealthy = [
-        (srv, st + (" (partner unavailable)" if srv.get("id") in alone else ""))
+        (srv, _state_beside_its_partner(f"kea-dhcp6 on {_server_name(srv)}", st, alone.get(srv.get("id"))))
         for srv, st in states
-        if st and (st not in HEALTHY_HA_STATES or srv.get("id") in alone)
+        if st and not kea_ha.healthy(st, srv.get("id") in alone)
     ]
     if unhealthy:
         c.status = "warn"
@@ -390,10 +406,14 @@ def _kea_pair(ctx) -> Check:
             problems.append(f"{name} did not answer with an HA state (the HA hook may not be loaded)")
             continue
         states[name] = str(ha["local"].get("state") or "unknown")
-        if kea_ha.partner_unreachable(ha):
-            problems.append(f"{name} is serving alone: its partner is unavailable")
+        alone = kea_ha.reading(server, "dhcp4", ha)
+        if alone["unreachable"]:
+            # (Q284, GC) it said "is serving alone" for a standby that answers nobody: the server's own `scopes` says who is answered
+            said = kea_ha.answering_sentence(alone["answering"], name)
+            problems.append(f"{name}'s partner is unavailable" + (f": {said}" if said else ""))
     for name, state in states.items():
-        if state not in kea_ha.STEADY_STATES and state != "partner-down":
+        # (Q284, D16) a passive-backup pair rests in `passive-backup` and `backup`: neither is a state on its way somewhere
+        if state not in kea_ha.HEALTHY_STATES and state != "partner-down":
             problems.append(f"{name} is in {state}")
     down = [n for n, st in states.items() if st == "partner-down"]
     if len(down) > 1:
@@ -631,7 +651,7 @@ def _debug_logging_left_on(ctx) -> Check:
         f"{e['name']}: on until {e['until']}"
         # v5.68.0-beta.29 (Q165): the guarantee is the host's, and what the host last said went wrong is shown beside the entry
         + (
-            " - the Kea host puts the logger back by itself then (within about a minute), whatever happens to Jen"
+            " - the Kea host puts the logger back by itself then (within two minutes), whatever happens to Jen"
             if e["armed"]
             else ""
         )
@@ -760,6 +780,15 @@ def _problems_sweep(ctx) -> Check:
             f"{st['dropped']} problem keys dropped last sweep (the cap is {__cp.MAX_NEW_KEYS_PER_SWEEP} new keys per server per sweep) - "
             "a NAK storm? Existing keys kept updating; last ran " + fmt(swept)
         )
+        return c
+    assumed6 = [s for s in st["servers"] if s.get("clock6_assumed")]
+    if assumed6 and __cp._ipv6_on():
+        # (Q284, T4) a DHCPv6 problem was dated with no measured clock offset: on a host west of UTC it reads hours old and its alert is never sent,
+        # and the hover on the Problems page was the only place that said "assumed UTC"
+        c.status = "warn"
+        c.detail = "; ".join(f"{s['name']}: {__cp.CLOCK6_ASSUMED}" for s in assumed6) + "; last ran " + fmt(swept)
+        c.fix_url = "/problems"
+        c.fix_hint = "Nothing to change in Jen: the offset is measured at the first sweep after kea-dhcp6 logs a lease it gives. A Kea host on UTC is read right meanwhile."
         return c
     c.status = "ok"
     c.detail = f"last ran {fmt(swept)}; " + "; ".join(

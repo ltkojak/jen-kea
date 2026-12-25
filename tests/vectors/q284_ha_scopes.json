@@ -1,0 +1,2106 @@
+{
+ "cases": [
+  {
+   "answering": "",
+   "daemon": "a4",
+   "ha_parameters": {
+    "heartbeat-delay": 10000,
+    "max-ack-delay": 5000,
+    "max-response-delay": 20000,
+    "max-unacked-clients": 5
+   },
+   "local_role": "primary",
+   "local_scopes": [
+    "a4"
+   ],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "hs: a4, steady",
+   "partner_unreachable": false,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "primary",
+        "scopes": [
+         "a4"
+        ],
+        "server-name": "a4",
+        "state": "hot-standby",
+        "system-time": "2026-12-24 01:04:57"
+       },
+       "remote": {
+        "age": 4,
+        "analyzed-packets": 0,
+        "clock-skew": 0,
+        "communication-interrupted": false,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [],
+        "last-state": "hot-standby",
+        "role": "standby",
+        "server-name": "b4",
+        "system-time": "2026-12-24 01:04:57",
+        "unacked-clients": 0,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "a6",
+   "ha_parameters": {
+    "heartbeat-delay": 10000,
+    "max-ack-delay": 5000,
+    "max-response-delay": 20000,
+    "max-unacked-clients": 5
+   },
+   "local_role": "primary",
+   "local_scopes": [
+    "a6"
+   ],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "hs: a6, steady",
+   "partner_unreachable": false,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "primary",
+        "scopes": [
+         "a6"
+        ],
+        "server-name": "a6",
+        "state": "hot-standby",
+        "system-time": "2026-12-24 01:04:56"
+       },
+       "remote": {
+        "age": 4,
+        "analyzed-packets": 0,
+        "clock-skew": 0,
+        "communication-interrupted": false,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [],
+        "last-state": "hot-standby",
+        "role": "standby",
+        "server-name": "b6",
+        "system-time": "2026-12-24 01:04:56",
+        "unacked-clients": 0,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "b4",
+   "ha_parameters": {
+    "heartbeat-delay": 10000,
+    "max-ack-delay": 5000,
+    "max-response-delay": 20000,
+    "max-unacked-clients": 5
+   },
+   "local_role": "standby",
+   "local_scopes": [],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "hs: b4, steady",
+   "partner_unreachable": false,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "standby",
+        "scopes": [],
+        "server-name": "b4",
+        "state": "hot-standby",
+        "system-time": "2026-12-24 01:04:57"
+       },
+       "remote": {
+        "age": 3,
+        "analyzed-packets": 0,
+        "clock-skew": 0,
+        "communication-interrupted": false,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [
+         "a4"
+        ],
+        "last-state": "hot-standby",
+        "role": "primary",
+        "server-name": "a4",
+        "system-time": "2026-12-24 01:04:57",
+        "unacked-clients": 0,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "b6",
+   "ha_parameters": {
+    "heartbeat-delay": 10000,
+    "max-ack-delay": 5000,
+    "max-response-delay": 20000,
+    "max-unacked-clients": 5
+   },
+   "local_role": "standby",
+   "local_scopes": [],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "hs: b6, steady",
+   "partner_unreachable": false,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "standby",
+        "scopes": [],
+        "server-name": "b6",
+        "state": "hot-standby",
+        "system-time": "2026-12-24 01:04:58"
+       },
+       "remote": {
+        "age": 2,
+        "analyzed-packets": 0,
+        "clock-skew": 0,
+        "communication-interrupted": false,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [
+         "a6"
+        ],
+        "last-state": "hot-standby",
+        "role": "primary",
+        "server-name": "a6",
+        "system-time": "2026-12-24 01:04:58",
+        "unacked-clients": 0,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "alone",
+   "daemon": "a4",
+   "ha_parameters": {
+    "heartbeat-delay": 10000,
+    "max-ack-delay": 5000,
+    "max-response-delay": 20000,
+    "max-unacked-clients": 5
+   },
+   "local_role": "primary",
+   "local_scopes": [
+    "a4"
+   ],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "hs: a4, primary survivor, before partner-down",
+   "partner_unreachable": true,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "primary",
+        "scopes": [
+         "a4"
+        ],
+        "server-name": "a4",
+        "state": "hot-standby",
+        "system-time": null
+       },
+       "remote": {
+        "age": 13,
+        "analyzed-packets": 0,
+        "clock-skew": null,
+        "communication-interrupted": false,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [],
+        "last-state": "unavailable",
+        "role": "standby",
+        "server-name": "b4",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "alone",
+   "daemon": "a6",
+   "ha_parameters": {
+    "heartbeat-delay": 10000,
+    "max-ack-delay": 5000,
+    "max-response-delay": 20000,
+    "max-unacked-clients": 5
+   },
+   "local_role": "primary",
+   "local_scopes": [
+    "a6"
+   ],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "hs: a6, primary survivor, before partner-down",
+   "partner_unreachable": true,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "primary",
+        "scopes": [
+         "a6"
+        ],
+        "server-name": "a6",
+        "state": "hot-standby",
+        "system-time": null
+       },
+       "remote": {
+        "age": 15,
+        "analyzed-packets": 0,
+        "clock-skew": null,
+        "communication-interrupted": false,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [],
+        "last-state": "unavailable",
+        "role": "standby",
+        "server-name": "b6",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "a4",
+   "ha_parameters": {
+    "heartbeat-delay": 10000,
+    "max-ack-delay": 5000,
+    "max-response-delay": 20000,
+    "max-unacked-clients": 5
+   },
+   "local_role": "primary",
+   "local_scopes": [
+    "a4"
+   ],
+   "local_state": "partner-down",
+   "mode": "hot-standby",
+   "name": "hs: a4, primary survivor, after partner-down",
+   "partner_unreachable": false,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "primary",
+        "scopes": [
+         "a4"
+        ],
+        "server-name": "a4",
+        "state": "partner-down",
+        "system-time": null
+       },
+       "remote": {
+        "age": 46,
+        "analyzed-packets": 0,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [],
+        "last-state": "unavailable",
+        "role": "standby",
+        "server-name": "b4",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 6
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "a6",
+   "ha_parameters": {
+    "heartbeat-delay": 10000,
+    "max-ack-delay": 5000,
+    "max-response-delay": 20000,
+    "max-unacked-clients": 5
+   },
+   "local_role": "primary",
+   "local_scopes": [
+    "a6"
+   ],
+   "local_state": "partner-down",
+   "mode": "hot-standby",
+   "name": "hs: a6, primary survivor, after partner-down",
+   "partner_unreachable": false,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "primary",
+        "scopes": [
+         "a6"
+        ],
+        "server-name": "a6",
+        "state": "partner-down",
+        "system-time": null
+       },
+       "remote": {
+        "age": 47,
+        "analyzed-packets": 0,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [],
+        "last-state": "unavailable",
+        "role": "standby",
+        "server-name": "b6",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 6
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "nobody",
+   "daemon": "b4",
+   "ha_parameters": {
+    "heartbeat-delay": 10000,
+    "max-ack-delay": 5000,
+    "max-response-delay": 20000,
+    "max-unacked-clients": 5
+   },
+   "local_role": "standby",
+   "local_scopes": [],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "hs: b4, survivor, before 3 new clients",
+   "partner_unreachable": true,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "standby",
+        "scopes": [],
+        "server-name": "b4",
+        "state": "hot-standby",
+        "system-time": null
+       },
+       "remote": {
+        "age": 49,
+        "analyzed-packets": 0,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [
+         "a4"
+        ],
+        "last-state": "unavailable",
+        "role": "primary",
+        "server-name": "a4",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 6
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "nobody",
+   "daemon": "b6",
+   "ha_parameters": {
+    "heartbeat-delay": 10000,
+    "max-ack-delay": 5000,
+    "max-response-delay": 20000,
+    "max-unacked-clients": 5
+   },
+   "local_role": "standby",
+   "local_scopes": [],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "hs: b6, survivor, before 3 new clients",
+   "partner_unreachable": true,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "standby",
+        "scopes": [],
+        "server-name": "b6",
+        "state": "hot-standby",
+        "system-time": null
+       },
+       "remote": {
+        "age": 49,
+        "analyzed-packets": 0,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [
+         "a6"
+        ],
+        "last-state": "unavailable",
+        "role": "primary",
+        "server-name": "a6",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 6
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "nobody",
+   "daemon": "b4",
+   "ha_parameters": {
+    "heartbeat-delay": 10000,
+    "max-ack-delay": 5000,
+    "max-response-delay": 20000,
+    "max-unacked-clients": 5
+   },
+   "local_role": "standby",
+   "local_scopes": [],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "hs: b4, survivor, after 3 new clients",
+   "partner_unreachable": true,
+   "received": 3,
+   "sent": 0,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "standby",
+        "scopes": [],
+        "server-name": "b4",
+        "state": "hot-standby",
+        "system-time": null
+       },
+       "remote": {
+        "age": 53,
+        "analyzed-packets": 3,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 3,
+        "in-touch": true,
+        "last-scopes": [
+         "a4"
+        ],
+        "last-state": "unavailable",
+        "role": "primary",
+        "server-name": "a4",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 6
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "nobody",
+   "daemon": "b6",
+   "ha_parameters": {
+    "heartbeat-delay": 10000,
+    "max-ack-delay": 5000,
+    "max-response-delay": 20000,
+    "max-unacked-clients": 5
+   },
+   "local_role": "standby",
+   "local_scopes": [],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "hs: b6, survivor, after 3 new clients",
+   "partner_unreachable": true,
+   "received": 3,
+   "sent": 0,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "standby",
+        "scopes": [],
+        "server-name": "b6",
+        "state": "hot-standby",
+        "system-time": null
+       },
+       "remote": {
+        "age": 53,
+        "analyzed-packets": 3,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 3,
+        "in-touch": true,
+        "last-scopes": [
+         "a6"
+        ],
+        "last-state": "unavailable",
+        "role": "primary",
+        "server-name": "a6",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 6
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "b4",
+   "ha_parameters": {
+    "heartbeat-delay": 10000,
+    "max-ack-delay": 5000,
+    "max-response-delay": 20000,
+    "max-unacked-clients": 5
+   },
+   "local_role": "standby",
+   "local_scopes": [
+    "a4"
+   ],
+   "local_state": "partner-down",
+   "mode": "hot-standby",
+   "name": "hs: b4, survivor, clients kept asking",
+   "partner_unreachable": false,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "standby",
+        "scopes": [
+         "a4"
+        ],
+        "server-name": "b4",
+        "state": "partner-down",
+        "system-time": null
+       },
+       "remote": {
+        "age": 150,
+        "analyzed-packets": 11,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 11,
+        "in-touch": true,
+        "last-scopes": [
+         "a4"
+        ],
+        "last-state": "unavailable",
+        "role": "primary",
+        "server-name": "a4",
+        "system-time": null,
+        "unacked-clients": 8,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "b6",
+   "ha_parameters": {
+    "heartbeat-delay": 10000,
+    "max-ack-delay": 5000,
+    "max-response-delay": 20000,
+    "max-unacked-clients": 5
+   },
+   "local_role": "standby",
+   "local_scopes": [
+    "a6"
+   ],
+   "local_state": "partner-down",
+   "mode": "hot-standby",
+   "name": "hs: b6, survivor, clients kept asking",
+   "partner_unreachable": false,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "standby",
+        "scopes": [
+         "a6"
+        ],
+        "server-name": "b6",
+        "state": "partner-down",
+        "system-time": null
+       },
+       "remote": {
+        "age": 150,
+        "analyzed-packets": 11,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 11,
+        "in-touch": true,
+        "last-scopes": [
+         "a6"
+        ],
+        "last-state": "unavailable",
+        "role": "primary",
+        "server-name": "a6",
+        "system-time": null,
+        "unacked-clients": 8,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "a4",
+   "ha_parameters": "Kea's defaults",
+   "local_role": "primary",
+   "local_scopes": [
+    "a4"
+   ],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "df: a4, steady",
+   "partner_unreachable": false,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "primary",
+        "scopes": [
+         "a4"
+        ],
+        "server-name": "a4",
+        "state": "hot-standby",
+        "system-time": "2026-12-24 01:43:26"
+       },
+       "remote": {
+        "age": 8,
+        "analyzed-packets": 0,
+        "clock-skew": 0,
+        "communication-interrupted": false,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [],
+        "last-state": "hot-standby",
+        "role": "standby",
+        "server-name": "b4",
+        "system-time": "2026-12-24 01:43:26",
+        "unacked-clients": 0,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "a6",
+   "ha_parameters": "Kea's defaults",
+   "local_role": "primary",
+   "local_scopes": [
+    "a6"
+   ],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "df: a6, steady",
+   "partner_unreachable": false,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "primary",
+        "scopes": [
+         "a6"
+        ],
+        "server-name": "a6",
+        "state": "hot-standby",
+        "system-time": "2026-12-24 01:43:25"
+       },
+       "remote": {
+        "age": 9,
+        "analyzed-packets": 0,
+        "clock-skew": 0,
+        "communication-interrupted": false,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [],
+        "last-state": "hot-standby",
+        "role": "standby",
+        "server-name": "b6",
+        "system-time": "2026-12-24 01:43:25",
+        "unacked-clients": 0,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "b4",
+   "ha_parameters": "Kea's defaults",
+   "local_role": "standby",
+   "local_scopes": [],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "df: b4, steady",
+   "partner_unreachable": false,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "standby",
+        "scopes": [],
+        "server-name": "b4",
+        "state": "hot-standby",
+        "system-time": "2026-12-24 01:43:26"
+       },
+       "remote": {
+        "age": 8,
+        "analyzed-packets": 0,
+        "clock-skew": 0,
+        "communication-interrupted": false,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [
+         "a4"
+        ],
+        "last-state": "hot-standby",
+        "role": "primary",
+        "server-name": "a4",
+        "system-time": "2026-12-24 01:43:26",
+        "unacked-clients": 0,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "b6",
+   "ha_parameters": "Kea's defaults",
+   "local_role": "standby",
+   "local_scopes": [],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "df: b6, steady",
+   "partner_unreachable": false,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "standby",
+        "scopes": [],
+        "server-name": "b6",
+        "state": "hot-standby",
+        "system-time": "2026-12-24 01:43:27"
+       },
+       "remote": {
+        "age": 7,
+        "analyzed-packets": 0,
+        "clock-skew": 0,
+        "communication-interrupted": false,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [
+         "a6"
+        ],
+        "last-state": "hot-standby",
+        "role": "primary",
+        "server-name": "a6",
+        "system-time": "2026-12-24 01:43:27",
+        "unacked-clients": 0,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "alone",
+   "daemon": "a4",
+   "ha_parameters": "Kea's defaults",
+   "local_role": "primary",
+   "local_scopes": [
+    "a4"
+   ],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "df: a4, primary survivor, before partner-down",
+   "partner_unreachable": true,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "primary",
+        "scopes": [
+         "a4"
+        ],
+        "server-name": "a4",
+        "state": "hot-standby",
+        "system-time": null
+       },
+       "remote": {
+        "age": 31,
+        "analyzed-packets": 0,
+        "clock-skew": null,
+        "communication-interrupted": false,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [],
+        "last-state": "unavailable",
+        "role": "standby",
+        "server-name": "b4",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "alone",
+   "daemon": "a6",
+   "ha_parameters": "Kea's defaults",
+   "local_role": "primary",
+   "local_scopes": [
+    "a6"
+   ],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "df: a6, primary survivor, before partner-down",
+   "partner_unreachable": true,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "primary",
+        "scopes": [
+         "a6"
+        ],
+        "server-name": "a6",
+        "state": "hot-standby",
+        "system-time": null
+       },
+       "remote": {
+        "age": 22,
+        "analyzed-packets": 0,
+        "clock-skew": null,
+        "communication-interrupted": false,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [],
+        "last-state": "unavailable",
+        "role": "standby",
+        "server-name": "b6",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "a4",
+   "ha_parameters": "Kea's defaults",
+   "local_role": "primary",
+   "local_scopes": [
+    "a4"
+   ],
+   "local_state": "partner-down",
+   "mode": "hot-standby",
+   "name": "df: a4, primary survivor, after partner-down",
+   "partner_unreachable": false,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "primary",
+        "scopes": [
+         "a4"
+        ],
+        "server-name": "a4",
+        "state": "partner-down",
+        "system-time": null
+       },
+       "remote": {
+        "age": 93,
+        "analyzed-packets": 0,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [],
+        "last-state": "unavailable",
+        "role": "standby",
+        "server-name": "b4",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 11
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "a6",
+   "ha_parameters": "Kea's defaults",
+   "local_role": "primary",
+   "local_scopes": [
+    "a6"
+   ],
+   "local_state": "partner-down",
+   "mode": "hot-standby",
+   "name": "df: a6, primary survivor, after partner-down",
+   "partner_unreachable": false,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "primary",
+        "scopes": [
+         "a6"
+        ],
+        "server-name": "a6",
+        "state": "partner-down",
+        "system-time": null
+       },
+       "remote": {
+        "age": 84,
+        "analyzed-packets": 0,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [],
+        "last-state": "unavailable",
+        "role": "standby",
+        "server-name": "b6",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 11
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "nobody",
+   "daemon": "b4",
+   "ha_parameters": "Kea's defaults",
+   "local_role": "standby",
+   "local_scopes": [],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "df: b4, survivor, before 3 new clients",
+   "partner_unreachable": true,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "standby",
+        "scopes": [],
+        "server-name": "b4",
+        "state": "hot-standby",
+        "system-time": null
+       },
+       "remote": {
+        "age": 105,
+        "analyzed-packets": 0,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [
+         "a4"
+        ],
+        "last-state": "unavailable",
+        "role": "primary",
+        "server-name": "a4",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 11
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "nobody",
+   "daemon": "b6",
+   "ha_parameters": "Kea's defaults",
+   "local_role": "standby",
+   "local_scopes": [],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "df: b6, survivor, before 3 new clients",
+   "partner_unreachable": true,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "standby",
+        "scopes": [],
+        "server-name": "b6",
+        "state": "hot-standby",
+        "system-time": null
+       },
+       "remote": {
+        "age": 104,
+        "analyzed-packets": 0,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [
+         "a6"
+        ],
+        "last-state": "unavailable",
+        "role": "primary",
+        "server-name": "a6",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 11
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "nobody",
+   "daemon": "b4",
+   "ha_parameters": "Kea's defaults",
+   "local_role": "standby",
+   "local_scopes": [],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "df: b4, survivor, after 3 new clients",
+   "partner_unreachable": true,
+   "received": 3,
+   "sent": 0,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "standby",
+        "scopes": [],
+        "server-name": "b4",
+        "state": "hot-standby",
+        "system-time": null
+       },
+       "remote": {
+        "age": 109,
+        "analyzed-packets": 3,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 3,
+        "in-touch": true,
+        "last-scopes": [
+         "a4"
+        ],
+        "last-state": "unavailable",
+        "role": "primary",
+        "server-name": "a4",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 11
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "nobody",
+   "daemon": "b6",
+   "ha_parameters": "Kea's defaults",
+   "local_role": "standby",
+   "local_scopes": [],
+   "local_state": "hot-standby",
+   "mode": "hot-standby",
+   "name": "df: b6, survivor, after 3 new clients",
+   "partner_unreachable": true,
+   "received": 3,
+   "sent": 0,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "standby",
+        "scopes": [],
+        "server-name": "b6",
+        "state": "hot-standby",
+        "system-time": null
+       },
+       "remote": {
+        "age": 108,
+        "analyzed-packets": 3,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 3,
+        "in-touch": true,
+        "last-scopes": [
+         "a6"
+        ],
+        "last-state": "unavailable",
+        "role": "primary",
+        "server-name": "a6",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 11
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "b4",
+   "ha_parameters": "Kea's defaults",
+   "local_role": "standby",
+   "local_scopes": [
+    "a4"
+   ],
+   "local_state": "partner-down",
+   "mode": "hot-standby",
+   "name": "df: b4, survivor, clients kept asking",
+   "partner_unreachable": false,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "standby",
+        "scopes": [
+         "a4"
+        ],
+        "server-name": "b4",
+        "state": "partner-down",
+        "system-time": null
+       },
+       "remote": {
+        "age": 209,
+        "analyzed-packets": 19,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 19,
+        "in-touch": true,
+        "last-scopes": [
+         "a4"
+        ],
+        "last-state": "unavailable",
+        "role": "primary",
+        "server-name": "a4",
+        "system-time": null,
+        "unacked-clients": 16,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "b6",
+   "ha_parameters": "Kea's defaults",
+   "local_role": "standby",
+   "local_scopes": [
+    "a6"
+   ],
+   "local_state": "partner-down",
+   "mode": "hot-standby",
+   "name": "df: b6, survivor, clients kept asking",
+   "partner_unreachable": false,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "hot-standby",
+      "ha-servers": {
+       "local": {
+        "role": "standby",
+        "scopes": [
+         "a6"
+        ],
+        "server-name": "b6",
+        "state": "partner-down",
+        "system-time": null
+       },
+       "remote": {
+        "age": 208,
+        "analyzed-packets": 19,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 19,
+        "in-touch": true,
+        "last-scopes": [
+         "a6"
+        ],
+        "last-state": "unavailable",
+        "role": "primary",
+        "server-name": "a6",
+        "system-time": null,
+        "unacked-clients": 16,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "a4",
+   "ha_parameters": {
+    "delayed-updates-limit": 0
+   },
+   "local_role": "primary",
+   "local_scopes": [
+    "a4"
+   ],
+   "local_state": "load-balancing",
+   "mode": "load-balancing",
+   "name": "lbdf: a4, steady",
+   "partner_unreachable": false,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "load-balancing",
+      "ha-servers": {
+       "local": {
+        "role": "primary",
+        "scopes": [
+         "a4"
+        ],
+        "server-name": "a4",
+        "state": "load-balancing",
+        "system-time": "2026-12-24 01:59:31"
+       },
+       "remote": {
+        "age": 9,
+        "analyzed-packets": 0,
+        "clock-skew": 0,
+        "communication-interrupted": false,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [
+         "b4"
+        ],
+        "last-state": "load-balancing",
+        "role": "secondary",
+        "server-name": "b4",
+        "system-time": "2026-12-24 01:59:31",
+        "unacked-clients": 0,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "a6",
+   "ha_parameters": {
+    "delayed-updates-limit": 0
+   },
+   "local_role": "primary",
+   "local_scopes": [
+    "a6"
+   ],
+   "local_state": "load-balancing",
+   "mode": "load-balancing",
+   "name": "lbdf: a6, steady",
+   "partner_unreachable": false,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "load-balancing",
+      "ha-servers": {
+       "local": {
+        "role": "primary",
+        "scopes": [
+         "a6"
+        ],
+        "server-name": "a6",
+        "state": "load-balancing",
+        "system-time": "2026-12-24 01:59:31"
+       },
+       "remote": {
+        "age": 9,
+        "analyzed-packets": 0,
+        "clock-skew": 0,
+        "communication-interrupted": false,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [
+         "b6"
+        ],
+        "last-state": "load-balancing",
+        "role": "secondary",
+        "server-name": "b6",
+        "system-time": "2026-12-24 01:59:31",
+        "unacked-clients": 0,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "b4",
+   "ha_parameters": {
+    "delayed-updates-limit": 0
+   },
+   "local_role": "secondary",
+   "local_scopes": [
+    "b4"
+   ],
+   "local_state": "load-balancing",
+   "mode": "load-balancing",
+   "name": "lbdf: b4, steady",
+   "partner_unreachable": false,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "load-balancing",
+      "ha-servers": {
+       "local": {
+        "role": "secondary",
+        "scopes": [
+         "b4"
+        ],
+        "server-name": "b4",
+        "state": "load-balancing",
+        "system-time": "2026-12-24 01:59:32"
+       },
+       "remote": {
+        "age": 8,
+        "analyzed-packets": 0,
+        "clock-skew": 0,
+        "communication-interrupted": false,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [
+         "a4"
+        ],
+        "last-state": "load-balancing",
+        "role": "primary",
+        "server-name": "a4",
+        "system-time": "2026-12-24 01:59:32",
+        "unacked-clients": 0,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "b6",
+   "ha_parameters": {
+    "delayed-updates-limit": 0
+   },
+   "local_role": "secondary",
+   "local_scopes": [
+    "b6"
+   ],
+   "local_state": "load-balancing",
+   "mode": "load-balancing",
+   "name": "lbdf: b6, steady",
+   "partner_unreachable": false,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "load-balancing",
+      "ha-servers": {
+       "local": {
+        "role": "secondary",
+        "scopes": [
+         "b6"
+        ],
+        "server-name": "b6",
+        "state": "load-balancing",
+        "system-time": "2026-12-24 01:59:33"
+       },
+       "remote": {
+        "age": 7,
+        "analyzed-packets": 0,
+        "clock-skew": 0,
+        "communication-interrupted": false,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [
+         "a6"
+        ],
+        "last-state": "load-balancing",
+        "role": "primary",
+        "server-name": "a6",
+        "system-time": "2026-12-24 01:59:33",
+        "unacked-clients": 0,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "share",
+   "daemon": "a4",
+   "ha_parameters": {
+    "delayed-updates-limit": 0
+   },
+   "local_role": "primary",
+   "local_scopes": [
+    "a4"
+   ],
+   "local_state": "load-balancing",
+   "mode": "load-balancing",
+   "name": "lbdf: a4, primary survivor, before partner-down",
+   "partner_unreachable": true,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "load-balancing",
+      "ha-servers": {
+       "local": {
+        "role": "primary",
+        "scopes": [
+         "a4"
+        ],
+        "server-name": "a4",
+        "state": "load-balancing",
+        "system-time": null
+       },
+       "remote": {
+        "age": 25,
+        "analyzed-packets": 0,
+        "clock-skew": null,
+        "communication-interrupted": false,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [
+         "b4"
+        ],
+        "last-state": "unavailable",
+        "role": "secondary",
+        "server-name": "b4",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "share",
+   "daemon": "a6",
+   "ha_parameters": {
+    "delayed-updates-limit": 0
+   },
+   "local_role": "primary",
+   "local_scopes": [
+    "a6"
+   ],
+   "local_state": "load-balancing",
+   "mode": "load-balancing",
+   "name": "lbdf: a6, primary survivor, before partner-down",
+   "partner_unreachable": true,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "load-balancing",
+      "ha-servers": {
+       "local": {
+        "role": "primary",
+        "scopes": [
+         "a6"
+        ],
+        "server-name": "a6",
+        "state": "load-balancing",
+        "system-time": null
+       },
+       "remote": {
+        "age": 25,
+        "analyzed-packets": 0,
+        "clock-skew": null,
+        "communication-interrupted": false,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [
+         "b6"
+        ],
+        "last-state": "unavailable",
+        "role": "secondary",
+        "server-name": "b6",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "share",
+   "daemon": "a4",
+   "ha_parameters": {
+    "delayed-updates-limit": 0
+   },
+   "local_role": "primary",
+   "local_scopes": [
+    "a4"
+   ],
+   "local_state": "load-balancing",
+   "mode": "load-balancing",
+   "name": "lbdf: a4, primary survivor, about a minute on, still not partner-down (no client asked)",
+   "partner_unreachable": true,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "load-balancing",
+      "ha-servers": {
+       "local": {
+        "role": "primary",
+        "scopes": [
+         "a4"
+        ],
+        "server-name": "a4",
+        "state": "load-balancing",
+        "system-time": null
+       },
+       "remote": {
+        "age": 86,
+        "analyzed-packets": 0,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [
+         "b4"
+        ],
+        "last-state": "unavailable",
+        "role": "secondary",
+        "server-name": "b4",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 11
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "share",
+   "daemon": "a6",
+   "ha_parameters": {
+    "delayed-updates-limit": 0
+   },
+   "local_role": "primary",
+   "local_scopes": [
+    "a6"
+   ],
+   "local_state": "load-balancing",
+   "mode": "load-balancing",
+   "name": "lbdf: a6, primary survivor, about a minute on, still not partner-down (no client asked)",
+   "partner_unreachable": true,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "load-balancing",
+      "ha-servers": {
+       "local": {
+        "role": "primary",
+        "scopes": [
+         "a6"
+        ],
+        "server-name": "a6",
+        "state": "load-balancing",
+        "system-time": null
+       },
+       "remote": {
+        "age": 86,
+        "analyzed-packets": 0,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [
+         "b6"
+        ],
+        "last-state": "unavailable",
+        "role": "secondary",
+        "server-name": "b6",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 11
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "share",
+   "daemon": "b4",
+   "ha_parameters": {
+    "delayed-updates-limit": 0
+   },
+   "local_role": "secondary",
+   "local_scopes": [
+    "b4"
+   ],
+   "local_state": "load-balancing",
+   "mode": "load-balancing",
+   "name": "lbdf: b4, survivor, before 3 new clients",
+   "partner_unreachable": true,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "load-balancing",
+      "ha-servers": {
+       "local": {
+        "role": "secondary",
+        "scopes": [
+         "b4"
+        ],
+        "server-name": "b4",
+        "state": "load-balancing",
+        "system-time": null
+       },
+       "remote": {
+        "age": 104,
+        "analyzed-packets": 0,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [
+         "a4"
+        ],
+        "last-state": "unavailable",
+        "role": "primary",
+        "server-name": "a4",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 11
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "share",
+   "daemon": "b6",
+   "ha_parameters": {
+    "delayed-updates-limit": 0
+   },
+   "local_role": "secondary",
+   "local_scopes": [
+    "b6"
+   ],
+   "local_state": "load-balancing",
+   "mode": "load-balancing",
+   "name": "lbdf: b6, survivor, before 3 new clients",
+   "partner_unreachable": true,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "load-balancing",
+      "ha-servers": {
+       "local": {
+        "role": "secondary",
+        "scopes": [
+         "b6"
+        ],
+        "server-name": "b6",
+        "state": "load-balancing",
+        "system-time": null
+       },
+       "remote": {
+        "age": 103,
+        "analyzed-packets": 0,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 0,
+        "in-touch": true,
+        "last-scopes": [
+         "a6"
+        ],
+        "last-state": "unavailable",
+        "role": "primary",
+        "server-name": "a6",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 11
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "share",
+   "daemon": "b4",
+   "ha_parameters": {
+    "delayed-updates-limit": 0
+   },
+   "local_role": "secondary",
+   "local_scopes": [
+    "b4"
+   ],
+   "local_state": "load-balancing",
+   "mode": "load-balancing",
+   "name": "lbdf: b4, survivor, after 3 new clients",
+   "partner_unreachable": true,
+   "received": 3,
+   "sent": 2,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "load-balancing",
+      "ha-servers": {
+       "local": {
+        "role": "secondary",
+        "scopes": [
+         "b4"
+        ],
+        "server-name": "b4",
+        "state": "load-balancing",
+        "system-time": null
+       },
+       "remote": {
+        "age": 108,
+        "analyzed-packets": 1,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 1,
+        "in-touch": true,
+        "last-scopes": [
+         "a4"
+        ],
+        "last-state": "unavailable",
+        "role": "primary",
+        "server-name": "a4",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 11
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "share",
+   "daemon": "b6",
+   "ha_parameters": {
+    "delayed-updates-limit": 0
+   },
+   "local_role": "secondary",
+   "local_scopes": [
+    "b6"
+   ],
+   "local_state": "load-balancing",
+   "mode": "load-balancing",
+   "name": "lbdf: b6, survivor, after 3 new clients",
+   "partner_unreachable": true,
+   "received": 3,
+   "sent": 1,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "load-balancing",
+      "ha-servers": {
+       "local": {
+        "role": "secondary",
+        "scopes": [
+         "b6"
+        ],
+        "server-name": "b6",
+        "state": "load-balancing",
+        "system-time": null
+       },
+       "remote": {
+        "age": 107,
+        "analyzed-packets": 2,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 2,
+        "in-touch": true,
+        "last-scopes": [
+         "a6"
+        ],
+        "last-state": "unavailable",
+        "role": "primary",
+        "server-name": "a6",
+        "system-time": null,
+        "unacked-clients": 0,
+        "unacked-clients-left": 11
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "b4",
+   "ha_parameters": {
+    "delayed-updates-limit": 0
+   },
+   "local_role": "secondary",
+   "local_scopes": [
+    "a4",
+    "b4"
+   ],
+   "local_state": "partner-down",
+   "mode": "load-balancing",
+   "name": "lbdf: b4, survivor, clients kept asking",
+   "partner_unreachable": false,
+   "service": "dhcp4",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "load-balancing",
+      "ha-servers": {
+       "local": {
+        "role": "secondary",
+        "scopes": [
+         "a4",
+         "b4"
+        ],
+        "server-name": "b4",
+        "state": "partner-down",
+        "system-time": null
+       },
+       "remote": {
+        "age": 213,
+        "analyzed-packets": 22,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 22,
+        "in-touch": true,
+        "last-scopes": [
+         "a4"
+        ],
+        "last-state": "unavailable",
+        "role": "primary",
+        "server-name": "a4",
+        "system-time": null,
+        "unacked-clients": 21,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "answering": "",
+   "daemon": "b6",
+   "ha_parameters": {
+    "delayed-updates-limit": 0
+   },
+   "local_role": "secondary",
+   "local_scopes": [
+    "a6",
+    "b6"
+   ],
+   "local_state": "partner-down",
+   "mode": "load-balancing",
+   "name": "lbdf: b6, survivor, clients kept asking",
+   "partner_unreachable": false,
+   "service": "dhcp6",
+   "status_get": {
+    "high-availability": [
+     {
+      "ha-mode": "load-balancing",
+      "ha-servers": {
+       "local": {
+        "role": "secondary",
+        "scopes": [
+         "a6",
+         "b6"
+        ],
+        "server-name": "b6",
+        "state": "partner-down",
+        "system-time": null
+       },
+       "remote": {
+        "age": 212,
+        "analyzed-packets": 21,
+        "clock-skew": null,
+        "communication-interrupted": true,
+        "connecting-clients": 21,
+        "in-touch": true,
+        "last-scopes": [
+         "a6"
+        ],
+        "last-state": "unavailable",
+        "role": "primary",
+        "server-name": "a6",
+        "system-time": null,
+        "unacked-clients": 19,
+        "unacked-clients-left": 0
+       }
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "expectation": "partner_unreachable and answering are written by the rule of build_vectors.py from the mode, the daemon's role and the moment, not by kea_ha",
+ "what": "status-get of real kea-dhcp4 and kea-dhcp6 3.0.5 HA pairs (ISC packages, Ubuntu 24.04), asked from inside one systemd-nspawn --private-network; Q284 lane H, pass/q284/h/MEASURED.md"
+}

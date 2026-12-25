@@ -91,7 +91,15 @@ class TestThePage:
 
     def test_every_row_is_one_click_from_its_investigation(self, logged_in_client, inbox):
         body = logged_in_client.get("/problems").data.decode()
-        assert f"/client?q={quote(MAC_A, safe='')}" in body and "/client?q=10.46.0.9" in body
+        assert f"/client?q={quote(MAC_A, safe='')}" in body, (
+            "a client with a lease: its investigation has something to show"
+        )
+        # Q284 (T5): a row whose client has no lease, no reservation and no device record is not sent to a page that would say "No client matched";
+        # its own buttons go to Kea's log and to Explain by the MAC
+        assert f"/client?q={quote(MAC_B, safe='')}" not in body and "/client?q=10.46.0.9" not in body
+        for mac in (MAC_A, MAC_B, MAC_X):
+            assert f'href="/tools/trace?mac={quote(mac, safe="")}&amp;server=1"' in body, mac
+            assert f'href="/tools/explain?mac={quote(mac, safe="")}"' in body, mac
 
     def test_the_last_seen_header_says_whose_clock_the_times_are_and_how_they_were_converted(
         self, logged_in_client, inbox, monkeypatch

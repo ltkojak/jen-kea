@@ -191,6 +191,10 @@ def hosts(monkeypatch, live_server, fake_kea, tmp_path):
 
     w = World(monkeypatch)
     monkeypatch.setattr("jen.services.investigation_logging.file_write_refusal", lambda server, cfg: "")
+    # (Q284) the question a kea-dhcp6 write asks is the second name: stand in for both, or the stub above answers nothing here
+    monkeypatch.setattr(
+        "jen.services.investigation_logging.file_write_refusal_for", lambda server, cfg, service="dhcp4": ""
+    )
     monkeypatch.setattr("jen.services.kea_host._sleep", lambda s: None)
     w.fake.responses["service"] = {"ok": True, "unit": "kea-dhcp4-server", "state": "active"}
     # the server list is derived from jen.config on every reload, so the SSH host is written there (as the Write mode journeys do), not patched in

@@ -8,6 +8,11 @@
 .explain-relay input { min-width: 0; }
 @media screen and (min-width: 769px) { .explain-relay-group { grid-column: span 2; } }
 @media screen and (max-width: 768px) { .explain-relay { flex-direction: column; } }
+/* Q284 (FW 2) - a long value (a 130-byte DUID, a 109-character hostname) wraps inside the page; it does not make the page scroll sideways */
+.explain-results { min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+.explain-results .mono, .explain-results code, .explain-results td, .explain-results th, .explain-results li, .explain-results p, .explain-results span, .explain-results a { overflow-wrap: anywhere; word-break: break-word; white-space: normal; }
+.explain-results table { max-width: 100%; table-layout: auto; }
+.explain-results input, .explain-results select, .explain-grid input, .explain-grid select { max-width: 100%; min-width: 0; }
 </style>
 
 <div class="page-header">
@@ -78,7 +83,7 @@
     <form method="GET" action="/tools/explain" autocomplete="off">
         <div class="form-row explain-grid">
             <div class="form-group u-116966">
-                <label for="f6-duid">DUID <span class="u-497726">*</span></label>
+                <label for="f6-duid">DUID or IPv6 address <span class="u-497726">*</span></label>
                 <input id="f6-duid" type="text" name="duid" class="mono" value="{{ v6_duid }}" placeholder="00:03:00:01:aa:bb:cc:dd:ee:ff" required autocapitalize="off" autocomplete="off" spellcheck="false">
             </div>
             <div class="form-group u-116966">
@@ -99,17 +104,19 @@
         </div>
         <div class="u-012c80">
             <button type="submit" class="btn btn-primary">{{ icon("compass") }} Explain</button>
-            <span class="form-hint u-116966">Only the DUID is required. Kea selects a DHCPv6 subnet by the interface a directly connected client's packet arrives on, or by a relay's interface-id and link-address; give the one that applies, or choose the subnet.</span>
+            <span class="form-hint u-116966">Only the DUID is required; the IPv6 address of a current lease stands for the client that holds it. Kea selects a DHCPv6 subnet by the interface a directly connected client's packet arrives on, or by a relay's interface-id and link-address; give the one that applies, or choose the subnet.</span>
         </div>
     </form>
 </div>
 {% endif %}
 
+<div class="explain-results">
 {% if explain6 and v6 and result %}<h2 class="u-865c33" id="explain-family-4">DHCPv4</h2>{% endif %}
 {% include "_explain_result.html" %}
 {% if explain6 %}
 {% if v6 and result %}<h2 class="u-865c33" id="explain-family-6">DHCPv6</h2>{% endif %}
 {% include "_explain_result6.html" %}
 {% endif %}
+</div>
 
 {% endblock %}

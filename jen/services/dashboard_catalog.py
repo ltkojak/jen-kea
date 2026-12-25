@@ -40,7 +40,6 @@ from jen.services.reltime import plural as __plural
 logger = logging.getLogger(__name__)
 
 _PACKET_HEALTH_WINDOW_MINUTES = 60
-_HEALTHY_HA_STATES = ("hot-standby", "load-balancing")
 
 
 def forecast_widget(accessible_subnet_ids) -> list[dict]:
@@ -205,9 +204,14 @@ def ha_state_widget(server_statuses) -> list[dict] | None:
     (skip) on a single-server install — it has no HA state to show."""
     if len(server_statuses) < 2:
         return None
+    from jen.services import kea_ha
+
     out = []
     for s in server_statuses:
         state = s.get("ha_state")
+        # (Q284, D15) "healthy" is the one definition's: a steady state beside a partner that does not answer is not, and a resting passive-backup pair is.
+        # `kea_ha.reading` is what the alert loop last learned (nothing is sent); `state` stays Kea's own word
+        unreachable = bool(s.get("server") and kea_ha.reading(s["server"], "dhcp4")["unreachable"])
         role = (s.get("server") or {}).get("role", "")
         if state == "load-balancing":
             is_active = True
@@ -223,7 +227,8 @@ def ha_state_widget(server_statuses) -> list[dict] | None:
                 "up": s.get("up"),
                 "state": state,
                 "is_active": is_active,
-                "healthy": state in _HEALTHY_HA_STATES,
+                "healthy": kea_ha.healthy(state, unreachable),
+                "partner_unreachable": unreachable,
             }
         )
     return out

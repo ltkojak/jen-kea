@@ -29,6 +29,11 @@
     </form>
 </div>
 
+{% if future_notes %}
+{# (Q284, T2) said once, here: a line dated later than Jen's own clock is left out and never moves Jen's place in the log #}
+<div class="card"><p class="u-865c33">{{ icon("triangle-alert") }} Lines dated in the future were left out of this list at the last read: {% for n in future_notes %}{{ n.name }} ({{ n.daemon }}) {{ n.count|plural('line') }}{% if not loop.last %}, {% endif %}{% endfor %}. A Kea host whose clock is ahead writes them, and so can a client while Kea logs at DEBUG. Jen keeps its place in the log by its own clock, so the lines that follow are still read.</p></div>
+{% endif %}
+
 {% if failed %}
 <div class="card"><p class="u-5872de">Jen could not read the Problems list just now. It is rebuilt every five minutes; try again shortly.</p></div>
 {% elif not clients %}
@@ -57,9 +62,12 @@
             <td data-m="hide" class="hide-mobile">{% for sid in c.server_ids %}<a href="/problems?server={{ sid }}">{{ server_name(sid) }}</a>{% if sid in c.earlier_server_ids %} <span class="muted">(earlier host{% if c.earlier_resolved[sid] %} · resolved {{ c.earlier_resolved[sid]|utcfmt }}{% endif %})</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</td>
             <td data-m="secondary" class="mono muted">{{ c.last_seen|utcfmt }}</td>
             <td data-m="trailing">
-                {# (Q283) the one-line answer is the DHCPv4 Overview's: a DHCPv6 client's row goes straight to its investigation #}
+                {# (Q283) the one-line answer is the DHCPv4 Overview's. (Q284, T5) A row's own buttons go where there is an answer for a client that never got a
+                   lease: Kea's log by the DUID or the MAC (Trace) and what Kea would do (Explain); Investigate only when /client has something to show #}
                 {% if c.family != "v6" %}<button type="button" class="btn btn-sm btn-secondary" hx-get="/problems/answer?q={{ c.who|urlencode }}" hx-trigger="click" hx-target="#why-{{ loop.index }}" hx-swap="innerHTML">Why?</button>{% endif %}
-                {{ investigate_link(c.who, "button") }}
+                {% if c.links.trace %}<a href="{{ c.links.trace }}" class="btn btn-sm btn-secondary">{{ icon("search-code") }} Trace</a>{% endif %}
+                {% if c.links.explain %}<a href="{{ c.links.explain }}" class="btn btn-sm btn-secondary">{{ icon("compass") }} Explain</a>{% endif %}
+                {% if c.links.investigate %}{{ investigate_link(c.who, "button") }}{% endif %}
             </td>
         </tr>
         <tr><td colspan="5" class="u-865c33"><div id="why-{{ loop.index }}"></div></td></tr>
@@ -78,9 +86,9 @@
         {% endfor %}
         </tbody>
     </table>
-    <p class="u-865c33">At Kea's default INFO level the log names a client on the NAK Kea sends, a decline and a failed DNS update. The packet drops and the subnet-selection failures are DEBUG messages: they appear here only while a server logs at DEBUG — turn on <a href="/servers">investigation logging</a> for a few minutes to see them. The list reads the last 1000 lines of each log every five minutes, so on a very busy server the oldest lines between two reads can be missed.</p>
+    <p class="u-865c33">At Kea's default INFO level the log names a client on the NAK Kea sends, a decline and a failed DNS update. The packet drops and the subnet-selection failures are DEBUG messages: they appear here only while a server logs at DEBUG — turn on <a href="/servers">investigation logging</a> for a few minutes to see them. The list reads the last 1000 lines of each log every five minutes, so on a very busy server the oldest lines between two reads can be missed. At DEBUG a line carries text the client chose (a vendor class, the text of an option): what a row's detail quotes is the client's word, and a line that has the shape of a log line and not the daemon's own process id is not read as one.</p>
     {% if ipv6 %}
-    <p class="u-865c33">A DHCPv6 client is read from kea-dhcp6's log and is shown by its DUID. DHCPv6 has no NAK: at INFO the log names a client on a request kea-dhcp6 gave no lease for and on a decline, and the IPv6 leases are read for a declined address and for a reserved address or prefix that a different DUID holds.</p>
+    <p class="u-865c33">A DHCPv6 client is read from kea-dhcp6's log and is shown by its DUID. DHCPv6 has no NAK: at INFO the log names a client on an allocation that failed (a subnet was selected and no address or prefix in it could be given) and on a decline, and the IPv6 leases are read for a declined address and for a reserved address or prefix that a different DUID holds. A client that no subnet matched leaves nothing at INFO: it appears here, like the dropped packets, only while kea-dhcp6 logs at DEBUG.</p>
     {% endif %}
 </details>
 

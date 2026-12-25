@@ -27,6 +27,9 @@ def _no_investigation_guard(monkeypatch):
     the change set's own plan / preflight / commit / revert, not that question - it has its own tests (tests/test_identity_guard.py, through the REAL change set and
     `apply_config`) - so it answers "no refusal" here and the tests need no database."""
     monkeypatch.setattr("jen.services.investigation_logging.file_write_refusal", lambda server, cfg: "")
+    monkeypatch.setattr(
+        "jen.services.investigation_logging.file_write_refusal_for", lambda server, cfg, service="dhcp4": ""
+    )
 
 
 _REAL_RECORD_OUTCOME = cs.record_outcome

@@ -346,6 +346,8 @@ def api_v1_servers():
     result = []
     try:
         with_kea6 = __kea6.is_ipv6_enabled()
+        from jen.services import kea_ha as _ha
+
         for s in __kea.get_all_server_status():
             entry = {
                 "id": s["server"]["id"],
@@ -353,6 +355,11 @@ def api_v1_servers():
                 "role": s["server"].get("role", ""),
                 "up": s["up"],
                 "ha_state": s.get("ha_state"),
+                # (Q284, D15) `ha_state` stays Kea's own word, so no consumer breaks; this says what it does not: the state is `hot-standby` or
+                # `load-balancing` and the partner is not answering (what the alert loop last learned: nothing is sent for it)
+                "ha_partner_unreachable": bool(
+                    s.get("ha_state") in _ha.STEADY_STATES and _ha.reading(s["server"], "dhcp4")["unreachable"]
+                ),
                 "version": s.get("version", ""),
                 "packet_health": _packet_health_summary(s["server"]["id"]) if s["up"] else None,
             }
@@ -362,6 +369,9 @@ def api_v1_servers():
                 )  # (Q279) only while IPv6 is on: an IPv4-only install's answer is what it was
                 # (Q282) kea-dhcp6's own HA state: a string when its `ha-heartbeat` named one, null when it was not asked, did not answer or runs no HA
                 entry["kea6"]["ha_state"] = s.get("ha6_state")
+                entry["kea6"]["ha_partner_unreachable"] = bool(
+                    s.get("ha6_state") in _ha.STEADY_STATES and s.get("ha6_partner_unreachable")
+                )
             result.append(entry)
     except __store.SAID_WHY as e:
         return _store_said_why(e)

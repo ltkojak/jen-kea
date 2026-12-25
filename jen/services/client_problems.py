@@ -125,6 +125,11 @@ MAX_DB_ROWS = 500
 MAX_NEW_KEYS_PER_SWEEP = 200
 
 _lock = threading.Lock()
+#: (Q284, T2) A line dated later than Jen's own clock (UTC) by more than this is from the future: it is left out, counted, and never becomes a watermark
+FUTURE_TOLERANCE_S = 300
+#: ...and while a host's clock offset is only ASSUMED (zero), by more than this on top: the largest zone east of UTC is fourteen hours, and a host there whose
+#: offset is not measured yet writes honest lines that far ahead of UTC
+MAX_ZONE_S = 14 * 3600
 #: (Q257) how long `note_read` waits for a running sweep before it writes its read anyway
 NOTE_READ_WAIT_S = 20
 
@@ -163,6 +168,7 @@ def collect(
     now: datetime | None = None,
     subnet_of=None,
     client_of=None,
+    not_after: datetime | None = None,
 ):
     """Pure: what a sweep adds from one server's `problem_events`. Returns `(groups, recent, new_watermark)`. The client of an event is its `mac`;
     `client_of(event)` names it otherwise (Q283: the kea-dhcp6 pass passes the event's DUID, and "mac" below then reads "DUID"):
@@ -181,7 +187,14 @@ def collect(
       new_watermark  the newest LOG timestamp seen (never moves backwards): the watermark is in the log's own clock, `ts`
 
     The watermark makes the same line, read by two sweeps, one event. A line with exactly the watermark's timestamp counts as
-    already seen: the log's resolution is a millisecond and a sweep reads a finished file."""
+    already seen: the log's resolution is a millisecond and a sweep reads a finished file.
+
+    (Q284, T2) `not_after` (the log's own clock, `future_limit`) bounds both: an event dated later is no event here - not counted, not grouped,
+    never the watermark - and a watermark handed in that is later is read as none. One line dated 2999 used to end the inbox for that log for good."""
+    if not_after is not None:
+        events = [e for e in events if e["ts"] <= not_after]
+        if watermark is not None and watermark > not_after:
+            watermark = None
     if not events:
         return {}, {}, watermark
     newest = max(e["ts"] for e in events)
@@ -211,6 +224,13 @@ def collect(
             g["last_ts"], g["detail"] = when(e), e["detail"]
     new_watermark = newest if (watermark is None or newest > watermark) else watermark
     return groups, recent, new_watermark
+
+
+def future_limit(now: datetime, offset_s: float, assumed: bool = False) -> datetime:
+    """Pure (Q284, T2): the latest time, in a Kea host's LOG clock, that a line can honestly carry at `now` (Jen's clock, UTC): now, plus the host's
+    offset, plus FUTURE_TOLERANCE_S for two clocks that disagree a little - and plus MAX_ZONE_S while the offset is only assumed, since a host east
+    of UTC that has not been measured yet is not a host in the future."""
+    return now + timedelta(seconds=offset_s + FUTURE_TOLERANCE_S + (MAX_ZONE_S if assumed else 0))
 
 
 def shift_events(events: list[dict], offset_s: float, now: datetime) -> list[dict]:
@@ -511,6 +531,10 @@ _SERVER_KEY_PREFIXES = (
     "client_problems_err:",
     "client_problems_miss:",
     "client_problems_clock:",
+    "client_problems_clock6:",  # (Q284, T4) the offset measured from kea-dhcp6's own log and leases
+    "client_problems_clock6_assumed:",  # ...and the mark that kea-dhcp6's problems were dated with no measured offset at all
+    "client_problems_future:",  # (Q284, T2) lines dated in the future that the last sweep left out, kea-dhcp4's log
+    "client_problems_future6:",  # ...and kea-dhcp6's
     "client_problems_path:",
     "client_problems_gen:",
     "client_problems_ident:",
@@ -743,6 +767,8 @@ def read_status(servers: list[dict] | None = None) -> dict:
                 "last_error": values.get(f"client_problems_err:{sid}") or "",
                 "last_path": values.get(f"client_problems_path:{sid}") or "",
                 "misses": misses,
+                # (Q284, T4) kea-dhcp6's problems of this server were dated with no measured clock offset (read as UTC)
+                "clock6_assumed": bool(values.get(f"client_problems_clock6_assumed:{sid}")),
             }
         )
     try:
@@ -801,14 +827,27 @@ def event_subnet6(ip: str, selected: int | None) -> int | None:
     return selected if selected is not None else None
 
 
-def _state6(now: datetime) -> tuple[list[dict], tuple]:
+def _all_leases6(cache: dict | None = None) -> list[dict]:
+    """Every IPv6 lease, in any state, through the door - read once a sweep when `cache` is the sweep's own dict (the clock measurement of each server and
+    the two lease kinds ask the same question). A read that is refused raises and is not remembered."""
+    from jen.services import kea_store
+
+    if cache is not None and "rows" in cache:
+        return cache["rows"]
+    # every subnet: the sweep is background work for the whole install; a reader of `client_problems` is restricted where it reads
+    rows = kea_store.lease6_page(kea_store.Lease6Query(show_expired=True), scope=kea_store.Scope.ALL).rows
+    if cache is not None:
+        cache["rows"] = rows
+    return rows
+
+
+def _state6(now: datetime, cache: dict | None = None) -> tuple[list[dict], tuple]:
     """(Q283) The two lease-database kinds for IPv6, through the door: (entries, the kinds whose evidence was READ). One read of every IPv6 lease, in any
     state, answers both. A lease read that is refused raises (nothing is opened or resolved); reservations that could not be read leave
     held-by-another as it was, as for IPv4 (Q270, BS22)."""
     from jen.services import kea_store
 
-    # every subnet: the sweep is background work for the whole install; a reader of `client_problems` is restricted where it reads
-    leases = kea_store.lease6_page(kea_store.Lease6Query(show_expired=True), scope=kea_store.Scope.ALL).rows
+    leases = _all_leases6(cache)
     entries = from_declined6(leases, now)[:MAX_DB_ROWS]
     read = ["declined-lease"]
     try:
@@ -849,11 +888,11 @@ def _clock_key(server_id) -> str:
     return f"client_problems_clock:{server_id}"
 
 
-def _clock_get(server_id) -> float | None:
+def _clock_get(server_id, key: str | None = None) -> float | None:
     from jen.models import db as __db
 
     with __db.jen_db() as db, db.cursor() as cur:
-        cur.execute("SELECT setting_value FROM settings WHERE setting_key=%s", (_clock_key(server_id),))
+        cur.execute("SELECT setting_value FROM settings WHERE setting_key=%s", (key or _clock_key(server_id),))
         row = cur.fetchone()
     try:
         return float(row["setting_value"]) if row and row.get("setting_value") not in (None, "") else None
@@ -861,14 +900,14 @@ def _clock_get(server_id) -> float | None:
         return None
 
 
-def _clock_set(server_id, value: float) -> None:
+def _clock_set(server_id, value: float, key: str | None = None) -> None:
     from jen.models import db as __db
 
     with __db.jen_db() as db, db.cursor() as cur:
         cur.execute(
             "INSERT INTO settings (setting_key, setting_value) VALUES (%s, %s) "
             "ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)",
-            (_clock_key(server_id), str(value)),
+            (key or _clock_key(server_id), str(value)),
         )
 
 
@@ -900,9 +939,128 @@ def server_clock(server_id, lines: list[str]) -> tuple[float, str]:
     return 0.0, "assumed"
 
 
-def clock_notes() -> list[dict]:
-    """For the Problems page's hover: [{name, text}] per SSH server - what offset its log times were converted with."""
+def _lease6_expiries(ips: list[str], cache: dict | None = None) -> dict:
+    """(Q284, T4) {address: the IPv6 lease's `expire` as naive UTC} for up to MAX_CLOCK_LEASES addresses or prefixes kea-dhcp6's log named (a prefix by its
+    address): the clock-offset measurement of kea-dhcp6's own log. Every subnet: no row of it is shown."""
+    import ipaddress
+
+    wanted = set()
+    for ip in ips[:MAX_CLOCK_LEASES]:
+        try:
+            wanted.add(ipaddress.IPv6Address(ip).compressed)
+        except ValueError:
+            continue
+    if not wanted:
+        return {}
+    out = {}
+    for r in _all_leases6(cache):
+        try:
+            address = ipaddress.IPv6Address((r.get("address") or "").strip()).compressed
+        except ValueError:
+            continue
+        if address in wanted and isinstance(r.get("expire"), datetime):
+            out[address] = r["expire"].replace(tzinfo=None)
+    return out
+
+
+def server_clock6(server_id, lines: list[str], cache: dict | None = None) -> tuple[float, str]:
+    """(Q284, T4) (offset in seconds, source) for the kea-dhcp6 log of one server this sweep. In order: measured from kea-dhcp6's OWN evidence - the leases its
+    log shows being given against the IPv6 leases' `expire`, the way `server_clock` measures kea-dhcp4's - and then remembered ("measured"); else the last
+    such measurement ("measured"); else the offset measured from kea-dhcp4's log of the same server, one host having one clock ("dhcp4"); else zero
+    ("assumed"). Never raises. Before this an IPv6-only server, or one whose kea-dhcp4 logs to stdout, stayed at zero for good: west of UTC its
+    problems were dated hours old and their alerts were never sent."""
+    from jen.services import kea_log_trace6 as _k6
+
+    key = f"client_problems_clock6:{server_id}"
+    stored = None
+    measured = None
+    try:
+        stored = _clock_get(server_id, key)
+        allocs = _k6.allocations6(lines)[-200:]
+        ips = list(dict.fromkeys(a["ip"] for a in reversed(allocs)))[:MAX_CLOCK_LEASES]
+        measured = clock_offset(allocs, _lease6_expiries(ips, cache)) if ips else None
+    except Exception as e:
+        logger.warning(
+            f"client_problems: could not measure the kea-dhcp6 clock of server {server_id}: {type(e).__name__}"
+        )
+    if measured is not None:
+        if measured != stored:
+            try:
+                _clock_set(server_id, measured, key)
+            except Exception as e:
+                logger.warning(
+                    f"client_problems: could not remember the kea-dhcp6 clock of server {server_id}: {type(e).__name__}"
+                )
+        return measured, "measured"
+    if stored is not None:
+        return stored, "measured"
+    try:
+        from_dhcp4 = _clock_get(server_id)
+    except Exception:
+        from_dhcp4 = None
+    if from_dhcp4 is not None:
+        return from_dhcp4, "dhcp4"
+    return 0.0, "assumed"
+
+
+#: (Q284, T4) what Health and the Problems page say of a server whose kea-dhcp6 problems were dated with no measured clock
+CLOCK6_ASSUMED = (
+    "the clock of its kea-dhcp6 log is not measured yet (no lease in that log matched an IPv6 lease, and kea-dhcp4's log gave no offset), so "
+    "kea-dhcp6's times are read as UTC: on a Kea host that is not on UTC a DHCPv6 problem is dated hours off, and west of UTC its alert is not sent, "
+    "until kea-dhcp6 logs a lease it gives"
+)
+
+
+def _mark_set_on(cur, key: str, value: str) -> None:
+    """A per-server mark of the sweep on the CALLER's cursor: written when it says something, deleted when it does not (no row is the usual state)."""
+    if value:
+        cur.execute(
+            "INSERT INTO settings (setting_key, setting_value) VALUES (%s, %s) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)",
+            (key, value),
+        )
+    else:
+        cur.execute("DELETE FROM settings WHERE setting_key=%s", (key,))
+
+
+def future_notes() -> list[dict]:
+    """(Q284, T2) For the Problems page: [{name, daemon, count}] for each server log whose LAST sweep left out lines dated in the future. Reads the settings
+    table directly; a server that is no longer configured is not named."""
+    from jen.models import db as __db
+
+    names = {
+        str(s.get("id")): s.get("name") or s.get("ssh_host") or f"Server {s.get('id')}"
+        for s in extensions.KEA_SERVERS or []
+    }
+    with __db.jen_db() as db, db.cursor() as cur:
+        cur.execute(
+            "SELECT setting_key, setting_value FROM settings WHERE setting_key LIKE %s ORDER BY setting_key",
+            ("client_problems_future%",),
+        )
+        rows = cur.fetchall()
     out = []
+    for r in rows:
+        head, _, sid = r["setting_key"].partition(":")
+        if head not in ("client_problems_future", "client_problems_future6") or sid not in names:
+            continue
+        try:
+            count = int(r["setting_value"] or 0)
+        except ValueError:
+            continue
+        if count > 0:
+            out.append(
+                {"name": names[sid], "daemon": "kea-dhcp6" if head.endswith("6") else "kea-dhcp4", "count": count}
+            )
+    return out
+
+
+def clock_notes() -> list[dict]:
+    """For the Problems page's hover: [{name, text}] per SSH server - what offset its log times were converted with. (Q284, T4) While IPv6 is on, a
+    server whose kea-dhcp6 log has an offset of its own, or none from anywhere, has a second entry that says so."""
+    out = []
+    try:
+        v6_on = _ipv6_on()
+    except Exception:
+        v6_on = False
     for s in extensions.KEA_SERVERS or []:
         if not s.get("ssh_host"):
             continue
@@ -910,12 +1068,19 @@ def clock_notes() -> list[dict]:
             stored = _clock_get(s.get("id"))
         except Exception:
             stored = None
-        out.append(
-            {
-                "name": s.get("name") or s.get("ssh_host"),
-                "text": describe_offset(stored, "measured" if stored is not None else "assumed"),
-            }
-        )
+        name = s.get("name") or s.get("ssh_host")
+        out.append({"name": name, "text": describe_offset(stored, "measured" if stored is not None else "assumed")})
+        if not v6_on:
+            continue
+        try:
+            stored6 = _clock_get(s.get("id"), f"client_problems_clock6:{s.get('id')}")
+            assumed6 = _clock_get(s.get("id"), f"client_problems_clock6_assumed:{s.get('id')}")
+        except Exception:
+            continue
+        if stored6 is not None:
+            out.append({"name": f"{name} (kea-dhcp6)", "text": describe_offset(stored6, "measured")})
+        elif assumed6:
+            out.append({"name": f"{name} (kea-dhcp6)", "text": describe_offset(None, "assumed")})
     return out
 
 
@@ -1029,6 +1194,7 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
         if servers is None:
             servers = [s for s in extensions.KEA_SERVERS or [] if s.get("ssh_host")]
         v6_on = _ipv6_on()
+        leases6: dict = {}  # (Q284, T4) the IPv6 leases, read at most once this sweep (`_all_leases6`)
         # (Q283) kea-dhcp4's log of each server, and after it kea-dhcp6's while IPv6 is on. In a kea-dhcp6 pass (`v6`) the client of an event, a group and a
         # row is a DUID (`who`), stored in `duid` / `duid_key` with `mac` ''; in a kea-dhcp4 pass it is the MAC, with `duid` NULL and `duid_key` ''
         passes = [(srv, v6) for srv in servers for v6 in ((False, True) if v6_on else (False,))]
@@ -1065,11 +1231,27 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
                 log_read = True
                 wm = _wm_get(sid, v6)
                 lines = res.get("lines", [])
-                # one host, one clock: kea-dhcp6's lines are converted with the offset measured from kea-dhcp4's (zero until there is one)
-                offset_s = (_clock_get(sid) or 0.0) if v6 else server_clock(sid, lines)[0]
+                # (Q284, T4) each log's offset from its OWN evidence: kea-dhcp6's from the leases its log gives against the IPv6 leases, then kea-dhcp4's of
+                # the same server (one host, one clock), then zero - which is then said (the hover, and Health once a problem was dated that way)
+                offset_s, clock_src = server_clock6(sid, lines, leases6) if v6 else server_clock(sid, lines)
+                # (Q284, T2) nothing dated later than this, in the log's own clock, is an event or a watermark; a stored watermark that is later is read as none
+                limit = future_limit(now, offset_s, clock_src == "assumed")
+                future = (_klt6.count_after6 if v6 else _klt.count_after)(lines, limit)
+                if wm is not None and wm > limit:
+                    logger.warning(
+                        f"client_problems: the watermark of server {server.get('name')!r}{' (kea-dhcp6)' if v6 else ''} was in the future ({wm.isoformat()}); "
+                        "the log is read afresh"
+                    )
+                    wm = None
                 # the events' OWN times, in UTC; anything older than a day is history the inbox would resolve at once
                 everything = shift_events(
-                    _klt6.problem_events6(lines) if v6 else _klt.problem_events(lines), offset_s, now
+                    [
+                        e
+                        for e in (_klt6.problem_events6(lines) if v6 else _klt.problem_events(lines))
+                        if e["ts"] <= limit
+                    ],
+                    offset_s,
+                    now,
                 )
                 events = [e for e in everything if e["uts"] >= now - RESOLVE_AFTER]
                 subnets: dict = {}
@@ -1081,13 +1263,18 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
                     return subnets[k]
 
                 groups, recent, new_wm = collect(
-                    events, wm, now=now, subnet_of=subnet_of, client_of=(lambda e: e["duid"]) if v6 else None
+                    events,
+                    wm,
+                    now=now,
+                    subnet_of=subnet_of,
+                    client_of=(lambda e: e["duid"]) if v6 else None,
+                    not_after=limit,
                 )
                 if wm is None:
                     # the first read sets the watermark from EVERYTHING it saw (old events and ordinary lines too), so the sweep after it
                     # is a normal one and its alerts are not suppressed for want of a mark
                     seen = [e["ts"] for e in everything]
-                    newest_line = _klt6.newest_ts6(lines) if v6 else _klt.newest_ts(lines)
+                    newest_line = _klt6.newest_ts6(lines, limit) if v6 else _klt.newest_ts(lines, limit)
                     if newest_line is not None:
                         seen.append(newest_line)
                     if seen:
@@ -1192,6 +1379,15 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
                         )
                     if new_wm is not None:
                         _wm_set_on(cur, sid, new_wm, v6)
+                    # (Q284, T2) what this read left out, for the Problems page to say once; no row when it left out nothing
+                    _mark_set_on(cur, f"client_problems_future{'6' if v6 else ''}:{sid}", str(future) if future else "")
+                    if v6:
+                        # (Q284, T4) a DHCPv6 problem dated with no measured clock: Health says so until a measurement, or a pass with nothing dated that way
+                        _mark_set_on(
+                            cur,
+                            f"client_problems_clock6_assumed:{sid}",
+                            "1" if (clock_src == "assumed" and everything) else "",
+                        )
                 for (
                     kind,
                     who,
@@ -1293,7 +1489,7 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
         if v6_on:
             # (Q283) the same two kinds for IPv6, read through the door. A read that was refused opens nothing and resolves nothing
             try:
-                state6, read6 = _state6(now)
+                state6, read6 = _state6(now, leases6)
                 with __db.jen_db() as db, db.cursor() as cur:
                     for p in state6:
                         subnet_id = p["subnet_id"] or event_subnet6(p["ip"], None)

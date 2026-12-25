@@ -86,6 +86,9 @@ def aw(monkeypatch, db, ipv6_flag_on):
     world_mod.install_probes(monkeypatch)
     world_mod.install_wait(monkeypatch)
     monkeypatch.setattr("jen.services.investigation_logging.file_write_refusal", lambda server, cfg: "")
+    monkeypatch.setattr(
+        "jen.services.investigation_logging.file_write_refusal_for", lambda server, cfg, service="dhcp4": ""
+    )
     monkeypatch.setattr("jen.services.investigation_logging.restore_window", lambda server, now=None: "")
     monkeypatch.setattr(extensions, "KEA_CONNECTION_MODE", "direct")
     daemon = StatefulKeaServer(base6(), key="Dhcp6")

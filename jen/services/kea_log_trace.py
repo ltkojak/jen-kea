@@ -102,6 +102,63 @@ def _parse_ts(text: str) -> datetime | None:
     return None
 
 
+# ── Which header lines are the daemon's own (Q284, T3) ─────────────────────────────────────────────────────────────────────
+#
+# At DEBUG Kea prints text a client chose (a vendor class on 3.0 and 3.2, the text of a status-code option in the packet dump on every
+# version) with its line breaks, so a client can make the log hold a line that reads as a whole Kea header naming another client. What it
+# cannot know is the process id Kea prints in every bracket (`[kea-dhcp6.leases/1286.135376581166784]`). One daemon is one process at a
+# time, so in the lines of one file the ids of a daemon's headers are runs that never come back: a process, then (after a restart) the
+# next one. A header whose id sits between two lines of another id of the same daemon is not that daemon's.
+# Measured on real kea-dhcp4 and kea-dhcp6 3.0.5, 3.2.1 and 3.3.4 (a reload keeps the id, a restart by SIGTERM or after SIGKILL appends
+# to the same file with a new id and the old one never returns, a rotated file continues with the same id): tests/vectors/q284_pid/.
+
+#: The quoting a line gets when it has a Kea header's shape and is not the daemon's own: it is then a continuation line to every reader.
+NOT_KEAS_PREFIX = "> "
+
+_BRACKET_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?\s+[A-Z]+\s+"
+    r"\[(?P<daemon>[^\]/.\s]*)[^\]/]*(?:/(?P<pid>\d+)[^\]]*)?\]\s+(?P<id>[A-Z][A-Z0-9_]+)"
+)
+_DAEMON_OF = {"dhcp4": "kea-dhcp4", "dhcp6": "kea-dhcp6"}
+
+
+def not_keas_own(lines: list[str], service: str = "dhcp4") -> set[int]:
+    """The indexes of the lines of `lines` that have the shape of a header of `service`'s daemon and are NOT its own (Q284, T3). The headers
+    judged are the ones a reader of that daemon would take: the bracket names the daemon (`[kea-dhcp6.`), or, for kea-dhcp4, the id is a
+    `DHCP4_` one under any bracket (the IPv4 reader has always taken those). Their process ids, in file order, are read from the END: the
+    process that wrote the last header is the running one; every header from its first line on that carries another id is not Kea's; the
+    lines before its first line are the process before it, judged the same way. A header with no process id at all counts as an id of its
+    own, so it is refused beside lines that carry one, and a log whose pattern prints none is left as it is (nothing to judge by).
+
+    What the rule cannot see, by construction: a forged header at the very start of the window with no line of the same id after it reads
+    as the last line of an earlier process, and a client that knows the daemon's process id passes."""
+    daemon = _DAEMON_OF.get(service, service)
+    seq: list[tuple[int, str]] = []
+    for i, raw in enumerate(lines):
+        m = _BRACKET_RE.match(raw.strip())
+        if not m:
+            continue
+        if m.group("daemon") == daemon or (service == "dhcp4" and m.group("id").startswith("DHCP4_")):
+            seq.append((i, m.group("pid") or ""))
+    bad: set[int] = set()
+    end = len(seq)
+    while end > 0:
+        running = seq[end - 1][1]
+        first = next(k for k in range(end) if seq[k][1] == running)
+        bad.update(seq[k][0] for k in range(first, end) if seq[k][1] != running)
+        end = first
+    return bad
+
+
+def own_lines(lines: list[str], service: str = "dhcp4") -> list[str]:
+    """`lines` with every header that is not the daemon's own (`not_keas_own`) quoted with NOT_KEAS_PREFIX, so that no reader takes it for a
+    log line: it is what it was in the file, a line of the message above it. The list itself when there is none (the usual case)."""
+    bad = not_keas_own(lines, service)
+    if not bad:
+        return lines
+    return [(NOT_KEAS_PREFIX + raw) if i in bad else raw for i, raw in enumerate(lines)]
+
+
 def _summarize(msg_id: str, rest: str) -> tuple[str, str]:
     """(plain-English summary, ip or '') for one message. `rest` is the
     text after the id (label + ': ' + the message body)."""
@@ -191,9 +248,10 @@ def parse_lines(lines: list[str], mac: str, client_id: str = "") -> list[dict]:
         return []
 
     parsed: list[dict] = []
-    for raw in lines:
+    for raw in own_lines(lines):
         m = _LINE_RE.match(raw.strip())
-        if not m:
+        # (Q284, T1) a timestamp that cannot be read is no event: a line dated `2026-13-45` is not a line Kea wrote
+        if not m or _parse_ts(m.group("ts")) is None:
             continue
         parsed.append({"m": m, "raw": raw.rstrip(), "low": raw.lower()})
 
@@ -239,7 +297,7 @@ def parse_lines(lines: list[str], mac: str, client_id: str = "") -> list[dict]:
                     "raw": p["raw"],
                 }
             )
-    events.sort(key=lambda e: (e["ts"] is None, e["ts"] or datetime.min))
+    events.sort(key=lambda e: e["ts"])  # never None: see above
     return events
 
 
@@ -268,11 +326,22 @@ def group_exchanges(events: list[dict], gap: float = EXCHANGE_GAP_SECONDS) -> li
     return groups
 
 
+#: (Q284, T3) what every page that shows DEBUG lines says once: Kea prints what the client sent, as the client sent it
+CLIENT_TEXT_NOTE = (
+    "At DEBUG a line carries text the client chose (a vendor class, the text of an option), printed as the client sent it: "
+    "read what a line quotes as the client's word, not as Kea's. A line that has the shape of a log line and not the "
+    "daemon's own process id is not taken as one."
+)
+
+
 def visibility_note(events_seen: list[dict], lines_scanned: int) -> str:
     """One honest sentence about what this trace can and can't see."""
     debug_seen = any(e["level"] == "DEBUG" for e in events_seen)
     if debug_seen:
-        return f"Scanned {lines_scanned} log lines — this server logs at DEBUG, so DISCOVER/REQUEST detail is included."
+        return (
+            f"Scanned {lines_scanned} log lines — this server logs at DEBUG, so DISCOVER/REQUEST detail is included. "
+            + CLIENT_TEXT_NOTE
+        )
     return (
         f"Scanned {lines_scanned} log lines. No DEBUG-level lines for this client were seen: at Kea's default INFO level "
         "the log shows packets received/sent, offers, allocations, releases, declines and errors, but not "
@@ -320,15 +389,27 @@ def _client_ip(msg_id: str, rest: str) -> str:
     return ""
 
 
-def newest_ts(lines: list[str]) -> datetime | None:
-    """The newest timestamp on any DHCP4_ line of `lines`, in the log's own clock (None when there is none)."""
+def newest_ts(lines: list[str], not_after: datetime | None = None) -> datetime | None:
+    """The newest timestamp on any DHCP4_ line of `lines`, in the log's own clock (None when there is none). (Q284, T2) A line dated later
+    than `not_after` is not counted: a line from the future never becomes a watermark."""
     best = None
-    for raw in lines:
+    for raw in own_lines(lines):
         m = _LINE_RE.match(raw.strip())
         ts = _parse_ts(m.group("ts")) if m else None
-        if ts is not None and (best is None or ts > best):
+        if ts is not None and (not_after is None or ts <= not_after) and (best is None or ts > best):
             best = ts
     return best
+
+
+def count_after(lines: list[str], when: datetime) -> int:
+    """(Q284, T2) How many DHCP4_ lines of `lines` are dated later than `when` (the log's own clock): the lines from the future a sweep leaves out."""
+    count = 0
+    for raw in own_lines(lines):
+        m = _LINE_RE.match(raw.strip())
+        ts = _parse_ts(m.group("ts")) if m else None
+        if ts is not None and ts > when:
+            count += 1
+    return count
 
 
 def allocations(lines: list[str]) -> list[dict]:
@@ -336,7 +417,7 @@ def allocations(lines: list[str]) -> list[dict]:
     ("lease 10.0.0.5 has been allocated for 3600 seconds"). The Problems sweep matches them to the lease database's `expire` to
     learn the Kea host's clock offset (jen.services.client_problems.clock_offset)."""
     out = []
-    for raw in lines:
+    for raw in own_lines(lines):
         m = _LINE_RE.match(raw.strip())
         if not m or m.group("id") not in ("DHCP4_LEASE_ALLOC", "DHCP4_LEASE_REUSE"):
             continue
@@ -354,7 +435,7 @@ def problem_events(lines: list[str]) -> list[dict]:
     client the same lines show being offered or allocated an address it mentions, and dropped when none does. The DEBUG-only
     kinds (drop, subnet-selection-failed, the other NAK reasons) appear only while the server logs at DEBUG."""
     parsed = []
-    for raw in lines:
+    for raw in own_lines(lines):
         m = _LINE_RE.match(raw.strip())
         if m:
             parsed.append((m, raw))
@@ -736,6 +817,29 @@ def log_path_field_needed(cards: list) -> bool:
     answer, a logger with no file and an empty list all keep the field."""
     reading = [c for c in cards if c.get("has_ssh")]
     return not reading or not all(c.get("readable") and c.get("reads_from") == "from Kea's logger" for c in reading)
+
+
+def log6_path_field_needed(servers: list, timeout: int = 3) -> bool:
+    """Q284 (FP) - is the SSH card's "kea-dhcp6 log path" a field on this render? It is asked of kea-dhcp6 ITSELF, whatever kea-dhcp4's logger says: until Q284 the
+    field was drawn inside the kea-dhcp4 one, so it left the page the moment kea-dhcp4 named its own log file - the state the Doctor leads every operator to - while
+    the packaged kea-dhcp6 writes to the journal and Trace, Explain and both guides send the operator to this very field. The rule is `log_path_field_needed`'s:
+    False only when there is at least one server Jen reads a log from (SSH configured) and EVERY such server's running kea-dhcp6 answered `config-get` and its
+    `kea-dhcp6` logger names a file the Kea host would read (`logger_file_outputs`, `host_log_path`). A kea-dhcp6 that did not answer, one with no file output and an
+    empty list all keep the field. The caller asks only with Jen's IPv6 switch on. Nothing of a reply is logged: it carries the Kea database password."""
+    from jen.services import kea as _kea
+
+    reading = [s for s in servers if s.get("ssh_host")]
+    if not reading:
+        return True
+    for server in reading:
+        reply = _kea.kea_command("config-get", service="dhcp6", server=server, timeout=timeout)
+        arguments = reply.get("arguments") if isinstance(reply, dict) and reply.get("result") == 0 else None
+        section = arguments.get("Dhcp6") if isinstance(arguments, dict) else None
+        if not isinstance(section, dict):
+            return True
+        if not any(host_log_path(path) for path in logger_file_outputs({"Dhcp6": section}, "dhcp6")):
+            return True
+    return False
 
 
 def _result(ok: bool, code: str, level: str, lines: list, **extra) -> dict:

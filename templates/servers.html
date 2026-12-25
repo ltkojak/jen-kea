@@ -272,7 +272,7 @@
                 {% else %}badge-dynamic{% endif %}">
                     {{ s.ha_state }}
                 </span>
-                {% if s.ha_partner_unreachable %}<span class="u-5872de">partner unavailable: this server answers alone</span>{% endif %}
+                {% if s.ha_partner_unreachable %}<span class="u-5872de">{{ s.ha_partner_sentence }}</span>{% endif %}
             </td></tr>
         {% if s.ha_partner %}
         <tr><td class="stat-label">Partner</td>
@@ -289,7 +289,7 @@
                 {% else %}badge-dynamic{% endif %}">
                     {{ s.ha6_state }}
                 </span>
-                {% if s.ha6_partner_unreachable %}<span class="u-5872de">partner unavailable: this server answers alone</span>{% endif %}
+                {% if s.ha6_partner_unreachable %}<span class="u-5872de">{{ s.ha6_partner_sentence }}</span>{% endif %}
                 {% set partner6 = s.ha6_partner or (s.ha6_status.remote.state if s.ha6_status else '') %}
                 {% if partner6 %}<span class="u-5872de">partner: {{ partner6 }}</span>{% endif %}
                 {% else %}

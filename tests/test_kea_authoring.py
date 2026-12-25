@@ -76,6 +76,9 @@ class TestConfPathFor:
         monkeypatch.setattr("jen.services.config_revisions.latest", lambda *a, **k: None)
         monkeypatch.setattr("jen.services.config_revisions.record", lambda *a, **k: None)
         monkeypatch.setattr("jen.services.investigation_logging.file_write_refusal", lambda server, cfg: "")
+        monkeypatch.setattr(
+            "jen.services.investigation_logging.file_write_refusal_for", lambda server, cfg, service="dhcp4": ""
+        )
         kea_host.read_config_versioned(server, "dhcp4")
         kea_host.test_config(server, "dhcp4", {"Dhcp4": {}})
         kea_host.apply_config(server, "dhcp4", {"Dhcp4": {}}, expect_sha256="s")

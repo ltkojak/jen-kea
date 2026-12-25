@@ -1,0 +1,145 @@
+# v7.3.2: jen/services/investigation_logging.py, the reader of the stored record, copied by `git show` and never edited (Q284, FB).
+# The names it uses and does not define (json, logger, _edit) are given by the test that runs it: tests/test_q284_i.py.
+
+RECORD_KEY = "investigation_logging"
+
+
+RELOAD_TRIES = (
+    3  # fixup 4 (F1): reloads asked of a daemon seen at DEBUG with the file restored, before the ONE restart per entry
+)
+
+
+DAMAGED_KEY = (
+    RECORD_KEY + ".damaged"
+)  # the unreadable value, kept once before anything overwrites it (v5.68.0-beta.24, Q159)
+
+
+_ENTRY_STR_FIELDS = (
+    "ssh_host",
+    "kea_conf",
+    "by",
+    "mode",
+    "error",
+    "seen",
+    "observed_at",
+    "server_id",
+    "host_timer",
+    "host_error",
+    "host_restored_at",
+    "log_path",
+    "damaged_marker",
+)
+
+
+_ENTRY_BOOL_FIELDS = (
+    "armed",
+    "host_needs_hand",
+    "removed",
+    "marker_invalid",
+    "contradiction",
+    "restarted",
+    "restore_restarted",
+    "deadline_malformed",
+)
+
+
+_LEGACY_ABSENT_KEYS = ("observed_at", "seen", "reload_tries", "restarted", "contradiction")
+
+
+_legacy_logged: set = set()
+
+
+def _is_legacy_entry(e) -> bool:
+    """An entry written before beta.9 (no file / daemon) or beta.23 (no observations): it carries none of the keys those releases added. `_record`
+    normalizes it; anything else that lacks `file` or `daemon` is damaged (v5.68.0-beta.26, Q161, item 3)."""
+    return isinstance(e, dict) and not any(k in e for k in _LEGACY_ABSENT_KEYS)
+
+
+def _valid_entry(e) -> bool:
+    """Is `e` an index entry this module could have written? (v5.68.0-beta.25, Q160, item 4.) `_record` used to validate the outer shape only, so
+    `{"servers": {"2": {}}}` or `{"servers": {"2": null}}` read as healthy and `turn_on`'s `others = [e["name"] ...]` raised, as did every reader of
+    `entry.get(...)` on a non-dict. Every field is either absent or of the type `_entry_for` / `observe` write."""
+    if not isinstance(e, dict) or not isinstance(e.get("name"), str) or not isinstance(e.get("until"), str):
+        return False
+    # v5.68.0-beta.26 (Q161, item 3): the fields that DECIDE what Jen does are checked for meaning, not just type. `until` any string passed (and an
+    # unreadable one reads as "due now", so the sweep would restore a live session), `restore` any dict passed (`{}` is not a way back), `file` and `daemon`
+    # could be absent (and default to "debug"), and `reload_tries` any int (a negative one is more reloads than the bound allows).
+    if _edit._parse_until(e["until"]) is None:
+        return False
+    if "restore" in e and _edit.restore_problem(e["restore"]):
+        return False
+    if ("file" not in e or "daemon" not in e) and not _is_legacy_entry(e):
+        return False
+    if e.get("file", "debug") not in ("debug", "restored"):
+        return False
+    if e.get("daemon", "debug") not in ("debug", "restored", "other", "unknown"):
+        return False
+    if e.get("pending") not in (None, "reload", "restart"):
+        return False
+    if any(k in e and not isinstance(e[k], str) for k in _ENTRY_STR_FIELDS):
+        return False
+    if any(k in e and not isinstance(e[k], bool) for k in _ENTRY_BOOL_FIELDS):
+        return False
+    if "reload_tries" in e and (
+        isinstance(e["reload_tries"], bool)
+        or not isinstance(e["reload_tries"], int)
+        or not 0 <= e["reload_tries"] <= RELOAD_TRIES + 1
+    ):
+        return False
+    if "restore" in e and not isinstance(e["restore"], dict):
+        return False
+    if "host_conflict" in e and not isinstance(e["host_conflict"], dict):
+        return False
+    if "timer_down" in e and (
+        isinstance(e["timer_down"], bool) or not isinstance(e["timer_down"], int) or e["timer_down"] < 0
+    ):
+        return False
+    revision = e.get("history_revision")
+    return revision is None or (isinstance(revision, int) and not isinstance(revision, bool))
+
+
+def _record() -> dict:
+    """The index: {"servers": {...}, "damaged": bool, "raw": the unreadable value or "", "bad": [server ids whose entry failed validation]}.
+
+    v5.68.0-beta.24 (Q159, item 3): a stored value that is not a JSON object with a `servers` object - malformed JSON, a list, a string, an object
+    without `servers` - used to read as an EMPTY index. The one-server rule then allowed a second session, the next write overwrote the damaged value,
+    and the only thing that might rediscover a running DEBUG was the ten-minute scan. It is `damaged` now: turn-on refuses, Health fails naming the
+    setting, `_save` keeps the old value in `investigation_logging.damaged` before it writes anything, and the full scan rebuilds the record."""
+    from jen.models import user as _user
+
+    raw = _user.get_global_setting(RECORD_KEY, "") or ""
+    if not _user.settings_ever_loaded():
+        # v5.68.0-beta.28 (Q164, item 4): `get_global_setting` answers its DEFAULT until the settings table has been read once - on a cold start with the Jen
+        # database down that read as "no record, nothing on". Unreadable settings are the unreadable record, not an empty one: every `damaged` check refuses,
+        # `_save` writes nothing (there is no value to keep), and the recovery says why it cannot run. Asked AFTER the read: a cold start with the database up
+        # loads the table inside that very call.
+        return {"servers": {}, "damaged": True, "raw": "", "bad": [], "unavailable": True}
+    data = None
+    if raw != "":
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            data = None
+    damaged = raw != "" and not (isinstance(data, dict) and isinstance(data.get("servers"), dict))
+    bad = []
+    if raw != "" and not damaged:
+        bad = [
+            str(sid) for sid, e in data["servers"].items() if not _valid_entry(e)
+        ]  # Q160 item 4: every entry, not just the outer shape
+        damaged = bool(bad)
+        if not damaged:
+            for sid, e in data["servers"].items():
+                if (
+                    "file" not in e or "daemon" not in e
+                ):  # the defined legacy shape (Q161): normalized, and said once per server
+                    e.setdefault("file", "debug")
+                    e.setdefault("daemon", "debug")
+                    e.setdefault("pending", None)
+                    if sid not in _legacy_logged:
+                        _legacy_logged.add(sid)
+                        logger.info(
+                            "investigation_logging: the entry for server %s predates the file/daemon fields; read as file=debug daemon=debug",
+                            sid,
+                        )
+    servers = data["servers"] if (raw != "" and not damaged) else {}
+    return {"servers": servers, "damaged": damaged, "raw": raw if damaged else "", "bad": bad}

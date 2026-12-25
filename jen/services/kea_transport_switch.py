@@ -73,18 +73,30 @@ def _write_guard(server: dict, name: str, live: dict | None, service: str = "dhc
     return ""
 
 
-def _to_api(server: dict, current: str, consents: set, actor: str, service: str = "dhcp4") -> dict:
+def _consents_cover(server: dict, consents: set, service: str = "dhcp4") -> tuple[dict, dict | None]:
+    """(Q284, S5) The readiness check, run NOW for the server as it is, and THE one definition of "the operator's consents cover the facts" (Q216 AA1, shared with `probe(consent=True)` and the gate)
+    asked of this request's consents: `(facts, None)` when they do, `(facts, refusal)` when they do not. Nothing is sent that changes a daemon: the check reads (`config-get`, `config-test`)."""
+    name = _label(server.get("name") or f"Server {server.get('id')}", service)
+    facts = _api.probe(server, service)  # the facts, now: the stored result a switch relies on is fresh by construction
+    gap, needs = _api.consent_gap(name, facts, consents, has_ssh=bool(server.get("ssh_host")))
+    return facts, (_refuse(gap, **({"needs": needs} if needs else {})) if gap else None)
+
+
+def _to_api(
+    server: dict, current: str, consents: set, actor: str, service: str = "dhcp4", *, facts: dict | None = None
+) -> dict:
+    """`facts` is the readiness result `switch` read in this request when nothing was settled since (one check a switch, as before); with none it is read here, and the consents are judged
+    against it either way."""
     name = _label(server.get("name") or f"Server {server.get('id')}", service)
     sid = server.get("id")
     unreadable = _api.record_unreadable(server, service)
     if unreadable:
         return _refuse(f"{name}: {unreadable}; nothing was changed")
-    facts = _api.probe(server, service)  # the facts, now: the stored result a switch relies on is fresh by construction
     has_ssh = bool(server.get("ssh_host"))
-    # THE one definition of "the operator's consents cover the facts" (Q216 AA1), shared with `probe(consent=True)` and the gate
-    gap, needs = _api.consent_gap(name, facts, consents, has_ssh=has_ssh)
-    if gap:
-        return _refuse(gap, **({"needs": needs} if needs else {}))
+    if facts is None:
+        facts, refusal = _consents_cover(server, consents, service)
+        if refusal is not None:
+            return refusal
     live, _digest, why = _api._get(server, service)
     if live is None:
         return _refuse(f"{name}: the daemon did not answer before the write ({why}); nothing was switched")
@@ -324,48 +336,80 @@ def _write_setting(server: dict, service: str, target: str) -> None:
         )
 
 
-def switch(server: dict, target: str, *, consents=(), actor: str = "", service: str = "dhcp4") -> dict:
+SETTLED_FIRST = "an unsettled change was settled first; "
+
+
+def switch(server: dict, target: str, *, consents=(), actor: str = "", service: str = "dhcp4", lookup=None) -> dict:
     """Switch `server`'s write mode for `service` to `target` (`api | file | off`; kea-dhcp6 has no `off` of its own, below). A result dict `{"ok", "level", "line", ...}`; the caller flashes the line, audits and
-    re-derives the capabilities. A refusal that a named consent would answer carries `needs` (the field to tick)."""
+    re-derives the capabilities. A refusal that a named consent would answer carries `needs` (the field to tick).
+
+    (Q284, S4) `lookup` is the route's way to the server's settings (`() -> dict | None`): the switch waits for the change lock, and whoever held it may have changed this server, so the settings
+    are read again INSIDE the lock and every judgment below (the mode it is in, Read-only, the address) is made on them. A caller with none (a test, a script) is judged on the dict it passed."""
     consents = set(consents or ())
     if service not in SERVICES:
         return _refuse("the daemon must be dhcp4 or dhcp6")
     if target not in _api.TRANSPORTS:
         return _refuse("the transport must be api, file or off")
-    current = _api.declared_transport(server, service)
-    name = _label(server.get("name") or "the server", service)
-    if service == "dhcp6":
-        # (Q282, T5) the server's Read-only covers both daemons and is set on the kea-dhcp4 block; kea-dhcp6 is not made Read-only by itself
-        if target == "off":
-            return _refuse(
-                f"{name}: kea-dhcp6 has no Read-only of its own - make the server Read-only on its kea-dhcp4 block, which covers both daemons; nothing was changed"
-            )
-        if _api.server_is_read_only(server):
-            return _refuse(
-                f"{name}: the server is Read-only, which covers kea-dhcp6 - change the server's write mode on its kea-dhcp4 block first; nothing was changed"
-            )
-    if target == current and not (target == "api" and consents):
-        return _done(f"{name} is already in write mode {_words.mode_word(target)}", unchanged=True)
     try:
         with _cs.change_lock():
+            if lookup is not None:
+                server = lookup()
+                if server is None:
+                    return _refuse("That server is not configured; nothing was changed")
+            current = _api.declared_transport(server, service)
+            name = _label(server.get("name") or "the server", service)
+            if service == "dhcp6":
+                # (Q282, T5) the server's Read-only covers both daemons and is set on the kea-dhcp4 block; kea-dhcp6 is not made Read-only by itself
+                if target == "off":
+                    return _refuse(
+                        f"{name}: kea-dhcp6 has no Read-only of its own - make the server Read-only on its kea-dhcp4 block, which covers both daemons; nothing was changed"
+                    )
+                if _api.server_is_read_only(server):
+                    return _refuse(
+                        f"{name}: the server is Read-only, which covers kea-dhcp6 - change the server's write mode on its kea-dhcp4 block first; nothing was changed"
+                    )
+            if target == current and not (target == "api" and consents):
+                return _done(f"{name} is already in write mode {_words.mode_word(target)}", unchanged=True)
+            facts = None
+            settled_first = ""
             if target in ("api", "file"):
                 # (Q219 Decided 7) a switch over an unsettled change is refused with the pending sentence: the daemon may run a change whose file write never happened, and a switch would render over it
                 unreadable = _api.record_unreadable(server, service)
                 if unreadable:
                     return _refuse(f"{name}: {unreadable}; nothing was changed")
+                if target == "api":
+                    # (Q284, S5; the pass on Q283, FK 5 and FS) the readiness check and the consents of THIS request are judged FIRST: a switch refused for a consent it was not given has sent no
+                    # `config-set` and written no file. And once they cover the facts, the settlement below is let through on them (`consented`): the stored consent is bound to the address
+                    # and the paths the server had, so after one of them changed no control could settle the record - the one that records consent again is this one, and it settles first
+                    facts, refusal = _consents_cover(server, consents, service)
+                    if refusal is not None:
+                        return refusal
+                try:
+                    had_pending = server.get("id") is not None and _rev.pending(server["id"], service) is not None
+                except _rev.RevisionStoreUnreadable:
+                    return _refuse(f"{name}: {_api.unreadable_sentence(server)}; nothing was changed")
                 # (Q283, lane S) the switch TO Live API settles a pending row of this daemon as part of the switch: the settlement's first question reads the mode the switch is going to
                 # (a row left on a daemon in File over SSH or Read-only could not be settled, and this refusal kept it there). A switch to File over SSH asks the stored mode, as before
-                blocked = _api.pending_block(server, service, switching_to="api" if target == "api" else None)
+                blocked = _api.pending_block(
+                    server, service, switching_to="api" if target == "api" else None, consented=target == "api"
+                )
                 if blocked:
                     return _refuse(f"{name}: {blocked}; nothing was changed")
+                if had_pending:
+                    facts = None  # the settlement wrote the file: the facts are read again
+                    settled_first = SETTLED_FIRST
             if target == "api":
-                result = _to_api(server, current, consents, actor, service)
+                result = _to_api(server, current, consents, actor, service, facts=facts)
             elif target == "file":
                 result = _to_file(server, current, consents, actor, service)
             else:
                 result = _done(
                     f"{name}: now Read-only; the daemon keeps serving", consents=[], ignored=sorted(consents)
                 )
+            if settled_first:
+                # (Q284, S5) what was sent before this line is said in it, whatever the switch then did
+                head, sep, tail = result["line"].partition(": ")
+                result["line"] = f"{head}{sep}{settled_first}{tail}" if sep else settled_first + result["line"]
             if not result["ok"]:
                 return result
             try:

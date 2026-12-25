@@ -30,6 +30,24 @@ def ipv6(db):
     set_global_setting("ipv6_enabled", "false")
 
 
+@pytest.fixture
+def kea6(world):
+    """(Q284) A kea-dhcp6 of the world's one server, answering on an address of its own (`[kea6] api_url`): the stateful fake daemon holding a `Dhcp6` section."""
+    from jen.config import app_config
+    from tests.e2e._fake_kea_server import StatefulKeaServer
+
+    _daemon, path = world
+    six = StatefulKeaServer({"valid-lifetime": 3600, "subnet6": []}, key="Dhcp6")
+    six.start()
+    parser = on_disk(path)
+    parser["kea6"] = {"api_url": six.url}
+    with open(path, "w") as f:
+        parser.write(f)
+    app_config.reload()
+    yield six
+    six.stop()
+
+
 def _page(client):
     r = client.get("/settings/kea")
     assert r.status_code == 200
@@ -48,11 +66,58 @@ class TestTheKeaDhcp6LogPathField:
         assert 'id="f-dhcp4_log_path"' in page and 'id="f-dhcp6_log_path"' in page
         assert ssh_form(page)["dhcp6_log_path"] == ""
 
-    def test_it_is_not_drawn_where_the_ipv4_field_is_not(self, logged_in_client, world, ipv6):
+    def test_it_is_drawn_by_kea_dhcp6s_own_need_when_kea_dhcp4_names_its_log_file(self, logged_in_client, world, ipv6):
+        """(Q284, FP) The state the Doctor leads every operator to: kea-dhcp4 names its own file, so ITS field gives way to the sentence, while kea-dhcp6 writes to
+        the journal as the package ships it. The kea-dhcp6 field was drawn inside the kea-dhcp4 one and left the page exactly here."""
         daemon, _path = world
         logger_on(daemon, [dict(FILE_LOGGER)])
         page = _page(logged_in_client)
-        assert "data-log-path-from-kea" in page and 'name="dhcp6_log_path"' not in page
+        assert "data-log-path-from-kea" in page and 'name="dhcp4_log_path"' not in page
+        assert 'id="f-dhcp6_log_path"' in page and ssh_form(page)["dhcp6_log_path"] == ""
+
+    def test_and_a_path_saved_from_that_page_is_stored_while_kea_dhcp4s_is_neither_judged_nor_changed(
+        self, logged_in_client, world, ipv6
+    ):
+        daemon, path = world
+        logger_on(daemon, [dict(FILE_LOGGER)])
+        form = ssh_form(_page(logged_in_client))
+        assert "dhcp4_log_path" not in form
+        form["dhcp6_log_path"] = "/var/log/kea/dhcp6.log"
+        logged_in_client.post(SAVE_SSH, data=form)
+        assert on_disk(path).get("kea6", "dhcp6_log_path") == "/var/log/kea/dhcp6.log"
+        assert not on_disk(path).has_option("kea", "dhcp4_log_path")
+
+    @pytest.mark.parametrize(
+        "outputs, drawn",
+        [
+            (
+                [{"output": "/var/log/kea/kea-dhcp6.log"}],
+                False,
+            ),  # kea-dhcp6 names a file the Kea host reads: the setting decides nothing
+            ([{"output": "stdout"}], True),
+            ([{"output": "/opt/kea/kea-dhcp6.log"}], True),  # a file, and not one the Kea host would read
+            ([], True),
+            (None, True),  # no `kea-dhcp6` logger at all
+        ],
+    )
+    def test_it_follows_what_the_running_kea_dhcp6_says_whatever_kea_dhcp4_says(
+        self, logged_in_client, world, ipv6, kea6, outputs, drawn
+    ):
+        loggers = [] if outputs is None else [{"name": "kea-dhcp6", "severity": "INFO", "output-options": outputs}]
+        kea6.running = {"valid-lifetime": 3600, "subnet6": [], "loggers": loggers}
+        for four in (None, [dict(FILE_LOGGER)]):  # kea-dhcp4 as the world starts it, then naming its own file
+            if four is not None:
+                logger_on(world[0], four)
+            page = _page(logged_in_client)
+            assert ('id="f-dhcp6_log_path"' in page) is drawn, (outputs, four)
+
+    def test_a_kea_dhcp6_that_does_not_answer_keeps_the_field(self, logged_in_client, world, ipv6, kea6):
+        kea6.running = {
+            "loggers": [{"name": "kea-dhcp6", "output-options": [{"output": "/var/log/kea/kea-dhcp6.log"}]}]
+        }
+        assert 'id="f-dhcp6_log_path"' not in _page(logged_in_client)
+        kea6.stopped = True
+        assert 'id="f-dhcp6_log_path"' in _page(logged_in_client)
 
     def test_a_good_path_is_written_to_the_kea6_section_and_derives_the_global(self, logged_in_client, db, world, ipv6):
         _daemon, path = world

@@ -85,7 +85,7 @@
     <div class="card-header"><span class="card-title">{{ view.mac or view.ip or view.hostname }}</span></div>
     <div class="u-260fab">
         {% if view.mac %}<div><div class="stat-label">MAC{% if view.mac_source == 'duid' %} (read from the DUID){% elif view.mac_source == 'hwaddr' %} (captured by Kea){% elif view.mac_source == 'link' %} (the device this DUID is linked to){% endif %}</div><div class="mono">{{ view.mac }}</div></div>{% endif %}
-        {% if view.duid %}<div><div class="stat-label">DUID</div><div class="mono">{{ view.duid }}</div>{% if duid_row %}{{ duid_offer(duid_row, 'client') }}{% endif %}</div>{% endif %}
+        {% if view.duid %}<div><div class="stat-label">DUID</div>{# (Q284) a DUID is one word of up to 389 characters: an open clip (base.html) is read whole and breaks anywhere, so the page is never wider than the window #}<div class="mono clip clip-open">{{ view.duid }}</div>{% if duid_row %}{{ duid_offer(duid_row, 'client') }}{% endif %}</div>{% endif %}
         {% if view.ip %}<div><div class="stat-label">IP</div><div class="mono">{{ view.ip }}</div></div>{% endif %}
         {% if view.hostname %}<div><div class="stat-label">Hostname</div><div class="mono">{{ view.hostname }}</div></div>{% endif %}
         {% if view.device %}<div><div class="stat-label">Last seen</div><div class="mono">{{ view.device.last_seen|utcfmt if view.device.last_seen else '—' }}</div></div>{% endif %}

@@ -28,6 +28,9 @@ def file_proof_follows_the_read(monkeypatch):
 @pytest.fixture(autouse=True)
 def _quiet(monkeypatch):
     monkeypatch.setattr("jen.services.investigation_logging.file_write_refusal", lambda server, cfg: "")
+    monkeypatch.setattr(
+        "jen.services.investigation_logging.file_write_refusal_for", lambda server, cfg, service="dhcp4": ""
+    )
     monkeypatch.setattr("jen.services.investigation_logging.restore_window", lambda server, now=None: "")
     monkeypatch.setattr(cs, "record_outcome", lambda *a, **k: None)
     monkeypatch.setattr(extensions, "KEA_CONNECTION_MODE", "direct")

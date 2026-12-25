@@ -273,7 +273,7 @@ JEN_HELPER_SHIPPED_VERSION = 7  # v7 (v5.66.0-beta.2, Q104): PATH hardening + pr
 # A helper below v7 never reports a build at all (record_helper_status's "build" stays
 # whatever it last was, usually None) — comparisons that matter fall back to version alone
 # in that case; see install_helper()'s already-check and helper_version_label() below.
-JEN_HELPER_SHIPPED_BUILD = 24  # build 24 (Q283, 7.4.0-beta.4): the investigation-logging ops and `--self-restore` take `dhcp6` as well as `dhcp4` (kea-dhcp6 has its own state file and logger; one timer restores both); every other op is as it was. Build 23 (Q282, 7.4.0-beta.3): `config-loaded` asks the control socket of the SERVICE's own section (`Dhcp6` for kea-dhcp6) and takes a credential file from that service's unit account, so the proof of kea-dhcp6's file can rest on the daemon's own load time; every other op is as it was. Build 22 (Q219, beta.5): `config-loaded` - the file's size and mtime and the host's `now` from one clock, and the daemon's own `status-get` (pid, uptime, reload) on its control socket: the proof that a file is one the daemon has loaded. Build 21 (Q217, beta.3): the basename and state-file walls are `fullmatch`, so a trailing newline is refused. Build 20 (Q212, beta.2): the tick's re-verify reopens only the session whose marker it finds (a NEW session's marker is not a stray). Build 19 (Q212): `config-write-check`, `allow-config-write` and `deny-config-write` (who may write the daemon's own file), a backup that is never group-writable, and a timer tick that keeps verifying after a restore; build 18: v5.69.0-beta.1 (Q170): the walls (credentials, sockets, symlinks, descriptors, the bounded restore lock, the completion validator) around what the helper does as root; build 17: v5.68.0-beta.31 (Q168): a restore is recorded only on the daemon's own answer (config-get on its control socket), Kea's completion id read across rotation, or a NEW active process - a reload-start line is never evidence, an unreadable state file is never "no session"; build 16: v5.68.0-beta.30 (Q167): a restore is recorded only when Kea's own log shows the reload (build 16 also never overwrites an unresolved host record, reports its timer, exits 1 on a failed restore); build 15 (v5.68.0-beta.29, Q165): the Kea host owns the restore of investigation logging (investigation-arm / -disarm / -status, --self-restore, a systemd timer); build 14 (v5.68.0-beta.16, Q151): one identity resolver, a new config root:daemon-gid 0640 (never 0644), no swallowed chown, install-tls as a set commit; build 13 (Q150): every file the helper writes is private from its first byte, the lock is taken for every op, a daemon-owned binary needs u+x, and remove-config exists; build 12 (Q149): the unit is resolved BEFORE the binary is trusted, so a root-owned binary under User=_kea is validated as _kea (never root); build 11 (Q148): the validation copy is 0600 and the unit's own identity (Group=, SupplementaryGroups=) runs -t
+JEN_HELPER_SHIPPED_BUILD = 25  # build 25 (Q284, 7.4.0-beta.4): the tick works each record under its own guard, most overdue first, and leaves a busy lock or the one restart until its other records are done; the restore's `-t` and restart have a timeout; a daemon that is not running is left stopped (evidence `not-running`); the timer unit has `AccuracySec=1s`; no op added and every other op as it was. Build 24 (Q283): the investigation-logging ops and `--self-restore` take `dhcp6` as well as `dhcp4` (kea-dhcp6 has its own state file and logger; one timer restores both); every other op is as it was. Build 23 (Q282, 7.4.0-beta.3): `config-loaded` asks the control socket of the SERVICE's own section (`Dhcp6` for kea-dhcp6) and takes a credential file from that service's unit account, so the proof of kea-dhcp6's file can rest on the daemon's own load time; every other op is as it was. Build 22 (Q219, beta.5): `config-loaded` - the file's size and mtime and the host's `now` from one clock, and the daemon's own `status-get` (pid, uptime, reload) on its control socket: the proof that a file is one the daemon has loaded. Build 21 (Q217, beta.3): the basename and state-file walls are `fullmatch`, so a trailing newline is refused. Build 20 (Q212, beta.2): the tick's re-verify reopens only the session whose marker it finds (a NEW session's marker is not a stray). Build 19 (Q212): `config-write-check`, `allow-config-write` and `deny-config-write` (who may write the daemon's own file), a backup that is never group-writable, and a timer tick that keeps verifying after a restore; build 18: v5.69.0-beta.1 (Q170): the walls (credentials, sockets, symlinks, descriptors, the bounded restore lock, the completion validator) around what the helper does as root; build 17: v5.68.0-beta.31 (Q168): a restore is recorded only on the daemon's own answer (config-get on its control socket), Kea's completion id read across rotation, or a NEW active process - a reload-start line is never evidence, an unreadable state file is never "no session"; build 16: v5.68.0-beta.30 (Q167): a restore is recorded only when Kea's own log shows the reload (build 16 also never overwrites an unresolved host record, reports its timer, exits 1 on a failed restore); build 15 (v5.68.0-beta.29, Q165): the Kea host owns the restore of investigation logging (investigation-arm / -disarm / -status, --self-restore, a systemd timer); build 14 (v5.68.0-beta.16, Q151): one identity resolver, a new config root:daemon-gid 0640 (never 0644), no swallowed chown, install-tls as a set commit; build 13 (Q150): every file the helper writes is private from its first byte, the lock is taken for every op, a daemon-owned binary needs u+x, and remove-config exists; build 12 (Q149): the unit is resolved BEFORE the binary is trusted, so a root-owned binary under User=_kea is validated as _kea (never root); build 11 (Q148): the validation copy is 0600 and the unit's own identity (Group=, SupplementaryGroups=) runs -t
 # v5.66.0 (Q103) — the version whose "Update helper" click needs no legacy grant at all: at
 # or above this, install_helper() takes the signed path (helper_signature() + the `update`
 # op) instead of the pre-5.11.0 sudo-python3 engine. A host below this still gets one last
@@ -1042,6 +1042,11 @@ def _investigation_write(service: str) -> bool:
     )
 
 
+#: (Q284) what `guard_kea_write` answers when the investigation question for kea-dhcp6 is not there to be asked: fail closed (INV-005)
+GUARD_UNASKED = (
+    "Jen could not ask whether investigation logging is on for this server's kea-dhcp6 (its own check is missing), so this write of kea-dhcp6's "
+    "configuration is refused: it could remove the marker that tells Jen what to put back. Nothing was changed."
+)
 DHCP6_REFUSAL_NAME = "file_write_refusal_for"  # the function of `investigation_logging` that `guard_kea_write` asks for a kea-dhcp6 write: (server, cfg, service) -> sentence or ""
 
 
@@ -1057,10 +1062,13 @@ def guard_kea_write(server: dict, after_cfg: dict, service: str = "dhcp4") -> st
     from jen.services import investigation_logging as _inv  # lazy: that module imports this one
 
     if service == "dhcp6":
-        # (Q283, D13) a kea-dhcp6 file can carry a marker of its own; the session index keeps it under "<id>:dhcp6". `file_write_refusal_for` is lane I's
-        # (pass/q283/k/for_i.md); until the service has it there is no kea-dhcp6 session, which reads as "no refusal"
+        # (Q283, D13) a kea-dhcp6 file can carry a marker of its own, and kea-dhcp6's sessions have a record of their own (the setting `investigation_logging6`).
+        # The question is asked BY NAME so that a stand-in for kea-dhcp4's (`file_write_refusal`) never answers for kea-dhcp6. (Q284) A service without that
+        # function cannot be asked, and a question that cannot be asked is a refusal: until Q284 it read as "no session", and the write went out unjudged.
         ask = getattr(_inv, DHCP6_REFUSAL_NAME, None)
-        return (ask(server, after_cfg, "dhcp6") or "") if ask is not None else ""
+        if ask is None:
+            return GUARD_UNASKED
+        return ask(server, after_cfg, "dhcp6") or ""
     return _inv.file_write_refusal(server, after_cfg) or ""
 
 
@@ -1253,6 +1261,18 @@ INVESTIGATION6_MIN_HELPER_BUILD = 24  # (Q283, D12) investigation logging for ke
 INVESTIGATION_MIN_HELPER_BUILD = 18  # v5.69.0-beta.1 (Q170): the walls around what the helper reads and connects to as root, the completion validator and the bounded restore are build 18; v5.68.0-beta.31 (Q168): the restore verified from the daemon's own answer and the one state loader are build 17 (build 16: the authoritative host record and the timer ops; build 15: the self-restore itself)
 
 
+#: (Q284) what a helper that knows the daemon says about a path it will not touch (`_allowed_conf_path`, `_conf_names_another_service` in `jen-kea-helper`)
+HELPER_REFUSES_PATH = (
+    "the Kea host helper refuses {path} for {daemon}: it works only on a .conf file directly under /etc/kea or /usr/local/etc/kea "
+    "that does not carry the name of another daemon's own file. Updating the helper does not change that; nothing was changed."
+)
+
+
+def _answers_for_dhcp6(build) -> bool:
+    """Is this the build number of a helper whose investigation ops take `service: dhcp6`? (An unreported build is no: builds 18 to 23 report theirs.)"""
+    return isinstance(build, int) and not isinstance(build, bool) and build >= INVESTIGATION6_MIN_HELPER_BUILD
+
+
 def investigation_min_build(service: str = "dhcp4") -> int:
     """The helper build an investigation op needs for `service`: 18 for kea-dhcp4, 24 for kea-dhcp6."""
     return INVESTIGATION6_MIN_HELPER_BUILD if service == "dhcp6" else INVESTIGATION_MIN_HELPER_BUILD
@@ -1290,6 +1310,16 @@ def _investigation_op(server: dict, op: str, payload: dict) -> dict:
             "state_file": resp.get("state_file") or "",
         }
     service = payload.get("service") if isinstance(payload.get("service"), str) else "dhcp4"
+    if service == "dhcp6" and err == "not-allowed" and _answers_for_dhcp6(resp.get("helper_build")):
+        # (Q284) a helper that knows kea-dhcp6 (build 24 or newer) and still answers "not-allowed" refused the PATH: its walls are for every op, and no update changes them
+        return {
+            "ok": False,
+            "code": "error",
+            "detail": HELPER_REFUSES_PATH.format(
+                path=payload.get("path") or "the configuration file", daemon="kea-dhcp6"
+            ),
+            "reason": "not-allowed",
+        }
     if err == "unknown-op" or (service == "dhcp6" and err == "not-allowed"):
         # (Q283) a build-18 to -23 helper refuses `service: dhcp6` as "not-allowed" in these three ops: that is a helper too old for kea-dhcp6, not a refusal of the path
         return {
@@ -1374,7 +1404,8 @@ def investigation_timer(server: dict) -> dict:
 
 
 def investigation_disarm(server: dict, service: str = "dhcp4") -> dict:
-    """Run the host's restore NOW (the same routine its timer runs): file, `-t`, and a SIGHUP to the daemon. `{"ok", "code", "detail", "restored", "how"}`."""
+    """Run the host's restore NOW (the same routine its timer runs): file, `-t`, and a SIGHUP to the daemon. `{"ok", "code", "detail", "restored", "how"}`.
+    From helper build 25 a daemon that is not running is left stopped: `how` is "nothing" beside `restored: True` and `evidence: "not-running"`."""
     return _investigation_op(server, "investigation-disarm", {"service": service, "path": _conf_path(server, service)})
 
 

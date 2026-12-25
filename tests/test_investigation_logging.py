@@ -32,7 +32,8 @@ class TestSetAndClear:
         entry = _entry(on)
         assert entry["severity"] == "DEBUG" and entry["debuglevel"] == 55
         assert entry["user-context"]["jen-investigation"] == {"until": FUTURE, "restore": {"created": True}}
-        assert "output-options" not in entry, "a created entry inherits Kea's default output"
+        # (Q284, FN) a named logger with no `output-options` is SILENT in Kea, it inherits nothing: the entry Jen makes says where its lines go
+        assert entry["output-options"] == [{"output": "stderr"}] == [ed.INVESTIGATION_DEFAULT_OUTPUT]
         off, code = ed.clear_investigation_logging(on)
         # (Q283) neither daemon takes `"loggers": []` (measured, pass/q283/h/measure_loggers.sh): the list Jen made goes with the entry, and the file is the one it was
         assert code == "ok" and off == original == {"Dhcp4": {"valid-lifetime": 3600, "subnet4": []}}
@@ -1831,7 +1832,7 @@ class TestADamagedRecordFailsClosed:
         world.store[inv.RECORD_KEY] = raw
 
     def test_an_empty_value_and_an_empty_record_are_not_damaged(self, world):
-        assert inv._record() == {"servers": {}, "damaged": False, "raw": "", "bad": []}
+        assert inv._record() == {"servers": {}, "damaged": False, "raw": "", "raw6": "", "bad": [], "has6": False}
         self._damage(world, '{"servers": {}}')
         assert inv._record()["damaged"] is False and inv.turn_on(world.servers[0], 5)["ok"]
 
@@ -3074,7 +3075,9 @@ class TestJensRestoreMatchesTheSharedVectors:
 
     def test_every_case_that_names_both_restores_is_run_and_both_daemons_are_among_them(self):
         both = [c for c in _restore_vectors() if c["both"]]
-        assert len(_restore_vectors()) == 30 and len(both) == 26
+        assert (
+            len(_restore_vectors()) == 36 and len(both) == 32
+        )  # (Q284) six more: a created entry that carries an output, for each daemon
         assert {c.get("service", "dhcp4") for c in both} == {"dhcp4", "dhcp6"}
 
     @pytest.mark.parametrize("service", ["dhcp4", "dhcp6"])

@@ -362,7 +362,14 @@ class TestTheRestField:
         _on_and_probed(fake)
         servers = client.get("/api/v1/servers", headers=key).get_json()["servers"]
         assert [s["kea6"]["ha_state"] for s in servers] == ["hot-standby", "partner-down"]
-        assert set(servers[0]["kea6"]) == {"configured", "up", "version", "checked_at", "ha_state"}
+        assert set(servers[0]["kea6"]) == {
+            "configured",
+            "up",
+            "version",
+            "checked_at",
+            "ha_state",
+            "ha_partner_unreachable",
+        }
         assert [s["ha_state"] for s in servers] == ["hot-standby", "hot-standby"], "kea-dhcp4's own field is its own"
 
     def test_it_is_null_when_not_asked_unanswered_or_not_an_ha_member(self, client, key, fake):
@@ -383,7 +390,16 @@ class TestTheRestField:
         _pair(fake)
         servers = client.get("/api/v1/servers", headers=key).get_json()["servers"]
         assert all("kea6" not in s for s in servers)
-        assert set(servers[0]) == {"id", "name", "role", "up", "ha_state", "version", "packet_health"}
+        assert set(servers[0]) == {
+            "id",
+            "name",
+            "role",
+            "up",
+            "ha_state",
+            "ha_partner_unreachable",
+            "version",
+            "packet_health",
+        }
         assert fake.sent(service="dhcp6") == []
 
     def test_a_call_with_no_key_or_a_wrong_one_is_refused_and_nothing_is_asked(self, client, key, fake):
@@ -404,7 +420,7 @@ class TestTheRestField:
         docs = (pathlib.Path(__file__).resolve().parent.parent / "templates" / "api_docs.html").read_text(
             encoding="utf-8"
         )
-        assert '"ha_state": "hot-standby"\\n      }' in docs
+        assert '"ha_state": "hot-standby",\\n        "ha_partner_unreachable": false\\n      }' in docs
 
 
 # ── H5. the maintenance page ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -504,6 +520,8 @@ class TestTheStoredRecord:
             alerts, "send_alert", lambda t, *a, **kw: sent.append((t, kw.get("server_name"))) or [("t", True, "")]
         )
         _pair(fake)
+        # (Q284, FI) a `status-get` nobody answered is no longer read as "the partner answers": kea-b's kea-dhcp6 answers it here, as a real one does
+        fake.script[("kea-b", "dhcp6", "status-get")] = status_get()
         _on_and_probed(fake)
         alerts._unsaved_states.clear()
 

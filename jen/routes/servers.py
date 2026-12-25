@@ -236,7 +236,9 @@ def servers():
     #        old role-only check got wrong.
     #
     # 2. "Healthy backup" vs "no backup" — hot-standby/load-balancing
-    #    mean a partner is genuinely ready to take over. Everything
+    #    beside a partner that ANSWERS (Q284: the state alone does not
+    #    say so, a survivor keeps it; `kea_ha.healthy`, below) mean a
+    #    partner is genuinely ready to take over. Everything
     #    else (partner-down, terminated, waiting, syncing, or no
     #    ha_state at all because a server is offline) means the backup
     #    isn't confirmed working right now. This is a persistent,
@@ -244,7 +246,6 @@ def servers():
     #    alert (which only fires once, at the moment of a state
     #    transition, and says nothing about the current state to
     #    someone loading this page hours later).
-    HEALTHY_BACKUP_STATES = ("hot-standby", "load-balancing")
     for s in statuses:
         state = s["ha_state"]
         role = s["server"].get("role", "")
@@ -256,35 +257,6 @@ def servers():
             s["is_active"] = True
         else:
             s["is_active"] = False
-    ha_degraded = False
-    ha_degraded_reason = ""
-    if not single_server and ha_mode:
-        any_healthy = any(s["ha_state"] in HEALTHY_BACKUP_STATES for s in statuses)
-        any_offline = any(not s["up"] for s in statuses)
-        if not any_healthy:
-            ha_degraded = True
-            if any_offline:
-                ha_degraded_reason = "at least one configured server is unreachable"
-            else:
-                reported = {s["ha_state"] for s in statuses if s["ha_state"]}
-                ha_degraded_reason = (
-                    f"reported state: {', '.join(sorted(reported))}"
-                    if reported
-                    else "no server has reported an HA state yet"
-                )
-
-    # (Q282) kea-dhcp6's own HA, shown and not operated: the banner for a kea-dhcp6 pair with no working backup (it needs no `ha_mode`, which is kea-dhcp4's
-    # setting: a row says kea-dhcp6 is an HA member when its own heartbeat named a state)
-    ha6_degraded = False
-    ha6_degraded_reason = ""
-    if any(s.get("ha6_member") for s in statuses) and not any(
-        s.get("ha6_state") in HEALTHY_BACKUP_STATES for s in statuses
-    ):
-        ha6_degraded = True
-        ha6_degraded_reason = (
-            f"reported state: {', '.join(sorted({s['ha6_state'] for s in statuses if s.get('ha6_state')}))}"
-        )
-
     history_allowed = current_user.all_subnets
     history_counts = {s["server"]["id"]: __rev.count(s["server"]["id"]) for s in statuses} if history_allowed else {}
 
@@ -309,14 +281,57 @@ def servers():
                 s["ha_config"] = None
                 s["ha6_status"] = None
             # (Q283, F2) the page asks the one definition of what it has just read, so a badge is never green beside a partner that does not answer
-            if s["ha_status"] is not None:
-                s["ha_partner_unreachable"] = __ha.partner_unreachable(s["ha_status"])
-            if s["ha6_status"] is not None:
-                s["ha6_partner_unreachable"] = __ha.partner_unreachable(s["ha6_status"])
+            # (Q284, FI) a `status-get` nobody answered is not "the partner answers": `reading` then says what the alert loop last learned
+            # (Q284, GC) and the sentence beside the badge says who is answered, from the server's own `scopes`
+            if s["ha_state"] in __ha.STEADY_STATES:
+                read = __ha.reading(s["server"], "dhcp4", s["ha_status"])
+                s["ha_partner_unreachable"] = read["unreachable"]
+                s["ha_partner_sentence"] = __ha.partner_sentence(read["answering"]) if read["unreachable"] else ""
+            if s.get("ha6_state") in __ha.STEADY_STATES:
+                read = __ha.reading(s["server"], "dhcp6", s["ha6_status"])
+                if s["ha6_status"] is None:
+                    # what the status row carries is the loop's own reading; `reading` adds who is answered
+                    read = {**read, "unreachable": bool(s.get("ha6_partner_unreachable"))}
+                s["ha6_partner_unreachable"] = read["unreachable"]
+                s["ha6_partner_sentence"] = __ha.partner_sentence(read["answering"]) if read["unreachable"] else ""
         if any(s["ha_status"] for s in statuses):
             compare_rows = __ha.compare_assigned(
                 [s["server"] for s in statuses if s["up"]], subnet_filter=current_user.can_access_subnet
             )
+
+    # (Q284, D15, D16) the two "no working backup" banners, after the status blocks are read: a backup is working when a server's state is one a
+    # pair rests in (`kea_ha.healthy`: `hot-standby` or `load-balancing` beside a partner that ANSWERS, or the two states of a passive-backup pair).
+    # They were counted from the heartbeat's state alone, so a survivor still in `hot-standby` beside a dead partner drew no banner until `partner-down`.
+    def _said(state, unreachable):
+        return state + (__ha.PARTNER_UNAVAILABLE_SUFFIX if unreachable and state in __ha.STEADY_STATES else "")
+
+    ha_degraded = False
+    ha_degraded_reason = ""
+    if not single_server and ha_mode:
+        any_healthy = any(__ha.healthy(s["ha_state"], s.get("ha_partner_unreachable")) for s in statuses)
+        any_offline = any(not s["up"] for s in statuses)
+        if not any_healthy:
+            ha_degraded = True
+            if any_offline:
+                ha_degraded_reason = "at least one configured server is unreachable"
+            else:
+                reported = {_said(s["ha_state"], s.get("ha_partner_unreachable")) for s in statuses if s["ha_state"]}
+                ha_degraded_reason = (
+                    f"reported state: {', '.join(sorted(reported))}"
+                    if reported
+                    else "no server has reported an HA state yet"
+                )
+
+    # (Q282) kea-dhcp6's own HA, shown and not operated: the banner for a kea-dhcp6 pair with no working backup (it needs no `ha_mode`, which is kea-dhcp4's
+    # setting: a row says kea-dhcp6 is an HA member when its own heartbeat named a state)
+    ha6_degraded = False
+    ha6_degraded_reason = ""
+    if any(s.get("ha6_member") for s in statuses) and not any(
+        __ha.healthy(s.get("ha6_state"), s.get("ha6_partner_unreachable")) for s in statuses
+    ):
+        ha6_degraded = True
+        reported6 = {_said(s["ha6_state"], s.get("ha6_partner_unreachable")) for s in statuses if s.get("ha6_state")}
+        ha6_degraded_reason = f"reported state: {', '.join(sorted(reported6))}"
 
     return render_template(
         "servers.html",
@@ -484,6 +499,9 @@ def investigation_logging(server_id, action):
     config history: the log this turns on spans every client. Never reachable by API key or `--unattended`: this is a session POST."""
     back = request.form.get("back")
     mac = (request.form.get("mac") or "").strip().lower()[:17]
+    # (Q284, T7) the DHCPv6 client the Trace page was showing (its field's own text: DUIDs or IPv6 addresses); it goes back to that page as it came, and
+    # the page reads it as it reads anything typed there
+    duid = (request.form.get("duid") or "").strip()[:600]
     server = _find_server(server_id)
     # (Q283, D9) the daemon: exactly `dhcp4` or `dhcp6`, kea-dhcp4 when the form names none (every form made before kea-dhcp6 had a session)
     service = request.form.get("service", "dhcp4")
@@ -493,7 +511,9 @@ def investigation_logging(server_id, action):
 
     def done():
         if back == "trace" and server:
-            return redirect(url_for("trace.trace_page", mac=mac, server=server["id"]))
+            return redirect(
+                url_for("trace.trace_page", mac=mac, server=server["id"], **({"duid": duid} if duid else {}))
+            )
         return redirect(url_for("servers.servers"))
 
     if action not in ("on", "off"):

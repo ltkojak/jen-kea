@@ -82,7 +82,7 @@ def _mode(path):
 
 class TestTheOpsExistAtBuild19:
     def test_the_build_and_the_ops(self, helper):
-        assert helper.HELPER_BUILD == 24
+        assert helper.HELPER_BUILD == 25
         for op in ("config-write-check", "allow-config-write", "deny-config-write"):
             assert op in helper._OPS
 
@@ -295,7 +295,7 @@ class TestTheTickKeepsVerifying:
         saved, restored = [], []
         monkeypatch.setattr(helper, "_save_state", lambda service, state: saved.append(dict(state)))
         monkeypatch.setattr(
-            helper, "_restore_state", lambda service, state: restored.append(dict(state)) or restore_result
+            helper, "_restore_state", lambda service, state, *a, **k: restored.append(dict(state)) or restore_result
         )
         return saved, restored
 

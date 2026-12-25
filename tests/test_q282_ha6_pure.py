@@ -772,6 +772,9 @@ class TestTheLoopsQuestion:
         world.settings.clear()
         fake.script[("kea-a", "dhcp6", "ha-heartbeat")] = heartbeat("hot-standby")
         fake.script[("kea-b", "dhcp6", "ha-heartbeat")] = heartbeat("hot-standby")
+        fake.script[("kea-a", "dhcp6", "status-get")] = (
+            status_get()
+        )  # (Q284) a steady state is told once `status-get` has answered
         up = {"configured": True, "up": True}
         assert alerts.check_ha6_in_the_loop(fake.servers[0], {"configured": False, "up": None}) == "asked-not"
         assert alerts.check_ha6_in_the_loop(fake.servers[0], {"configured": True, "up": False}) == "asked-not"
@@ -800,6 +803,7 @@ class TestTheLoopsQuestion:
             alerts, "ha_state_alert_in_the_loop", lambda *a: (_ for _ in ()).throw(RuntimeError("secret detail"))
         )
         fake.script[("kea-a", "dhcp6", "ha-heartbeat")] = heartbeat("hot-standby")
+        fake.script[("kea-a", "dhcp6", "status-get")] = status_get()
         with caplog.at_level("ERROR"):
             assert alerts.check_ha6_in_the_loop(fake.servers[0], {"configured": True, "up": True}) == "failed"
         assert "kea-dhcp6 HA check error (kea-a): RuntimeError" in caplog.text and "secret detail" not in caplog.text
@@ -808,6 +812,8 @@ class TestTheLoopsQuestion:
         """`check_kea6_servers_in_the_loop` itself, over the real local servers: both servers are probed and asked; a failover of kea-b's kea-dhcp6 is told."""
         fake.script[("kea-a", "dhcp6", "ha-heartbeat")] = heartbeat("hot-standby")
         fake.script[("kea-b", "dhcp6", "ha-heartbeat")] = [heartbeat("hot-standby"), heartbeat("partner-down")]
+        for name in ("kea-a", "kea-b"):
+            fake.script[(name, "dhcp6", "status-get")] = status_get()
         monkeypatch.setattr(kea6, "is_ipv6_enabled", lambda: True)
         alerts.check_kea6_servers_in_the_loop()
         assert world.sent == [] or all(t == "kea_down" for t, *_ in world.sent)

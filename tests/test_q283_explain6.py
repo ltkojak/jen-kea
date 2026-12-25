@@ -26,6 +26,15 @@ def _read(*parts) -> str:
 
 
 VECTORS = json.loads(_read("vectors", "q283_explain6.json"))["versions"]
+
+
+def explain6(*args, **kwargs):
+    """`x6.explain6` for a caller who may see every subnet: the engine takes `visible` from every caller (Q284), and these are the
+    measured cases, which have no caller."""
+    kwargs.setdefault("visible", None)
+    return x6.explain6(*args, **kwargs)
+
+
 LOGS = json.loads(_read("vectors", "q283_log6.json"))["versions"]
 Q281 = json.loads(_read("vectors", "q281_config6.json"))
 VERSIONS = sorted(VECTORS)
@@ -136,18 +145,23 @@ def _pool_used(used):
 def _explain(ver, name, **changes):
     case = _case(ver, name)
     client = dict(case["client"], **changes)
-    return x6.explain6(
+    return explain6(
         VECTORS[ver]["configs"][case["config"]], client, leases=case["leases"], pool_used=_pool_used(case["used"])
     ), case
 
 
 def _inside(answer, did, kind):
-    """Is what Kea handed out inside the pool the engine named?"""
-    pool = answer["pool_text"]
-    if kind == "na":
-        bounds = pools6.parse_pool6(pool)
-        return bool(bounds) and bounds[0] <= int(ipaddress.IPv6Address(did)) <= bounds[1]
-    return ipaddress.IPv6Network(did, strict=False).subnet_of(ipaddress.IPv6Network(pool.split(" ")[0], strict=False))
+    """Is what Kea handed out inside the pool the engine named (Q284: inside one of the pools it named, where it names several)?"""
+    for pool in [p["pool"] for p in answer["among"]]:
+        if kind == "na":
+            bounds = pools6.parse_pool6(pool)
+            if bounds and bounds[0] <= int(ipaddress.IPv6Address(did)) <= bounds[1]:
+                return True
+        elif ipaddress.IPv6Network(did, strict=False).subnet_of(
+            ipaddress.IPv6Network(pool.split(" ")[0], strict=False)
+        ):
+            return True
+    return False
 
 
 class TestExplainSaysWhatKeaDid:
@@ -167,13 +181,18 @@ class TestExplainSaysWhatKeaDid:
             else:
                 assert answer["verdict"] == "pool" and _inside(answer, did, kind), (kind, answer, did)
         got_something = any(kea[k] and not str(kea[k]).startswith("No") for k in ("na", "pd"))
-        if got_something:
+        several = any(len(result["answer"][k].get("among") or ()) > 1 for k in ("na", "pd"))
+        if got_something and not result["options_uncertain"]:
             dns = next((o["data"] for o in result["options"] if o["code"] == 23), None)
             assert dns == kea["dns"]
             assert (result["answer"]["lifetime"], result["answer"]["preferred"]) == (kea["valid"], kea["preferred"])
+        if got_something:
             named = {p["subnet_id"] for p in result["pools"] + result["pd_pools"]} | {result["subnet"]["id"]}
             assert {sid for _a, sid in kea["lease"]} <= named
-        assert not result["cannot_tell"], result["cannot_tell"]
+        # (Q284) what these measured cases leave open: which of several open pools gives the lease (and so whose options apply),
+        # and which of two classes that set one option Kea assigned first, where one of them is not a class of the first step
+        assert result["options_uncertain"] <= several
+        assert all(" for sure: " in line for line in result["cannot_tell"]), result["cannot_tell"]
 
     def test_every_recorded_client_measures_a_rule_named_here(self):
         named = {n for names in RULES.values() for n in names}
@@ -277,7 +296,7 @@ class TestReservationsByHardwareAddress:
     def test_an_identifier_type_that_is_not_enabled_is_never_matched(self, ver):
         case = _case(ver, "x01-reserved-duid")
         cfg = dict(VECTORS[ver]["configs"]["main"], **{"host-reservation-identifiers": ["hw-address"]})
-        result = x6.explain6(cfg, dict(case["client"], duid="0002000000090102"), reservations=[
+        result = explain6(cfg, dict(case["client"], duid="0002000000090102"), reservations=[
             {"subnet_id": 1, "id_name": "duid", "identifier_hex": "0002000000090102", "addresses": ("2001:db8:1::77",), "prefixes": ()}
         ])  # fmt: skip
         assert result["reservation"] is None and result["steps"][1]["verdict"] == "never matched"
@@ -290,25 +309,25 @@ class TestWhatJenCannotTell:
     CFG = VECTORS["3.0.5"]["configs"]["main"]
 
     def test_how_the_packet_arrives_is_not_known_and_no_subnet_is_given(self):
-        result = x6.explain6(self.CFG, {"duid": "000300010283070000aa"})
+        result = explain6(self.CFG, {"duid": "000300010283070000aa"})
         assert result["ok"] and result["subnet"] is None and result["selection"]["state"] == "unknown"
         assert result["summary"] == "DHCPv6: Jen cannot tell which subnet Kea selects for this client."
         assert result["answer"]["na"]["verdict"] == "unknown"
 
     def test_with_a_subnet_given_everything_below_assumes_it_and_says_so(self):
-        result = x6.explain6(self.CFG, {"duid": "000300010283070000aa"}, subnet_id=2)
+        result = explain6(self.CFG, {"duid": "000300010283070000aa"}, subnet_id=2)
         assert result["subnet"]["id"] == 2 and result["steps"][0]["verdict"] == "assumed"
         assert "Jen cannot tell which subnet Kea selects" in result["steps"][0]["detail"]
         assert result["answer"]["na"]["verdict"] == "pool"
 
     def test_a_subnet_given_that_kea_would_not_select_is_said_to_be_not_selected(self):
-        result = x6.explain6(self.CFG, {"duid": "000300010283070000aa", "link_address": "2001:db8:7::1"}, subnet_id=2)
+        result = explain6(self.CFG, {"duid": "000300010283070000aa", "link_address": "2001:db8:7::1"}, subnet_id=2)
         assert result["steps"][0]["verdict"] == "NOT selected"
         assert "Kea would select subnet 7" in result["steps"][0]["detail"]
         assert result["summary"].startswith("DHCPv6: Kea would not select this subnet for the client; if it did: ")
 
     def test_an_interface_no_subnet_names_is_not_guessed_from_the_source_address(self):
-        result = x6.explain6(self.CFG, {"duid": "000300010283070000aa", "interface": "eth9"})
+        result = explain6(self.CFG, {"duid": "000300010283070000aa", "interface": "eth9"})
         assert result["selection"]["state"] == "unknown"
         assert "Jen cannot tell what it selects (that rule was not measured)" in result["selection"]["detail"]
         assert result["cannot_tell"]
@@ -321,14 +340,14 @@ class TestWhatJenCannotTell:
             "linkable": False,
             "who": "",
         }
-        result = x6.explain6(self.CFG, case["client"], holder_of=lambda value, kind: holder if kind == "na" else None)
+        result = explain6(self.CFG, case["client"], holder_of=lambda value, kind: holder if kind == "na" else None)
         assert result["answer"]["na"]["verdict"] == "held" and result["answer"]["pd"]["verdict"] == "reserved"
         assert any("Jen cannot tell what Kea hands a client whose reserved address" in c for c in result["cannot_tell"])
         assert result["why_not"][0]["element"] == "reservation"
 
     def test_a_flex_id_that_needs_a_relay_jen_does_not_know_is_cannot_tell(self):
         cfg = VECTORS["3.0.5"]["configs"]["flex"]
-        result = x6.explain6(cfg, {"duid": "000300010283070000f1"}, subnet_id=7)
+        result = explain6(cfg, {"duid": "000300010283070000f1"}, subnet_id=7)
         assert any(c.startswith("Jen cannot tell whether a flex-id reservation matches") for c in result["cannot_tell"])
 
     def test_a_template_test_and_the_functions_jen_does_not_evaluate_say_cannot_evaluate_and_show_the_test(self):
@@ -340,7 +359,7 @@ class TestWhatJenCannotTell:
             {"name": "text", "test": "option[15].text == 'a'"},
             {"name": "sub", "test": "option[17].option[1].exists"},
         ]
-        result = x6.explain6(cfg, {"duid": "000300010283070000aa", "link_address": "2001:db8:7::1"})
+        result = explain6(cfg, {"duid": "000300010283070000aa", "link_address": "2001:db8:7::1"})
         rows = {r["name"]: r for r in result["classes"]}
         assert sorted(result["confidence"]["not_evaluable"]) == ["m", "s", "sub", "t", "text"]
         for name in rows:
@@ -350,9 +369,9 @@ class TestWhatJenCannotTell:
             assert rows[name]["matched"] is None and rows[name]["expression"]
 
     def test_no_duid_is_an_error_not_an_answer(self):
-        assert x6.explain6(self.CFG, {"mac": "02:00:00:00:00:01"})["ok"] is False
+        assert explain6(self.CFG, {"mac": "02:00:00:00:00:01"})["ok"] is False
         assert (
-            x6.explain6(self.CFG, {"duid": "0003"}, subnet_id=999)["error"]
+            explain6(self.CFG, {"duid": "0003"}, subnet_id=999)["error"]
             == "subnet 999 is not in kea-dhcp6's configuration"
         )
 
@@ -396,7 +415,7 @@ class TestTheClassGrammar:
             "subnet6": [{"id": 1, "subnet": "2001:db8::/64", "interface": "eth0"}],
         }
         for client in (PACKET, {"duid": "000300010283070000aa", "interface": "eth0"}):
-            row = x6.explain6(cfg, client)["classes"][0]
+            row = explain6(cfg, client)["classes"][0]
             assert row["expression"] == test
             if row["evaluable"]:
                 assert row["matched"] in (True, False, None)
@@ -547,7 +566,7 @@ class TestTheLogOfARealKeaDhcp6:
             }
             if not client["relays"]:
                 client["interface"] = tx["interface"]
-            result = x6.explain6(VECTORS[ver]["configs"]["main"], client, pool_used=_pool_used(case["used"]))
+            result = explain6(VECTORS[ver]["configs"]["main"], client, pool_used=_pool_used(case["used"]))
             want, _c = _explain(ver, name)
             assert result["answer"] == want["answer"], name
             assert [r["matched"] for r in result["classes"]] == [r["matched"] for r in want["classes"]], name
@@ -599,6 +618,7 @@ class TestTheEngineIsPure:
             "jen.services.kea_classes",
             "jen.services.kea_config_view",
             "jen.services.pools6",
+            "jen.services.dhcp_explain.DROP_SENTENCE",
             "jen.services.dhcp_explain._and",
             "jen.services.dhcp_explain._or",
             "jen.services.dhcp_explain.reservation_flags",

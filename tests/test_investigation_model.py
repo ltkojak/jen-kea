@@ -24,11 +24,17 @@ guarantee now is: a daemon the host was armed for is never at investigation DEBU
 unavailable or garbage, an identity changed under the entry, or Jen not running at all (`jen_dead_from`).
 
 7.4.0-beta.4 (Q283): kea-dhcp6 is part of the world. Every host has a second daemon (its own file, logger, control socket and host record; the ONE host timer restores each at its
-own deadline, as helper build 24 does), and about three steps in ten (`JEN_MODEL_V6_SHARE`, default 0.3; 0 is the walk exactly as it was before kea-dhcp6, step for step) are
+own deadline, as helper build 24 does), and about three steps in ten (`JEN_MODEL_V6_SHARE`, default 0.3; 0 draws the steps the walk drew before kea-dhcp6, in the same order, and the tests that count or pin walks of the default share skip at any other) are
 about kea-dhcp6: every operation and every fault. Jen's IPv6 switch goes off and on during a walk. Five invariants were added: I18 Kea is never handed a file it does not take
 (the fake refuses `"loggers": []` as kea-dhcp4 and kea-dhcp6 do); I19 kea-dhcp6 is never turned on with IPv6 off, and every stored session is shown under its own server and
 daemon; I20 one SERVER at a time; I21 an operation on one daemon never changes its twin's file, running configuration or host record, and no call made for one daemon names the
 file or the section of its twin; I22 a conflict stored for a daemon is one that daemon's own host record reported. `TestKeaDhcp6BesideKeaDhcp4` holds the mutation check of each.
+
+7.4.0-beta.5 (Q284): the record is two settings (`investigation_logging` for kea-dhcp4 as every release wrote it, `investigation_logging6` for kea-dhcp6), and every
+check of the STORED record reads both. The OPERATOR is part of the world: a daemon is stopped (or its unit fails) and started again, from a random source of its own
+(`JEN_MODEL_STOP_SHARE`, default 0.03), and the host's restore of a daemon that is not running is helper build 25's: the file put back, the record closed with
+`not-running`, nothing started. I23: nothing of the host starts a daemon its operator stopped, and nothing of Jen does once the host has closed the session so
+(`TestADaemonItsOperatorStoppedIsLeftStopped`: the sequences by name and the two mutation checks).
 
 Where it lives in the process (CLAUDE.md, "Test environment notes"): any change under jen/services/investigation_logging.py, jen/services/explain_context.py or the Kea
 settings routes runs this file locally before the push, and a new operation, state or fault in those modules is added to the walk in the same commit.
@@ -106,6 +112,42 @@ def key_svc(key) -> str:
     return "dhcp6" if str(key).endswith(":dhcp6") else "dhcp4"
 
 
+#: (Q284, M2) the two settings the record is stored in, and where the unreadable value of each is kept - the walk's own list, not the module's
+STORES = (("investigation_logging", "dhcp4"), ("investigation_logging6", "dhcp6"))
+KEPT = {
+    "investigation_logging": "investigation_logging.damaged",
+    "investigation_logging6": "investigation_logging6.damaged",
+}
+
+
+def stored_raw(store) -> tuple:
+    """The stored record as text: (kea-dhcp4's setting, kea-dhcp6's). What "the record did not change" compares."""
+    return tuple(store.get(setting, "") for setting, _service in STORES)
+
+
+def half_state(raw: str, service: str):
+    """("ok" | "damaged", {stored key: entry}) of ONE setting's text, read by the walk itself: an entry is the setting's own daemon's, a stored key is a server id
+    (digits, for kea-dhcp6's) and never carries the daemon."""
+    if raw == "":
+        return "ok", {}
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return "damaged", {}
+    if not isinstance(data, dict) or not isinstance(data.get("servers"), dict):
+        return "damaged", {}
+    if not all(inv._valid_entry(e) for e in data["servers"].values()):
+        return "damaged", {}
+    if any((e.get("service") == "dhcp6") != (service == "dhcp6") or ":" in str(k) for k, e in data["servers"].items()):
+        return (
+            "damaged",
+            {},
+        )  # an entry of one daemon in the other's setting, or a key that names a daemon, is not what Jen stores
+    if service == "dhcp6" and not all(str(k).isdigit() for k in data["servers"]):
+        return "damaged", {}
+    return "ok", {str(k): v for k, v in data["servers"].items()}
+
+
 def _logger_of(cfg):
     """The daemon's own logger entry of `cfg`: `kea-dhcp4` of a `Dhcp4` document, `kea-dhcp6` of a `Dhcp6` one."""
     for service, section_name in SECTION.items():
@@ -175,6 +217,9 @@ class Walk:
     )  # 0 takes the window operation out of every walk
 
     #: Q217 (AB-n): how often the step is followed by `op_extend` - a live session's deadline extended, with the fault `first_marker_left_behind`. Its own random source.
+    #: Q284 (M3): how often the OPERATOR stops a daemon (`systemctl stop`, or its unit fails) - the operator's own act, drawn from its own random source so that
+    #: no other draw of a seed moves. A stopped daemon is started again by the operator some steps later. 0 takes both out of every walk.
+    STOP_SHARE = float(os.environ.get("JEN_MODEL_STOP_SHARE", "0.03"))
     EXTEND_SHARE = float(os.environ.get("JEN_MODEL_EXTEND_SHARE", "0.05"))  # 0 takes the extension out of every walk
 
     #: Q214: how often the step is followed by `op_turn_on_of_an_api_server` - logging turned on for a server whose transport is the API, with the fault `hand_set`. Its own random source.
@@ -201,6 +246,7 @@ class Walk:
         self.window_rng = random.Random(
             f"window-{seed}"
         )  # Q216: the same for the turn-on inside the finished session's window
+        self.stop_rng = random.Random(f"stop-{seed}")  # Q284: and for the operator's own stop and start of a daemon
         self.extend_rng = random.Random(f"extend-{seed}")  # Q217: and for the extension of a live session
         self.api_on_rng = random.Random(f"api-on-{seed}")  # Q214: and for turning logging on over an API server
         self.log_rng = random.Random(f"log-output-{seed}")  # Q249: and for the Kea logging card's change
@@ -405,13 +451,13 @@ class Walk:
 
         def traced_set(key, value):
             ok = patched_set(key, value)
-            if key in (inv.RECORD_KEY, inv.DAMAGED_KEY):
+            if key in (inv.RECORD_KEY, inv.DAMAGED_KEY, inv.RECORD6_KEY, inv.DAMAGED6_KEY):
                 self.writes.append((self.op, key, ok))
             return ok
 
         def traced_set_audit(key, value, action, entity, details=""):
             ok = patched_set_audit(key, value, action, entity, details)
-            if key in (inv.RECORD_KEY, inv.DAMAGED_KEY):
+            if key in (inv.RECORD_KEY, inv.DAMAGED_KEY, inv.RECORD6_KEY, inv.DAMAGED6_KEY):
                 self.writes.append((self.op, key, ok))
             return ok
 
@@ -729,20 +775,16 @@ class Walk:
         """("ok" | "damaged" | "unavailable", {sid: entry}) read from the settings dict, not from `_record()`."""
         if self.world.db.get("unavailable"):
             return "unavailable", {}
-        raw = self.world.store.get(inv.RECORD_KEY, "")
-        if raw == "":
-            return "ok", {}
-        try:
-            data = json.loads(raw)
-        except ValueError:
-            return "damaged", {}
-        if not isinstance(data, dict) or not isinstance(data.get("servers"), dict):
-            return "damaged", {}
-        if not all(inv._valid_entry(e) for e in data["servers"].values()):
-            return "damaged", {}
-        if any((e.get("service") == "dhcp6") != (key_svc(k) == "dhcp6") for k, e in data["servers"].items()):
-            return "damaged", {}  # (Q283) an entry of one daemon under the other's key is not one Jen wrote
-        return "ok", {str(k): v for k, v in data["servers"].items()}
+        # (Q284, M2) two settings, one record: a half that cannot be read is the whole record damaged. A kea-dhcp6 session is handed on under `<id>:dhcp6`, the
+        # handle every check of the walk keys a daemon by; nothing STORED carries it (`half_state`).
+        entries: dict = {}
+        for (setting, service), raw in zip(STORES, stored_raw(self.world.store), strict=True):
+            assert setting in (inv.RECORD_KEY, inv.RECORD6_KEY)
+            kind, half = half_state(raw, service)
+            if kind != "ok":
+                return "damaged", {}
+            entries.update({(k if service == "dhcp4" else f"{k}:dhcp6"): v for k, v in half.items()})
+        return "ok", entries
 
     def outstanding(self):
         kind, entries = self.raw_state()
@@ -811,6 +853,7 @@ class Walk:
             self.exempt_i7 = False
             self._faults()
             self._faults6()
+            self._operator()
             self.op = self.rng.choices(names, weights)[0]
             if self.jen_dead_from is not None and n >= self.jen_dead_from:
                 self.op = "idle"  # Jen is not running: no sweep, no page, no scheduler job - the clock moves and the hosts' timers fire
@@ -818,6 +861,7 @@ class Walk:
             self.svc = "dhcp6" if self.V6_SHARE and self.v6_rng.random() < self.V6_SHARE else "dhcp4"
             self.start_kind, self.start_entries = self.raw_state()
             self.start_counts = {h: self._counts(f) for h, f in self.physical.items()}
+            self.automatic = {}  # {host: (restarts, reloads)} the sweep or the job ITSELF asked for in this step (`_automatic`)
             self.start_audits = {
                 a: self.audits(a)
                 for a in (
@@ -857,6 +901,32 @@ class Walk:
 
     def _counts(self, fake):
         return (fake.calls.count("restart:" + fake.service), fake.calls.count("config-reload"))
+
+    def _operator(self):
+        """(Q284, M3) The operator's own acts on a Kea host, needing nothing of Jen: a daemon stopped (three times in ten its unit FAILED instead) and, some steps
+        later, started again. With the share of kea-dhcp6 steps at 0 no kea-dhcp6 is touched, as nothing else of the walk touches one."""
+        rng = self.stop_rng
+        if not self.STOP_SHARE:
+            return
+        for host in sorted(self.physical):
+            if self.physical[host].stopped and rng.random() < 0.12:
+                self.op_start_daemon(self.physical[host])
+        if rng.random() < self.STOP_SHARE:
+            running = [
+                h
+                for h in sorted(self.physical)
+                if not self.physical[h].stopped and (self.V6_SHARE or not h.endswith(V6))
+            ]
+            if running:
+                self.op_stop_daemon(self.physical[rng.choice(running)], failed=rng.random() < 0.3)
+
+    def op_stop_daemon(self, fake, failed=False):
+        fake.stop_daemon(failed=failed)
+        self.say(f"OPERATOR stops the daemon at {fake.host}" + (" (its unit failed)" if failed else ""))
+
+    def op_start_daemon(self, fake):
+        fake.start_daemon()
+        self.say(f"OPERATOR starts the daemon at {fake.host}")
 
     def _tick(self):
         step = self.rng.randint(1, 120)
@@ -1111,9 +1181,11 @@ class Walk:
 
     def fault_garbage(self):
         value = self.rng.choice(["{broken", "[]", '"x"', "null", '{"servers": []}', '{"servers": "no"}', "{}"])
-        self.world.store[inv.RECORD_KEY] = value
+        # (Q284) on a kea-dhcp6 step it is kea-dhcp6's setting that is lost: the half the older releases never read
+        setting = inv.RECORD6_KEY if self._pool is HOSTS6 else inv.RECORD_KEY
+        self.world.store[setting] = value
         self.exempt_i7 = True
-        self.say(f"FAULT the stored record replaced by {value!r}")
+        self.say(f"FAULT the stored record ({setting}) replaced by {value!r}")
 
     def fault_bad_entry(self):
         kind, entries = self.raw_state()
@@ -1129,14 +1201,24 @@ class Walk:
             ]
         )
         key = str(self.rng.choice([2, 3, 7]))
+        setting, service = STORES[0]
         if self._pool is HOSTS6:
-            # (Q283) the same under kea-dhcp6's key - or an entry that says it is kea-dhcp6's under kea-dhcp4's key, which is no entry Jen wrote
-            if self.rng.random() < 0.3:
-                bad = {"name": "x", "until": NOW.isoformat(), "file": "debug", "daemon": "debug", "service": "dhcp6"}
+            # (Q284) the same in kea-dhcp6's own setting - or one of the three shapes that are no entry Jen stores: a kea-dhcp6 entry in kea-dhcp4's setting, the
+            # in-memory handle as a stored key (what Q283 wrote for a day), a kea-dhcp4 entry in kea-dhcp6's setting
+            said6 = {"name": "x", "until": NOW.isoformat(), "file": "debug", "daemon": "debug", "service": "dhcp6"}
+            shape = self.rng.random()
+            if shape < 0.2:
+                bad = said6
+            elif shape < 0.4:
+                key, bad = key + ":dhcp6", said6
+            elif shape < 0.55:
+                setting, service = STORES[1]
+                bad = {"name": "x", "until": NOW.isoformat(), "file": "debug", "daemon": "debug"}
             else:
-                key += ":dhcp6"
-        data = {"servers": {**entries, key: bad}}
-        self.world.store[inv.RECORD_KEY] = json.dumps(data)
+                setting, service = STORES[1]
+        _kind, half = half_state(self.world.store.get(setting, ""), service)
+        data = {"servers": {**half, key: bad}}
+        self.world.store[setting] = json.dumps(data)
         self.exempt_i7 = True
         self.say("FAULT the stored record gets an entry with a bad field")
 
@@ -1156,7 +1238,8 @@ class Walk:
 
     def fault_hand_reload(self):
         fake = self._fake()
-        fake.loaded = copy.deepcopy(fake.file)
+        if not fake.stopped:  # (Q284) a daemon that is not running re-reads nothing
+            fake.loaded = copy.deepcopy(fake.file)
         self.say(f"FAULT a person reloaded {fake.host} by hand")
 
     def fault_rebuild_servers(self):
@@ -1375,26 +1458,39 @@ class Walk:
         if self.start_kind == "unavailable" and (self.writes or self.applies):
             self.fail("I9", f"a sweep wrote while the settings were unavailable: {self.writes} {self.applies}")
         if self.start_kind == "damaged":
-            record_writes = [w for w in self.writes if w[1] == inv.RECORD_KEY]
-            if len(record_writes) > 1:
-                self.fail(
-                    "I6",
-                    f"a damaged record was written {len(record_writes)}x in one sweep (the recovery makes ONE final write): {self.writes}",
-                )
+            for setting in (inv.RECORD_KEY, inv.RECORD6_KEY):
+                record_writes = [w for w in self.writes if w[1] == setting]
+                if len(record_writes) > 1:
+                    self.fail(
+                        "I6",
+                        f"a damaged record was written {len(record_writes)}x to {setting} in one sweep (the recovery makes ONE final write of each setting): {self.writes}",
+                    )
             if self.applies:
                 self.fail("I6", f"a sweep wrote to a Kea while the record was damaged: {self.applies}")
         if self.start_kind == "ok" and summary["adopted"]:
             pass
 
+    def _automatic(self, call):
+        """Run a sweep or the scheduler's job and count what IT asked of each daemon. (Q284, GD) I3 used the difference over the whole step, and a step also carries
+        riders after its operation - a person's Turn on, Turn off and Turn on again inside the window among them - whose reloads were then counted as the sweep's:
+        seed 87 with every step about kea-dhcp6 read 4 "automatic" reloads where the sweep had asked for 2."""
+        before = {h: self._counts(f) for h, f in self.physical.items()}
+        try:
+            return call()
+        finally:
+            for host, fake in self.physical.items():
+                now, was, had = self._counts(fake), before.get(host, (0, 0)), self.automatic.get(host, (0, 0))
+                self.automatic[host] = (had[0] + now[0] - was[0], had[1] + now[1] - was[1])
+
     def op_sweep(self):
-        summary = inv.sweep(now=self.now)
+        summary = self._automatic(lambda: inv.sweep(now=self.now))
         self.say(
             f"sweep -> restored={summary['restored']} adopted={summary['adopted']} errors={len(summary['errors'])}"
         )
         self._sweep_checks(summary)
 
     def op_sweep_full(self):
-        summary = inv.sweep(now=self.now, full=True)
+        summary = self._automatic(lambda: inv.sweep(now=self.now, full=True))
         self.say(
             f"sweep(full) -> restored={summary['restored']} adopted={summary['adopted']} errors={len(summary['errors'])}"
         )
@@ -1420,7 +1516,7 @@ class Walk:
             self.i1_open = False  # a full scan with a healthy database and every Kea answering has had its chance to take responsibility
 
     def op_job(self):
-        summary = inv.run_sweep_job()
+        summary = self._automatic(inv.run_sweep_job)
         self.say(f"job -> restored={summary['restored']} adopted={summary['adopted']} errors={len(summary['errors'])}")
         self._sweep_checks(summary)
 
@@ -1442,7 +1538,9 @@ class Walk:
             # a person who restores the Kea BY HAND (file and daemon) and then presses Forget. For a server Jen no longer has (`removed`) Jen cannot look, so
             # Forget there is exactly the person's word: the walk never gives it without having done the work
             fake = self.physical[host]
-            fake.file, fake.loaded = copy.deepcopy(self.original[host]), copy.deepcopy(self.original[host])
+            fake.file = copy.deepcopy(self.original[host])
+            if not fake.stopped:  # (Q284) a stopped daemon runs nothing; started, it reads the file the person restored
+                fake.loaded = copy.deepcopy(self.original[host])
             fixed = True
         if host is not None:
             self.armed.pop(host, None)  # Forget is the person taking the session over
@@ -1464,7 +1562,12 @@ class Walk:
             self.say("acknowledge: skipped - a person checks every Kea by hand first, and one is at DEBUG")
             return
         all_subnets = self.rng.random() < 0.85
-        raw_before = self.world.store.get(inv.RECORD_KEY, "")
+        raw_before = stored_raw(self.world.store)
+        unreadable = [
+            (setting, raw)
+            for (setting, service), raw in zip(STORES, raw_before, strict=True)
+            if half_state(raw, service)[0] != "ok"
+        ]
         out = inv.acknowledge_damaged("alice", all_subnets=all_subnets)
         rows = (
             self.audits("INVESTIGATION_LOGGING_RECORD_ACKNOWLEDGED")
@@ -1475,11 +1578,29 @@ class Walk:
         if rows != (1 if out else 0):
             self.fail("I5", f"acknowledge_damaged returned {out} and wrote {rows} audit row(s)")
         if out:
-            if self.world.store.get(inv.RECORD_KEY) != "" or (raw_before and not self.world.store.get(inv.DAMAGED_KEY)):
-                self.fail(
-                    "I5", "an acknowledged record was not replaced by the empty one, or the old value was not kept"
-                )
-        elif self.world.store.get(inv.RECORD_KEY, "") != raw_before:
+            # (Q284) every half that could not be read is empty now and its old value is kept; a half that read is as it was
+            for setting, raw in unreadable:
+                if self.world.store.get(setting) != "" or (raw and not self.world.store.get(KEPT[setting])):
+                    self.fail(
+                        "I5",
+                        f"an acknowledged record ({setting}) was not replaced by the empty one, or the old value was not kept",
+                    )
+            if self.raw_state()[0] != "ok":
+                self.fail("I5", "an acknowledged record is still one that cannot be read")
+            for (setting, _service), raw in zip(STORES, raw_before, strict=True):
+                if setting not in dict(unreadable) and self.world.store.get(setting, "") != raw:
+                    self.fail("I5", f"an acknowledgment replaced {setting}, which could be read")
+        elif stored_raw(self.world.store) != raw_before and not (
+            # kea-dhcp6's unreadable half is emptied (its value kept) BEFORE the one transaction that carries the decision; with that transaction refused the record
+            # is still unreadable and the decision is still not made - only what was unreadable changed
+            unreadable
+            and self.raw_state()[0] != "ok"
+            and all(
+                self.world.store.get(setting, "") == raw
+                or (setting == inv.RECORD6_KEY and self.world.store.get(KEPT[setting]))
+                for (setting, _service), raw in zip(STORES, raw_before, strict=True)
+            )
+        ):
             self.fail("I5", "a refused acknowledgment changed the record")
         if self.start_kind == "unavailable" and out:
             self.fail("I9", "an acknowledgment succeeded while the settings were unavailable")
@@ -1861,7 +1982,7 @@ class Walk:
             or (api is not None and has_marker(api.loaded))
             or host_session
         )
-        raw_before = self.world.store.get(inv.RECORD_KEY, "")
+        raw_before = stored_raw(self.world.store)
         applies_before = len(self.applies)
         self.held_refuses(server, choice, raw_before)
         asked_before = set(self.kea_asked)
@@ -1882,7 +2003,7 @@ class Walk:
                 f"the log output of server {server['id']} was changed (ok={out['ok']}, code={out['code']}, writes on the wire={self.applies[applies_before:]}) while investigation "
                 f"logging is on or unresolved there (record {state}, entry={str(server['id']) in everything}, file marker={has_marker(fake.file)}, host session={host_session})",
             )
-        if self.world.store.get(inv.RECORD_KEY, "") != raw_before:
+        if stored_raw(self.world.store) != raw_before:
             self.fail(
                 "I15", f"changing the log output of server {server['id']} changed the stored investigation record"
             )
@@ -1904,12 +2025,12 @@ class Walk:
             or turned["ok"]
             or turned["lines"] != busy
             or len(self.applies) != applies_before
-            or self.world.store.get(inv.RECORD_KEY, "") != raw_before
+            or stored_raw(self.world.store) != raw_before
         ):
             self.fail(
                 "I16",
                 f"with the logger of server {server['id']} held: the change answered {change['code']}, the turn-on answered ok={turned['ok']} {turned['lines']}, "
-                f"writes on the wire={self.applies[applies_before:]}, record changed={self.world.store.get(inv.RECORD_KEY, '') != raw_before}",
+                f"writes on the wire={self.applies[applies_before:]}, record changed={stored_raw(self.world.store) != raw_before}",
             )
 
     def op_turn_on_of_an_api_server(self):
@@ -2072,6 +2193,12 @@ class Walk:
         for host, fake in self.physical.items():
             if not kea_takes(fake.file, fake.service) or not kea_takes(fake.loaded, fake.service):
                 self.fail("I18", f"the Kea at {host} holds a configuration it does not take (an empty `loggers` list)")
+        # I23 (Q284, M3) - nothing of Jen or of the host starts a daemon its operator stopped: the host's restore puts the FILE back and leaves it stopped, and
+        # once the host has ANSWERED Jen that it closed the session as `not-running` Jen's restore of that session asks nothing of the daemon (an entry Jen holds
+        # no arm for is restored without asking the host: `FakeKea._started_by`)
+        for host, fake in self.physical.items():
+            if fake.started:
+                self.fail("I23", f"the daemon at {host}, stopped by its operator, was started by {fake.started}")
         # I21 - one daemon's call never carries the other's file or section
         if self.cross is not None:
             cross, self.cross = self.cross, None
@@ -2096,18 +2223,20 @@ class Walk:
                 "I2",
                 f"_record() says damaged={rec['damaged']} unavailable={rec.get('unavailable')}; the stored value says {kind}",
             )
-        raw = self.world.store.get(inv.RECORD_KEY, "")
-        if (
-            self.prev_kind == "damaged"
-            and self.prev_raw
-            and raw != self.prev_raw
-            and not self.exempt_i7
-            and not self.world.store.get(inv.DAMAGED_KEY)
-        ):
-            self.fail(
-                "I2",
-                f"a damaged record {self.prev_raw!r} was overwritten and its value was not kept in {inv.DAMAGED_KEY}",
-            )
+        raw = stored_raw(self.world.store)
+        if self.prev_kind == "damaged" and not self.exempt_i7:
+            # (Q284) asked of each setting: the half that could not be read is the one whose value is owed, in its own `.damaged`
+            for (setting, service), was, now in zip(STORES, self.prev_raw or ("", ""), raw, strict=True):
+                if (
+                    was
+                    and now != was
+                    and half_state(was, service)[0] != "ok"
+                    and not self.world.store.get(KEPT[setting])
+                ):
+                    self.fail(
+                        "I2",
+                        f"a damaged record {was!r} ({setting}) was overwritten and its value was not kept in {KEPT[setting]}",
+                    )
         # I9 - nothing is written while the settings cannot be read
         if kind == "unavailable" and self.start_kind == "unavailable" and (self.writes or self.applies):
             self.fail("I9", f"writes while the settings were unavailable: {self.writes} {self.applies}")
@@ -2181,6 +2310,10 @@ class Walk:
                         "I7",
                         f"the entry for server {sid} ({host}) was dropped while that Kea is at investigation DEBUG",
                     )
+                if fake._closed_as_not_running() and not at_debug(fake.file):
+                    # (Q284, M3) the one drop that rests on the HOST's evidence, not the daemon's answer: the host restored the file and found no daemon running.
+                    # There is no daemon to see restored, and when one is started it reads the restored file.
+                    continue
                 if host not in self.answered_get and self.op not in ("forget",):
                     self.fail(
                         "I7",
@@ -2304,6 +2437,12 @@ class Walk:
                 state is not None
                 and state["restored_at"]
                 and state.get("evidence") not in ("config-get", "log", "process")
+                # (Q284, build 25) the one more completion: no daemon was running - beside `how: "nothing"` and the unit's state, never beside another
+                and not (
+                    state.get("evidence") == "not-running"
+                    and state.get("how") == "nothing"
+                    and state.get("unit_state") in ("inactive", "failed")
+                )
             ):
                 self.fail("I11", f"the Kea host at {host} recorded a restore without evidence: {state}")
 
@@ -2363,10 +2502,11 @@ class Walk:
                 )
             if fake is None or life.get("db_failed") or self.op not in ("sweep", "sweep_full", "job"):
                 continue
-            now = self._counts(fake)
-            then = self.start_counts[life["host"]]
-            life["auto_restarts"] += now[0] - then[0]
-            life["auto_reloads"] += now[1] - then[1]
+            restarts, reloads = self.automatic.get(
+                life["host"], (0, 0)
+            )  # the sweep's own, never a rider's of the same step
+            life["auto_restarts"] += restarts
+            life["auto_reloads"] += reloads
             if life["auto_restarts"] > 2:
                 self.fail(
                     "I3",
@@ -2377,6 +2517,21 @@ class Walk:
                     "I3",
                     f"server {sid} ({life['host']}): the sweep asked for {life['auto_reloads']} config-reloads for one entry (allowed {inv.RELOAD_TRIES})",
                 )
+
+
+#: (Q284, GD) The share of kea-dhcp6 steps the counts and the pinned seeds of this file were taken at.
+DEFAULT_V6_SHARE = 0.3
+_ENV_V6_SHARE = Walk.V6_SHARE  # what `JEN_MODEL_V6_SHARE` asked for, read before any test changes the class attribute
+
+
+def only_at_the_default_share():
+    """A test that COUNTS walks (how many of N seeds go red with a rule taken away) or PINS one (seed 0 composes this sequence) is about the walks drawn at the default
+    share of kea-dhcp6 steps: another share draws other walks, and such a test then says nothing about the product. It skips there, saying so; the walk itself
+    (`TestTheWalk`) and every invariant run at any share."""
+    if _ENV_V6_SHARE != DEFAULT_V6_SHARE:
+        pytest.skip(
+            f"counts or pins walks drawn at JEN_MODEL_V6_SHARE={DEFAULT_V6_SHARE}; this run is at {_ENV_V6_SHARE:g}, whose walks are other walks"
+        )
 
 
 @pytest.fixture
@@ -2623,6 +2778,9 @@ class TestTheApiWriteCannotLandOverTheHostsRestore:
         monkeypatch.setattr(
             FakeKea, "REVERIFY", False
         )  # the host that does not keep verifying (build 18): the fake's own switch, not a replaced method (Q216 BF1)
+        monkeypatch.setattr(
+            Walk, "STOP_SHARE", 0.0
+        )  # (Q284) the count below is of the walks drawn before the operator stopped daemons: one landing in sixty
         monkeypatch.setattr(Walk, "API_WRITE_SHARE", 0.5)
         monkeypatch.setattr(
             Walk, "EXTEND_SHARE", 0.0
@@ -2705,6 +2863,7 @@ class TestTurningLoggingOnNeverTakesAChangeOutOfAnApiDaemon:
             TestTurningLoggingOnNeverTakesAChangeOutOfAnApiDaemon.UNANSWERED.append(seed)
 
     def test_without_must_answer_the_walk_finds_the_silent_daemon(self):
+        only_at_the_default_share()
         red = TestTurningLoggingOnNeverTakesAChangeOutOfAnApiDaemon.UNANSWERED
         print(f"MODEL I14 MUTATION (must_answer): {len(red)} of 24 seeds red: {red}")
         assert red, "no walk of the 24 reached a turn-on over a daemon whose config-get is silent"
@@ -2965,6 +3124,7 @@ class TestKeaDhcp6BesideKeaDhcp4:
         )
 
     def test_each_rule_taken_away_goes_red_on_its_own_invariant_often_enough_to_mean_something(self):
+        only_at_the_default_share()
         red = TestKeaDhcp6BesideKeaDhcp4.RED
         floors = {"I18": 8, "I19": 3, "I20": 10, "I21 (disarm)": 4, "I21 (path)": 12, "I22": 5}
         for name, floor in floors.items():
@@ -3531,13 +3691,16 @@ class TestTheWalkWouldHaveCaught:
 
 
 def _stored_servers(world):
-    raw = world.store.get(inv.RECORD_KEY, "")
-    if not raw:
-        return {}
-    try:
-        return json.loads(raw).get("servers", {})
-    except ValueError:
-        return {}
+    """The sessions the two settings hold; a kea-dhcp6 one under `<id>:dhcp6` (Q284: nothing stored carries that handle)."""
+    out = {}
+    for (setting, service), raw in zip(STORES, stored_raw(world.store), strict=True):
+        try:
+            half = json.loads(raw).get("servers", {}) if raw else {}
+        except ValueError:
+            half = {}
+        assert setting in KEPT and not any(":" in str(k) for k in half), half
+        out.update({(k if service == "dhcp4" else f"{k}:dhcp6"): v for k, v in half.items()})
+    return out
 
 
 # ── what the walk found on this code (v5.68.0-beta.28), each pinned as the sequence that exposed it ───────────────────────────────────────────────
@@ -3627,6 +3790,7 @@ class TestWhatTheWalkFound:
         """Q216 BF1. The two tests around this one replay the sequence by hand; the walk composes it: `op_turn_on_again_inside_the_window` (a session turned off, the clock inside the old deadline + 15
         minutes, a new turn-on) with the fault `tick_between_write_and_arm`, and I12 says the session Jen armed is intact before its own deadline. Seed 0 with the window raised to one step in two is
         red on I12 under build 19's rule (presence of a marker) and green under build 20's."""
+        only_at_the_default_share()
         monkeypatch.setattr(Walk, "WINDOW_SHARE", 0.5)
         with monkeypatch.context() as old:
             old.setattr(FakeKea, "_reverify", _build19_reverify)
@@ -3817,3 +3981,162 @@ class TestTheDaemonsAnswerIsTheEvidence:
             f"MODEL I11 MUTATION: {len(TestTheDaemonsAnswerIsTheEvidence.RED)} of 60 seeds red: {TestTheDaemonsAnswerIsTheEvidence.RED}"
         )
         assert len(TestTheDaemonsAnswerIsTheEvidence.RED) >= 1, TestTheDaemonsAnswerIsTheEvidence.RED
+
+
+class TestADaemonItsOperatorStoppedIsLeftStopped:
+    """Q284 (M3, I23; helper build 25). A daemon the operator stopped during a session is left stopped by the Kea host: the file is restored and the host's record
+    closed with `how: "nothing"`, `evidence: "not-running"` and the unit's state. Measured with Jen on such a host before this Q: Turn off answered "The Kea host
+    had already put the logger back." / "Jen could not read Kea's running log level", KEPT the entry, and the next sweep asked for a restart - which STARTED the
+    daemon. The sequences are pinned by name here; the walk composes them (`Walk._operator`, I23) and the two mutation checks say it would notice."""
+
+    RED: dict = {}
+    SEEDS = 24
+
+    @staticmethod
+    def _on(world, service):
+        world.store["ipv6_enabled"] = "true"
+        out = inv.turn_on(world.servers[0], 15, actor="alice", service=service)
+        assert out["ok"], out
+        return (world.daemons6 if service == "dhcp6" else world.daemons)[1], out["until"]
+
+    @staticmethod
+    def _asked_of_the_daemon(kea, since):
+        return [c for c in kea.calls[since:] if not c.startswith("host:")]
+
+    @pytest.mark.parametrize("service", ["dhcp4", "dhcp6"])
+    @pytest.mark.parametrize("failed", [False, True])
+    def test_stopped__the_hosts_timer_closes_the_session__the_sweep_drops_the_entry_and_starts_nothing(
+        self, world, monkeypatch, service, failed
+    ):
+        kea, until = self._on(world, service)
+        kea.stop_daemon(failed=failed)
+        due = ed._parse_until(until) + timedelta(seconds=30)
+        monkeypatch.setattr(inv, "_now", lambda: due)
+        assert kea.host_tick() == (True, "nothing", "")
+        state = kea.helper_state
+        assert (state["how"], state["evidence"], state["unit_state"]) == (
+            "nothing",
+            "not-running",
+            "failed" if failed else "inactive",
+        )
+        assert not at_debug(kea.file)
+        mark = len(kea.calls)
+        summary = inv.sweep(now=due)
+        assert summary["errors"] == [] and len(summary["restored"]) == 1, summary
+        assert inv._record()["servers"] == {}
+        assert kea.stopped and kea.started == []
+        assert self._asked_of_the_daemon(kea, mark) == [], (
+            "nothing is asked of a daemon that is not running: no config-get, no reload, no restart"
+        )
+        audit = [a for a in world.store.get("_audit", []) if a[0] == "INVESTIGATION_LOGGING_OFF"]
+        assert audit and "restored by the sweep (nothing)" in audit[-1][-1]
+        for _ in range(3):  # and the sweeps after it have nothing to finish
+            assert inv.sweep(now=due + timedelta(minutes=1))["restored"] == []
+        assert kea.stopped and kea.started == []
+
+    @pytest.mark.parametrize("service", ["dhcp4", "dhcp6"])
+    @pytest.mark.parametrize("failed", [False, True])
+    def test_stopped__turn_off__the_host_restores_the_file_and_jen_says_so_in_these_words(self, world, service, failed):
+        kea, _until = self._on(world, service)
+        kea.stop_daemon(failed=failed)
+        mark = len(kea.calls)
+        out = inv.turn_off(world.servers[0], actor="alice", service=service)
+        said = "The Kea host put the logger back in the file; the daemon was not running and was left stopped."
+        assert out["ok"] and out["lines"] == [said + (" Its unit had failed." if failed else "")], out
+        assert inv._record()["servers"] == {} and not at_debug(kea.file)
+        assert kea.stopped and kea.started == [] and self._asked_of_the_daemon(kea, mark) == []
+        kea.start_daemon()  # the operator's own start: the daemon reads the restored file
+        assert not at_debug(kea.loaded)
+
+    def test_stopped__the_timer_first__then_turn_off__reads_the_hosts_record_once_and_says_the_same(
+        self, world, monkeypatch
+    ):
+        kea, until = self._on(world, "dhcp4")
+        kea.stop_daemon(failed=True)
+        due = ed._parse_until(until) + timedelta(seconds=30)
+        monkeypatch.setattr(inv, "_now", lambda: due)
+        assert kea.host_tick()[0]
+        mark = len(kea.calls)
+        out = inv.turn_off(world.servers[0], actor="alice")
+        assert out["ok"] and out["lines"] == [inv.LEFT_STOPPED + inv.UNIT_HAD_FAILED], out
+        assert kea.calls[mark:].count("host:disarm") == 1 and kea.calls[mark:].count("host:status") == 1
+        assert self._asked_of_the_daemon(kea, mark) == [] and kea.stopped and inv._record()["servers"] == {}
+
+    def test_a_record_the_database_does_not_drop_is_dropped_by_the_next_sweep_and_still_nothing_is_started(self, world):
+        kea, _until = self._on(world, "dhcp4")
+        kea.stop_daemon()
+        world.db["fails"] = lambda value: True
+        out = inv.turn_off(world.servers[0], actor="alice")
+        assert out["ok"] and out["lines"][0] == inv.LEFT_STOPPED and "the next sweep does" in out["lines"][1]
+        assert list(inv._record()["servers"]) == ["1"]
+        world.db["fails"] = None
+        inv.sweep(now=NOW + timedelta(minutes=1))
+        assert inv._record()["servers"] == {} and kea.stopped and kea.started == []
+
+    def test_control__a_running_daemon_is_restored_as_ever(self, world):
+        kea, _until = self._on(world, "dhcp4")
+        out = inv.turn_off(world.servers[0], actor="alice")
+        assert out["ok"] and out["lines"] == ["The Kea host put the logger back and told Kea to re-read its config."]
+        assert "config-get" in kea.calls and not kea.stopped
+
+    def test_control__the_host_before_build_25_starts_it__which_is_what_the_fake_counts(self, world, monkeypatch):
+        kea, until = self._on(world, "dhcp4")
+        kea.leaves_stopped = False
+        kea.stop_daemon()
+        monkeypatch.setattr(inv, "_now", lambda: ed._parse_until(until) + timedelta(seconds=30))
+        kea.host_tick()
+        assert kea.started == ["host"] and not kea.stopped
+
+    def _walk(self, name, seed, walk_world, monkeypatch, mutate):
+        monkeypatch.setattr(Walk, "STOP_SHARE", 0.25)
+        walk = walk_world(seed, STEPS)
+        mutate(walk)
+        try:
+            walk.run()
+        except InvariantViolated as red:
+            self.RED.setdefault(name, []).append((seed, str(red).split(" violated")[0].split()[-1]))
+
+    @pytest.mark.parametrize("seed", range(SEEDS))
+    def test_the_walk_with_many_stops_is_green(self, seed, walk_world, monkeypatch):
+        monkeypatch.setattr(Walk, "STOP_SHARE", 0.25)
+        walk = walk_world(seed, STEPS)
+        walk.run()
+        self.RED.setdefault("ran", []).append(
+            (sum("OPERATOR stops" in x for x in walk.log), sum("how=nothing" in x for x in walk.log))
+        )
+
+    @pytest.mark.parametrize("seed", range(SEEDS))
+    def test_i23_is_red_when_jen_does_not_read_the_hosts_not_running(self, seed, walk_world, monkeypatch):
+        """Jen as it was before Q284: the host's `not-running` is read as any other completion."""
+        self._walk(
+            "jen",
+            seed,
+            walk_world,
+            monkeypatch,
+            lambda walk: monkeypatch.setattr(inv, "_host_left_stopped", lambda server, entry, reply: None),
+        )
+
+    @pytest.mark.parametrize("seed", range(SEEDS))
+    def test_i23_is_red_when_the_host_restarts_a_daemon_that_was_not_running(self, seed, walk_world, monkeypatch):
+        """The helper before build 25: its fallback restart starts the daemon."""
+
+        def old_helper(walk):
+            for fake in walk.physical.values():
+                fake.leaves_stopped = False
+
+        self._walk("host", seed, walk_world, monkeypatch, old_helper)
+
+    def test_each_goes_red_on_i23_often_enough_to_mean_something(self):
+        only_at_the_default_share()
+        ran = self.RED.get("ran", [])
+        print(
+            f"MODEL I23: {len(ran)} walks, {sum(a for a, _b in ran)} stops, {sum(b for _a, b in ran)} sessions the host closed as not-running"
+        )
+        assert sum(b for _a, b in ran) >= 10, ran
+        for name, floor in (("jen", 2), ("host", 6)):
+            seeds = self.RED.get(name, [])
+            own = [seed for seed, which in seeds if which == "I23"]
+            print(
+                f"MODEL I23 MUTATION ({name}): {len(own)} of {self.SEEDS} seeds red on I23: {own}; red on another invariant: {[x for x in seeds if x[1] != 'I23']}"
+            )
+            assert len(own) >= floor, (name, seeds)

@@ -2188,33 +2188,69 @@ def check_ha6_in_the_loop(srv, probe) -> str:
 
     if len(extensions.KEA_SERVERS or []) < 2 or not probe.get("configured") or not probe.get("up"):
         _kea.forget_ha6(srv)
+        _ha.forget_look(srv, "dhcp6")
         return "asked-not"
     try:
         reply = __kea_command("ha-heartbeat", service="dhcp6", server=srv)
         state = heartbeat_state(srv, reply, " (kea-dhcp6)")
         args = _kea.ha_arguments(reply)
-        if args is not None:
+        told = state
+        if args is not None and state:
             # (Q283, F2) one `status-get` beside the heartbeat, only for a steady state: is the partner answering? (a heartbeat's `partner-state` is not carried by kea-dhcp6)
-            ha = _ha.ha_status(srv, "dhcp6") if state in _ha.STEADY_STATES else None
+            # (Q284, FI, FZ) `kea_ha.look` sends it and decides what this look says: None for a `status-get` nobody answered (what was remembered stays,
+            # nothing is announced) and for a partner unavailable on fewer than `INTERIM_LOOKS` consecutive looks
+            told = _ha.look(srv, state, "dhcp6")
+        elif args is None:
+            _ha.forget_look(srv, "dhcp6")
+        if args is not None:
             _kea.remember_ha6(
                 srv,
                 state=_kea.ha_text(args, "state", "unknown"),
                 partner=_kea.ha_text(args, "partner-state", ""),
                 member=True,
-                partner_unreachable=_ha.partner_unreachable(ha),
+                partner_unreachable=_ha.reading(srv, "dhcp6")["unreachable"],
             )
-            state = _ha.effective_state(state, ha)
         else:
             # Kea's own "no such command" (result 2, no `transport`): the HA hook is not loaded in kea-dhcp6; any other answer is no answer
             no_hook = isinstance(reply, dict) and not reply.get("transport") and reply.get("result") == 2
             _kea.remember_ha6(srv, state=None, partner=None, member=False if no_hook else None)
         if not state:
             return "no-state"
-        return ha_state_alert_in_the_loop(srv, state, "dhcp6")
+        if told is None:
+            return "waited"
+        return ha_state_alert_in_the_loop(srv, told, "dhcp6")
     except Exception as e:
         _kea.forget_ha6(srv)
+        _ha.forget_look(srv, "dhcp6")
         logger.error(f"kea-dhcp6 HA check error ({srv.get('name')}): {type(e).__name__}")
         return "failed"
+
+
+def check_ha4_in_the_loop(srv, srv_up) -> str:
+    """(Q284) kea-dhcp4's HA state of ONE server, as `check_alerts` asks it on every pass (it was written inline there): one heartbeat of a server that
+    answered `version-get`, where there is more than one server, and `kea_ha.look` for what this look says. An answer with no state is no state: nothing is
+    checked and the stored record is not touched. Returns what the check did, "asked-not" when nothing was sent, "no-state", or "waited" when this look
+    announces nothing (a `status-get` nobody answered: FI; a partner unavailable on fewer than `kea_ha.INTERIM_LOOKS` consecutive looks: FZ)."""
+    from jen.services import kea_ha as _ha
+
+    if not srv_up or len(extensions.KEA_SERVERS or []) < 2:
+        _ha.forget_look(srv)
+        return "asked-not"
+    # (Q240, AY8) an answer with no `state` used to be the state "": announced as a change to nothing, stored, and announced back
+    ha_state = heartbeat_state(srv, __kea_command("ha-heartbeat", server=srv))
+    if not ha_state:
+        _ha.forget_look(srv)
+        return "no-state"
+    try:
+        # (Q283, F2) a steady state beside a partner that does not answer is announced as `<state> (partner unavailable)`: one `status-get`, asked only for a steady state
+        told = _ha.look(srv, ha_state)
+    except Exception as e:
+        _ha.forget_look(srv)
+        logger.error(f"HA check error ({srv.get('name')}): {type(e).__name__}")
+        return "failed"
+    if told is None:
+        return "waited"
+    return ha_state_alert_in_the_loop(srv, told)
 
 
 def _pool6_key(key):
@@ -2714,16 +2750,7 @@ def check_alerts():
                     last_kea_status[srv_id] = srv_up
 
                     # ── HA state monitoring ──
-                    if srv_up and len(extensions.KEA_SERVERS) > 1:
-                        # (Q240, AY8) an answer with no `state` used to be the state "": announced as a change to nothing, stored, and announced back
-                        ha_state = heartbeat_state(srv, __kea_command("ha-heartbeat", server=srv))
-                        if ha_state:
-                            # (Q283, F2) a steady state beside a partner that does not answer is announced as `<state> (partner unavailable)`: one `status-get`, asked only for a steady state
-                            from jen.services import kea_ha as _ha
-
-                            if ha_state in _ha.STEADY_STATES:
-                                ha_state = _ha.effective_state(ha_state, _ha.ha_status(srv))
-                            ha_state_alert_in_the_loop(srv, ha_state)
+                    check_ha4_in_the_loop(srv, srv_up)
                 # (Q278) kea-dhcp6 of every server, at the same cadence and only while IPv6 is on
                 check_kea6_servers_in_the_loop()
                 time.sleep(5)

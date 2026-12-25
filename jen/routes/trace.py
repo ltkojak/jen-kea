@@ -70,25 +70,34 @@ def _log_path6(server: dict | None, read: bool) -> str:
 
 def _v6_subjects(raw_values: list[str]) -> tuple[list[str], list[str], str]:
     """(DUIDs as lowercase hex, IPv6 addresses, error sentence) of the `duid` values of the query: a DUID in any spelling (`duid:` prefix, colons, hyphens, any case) or an
-    IPv6 address. Each value may hold several, separated by commas or spaces. The error is "" when every item was one or the other."""
+    IPv6 address. Each value may hold several, separated by commas or spaces. The error is "" when every item was one or the other.
+
+    (Q284, T6) What an item is, is `client_subject.detect_kind`'s answer - the detector `/client` and the search box use - read the way Explain's DHCPv6 field reads
+    it (lane E of the same Q): `duid:` in front is always a DUID; text the detector reads as an IPv6 address is an address, except eight colon-separated hex pairs,
+    which are a legal 8-byte DUID as well and are refused with both spellings; anything else is a DUID when it is written as one (hex, or hex pairs with `:` or
+    `-`). A word of hex letters in groups that are not pairs (`decade-face`) is a hostname and is refused. This function had a detector of its own, which
+    searched the eight pairs as an address and took the word as a DUID."""
     duids: list[str] = []
     addrs: list[str] = []
     for raw in raw_values:
         for item in re.split(r"[,\s]+", raw.strip()):
             if not item:
                 continue
-            if item.lower().startswith("duid:"):
-                item = item[5:]
-            try:
-                ip = ipaddress.ip_address(item)
-            except ValueError:
-                ip = None
-            if ip is not None and ip.version == 6:
-                addrs.append(str(ip))
-                continue
-            body = __trace6.norm_duid(re.sub(r"[:\-. ]", "", item))
-            if ip is None and 4 <= len(body) <= 260 and all(ch in "0123456789abcdef" for ch in body):
-                duids.append(body)
+            kind, value = __subject.detect_kind(item)
+            if not item.lower().startswith("duid:"):
+                if kind == "ipv6" and __subject.EIGHT_PAIRS.match(item):
+                    return (
+                        [],
+                        [],
+                        f"{item} can be read as a DUID of 8 bytes and as an IPv6 address. Write duid:{item} for the DUID, or "
+                        f"{ipaddress.IPv6Address(item).compressed} for the address.",
+                    )
+                if kind == "ipv6":
+                    addrs.append(str(ipaddress.ip_address(value)))
+                    continue
+                kind, value = __subject.detect_kind("duid:" + item) if __subject.DUID_WRITTEN.match(item) else ("", "")
+            if kind == "duid" and len(value) % 2 == 0 and 2 <= len(value) // 2 <= 130:
+                duids.append(value)
                 continue
             return (
                 [],
@@ -143,7 +152,8 @@ def _trace6(server: dict | None, duids: list[str], addrs: list[str], lines: int,
                 if log_path
                 else "Jen has no log file it may read for this server's kea-dhcp6. "
             )
-            + "If kea-dhcp6 logs to stdout or the system journal, give its logger a file output under /var/log/kea (Doctor shows the lines to paste); "
+            # (Q284, FP) no "Doctor shows the lines to paste" here: the Doctor reads kea-dhcp4's logger only
+            + "If kea-dhcp6 logs to stdout or the system journal, give its logger a file output under /var/log/kea; "
             "if it logs elsewhere under /var/log, set the log path under Settings → Kea → SSH (dhcp6_log_path)."
         )
     elif not res["ok"]:
@@ -154,10 +164,9 @@ def _trace6(server: dict | None, duids: list[str], addrs: list[str], lines: int,
         if log_lines and not __trace6.count_lines6(log_lines):
             v6["error"] = __trace6.unreadable_note6(len(log_lines))
         else:
-            events = __trace6.parse_lines6(log_lines, duid=duids, address=addrs[0] if addrs else None)
-            for extra in addrs[1:]:
-                events += __trace6.parse_lines6(log_lines, address=extra)
-            events = sorted({id(e): e for e in events}.values(), key=lambda e: e["ts"])
+            # (Q284, T6) ONE reading of the lines for every DUID and address asked: a line of the file is one event. (It was one reading for each address,
+            # put together by `id(e)` - and each reading makes its events anew, so two addresses of one client showed every line twice.)
+            events = __trace6.parse_lines6(log_lines, duid=duids, address=addrs)
             v6["groups"] = list(reversed(__trace6.group_packets6(events)))
             v6["total_events"] = len(events)
             v6["note"] = __trace6.visibility_note6(events, len(log_lines))

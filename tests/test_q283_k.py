@@ -256,6 +256,43 @@ class TestTheHostClientTakesAService:
         assert "build 24" in kea_host.investigation_status(self.SERVER, "dhcp6")["detail"]
 
 
+class TestARefusalOfThePathIsNotCalledAnOldHelper:
+    """Q284 (FU, K5). A helper that knows kea-dhcp6 (build 24 or newer: its reply says its build) and answers `not-allowed` refused the PATH. Jen said "older than build 24 - press
+    Update helper" for it, and no update changes a wall."""
+
+    wire = TestTheHostClientTakesAService.wire
+    SERVER = TestTheHostClientTakesAService.SERVER
+
+    @pytest.mark.parametrize("build", [24, 25, 31])
+    @pytest.mark.parametrize("op", ["arm", "disarm"])
+    def test_a_host_at_build_24_or_newer_that_refuses_kea_dhcp6_refused_the_path(self, wire, monkeypatch, op, build):
+        _sent, replies = wire
+        monkeypatch.setattr(kea_host, "_conf_path", lambda server, service: "/etc/kea/dhcp4-prod.conf")
+        replies.append({"ok": False, "error": "not-allowed", "helper_version": 7, "helper_build": build})
+        args = (self.SERVER, UNTIL, {"created": True}) if op == "arm" else (self.SERVER,)
+        out = getattr(kea_host, f"investigation_{op}")(*args, service="dhcp6")
+        assert out["ok"] is False and out["code"] == "error" and out["reason"] == "not-allowed"
+        assert out["detail"] == kea_host.HELPER_REFUSES_PATH.format(path="/etc/kea/dhcp4-prod.conf", daemon="kea-dhcp6")
+        assert "/etc/kea/dhcp4-prod.conf" in out["detail"] and "nothing was changed" in out["detail"]
+        assert "older than build" not in out["detail"] and "press Update helper" not in out["detail"]
+
+    @pytest.mark.parametrize("build", [18, 22, 23, None, "25", True])
+    def test_a_host_below_build_24_or_one_that_names_no_build_is_still_old(self, wire, build):
+        _sent, replies = wire
+        reply = {"ok": False, "error": "not-allowed", "helper_version": 7}
+        if build is not None:
+            reply["helper_build"] = build
+        replies.append(reply)
+        out = kea_host.investigation_disarm(self.SERVER, service="dhcp6")
+        assert out["code"] == "old" and "build 24" in out["detail"] and "Update helper" in out["detail"]
+
+    def test_kea_dhcp4s_refusal_reads_as_it_did(self, wire):
+        _sent, replies = wire
+        replies.append({"ok": False, "error": "not-allowed", "helper_version": 7, "helper_build": 25})
+        out = kea_host.investigation_disarm(self.SERVER)
+        assert out == {"ok": False, "code": "error", "detail": "not-allowed", "reason": "not-allowed"}
+
+
 class TestTheGuardAsksAboutKeaDhcp6:
     SERVER = {"id": 4, "name": "kea-d", "ssh_host": "10.0.0.4"}
 
@@ -280,11 +317,21 @@ class TestTheGuardAsksAboutKeaDhcp6:
         assert kea_host.guard_kea_write(self.SERVER, {"Dhcp6": {}}, "dhcp6") == "no, the marker"
         assert calls == [("dhcp6", {"Dhcp6": {}})]
 
-    def test_a_kea_dhcp6_write_with_no_such_function_yet_reads_as_no_session(self, inv, monkeypatch):
+    def test_a_kea_dhcp6_write_whose_question_cannot_be_asked_is_refused(self, inv, monkeypatch):
+        """(Q284, A7) Until Q284 a service without the function read as "no kea-dhcp6 session" and the write went out unjudged: the guard failed open. A question
+        that cannot be asked is a refusal, and kea-dhcp4's stand-in is not asked in its place."""
         _inv, calls = inv
         monkeypatch.delattr(_inv, kea_host.DHCP6_REFUSAL_NAME, raising=False)
-        assert kea_host.guard_kea_write(self.SERVER, {"Dhcp6": {}}, "dhcp6") == ""
+        said = kea_host.guard_kea_write(self.SERVER, {"Dhcp6": {}}, "dhcp6")
+        assert said == kea_host.GUARD_UNASKED and "refused" in said and "Nothing was changed." in said
         assert calls == []
+        with kea_host.investigation_writer(
+            service="dhcp6"
+        ):  # investigation logging's own write of that daemon is still the one way past
+            assert kea_host.guard_kea_write(self.SERVER, {"Dhcp6": {}}, "dhcp6") == ""
+        assert kea_host.guard_kea_write(self.SERVER, {"Dhcp4": {}}) == "", (
+            "kea-dhcp4's question is still there, and answered"
+        )
 
     def test_a_kea_dhcp4_write_still_goes_to_the_function_it_always_did(self, inv, monkeypatch):
         _inv, calls = inv

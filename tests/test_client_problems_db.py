@@ -1116,6 +1116,7 @@ class TestTheSweepRecordsWhetherItCanReadEachServer:
                 "last_error": "",
                 "last_path": "/var/log/kea/kea-dhcp4.log",
                 "misses": 0,
+                "clock6_assumed": False,  # Q284 (T4): no DHCPv6 problem of this server was dated with an assumed clock
             }
         ]
 

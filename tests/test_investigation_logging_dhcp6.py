@@ -28,9 +28,25 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 MODULE = ROOT / "jen" / "services" / "investigation_logging.py"
 
 
-def _stored(world):
-    raw = world.store.get(inv.RECORD_KEY, "")
+def _half(world, setting):
+    raw = world.store.get(setting, "")
     return json.loads(raw)["servers"] if raw else {}
+
+
+def _stored(world):
+    """The sessions the two settings hold, under the handles the module gives them in memory (`1`, `1:dhcp6`). (Q284, M2) What is STORED carries no such handle and
+    no entry of the second daemon: that is asserted here, on every read any test of this file makes."""
+    four, six = _half(world, inv.RECORD_KEY), _half(world, inv.RECORD6_KEY)
+    assert not any(":" in key or "service" in e for key, e in four.items()), four
+    assert all(key.isdigit() and e.get("service") == "dhcp6" for key, e in six.items()), six
+    assert ":dhcp6" not in world.store.get(inv.RECORD_KEY, "") + world.store.get(inv.RECORD6_KEY, "")
+    return {**four, **{inv._key(key, "dhcp6"): e for key, e in six.items()}}
+
+
+def _store(world, sessions):
+    """Write `sessions` (handles as `_stored` gives them) the way the module stores them."""
+    text = inv._split(sessions)
+    world.store[inv.RECORD_KEY], world.store[inv.RECORD6_KEY] = text["dhcp4"], text["dhcp6"]
 
 
 def _at_debug(kea):
@@ -65,8 +81,9 @@ def _python_files():
 
 
 class TestTheRecordKeyIsOne:
-    """D9: kea-dhcp4's key is the server id it always was (so a record written by 7.3.2 reads as it did, with no migration) and kea-dhcp6's is `<id>:dhcp6`. The shape
-    is made by `_key` and read by `_parse_key`, and by nothing else in the tree."""
+    """D9: kea-dhcp4's key is the server id it always was (so a record written by 7.3.2 reads as it did, with no migration) and kea-dhcp6's is `<id>:dhcp6` IN MEMORY
+    only (Q284, M2: stored, a kea-dhcp6 session is in a setting of its own under the server id). The shape is made by `_key` and read by `_parse_key`, and by nothing
+    else in the tree."""
 
     def test_kea_dhcp4s_key_is_the_id_as_text_and_kea_dhcp6s_adds_the_daemon(self):
         assert inv._key(2) == "2" and inv._key("2") == "2" and inv._key(2, "dhcp4") == "2"
@@ -95,21 +112,35 @@ class TestTheRecordKeyIsOne:
         assert (row["key"], row["server_id"], row["service"]) == ("1", "1", "dhcp4")
         assert inv.by_server() == {"1": {"dhcp4": row}}
 
-    def test_an_entry_of_one_daemon_under_the_other_daemons_key_is_a_damaged_record(self, world):
+    def test_an_entry_of_one_daemon_in_the_other_daemons_setting_is_a_damaged_record(self, world):
         entry = {"name": "kea-a", "until": NOW.isoformat(), "file": "debug", "daemon": "debug", "service": "dhcp6"}
-        world.store[inv.RECORD_KEY] = json.dumps({"servers": {"1": entry}})
-        assert inv._record()["damaged"]
-        world.store[inv.RECORD_KEY] = json.dumps({"servers": {"1:dhcp6": {**entry, "service": "dhcp4"}}})
-        assert inv._record()["damaged"]
         plain = {k: v for k, v in entry.items() if k != "service"}
-        world.store[inv.RECORD_KEY] = json.dumps({"servers": {"1:dhcp6": plain}})
-        assert inv._record()["damaged"], "a kea-dhcp6 key over an entry that does not say kea-dhcp6"
-        world.store[inv.RECORD_KEY] = json.dumps({"servers": {"1:dhcp6": entry}})
-        assert not inv._record()["damaged"]
+        for setting, servers, why in (
+            (inv.RECORD_KEY, {"1": entry}, "a kea-dhcp6 entry in kea-dhcp4's setting"),
+            (inv.RECORD_KEY, {"1:dhcp6": {**entry, "service": "dhcp4"}}, "a daemon that is not one"),
+            (inv.RECORD_KEY, {"1:dhcp6": plain}, "the in-memory handle, stored"),
+            (
+                inv.RECORD_KEY,
+                {"1:dhcp6": entry},
+                "the shape Q283 wrote for a day and no release carried: not converted",
+            ),
+            (inv.RECORD6_KEY, {"1": plain}, "a kea-dhcp4 entry in kea-dhcp6's setting"),
+            (inv.RECORD6_KEY, {"1:dhcp6": entry}, "the in-memory handle, stored"),
+            (inv.RECORD6_KEY, {"kea-a": entry}, "kea-dhcp6's setting is keyed by the server's integer id"),
+        ):
+            world.store.pop(inv.RECORD_KEY, None), world.store.pop(inv.RECORD6_KEY, None)
+            world.store[setting] = json.dumps({"servers": servers})
+            record = inv._record()
+            assert record["damaged"] and record["servers"] == {}, why
+            assert record["raw6" if setting == inv.RECORD6_KEY else "raw"] == world.store[setting], why
+        world.store.pop(inv.RECORD_KEY, None)
+        world.store[inv.RECORD6_KEY] = json.dumps({"servers": {"1": entry}})
+        record = inv._record()
+        assert not record["damaged"] and list(record["servers"]) == ["1:dhcp6"] and record["has6"]
 
     def test_nothing_in_the_tree_makes_or_reads_the_key_but_the_one_pair(self):
-        """The whole tree, never a file list: (a) the text `:dhcp6` is one constant in one place; (b) only `_key`, `_parse_key` and `_known` (which looks for it in an
-        unreadable record's raw text) read that constant; (c) every index into the record's `servers` map is a key the pair made - a name bound to one, `_key(...)` or
+        """The whole tree, never a file list: (a) the text `:dhcp6` is one constant in one place; (b) only `_key`, `_parse_key` and `_read_store` (which refuses a
+        STORED key that carries it: Q284) read that constant; (c) every index into the record's `servers` map is a key the pair made - a name bound to one, `_key(...)` or
         `_key_of(...)`, never an id; (d) nothing turns a key into a number; (e) no file but the module opens the record's `servers` map; (f) no file that uses the service, and no template, spells a key (`jen/services/alerts.py` keeps alert states of its own under a text of the same shape; it does not read this record)."""
         constants, readers, indexes, bad_index, numbers, outside = [], {}, 0, [], [], []
         key_names = {"key", "mine", "other"}
@@ -204,7 +235,7 @@ class TestTheRecordKeyIsOne:
             f"RECORD KEY: {indexes} indexes into the servers map, all by a made key; calls in the module: {calls}; `_KEY6` read in {sorted(readers)}"
         )
         assert constants == [("jen/services/investigation_logging.py", constants[0][1], ":dhcp6")], constants
-        assert set(readers) == {"_key", "_parse_key", "_known"}, readers
+        assert set(readers) == {"_key", "_parse_key", "_read_store"}, readers
         assert indexes >= 10 and not bad_index, bad_index
         assert not numbers, numbers
         assert not outside, outside
@@ -296,7 +327,7 @@ class TestASessionIsOneDaemons:
         assert inv.turn_on(v6.servers[0], 15)["ok"]
         stored = _stored(v6)
         stored["1:dhcp6"]["removed"] = True  # (the server was taken out of Jen by hand: Forget is then a person's word)
-        v6.store[inv.RECORD_KEY] = json.dumps({"servers": stored})
+        _store(v6, stored)
         assert not inv.forget(1, actor="alice"), "kea-dhcp4's live entry is never forgotten: it is turned off"
         assert inv.forget(1, actor="alice", service="dhcp6")
         assert list(_stored(v6)) == ["1"] and _at_debug(v6.daemons[1])
@@ -329,7 +360,7 @@ class TestKeaDhcp6NeedsJensIpv6Switch:
     whatever the switch says afterward."""
 
     SENTENCE = (
-        "Investigation logging for kea-dhcp6 needs IPv6 switched on in Jen (Settings → Kea → IPv6). Nothing was changed. "
+        "Investigation logging for kea-dhcp6 needs IPv6 switched on in Jen (Settings → Kea → Kea6 Control Plane). Nothing was changed. "
         "A kea-dhcp6 session that is already on is still shown, and is still put back at its deadline."
     )
 
@@ -483,12 +514,14 @@ class TestWhatAPersonReadsNamesTheDaemon:
 
 
 class TestTheRecoveryLooksAtKeaDhcp6:
-    """A record that cannot be read is rebuilt from every daemon the sweep may act on: kea-dhcp6 too, when Jen's IPv6 switch is on or the unreadable text names one."""
+    """A record that cannot be read is rebuilt from every daemon the sweep may act on: kea-dhcp6 too, when Jen's IPv6 switch is on or kea-dhcp6's own setting holds
+    anything at all (Q284, M2), readable or not."""
 
     def _lose_the_record(self, v6):
-        raw = v6.store[inv.RECORD_KEY]
-        v6.store[inv.RECORD_KEY] = "{broken " + raw
-        return raw
+        """Every half of the record that holds something becomes unreadable."""
+        for setting in (inv.RECORD_KEY, inv.RECORD6_KEY):
+            if v6.store.get(setting):
+                v6.store[setting] = "{broken " + v6.store[setting]
 
     def test_a_kea_dhcp6_session_is_found_again_under_its_own_key(self, v6):
         assert inv.turn_on(v6.servers[0], 15, service="dhcp6")["ok"]
@@ -498,12 +531,27 @@ class TestTheRecoveryLooksAtKeaDhcp6:
         stored = _stored(v6)
         assert list(stored) == ["1:dhcp6"] and stored["1:dhcp6"]["service"] == "dhcp6", stored
 
-    def test_with_the_switch_off_the_unreadable_text_naming_kea_dhcp6_is_enough_to_look(self, v6):
+    def test_with_the_switch_off_an_unreadable_setting_of_kea_dhcp6_is_enough_to_look(self, v6):
         assert inv.turn_on(v6.servers[0], 15, service="dhcp6")["ok"]
         self._lose_the_record(v6)
         v6.store["ipv6_enabled"] = "false"
         inv.sweep(now=NOW, full=True)
         assert list(_stored(v6)) == ["1:dhcp6"]
+        assert v6.store[inv.DAMAGED6_KEY].startswith("{broken ") and inv.DAMAGED_KEY not in v6.store, (
+            "the unreadable half is kept where its own setting says"
+        )
+
+    def test_with_the_switch_off_kea_dhcp4s_half_unreadable_and_a_kea_dhcp6_session_stored_kea_dhcp6_is_looked_at(
+        self, v6
+    ):
+        """(Q284) One half unreadable is the WHOLE record unreadable, and the rebuild must not lose the kea-dhcp6 session the readable half names."""
+        assert inv.turn_on(v6.servers[0], 15, service="dhcp6")["ok"]
+        v6.store[inv.RECORD_KEY] = "{broken"
+        v6.store["ipv6_enabled"] = "false"
+        assert inv._record()["damaged"] and inv._record()["servers"] == {}
+        inv.sweep(now=NOW, full=True)
+        assert list(_stored(v6)) == ["1:dhcp6"] and not inv._record()["damaged"]
+        assert v6.store[inv.DAMAGED_KEY] == "{broken" and inv.DAMAGED6_KEY not in v6.store
 
     def test_a_kea_dhcp6_that_does_not_answer_keeps_the_record_damaged(self, v6):
         assert inv.turn_on(v6.servers[0], 15)["ok"]

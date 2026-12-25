@@ -10,7 +10,10 @@ tests/kea_compat/test_q282_ha6.py
   `ha6_member` False.
 * `TestARealKeaDhcp6HotStandbyPair` runs only in its own step (KEA_COMPAT_HA6_RUN=1, a pair of kea-dhcp6 daemons `kea6ha-a` and `kea6ha-b` on one address, hot-standby, the HA listeners :8501 and
   :8502, KEA_COMPAT_URL6HA_A and KEA_COMPAT_URL6HA_B): the readers see `hot-standby` on both servers with the roles and scopes of part G, `ha_config` of the configuration names the pair, and after the
-  partner is shut down (Kea's own `shutdown` command) the survivor reads `partner-down` through `ha_status` and through `ha-heartbeat`.
+  partner is shut down (Kea's own `shutdown` command) the survivor reads `partner-down` through `ha_status` and through `ha-heartbeat`. (Q284, GC) Who is answered is read from the same replies
+  (`kea_ha.answering`): nobody is "without its partner" while the pair is steady; every answer the surviving PRIMARY gives between the shutdown and `partner-down` that says the partner is unavailable
+  says it "answers alone" (its own scope is still its own); `partner-down` is a state of its own and is not the state between. The standby's half (scopes `[]`, nobody answered) is measured on pairs
+  with clients in `tests/vectors/q284_ha_scopes.json`: this step has no client and its survivor is the primary.
 
 A document and the reply of a daemon are never printed whole: a `config-get` reply can carry a password.
 """
@@ -122,6 +125,8 @@ class TestARealKeaDhcp6HotStandbyPair:
         assert status_a["remote"]["role"] == "standby" and status_a["remote"]["state"] == "hot-standby"
         assert status_a["remote"]["in_touch"] is True
         assert status_b["remote"]["role"] == "primary" and status_b["remote"]["state"] == "hot-standby"
+        assert not kea_ha.partner_unreachable(status_a) and not kea_ha.partner_unreachable(status_b)
+        assert kea_ha.answering(status_a) == "" and kea_ha.answering(status_b) == ""
 
     def test_02_ha_config_of_the_configuration_names_the_pair(self):
         a = server(URL_A, 1, "ha6a")
@@ -149,10 +154,18 @@ class TestARealKeaDhcp6HotStandbyPair:
         a = server(URL_A, 1, "ha6a")
         shutdown = own.post(URL_B, "shutdown")
         assert shutdown.get("result") == 0, own.brief(shutdown)
-        down = wait_for(
-            lambda: kea_ha.ha_status(a, "dhcp6"), lambda s: bool(s) and s["local"]["state"] == "partner-down"
-        )
+        seen = []
+
+        def read():
+            seen.append(kea_ha.ha_status(a, "dhcp6"))
+            return seen[-1]
+
+        down = wait_for(read, lambda s: bool(s) and s["local"]["state"] == "partner-down")
         assert down and down["local"]["state"] == "partner-down", down
+        # (Q284, GC) the state between, when a poll caught it: the primary keeps its own scope, so it answers alone; and partner-down is not that state
+        between = [s for s in seen if kea_ha.partner_unreachable(s)]
+        assert all(kea_ha.answering(s) == kea_ha.ALONE for s in between), [s["local"] for s in between]
+        assert kea_ha.partner_unreachable(down) is False and kea_ha.answering(down) == ""
         assert down["local"]["scopes"] == ["ha6a"]
         assert down["remote"]["state"] == "unavailable", down["remote"]
         reply = kea_svc.kea_command("ha-heartbeat", service="dhcp6", server=a)

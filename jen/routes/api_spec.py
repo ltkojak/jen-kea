@@ -328,6 +328,10 @@ def build_spec(version: str, base_url: str = "") -> dict:
                         "role": {"type": "string"},
                         "up": {"type": "boolean"},
                         "ha_state": {"type": "string", "nullable": True},
+                        "ha_partner_unreachable": {
+                            "type": "boolean",
+                            "description": "true while `ha_state` is `hot-standby` or `load-balancing` and the server's own `status-get` says its partner is not answering, as the alert loop last read it. `ha_state` itself stays Kea's own word. A standby in this state answers no client until Kea makes it `partner-down`.",
+                        },
                         "version": {"type": "string"},
                         "packet_health": {"$ref": "#/components/schemas/PacketHealth"},
                         "kea6": {
@@ -340,7 +344,11 @@ def build_spec(version: str, base_url: str = "") -> dict:
                                             "type": "string",
                                             "nullable": True,
                                             "description": "kea-dhcp6's own HA state (its `ha-heartbeat`), as the alert loop last found the server's kea-dhcp6 answering. null when it was not asked (more than one server and an answering kea-dhcp6 are needed), did not answer, or runs no HA hook.",
-                                        }
+                                        },
+                                        "ha_partner_unreachable": {
+                                            "type": "boolean",
+                                            "description": "As the server's own `ha_partner_unreachable`, for kea-dhcp6.",
+                                        },
                                     },
                                 },
                             ]

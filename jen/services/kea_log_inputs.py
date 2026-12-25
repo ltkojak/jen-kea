@@ -27,6 +27,8 @@ import json
 import re
 from datetime import datetime
 
+from jen.services.kea_log_trace import own_lines as _own_lines
+
 _TS = r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?"
 _HEADER_RE = re.compile(rf"^(?P<ts>{_TS})\s+(?P<level>[A-Z]+)\s+\[[^\]]*\]\s+(?P<id>[A-Z0-9_]+)\s*(?P<rest>.*)$")
 _LABEL_RE = re.compile(r"\[hwtype=\d+ (?P<mac>[0-9a-fA-F:]{17})\],\s*cid=\[(?P<cid>[^\]]*)\]")
@@ -70,6 +72,8 @@ def client_id_from_log(lines: list[str], mac: str) -> dict | None:
     needle = _norm_mac(mac)
     if not needle:
         return None
+    # (Q284, T3) a line with the shape of a log line and not the daemon's own process id is text a client chose: read as a continuation line
+    lines = _own_lines(lines, "dhcp4")
     found = None
     for raw in lines:
         m = _HEADER_RE.match(raw.strip())
@@ -88,6 +92,8 @@ def latest_classes(lines: list[str], mac: str) -> dict | None:
     needle = _norm_mac(mac)
     if not needle:
         return None
+    # (Q284, T3) a line with the shape of a log line and not the daemon's own process id is text a client chose: read as a continuation line
+    lines = _own_lines(lines, "dhcp4")
     found = None
     for raw in lines:
         m = _HEADER_RE.match(raw.strip())
@@ -127,6 +133,8 @@ def transactions(lines: list[str], mac: str) -> list[dict]:
     needle = _norm_mac(mac)
     if not needle:
         return []
+    # (Q284, T3) a line with the shape of a log line and not the daemon's own process id is text a client chose: read as a continuation line
+    lines = _own_lines(lines, "dhcp4")
     open_by_tid: dict[str, dict] = {}
     done: list[dict] = []
     order = 0
@@ -214,6 +222,8 @@ def latest_query_data(lines: list[str], mac: str) -> dict | None:
     needle = _norm_mac(mac)
     if not needle:
         return None
+    # (Q284, T3) a line with the shape of a log line and not the daemon's own process id is text a client chose: read as a continuation line
+    lines = _own_lines(lines, "dhcp4")
     best = None
     i = 0
     while i < len(lines):
@@ -365,7 +375,7 @@ _HEX_ROW_RE = re.compile(r"^(?P<hex>[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2})*)(?:\s+'.*
 _RELAY6_RE = re.compile(r"^relay\[(?P<n>\d+)\]:")
 _RELAY6_ADDR_RE = re.compile(r"link-address=(?P<link>[0-9a-fA-F:.]+), peer-address=(?P<peer>[0-9a-fA-F:.]+)")
 _RECEIVED6_RE = re.compile(
-    r":\s*(?P<name>[A-Z-]+) \(type (?P<type>\d+)\) received from (?P<src>\S+) to (?P<dst>\S+) on interface (?P<iface>\S+)"
+    r":\s*(?P<name>[A-Z_-]+) \(type (?P<type>\d+)\) received from (?P<src>\S+) to (?P<dst>\S+) on interface (?P<iface>\S+)"
 )
 _SELECTED6_RE = re.compile(r"the subnet with ID (?P<id>\d+) was selected")
 
@@ -457,6 +467,8 @@ def transactions6(lines: list[str], duid: str) -> list[dict]:
     needle = norm_duid(duid)
     if not needle:
         return []
+    # (Q284, T3) a line with the shape of a log line and not the daemon's own process id is text a client chose: read as a continuation line
+    lines = _own_lines(lines, "dhcp6")
     open_by_tid: dict[str, dict] = {}
     done: list[dict] = []
     order = 0

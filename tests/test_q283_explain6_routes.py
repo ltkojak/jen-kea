@@ -220,7 +220,9 @@ class TestBothFamiliesOnTheInvestigationPage:
         result = logged_in_client.get(
             "/tools/explain", query_string={"duid": DUID_EN}, headers={"HX-Request": "true"}
         ).data.decode()
-        assert "2001:db8:a::99" in result and "the current lease is kept" in result
+        # (Q284, E7) the address it holds is in no pool of the subnet, and Kea does not keep such a lease: measured on three versions
+        assert "2001:db8:a::99 is in no pool of subnet 7 any more" in result
+        assert "from pool 2001:db8:a::1000 - 2001:db8:a::10ff" in result and "the current lease is kept" not in result
 
     def test_what_is_typed_into_the_dhcpv6_form_rides_back_to_the_fetch(self, logged_in_client, world6):
         body = logged_in_client.get(
@@ -328,6 +330,15 @@ class TestTheScopeOfADhcpv6Evaluation:
         c = _restricted(client, db, "_q283_e", v4=(1,), own6=(9,))
         body = c.get("/tools/explain", query_string={"duid": DUID_C}).data.decode()
         assert 'id="explain6-answer"' in body and "subnet 9 · 2001:db8:c::/64" in body
+        assert "2001:db8:c::30 is in no pool of subnet 9 any more" in body
+        assert "from pool 2001:db8:c::1000 - 2001:db8:c::10ff" in body
+
+    def test_a_lease_inside_a_pool_is_kept(self, client, db, world6, monkeypatch):
+        cfg = json.loads(json.dumps(CFG6))
+        cfg["subnet6"][2]["pools"] = [{"pool": "2001:db8:c::/64"}]
+        monkeypatch.setattr("jen.routes.explain.dhcp6_config", lambda force=False: cfg)
+        c = _restricted(client, db, "_q284_kept", v4=(1,), own6=(9,))
+        body = c.get("/tools/explain", query_string={"duid": DUID_C}).data.decode()
         assert "2001:db8:c::30" in body and "the current lease is kept" in body
 
     def test_the_tab_of_the_investigation_page_offers_no_fetch_for_a_client_the_account_may_not_see(
@@ -350,10 +361,14 @@ class TestTheScopeOfADhcpv6Evaluation:
 class TestPoolOccupancyThroughTheStore:
     def test_the_leases_inside_a_pool_are_counted_by_the_stores_ipv6_reader(self, world6, db):
         pool = {"pool": "2001:db8:a::10 - 2001:db8:a::1f"}
-        assert ctx.pool_used6(7, "na", pool) == 1
-        assert ctx.pool_used6(7, "na", {"pool": "2001:db8:a::1000 - 2001:db8:a::10ff"}) == 0
-        assert ctx.pool_used6(7, "pd", {"prefix": "2001:db8:a:1000::", "prefix-len": 52, "delegated-len": 56}) == 0
-        assert ctx.pool_used6(8, "na", {"pool": "2001:db8:b::/64"}) == 1
+        # (Q284) the count says what stands in the pool: the current leases, the declined addresses and which addresses they are
+        assert ctx.pool_used6(7, "na", pool) == {"leased": 1, "declined": 0, "addresses": {"2001:db8:a::10"}}
+        assert ctx.pool_used6(7, "na", {"pool": "2001:db8:a::1000 - 2001:db8:a::10ff"})["leased"] == 0
+        assert (
+            ctx.pool_used6(7, "pd", {"prefix": "2001:db8:a:1000::", "prefix-len": 52, "delegated-len": 56})["leased"]
+            == 0
+        )
+        assert ctx.pool_used6(8, "na", {"pool": "2001:db8:b::/64"})["leased"] == 1
 
     def test_a_pool_whose_one_address_is_leased_is_full_and_the_answer_is_noaddrsavail(
         self, logged_in_client, world6, monkeypatch

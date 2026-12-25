@@ -574,7 +574,8 @@ def test_09_jens_own_transport_round_trip(facts, monkeypatch):
     api.read(
         server, "dhcp4", capture=False, notes=notes
     )  # a read only CLASSIFIES (Q216 AA19); the settlement is the Plan's and the card's
-    assert notes and "is live" in notes[0] and 3 not in _subnet_ids(_file()), notes
+    # (Q284, S6) a read never says "is live": Kea has not been asked. (S3) And the line is this one only when the real daemon's document EQUALS the change, its written-out defaults aside
+    assert notes and "shows in the daemon's configuration" in notes[0] and 3 not in _subnet_ids(_file()), notes
     notes, _settled = api.settle_pending(server, "dhcp4")
     settled_cfg, settled_digest = api.read(server, "dhcp4", capture=False)
     facts["transport_pending_notes"] = notes

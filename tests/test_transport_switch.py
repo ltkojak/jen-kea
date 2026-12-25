@@ -26,6 +26,9 @@ ALL = {"consent_rendering", "consent_unauthenticated", "confirm_no_include"}
 @pytest.fixture(autouse=True)
 def _quiet(monkeypatch):
     monkeypatch.setattr("jen.services.investigation_logging.file_write_refusal", lambda server, cfg: "")
+    monkeypatch.setattr(
+        "jen.services.investigation_logging.file_write_refusal_for", lambda server, cfg, service="dhcp4": ""
+    )
     monkeypatch.setattr("jen.services.investigation_logging.restore_window", lambda server, now=None: "")
     monkeypatch.setattr(extensions, "KEA_CONNECTION_MODE", "direct")
     world.install_wait(monkeypatch)
@@ -316,7 +319,12 @@ class TestToApi:
         store.record(5, "dhcp4", cfg, "a" * 64, "left by a crash", hash_kind="kea", source="pending")
         daemon.set_running(stranger)  # neither state: the row stays and blocks
         for target in ("api", "file"):
-            r = sw.switch(srv(daemon, "api" if target == "file" else "off", ssh=True), target, consents=ALL)
+            # (Q284, S5) the consents of THIS request are judged before the pending change: the daemon runs a configuration the file does not have, so the request brings that consent too
+            r = sw.switch(
+                srv(daemon, "api" if target == "file" else "off", ssh=True),
+                target,
+                consents=ALL | {"discard_file_edit"},
+            )
             assert not r["ok"] and ("unresolved" in r["line"] or "neither" in r["line"]), (target, r)
         assert written == []
         assert sw.switch(srv(daemon, "api", ssh=True), "off")["ok"], "off asks neither"

@@ -610,6 +610,12 @@ def clear_kea_health_cache():
 
     kea._HEALTH_CACHE.clear()
     kea._LAST_HA6.clear()  # (Q282, H11) what the alert loop last learned of kea-dhcp6's HA state
+    from jen.services import kea_ha
+
+    kea_ha._LAST_LOOK.clear()  # (Q284, FI, FZ) what the alert loop last learned of each daemon's partner
+    from jen.services import kea_api_config
+
+    kea_api_config._LAST_SETTLEMENT_SET.clear()  # (Q284, S8) the server a settlement's `config-set` was last sent to
 
 
 @pytest.fixture(autouse=True)

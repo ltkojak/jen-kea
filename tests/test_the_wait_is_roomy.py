@@ -60,7 +60,9 @@ class TestOnePlaceSetsTheWait:
         )
         # (Q268) thirteen: `test_q268_writes.py` drives the reservation writes against the fake Kea API and installs the same roomy wait
         # (Q282) fourteen: `test_q282_transport6.py` drives kea-dhcp6's writes against the same fake Kea API
-        assert len(users) == 14, users
+        # (Q284) fifteen: `test_q284_settlement.py` drives the settlement and the second attempt against the same fake Kea API
+        # (Q284) sixteen: `test_q284_i.py` drives the walk's world, which installs the same roomy wait
+        assert len(users) == 16, users
 
     def test_the_two_numbers(self):
         assert world.HUNG_WAIT < 1.2 < world.ROOMY_WAIT
@@ -72,9 +74,12 @@ class TestOnePlaceSetsTheWait:
         text = (TESTS.parent / "run.py").read_text(encoding="utf-8")
         timeout = int(text.split('"--timeout",')[1].split('"')[1])
         assert api.SET_ATTEMPTS == 2 and api.COMMAND_TIMEOUT == 15 and timeout == 120
-        settlement = (1 + api.SET_ATTEMPTS) * api.COMMAND_TIMEOUT
-        change = (1 + api.SET_ATTEMPTS + 1) * api.COMMAND_TIMEOUT
-        assert settlement == 45 and change == 60 and change <= timeout // 2
+        # (Q284, S1 and S2) the digest is asked before every attempt after the first, and a settlement asks it before its first set too: one more request on a change, two on a
+        # settlement, and a settlement on an HA pair may wait `PAIR_SETTLE_SECONDS` for the member settled before it (S8). Every one at its full wait still ends inside the request.
+        questions = api.SET_ATTEMPTS - 1
+        settlement = (1 + 1 + api.SET_ATTEMPTS + questions) * api.COMMAND_TIMEOUT + api.PAIR_SETTLE_SECONDS
+        change = (1 + api.SET_ATTEMPTS + questions + 1) * api.COMMAND_TIMEOUT
+        assert settlement == 90 and change == 75 and max(settlement, change) <= timeout - 30
 
 
 class TestAStalledRunnerIsNotATimeout:

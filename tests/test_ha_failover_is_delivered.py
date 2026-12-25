@@ -381,7 +381,10 @@ class TestAFailedHaCheckEndsTheHaCheckAndNothingElse:
             return [n.func.id for n in ast.walk(funcs[fn]) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)]
 
         assert "check_ha_state_alert" not in calls("check_alerts")
-        assert calls("check_alerts").count("ha_state_alert_in_the_loop") == 1
+        # (Q284) the loop's kea-dhcp4 block is a function of its own, `check_ha4_in_the_loop`: one call of it, and its one call of the wrapper
+        assert "ha_state_alert_in_the_loop" not in calls("check_alerts")
+        assert calls("check_alerts").count("check_ha4_in_the_loop") == 1
+        assert calls("check_ha4_in_the_loop").count("ha_state_alert_in_the_loop") == 1
         wrapper = funcs["ha_state_alert_in_the_loop"]
         guarded = next(n for n in wrapper.body if isinstance(n, ast.Try))
         assert [h.type.id for h in guarded.handlers] == ["Exception"]
@@ -390,6 +393,8 @@ class TestAFailedHaCheckEndsTheHaCheckAndNothingElse:
         ]
         callers = [name for name in funcs if name != "check_ha_state_alert" and "check_ha_state_alert" in calls(name)]
         assert callers == ["ha_state_alert_in_the_loop"]
+        wrapped = [name for name in funcs if "ha_state_alert_in_the_loop" in calls(name)]
+        assert sorted(wrapped) == ["check_ha4_in_the_loop", "check_ha6_in_the_loop"], wrapped
 
 
 class TestKeaCommandAlwaysAnswersAnObject:
@@ -514,28 +519,39 @@ class TestTheSmallRowsOfTheHaRecord:
         assert "partner-down" not in caplog.text
 
     def test_the_loop_reads_the_answer_through_it_and_nowhere_else(self):
-        """Source: `check_alerts` holds no `.get` on the heartbeat's answer; the one read is `heartbeat_state`, inside the `if ha_state:` shape below."""
+        """Source: the loop holds no `.get` on the heartbeat's answer; the one read is `heartbeat_state`, before the `if not ha_state:` shape below.
+        (Q284) The loop's kea-dhcp4 block is `check_ha4_in_the_loop`; `check_alerts` itself no longer names the command."""
         import ast
 
         source = (ROOT / "jen/services/alerts.py").read_text(encoding="utf-8")
-        loop = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == "check_alerts")
-        text = ast.get_source_segment(source, loop)
+        funcs = {n.name: n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef)}
+        text = ast.get_source_segment(source, funcs["check_ha4_in_the_loop"])
         assert text.count('heartbeat_state(srv, __kea_command("ha-heartbeat", server=srv))') == 1
         assert text.count("ha-heartbeat") == 1 and "ha.get(" not in text
+        assert "ha-heartbeat" not in ast.get_source_segment(source, funcs["check_alerts"])
 
     def test_a_heartbeat_with_no_state_is_not_handed_to_the_check(self):
-        """(Q240, AY8) The source: in `check_alerts` the one call of the check sits under `if ha_state:`. The loop itself is run in
+        """(Q240, AY8) The source: in the loop's kea-dhcp4 block (Q284: `check_ha4_in_the_loop`) an answer with no state returns, under
+        `if not ha_state:`, BEFORE the one call of the check. The loop itself is run in
         `tests/test_alert_delivery.py::...::test_a_heartbeat_that_names_no_state_announces_nothing`."""
         import ast
 
         tree = ast.parse((ROOT / "jen/services/alerts.py").read_text(encoding="utf-8"))
-        loop = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "check_alerts")
+        loop = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "check_ha4_in_the_loop")
         guards = [
             n
-            for n in ast.walk(loop)
-            if isinstance(n, ast.If) and isinstance(n.test, ast.Name) and n.test.id == "ha_state" and not n.orelse
+            for n in loop.body
+            if isinstance(n, ast.If)
+            and isinstance(n.test, ast.UnaryOp)
+            and isinstance(n.test.op, ast.Not)
+            and isinstance(n.test.operand, ast.Name)
+            and n.test.operand.id == "ha_state"
+            and not n.orelse
         ]
-        assert len(guards) == 1
-        assert [c.func.id for c in ast.walk(guards[0]) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)] == [
-            "ha_state_alert_in_the_loop"
+        assert len(guards) == 1 and isinstance(guards[0].body[-1], ast.Return)
+        checks = [
+            c.lineno
+            for c in ast.walk(loop)
+            if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == "ha_state_alert_in_the_loop"
         ]
+        assert len(checks) == 1 and checks[0] > guards[0].end_lineno

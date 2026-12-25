@@ -77,10 +77,10 @@
         "path": "/api/v1/servers",
         "title": "Servers & Packet Health",
         "auth": true,
-        "desc": "Returns every configured Kea server with its HA state and packet health — drop/NAK/allocation-failure rates over the trailing hour. packet_health is null until the server has two statistic snapshots. While IPv6 is on in Jen each server also carries a kea6 object, whose ha_state is kea-dhcp6's own HA state (null when it was not asked, did not answer or runs no HA hook).",
+        "desc": "Returns every configured Kea server with its HA state and packet health — drop/NAK/allocation-failure rates over the trailing hour. packet_health is null until the server has two statistic snapshots. While IPv6 is on in Jen each server also carries a kea6 object, whose ha_state is kea-dhcp6's own HA state (null when it was not asked, did not answer or runs no HA hook). ha_state is Kea's own word; ha_partner_unreachable beside it is true while that state is hot-standby or load-balancing and the partner is not answering.",
         "params": [],
         "example_path": "/api/v1/servers",
-        "example_response": '{\n  "count": 1,\n  "servers": [\n    {\n      "id": 1,\n      "name": "kea-primary",\n      "role": "primary",\n      "up": true,\n      "ha_state": "hot-standby",\n      "version": "Kea 3.0.0",\n      "packet_health": {\n        "status": "ok",\n        "window_minutes": 60,\n        "rates": {\n          "pkt4-received": 12.3,\n          "pkt4-ack-sent": 11.9\n        }\n      },\n      "kea6": {\n        "configured": true,\n        "up": true,\n        "version": "Kea 3.0.0",\n        "checked_at": "2026-12-21T12:00:00+00:00",\n        "ha_state": "hot-standby"\n      }\n    }\n  ]\n}'
+        "example_response": '{\n  "count": 1,\n  "servers": [\n    {\n      "id": 1,\n      "name": "kea-primary",\n      "role": "primary",\n      "up": true,\n      "ha_state": "hot-standby",\n      "ha_partner_unreachable": false,\n      "version": "Kea 3.0.0",\n      "packet_health": {\n        "status": "ok",\n        "window_minutes": 60,\n        "rates": {\n          "pkt4-received": 12.3,\n          "pkt4-ack-sent": 11.9\n        }\n      },\n      "kea6": {\n        "configured": true,\n        "up": true,\n        "version": "Kea 3.0.0",\n        "checked_at": "2026-12-21T12:00:00+00:00",\n        "ha_state": "hot-standby",\n        "ha_partner_unreachable": false\n      }\n    }\n  ]\n}'
     },
     {
         "method": "GET",

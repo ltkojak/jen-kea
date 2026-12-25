@@ -8,13 +8,14 @@
    admin with access to every subnet (the Trace rule: the log it turns on spans every client) - the callers only render this for such
    a viewer. `back` is "servers" or "trace" (an allowlist, never a URL).
 
-   (Q283) `service` is the daemon the block is for: "dhcp4" (the block as it always was, byte for byte) or "dhcp6", whose forms carry a `service` field and whose words
+   (Q283) `service` is the daemon the block is for: "dhcp4" (the block as it always was, but for the accessible name each duration button has had since Q284: its minutes, its daemon and its server) or "dhcp6", whose forms carry a `service` field and whose words
    name kea-dhcp6. A kea-dhcp6 block offers its three buttons only while IPv6 is on in Jen; its ON line and Turn it off button are drawn for a session that exists
    whatever that switch says. #}
-{% macro investigation_controls(server, active_entry, back, mac="", service="dhcp4") -%}
+{% macro investigation_controls(server, active_entry, back, mac="", service="dhcp4", duid="") -%}{# (Q284, T7) `duid`: the DHCPv6 client the Trace page is showing (its field's text; "" on the Servers page). It is posted beside `mac`, so the route goes back to the trace of that client. With it empty the forms are byte for byte what they were. #}
 {%- if active_entry -%}
 <form method="POST" action="/servers/{{ server.id }}/investigation-logging/off" class="u-cccfa4">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if duid %}
+    <input type="hidden" name="duid" value="{{ duid }}">{% endif %}
     <input type="hidden" name="back" value="{{ back }}">
     <input type="hidden" name="mac" value="{{ mac }}">{% if service == "dhcp6" %}
     <input type="hidden" name="service" value="dhcp6">{% endif %}
@@ -24,12 +25,13 @@
 {%- elif investigation_logging_enabled and (service == "dhcp4" or ipv6_enabled) -%}
 {%- for minutes in (5, 15, 60) %}
 <form method="POST" action="/servers/{{ server.id }}/investigation-logging/on" class="u-cccfa4"{% if minutes == 60 %} data-confirm="Turn on DEBUG logging on {{ server.name }}{% if service == "dhcp6" %} (kea-dhcp6){% endif %} for 60 minutes? Kea will write a packet dump for every client for an hour, which can fill the disk on a busy server. The Kea host puts the level back by itself."{% endif %}>
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if duid %}
+    <input type="hidden" name="duid" value="{{ duid }}">{% endif %}
     <input type="hidden" name="back" value="{{ back }}">
     <input type="hidden" name="mac" value="{{ mac }}">{% if service == "dhcp6" %}
     <input type="hidden" name="service" value="dhcp6">{% endif %}
     <input type="hidden" name="minutes" value="{{ minutes }}">
-    <button type="submit" class="btn btn-sm btn-secondary">{{ icon("eye") }} {{ minutes }} min</button>
+    <button type="submit" class="btn btn-sm btn-secondary" aria-label="{{ minutes }} min of investigation logging for {% if service == "dhcp6" %}kea-dhcp6{% else %}kea-dhcp4{% endif %} on {{ server.name }}">{{ icon("eye") }} {{ minutes }} min</button>
 </form>
 {%- endfor %}
 {%- endif -%}

@@ -48,6 +48,9 @@ def _no_investigation_guard(monkeypatch):
     about the helper and legacy mechanics of the write, not that question - it has its own tests (tests/test_identity_guard.py, through the REAL `apply_config`) -
     so it answers "no refusal" here and the tests need no database."""
     monkeypatch.setattr("jen.services.investigation_logging.file_write_refusal", lambda server, cfg: "")
+    monkeypatch.setattr(
+        "jen.services.investigation_logging.file_write_refusal_for", lambda server, cfg, service="dhcp4": ""
+    )
 
 
 @pytest.fixture
@@ -2407,7 +2410,7 @@ class TestMissingBinaryTellsTheRealReason:
         import re
 
         src = (pathlib.Path(__file__).resolve().parent.parent / "jen-kea-helper").read_text(encoding="utf-8")
-        assert int(re.search(r"^HELPER_BUILD = (\d+)$", src, re.M).group(1)) == kea_host.JEN_HELPER_SHIPPED_BUILD == 24
+        assert int(re.search(r"^HELPER_BUILD = (\d+)$", src, re.M).group(1)) == kea_host.JEN_HELPER_SHIPPED_BUILD == 25
 
 
 class TestReadConfigForAValueNotForHistory:

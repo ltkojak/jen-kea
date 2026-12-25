@@ -180,11 +180,19 @@ class TestTheCardIsOneChoice:
 
     def test_the_pending_alert_prints_what_the_settlement_waits_on(self, monkeypatch):
         """Q218 BH1 e: the alert names what *Settle it now* would stop on, above the button, and the confirm text says the file is compared too."""
-        note = "a change of 2026-11-05 07:00:00 is live and its file write waits: the file on kea-b carries an edit the daemon has not loaded (at Dhcp4.user-context) - restart Kea there first, or discard it from the server's Write mode card"
+        note = "a change of 2026-11-05 07:00:00 shows in the daemon's configuration; the next change, or Settle it now, asks Kea to apply its own configuration again and, when Kea accepts it, writes its file, which now waits: the file on kea-b carries an edit the daemon has not loaded (at Dhcp4.user-context) - restart Kea there first, or discard it from the server's Write mode card"
         _cards, html = wm.render(monkeypatch, [wm.S_API], {2: _facts()}, pending=True, pending_note=note)
         alert = html[html.index("data-transport-pending>") : html.index("Settle it now</button>")]
-        assert "its file write waits" in alert and "Dhcp4.user-context" in alert and "Settle it now" not in alert[:-5]
-        assert "with the file on the host" in alert and "a file edit the daemon never loaded stops it" in alert
+        assert (
+            "writes its file, which now waits" in alert
+            and "Dhcp4.user-context" in alert
+            and alert.index("which now waits")
+            < alert.index("<form")  # the note is above the button (the note itself names Settle it now since Q284)
+        )
+        assert (
+            "a config-set" in alert and "writes the file on the host" in alert
+        )  # (Q284, S7) the confirm says what the settlement does
+        assert "a file edit the daemon never loaded stops it" in alert
         _cards, quiet = wm.render(monkeypatch, [wm.S_API], {2: _facts()})
         assert "data-transport-pending>" not in quiet
         _cards, down = wm.render(

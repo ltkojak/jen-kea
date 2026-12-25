@@ -284,11 +284,15 @@ class TestWriteFailedIsUndone:
         result, _c, _d = _apply(server)
         assert result["code"] == "write-failed" and "Unable to open file" in result["detail"]
         assert fake.running == before and fake.file == before
-        assert fake.commands[-3:] == [
-            "config-write",
-            "config-set",
-            "config-get",
-        ]  # the undo: set the previous configuration, ask what runs
+        assert (
+            fake.commands[-4:]
+            == [
+                "config-write",
+                "config-hash-get",
+                "config-set",
+                "config-get",
+            ]
+        )  # the undo: read the digest the set will be sent over (Q284, S1), set the previous configuration, ask what runs
         assert store.pending(SID, "dhcp4") is None
         assert not result.get("needs_hands")
 
@@ -364,14 +368,23 @@ def _hang_once(fake, command, when):
 
 
 class TestASetTimeoutIsAsked:
-    """(Q283, D2) It was "asked": `config-get` after a set with no answer decided `set-failed`, `ok` or `unverified`. A set with no answer is now SENT AGAIN and only Kea's own answer to a set decides."""
+    """(Q283, D2) It was "asked": `config-get` after a set with no answer decided `set-failed`, `ok` or `unverified`. A set with no answer is now SENT AGAIN and only Kea's own answer to a set decides.
 
-    def test_applied_then_no_answer_is_sent_again_and_continues(self, fake, server):
+    (Q284, S1) It is sent again only over the digest it was first sent over: `config-hash-get` is asked before every attempt after the first, and a daemon that shows another digest, or does not
+    say, gets no second set - the change is `unverified`, its record stays and the settlement asks Kea (`tests/test_q284_settlement.py`)."""
+
+    def test_applied_then_no_answer_is_not_sent_again_and_the_settlement_finishes_it(self, fake, server, store):
+        """It was `test_applied_then_no_answer_is_sent_again_and_continues`: the digest moved between the attempts, and Jen cannot tell its own lost answer from somebody's change."""
         _hang_once(fake, "config-set", "after")
-        result, _c, _d = _apply(server)
-        assert result["ok"], result
-        assert fake.file == fake.running and fake.running["valid-lifetime"] == 7200
-        assert fake.commands.count("config-set") == 2
+        result, _c, digest = _apply(server)
+        assert result["code"] == "unverified" and result["needs_hands"] and not result["ok"], result
+        assert result["before_hash"] == digest != result["after_hash"] == fake.digest()
+        assert fake.commands.count("config-set") == 1 and "config-write" not in fake.commands
+        assert fake.running["valid-lifetime"] == 7200 and fake.file != fake.running
+        assert store.pending(SID, "dhcp4") is not None
+        lines, settled = api.settle_pending(server, "dhcp4")
+        assert settled and "finished" in lines[0], lines
+        assert fake.file == fake.running and store.pending(SID, "dhcp4") is None
 
     def test_never_run_and_then_answered_is_the_answer(self, fake, server):
         _hang_once(fake, "config-set", "before")
@@ -391,9 +404,11 @@ class TestASetTimeoutIsAsked:
     def test_never_answered_needs_hands_though_the_daemon_shows_the_change(self, fake, server):
         fake.hang = {"config-set": "after"}
         result, _c, digest = _apply(server)
-        assert result["code"] == "noanswer" and result["needs_hands"] and not result["ok"]
+        assert (
+            result["code"] == "unverified" and result["needs_hands"] and not result["ok"]
+        )  # (Q284, S1) it was `noanswer`
         assert result["before_hash"] == digest != result["after_hash"]
-        assert "config-write" not in fake.commands
+        assert "config-write" not in fake.commands and fake.commands.count("config-set") == 1
 
     def test_neither_the_change_nor_the_one_before_needs_hands_with_both_digests(self, fake, server):
         fake.hang = {"config-set": "before"}
@@ -402,14 +417,21 @@ class TestASetTimeoutIsAsked:
 
         fake.hooks["config-set"] = lambda f: f.set_running(stranger)
         result, _c, _d = _apply(server)
-        assert result["code"] == "noanswer" and result["needs_hands"]
+        assert (
+            result["code"] == "unverified" and result["needs_hands"]
+        )  # (Q284, S1) it was `noanswer`, after a second set
         assert result["before_hash"] and result["after_hash"] and result["before_hash"] != result["after_hash"]
+        assert fake.commands.count("config-set") == 1 and fake.running == stranger, (
+            "somebody's change was not written over"
+        )
 
-    def test_no_answer_to_the_question_either_is_noanswer(self, fake, server):
+    def test_no_answer_to_the_question_either_needs_hands_and_sends_nothing_more(self, fake, server):
+        """It was `test_no_answer_to_the_question_either_is_noanswer`: a daemon whose digest cannot be read gets no second set (Q284, S1)."""
         fake.hang = {"config-set": "before"}
         fake.hooks["config-set"] = lambda f: setattr(f, "stopped", True)
         result, _c, _d = _apply(server)
-        assert result["code"] == "noanswer" and result["needs_hands"]
+        assert result["code"] == "unverified" and result["needs_hands"]
+        assert "could not be read" in result["detail"] and fake.commands.count("config-set") == 1
 
 
 class TestUnverifiedIsNotUndone:
@@ -483,7 +505,8 @@ class TestThePendingRecord:
         cfg, new = api.read(server, "dhcp4", capture=False, notes=notes)
         assert fake.commands == ["config-get"], "a read sends config-get and nothing else (Q216 AA19)"
         assert fake.file != fake.running and store.pending(SID, "dhcp4") is not None
-        assert new == fake.digest() and notes and "is live" in notes[0]
+        assert new == fake.digest() and notes and "shows in the daemon's configuration" in notes[0]
+        assert "is live" not in notes[0], "(Q284, S6) Kea has not been asked: a read never says live"
         lines, _settled = api.settle_pending(
             server, "dhcp4"
         )  # the settlement: under the lock, from the card or the Plan
@@ -542,7 +565,10 @@ class TestASettlementAsksKeaWithASet:
             fake.set_fails, fake.set_fails_how = f"refused by Kea (case {how})", how
         fake.hang = {"config-set": when}
         result, cfg, digest = _apply(server)
-        assert result["code"] == "noanswer" and result["needs_hands"], result
+        # (Q284, S1) a daemon that shows another digest after the first attempt gets no second one: `unverified`; one that shows the same digest is sent every attempt: `noanswer`
+        left = "noanswer" if fake.digest() == digest else "unverified"
+        assert result["code"] == left and result["needs_hands"], result
+        assert fake.commands.count("config-set") == (api.SET_ATTEMPTS if left == "noanswer" else 1)
         fake.hang = {}
         fake.commands.clear()
         fake.received.clear()
@@ -789,15 +815,18 @@ class TestASettlementAsksKeaWithASet:
         running["user-context"] = {"added-by": "somebody"}
         running["subnet4"][0]["user-context"] = {"site": "lab"}
         fake.set_running(running)
-        assert "is live" in api.pending_note(server, "dhcp4"), "the daemon carries the change"
+        # (Q284, S3) It WAS finished ("is live", "was finished now", the additions written to the file under the change's name). A document that holds the change and something else is not
+        # the change: nothing is sent, nothing is written, the additions stay in the daemon and the record stays for a person
+        note = api.pending_note(server, "dhcp4")
+        assert "is unresolved" in note and "is live" not in note
         fake.received.clear()
+        file_before = copy.deepcopy(fake.file)
         lines, settled = api.settle_pending(server, "dhcp4")
-        assert settled and "was finished now" in lines[0], lines
-        assert self._sets(fake) == [running], "the document sent is the daemon's own, the addition in it"
+        assert settled is False and "is unresolved" in lines[0] and "finished" not in lines[0], lines
+        assert self._sets(fake) == [] and "config-write" not in fake.commands and fake.file == file_before
         assert fake.running["user-context"] == {"added-by": "somebody"} and fake.running["valid-lifetime"] == 7200
         assert fake.running["subnet4"][0]["user-context"] == {"site": "lab"}
-        assert fake.file["user-context"] == {"added-by": "somebody"}, "and the file Kea wrote has it"
-        assert [r["source"] for r in store.rows] == ["jen"]
+        assert [r["source"] for r in store.rows] == ["pending"]
 
     def test_a_restore_asks_with_the_document_the_daemon_shows(self, fake, server, store):
         """`_stale_pending` sends what the daemon shows too: a restore over a live row is refused as before, and the daemon still has what somebody added."""
@@ -809,8 +838,19 @@ class TestASettlementAsksKeaWithASet:
         running["subnet4"][0]["user-context"] = {"site": "lab"}
         fake.set_running(running)
         fake.received.clear()
+        # (Q284, S3) with something added since, the document is not the change: the record is stale, the restore is the way out and no set is sent
+        assert api._stale_pending(server, "dhcp4") == "stale"
+        assert self._sets(fake) == [] and fake.running["user-context"] == {"added-by": "somebody"}
+        assert [r["source"] for r in store.rows] == ["damaged"]
+
+    def test_a_restore_over_a_row_that_is_the_change_asks_with_the_document_the_daemon_shows(self, fake, server, store):
+        cfg, digest = _plan(server)
+        cand = _candidate(cfg)
+        store.record(SID, "dhcp4", cand, digest, "interrupted", hash_kind="kea", source="pending")
+        fake.set_running(copy.deepcopy(cand["Dhcp4"]))
+        fake.received.clear()
         assert api._stale_pending(server, "dhcp4") == "live"
-        assert self._sets(fake) == [running] and fake.running["user-context"] == {"added-by": "somebody"}
+        assert self._sets(fake) == [cand["Dhcp4"]] and [r["source"] for r in store.rows] == ["pending"]
 
     def test_a_subnet_somebody_added_is_not_carried_and_nothing_is_sent(self, fake, server, store):
         """The other half of the same fact: with a subnet added since, the daemon runs neither state; the row stays, no set is sent and the subnet is still there."""
@@ -839,7 +879,7 @@ class TestASettlementAsksKeaWithASet:
                 if isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", "")) == target
             )
 
-        sets, waits = lines("_set_until_answered"), lines("_settlement_waits")
+        sets, waits = lines("_set_if_unchanged"), lines("_settlement_waits")
         assert len(sets) == 2 and len(waits) == 2, (sets, waits)
         assert waits[0] < sets[0] < waits[1] < sets[1], "each set is preceded by its own guards"
         (discard,) = lines("discard")
@@ -867,25 +907,33 @@ class TestASettlementAsksKeaWithASet:
                     ):
                         found.setdefault(rel, []).append(node.func.attr)
         assert set(found) == {"jen/services/kea_api_config.py"}, found
-        assert sorted(found["jen/services/kea_api_config.py"]) == [
-            "discard",
-            "discard",
-            "discard_pending",
-            "finish",
-            "finish",
-            "mark_damaged",
-            "mark_damaged",
-        ], found
+        assert (
+            sorted(found["jen/services/kea_api_config.py"])
+            == [
+                "discard",
+                "discard",
+                "discard_pending",
+                "finish",
+                "finish",
+                "finish",  # (Q284, S7; reader C's C9) `apply` puts a superseded record back to pending when the restore over it was refused and the daemon still shows the change
+                "mark_damaged",
+                "mark_damaged",
+            ]
+        ), found
 
     def test_every_caller_of_the_one_sender_of_config_set(self):
+        """(Q284, S2) A settlement's set goes through `_set_if_unchanged`, which asks the digest again immediately before it."""
         callers = TestTheModuleIsTheOneSender._callers("_set_until_answered")
         assert callers == [
-            "kea_api_config:_reconcile_pending",
-            "kea_api_config:_reconcile_pending",
-            "kea_api_config:_stale_pending",
+            "kea_api_config:_set_if_unchanged",
             "kea_api_config:_undo",
             "kea_api_config:apply",
         ], callers
+        assert TestTheModuleIsTheOneSender._callers("_set_if_unchanged") == [
+            "kea_api_config:_reconcile_pending",
+            "kea_api_config:_reconcile_pending",
+            "kea_api_config:_stale_pending",
+        ]
 
 
 class TestNoReplyOrPayloadIsLogged:
@@ -1033,7 +1081,9 @@ class TestTheModuleIsTheOneSender:
         ), names
 
     def test_the_vector_is_reached_only_through_the_walk_that_names_a_path(self):
-        assert self._callers("defaults_for") == ["kea_api_config:compare"]
+        # (Q284, S3) `_is_the_change` asks the vector too, and it only NARROWS what a settlement may finish: with no vector the answer is "Jen cannot tell", and nothing is written on the
+        # vector's word that Kea's answer to a `config-set` did not allow first
+        assert self._callers("defaults_for") == ["kea_api_config:_is_the_change", "kea_api_config:compare"]
         assert self._callers("load_vector") == ["kea_api_config:defaults_for"]
 
     def test_the_module_has_no_ssh_import_and_posts_only_through_kea_command(self):
@@ -1065,6 +1115,8 @@ class TestTheModuleIsTheOneSender:
             "datetime.timezone",
             "urllib.parse.urlsplit",  # `endpoint_key`: the host and port of an api_url (Q219, lazy)
             "jen.models.user",  # the stored probe is a settings row (lazy)
+            "time",  # (Q284, S8) the monotonic clock of the wait between two settlements on one HA pair
+            "jen.services.kea_changeset",  # (Q284, S8) `HA_RESTING_STATES`, the tree's one list of the states an HA member rests in (lazy: that module imports this one)
             "jen.services.write_mode",  # (Q223, AH4) the label of the discard box, as the card prints it (lazy; a module of words with no imports of its own)
         }
         assert imported <= allowed, imported - allowed
@@ -1618,8 +1670,11 @@ class TestTheHostsDeadlineIsRespected:
 
 
 def _expands(section):
-    """What Kea does to what it is given (docs/ARCHITECTURE.md 3.17, row 08): defaults written into every subnet."""
+    """What Kea does to what it is given (docs/ARCHITECTURE.md 3.17, row 08): defaults written into every subnet. (Q284, S3) And into the section, as Kea does: a subnet's `t1-percent` and
+    `allocator` are the section's own, which is how the reverse walk (`_is_default`) knows them for defaults - the stand-in wrote them into the subnets alone, which no Kea does."""
     out = copy.deepcopy(section)
+    out.setdefault("t1-percent", 0.5)
+    out.setdefault("allocator", "iterative")
     for subnet in out.get("subnet4", []):
         subnet.setdefault("t1-percent", 0.5)
         subnet.setdefault("allocator", "iterative")
@@ -1638,11 +1693,14 @@ class TestKeaWritesItsDefaultsOut:
         return out
 
     def test_a_set_that_applied_with_no_answer_is_recognized_though_the_daemon_expanded_it(self, fake, server):
+        """(Q284, S1, S3) The set is not sent again over a digest that moved; the settlement finds the daemon's document EQUAL to the change, the defaults Kea wrote out aside, and finishes it."""
         fake.expand = _expands
-        _hang_once(fake, "config-set", "after")  # (Q283, D2) the set is sent again and Kea's answer to it is the proof
+        _hang_once(fake, "config-set", "after")
         cfg, digest = _plan(server)
         result = api.apply(server, "dhcp4", self._new_subnet(cfg), digest, "x", before_cfg=cfg)
-        assert result["ok"], result
+        assert result["code"] == "unverified" and fake.commands.count("config-set") == 1, result
+        lines, settled = api.settle_pending(server, "dhcp4")
+        assert settled and "finished" in lines[0], lines
         assert any(s.get("id") == 9 for s in fake.file["subnet4"])
 
     def test_a_pending_change_that_is_live_is_finished_though_the_daemon_expanded_it(self, fake, server, store):
@@ -1653,7 +1711,7 @@ class TestKeaWritesItsDefaultsOut:
         fake.set_running(_expands(candidate["Dhcp4"]))  # Jen died after config-set, before config-write
         notes = []
         api.read(server, "dhcp4", capture=False, notes=notes)
-        assert notes and "is live" in notes[0], notes
+        assert notes and "shows in the daemon's configuration" in notes[0], notes
         lines, _settled = api.settle_pending(server, "dhcp4")
         assert lines and "finished" in lines[0], lines
         assert any(s.get("id") == 9 for s in fake.file["subnet4"]) and store.pending(SID, "dhcp4") is None
@@ -2200,7 +2258,7 @@ class TestTheLiveBranchWaitsOnTheFile:
         assert "config-write" not in fake.commands and "config-set" not in fake.commands
         assert (
             notes
-            and "is live and its file write waits" in notes[0]
+            and "writes its file, which now waits" in notes[0]
             and "not the file this change was planned over" in notes[0]
         )
         assert self.seen["reads"] == [False], "a read is not a write path: no capture"
@@ -2658,6 +2716,9 @@ class TestTheProofIsTheDaemonsOwnAnswer:
             },
         )
         monkeypatch.setattr("jen.services.investigation_logging.file_write_refusal", lambda server, cfg: "")
+        monkeypatch.setattr(
+            "jen.services.investigation_logging.file_write_refusal_for", lambda server, cfg, service="dhcp4": ""
+        )
         w.hand_edit(world.without(fake.file, "subnet4", 0, "valid-lifetime"))
         consents = {"consent_rendering", "consent_unauthenticated"}
         refused = sw._to_api(w.server, "file", consents, "tester")

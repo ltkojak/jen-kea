@@ -8219,8 +8219,13 @@ class TestAPendingNoteIsNotAcknowledgeable:
         with app.test_request_context(method="POST", data=form):
             from jen.routes import servers as servers_routes
 
+            # (Q284) put back afterward: left in place it answered `/servers` for every later test of this module's routes in the same process
+            real = servers_routes.url_for
             servers_routes.url_for = lambda *a, **k: "/servers"
-            return inspect.unwrap(servers_routes.acknowledge_recovery_incident)()
+            try:
+                return inspect.unwrap(servers_routes.acknowledge_recovery_incident)()
+            finally:
+                servers_routes.url_for = real
 
     def test_the_route_with_the_category_is_refused_and_the_note_is_intact(self, monkeypatch):
         import json

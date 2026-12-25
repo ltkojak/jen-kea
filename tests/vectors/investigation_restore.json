@@ -1,5 +1,5 @@
 {
- "about": "The logger transformation of investigation logging's restore. Each case: restore `before` using `restore`, get `after`. `both` cases are run through jen.services.kea_config_edit.clear_investigation_logging (the marker's own restore object) AND jen-kea-helper's _restore_logger; the others only through the helper (it restores from its state file and needs no marker). Q165. Since Q283 (helper build 24) a case may name its `service` (`dhcp4` or `dhcp6`; absent means `dhcp4`): every kea-dhcp4 case has a kea-dhcp6 twin (section `Dhcp6`, logger `kea-dhcp6`), four cases hold one daemon's restore off the logger of the next, and no restore leaves an empty `loggers` list (Kea refuses one: where the entry Jen created was the only one, the key goes with it).",
+ "about": "The logger transformation of investigation logging's restore. Each case: restore `before` using `restore`, get `after`. `both` cases are run through jen.services.kea_config_edit.clear_investigation_logging (the marker's own restore object) AND jen-kea-helper's _restore_logger; the others only through the helper (it restores from its state file and needs no marker). Q165. Since Q283 (helper build 24) a case may name its `service` (`dhcp4` or `dhcp6`; absent means `dhcp4`): every kea-dhcp4 case has a kea-dhcp6 twin (section `Dhcp6`, logger `kea-dhcp6`), four cases hold one daemon's restore off the logger of the next, and no restore leaves an empty `loggers` list (Kea refuses one: where the entry Jen created was the only one, the key goes with it). Since Q284 an entry Jen creates carries an output (a named logger with none is silent): three cases for each daemon hold that the restore removes such an entry whole, under either spelling of the key, and leaves a logger it was copied from as it was.",
  "cases": [
   {
    "name": "an entry Jen created is removed again",
@@ -572,6 +572,172 @@
       {
        "name": "kea-dhcp4.hosts",
        "severity": "INFO"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "an entry Jen created with an output of its own is removed whole",
+   "both": true,
+   "note": "Q284 (FN): a named logger with no output-options is silent, so the entry Jen creates on a file with no logger says where its lines go (Kea's own default, stderr). The restore removes the entry with everything on it: the file is what it was before the session, byte for byte.",
+   "before": {
+    "Dhcp4": {
+     "valid-lifetime": 3600,
+     "subnet4": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp4",
+       "output-options": [
+        {
+         "output": "stderr"
+        }
+       ],
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "created": true
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "restore": {
+    "created": true
+   },
+   "after": {
+    "Dhcp4": {
+     "valid-lifetime": 3600,
+     "subnet4": []
+    }
+   }
+  },
+  {
+   "name": "an entry Jen created with the output of a logger of another name is removed and that logger is as it was",
+   "both": true,
+   "note": "Q284 (FN): beside a logger of another name of the daemon, the entry Jen creates carries a copy of that logger's output-options. The restore removes Jen's entry and leaves the logger it copied from untouched.",
+   "before": {
+    "Dhcp4": {
+     "valid-lifetime": 3600,
+     "subnet4": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp4.leases",
+       "severity": "INFO",
+       "output-options": [
+        {
+         "output": "/var/log/kea/kea-dhcp4.log",
+         "maxsize": 10485760,
+         "maxver": 4
+        }
+       ]
+      },
+      {
+       "name": "kea-dhcp4",
+       "output-options": [
+        {
+         "output": "/var/log/kea/kea-dhcp4.log",
+         "maxsize": 10485760,
+         "maxver": 4
+        }
+       ],
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "created": true
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "restore": {
+    "created": true
+   },
+   "after": {
+    "Dhcp4": {
+     "valid-lifetime": 3600,
+     "subnet4": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp4.leases",
+       "severity": "INFO",
+       "output-options": [
+        {
+         "output": "/var/log/kea/kea-dhcp4.log",
+         "maxsize": 10485760,
+         "maxver": 4
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "an entry Jen created with an output spelled output_options is removed whole",
+   "both": true,
+   "note": "Q284 (FN): the copy keeps the spelling the file uses (Kea reads both). No key of the created entry outlives the restore, whatever it is called.",
+   "before": {
+    "Dhcp4": {
+     "valid-lifetime": 3600,
+     "subnet4": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp4.leases",
+       "severity": "INFO",
+       "output_options": [
+        {
+         "output": "/var/log/kea/kea-dhcp4.log"
+        }
+       ]
+      },
+      {
+       "name": "kea-dhcp4",
+       "output_options": [
+        {
+         "output": "/var/log/kea/kea-dhcp4.log"
+        }
+       ],
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "created": true
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "restore": {
+    "created": true
+   },
+   "after": {
+    "Dhcp4": {
+     "valid-lifetime": 3600,
+     "subnet4": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp4.leases",
+       "severity": "INFO",
+       "output_options": [
+        {
+         "output": "/var/log/kea/kea-dhcp4.log"
+        }
+       ]
       }
      ]
     }
@@ -1161,6 +1327,175 @@
       {
        "name": "kea-dhcp6.hosts",
        "severity": "INFO"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "kea-dhcp6: an entry Jen created with an output of its own is removed whole",
+   "both": true,
+   "service": "dhcp6",
+   "note": "Q284 (FN): a named logger with no output-options is silent, so the entry Jen creates on a file with no logger says where its lines go (Kea's own default, stderr). The restore removes the entry with everything on it: the file is what it was before the session, byte for byte.",
+   "before": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "output": "stderr"
+        }
+       ],
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "created": true
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "restore": {
+    "created": true
+   },
+   "after": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": []
+    }
+   }
+  },
+  {
+   "name": "kea-dhcp6: an entry Jen created with the output of a logger of another name is removed and that logger is as it was",
+   "both": true,
+   "service": "dhcp6",
+   "note": "Q284 (FN): beside a logger of another name of the daemon, the entry Jen creates carries a copy of that logger's output-options. The restore removes Jen's entry and leaves the logger it copied from untouched.",
+   "before": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6.leases",
+       "severity": "INFO",
+       "output-options": [
+        {
+         "output": "/var/log/kea/kea-dhcp6.log",
+         "maxsize": 10485760,
+         "maxver": 4
+        }
+       ]
+      },
+      {
+       "name": "kea-dhcp6",
+       "output-options": [
+        {
+         "output": "/var/log/kea/kea-dhcp6.log",
+         "maxsize": 10485760,
+         "maxver": 4
+        }
+       ],
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "created": true
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "restore": {
+    "created": true
+   },
+   "after": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6.leases",
+       "severity": "INFO",
+       "output-options": [
+        {
+         "output": "/var/log/kea/kea-dhcp6.log",
+         "maxsize": 10485760,
+         "maxver": 4
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "kea-dhcp6: an entry Jen created with an output spelled output_options is removed whole",
+   "both": true,
+   "service": "dhcp6",
+   "note": "Q284 (FN): the copy keeps the spelling the file uses (Kea reads both). No key of the created entry outlives the restore, whatever it is called.",
+   "before": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6.leases",
+       "severity": "INFO",
+       "output_options": [
+        {
+         "output": "/var/log/kea/kea-dhcp6.log"
+        }
+       ]
+      },
+      {
+       "name": "kea-dhcp6",
+       "output_options": [
+        {
+         "output": "/var/log/kea/kea-dhcp6.log"
+        }
+       ],
+       "severity": "DEBUG",
+       "debuglevel": 55,
+       "user-context": {
+        "jen-investigation": {
+         "until": "2099-01-01T00:00:00+00:00",
+         "restore": {
+          "created": true
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "restore": {
+    "created": true
+   },
+   "after": {
+    "Dhcp6": {
+     "valid-lifetime": 3600,
+     "subnet6": [],
+     "loggers": [
+      {
+       "name": "kea-dhcp6.leases",
+       "severity": "INFO",
+       "output_options": [
+        {
+         "output": "/var/log/kea/kea-dhcp6.log"
+        }
+       ]
       }
      ]
     }

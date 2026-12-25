@@ -1090,7 +1090,7 @@ def remove_control_socket(cfg: dict, service: str, address: str | None = None, p
 # change is recorded IN the config - a `user-context` on the logger entry, `{"jen-investigation": {"until": …, "restore":
 # …}}` - so a Jen restart, a different Jen, or a person with a text editor can all see what is on and what undoes it, and the
 # sweep (jen/services/investigation_logging.py) needs no database to know. Only the `kea-dhcp4` logger entry is ever touched
-# (its `output-options` exactly as they were); an entry that did not exist is created and removed again.
+# (its `output-options` exactly as they were); an entry that did not exist is created WITH an output (Q284: a named logger with none is silent) and removed again.
 
 INVESTIGATION_KEY = "jen-investigation"
 INVESTIGATION_LOGGER = "kea-dhcp4"  # the IPv4 name; `investigation_logger(service)` is the one to ask for either
@@ -1133,6 +1133,30 @@ def _logger_entry(loggers: list, service: str = "dhcp4"):
     return next((x for x in loggers if isinstance(x, dict) and x.get("name") == name), None)
 
 
+#: Q284 (FN): the output of a logger entry Jen CREATES. Kea sends a logger that is named and has no `output-options` nowhere: a file with no `kea-dhcp4` (`kea-dhcp6`)
+#: entry had its lines on the daemon's standard error (the journal, under the packaged unit), and the bare `{"name", "severity", "debuglevel"}` entry Jen wrote until
+#: Q284 took every line of the daemon away for the length of the session, warnings and errors too. This is the destination Kea itself uses for a daemon with no
+#: logger entry, measured on real kea-dhcp4 and kea-dhcp6 3.0.5, 3.2.1 and 3.3.4 (tests/vectors/investigation_output.json holds what was read): with it the INFO
+#: lines the daemon wrote before the session still arrive where they did, in the form they had, and DEBUG arrives beside them.
+INVESTIGATION_DEFAULT_OUTPUT = {"output": "stderr"}
+#: the two spellings of the key Kea reads on a logger entry; the file's own is kept when Jen copies one
+_OUTPUT_KEYS = ("output-options", "output_options")
+
+
+def _created_output(loggers: list, service: str = "dhcp4") -> tuple[str, list]:
+    """(key, value) of the output the entry Jen creates carries (Q284, FN): the `output-options` of the daemon's first logger of another name that has any (`kea-dhcp4.leases`
+    beside no `kea-dhcp4`: the operator already said where this daemon's lines go), under the key that entry spells it with; with no such logger, Kea's own default
+    destination, `INVESTIGATION_DEFAULT_OUTPUT`. Never asked for an entry that exists: its outputs are the operator's and are not touched."""
+    prefix = _SERVICE_LOGGER[service] + "."
+    for other in loggers:
+        if isinstance(other, dict) and isinstance(other.get("name"), str) and other["name"].startswith(prefix):
+            for key in _OUTPUT_KEYS:
+                options = other.get(key)
+                if isinstance(options, list) and options:
+                    return key, copy.deepcopy(options)
+    return _OUTPUT_KEYS[0], [dict(INVESTIGATION_DEFAULT_OUTPUT)]
+
+
 def investigation_marker(cfg: dict, service: str = "dhcp4") -> dict | None:
     """The `jen-investigation` marker on the kea-dhcp4 (kea-dhcp6) logger - `{"until": iso, "restore": {…}}` - or None."""
     _section, loggers = _loggers(cfg, service, create=False)
@@ -1145,7 +1169,8 @@ def set_investigation_logging(cfg: dict, until_iso: str, service: str = "dhcp4")
     """Put the kea-dhcp4 (kea-dhcp6) logger at DEBUG, debuglevel 55, until `until_iso` (UTC ISO 8601), recording what to put back.
     Returns (cfg, code): "ok", or "unsupported" (no `Dhcp4` block, or `loggers`/`user-context` is not the shape Kea
     documents). Idempotent: when the marker is already there only `until` moves (the ORIGINAL restore is kept, so extending
-    never makes DEBUG the thing to "restore" to), and the entry's `output-options` are never touched."""
+    never makes DEBUG the thing to "restore" to), and the `output-options` of an entry that EXISTS are never touched. An entry Jen creates is given an output
+    (`_created_output`, Q284): the restore removes the whole entry again, so the file comes back byte for byte."""
     cfg = copy.deepcopy(cfg)
     if validate_investigation_marker(cfg, service):
         # a marker that cannot be read is never overwritten with the logger's CURRENT (DEBUG) values
@@ -1157,6 +1182,10 @@ def set_investigation_logging(cfg: dict, until_iso: str, service: str = "dhcp4")
     created = entry is None
     if created:
         entry = {"name": investigation_logger(service)}
+        output_key, outputs = _created_output(loggers, service)
+        entry[output_key] = (
+            outputs  # (Q284, FN) a named logger with no output is silent: the entry Jen makes says where its lines go
+        )
         loggers.append(entry)
     context = entry.get("user-context", {})
     if not isinstance(context, dict):

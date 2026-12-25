@@ -59,10 +59,15 @@ from jen.services import kea_changeset as _changeset
 from jen.services import kea_config_edit as _edit
 from jen.services import kea_host as _host
 from jen.services import kea_log_trace as _klt
+from jen.services import text as _text
 
 logger = logging.getLogger(__name__)
 
 RECORD_KEY = "investigation_logging"
+#: Q284 (M2): kea-dhcp6's sessions have a setting of their OWN, keyed by the server's id as `investigation_logging` is. A release that knows nothing of kea-dhcp6
+#: sessions (7.3.2, 7.4.0-beta.3) reads `investigation_logging` only: it must never meet an entry there that it can neither turn off nor forget and that it
+#: takes for a kea-dhcp4 session of the server (it refused every write of kea-dhcp4's configuration on its strength).
+RECORD6_KEY = "investigation_logging6"
 #: v5.68.0-beta.30 (Q167): investigation logging on demand is opt-in, off by default (a superadmin turns it on under Settings -> Kea). It gates ONLY turning logging on
 #: (`turn_on` and the buttons that call it); turning off, the sweep, forget, acknowledge, Health and the host's own timer are never gated - a session that exists is
 #: always restored and shown.
@@ -99,10 +104,12 @@ def _iso(when: datetime) -> str:
 
 # ── which daemon (Q283, D9) ──────────────────────────────────────────────────
 #
-# A session is a DAEMON's: kea-dhcp4 and kea-dhcp6 of one server have each their own file, logger, marker, deadline, host record and restore. The record keeps a
-# kea-dhcp4 session under the key it always had, the server id ("2"), and a kea-dhcp6 session under "2:dhcp6" - so a record written by any earlier release reads as
-# it did and nothing is migrated. `_key` and `_parse_key` are THE pair: no reader takes a key for a server id or builds one by hand
-# (tests/test_investigation_logging.py::TestTheRecordKeyIsOne walks the whole tree).
+# A session is a DAEMON's: kea-dhcp4 and kea-dhcp6 of one server have each their own file, logger, marker, deadline, host record and restore. STORED, the two
+# live apart (Q284, M2): kea-dhcp4's sessions in the setting `investigation_logging` under the server id ("2"), exactly as every earlier release wrote and reads
+# it, and kea-dhcp6's in the setting `investigation_logging6` under the server id too. IN MEMORY `_record` hands out ONE map, in which a kea-dhcp6 session sits
+# under "2:dhcp6": that key is a handle of this module and is never stored (`_split` takes it off before a write; a stored key that carries it is a damaged
+# record). `_key` and `_parse_key` are THE pair: no reader takes a key for a server id or builds one by hand
+# (tests/test_investigation_logging_dhcp6.py::TestTheRecordKeyIsOne walks the whole tree).
 
 SERVICES = ("dhcp4", "dhcp6")
 _KEY6 = ":dhcp6"
@@ -184,6 +191,9 @@ def _ipv6_on() -> bool:
 DAMAGED_KEY = (
     RECORD_KEY + ".damaged"
 )  # the unreadable value, kept once before anything overwrites it (v5.68.0-beta.24, Q159)
+DAMAGED6_KEY = RECORD6_KEY + ".damaged"  # the same for kea-dhcp6's setting (Q284)
+#: (setting, where its unreadable value is kept, the record's field that carries that value, the daemon) - the two halves of the stored record, kea-dhcp4's first
+_STORES = ((RECORD_KEY, DAMAGED_KEY, "raw", "dhcp4"), (RECORD6_KEY, DAMAGED6_KEY, "raw6", "dhcp6"))
 
 
 _ENTRY_STR_FIELDS = (
@@ -269,8 +279,36 @@ def _valid_entry(e) -> bool:
     return revision is None or (isinstance(revision, int) and not isinstance(revision, bool))
 
 
+def _read_store(raw: str, service: str) -> tuple[dict, bool, list]:
+    """One stored half of the record - the text of `investigation_logging` (`service` dhcp4) or of `investigation_logging6` (dhcp6) - as ({stored key: entry},
+    damaged, [the stored keys whose entry is not one]). An entry is the half's own daemon's or it is no entry: a kea-dhcp6 entry in kea-dhcp4's setting is the
+    shape Q283 wrote for a day and no release carried, and it is not converted (Q284, M2). A stored key never carries the in-memory handle `:dhcp6`, and
+    kea-dhcp6's setting is keyed by the server's integer id."""
+    if raw == "":
+        return {}, False, []
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        data = None
+    if not (isinstance(data, dict) and isinstance(data.get("servers"), dict)):
+        return {}, True, []
+    bad = [
+        str(key)
+        for key, e in data["servers"].items()
+        if not _valid_entry(e)
+        or _esvc(e) != service
+        or str(key).endswith(_KEY6)
+        or (service == "dhcp6" and not _text.is_whole(str(key)))
+    ]  # Q160 item 4: every entry, not just the outer shape
+    return ({} if bad else data["servers"]), bool(bad), bad
+
+
 def _record() -> dict:
-    """The index: {"servers": {...}, "damaged": bool, "raw": the unreadable value or "", "bad": [server ids whose entry failed validation]}.
+    """The index: {"servers": {...}, "damaged": bool, "raw": the unreadable value of `investigation_logging` or "", "raw6": the same of `investigation_logging6`,
+    "bad": [the entries that failed validation], "has6": whether kea-dhcp6's setting holds anything at all}.
+
+    (Q284, M2) It is read from TWO settings, kea-dhcp4's and kea-dhcp6's, and is ONE record to every reader: `servers` holds both (a kea-dhcp6 session under
+    `_key(id, "dhcp6")`), and a half that cannot be read makes the WHOLE record damaged - the rule of Q161 does not ask which daemon's half it was.
 
     v5.68.0-beta.24 (Q159, item 3): a stored value that is not a JSON object with a `servers` object - malformed JSON, a list, a string, an object
     without `servers` - used to read as an EMPTY index. The one-server rule then allowed a second session, the next write overwrote the damaged value,
@@ -278,42 +316,61 @@ def _record() -> dict:
     setting, `_save` keeps the old value in `investigation_logging.damaged` before it writes anything, and the full scan rebuilds the record."""
     from jen.models import user as _user
 
-    raw = _user.get_global_setting(RECORD_KEY, "") or ""
+    raws = {service: _user.get_global_setting(setting, "") or "" for setting, _kept, _field, service in _STORES}
     if not _user.settings_ever_loaded():
         # v5.68.0-beta.28 (Q164, item 4): `get_global_setting` answers its DEFAULT until the settings table has been read once - on a cold start with the Jen
         # database down that read as "no record, nothing on". Unreadable settings are the unreadable record, not an empty one: every `damaged` check refuses,
         # `_save` writes nothing (there is no value to keep), and the recovery says why it cannot run. Asked AFTER the read: a cold start with the database up
         # loads the table inside that very call.
-        return {"servers": {}, "damaged": True, "raw": "", "bad": [], "unavailable": True}
-    data = None
-    if raw != "":
-        try:
-            data = json.loads(raw)
-        except ValueError:
-            data = None
-    damaged = raw != "" and not (isinstance(data, dict) and isinstance(data.get("servers"), dict))
-    bad = []
-    if raw != "" and not damaged:
-        bad = [
-            str(key) for key, e in data["servers"].items() if not _valid_entry(e) or _esvc(e) != _parse_key(key)[1]
-        ]  # Q160 item 4: every entry, not just the outer shape; (Q283) and an entry under a key of the daemon it is not about is no entry
-        damaged = bool(bad)
-        if not damaged:
-            for key, e in data["servers"].items():
-                if (
-                    "file" not in e or "daemon" not in e
-                ):  # the defined legacy shape (Q161): normalized, and said once per server
-                    e.setdefault("file", "debug")
-                    e.setdefault("daemon", "debug")
-                    e.setdefault("pending", None)
-                    if key not in _legacy_logged:
-                        _legacy_logged.add(key)
-                        logger.info(
-                            "investigation_logging: the entry for server %s predates the file/daemon fields; read as file=debug daemon=debug",
-                            key,
-                        )
-    servers = data["servers"] if (raw != "" and not damaged) else {}
-    return {"servers": servers, "damaged": damaged, "raw": raw if damaged else "", "bad": bad}
+        return {"servers": {}, "damaged": True, "raw": "", "raw6": "", "bad": [], "has6": False, "unavailable": True}
+    servers: dict = {}
+    bad: list = []
+    record = {"raw": "", "raw6": "", "has6": raws["dhcp6"] != ""}
+    for _setting, _kept, field, service in _STORES:
+        stored, damaged, wrong = _read_store(raws[service], service)
+        if damaged:
+            record[field] = raws[service]
+        bad += wrong if service == "dhcp4" else [f"{key} ({_unit(service)}, in `{RECORD6_KEY}`)" for key in wrong]
+        for key, e in stored.items():
+            servers[_key(key, service)] = e
+    damaged = bool(record["raw"] or record["raw6"])
+    if not damaged:
+        for key, e in servers.items():
+            if (
+                "file" not in e or "daemon" not in e
+            ):  # the defined legacy shape (Q161): normalized, and said once per server
+                e.setdefault("file", "debug")
+                e.setdefault("daemon", "debug")
+                e.setdefault("pending", None)
+                if key not in _legacy_logged:
+                    _legacy_logged.add(key)
+                    logger.info(
+                        "investigation_logging: the entry for server %s predates the file/daemon fields; read as file=debug daemon=debug",
+                        key,
+                    )
+    return {"servers": {} if damaged else servers, "damaged": damaged, "bad": bad, **record}
+
+
+def _split(servers: dict) -> dict:
+    """{daemon: the text its setting holds} for the in-memory map `servers` - "" for a daemon with no session, as an empty record always was. The handle
+    `:dhcp6` is taken off here and nowhere else: what is stored under either setting is keyed by the server's id."""
+    halves: dict = {service: {} for service in SERVICES}
+    for key, entry in servers.items():
+        sid, service = _parse_key(key)
+        halves[service][sid] = entry
+    return {service: (json.dumps({"servers": half}) if half else "") for service, half in halves.items()}
+
+
+def _keep_damaged(record: dict) -> bool:
+    """Copy each unreadable half of the record to its `.damaged` setting, once (when that setting is empty). False when a copy could not be stored: nothing may
+    be overwritten then."""
+    from jen.models import user as _user
+
+    for _setting, kept, field, _service in _STORES:
+        owed = record.get("damaged") and record.get(field) and not _user.get_global_setting(kept, "")
+        if owed and _user.set_global_setting(kept, record[field]) is False:
+            return False
+    return True
 
 
 def _save(record: dict) -> bool:
@@ -321,22 +378,34 @@ def _save(record: dict) -> bool:
     a caller that says "recorded" or "dropped" must say it on the strength of that answer (v5.68.0-beta.23, Q158).
 
     A DAMAGED value (Q159) is copied to `investigation_logging.damaged` first, once (when that key is empty), and if the copy cannot be stored nothing
-    is overwritten: a person may need the old value to see which server was meant."""
+    is overwritten: a person may need the old value to see which server was meant.
+
+    (Q284, M2) Two settings. kea-dhcp6's is written only when what it holds would change, so an install with no kea-dhcp6 session never writes it and a change
+    of a kea-dhcp6 session alone is ONE write (of `investigation_logging6`; kea-dhcp4's setting is not touched by it). kea-dhcp4's is written as it always was:
+    on every save but that one."""
     from jen.models import user as _user
 
     if record.get(
         "unavailable"
     ):  # Q164: the settings could not be read; there is nothing to keep and nothing that may be overwritten
         return False
-    keep = record.get("damaged") and record.get("raw") and not _user.get_global_setting(DAMAGED_KEY, "")
-    if keep and _user.set_global_setting(DAMAGED_KEY, record["raw"]) is False:
+    if not _keep_damaged(record):
         return False
-    stored = (
-        _user.set_global_setting(RECORD_KEY, json.dumps({"servers": record["servers"]}) if record["servers"] else "")
-        is not False
-    )
+    text = _split(record["servers"])
+    changed6 = text["dhcp6"] != (_user.get_global_setting(RECORD6_KEY, "") or "")
+    if changed6 and _user.set_global_setting(RECORD6_KEY, text["dhcp6"]) is False:
+        return False
+    if changed6 and text["dhcp4"] == (_user.get_global_setting(RECORD_KEY, "") or "") and not record.get("raw"):
+        stored = True  # a kea-dhcp6 session changed and nothing of kea-dhcp4's did
+    else:
+        stored = _user.set_global_setting(RECORD_KEY, text["dhcp4"]) is not False
     if stored:
-        record["damaged"], record["raw"] = False, ""  # what is stored now is a record this code wrote
+        record["damaged"], record["raw"], record["raw6"] = (
+            False,
+            "",
+            "",
+        )  # what is stored now is a record this code wrote
+        record["has6"] = text["dhcp6"] != ""
     return stored
 
 
@@ -423,6 +492,17 @@ def by_server(rows=None) -> dict:
     return out
 
 
+def _api6_where(e: dict) -> str:
+    """(Q284) Where the kea-dhcp6 address of the entry's server is set, in the page's own names: the first server's is `[kea6] api_url` (Kea6 Control Plane), any
+    other server's its own IPv6 API URL (`kea_settings_names.no_dhcp6_address_where`, the one place that says so). An entry of a server no longer in Jen reads as
+    the first server's."""
+    from jen.services import kea_settings_names as _names
+
+    sid = _parse_key(e.get("server_id"))[0]
+    server = next((s for s in (extensions.KEA_SERVERS or []) if str(s.get("id")) == sid), None)
+    return "the kea-dhcp6 address, " + _names.no_dhcp6_address_where(_kea.is_first_server(server))
+
+
 def hand_text(e: dict) -> str:
     """What the Health row and the Servers page say about an entry whose config file is restored and whose daemon was not SEEN restored (an `active()`
     row). It depends on what was OBSERVED, never on what is assumed."""
@@ -432,7 +512,7 @@ def hand_text(e: dict) -> str:
         return hand_text({**e, "deadline_malformed": False}).replace(name + ":", name + ":" + note, 1)
     if e.get("contradiction"):
         return (
-            f"{name}: the Kea that Jen's API settings ({'[kea] api_url' if _esvc(e) == 'dhcp4' else 'the kea-dhcp6 address, api6_url'}) answer for is not running the file Jen wrote on {e.get('ssh_host') or 'the Kea host'} "
+            f"{name}: the Kea that Jen's API settings ({'[kea] api_url' if _esvc(e) == 'dhcp4' else _api6_where(e)}) answer for is not running the file Jen wrote on {e.get('ssh_host') or 'the Kea host'} "
             "over SSH (ssh_host) - api_url and ssh_host may not be the same Kea. The config file there is back as it was, but the Kea on that host was "
             f"asked to read the DEBUG file and may still be running DEBUG 55: {by_hand_daemon(e)}"
         )
@@ -1380,7 +1460,7 @@ def turn_on(server: dict, minutes: int, actor: str = "", service: str = "dhcp4")
 
 #: (Q283, D11) turning kea-dhcp6's logging ON with Jen's IPv6 switch off. Only turning ON asks: a kea-dhcp6 session that exists is shown, turned off and restored whatever the switch says.
 IPV6_OFF = (
-    "Investigation logging for kea-dhcp6 needs IPv6 switched on in Jen (Settings → Kea → IPv6). Nothing was changed. "
+    "Investigation logging for kea-dhcp6 needs IPv6 switched on in Jen (Settings → Kea → Kea6 Control Plane). Nothing was changed. "
     "A kea-dhcp6 session that is already on is still shown, and is still put back at its deadline."
 )
 #: (Q283, D13) a Read-only server takes no write of Jen's, for either daemon - and turning logging on is a write of the daemon's file.
@@ -1407,6 +1487,46 @@ def _settled(server: dict, entry: dict, seconds: float) -> str:
     return state
 
 
+#: (Q284, M3; helper build 25) The host's evidence for a restore that told no daemon anything: none was running. Beside `how: "nothing"` only.
+HOST_NOT_RUNNING = "not-running"
+LEFT_STOPPED = "The Kea host put the logger back in the file; the daemon was not running and was left stopped."
+UNIT_HAD_FAILED = " Its unit had failed."
+
+
+def _left_stopped_sentence(unit_state) -> str:
+    return LEFT_STOPPED + (UNIT_HAD_FAILED if unit_state == "failed" else "")
+
+
+def _host_left_stopped(server: dict, entry: dict, reply: dict) -> str | None:
+    """Did the Kea host close THIS session over a daemon that was not running (helper build 25: the file restored, no signal sent, nothing started)? The unit's
+    state as systemd named it ("inactive", "failed"; "" when the host did not say), or None when it did not. Two answers say so: the disarm that did it now carries
+    the evidence itself, and a disarm that answers "already restored" (the host's timer did it at the deadline) is followed by ONE read of the host's record.
+    A record whose deadline is not the entry's (found by the walk, seed 480: an extension the database did not record) still says no daemon is running; it closes
+    the entry only when the FILE, read now, carries no marker - else Jen's own path goes on, as it always did."""
+    if reply.get("evidence") == HOST_NOT_RUNNING:
+        return str(reply.get("unit_state") or "")
+    if reply.get("how") == "nothing" and not reply.get("restored") and reply.get("detail") == "already restored":
+        status = _host.investigation_status(_srv(server), **_kw(server))
+        due = _edit._parse_until(entry.get("until"))
+        closed = status.get("ok") and status.get("restored_at") and status.get("evidence") == HOST_NOT_RUNNING
+        mine = due is not None and _edit._parse_until(status.get("until") or "") == due
+        if closed and (mine or _file_carries_marker(server) is False):
+            return str(status.get("unit_state") or "")
+    return None
+
+
+def _finish_left_stopped(record: dict, key: str, entry: dict, unit_state: str) -> dict:
+    """(Q284, M3) The host restored the FILE and found no daemon to tell: the session is over. The entry is dropped and NOTHING is asked of the daemon - no
+    `config-get`, no reload, no restart, no `service` op: a daemon its operator stopped is not started by a log level being put back, and when it is started it
+    reads the restored file. (Until Q284 the unanswered `config-get` kept the entry, and the next sweep restarted - that is, STARTED - the daemon.)"""
+    lines = [_left_stopped_sentence(unit_state)]
+    if not _drop(record, key):
+        lines.append(
+            "Jen could not clear its own record of this (its database did not take the write); the next sweep does."
+        )
+    return {"ok": True, "mode": "nothing", "lines": lines, "left_stopped": True}
+
+
 def _restore_via_host(server: dict, record: dict, key: str, entry: dict):
     """(v5.68.0-beta.29, Q165) An entry the host holds a restore for is restored by the HOST: `investigation-disarm` runs the same routine its timer runs (the file
     from its own state, `-t`, the SIGHUP). Returns the outcome dict of the whole restore when the host did it, or - when it could not - the list of lines saying
@@ -1416,6 +1536,9 @@ def _restore_via_host(server: dict, record: dict, key: str, entry: dict):
         text = f"the Kea host could not restore the log level itself ({reply.get('detail') or reply.get('code')}); Jen tries it from here."
         entry["host_error"] = text[:300]
         return [text]
+    stopped = _host_left_stopped(server, entry, reply)
+    if stopped is not None:
+        return _finish_left_stopped(record, key, entry, stopped)
     if reply.get("how") == "nothing" and not reply.get("restored"):
         # (v5.69.0-beta.1, Q170) "not armed" is an OK answer and not a restore: the host holds no session - its state file was removed by hand after the deadline, say - and the
         # file may still carry DEBUG 55. Reading it as "the host already put the logger back" recorded a restore nobody had made; Jen's own path is the one that finishes it.
@@ -2300,14 +2423,14 @@ def _file_carries_marker(server: dict) -> bool | None:
 def _known(record: dict) -> dict:
     """{record key: the daemon} of every daemon the sweep may act on (Q283): kea-dhcp4 of every server with SSH, as ever, and kea-dhcp6 of a server that HAS a
     kea-dhcp6 entry (a session that exists is restored whatever Jen's IPv6 switch says, D11) or - with the switch on - of every server with SSH, so the ten-minute scan
-    finds a kea-dhcp6 marker nobody indexed. A record that cannot be read names no entry: there kea-dhcp6 is examined when the switch is on or the unreadable text
-    itself names a kea-dhcp6 key. With the switch off and no kea-dhcp6 session, nothing of kea-dhcp6 is read on any host."""
+    finds a kea-dhcp6 marker nobody indexed. A record that cannot be read names no entry: there kea-dhcp6 is examined when the switch is on or kea-dhcp6's
+    own setting (`investigation_logging6`, Q284) holds anything at all, readable or not. With the switch off and no kea-dhcp6 session, nothing of kea-dhcp6 is read on any host."""
     ipv6 = None
     known: dict = {}
     for server in _ssh_servers():
         known[_key(server.get("id"))] = server
         mine = _key(server.get("id"), "dhcp6")
-        wanted = mine in record["servers"] or (bool(record.get("damaged")) and _KEY6 in str(record.get("raw") or ""))
+        wanted = mine in record["servers"] or (bool(record.get("damaged")) and bool(record.get("has6")))
         if not wanted:
             if ipv6 is None:
                 ipv6 = _ipv6_on()
@@ -2436,15 +2559,17 @@ def acknowledge_damaged(actor: str, *, all_subnets: bool = False) -> bool:
         if not record.get("damaged") or record.get("unavailable") or not problems:
             return False  # (an unavailable settings table is not a record a person can replace: there is nothing to keep and nowhere to write - Q164)
         # the old value first, once - as `_save` does - and nothing is overwritten if it cannot be kept
-        if (
-            record.get("raw")
-            and not _user.get_global_setting(DAMAGED_KEY, "")
-            and _user.set_global_setting(DAMAGED_KEY, record["raw"]) is False
-        ):
+        if not _keep_damaged(record):
+            return False
+        # (Q284, M2) the transaction below carries ONE setting, and it must be the write that makes the record readable again: until it is in, the record is
+        # still unreadable and this decision is not made. With both halves unreadable kea-dhcp6's is emptied first (its value is kept above) and kea-dhcp4's
+        # goes with the audit row; with one, that one does. A half that reads is left as it is: the person decided about what could not be read.
+        last = RECORD_KEY if record.get("raw") else RECORD6_KEY
+        if last == RECORD_KEY and record.get("raw6") and _user.set_global_setting(RECORD6_KEY, "") is False:
             return False
         # the empty record AND the audit row are ONE transaction: the decision is on record or it did not happen. `_audit` is not used on this path.
         if not _user.set_global_setting_and_audit(
-            RECORD_KEY,
+            last,
             "",
             "INVESTIGATION_LOGGING_RECORD_ACKNOWLEDGED",
             actor or "an admin",
@@ -2491,7 +2616,7 @@ def _recover(record: dict, known: dict, now: datetime, summary: dict) -> dict:
         _recovery_status.update(at=_iso(now), problems=problems, rebuilt=False)
         summary["errors"].extend(problems)
         return summary
-    final = {"servers": entries, "damaged": True, "raw": record["raw"]}
+    final = {"servers": entries, "damaged": True, "raw": record["raw"], "raw6": record.get("raw6", "")}
     if not _save(final):
         note = "the rebuilt record could not be stored"
         _recovery_status.update(at=_iso(now), problems=[note], rebuilt=False)
@@ -2553,7 +2678,11 @@ def _host_phase(known: dict, record: dict, now: datetime) -> set:
             same_restore = "restore" not in entry or status.get("restore") == entry.get("restore")
             mine = due is not None and _edit._parse_until(status.get("until") or "") == due and same_restore
             if status.get("restored_at") and mine:
-                if entry.get("host_restored_at") != str(status["restored_at"]):
+                # (Q284, M3) `not-running`: the host found no daemon and left it stopped - there is nothing the daemon runs to record, and the restore below drops the entry
+                if (
+                    entry.get("host_restored_at") != str(status["restored_at"])
+                    and status.get("evidence") != HOST_NOT_RUNNING
+                ):
                     _record_daemon_after_reload(
                         server
                     )  # (row 2) the host's own timer restored it: once per restore, what the daemon runs now
@@ -2562,6 +2691,10 @@ def _host_phase(known: dict, record: dict, now: datetime) -> set:
                 )  # (`armed` stays: the restore asks the host once more, which answers "already restored")
                 entry.pop("host_error", None)
                 entry.pop("host_conflict", None)
+                if status.get("evidence") == HOST_NOT_RUNNING:
+                    # (Q284, M3; found by the walk) the host holds THIS session's record whatever Jen's entry says of the arm (an entry rebuilt after a damaged
+                    # record does not say it): the restore goes through the host's answer, never through Jen's own file path and its one restart
+                    entry["armed"] = True
                 done.add(key)
             elif status.get("armed") and mine:
                 entry["armed"] = True

@@ -942,10 +942,15 @@ class TestThePageShowsADhcp6Client:
     def test_the_row_names_the_duid_and_the_address_and_carries_the_investigate_link(self, logged_in_client, inbox):
         body = _page(logged_in_client)
         assert f'<span class="muted">DUID</span> {D_TEN}' in body and IP_TEN in body
-        assert f'href="/client?q=duid%3A{D_TEN}"' in body, (
-            "the macro's link, the DUID spelled as /client takes any DUID"
+        # Q284 (T5): the rows of this inbox are clients with no lease and no reservation, so the row's own buttons are Trace and Explain by the DUID and
+        # there is no Investigate link (tests/test_q284_trace_problems.py has the row WITH a lease, which keeps the macro's link)
+        assert "/client?q=" not in body
+        assert (
+            f'href="/tools/trace?duid={D_TEN}&amp;server=1"' in body and f'href="/tools/explain?duid={D_TEN}"' in body
         )
-        assert f'href="/client?q={IP_TWO.replace(":", "%3A")}"' in body, "a row about an address alone is its address"
+        assert f'href="/tools/trace?duid={IP_TWO.replace(":", "%3A")}"' in body, (
+            "a row about an address alone is its address"
+        )
         assert "Request refused" in body and '<option value="refused"' in body
         assert "shown by its DUID" in body, "the page says how a DHCPv6 client is read"
 

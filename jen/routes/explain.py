@@ -16,6 +16,7 @@ gone; `_hex_identifier` stays here since Trace still imports it for its
 own mac-only lookups.
 """
 
+import ipaddress
 import logging
 
 from flask import Blueprint, flash, render_template, request
@@ -34,7 +35,9 @@ from jen.services.access import (
 )
 from jen.services.dhcp_explain import INPUT_LABELS
 from jen.services.dhcp_explain6 import INPUT_LABELS as INPUT_LABELS6
+from jen.services.dhcp_explain6 import NO_VISIBLE_SUBNET, kea_mac
 from jen.services.explain_inputs import TYPED6
+from jen.services.kea_config_view import iter_subnet6
 from jen.services.subnet_context import dhcp4_config, dhcp6_config
 from jen.services.text import is_whole
 
@@ -85,6 +88,21 @@ def _load_lease(mac_hex: str) -> dict | None:
     return leases[0] if leases else None
 
 
+def _load_lease_said(mac_hex: str) -> tuple[dict | None, bool]:
+    """(Q284, E6) `_load_lease`, and whether the leases could NOT be read: (the newest active lease or None, True when the read
+    failed). `client_subject.load_leases4` turns a failed read into no rows; this page must not read "no lease" into that."""
+    if not mac_hex:
+        return None, False
+    try:
+        from jen.services import kea_store as __store
+
+        leases = __store.active_leases_of_mac(__subject.mac_hex(__subject.hex_to_mac(mac_hex)), scope=__store.Scope.ALL)
+    except Exception as e:
+        logger.warning(f"explain: leases could not be read: {type(e).__name__}: {e}")
+        return None, True
+    return (leases[0] if leases else None), False
+
+
 def _lease_subnet_name(lease, subnet_map) -> str | None:
     """The name of the subnet the current lease is in, from the caller's own subnet map: None for no lease, and for a subnet that map does not hold (Q248, V20)."""
     try:
@@ -96,9 +114,10 @@ def _lease_subnet_name(lease, subnet_map) -> str | None:
 
 #: (Q283) the DHCPv6 form's inputs ride the query string under their own names, so a subject with a MAC and a DUID can carry both forms
 V6_PREFIX = "d6_"
-NO_SUBNET6 = (
-    "Jen has no IPv6 subnet you can see for this client, so it evaluates nothing. Choose a subnet to evaluate against."
-)
+NO_SUBNET6 = NO_VISIBLE_SUBNET
+#: (Q284, E6) the client's leases could not be read: said on the page, and the answer is "cannot tell", never "no lease"
+LEASES6_UNREAD = "The client's IPv6 leases could not be read, so Jen cannot tell whether it holds one."
+LEASES4_UNREAD = "The client's leases could not be read, so Jen cannot tell whether it holds one."
 
 
 def typed6_from_args(args) -> dict:
@@ -106,22 +125,57 @@ def typed6_from_args(args) -> dict:
     return {f: (args.get(V6_PREFIX + f) or "").strip()[:255] for f in TYPED6 if (args.get(V6_PREFIX + f) or "").strip()}
 
 
+def duid_or_address6(raw: str) -> tuple[str, str]:
+    """(Q284, E10) What the DHCPv6 field holds: ("duid", hex) | ("address", the IPv6 address) | ("both", a sentence naming the two
+    spellings) | ("", ""). The kind is `client_subject.detect_kind`'s, the one detector: `duid:` in front is always a DUID; text
+    it reads as an IPv6 address is an address, except eight colon-separated hex pairs, which are a legal 8-byte DUID as well and
+    are refused with both spellings; anything else is a DUID when it is WRITTEN as one (`client_subject.DUID_WRITTEN`: hex, or hex pairs
+    with `:` or `-`), the reading Trace's field has; a word of hex letters in other groups (`decade-face`) is a hostname and names nobody."""
+    raw = (raw or "").strip()
+    kind, value = __subject.detect_kind(raw)
+    if not raw.lower().startswith("duid:"):
+        if kind == "ipv6" and __subject.EIGHT_PAIRS.match(raw):
+            return "both", (
+                f"{raw} can be read as a DUID of 8 bytes and as an IPv6 address. Write duid:{raw} for the DUID, or "
+                f"{ipaddress.IPv6Address(raw).compressed} for the address."
+            )
+        if kind == "ipv6":
+            return "address", value
+        kind, value = __subject.detect_kind("duid:" + raw) if __subject.DUID_WRITTEN.match(raw) else ("", "")
+    if kind == "duid" and 2 <= len(value) // 2 <= 130:
+        return "duid", value
+    return "", ""
+
+
 def _duid_of(args, say) -> str:
-    """The DUID the request names: `duid=` itself, or the client of the current lease at `address6=`. '' when there is none (the
-    reason is said). An address whose lease the caller may not see names nobody, in the words used for an address with no lease."""
+    """The DUID the request names: `duid=` itself, or the client of the current lease at `address6=` (or at an IPv6 address typed
+    into the DUID field: Q284, E10). '' when there is none (the reason is said). An address whose lease the caller may not see names
+    nobody, in the words used for an address with no lease."""
     raw = (args.get("duid") or "").strip()[:400]
-    if raw:
-        kind, value = __subject.detect_kind(raw if raw.lower().startswith("duid:") else "duid:" + raw)
-        if kind == "duid" and 2 <= len(value) // 2 <= 130:
-            return value
-        say("That isn't a DUID (expected hex bytes, for example 00:03:00:01:aa:bb:cc:dd:ee:ff).")
-        return ""
     address = (args.get("address6") or "").strip()[:64]
+    if raw:
+        kind, value = duid_or_address6(raw)
+        if kind == "duid":
+            return value
+        if kind == "both":
+            say(value)
+            return ""
+        if kind != "address":
+            say(
+                "That isn't a DUID or an IPv6 address (a DUID is hex bytes, for example 00:03:00:01:aa:bb:cc:dd:ee:ff; an address "
+                "is, for example, 2001:db8::10)."
+            )
+            return ""
+        address = value
     if address:
         caller = session_subnets()
+        found, unread = _leases6(address=address)
+        if unread:
+            say("The IPv6 leases could not be read, so Jen cannot tell which client holds that address. Give the DUID.")
+            return ""
         leases = [
             lease
-            for lease in _leases6(address=address)
+            for lease in found
             if subnet6_visible(lease.get("subnet_id"), caller if caller is not None else (), all_subnets=caller is None)
         ]
         if leases and leases[0].get("duid_hex"):
@@ -130,12 +184,13 @@ def _duid_of(args, say) -> str:
     return ""
 
 
-def _leases6(duid: str = "", address: str = "") -> list:
+def _leases6(duid: str = "", address: str = "") -> tuple[list, str]:
+    """(the leases, "") or ([], why they could not be read): not read is never "no lease" (Q284, E6)."""
     try:
-        return __subject.load_leases6_for(duid_hex=duid, address=address)
+        return __subject.load_leases6_for(duid_hex=duid, address=address), ""
     except Exception as e:
         logger.warning(f"explain: IPv6 leases could not be read: {type(e).__name__}: {e}")
-        return []
+        return [], f"{type(e).__name__}"
 
 
 def explain6_context(args, say) -> dict | None:
@@ -179,15 +234,21 @@ def explain6_context(args, say) -> dict | None:
         return subnet6_visible(subnet_id, caller if caller is not None else (), all_subnets=everything)
 
     auto = args.get("auto") != "0"
-    leases = [lease for lease in _leases6(duid=duid) if visible(lease.get("subnet_id"))]
+    read, leases_unread = _leases6(duid=duid)
+    if leases_unread:
+        say(LEASES6_UNREAD)
+    leases = [lease for lease in read if visible(lease.get("subnet_id"))]
     log_view = __ctx.read_log6(duid, allowed=_may_read_kea_log() and auto)
     built = __ctx.build_inputs6(duid, given=typed6_from_args(args), leases=leases, log=log_view, auto=auto)
+    reservations_unread = ""
     try:
-        loaded = __subject.load_reservations6(duid_hex=duid, mac=built["client"].get("mac") or "")
+        # (Q284, E3) asked by every identifier Kea can learn for the client: its DUID and the MAC Kea itself would use (the one
+        # inside a DUID-LLT or DUID-LL, option 79), not only a MAC Jen happens to hold
+        loaded = __subject.load_reservations6(duid_hex=duid, mac=kea_mac(built["client"])[0])
     except Exception as e:
         logger.warning(f"explain: IPv6 reservations could not be read: {type(e).__name__}: {e}")
         say("IPv6 reservations could not be read; the decision below is made without them.")
-        loaded = []
+        loaded, reservations_unread = [], f"{type(e).__name__}"
     reservations = [r for r in loaded if not r.get("subnet_id") or visible(r.get("subnet_id"))]
     raw_subnet = (args.get("subnet6") or "").strip()
     subnet_id, how = None, ""
@@ -208,14 +269,27 @@ def explain6_context(args, say) -> dict | None:
     if not cfg:
         say("Could not read kea-dhcp6's configuration (config-get failed) — see Settings → Kea → Probe.")
         return out
+    # (Q284, E1) what the caller may see, worked out ONCE, by the resolver the IPv6 list pages use, and handed to the engine: no
+    # reservation, pool, count, id or prefix of a subnet outside it enters the result
+    visible_ids = None if everything else {s.get("id") for s, _n in iter_subnet6(cfg) if visible(s.get("id"))}
+    every_reservation, unread = (
+        (None, reservations_unread) if reservations_unread else __ctx.reservations6_of(visible_ids)
+    )
+    if every_reservation is not None:
+        # a flex-id reservation is the client's only when the engine computes the same flex-id: it is given every one it may read
+        reservations = reservations + [r for r in every_reservation if r.get("id_name") == "flex-id"]
     result = __ctx.run6(
         cfg,
         built,
+        visible=visible_ids,
         subnet_id=subnet_id,
         leases=leases,
         reservations=reservations,
         accessible_ids=caller,
         lease_subnet_name=(subnet6_map.get(int(leases[0]["subnet_id"])) or {}).get("name") if leases else None,
+        every_reservation=every_reservation,
+        leases_unread=leases_unread,
+        reservations_unread=reservations_unread or (unread if every_reservation is None else ""),
     )
     if not result.get("ok"):
         say(result.get("error", "Could not explain this client."))
@@ -286,7 +360,10 @@ def explain_page():
     if client["mac"]:
         client["mac"] = client["mac"].lower()
         mac_hex = _hex_identifier(client["mac"])
-        lease = _load_lease(mac_hex)
+        lease, leases_unread = _load_lease_said(mac_hex)
+        if leases_unread:
+            # the decision below is made without the client's lease: the page says so, and never reads "no lease" into it
+            say(LEASES4_UNREAD)
         # v5.68.0-beta.2 (Q135): the client Explain evaluates is the MAC, the lease row's client id and hostname, what Kea's
         # own log says (for a caller allowed to read it), and what was typed - each input labeled by where it came from.
         # `auto=0` is the old behavior: the MAC and what was typed, nothing inferred.

@@ -567,22 +567,46 @@ provenance = _inputs.provenance
 # ── a DHCPv6 client (Q283) ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 
-def pool_used6(subnet_id, kind: str, pool) -> int | None:
-    """Current leases of IPv6 subnet `subnet_id` inside one pool: `kind` "na" an entry of `pools`, "pd" an entry of `pd-pools`. Read
-    through the store's IPv6 lease reader and counted by `pools6.use6`, the one definition of "inside a pool" the IPv6 pages share.
-    None when the pool or the leases cannot be read."""
-    from jen.services import pools6 as _pools6
+def pool_used6(subnet_id, kind: str, pool, visible=None) -> dict | None:
+    """What stands in one pool of IPv6 subnet `subnet_id`: `kind` "na" an entry of `pools`, "pd" an entry of `pd-pools`. Read through
+    the store's IPv6 lease reader and counted by `dhcp_explain6.count_pool`: {"leased": current leases, "declined": declined
+    addresses, "addresses": each one's text}. None when the pool or the leases cannot be read.
+    (Q284, E1) `visible`: None for a caller who may see every subnet, else the ids of the IPv6 subnets it may see. A pool of a subnet
+    outside it is not counted at all: None, with nothing read."""
+    from jen.services import dhcp_explain6 as _explain6
 
     try:
         subnet_id = int(subnet_id)
-        # every subnet: a count of one subnet's pool, asked for a subject the route has already let through
-        page = _store.lease6_page(_store.Lease6Query(subnet_id=subnet_id), scope=_store.Scope.ALL)
-        shaped = {"id": subnet_id, "pools" if kind == "na" else "pd-pools": [pool]}
-        addresses, prefixes = _pools6.use6(page.rows, shaped)
-        return addresses if kind == "na" else prefixes
+        if visible is not None and subnet_id not in visible:
+            return None
+        # every subnet of the store: one subnet's pool, and that subnet is one the caller may see (checked above)
+        page = _store.lease6_page(_store.Lease6Query(subnet_id=subnet_id, show_expired=True), scope=_store.Scope.ALL)
+        return _explain6.count_pool(page.rows, subnet_id, kind, pool)
     except Exception as e:
         logger.warning(f"explain_context: IPv6 pool occupancy for subnet {subnet_id} failed: {type(e).__name__}: {e}")
         return None
+
+
+class NotRead(RuntimeError):
+    """(Q284, E6) A lookup the evaluation asked for could not be read. It is raised, never turned into "there is none"."""
+
+
+def reservations6_of(visible=None) -> tuple[list[dict] | None, str]:
+    """(Q284, E3, E8) (every IPv6 reservation of the subnets in `visible` and the global ones, "") as the store's rows, or (None,
+    why they could not be read). `visible` as `pool_used6` takes it: a reservation of a subnet outside it is dropped here, before
+    anything reads it. Rows a file's reservation shadows are left out. The rows are COUNTED (an address reserved for another client
+    is not free), so the reading is the complete one: one without the configuration file's part is "could not be read"."""
+    try:
+        found = _store.reservations6(scope=_store.Scope.ALL, complete=True)
+    except Exception as e:
+        logger.warning(f"explain_context: IPv6 reservations could not be read: {type(e).__name__}: {e}")
+        return None, "IPv6 reservations could not be read"
+    rows = [
+        dict(row)
+        for row in found.rows
+        if not row["shadowed"] and (not row["subnet_id"] or visible is None or row["subnet_id"] in visible)
+    ]
+    return rows, ""
 
 
 def holder_of6(value, kind: str, duid: str, accessible_ids=None) -> dict | None:
@@ -594,8 +618,9 @@ def holder_of6(value, kind: str, duid: str, accessible_ids=None) -> dict | None:
     try:
         row = _store.lease6_to_release(str(value).split("/")[0], scope=_store.Scope.ALL)
     except Exception as e:
+        # (Q284, E6) not read is not "nobody holds it": the engine says it cannot tell
         logger.warning(f"explain_context: IPv6 holder lookup failed: {type(e).__name__}: {e}")
-        return None
+        raise NotRead("the leases could not be read") from e
     if not row or not row.get("duid_hex"):
         return None
     holder = _li.norm_duid(row["duid_hex"])
@@ -615,23 +640,49 @@ def holder_of6(value, kind: str, duid: str, accessible_ids=None) -> dict | None:
     }
 
 
-def run6(cfg, built: dict, *, subnet_id, leases, reservations, accessible_ids=None, lease_subnet_name=None) -> dict:
+def run6(
+    cfg,
+    built: dict,
+    *,
+    visible,
+    subnet_id,
+    leases,
+    reservations,
+    accessible_ids=None,
+    lease_subnet_name=None,
+    every_reservation=None,
+    leases_unread="",
+    reservations_unread="",
+) -> dict:
     """explain6() with the lookups wired: the client, class list and selected subnet from `explain_inputs.build6()`, the pool and
-    holder lookups bound to this caller's scope."""
+    holder lookups bound to this caller's scope. (Q284, E1) `visible` has no default: None for a caller who may see every subnet,
+    else the ids of the IPv6 subnets it may see; the engine and the pool count both keep to it. `every_reservation`:
+    `reservations6_of(visible)`'s rows (None: not read), from which the engine learns what is reserved for other clients."""
     from jen.services import dhcp_explain6 as _explain6
 
     duid = built["client"].get("duid") or ""
+    allowed = None if visible is None else {int(i) for i in visible}
+
+    def reserved_in(subnet_id):
+        if every_reservation is None:
+            return None
+        return [row for row in every_reservation if (row.get("subnet_id") or 0) == subnet_id]
+
     return _explain6.explain6(
         cfg,
         built["client"],
+        visible=allowed,
         subnet_id=subnet_id,
         reservations=reservations,
         leases=leases,
         assigned_classes=built["assigned"],
         selected_by_kea=built["selected"],
-        pool_used=pool_used6,
+        pool_used=lambda sid, kind, pool: pool_used6(sid, kind, pool, allowed),
         holder_of=lambda value, kind: holder_of6(value, kind, duid, accessible_ids),
         lease_subnet_name=lease_subnet_name,
+        reserved_in=reserved_in,
+        leases_unread=leases_unread,
+        reservations_unread=reservations_unread,
     )
 
 

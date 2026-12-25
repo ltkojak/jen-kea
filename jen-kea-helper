@@ -274,6 +274,24 @@ its three files as a SET (`_commit_file_set`): every member is staged private un
 each is then replaced, and on any failure every member already replaced is put back byte-for-byte (a member that did not exist is removed) - a failure at
 any step used to leave a new `server.key` beside an old `server.crt`. A change of behaviour inside the existing envelope: `HELPER_VERSION` stays 7.
 
+Build 25 (v7.4.0-beta.4, Q284) - the tick keeps its promise to one daemon whatever the trouble of the next, and it never starts a daemon somebody stopped. No new op, no sudoers byte,
+no new file. (1) `--self-restore` works each record under a guard of its own: an exception out of one record (a file whose `loggers` is a number, a nesting `copy.deepcopy` gives up
+on) is that record's failure, reported in the tick's `failed` list, and the loop goes on. Build 24's docstring said so and its loop did not. (2) Unresolved records are worked most
+overdue first, and the two steps that can take long are left until every record of the tick has had its turn (`_Later`): a config lock somebody holds is tried WITHOUT waiting, and
+the one restart is not issued, until the records after it have been worked; then the tick comes back, waits for a lock at most `_TICK_LOCK_WAIT_S` (20 s, where builds 18 to 24
+waited 60) and issues the restart. A record that became due while the tick was busy with a slow step is looked at once more before the tick ends. A record that is alone in the tick
+is worked patiently from the start, so a host with one daemon sends one SIGHUP as before. (3) The restore's `-t` runs with a timeout (`_KEA_TEST_TIMEOUT_S`, 30 s) and its
+`systemctl restart` with one (`_RESTART_TIMEOUT_S`, 60 s): a timeout is a failed attempt of that record, retried by the next tick (the restart stays spent: systemd goes on with the
+job). `test-config` and `apply-config` run `-t` as they did. (4) A daemon that is NOT RUNNING is not started (the maintainer's decision, 2026-12-23): when the unit is `inactive` or
+`failed`, has no main pid, and no process of the daemon's binary exists on the host, the file is restored and the record is closed with `how: "nothing"` and the new evidence
+`not-running`, for `investigation-disarm` as for the tick; the record, the disarm's reply and (beside `not-running` only) the status reply carry `unit_state`, the word systemd
+had for the unit, so Jen can say whether it was stopped or had failed. Up to build 24 the routine went on to its one restart and STARTED a DHCP server its operator had stopped. A daemon started
+later reads the restored file. (5) The timer unit gains `AccuracySec=1s` (systemd's default lets a tick slip by up to a minute: measured 60 to 120 s between ticks); the unit file is
+rewritten by the next `investigation-arm` or `investigation-timer`, as any difference always was. (6) The re-verification no longer raises on a file whose `loggers` is not a list.
+For a host with kea-dhcp4 alone nothing else changed: every op but `investigation-disarm`, `--self-restore`, `investigation-status` (which can now show a record closed as in (4))
+and the two that write the timer unit (`investigation-arm`, `investigation-timer`: the one line of (5)) answers as build 24 and does what build 24 did, and those differ only in (2) to (5).
+`HELPER_VERSION` stays 7.
+
 Build 24 (v7.4.0-beta.4, Q283) - investigation logging for kea-dhcp6. The three ops (`investigation-arm`, `-disarm`, `-status`) and `--self-restore [--now]` take `service` `dhcp4` OR
 `dhcp6`; anything else is refused as before. NO new op, no sudoers byte, no new file outside `/var/lib/jen-kea-helper/`: kea-dhcp6's record is `investigation-dhcp6.json` beside
 `investigation-dhcp4.json`, and the ONE timer (`jen-kea-investigation`, its two unit files unchanged byte for byte) restores every armed record whose own deadline has passed. Each
@@ -338,7 +356,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 HELPER_VERSION = 7
-HELPER_BUILD = 24
+HELPER_BUILD = 25
 # v5.66.0-beta.2 (Q104) — HELPER_BUILD is bumped on EVERY change to this file, never by
 # HELPER_VERSION alone; op_update's own _HELPER_BUILD_RE parses "^HELPER_BUILD = (\d+)$" out
 # of a candidate's raw bytes, so this line (like HELPER_VERSION's own, just above) must never
@@ -399,7 +417,10 @@ def _is_under(path, root):
     except ValueError:
         return False
 
-_LOCK_WAIT_S = 60.0  # how long a RESTORE waits for the per-config lock before the tick fails loudly (the other ops block, bounded by Jen's own SSH timeout)
+_TICK_LOCK_WAIT_S = 20.0  # (build 25) how long the TICK waits for a per-config lock, and only after its other records have been worked (`_Later`)
+_KEA_TEST_TIMEOUT_S = 30.0  # (build 25) the restore's `-t`: real Kea answers in about 0.1 s; past this the attempt failed and the next tick retries
+_RESTART_TIMEOUT_S = 60.0  # (build 25) the restore's `systemctl restart`: a daemon that does not stop when asked no longer holds the tick for systemd's whole stop timeout
+_LOCK_WAIT_S = 60.0  # how long the restore of `investigation-disarm` waits for the per-config lock before it fails loudly (the tick: `_TICK_LOCK_WAIT_S`; the other ops block, bounded by Jen's own SSH timeout)
 
 # service -> (binary name, systemd unit family). d2's unit family is
 # "dhcp-ddns", not "d2" — Kea's own package/unit naming, not Jen's service
@@ -966,13 +987,15 @@ def _locked(path, wait_s=None, old_lock=True):
 # ── Kea config test (shared by test-config and apply-config) ─────────────────
 
 
-def _run_kea_test(service, path, config, tls_paths):
+def _run_kea_test(service, path, config, tls_paths, timeout=None):
     """Validate `config` with `kea-dhcpX -t` AS THE ACCOUNT THE DAEMON RUNS AS (`_find_kea`: its user, its Group= and its
     SupplementaryGroups=; root only for a root:root binary run as root) and ALWAYS remove the copy. The copy is a unique file in the
     config's own directory made by `_private_tempfile` (0600 from the first byte - it carries the database credentials), and just before
     the check it becomes `root:<the daemon's effective gid>` 0640 (build 13, Q150): READABLE by the account that runs `-t`, not WRITABLE by
     it, so that account cannot change the config between its write and its validation (it used to own the file). A root-run check keeps a
-    root 0600 copy. The caller holds `_locked(path)`. Returns (ok: bool, result: dict). This only validates - apply re-writes its own."""
+    root 0600 copy. The caller holds `_locked(path)`. Returns (ok: bool, result: dict). This only validates - apply re-writes its own.
+    `timeout` (build 25: the restore passes `_KEA_TEST_TIMEOUT_S`; every other caller none, as before) is how long `-t` may take: past it the
+    process is killed and the answer is `testerror`, never a pass."""
     found = _find_kea(service)
     name = _SERVICE_BINARY.get(service, "kea-dhcp6")
     if found is None or "binary" not in found:
@@ -1010,7 +1033,10 @@ def _run_kea_test(service, path, config, tls_paths):
         if found.get("user") is not None:
             # the daemon's own identity - account, Group= and SupplementaryGroups= - what `kea-dhcpX` itself runs as on every start
             kw = {"user": found["user"], "group": found["group"], "extra_groups": list(found.get("extra_groups") or [])}
-        proc = subprocess.run([binary, "-t", tmp], capture_output=True, text=True, env=_CLEAN_ENV, **kw)  # nosec B603
+        try:
+            proc = subprocess.run([binary, "-t", tmp], capture_output=True, text=True, env=_CLEAN_ENV, timeout=timeout, **kw)  # nosec B603
+        except subprocess.TimeoutExpired:
+            return False, {"ok": False, "error": "testerror", "detail": f"{name} -t did not finish in {int(timeout)} s and was stopped"}
         combined = (proc.stdout or "") + (proc.stderr or "")
         if proc.returncode != 0 or "ERROR" in combined:
             lines = [ln for ln in combined.splitlines() if "ERROR" in ln or "Error" in ln]
@@ -1773,7 +1799,9 @@ _INV_IDS = {
 _MAX_UNCONFIRMED_TICKS = 10  # failed restore ticks before the state says a person has to act
 _LOG_READ_MAX = 1 << 20  # per read
 _LOG_SCAN_MAX = 64 << 20  # per verification: past this the log is "exhausted" (unconfirmed, never a guess)
-_EVIDENCE = ("config-get", "log", "process")
+_EVIDENCE = ("config-get", "log", "process")  # what shows that the RUNNING daemon took the restored file: always beside a `how` of reload or restart
+_EVIDENCE_NOT_RUNNING = "not-running"  # (build 25) no daemon runs: the unit is inactive or failed, has no main pid, and no process of its binary exists. Beside `how: "nothing"`, never beside another
+_PROC_DIR = "/proc"
 _TIMER_SERVICE_TEXT = (
     "[Unit]\n"
     "Description=Jen: put the Kea logger back when investigation logging is over\n"
@@ -1790,6 +1818,7 @@ _TIMER_TEXT = (
     "[Timer]\n"
     "OnBootSec=30s\n"
     "OnUnitActiveSec=60s\n"
+    "AccuracySec=1s\n"
     "\n"
     "[Install]\n"
     "WantedBy=timers.target\n"
@@ -1952,7 +1981,8 @@ def _state_usable(state, service="dhcp4"):
     `investigation-dhcp6.json` that says `dhcp4` is not a record of either) - and, since build 18 (Q170), every field that says it
     is DONE is a completion this helper could have recorded. `until` parses; the counters are non-negative integers; `restored_at` is absent or a timestamp; a record with
     `restored_at` has a `how` of reload or restart, and, if it carries an `evidence` key, one of the three the helper writes (a completed build-15/16 record has NO evidence key and
-    is still usable: `_status_view` calls it `legacy-unverified` - never synthesised, never damaged); a record without `restored_at` carries no completion fields at all."""
+    is still usable: `_status_view` calls it `legacy-unverified` - never synthesised, never damaged); a record without `restored_at` carries no completion fields at all.
+    Build 25: the one more completion is a `how` of "nothing" beside the evidence `not-running`, and neither of the two beside anything else."""
     if not (
         isinstance(state, dict)
         and _inv_service(service)
@@ -1966,9 +1996,21 @@ def _state_usable(state, service="dhcp4"):
     restored_at = state.get("restored_at")
     if restored_at is None:
         return state.get("how") is None and state.get("evidence") is None
-    if _parse_iso(restored_at) is None or state.get("how") not in ("reload", "restart"):
+    if _parse_iso(restored_at) is None:
+        return False
+    if state.get("how") == "nothing" or state.get("evidence") == _EVIDENCE_NOT_RUNNING:
+        return _completion_ok(state.get("how"), state.get("evidence"))
+    if state.get("how") not in ("reload", "restart"):
         return False
     return "evidence" not in state or state["evidence"] in _EVIDENCE
+
+
+def _completion_ok(how, evidence):
+    """Is (`how`, `evidence`) a completion `_restore_locked` may record? A reload or a restart the running daemon was seen to take, or - build 25 - nothing sent to a daemon that is
+    not running. Never one half of each."""
+    if how == "nothing" or evidence == _EVIDENCE_NOT_RUNNING:
+        return how == "nothing" and evidence == _EVIDENCE_NOT_RUNNING
+    return how in ("reload", "restart") and evidence in _EVIDENCE
 
 
 def _ensure_timer():
@@ -2009,6 +2051,41 @@ def _unit_main_pid(unit):
     proc = _run_bin("systemctl", ["show", "-p", "MainPID", "--value", unit], capture_output=True, text=True)
     text = (proc.stdout or "").strip() if proc else ""
     return int(text) if text.isdigit() else 0
+
+
+def _daemon_pids(service):
+    """(build 25) The pids of every process on this host whose command name is the daemon's binary (`/proc/<pid>/comm`: `kea-dhcp4`, `kea-dhcp6`), whoever started it - or None when
+    /proc could not be listed. None is "could not look", never "no process"."""
+    name = _SERVICE_BINARY[service].encode("ascii")
+    try:
+        entries = os.listdir(_PROC_DIR)
+    except OSError:
+        return None
+    pids = []
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        try:
+            with open(os.path.join(_PROC_DIR, entry, "comm"), "rb") as f:
+                comm = f.read(64).strip()
+        except OSError:
+            comm = b""  # the process ended between the listing and the read: it is not running
+        if comm == name:
+            pids.append(int(entry))
+    return pids
+
+
+def _not_running(service, unit):
+    """(build 25) Is the daemon of `service` NOT RUNNING, so that there is nobody to tell about the restored file and nothing to start? Three things, all asked now: systemd says the
+    unit is `inactive` or `failed` (stopped by a person, or ended by itself during the session; `activating`, `deactivating`, `reloading` and anything unknown are not this), the unit
+    has no main pid, and no process of the daemon's binary exists on the host at all (one started by hand, outside the unit, may be reading this very file: then nothing is claimed and
+    the routine goes on as it did in build 24). Returns the unit's state as systemd names it ("inactive" or "failed") when all three hold, else None."""
+    if _unit_main_pid(unit) != 0:
+        return None
+    unit_state = _unit_state(unit)
+    if unit_state not in ("inactive", "failed") or _daemon_pids(service) != []:
+        return None
+    return unit_state
 
 
 def _find_id(lines, ids):
@@ -2434,13 +2511,22 @@ def _await_restart(unit, before_pid, sock, cursor, file_entry, service="dhcp4"):
             return "none", None, None
 
 
-def _reload_daemon(service, state, config):
+def _reload_daemon(service, state, config, patient=True):
     """Make the running daemon re-read its file AND PROVE IT - (how, evidence, error). `config` is the file the helper has on disk (the restored one): the target is THAT, so a logger a
     person changed since is verified too. The proof, in order: the running daemon's own `config-get` shows the file's logger; Kea's completion id past the pre-signal position (only when no
-    socket answered); after the ONE restart, a NEW active process. A daemon that already runs the file is accepted without a signal."""
+    socket answered); after the ONE restart, a NEW active process. A daemon that already runs the file is accepted without a signal. Build 25: a daemon that is NOT RUNNING
+    (`_not_running`) is left stopped - ("nothing", "not-running", None), nothing signalled and nothing started; and with `patient` False the one restart is not issued here: `_Later` is
+    raised instead, and the tick comes back for it when its other records have been worked."""
     unit = _resolve_unit(service)
     if unit is None:
         return None, None, "no Kea unit was found on this host"
+    state.pop("unit_state", None)
+    stopped = _not_running(service, unit)
+    if stopped is not None:
+        state["signalled"] = False  # nothing was sent: there is no daemon to send it to, and the helper does not start one
+        state["unit_state"] = stopped  # "inactive" (stopped) or "failed" (it ended by itself): Jen says which
+        state.pop("socket_note", None)
+        return "nothing", _EVIDENCE_NOT_RUNNING, None
     sock, socket_note = _inv_socket(service, config)
     if sock is None:
         state["socket_note"] = socket_note  # (shown by status; Jen appends it to a failed restore's line)
@@ -2479,6 +2565,8 @@ def _reload_daemon(service, state, config):
     note = f"; the reload started ({started.strip()[:160]}) and nothing shows it completed" if started else ""
     if int(state.get("restarts") or 0) >= 1:
         return None, None, "nothing shows Kea re-read the restored file and the unit was already restarted once for this state: not restarting again" + note
+    if not patient:
+        raise _Later("restart")  # (build 25) the slow step: the records after this one are worked first
     state["restarts"] = int(state.get("restarts") or 0) + 1
     try:
         _save_state(service, state)  # the budget is spent ON DISK (the file and its directory synced) before the restart is issued
@@ -2487,7 +2575,11 @@ def _reload_daemon(service, state, config):
         return None, None, (
             f"restart refused: the restart budget could not be recorded on disk ({e.strerror or e}); the session stays unresolved and the next tick retries"
         )
-    proc = _run_bin("systemctl", ["restart", unit], capture_output=True, text=True)
+    try:
+        proc = _run_bin("systemctl", ["restart", unit], capture_output=True, text=True, timeout=_RESTART_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        # (build 25) the job stays with systemd, which finishes it by its own stop timeout; the restart is spent and the next tick asks the daemon it finds
+        return None, None, f"systemctl restart {unit} did not finish in {int(_RESTART_TIMEOUT_S)} s; the next tick looks again"
     if proc is None or proc.returncode != 0:
         tail = "\n".join(((proc.stderr or proc.stdout) if proc else "").splitlines()[-3:])
         return None, None, f"systemctl restart {unit} failed: {tail}"
@@ -2499,22 +2591,32 @@ def _reload_daemon(service, state, config):
     return None, None, "restarted, but neither Kea's own answer, its log nor a fresh active process shows the restored file running" + note
 
 
-def _restore_state(service, state):
+class _Later(Exception):
+    """(build 25) Raised out of an IMPATIENT restore at one of the two steps that can take long - a config lock somebody holds, the one restart - before the step is taken, so that the
+    tick works its other records first and comes back. Nothing is recorded for the record: it has not failed, it has not been tried to its end."""
+
+
+def _restore_state(service, state, lock_wait=_LOCK_WAIT_S, patient=True):
     """The restore routine - shared by `investigation-disarm`, the timer and boot. Under the lock it RE-READS the state (two restores in the same second must not both act: the second would
     spend the one restart on a daemon that is already restored), reads the config, puts the logger back from the STATE's `restore`, validates with `-t` as the daemon, writes the file
     privately (the previous one kept as `.jen_backup`) and asks the daemon to re-read it, verified by `_reload_daemon`'s contract. Updates and saves the state: `restored_at`, `how`
     and `evidence` on success, `last_error` on failure (the next tick retries). The lock is BOUNDED (build 18): a holder that never lets go fails this tick, loudly, and the next one
-    tries again. Returns (ok, how, detail)."""
+    tries again. Returns (ok, how, detail). Build 25: `lock_wait` is the caller's bound (`investigation-disarm`: `_LOCK_WAIT_S`; the tick: `_TICK_LOCK_WAIT_S`), and with
+    `patient` False (the tick's first pass) a busy lock is not waited for and the restart is not issued: `_Later` is raised."""
     path = state["path"]
     try:
-        with _locked(path, wait_s=_LOCK_WAIT_S):
-            return _restore_locked(service, state, path)
-    except (_LockBusy, OSError) as e:
+        with _locked(path, wait_s=lock_wait if patient else 0):
+            return _restore_locked(service, state, path, patient)
+    except _LockBusy as e:
+        if not patient:
+            raise _Later("lock") from e
+        return _restore_failed(service, state, f"the config lock could not be taken ({e}); the next tick retries")
+    except OSError as e:
         # (a lock held by another process, or one that cannot be opened at all - a link planted where it lives, a full disk: `_restore_locked` handles its own file errors)
         return _restore_failed(service, state, f"the config lock could not be taken ({e}); the next tick retries")
 
 
-def _restore_locked(service, state, path):
+def _restore_locked(service, state, path, patient=True):
     kind, fresh = _read_state(service)
     if kind != "ok":
         return False, None, "the state file changed underneath this restore" + (f" ({fresh})" if kind == "bad" else "")
@@ -2536,7 +2638,7 @@ def _restore_locked(service, state, path):
     new_cfg, code = _restore_logger(config, state["restore"], service)
     # build 18 (Q170): a socket, a credential file or a port is derived from a config only after `-t` has passed on it in THIS process. The written file passed on the way out; the
     # "nothing" branch writes nothing, so the file as read is checked here, before `_reload_daemon` can ask it for anything.
-    ok, result = _run_kea_test(service, path, new_cfg if code == "ok" else config, [])
+    ok, result = _run_kea_test(service, path, new_cfg if code == "ok" else config, [], timeout=_KEA_TEST_TIMEOUT_S)
     if not ok:
         return _restore_failed(service, state, f"{result.get('error')}: {result.get('detail', '')}".strip(": "))
     if code == "ok":
@@ -2545,10 +2647,10 @@ def _restore_locked(service, state, path):
             _install_private(path, json.dumps(new_cfg, indent=2).encode("utf-8"), st.st_uid, st.st_gid, st.st_mode & 0o777)
         except OSError as e:
             return _restore_failed(service, state, f"the config could not be written: {e}")
-    how, evidence, error = _reload_daemon(service, state, new_cfg if code == "ok" else config)
-    if error or how not in ("reload", "restart") or evidence not in _EVIDENCE:
+    how, evidence, error = _reload_daemon(service, state, new_cfg if code == "ok" else config, patient)
+    if error or not _completion_ok(how, evidence):
         return _restore_failed(service, state, error or "the reload was not verified")
-    # the ONE place `restored_at` is written: after a VERIFIED how AND the evidence that verified it
+    # the ONE place `restored_at` is written: after a VERIFIED how AND the evidence that verified it (build 25: or after NOTHING was sent, on the evidence that no daemon runs)
     state.update(
         restored_at=_now().isoformat(timespec="seconds"),
         how=how,
@@ -2712,6 +2814,17 @@ def op_investigation_disarm(payload):
         return {"ok": False, "error": "restore-failed", "detail": detail}, path
     kind, after = _read_state(service)
     signalled = after.get("signalled", True) if kind == "ok" else True
+    if how == "nothing":
+        # (build 25) the file is restored and no daemon runs: said in words, with the evidence, for a caller that shows it
+        return {
+            "ok": True,
+            "restored": True,
+            "how": how,
+            "signalled": False,
+            "evidence": _EVIDENCE_NOT_RUNNING,
+            "unit_state": after.get("unit_state") if kind == "ok" else None,
+            "detail": "the daemon was not running and was left stopped",
+        }, path
     return {"ok": True, "restored": True, "how": how, "signalled": signalled, "detail": ""}, path
 
 
@@ -2743,7 +2856,7 @@ def _status_view(state):
     evidence = state.get("evidence")
     if evidence is None and state.get("restored_at"):
         evidence = "legacy-unverified"  # a completed build-15/16 record: nothing says what verified it, and nothing is made up (build 18)
-    return {
+    view = {
         "armed": armed,
         "timer_active": timer_active,
         "timer_enabled": timer_enabled,
@@ -2764,6 +2877,9 @@ def _status_view(state):
         "restore": state.get("restore"),
         "jen": state.get("jen") or {},
     }
+    if state.get("evidence") == _EVIDENCE_NOT_RUNNING and state.get("unit_state") in ("inactive", "failed"):
+        view["unit_state"] = state["unit_state"]  # (build 25) only beside `not-running`: every other reply is the keys build 24 sent
+    return view
 
 
 def op_investigation_status(payload):
@@ -2799,7 +2915,7 @@ def _marker_is_the_states(marker, state):
     return theirs is not None and ours is not None and theirs == ours
 
 
-def _reverify(service, state):
+def _reverify(service, state, patient=True):
     """build 19 (Q212): for a state that is DONE and inside its window, ask again. None - nothing to do (the window is over, the file cannot be read, or neither the file nor the daemon
     carries the marker); (True, how, "") - the marker was back, the logger was put back again and the restore is noted a second time; (False, None, detail) - it was back and the second
     restore failed (the record is unresolved again, so the next tick retries). The marker is looked for in the FILE and in the RUNNING daemon (`config-get` on its own control socket)."""
@@ -2815,7 +2931,8 @@ def _reverify(service, state):
         return None
     carried = False
     section = config.get(_INV_SECTIONS[service]) if isinstance(config.get(_INV_SECTIONS[service]), dict) else {}
-    for entry in section.get("loggers") or []:
+    loggers = section.get("loggers")
+    for entry in loggers if isinstance(loggers, list) else []:  # (build 25: a `loggers` that is no list holds no marker; build 24 raised here and ended the tick)
         context = entry.get("user-context") if isinstance(entry, dict) and entry.get("name") == _INV_LOGGERS[service] else None
         if isinstance(context, dict) and _marker_is_the_states(context.get(_INV_KEY), state):
             carried = True
@@ -2827,22 +2944,65 @@ def _reverify(service, state):
         return None
     again = dict(state)
     again["re_restores"] = int(state.get("re_restores") or 0) + 1
-    for key in ("restored_at", "how", "evidence", "verified_by_build"):
+    for key in ("restored_at", "how", "evidence", "verified_by_build", "unit_state"):
         again.pop(key, None)
     again["restored_at"] = None
     try:
         _save_state(service, again)
     except OSError as e:
         return False, None, f"the marker is back but the record could not be reopened ({e.strerror or e})"
-    ok, how, detail = _restore_state(service, again)
+    ok, how, detail = _restore_state(service, again, _TICK_LOCK_WAIT_S, patient)
     return (True, how, "") if ok else (False, None, detail)
+
+
+def _tick_record(service, state, force, patient):
+    """One record of the tick -> None (nothing to do: not due yet, or resolved and still clean) or (ok, entry), `entry` being the record's line in the tick's `restored` or `failed`
+    list. May raise `_Later` when `patient` is False."""
+    if state.get("restored_at"):
+        # build 19 (Q212): a restore is not the end. Until Jen forgets the session (or its deadline + 15 minutes) every tick asks again whether the daemon or its file carries the
+        # investigation marker: an API write that landed between Jen's `config-hash-get` and its `config-set` while this timer fired puts DEBUG 55 back over a resolved session,
+        # and the file path cannot do that (the per-file lock and the sha guard refuse the stale write)
+        again = _reverify(service, state, patient)
+        if again is None:
+            return None
+        return (True, {"service": service, "how": again[1], "again": True}) if again[0] else (False, {"service": service, "error": again[2]})
+    due = _parse_iso(state.get("until"))
+    if not force and due is not None and due > _now():
+        return None
+    ok, how, detail = _restore_state(service, state, _TICK_LOCK_WAIT_S, patient)
+    return (True, {"service": service, "how": how}) if ok else (False, {"service": service, "error": detail})
+
+
+def _tick_guarded(service, state, force, patient):
+    """`_tick_record` under the record's OWN guard (build 25): whatever it raises is this record's failure - in the tick's `failed` list and, for a session that is still open, in the
+    record's `last_error` - and the tick goes on to the next record. `_Later` is not a failure and passes."""
+    try:
+        return _tick_record(service, state, force, patient)
+    except _Later:
+        raise
+    except Exception as e:  # noqa: BLE001 - one record's exception never ends the tick for the next record
+        detail = f"helper-exception: {e}"[:500]
+        if not state.get("restored_at"):
+            try:
+                _restore_failed(service, state, detail)
+            except Exception as again:  # noqa: BLE001 - the tick's own report below still names the record
+                detail = f"{detail} (and it could not be recorded: {again})"[:500]
+        return False, {"service": service, "error": detail}
+
+
+def _overdue_first(record):
+    """The tick's order (build 25): open sessions before resolved ones (whose re-verification is a look, not a deadline), the earliest deadline first, kea-dhcp4 before kea-dhcp6 on a tie."""
+    service, state = record
+    return (1 if state.get("restored_at") else 0, _parse_iso(state.get("until")), service)
 
 
 def _self_restore(force=False):
     """The timer's tick (and `--self-restore --now` by hand): for every armed state whose `until` has passed - every armed state with `force` - run the restore routine.
     A state file that is not one `investigation-arm` could have written is reported and never acted on. Build 24 (Q283): ONE timer and one tick for kea-dhcp4's record and kea-dhcp6's,
-    each judged by its OWN `until` and restored through its own file, lock, socket and unit; a record that cannot be read or a restore that fails is that daemon's failure and the
-    loop goes on to the next record."""
+    each judged by its OWN `until` and restored through its own file, lock, socket and unit. Build 25 (Q284): a record that cannot be read, a restore that fails AND an exception out
+    of a record are that daemon's failure and the loop goes on to the next record (`_tick_guarded`); the records are worked most overdue first (`_overdue_first`); and a record whose
+    config lock is busy, or whose daemon needs the one restart, is left (`_Later`) until the others have been worked, then worked patiently - so one daemon's trouble costs the next
+    one a look, not a wait. A record alone in the tick is worked patiently at once. After a patient step, a record that was not yet due when the tick began is looked at once more."""
     results = []
     try:
         names = sorted(os.listdir(_STATE_DIR))
@@ -2858,6 +3018,7 @@ def _self_restore(force=False):
         }
     failed = []
     checked = 0
+    records = []
     for name in names:
         m = _STATE_FILE_RE.fullmatch(name)
         if not m:
@@ -2870,21 +3031,32 @@ def _self_restore(force=False):
         if kind == "bad":
             failed.append({"service": service, "error": f"the state file is not usable: {state}"})
             continue
-        if state.get("restored_at"):
-            # build 19 (Q212): a restore is not the end. Until Jen forgets the session (or its deadline + 15 minutes) every tick asks again whether the daemon or its file carries the
-            # investigation marker: an API write that landed between Jen's `config-hash-get` and its `config-set` while this timer fired puts DEBUG 55 back over a resolved session,
-            # and the file path cannot do that (the per-file lock and the sha guard refuse the stale write)
-            again = _reverify(service, state)
-            if again is not None:
-                (results if again[0] else failed).append(
-                    {"service": service, "how": again[1], "again": True} if again[0] else {"service": service, "error": again[2]}
-                )
+        records.append((service, state))
+    records.sort(key=_overdue_first)
+
+    def note(outcome):
+        if outcome is not None:
+            (results if outcome[0] else failed).append(outcome[1])
+
+    later, waiting = [], []
+    for service, state in records:
+        try:
+            outcome = _tick_guarded(service, state, force, patient=len(records) == 1)
+        except _Later:
+            later.append(service)
             continue
-        due = _parse_iso(state.get("until"))
-        if not force and due is not None and due > _now():
+        if outcome is None and not state.get("restored_at"):
+            waiting.append(service)  # an open session that was not due when it was looked at
+        note(outcome)
+    for service in later + (waiting if later else []):
+        # the records left for later, patiently; then - a patient step may have taken a minute - the ones that were not due before it
+        kind, state = _read_state(service)
+        if kind == "absent":
             continue
-        ok, how, detail = _restore_state(service, state)
-        (results if ok else failed).append({"service": service, "how": how} if ok else {"service": service, "error": detail})
+        if kind == "bad":
+            failed.append({"service": service, "error": f"the state file is not usable: {state}"})
+            continue
+        note(_tick_guarded(service, state, force, patient=True))
     return {"ok": not failed, "checked": checked, "restored": results, "failed": failed}
 
 

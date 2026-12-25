@@ -18,5 +18,10 @@
     "build": 24,
     "sha256": "dcc5bbbf9e0b069bb0b84e75bbbef7da1d5eab198fe74ae1681bd3391fa4ebd4",
     "since": "7.4.0-beta.4"
+  },
+  {
+    "build": 25,
+    "sha256": "80c5c495ed901e87a8db78c99df93d7e7062a9e8fed2d6bb3767f7158b83383f",
+    "since": "7.4.0-beta.4"
   }
 ]

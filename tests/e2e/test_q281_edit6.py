@@ -44,6 +44,10 @@ def world(live_server, monkeypatch):
     w = World(monkeypatch)
     monkeypatch.setattr(extensions, "SUBNET6_MAP", copy.deepcopy(V6))
     monkeypatch.setattr("jen.services.investigation_logging.file_write_refusal", lambda server, cfg: "")
+    # (Q284) the question a kea-dhcp6 write asks is the second name: stand in for both, or the stub above answers nothing here
+    monkeypatch.setattr(
+        "jen.services.investigation_logging.file_write_refusal_for", lambda server, cfg, service="dhcp4": ""
+    )
     monkeypatch.setattr("jen.services.kea_host._sleep", lambda s: None)
     w.fake.responses["service"] = {"ok": True, "unit": "kea-dhcp6-server", "state": "active"}
     for sid in (1, 2):

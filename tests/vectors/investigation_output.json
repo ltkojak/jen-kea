@@ -1,0 +1,197 @@
+{
+ "about": "Q284 (FN): the output of a logger entry Jen CREATES for investigation logging (kea_config_edit.set_investigation_logging), for a daemon whose file has no entry of its own name. '<daemon>' is kea-dhcp4 or kea-dhcp6. 'measured' is what real kea-dhcp4 and kea-dhcp6 3.0.5, 3.2.1 and 3.3.4 did with the file (pass/q284/i/measure_fn.py inside systemd-nspawn --private-network, no interface, ten commands that log at INFO and forty lines at DEBUG asked on the control socket before, during and after): the same counts for all six daemons. Before Q284 the entry had no output and Kea gave a named logger with no output no destination at all: nothing was logged during the session, the INFO lines included. A daemon with no logger entry writes to stderr (not stdout): the default.",
+ "measured_on": [
+  "3.0.5",
+  "3.2.1",
+  "3.3.4"
+ ],
+ "default": {
+  "output": "stderr"
+ },
+ "cases": [
+  {
+   "name": "no loggers key",
+   "section": {
+    "valid-lifetime": 3600
+   },
+   "entry_outputs": {
+    "output-options": [
+     {
+      "output": "stderr"
+     }
+    ]
+   },
+   "measured": {
+    "lines_during_the_session": {
+     "INFO": 10,
+     "DEBUG": 40
+    },
+    "lines_during_the_session_before_q284": {
+     "INFO": 0,
+     "DEBUG": 0
+    },
+    "destination": "stderr"
+   }
+  },
+  {
+   "name": "a logger of another name only, to a file",
+   "section": {
+    "loggers": [
+     {
+      "name": "<daemon>.packets",
+      "severity": "INFO",
+      "output-options": [
+       {
+        "output": "/var/log/kea/packets.log",
+        "maxsize": 1048576
+       }
+      ]
+     }
+    ]
+   },
+   "entry_outputs": {
+    "output-options": [
+     {
+      "output": "/var/log/kea/packets.log",
+      "maxsize": 1048576
+     }
+    ]
+   },
+   "measured": {
+    "lines_during_the_session": {
+     "INFO": 10,
+     "DEBUG": 40
+    },
+    "lines_during_the_session_before_q284": {
+     "INFO": 0,
+     "DEBUG": 0
+    },
+    "destination": "that logger's file"
+   }
+  },
+  {
+   "name": "a logger of another name only, spelled output_options",
+   "section": {
+    "loggers": [
+     {
+      "name": "<daemon>.packets",
+      "severity": "INFO",
+      "output_options": [
+       {
+        "output": "/var/log/kea/packets.log"
+       }
+      ]
+     }
+    ]
+   },
+   "entry_outputs": {
+    "output_options": [
+     {
+      "output": "/var/log/kea/packets.log"
+     }
+    ]
+   },
+   "measured": {
+    "lines_during_the_session": {
+     "INFO": 10,
+     "DEBUG": 40
+    },
+    "lines_during_the_session_before_q284": {
+     "INFO": 0,
+     "DEBUG": 0
+    },
+    "destination": "that logger's file"
+   }
+  },
+  {
+   "name": "a logger of another name only, with no output",
+   "section": {
+    "loggers": [
+     {
+      "name": "<daemon>.packets",
+      "severity": "WARN"
+     }
+    ]
+   },
+   "entry_outputs": {
+    "output-options": [
+     {
+      "output": "stderr"
+     }
+    ]
+   },
+   "measured": {
+    "lines_during_the_session": {
+     "INFO": 10,
+     "DEBUG": 40
+    },
+    "lines_during_the_session_before_q284": {
+     "INFO": 0,
+     "DEBUG": 0
+    },
+    "destination": "stderr"
+   }
+  },
+  {
+   "name": "the first logger of another name that has an output is the one copied",
+   "section": {
+    "loggers": [
+     {
+      "name": "<daemon>.leases",
+      "severity": "WARN",
+      "output-options": []
+     },
+     {
+      "name": "<daemon>.packets",
+      "output-options": [
+       {
+        "output": "stdout"
+       }
+      ]
+     },
+     {
+      "name": "<daemon>.hooks",
+      "output-options": [
+       {
+        "output": "syslog"
+       }
+      ]
+     }
+    ]
+   },
+   "entry_outputs": {
+    "output-options": [
+     {
+      "output": "stdout"
+     }
+    ]
+   },
+   "measured": null,
+   "not_measured": "the choice among several is Jen's own; each destination alone is the third case"
+  },
+  {
+   "name": "a logger of a different daemon is not this daemon's",
+   "section": {
+    "loggers": [
+     {
+      "name": "kea-ctrl-agent",
+      "output-options": [
+       {
+        "output": "/var/log/kea/agent.log"
+       }
+      ]
+     }
+    ]
+   },
+   "entry_outputs": {
+    "output-options": [
+     {
+      "output": "stderr"
+     }
+    ]
+   },
+   "measured": null,
+   "not_measured": "Kea ignores a logger of another program's name; the function's answer is pinned only"
+  }
+ ]
+}
