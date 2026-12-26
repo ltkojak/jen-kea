@@ -67,7 +67,7 @@ SAMPLE_ARGS = {
     # (Q279) `/api/v1/leases6/<duid>`, the one GET route that names a client by its DUID (a DUID-LL of the sample MAC)
     "duid": "00:03:00:01:aa:bb:cc:dd:ee:01",
     "filename": "nav_logo.png",
-    "source": ("isc", "windows"),
+    "source": ("isc", "windows", "isc6", "windows6"),
     "subnet_id": 10,
     "server_id": 1,
     "user_id": 1,
