@@ -21,8 +21,10 @@ import io
 import json
 import os
 import pathlib
+import re
 import socket
 import stat
+import subprocess
 import time
 from datetime import datetime, timedelta, timezone
 from importlib.machinery import SourceFileLoader
@@ -332,7 +334,11 @@ class Host:
                 1 if self.timer == "enable-fails" else 0,
                 "Failed to enable unit" if self.timer == "enable-fails" else "",
             )
-        if args[:1] == ["restart"]:
+        if args[:1] == ["try-restart"] and self.unit_states[0] in ("inactive", "failed"):
+            return (
+                Proc()
+            )  # (build 26) systemd's `try-restart` does nothing to a unit that does not run, and says so with exit 0
+        if args[:1] in (["restart"], ["try-restart"]):
             if self.restart_rc == 0:
                 self.unit_states = ["active"]
                 new_pid = self.pid_after_restart or self.main_pid + 1
@@ -394,7 +400,7 @@ class Host:
         return reply
 
     def restarts(self):
-        return [c for c in self.calls if c[0] == "systemctl" and c[1][:1] == ["restart"]]
+        return [c for c in self.calls if c[0] == "systemctl" and c[1][:1] in (["restart"], ["try-restart"])]
 
 
 @pytest.fixture
@@ -683,7 +689,7 @@ class TestDisarm:
             "signalled": True,
             "detail": "",
             "helper_version": 7,
-            "helper_build": 25,
+            "helper_build": 26,
         }
         assert host.config() == _config(at_debug=False, marker=False)
         assert host.signals and host.signals[0][0] == 4242
@@ -869,7 +875,7 @@ class TestSelfRestore:
             "restored": [],
             "failed": [],
             "helper_version": 7,
-            "helper_build": 25,
+            "helper_build": 26,
         }
 
     def test_a_state_file_the_helper_did_not_write_is_reported_and_never_acted_on(self, host):
@@ -928,7 +934,7 @@ class TestTheContract:
     def test_the_ops_are_registered_and_the_build_is_18(self, helper):
         for name in ("investigation-arm", "investigation-disarm", "investigation-status", "investigation-timer"):
             assert name in helper._OPS
-        assert helper.HELPER_BUILD == 25 and helper.HELPER_VERSION == 7
+        assert helper.HELPER_BUILD == 26 and helper.HELPER_VERSION == 7
 
     def test_there_is_still_no_sudoers_change(self):
         # (Q213) Jen's own box has no sudoers file at all now; the timer still runs the helper as root without sudo
@@ -1486,7 +1492,7 @@ class TestTheRestartBudgetIsSpentOnDiskFirst:
         real = host._run_bin
 
         def dies_on_restart(name, args, **kw):
-            if name == "systemctl" and args[:1] == ["restart"]:
+            if name == "systemctl" and args[:1] == ["try-restart"]:
                 raise KeyboardInterrupt("the helper was killed between the restart and the end of the restore")
             return real(name, args, **kw)
 
@@ -2096,7 +2102,7 @@ class TestARestartIsIssuedOnlyAfterItsBudgetIsOnDisk:
         real = host._run_bin
 
         def dies(name, args, **kw):
-            if name == "systemctl" and args[:1] == ["restart"]:
+            if name == "systemctl" and args[:1] == ["try-restart"]:
                 raise KeyboardInterrupt("killed between the restart and the end of the restore")
             return real(name, args, **kw)
 
@@ -2867,7 +2873,9 @@ class Pair:
         unit_calls = [
             c
             for c in self.calls
-            if c[0] == "systemctl" and c[1][:1] in (["restart"], ["stop"], ["reload"]) and host.f.unit in c[1]
+            if c[0] == "systemctl"
+            and c[1][:1] in (["restart"], ["try-restart"], ["stop"], ["reload"])
+            and host.f.unit in c[1]
         ]
         return host.signals == [] and host.asks == 0 and unit_calls == [] and service not in host.asked_as
 
@@ -3005,7 +3013,7 @@ class TestTwoDaemonsOnOneHost:
             assert host.config() == RESTORED[service] and state["restored_at"] and state["evidence"] == "config-get", (
                 service
             )
-            assert state["verified_by_build"] == 25 and host.signals == [(host.main_pid, pair.helper._SIGHUP)]
+            assert state["verified_by_build"] == 26 and host.signals == [(host.main_pid, pair.helper._SIGHUP)]
 
     @EACH_WAY
     def test_a_restore_that_fails_for_one_is_not_the_failure_of_the_next(self, pair, first, second):
@@ -3033,7 +3041,7 @@ class TestTwoDaemonsOnOneHost:
         assert sorted((r["service"], r["how"]) for r in out["restored"]) == sorted(
             [(first, "restart"), (second, "reload")]
         )
-        restarted = [c[1][1] for c in pair.calls if c[1][:1] == ["restart"]]
+        restarted = [c[1][1] for c in pair.calls if c[1][:1] == ["try-restart"]]
         assert restarted == [pair.by[first].f.unit], "only the unit of the daemon that did not answer was restarted"
         assert pair.by[first].state()["restarts"] == 1 and pair.by[second].state()["restarts"] == 0
 
@@ -3196,7 +3204,7 @@ class TestARecordBelongsToTheDaemonItsFileNameSays:
             "ok": False,
             "error": "not-allowed",
             "helper_version": 7,
-            "helper_build": 25,
+            "helper_build": 26,
         }
         assert (
             pair.op("investigation-disarm", {"service": "dhcp6", "path": str(pair.h4.conf)})["error"] == "not-allowed"
@@ -3241,7 +3249,7 @@ class TestBuild24AddsNoOpNoUnitAndNoDaemonNameOutsideItsTables:
         )
 
     def test_there_are_eighteen_ops_and_two_state_files(self, helper):
-        assert len(helper._OPS) == 18 and helper.HELPER_BUILD == 25
+        assert len(helper._OPS) == 18 and helper.HELPER_BUILD == 26
         assert (
             sorted(helper._INV_SECTIONS) == sorted(helper._INV_LOGGERS) == sorted(helper._INV_IDS) == ["dhcp4", "dhcp6"]
         )
@@ -3328,7 +3336,7 @@ def _watch(pair, monkeypatch):
         return kill(pid, sig)
 
     def ran(name, args, **kw):
-        if name == "systemctl" and args[:1] == ["restart"]:
+        if name == "systemctl" and args[:1] == ["try-restart"]:
             events.append(("restart", "dhcp6" if "dhcp6" in args[1] else "dhcp4", pair.h4.clock + pair.h6.clock))
         return run(name, args, **kw)
 
@@ -3351,10 +3359,10 @@ class TestOneDaemonsTroubleNeverHoldsTheNextDaemonsRestore:
         pair.arm(second, -1)
         real = pair.helper._restore_locked
 
-        def raising(service, state, path, patient=True):
+        def raising(service, state, path, *args, **kwargs):
             if service == first:
                 raise RuntimeError("boom in the first record")
-            return real(service, state, path, patient)
+            return real(service, state, path, *args, **kwargs)
 
         monkeypatch.setattr(pair.helper, "_restore_locked", raising)
         out = pair.tick()
@@ -3410,6 +3418,29 @@ class TestOneDaemonsTroubleNeverHoldsTheNextDaemonsRestore:
         assert [e[:2] for e in events][:1] == [("hup", second)], "the open session before the look at a finished one"
         assert {"service": second, "how": "reload"} in out["restored"]
 
+    @EACH_WAY
+    def test_a_resolved_record_inside_its_window_is_restored_again_after_every_open_one(self, pair, first, second):
+        """INV-027, the order (Q285, IW; the pass on Q284, A7 and mutation H15). The test above arms its finished session thirty minutes back: past `_REVERIFY_WINDOW` nobody looks at
+        it, so its order could not be wrong, and `_overdue_first` reversed (resolved records FIRST) kept every test green. Here the finished session is five minutes old, its marker is
+        back in its file, and the tick restores it AGAIN - after the open session. The second restore of a record is read in `restored` (its `again`)."""
+        pair.both_at_debug()
+        pair.arm(first, -5)
+        assert pair.tick()["restored"] == [{"service": first, "how": "reload"}]
+        state = pair.by[first].state()
+        assert pair.helper._parse_iso(state["until"]) + pair.helper._REVERIFY_WINDOW > pair.now, (
+            "the premise: it is looked at"
+        )
+        marked = copy.deepcopy(AT_DEBUG[first])
+        for entry in marked[pair.by[first].f.section]["loggers"]:
+            if "user-context" in entry:
+                entry["user-context"]["jen-investigation"]["until"] = state["until"]
+        pair.by[first].write_config(marked)
+        pair.arm(second, -1)
+        out = pair.tick()
+        assert [(r["service"], bool(r.get("again"))) for r in out["restored"]] == [(second, False), (first, True)], out
+        assert pair.by[first].config() == RESTORED[first] and pair.by[second].config() == RESTORED[second]
+        assert pair.by[first].state()["re_restores"] == 1
+
     @posix
     @EACH_WAY
     def test_a_busy_config_lock_is_left_until_the_next_record_is_restored_and_then_waited_twenty_seconds(
@@ -3439,6 +3470,29 @@ class TestOneDaemonsTroubleNeverHoldsTheNextDaemonsRestore:
         assert pair.tick()["restored"] == [{"service": first, "how": "reload"}], (
             "the holder let go: the next tick restores it"
         )
+
+    @posix
+    @EACH_WAY
+    def test_the_tick_gives_a_busy_config_lock_twenty_seconds_by_the_clock(self, pair, first, second):
+        """INV-027 "at most 20 s" (Q285, IW; mutation H5). The test above compares the wait with the module's own constant, so the constant at 60 passed it. The number here is the
+        rule's own."""
+        import fcntl
+        import hashlib
+
+        pair.both_at_debug()
+        pair.arm(first, -2)
+        pair.arm(second, -1)
+        conf = pair.by[first].conf
+        lock = pair.state_dir / "locks" / (hashlib.sha256(str(conf).encode()).hexdigest()[:16] + ".lock")
+        fd = os.open(lock, os.O_RDWR)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            out = pair.tick()
+        finally:
+            os.close(fd)
+        assert [f["service"] for f in out["failed"]] == [first] and "config lock" in out["failed"][0]["error"]
+        waited = pair.h4.clock + pair.h6.clock
+        assert 20.0 <= waited <= 21.0, waited
 
     @EACH_WAY
     def test_the_one_restart_is_issued_only_after_the_next_record_is_restored(self, pair, monkeypatch, first, second):
@@ -3470,7 +3524,7 @@ class TestOneDaemonsTroubleNeverHoldsTheNextDaemonsRestore:
         run = pair.helper._run_bin
 
         def slow(name, args, **kw):
-            if name == "systemctl" and args[:1] == ["restart"]:
+            if name == "systemctl" and args[:1] == ["try-restart"]:
                 pair.now = NOW + timedelta(
                     seconds=61
                 )  # the restart took a minute: the second daemon's deadline passed in it
@@ -3567,7 +3621,7 @@ class TestTheRestoresSlowStepsAreBounded:
         run, seen = host.helper._run_bin, []
 
         def hanging(name, args, **kw):
-            if name == "systemctl" and args[:1] == ["restart"]:
+            if name == "systemctl" and args[:1] == ["try-restart"]:
                 seen.append(kw.get("timeout"))
                 raise subprocess.TimeoutExpired(["systemctl", "restart"], kw.get("timeout"))
             return run(name, args, **kw)
@@ -3593,6 +3647,7 @@ class TestADaemonThatIsNotRunningIsLeftStopped:
         host.unit_states, host.main_pid = [unit_state], 0
 
     def _started(self, host):
+        """Every call that STARTS a unit that does not run. `try-restart` (build 26) is not one: systemd does nothing with it to such a unit, and the stand-in does the same."""
         return [c for c in host.calls if c[0] == "systemctl" and c[1][:1] in (["start"], ["restart"], ["reload"])]
 
     @pytest.mark.parametrize("unit_state", ["inactive", "failed"])
@@ -3613,7 +3668,7 @@ class TestADaemonThatIsNotRunningIsLeftStopped:
         assert self._started(host) == [] and host.signals == [] and host.asks == 0
         state = host.state()
         assert (state["how"], state["evidence"], state["unit_state"]) == ("nothing", "not-running", unit_state)
-        assert state["restored_at"] and state["signalled"] is False and state["verified_by_build"] == 25
+        assert state["restored_at"] and state["signalled"] is False and state["verified_by_build"] == 26
         assert state.get("restarts", 0) == 0, "the one restart was not spent"
         status = host.op("investigation-status", {"service": host.service})
         assert status["ok"] is True and status["armed"] is False
@@ -3640,14 +3695,19 @@ class TestADaemonThatIsNotRunningIsLeftStopped:
         assert host.config() == _config(at_debug=False, marker=False) and self._started(host) == []
 
     def test_a_process_of_the_daemon_outside_its_unit_is_not_called_stopped(self, host):
-        """Somebody runs the daemon by hand on this very file: nothing is claimed, and the routine is build 24's (the one restart of the unit)."""
+        """Somebody runs the daemon by hand on this very file: nothing is claimed. Build 25 went on to build 24's one restart of the unit, which STARTED it (the pass on Q284, HP a:
+        two DHCP servers). Build 26: `try-restart` does nothing to a unit that does not run, nothing is started, and the session stays unresolved and says so."""
         host.write_config(_config())
         host.arm(-1)
         self._stop(host)
         host.stray_pids = [777]
         out = host.tick()
-        assert out["restored"] == [{"service": host.service, "how": "restart"}]
-        assert host.state()["evidence"] in ("config-get", "process") and "unit_state" not in host.state()
+        assert out["restored"] == [] and self._started(host) == []
+        assert [c[1][:1] for c in host.restarts()] == [["try-restart"]]
+        assert "is not running and was not started" in out["failed"][0]["error"]
+        state = host.state()
+        assert state["restored_at"] is None and "unit_state" not in state and state["restarts"] == 1
+        assert host.config() == _config(at_debug=False, marker=False), "the file is restored all the same"
 
     @pytest.mark.parametrize("unit_state", ["activating", "deactivating", "reloading", "unknown", ""])
     def test_a_unit_systemd_does_not_call_inactive_or_failed_is_not_called_stopped(self, host, unit_state):
@@ -3663,7 +3723,9 @@ class TestADaemonThatIsNotRunningIsLeftStopped:
         self._stop(host)
         monkeypatch.setattr(host.helper, "_daemon_pids", lambda service: None)
         out = host.tick()
-        assert out["restored"] == [{"service": host.service, "how": "restart"}] and len(host.restarts()) == 1
+        # (build 26) "could not look" is still never "no process": nothing is claimed - and nothing is started either
+        assert out["restored"] == [] and self._started(host) == [] and len(host.restarts()) == 1
+        assert "is not running and was not started" in out["failed"][0]["error"] and host.state()["restored_at"] is None
 
     def test_a_unit_with_a_main_process_is_never_called_stopped_whatever_is_active_says(self, host):
         host.write_config(_config())
@@ -3782,3 +3844,144 @@ class TestTheTimerFiresWithinASecondOfItsMinute:
         host.calls.clear()
         assert host.op("investigation-timer", {"action": "ensure"})["ok"] is True
         assert ("systemctl", ["daemon-reload"]) not in host.calls, "a unit that is already the new one is not rewritten"
+
+
+class TestBuild26NeverStartsAUnitThatDoesNotRun:
+    """Build 26 (Q285; the pass on Q284, HP, HQ, HT; INV-028). The restore's one restart is `systemctl try-restart`, `_not_running` is asked again immediately before it, a unit that is
+    masked or removed with no process of the daemon is "not running", the tick asks `until` again under the config lock, an exception is recorded on the record as it is on disk, and
+    every `systemctl` call is bounded. The stand-in's `try-restart` does what systemd's does: nothing, with exit 0, to a unit that is inactive or failed."""
+
+    def _started(self, host):
+        return [c for c in host.calls if c[0] == "systemctl" and c[1][:1] in (["start"], ["restart"])]
+
+    def test_the_one_restart_is_try_restart_and_never_restart(self, host):
+        host.write_config(_config())
+        host.arm(-1)
+        host.reload_mode = "silent"  # the SIGHUP is not taken: the one restart decides
+        out = host.tick()
+        assert out["restored"] == [{"service": host.service, "how": "restart"}]
+        assert [c[1][:1] for c in host.restarts()] == [["try-restart"]] and self._started(host) == []
+
+    def test_no_line_of_the_helper_issues_systemctl_restart_or_start(self):
+        """Whole file: the only verbs the helper hands systemd for a Kea unit that change whether it runs are `try-restart` here and the `service` op's own, a person's word."""
+        src = _SCRIPT.read_text(encoding="utf-8")
+        calls = re.findall(r'_run_bin\(\s*"systemctl",\s*\[([^\]]*)\]', src)
+        verbs = sorted({c.split(",")[0].strip().strip('"') for c in calls})
+        assert "try-restart" in verbs and "restart" not in verbs and "start" not in verbs, verbs
+
+    @pytest.mark.parametrize("unit_state", ["inactive", "failed"])
+    def test_a_daemon_stopped_while_the_routine_waited_for_its_sighup_is_left_stopped(
+        self, host, monkeypatch, unit_state
+    ):
+        """(HP b) The first `_not_running` said "running"; the operator's stop lands in the wait. Build 25 went on to `restart`, which started it."""
+        host.write_config(_config())
+        host.arm(-1)
+        host.reload_mode = "silent"
+        waited = host.helper._await_reload
+
+        def stopped_in_the_wait(*args, **kwargs):
+            verdict = waited(*args, **kwargs)
+            host.unit_states, host.main_pid = [unit_state], 0
+            return verdict
+
+        monkeypatch.setattr(host.helper, "_await_reload", stopped_in_the_wait)
+        out = host.tick()
+        assert out["restored"] == [{"service": host.service, "how": "nothing"}] and out["failed"] == []
+        assert host.restarts() == [] and self._started(host) == []
+        state = host.state()
+        assert (state["how"], state["evidence"], state["unit_state"]) == ("nothing", "not-running", unit_state)
+        assert state.get("restarts", 0) == 0, "the one restart was not spent on a daemon that does not run"
+
+    def test_a_unit_that_is_masked_or_removed_with_no_process_is_not_running(self, host, monkeypatch):
+        """(HQ) `systemctl disable --now` with `mask`: the unit is not `loaded`. Build 25 answered "no Kea unit was found on this host" at every tick, for ever."""
+        host.write_config(_config())
+        host.arm(-1)
+        host.unit_states, host.main_pid = ["inactive"], 0
+        monkeypatch.setattr(host.helper, "_resolve_unit", lambda service: None)
+        out = host.tick()
+        assert out["restored"] == [{"service": host.service, "how": "nothing"}] and out["failed"] == []
+        state = host.state()
+        assert (state["how"], state["evidence"], state["unit_state"]) == ("nothing", "not-running", "inactive")
+        assert host.config() == _config(at_debug=False, marker=False) and host.signals == []
+
+    def test_no_unit_and_a_process_that_runs_is_still_the_error(self, host, monkeypatch):
+        """The control: a daemon runs and no unit of it can be found, so nobody can be told. Nothing is claimed."""
+        host.write_config(_config())
+        host.arm(-1)
+        host.unit_states, host.main_pid, host.stray_pids = ["inactive"], 0, [777]
+        monkeypatch.setattr(host.helper, "_resolve_unit", lambda service: None)
+        out = host.tick()
+        assert out["restored"] == [] and "no Kea unit was found on this host" in out["failed"][0]["error"]
+        assert host.state()["restored_at"] is None
+
+    def test_a_session_extended_while_the_tick_waited_for_the_lock_is_not_undone(self, host, monkeypatch):
+        """(HT, H4) `_restore_locked` read the record again and asked only `restored_at`: an extension that landed in the wait was undone up to its whole length early."""
+        host.write_config(_config())
+        host.arm(-1)
+        later = (NOW + timedelta(minutes=15)).isoformat(timespec="seconds")
+        real = host.helper._locked
+
+        def extended_in_the_wait(path, **kwargs):
+            host.helper._save_state(host.service, dict(host.state(), until=later))
+            return real(path, **kwargs)
+
+        monkeypatch.setattr(host.helper, "_locked", extended_in_the_wait)
+        out = host.tick()
+        assert out["restored"] == [] and out["failed"] == [], out
+        assert host.config() == _config(), "the file still carries the session"
+        assert host.state()["restored_at"] is None and host.state()["until"] == later and host.signals == []
+
+    def test_a_person_s_word_is_not_asked_the_deadline_again(self, host, monkeypatch):
+        """The control: `--self-restore --now` and `investigation-disarm` restore a session that is not due."""
+        host.write_config(_config())
+        host.arm(15)
+        assert host.tick()["restored"] == []
+        assert host.tick("--now")["restored"] == [{"service": host.service, "how": "reload"}]
+        host.write_config(_config())
+        host.arm(15)
+        reply = host.op("investigation-disarm", {"service": host.service, "path": str(host.conf)})
+        assert reply["ok"] and reply["restored"] is True
+
+    def test_an_exception_is_recorded_on_the_record_as_it_is_on_disk(self, host, monkeypatch):
+        """(HT, R5) The tick wrote back the copy it read BEFORE the attempt: a restart budget spent inside the attempt was zero again, and every tick restarted the daemon."""
+        host.write_config(_config())
+        host.arm(-1)
+
+        def spends_then_raises(service, state, path, *args, **kwargs):
+            host.helper._save_state(service, dict(host.state(), restarts=1))
+            raise RuntimeError("boom after the budget was spent")
+
+        monkeypatch.setattr(host.helper, "_restore_locked", spends_then_raises)
+        out = host.tick()
+        assert out["failed"] == [
+            {"service": host.service, "error": "helper-exception: boom after the budget was spent"}
+        ]
+        state = host.state()
+        assert state["restarts"] == 1 and state["last_error"] == "helper-exception: boom after the budget was spent"
+
+    def test_a_systemctl_that_does_not_answer_is_an_answer_of_nothing(self, helper, monkeypatch):
+        """(HT, H3) The REAL `_run_bin`, a real process that outlives the bound: it comes back as a failed call with nothing on its output."""
+        import sys
+
+        monkeypatch.setattr(helper, "_find_bin", lambda name: sys.executable)
+        monkeypatch.setattr(
+            helper, "_CLEAN_ENV", dict(os.environ)
+        )  # (this interpreter does not start on Windows with the helper's own three variables)
+        monkeypatch.setattr(helper, "_SYSTEMCTL_TIMEOUT_S", 0.4)
+        began = time.monotonic()
+        proc = helper._run_bin("systemctl", ["-c", "import time; time.sleep(20)"], capture_output=True, text=True)
+        assert time.monotonic() - began < 10
+        assert proc.returncode == 124 and proc.stdout == "" and "did not answer" in proc.stderr
+        # the control: a call that answers is returned as it is, and a caller's own bound is the caller's
+        quick = helper._run_bin("systemctl", ["-c", "print('active')"], capture_output=True, text=True)
+        assert quick.returncode == 0 and quick.stdout.strip() == "active"
+        with pytest.raises(subprocess.TimeoutExpired):
+            helper._run_bin(
+                "systemctl", ["-c", "import time; time.sleep(20)"], capture_output=True, text=True, timeout=0.3
+            )
+
+    def test_every_reader_of_a_units_state_takes_that_answer_as_unknown(self, helper, monkeypatch):
+        gone = subprocess.CompletedProcess(["systemctl"], 124, "", "systemctl is-active x did not answer in 15 s")
+        monkeypatch.setattr(helper, "_run_bin", lambda name, args, **kw: gone)
+        assert helper._unit_state("kea-dhcp4-server") == "unknown" and helper._unit_main_pid("kea-dhcp4-server") == 0
+        assert helper._resolve_unit("dhcp4") is None

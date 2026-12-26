@@ -926,6 +926,9 @@ class Walk:
 
     def op_start_daemon(self, fake):
         fake.start_daemon()
+        # (Q285, ID) a daemon that starts on a file at DEBUG is at DEBUG from this step on, as after every other step that brings one
+        # into view: the next healthy full scan is what takes responsibility for it. Seed 111 at share 0 was red on I1 without this.
+        self.i1_open = True
         self.say(f"OPERATOR starts the daemon at {fake.host}")
 
     def _tick(self):
@@ -2313,6 +2316,10 @@ class Walk:
                 if fake._closed_as_not_running() and not at_debug(fake.file):
                     # (Q284, M3) the one drop that rests on the HOST's evidence, not the daemon's answer: the host restored the file and found no daemon running.
                     # There is no daemon to see restored, and when one is started it reads the restored file.
+                    continue
+                if fake.stopped and not fake.status_unanswered and not at_debug(fake.file):
+                    # (Q285, HS) and the same end by Jen's own path: the file is restored, the Kea host answered that the unit does not run, and Jen issued no restart.
+                    # The evidence is the host's answer about the unit; there is no daemon to see restored.
                     continue
                 if host not in self.answered_get and self.op not in ("forget",):
                     self.fail(
@@ -4087,6 +4094,46 @@ class TestADaemonItsOperatorStoppedIsLeftStopped:
         kea.host_tick()
         assert kea.started == ["host"] and not kea.stopped
 
+    # ── Q285 (the pass on Q284, HS): Jen's OWN restart asks the unit's state first ──────────────────────────────────────────────────────────────────────────────────
+    # The walk found it under the mutation (seeds 3, 4, 9): the host's disarm failed while the daemon was stopped, the file was restored, and a later Turn off with Kea's
+    # API silent went to Jen's own `systemctl restart` - which starts a stopped unit.
+
+    @pytest.mark.parametrize("service", ["dhcp4", "dhcp6"])
+    @pytest.mark.parametrize("failed", [False, True])
+    @pytest.mark.parametrize("use_reload", [False, True])
+    def test_jens_own_restart_step_leaves_a_stopped_daemon_stopped(self, world, service, failed, use_reload):
+        kea, _until = self._on(world, service)
+        kea.stop_daemon(failed=failed)
+        mark = len(kea.calls)
+        step = inv._daemon_step(inv._for_daemon(world.servers[0], service), use_reload, allow_restart=True)
+        assert step == {"ok": True, "mode": "", "lines": [], "left_stopped": "failed" if failed else "inactive"}
+        assert kea.stopped and kea.started == []
+        assert not [c for c in kea.calls[mark:] if c.startswith("restart:")]
+        assert f"status:{service}" in kea.calls[mark:]
+
+    @pytest.mark.parametrize("service", ["dhcp4", "dhcp6"])
+    def test_control__a_running_daemon_is_restarted_by_the_same_step(self, world, service):
+        kea, _until = self._on(world, service)
+        mark = len(kea.calls)
+        step = inv._daemon_step(inv._for_daemon(world.servers[0], service), False, allow_restart=True)
+        assert step["ok"] and step["mode"] == "restart" and "left_stopped" not in step
+        assert kea.calls[mark:] == [f"status:{service}", f"restart:{service}"]
+
+    def test_control__a_host_that_does_not_answer_the_question_is_restarted_as_before(self, world):
+        """ "Could not ask" is not "stopped": the restore of a running daemon must not be lost to a status call that timed out. The walk does not hold I23 over such a host."""
+        kea, _until = self._on(world, "dhcp4")
+        kea.status_unanswered = True
+        mark = len(kea.calls)
+        step = inv._daemon_step(world.servers[0], False, allow_restart=True)
+        assert step["ok"] and step["mode"] == "restart" and kea.calls[mark:] == ["status:dhcp4", "restart:dhcp4"]
+
+    def test_the_words_of_a_turn_off_that_left_it_stopped_by_jens_own_path(self):
+        assert inv._left_stopped_sentence("inactive", by_jen=True) == inv.LEFT_STOPPED_BY_JEN
+        assert inv._left_stopped_sentence("failed", by_jen=True) == inv.LEFT_STOPPED_BY_JEN + inv.UNIT_HAD_FAILED
+        assert inv.LEFT_STOPPED_BY_JEN == (
+            "The logger is back in the file; the daemon was not running and was left stopped, so nothing was restarted."
+        )
+
     def _walk(self, name, seed, walk_world, monkeypatch, mutate):
         monkeypatch.setattr(Walk, "STOP_SHARE", 0.25)
         walk = walk_world(seed, STEPS)
@@ -4107,13 +4154,25 @@ class TestADaemonItsOperatorStoppedIsLeftStopped:
 
     @pytest.mark.parametrize("seed", range(SEEDS))
     def test_i23_is_red_when_jen_does_not_read_the_hosts_not_running(self, seed, walk_world, monkeypatch):
-        """Jen as it was before Q284: the host's `not-running` is read as any other completion."""
+        """Jen as it was before Q284: the host's `not-running` is read as any other completion - and (Q285, HS) as it was before it asked the unit's state ahead of every restart
+        of its own. With the second question in place the first mutation alone starts nothing, which is the point of the question: both are taken out here."""
+
+        def old_jen(walk):
+            monkeypatch.setattr(inv, "_host_left_stopped", lambda server, entry, reply: None)
+            monkeypatch.setattr(inv, "_unit_stopped", lambda server: None)
+
+        self._walk("jen", seed, walk_world, monkeypatch, old_jen)
+
+    @pytest.mark.parametrize("seed", range(SEEDS))
+    def test_i23_is_red_when_jen_restarts_without_asking_the_units_state(self, seed, walk_world, monkeypatch):
+        """Q285 (the pass on Q284, HS). Jen as Q284 shipped it: it reads the host's `not-running`, and its own restart (a host that cannot reload, a legacy host, a sweep's
+        fallback) is issued without asking whether the unit runs - `systemctl restart` starts a stopped unit."""
         self._walk(
-            "jen",
+            "jen-asks",
             seed,
             walk_world,
             monkeypatch,
-            lambda walk: monkeypatch.setattr(inv, "_host_left_stopped", lambda server, entry, reply: None),
+            lambda walk: monkeypatch.setattr(inv, "_unit_stopped", lambda server: None),
         )
 
     @pytest.mark.parametrize("seed", range(SEEDS))
@@ -4133,7 +4192,7 @@ class TestADaemonItsOperatorStoppedIsLeftStopped:
             f"MODEL I23: {len(ran)} walks, {sum(a for a, _b in ran)} stops, {sum(b for _a, b in ran)} sessions the host closed as not-running"
         )
         assert sum(b for _a, b in ran) >= 10, ran
-        for name, floor in (("jen", 2), ("host", 6)):
+        for name, floor in (("jen", 2), ("jen-asks", 1), ("host", 6)):
             seeds = self.RED.get(name, [])
             own = [seed for seed, which in seeds if which == "I23"]
             print(

@@ -797,8 +797,8 @@ class TestTheFirstWriteTarget:
         source = (ROOT / "jen" / "routes" / "subnets.py").read_text(encoding="utf-8")
         assert "extensions.KEA_SERVERS[0]" not in source.replace("`KEA_SERVERS[0]`", "")
         assert (
-            source.count("first_write_target(") == 4
-        )  # the upload page (Q219: it names the server), the import preview, its apply and the reservations step
+            source.count("first_write_target(") == 5
+        )  # the upload page (Q219: it names the server), the import preview, its apply and the reservations step, and the IPv6 upload page (Q285: it names kea-dhcp6's server)
 
 
 class TestAnAdminIsNotToldAHostFactByAChangeSetLine:

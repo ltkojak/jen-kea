@@ -61,7 +61,7 @@ fails closed, nothing is written over it, and the old value is kept.
 **Rule.** While investigation state is outstanding for a Kea server, the settings that say which Kea Jen reaches for it (`api_url`, `ssh_host`, `ssh_user`, `kea_conf`) and the global
 connection mode do not change, and nothing but investigation logging may erase, replace or DAMAGE its marker in the Kea config file: a candidate whose marker is absent, carries a different
 restore object or deadline, or is malformed (`restore: {}`, a string, a list, not an object) is refused whenever the entry recorded a valid restore.
-**Established.** Q162, Q164 (and the installer's `--configure` guard, Q165; the malformed-marker rows, Q167). Q283: a kea-dhcp6 file write is asked the same question (`guard_kea_write(server, cfg, "dhcp6")`, the session kept under `"<id>:dhcp6"`); before it, every kea-dhcp6 writer could erase a kea-dhcp6 marker.
+**Established.** Q162, Q164 (and the installer's `--configure` guard, Q165; the malformed-marker rows, Q167). Q283: a kea-dhcp6 file write is asked the same question (`guard_kea_write(server, cfg, "dhcp6")`, the session kept in the setting `investigation_logging6` since Q284, INV-024); before it, every kea-dhcp6 writer could erase a kea-dhcp6 marker.
 **Enforced at.** `AppConfig._write_parser` (the config) and `kea_host.guard_kea_write` - the one definition of the marker question, called first by BOTH writers of a Kea configuration, `kea_host.apply_config` (the file) and `kea_api_config.apply` (the daemon's own API, Q212); `install.sh _guard_endpoint_changes` for the installer.
 **Tests.**
 - `tests/test_identity_guard.py::TestTheConfigWriterRefusesAnIdentityChange`
@@ -266,19 +266,25 @@ is its file's), `_self_restore` (each record under its own lock and its own dead
 - `tests/test_kea_helper_investigation.py::TestTheRestoresSlowStepsAreBounded`
 - `tests/test_kea_helper_investigation.py::TestTheTimerFiresWithinASecondOfItsMinute`
 
-### INV-028 - The Kea host never starts a daemon to restore its logger
-**Rule.** At the deadline, and at a disarm, a daemon that is not running has its FILE restored and is left stopped: no signal, no restart, no start, and the restart budget unspent. The record is closed on the evidence `not-running` (INV-007) and says which word systemd had for the unit (`inactive`, `failed`), so Jen can say the daemon was not running and was left stopped. Whether a DHCP server runs is its operator's decision; a logging session never changes it.
-**Established.** Q284 (K2, the maintainer's decision M3; the pass on Q283, reader H, H4: build 24 started a kea-dhcp4 its operator had stopped during a session).
-**Enforced at.** `jen-kea-helper` (`_not_running`, first thing in `_reload_daemon`, which every restore goes through).
+### INV-028 - Neither the Kea host nor Jen starts a daemon to restore its logger
+**Rule.** At the deadline, and at a disarm, a daemon that is not running has its FILE restored and is left stopped: no signal, no restart, no start, and the restart budget unspent. The record is closed on the evidence `not-running` (INV-007) and says which word systemd had for the unit (`inactive`, `failed`), so Jen can say the daemon was not running and was left stopped. Whether a DHCP server runs is its operator's decision; a logging session never changes it. Since Q285 the helper issues no verb that starts a unit (the one restart is `systemctl try-restart`, and the question is asked again immediately before it), a unit that cannot be found with no process of the daemon is `not-running`, and Jen asks the unit's state before every restart of its own for a restore and leaves a stopped daemon stopped; a host that does not answer that question is not "stopped".
+**Established.** Q284 (K2, the maintainer's decision M3; the pass on Q283, reader H, H4: build 24 started a kea-dhcp4 its operator had stopped during a session). Q285 (the pass on Q284, HP, HQ, HS: build 25 still started it with a hand-run process beside the unit and with a stop inside the wait for the SIGHUP, and Jen's own restart started it).
+**Enforced at.** `jen-kea-helper` (`_not_running`, first thing in `_reload_daemon`, which every restore goes through, and again before its `try-restart`); `jen/services/investigation_logging.py` (`_unit_stopped`, asked in `_daemon_step` and `_restore_core`).
 **Tests.**
 - `tests/test_kea_helper_investigation.py::TestADaemonThatIsNotRunningIsLeftStopped::test_the_tick_restores_the_file_and_starts_nothing`
 - `tests/test_kea_helper_investigation.py::TestADaemonThatIsNotRunningIsLeftStopped::test_a_disarm_restores_the_file_starts_nothing_and_says_so`
 - `tests/test_investigation_model.py::TestADaemonItsOperatorStoppedIsLeftStopped::test_stopped__the_hosts_timer_closes_the_session__the_sweep_drops_the_entry_and_starts_nothing`
+- `tests/test_kea_helper_investigation.py::TestBuild26NeverStartsAUnitThatDoesNotRun::test_no_line_of_the_helper_issues_systemctl_restart_or_start`
+- `tests/test_kea_helper_investigation.py::TestBuild26NeverStartsAUnitThatDoesNotRun::test_a_daemon_stopped_while_the_routine_waited_for_its_sighup_is_left_stopped`
+- `tests/test_kea_helper_investigation.py::TestBuild26NeverStartsAUnitThatDoesNotRun::test_a_unit_that_is_masked_or_removed_with_no_process_is_not_running`
+- `tests/test_kea_helper_investigation.py::TestADaemonThatIsNotRunningIsLeftStopped::test_a_process_of_the_daemon_outside_its_unit_is_not_called_stopped`
+- `tests/test_investigation_model.py::TestADaemonItsOperatorStoppedIsLeftStopped::test_jens_own_restart_step_leaves_a_stopped_daemon_stopped`
+- `tests/test_investigation_model.py::TestADaemonItsOperatorStoppedIsLeftStopped::test_i23_is_red_when_jen_restarts_without_asking_the_units_state`
 
 ### INV-019 - A session of investigation logging is one daemon's: its key is made in one place, and nothing done for one daemon touches its twin
 **Rule.** kea-dhcp4 and kea-dhcp6 of a server each have their own session: entry, deadline, marker, host record and restore. The key of an entry in Jen's record is made by
-`_key(server_id, service)` and read by `_parse_key` and by nothing else in the tree (`<id>` for kea-dhcp4, as stored before kea-dhcp6 had sessions; `<id>:dhcp6` for kea-dhcp6); an
-entry under the key of the daemon it does not name is a damaged record. An operation on one daemon never changes its twin's file, running configuration or host record, and a
+`_key(server_id, service)` and read by `_parse_key` and by nothing else in the tree (`<id>` for kea-dhcp4, as stored before kea-dhcp6 had sessions; `<id>:dhcp6` for kea-dhcp6, an in-memory handle: since Q284 kea-dhcp6's entries are STORED
+in the setting `investigation_logging6` under the server id, INV-024); an entry under the key of the daemon it does not name is a damaged record. An operation on one daemon never changes its twin's file, running configuration or host record, and a
 conflict shown for a daemon is one that daemon's own host record reported (INV-008 and INV-018, held on Jen's side).
 **Established.** Q283 (D9, D10).
 **Enforced at.** `jen/services/investigation_logging.py` (`_key`, `_parse_key`, `_for_daemon`: the one place a daemon's file, section, logger and unit are chosen).
@@ -328,7 +334,7 @@ written, and `investigation_logging6` holds kea-dhcp6's, keyed by the server's i
 daemon in the other daemon's setting is a damaged record. So a box that goes back to the release it came from (a rolled-back update, a restored backup) reads a
 record with no kea-dhcp6 entry and refuses nothing on its account. One half that cannot be read makes the whole record damaged: no entry of the readable half is
 acted on until it is acknowledged or rebuilt. Both settings are rows of `settings`, which the export, the backup and the restore carry whole.
-**Established.** Q284 (FB, decision M2: the pass on 7.4.0-beta.4 ran the readers of 7.3.2 and 7.4.0-beta.3 on a record holding `"1:dhcp6"`).
+**Established.** Q284 (FB, decision M2: the pass on Q283, commit `9909a599`, which carries no tag, ran the readers of 7.3.2 and 7.4.0-beta.3 on a record holding `"1:dhcp6"`).
 **Enforced at.** `jen/services/investigation_logging.py` (`_record`, `_read_store`, `_split`, `_save`).
 **Tests.**
 - `tests/test_q284_i.py::TestTheOlderReleasesReadTheRecordAsTheirOwn`
@@ -723,6 +729,27 @@ updater's allowlist.
 - `tests/test_q284_settlement.py::TestTwoSettlementsOnOnePair`
 - `tests/test_q284_settlement.py::TestAChangeInProgressIsNotSettled`
 - `tests/test_q284_settlement.py::TestNoFunctionNameInAnOperatorsLine`
+- `tests/test_q285_holes.py::TestASentenceIsNeverFinished`
+- `tests/test_q285_holes.py::TestTheSecondMemberWaitsAfterASettlementOfTheChange`
+
+### CFG-011 - A `config-set` nobody answered is asked of the daemon once, and one lost reply never leaves a pair on two configurations
+**Rule.** When a `config-set` gets no answer and the second attempt is withheld because the daemon's digest moved (CFG-009), the first attempt most often arrived and its answer was lost. The daemon
+is asked ONCE what it runs; when that IS the change and nothing else (`_is_the_change` is True: CFG-010's equality) it is sent the document it shows, under the change lock the request already holds,
+and Kea's answer to that set is the answer of the change: an acceptance is proved and written to the file, a refusal puts the previous configuration back. Anything else (the daemon shows another
+configuration, cannot be read, or does not answer this set either) ends `unverified` as before, and nothing is ever sent over a document that is not the change. In a change set an api target
+whose set nobody answered (the result says `unanswered`) is reported with a line that says NOT PROVED and what to do, never with the by-hand line for a failed rollback, which sent the operator to
+undo a change that was live; a target Kea refused, or one nothing was sent to, keeps the by-hand line. A
+network's subnets are compared by `id` (Kea reports them sorted, Jen appends), and a key of a subnet inside a shared network is read against the defaults recorded for a top-level subnet. A
+restore that ends before anything is sent leaves the record it was to be placed over as it found it.
+**Established.** Q285 (the pass on Q284: HJ, one lost reply to the second server of a pair left server 1 rolled back and server 2 running the change, "ROLLBACK FAILED"; HL 1 and 2, a subnet moved
+into a network and a subnet with options added into one never settled; HX; HY).
+**Enforced at.** `jen/services/kea_api_config.py` (`_ask_where_the_change_shows`, `_same_by_identity`, `_vector_path`, `apply`'s `_as_it_was`, `_pair_waits`); `jen/services/kea_changeset.py`
+(`_not_proved_line`).
+**Tests.**
+- `tests/test_q285_changeset.py::TestOneLostReplyOnAPair`
+- `tests/test_q285_walk.py::TestANetworksSubnetsAreMatchedById`
+- `tests/test_q285_walk.py::TestASubnetInsideANetworkHasASubnetsDefaults`
+- `tests/test_kea_api_config.py::TestSecondPassRowsOfBeta5::test_e3_a_refused_restore_keeps_the_stale_record`
 
 ### FILE-001 - A secret is private from its first byte; a privileged write never resolves a service-owned parent by pathname
 **Rule.** No secret is written by a plain `open`, redirect or `cp`; a `.prev` is made only by the certificate set's commit; root never copies anything into the app tree from the config or content directories.
@@ -889,6 +916,86 @@ pass and the table was never pruned).
 - `tests/test_a_bounded_number_is_read_as_it_is_written.py::TestAZeroRetentionNeverEmptiesATable`
 - `tests/test_the_alerts_page_keeps_its_secrets.py::TestTheSecurityPagePrintsWhatTheServerApplies`
 - `tests/test_a_page_carries_only_what_it_names.py::TestTheCallersNumbersAreTheTables`
+
+
+### BOUND-002 - A list page decides a per-row control in one bounded read, and a read that fails draws the control
+**Rule.** A page that lists clients never makes a lookup per row before it draws. The Problems page decides Investigate for at most `INVESTIGATE_ROWS` rows in ONE worker with a budget of time
+(`INVESTIGATE_BUDGET_S`) behind a semaphore of one, so that a Kea or a database that does not answer costs the page its budget once, not once per row; the first lookup that fails or cannot read a
+store ends the judging, and every row that was not judged gets the button (a button that leads to "no client matched" is the smaller fault than a missing one or a page that does not come).
+**Established.** Q285 (the pass on Q284, HD: Q284 resolved every listed client, up to 500, before the page drew; with a Kea that did not answer each row waited out its own timeout).
+**Enforced at.** `jen/routes/problems.py` (`_investigate_answers`, `_row_links`).
+**Tests.**
+- `tests/test_q285_problems.py::TestTheInvestigateButtonIsDecidedInABoundedRead`
+
+### IMPORT6-001 - An import of one family is never read by the steps of the other
+**Rule.** The import wizard keeps one plan per session. A plan made from a `dhcpd6.conf` or a Windows DHCPv6 export is invisible to the IPv4 preview, apply and retry steps, and an IPv4 plan to the IPv6
+ones: the family comes from the URL's source, never from a form field, and a step that finds a plan of another family finds no plan.
+**Established.** Q285 (the IPv6 importers share the IPv4 wizard's preview, apply and retry functions).
+**Enforced at.** `jen/routes/subnets.py` (`_get_import_plan`, `_import_family`).
+**Tests.**
+- `tests/test_dhcp6_import_wizard.py::TestOneFamilyNeverReadsTheOthersPlan`
+
+### IMPORT6-002 - The IPv6 import does not exist with IPv6 off
+**Rule.** With `ipv6_enabled` off the Subnets page has no IPv6 import button, every IPv6 import URL answers 404 and nothing is stored. Every step of it is a superadmin's.
+**Established.** Q285.
+**Enforced at.** `jen/routes/subnets.py` (`_require_ipv6()` in `import_isc6`, `import_windows6`, `import6_review` and `_import_family`).
+**Tests.**
+- `tests/test_dhcp6_import_wizard.py::TestWithIPv6Off`
+- `tests/test_dhcp6_import_wizard.py::TestWhoMayImport`
+
+### IMPORT6-003 - An importer carries a statement or names it; it never drops one silently and never guesses
+**Rule.** Every `option` statement of a `dhcpd6.conf` is carried into the plan or named in a note with its line. A class is imported only for a match Jen reads (the client's DUID, whole or its
+leading bytes); any other match is a note, and a pool that names such a class is imported unguarded WITH a note, never with a guessed test.
+**Established.** Q285.
+**Enforced at.** `jen/services/isc_dhcp6_import.py` (`_Interp6`, `option_statement6`, `_comparison_to_rule6`); `jen/services/dhcp6_import.py` (`options_to_kea6`).
+**Tests.**
+- `tests/test_dhcp6_import.py::TestDhcpd6Options`
+- `tests/test_dhcp6_import.py::TestDhcpd6Classes`
+
+### IMPORT6-004 - The Windows DHCPv6 import says it is unchecked wherever its result is shown
+**Rule.** The Windows DHCPv6 importer was built from the published format of `Export-DhcpServer` and has not been checked against an export of a real server with IPv6 scopes. Until it has, the sentence
+that says so (`UNCHECKED`) is the first note of every plan it makes and is printed on its upload page.
+**Established.** Q285 (the maintainer's decision of 2026-12-25: build from the schema, and say so).
+**Enforced at.** `jen/services/win_dhcp6_import.py` (`UNCHECKED`, `parse_export6`); `templates/import_windows6.html`.
+**Tests.**
+- `tests/test_dhcp6_import.py::TestWindowsExport`
+- `tests/test_dhcp6_import_wizard.py::TestWindowsExport`
+
+### PLUGIN6-001 - A row a plugin stores for a subnet says which family its subnet id is
+**Rule.** An IPv4 subnet id and an IPv6 subnet id are two numberings: IPv6 subnet 1 is not IPv4 subnet 1. Every row of IPAM Lite's tables carries `family`, every statement on them in a bundled plugin
+names it or is on the test's reviewed list with its reason, and a plugin that reads those tables for IPv4 asks for `family=4` (falling back to the old read only on MySQL's 1054, an IPAM Lite before
+1.10.0, which holds IPv4 only). An IPv6 subnet is judged with `can_access_subnet6` or `api_key_can_access_subnet6`, never by handing its id to an IPv4 helper.
+**Established.** Q285 (IPAM Lite 1.10.0; DNS Sync 1.3.3, Host Watchdog 1.3.2 and Network Discovery 1.5.0 read its entries).
+**Enforced at.** `plugins/ipam/plugin.py` (`_load_entries`, `_subnet6_or_404`, `_api_subnet6`); `jen/plugin_api.py` (`get_accessible_subnet6_map`, `api_key_can_access_subnet6`).
+**Tests.**
+- `tests/test_q285_ipam6_pure.py::TestEveryStatementNamesItsFamily`
+- `tests/test_q285_ipam6_pure.py::TestSizesAreArithmetic`
+- `tests/test_q285_ipam6_pure.py::TestThePluginApiAdditions`
+- `tests/test_q285_ipam6.py::TestAnIpv6SubnetIdIsNotAnIpv4SubnetId`
+- `tests/test_q285_ipam6.py::TestAnAccountLimitedToSomeSubnets`
+- `tests/test_q285_ipam6.py::TestTheTwoPluginsReadIpv4Only`
+
+### PLUGIN6-002 - No bundled plugin scans IPv6, a wake is one IPv4 broadcast, and a DUID is never read as a hardware address
+**Rule.** Network Discovery's IPv6 is a passive view: no network object of IPv6 is walked, no `-6` command runs but `ip -6 neigh show`, no IPv6 socket is opened and no multicast address appears in
+the plugin. Wake & Actions sends the one IPv4 broadcast magic packet it always sent; a host kea-dhcp6 reserves by DUID is listed as not wakeable. Presence's only IPv6 transmission is one unicast UDP
+datagram to an address it already holds for a tracked device. Neither plugin derives a hardware address from a DUID.
+**Established.** Q285 (the maintainer's decision of 2026-12-25: all three plugins, each in the way its job allows).
+**Enforced at.** `plugins/network-discovery/plugin.py` (`_neighbor_table6`, `passive_rows`); `plugins/wol/plugin.py` (`_send_wake`, `ipv6_wake_rows`); `plugins/presence/plugin.py` (`_ipv6_pass`, `_send_probes6`).
+**Tests.**
+- `tests/test_q285_plugins_pure.py::TestDiscoveryNeverSweeps`
+- `tests/test_q285_plugins_pure.py::TestWolSendsWhatItAlwaysSent`
+- `tests/test_q285_plugins_pure.py::TestPresenceIpv6Pass`
+
+### PLUGIN6-003 - With IPv6 off a bundled plugin draws the page it drew before and asks kea-dhcp6 nothing
+**Rule.** With `ipv6_enabled` off, Wake & Actions, Presence and Network Discovery draw their earlier page byte for byte (held against the stored pages of the versions before), with every kea-dhcp6
+read made to raise, and IPAM Lite has no IPv6 section, no link, and answers 404 on every IPv6 URL of its own.
+**Established.** Q285.
+**Enforced at.** `jen/plugin_api.py` (`ipv6_enabled`); each plugin's own gate (`plugins/ipam/plugin.py::_ipv6_on`).
+**Tests.**
+- `tests/test_q285_plugins_pages.py::TestWolIpv6OffIsTheOldPage`
+- `tests/test_q285_plugins_pages.py::TestPresenceIpv6OffIsTheOldPage`
+- `tests/test_q285_plugins_pages.py::TestDiscoveryIpv6Off`
+- `tests/test_q285_ipam6.py::TestIpv6Off`
 
 ### STORE-001 - A policy of several rows is saved whole or not at all, and the page says which
 **Rule.** A settings POLICY that is more than one row (login rate limiting: attempts, lockout minutes, mode; the session timeout: minutes, enabled; the global alert settings; the report settings) is written by `user.set_global_settings` in ONE transaction, and a route says "saved" and writes its SAVE audit row only when the writer answered True; a single-row policy tests `set_global_setting`'s answer the same way. A False is logged by the writer and shown by the route as an error, never as success, and the previous policy stays in force.
@@ -1540,12 +1647,12 @@ never restored, shown or downloaded then, and no command reaches kea-dhcp6 for i
 **Rule.** One definition (`kea_ha.partner_unreachable`): a server in `hot-standby` or `load-balancing` whose `status-get` says the partner's `last-state` is `unavailable`, or that it is not in touch, is WITHOUT ITS PARTNER. That does not say it answers
 clients (Q284, GC: it read "is serving alone", and a hot-standby standby without its primary answers NOBODY until Kea makes it `partner-down`; measured on kea-dhcp4 and kea-dhcp6 3.0.5, clients received and none answered): the server's own `scopes` says who is
 answered (`kea_ha.answering`: nobody, its own share, or alone; one wording, `kea_ha.answering_sentence`). The Servers page (a danger badge, the sentence, the "no working backup" banner, no check mark), Health (`kea_ha_state`, `kea6_ha_state`, `kea_pair`), the REST
-list (`ha_partner_unreachable` beside an unchanged `ha_state`), the dashboard's widget and the `ha_failover` alert (the state told is `<state> (partner unavailable)`, through the same delivery contract) all say it, and "healthy" is one function (`kea_ha.healthy`:
-the two steady states beside a partner that answers, and the two states a passive-backup pair rests in). `status-get` is asked only for a steady state, and the alert loop stays the one sender for kea-dhcp6.
-"Kea did not say" is not "the partner answers" (Q284, FI): a `status-get` with no usable answer keeps what the loop last learned, sends no alert and turns nothing green (`kea_ha.look`, `kea_ha.reading`), until `kea_ha.MISSED_LOOKS` consecutive looks went
-unanswered. The state between is told from the `kea_ha.INTERIM_LOOKS`-th consecutive look that reads it (Q284, FZ: a partner that restarts is unavailable for one `heartbeat-delay`); `partner-down` is told at once, so a failover is one alert or the two that
+list (`ha_partner_unreachable` beside an unchanged `ha_state`), the dashboard's widget and the `ha_failover` alert (the state told is `<state> (partner unavailable)`, through the same delivery contract) all say it. Whether a SERVER rests is one function (`kea_ha.healthy`:
+the two steady states beside a partner that answers, and the two states a passive-backup pair rests in) and whether the PAIR has a working backup is another (`kea_ha.pair_works`, Q285, HM: a steady state beside a partner that answers, or a passive-backup pair whose every member names its state; `backup` is nobody's working backup), which both banners and both HA rows of Health ask. `status-get` is asked only for a steady state and for `communication-recovery`, load balancing's own interim (Q285, HN), and the alert loop stays the one sender for kea-dhcp6.
+"Kea did not say" is not "the partner answers" (Q284, FI): a `status-get` with no usable answer keeps what the loop last learned, sends no alert and turns nothing green (`kea_ha.look`, `kea_ha.reading`); after `kea_ha.MISSED_LOOKS` consecutive looks went
+unanswered the heartbeat's state is told again only where the partner was NOT read unavailable, so silence never tells a recovery (Q285, HV). The state between is told once it has been read for `kea_ha.INTERIM_SECONDS`, counted in time from the first look that read it and kept across a look that learned nothing (`kea_ha.miss_look`; Q285, IJ: counted in looks it came two minutes late with the failed host off; Q284, FZ: a partner that restarts is unavailable for one `heartbeat-delay`); `partner-down` is told at once, so a failover is one alert or the two that
 were kept (the maintainer, 2026-12-23), never more.
-**Established.** Q283 (F2 of the pass on 7.4.0-beta.3); corrected by Q284 (GC, FI, FZ, D15 and D16 of the pass on Q283).
+**Established.** Q283 (F2 of the pass on 7.4.0-beta.3); corrected by Q284 (GC, FI, FZ, D15 and D16 of the pass on Q283) and by Q285 (IJ, HM, HN, HV, HW of the pass on Q284).
 **Enforced at.** `jen/services/kea_ha.py` (`partner_unreachable`, `answering`, `healthy`, `look`, `reading`); `jen/services/health.py` (`_ha_status_of`, `_kea_ha_state`, `_kea6_ha_state`, `_kea_pair`); `jen/services/alerts.py` (`check_ha4_in_the_loop`, `check_ha6_in_the_loop`); `jen/routes/servers.py` and `templates/servers.html`; `jen/routes/api.py` (`api_v1_servers`); `jen/services/dashboard_catalog.py` (`ha_state_widget`).
 **Tests.**
 - `tests/test_q283_pair_in_touch.py::TestTheDefinition`
@@ -2212,7 +2319,9 @@ words of a subnet that does not exist. And an evaluation that IS given holds not
 the IPv6 subnets the caller may see; a keyword with no default, in `explain6` and in `explain_context.run6`), reads no reservation, pool, count, id or prefix of a subnet outside it, and names a
 sibling outside it only as "a subnet of this shared network you cannot see". The route works `visible` out once, with `subnet6_visible`; the pool count (`pool_used6`) and the read of the
 reservations of other clients (`reservations6_of`) take the same set. A reservation in a hidden subnet, the address of a lease in one and the holder of an address in one are each a client nobody
-has seen.
+has seen. Q285 (IE, the P1 of the pass on Q284): a GLOBAL reservation (no subnet id) is for a caller with every subnet only, in the route, in `reservations6_of` and in `_config_rows`; a limited
+caller reads the same words for a client that has one and for a client that has none, where global reservations are in force no free count is made over them, and beside a sibling it cannot
+see the page does not state that the client is UNKNOWN. `pool_used6` and `reservations6_of` take the scope with no default.
 **Established.** Q283 (D16: Explain for a DHCPv6 client); Q284 (the engine's own scope, after a reservation and the pools of a hidden sibling of a shared network were shown to three limited accounts).
 **Enforced at.** `jen/services/dhcp_explain6.py` (`explain6(visible=)`, `_shown`, `_config_rows`, `match_reservation`, `select_subnet6`), `jen/services/explain_context.py` (`run6`, `pool_used6`,
 `reservations6_of`), `jen/routes/explain.py` (the DHCPv6 branch of the Explain route: `visible_ids`), `jen/services/access.py` (`subnet6_visible`).
@@ -2222,6 +2331,7 @@ has seen.
 - `tests/test_q284_explain6.py::TestEveryCallerOfTheEnginePassesVisible`
 - `tests/test_q284_explain6_routes.py::TestASiblingSubnetTheAccountCannotSee`
 - `tests/test_q284_explain6_routes.py::TestTheThreeScopeLinesOfTheRoute`
+- `tests/test_q285_explain6.py::TestALimitedCallerAndTheGlobalReservations`
 
 ### EXPLAIN-001 - Explain for a DHCPv6 client is definite only where the rule was measured against kea-dhcp6
 **Rule.** An answer `explain6` gives as certain (a reserved address, a lease kept, one pool, a status, an option's value, a lifetime, "Kea drops the packet") is one a real kea-dhcp6 3.0.5, 3.2.1 and
@@ -2229,8 +2339,14 @@ has seen.
 several open pools gives the lease, two classes setting one option when one of them is not a class of the first step, a class Kea makes itself with no class list of Kea's, an interface-id with no
 link-address Kea uses, `early-global-reservations-lookup`, `reservations-out-of-pool` over a reserved address inside a pool. A lease is "kept" only while its address is not reserved for another
 client, is inside a pool and that pool still lets the client in; a free count leaves out declined addresses and addresses reserved for other clients, or is not printed; leases or reservations that
-could not be read are "cannot tell", never "none". A new definite answer comes with its measured case in `tests/vectors/q284_explain6.json`.
-**Established.** Q284 (after the pass on 7.4.0-beta.3 measured 79 of 142 answers that disagreed with Kea).
+could not be read are "cannot tell", never "none". A new definite answer comes with its measured case in `tests/vectors/q284_explain6.json` or `tests/vectors/q285_explain6.json`.
+Q285 (reader E's 33 further configurations, 81 clients on each version): the relay's option 79 is read before the MAC inside the DUID; an address the client keeps or has reserved gets the
+options of the pool it lies in and the lifetimes of the subnet it lies in (a lease kept in a sibling subnet keeps the selected subnet's own options); a reserved address that is declined is not
+handed out; a reservation that assigns DROP drops, with no class DROP configured; a reservation under an identifier type that is not enabled is another client's for the count. Said and not
+answered: a reservation in a sibling subnet with reservation flags or a class guard of its own, a DUID of a hardware type other than Ethernet beside hw-address reservations, the flex-id hook's
+`replace-client-id`, a class lifetime beside a kept lease, an additional class's lifetime or options. A free count is not printed over reservations that were not read, and the Answer card says
+when its subnet is not the one Kea selects (both families).
+**Established.** Q284 (after the pass on 7.4.0-beta.3 measured 79 of 142 answers that disagreed with Kea). Q285 (the pass on Q284, IF, IL, IU: 54 of 162 answers on configurations nobody had measured).
 **Enforced at.** `jen/services/dhcp_explain6.py` (`_ia_answer`, `_lease_kept`, `_pool_rows`, `count_pool`, `match_reservation`, `member_state`, `select_subnet6`, `explain6`).
 **Tests.**
 - `tests/test_q284_explain6.py::TestNoDefiniteAnswerDisagreesWithARealKeaDhcp6`
@@ -2240,6 +2356,13 @@ could not be read are "cannot tell", never "none". A new definite answer comes w
 - `tests/test_q284_explain6.py::TestAGuardClassKeaMakesItself`
 - `tests/test_q284_explain6.py::TestLeasesThatCouldNotBeRead`
 - `tests/test_q284_explain6_routes.py::TestWhatCouldNotBeReadIsNotNothing`
+- `tests/test_q285_explain6.py::TestNoDefiniteAnswerDisagreesWithARealKeaDhcp6OnThirtyThreeMoreConfigurations`
+- `tests/test_q285_explain6.py::TestTheRulesThatBecameDefinite`
+- `tests/test_q285_explain6.py::TestTheKindsNobodyMeasuredSayWhatJenDidNotCheck`
+- `tests/test_q285_explain6.py::TestNoCountIsMadeFromReservationsThatWereNotRead`
+- `tests/test_q285_explain6.py::TestASubnetWhoseGuardKeepsTheClientOutGivesNoAddress`
+- `tests/test_q285_holes.py::TestAKeptLeaseIsKeptOnlyWhenJenCanTell`
+- `tests/test_q285_holes.py::TestWhatCountPoolCounts`
 
 ### INV-023 - A client's trace reads its own family's lines, by that family's key
 **Rule.** A DHCPv4 trace is made of kea-dhcp4 lines only and a DHCPv6 trace of kea-dhcp6 lines only, wherever the two daemons' lines meet in one file (the bracket
@@ -2258,15 +2381,19 @@ The Problems sweep reads the same way: its DHCPv6 events come from `kea_log_trac
 - `tests/test_q283_trace6_route.py::TestWhoMayReadTheDhcp6Trace`
 - `tests/test_q283_problems6.py::TestWhatKeaDhcp6sLogNamesAClientFor`
 
-### INV-029 - A line of Kea's log is Kea's only with the daemon's own process id; a line from the future is no event and no watermark
+### INV-029 - A line of Kea's log is Kea's only where its process id fits the daemon's own runs; a line from the future is never the ordinary watermark, and an event only within the band
 **Rule.** At DEBUG Kea prints text a client chose (a vendor class on 3.0.5 and 3.2.1, the text of a status-code option in the packet dump of every version) as the client sent it, line feed
 included, so a client can write a whole line with the shape of a log line that names a different client. Every reader of Kea's log takes its lines through `kea_log_trace.own_lines`:
-per daemon, the process id of the LAST header of the lines read is the running process, and from that process's first line on a header with a different id is not Kea's; the lines before it are
-the process before, judged the same way (measured on kea-dhcp4 and kea-dhcp6 3.0.5, 3.2.1 and 3.3.4: a reload keeps the id, a restart by SIGTERM or SIGKILL appends to the same file with a new id
+per daemon, the headers judged are the ones a reader of that daemon takes (any bracket, whatever logger it names: Q285, HI), and since one daemon is one process at a time its headers' process ids
+are runs that never come back: the daemon's own headers are the largest set of judged headers of which that is true (`_kept`), and every other judged header is not Kea's. Until Q285 the LAST
+header named the running process, so one forged last line made every real line of the window "not Kea's" (HH). What the rule cannot see is written in `not_keas_own`: a forged header at the very
+start or end of the window with an id no other line carries, forged headers that outnumber the daemon's own, and a client that knows the daemon's process id (measured on kea-dhcp4 and kea-dhcp6 3.0.5, 3.2.1 and 3.3.4: a reload keeps the id, a restart by SIGTERM or SIGKILL appends to the same file with a new id
 and the old one never returns, a rotated file continues the id; the recorded logs are `tests/vectors/q284_pid/`). A line refused is kept, quoted (`> `), as a continuation line of the packet
 that carried it. The rule knows a process by its id alone: a line forged WITH the daemon's id passes, a log pattern with no id cannot be judged, and so the Trace and Problems pages say that at
 DEBUG a line carries text the client chose. A header whose timestamp is no date is no event. A line dated later than Jen's own clock (UTC) plus the host's measured offset plus 300 s (and
-fourteen hours more while that offset is only assumed) is no event, is counted, and never becomes the watermark of the Problems sweep; a stored watermark later than that is read as none.
+fourteen hours more while that offset is only assumed) never becomes the ordinary watermark of the Problems sweep; a stored watermark later than that is read as none. Since Q285 (HG) such a
+line is an event dated NOW when it is no more than fifteen hours beyond that limit (`AHEAD_BAND_S`: a host whose clock runs ahead is a real host), under a mark of its own
+(`client_problems_wma:<server id>`, `client_problems_wma6:<server id>`) that becomes the watermark once the offset has caught up; a line beyond the band is no event and is counted.
 **Established.** Q284 (rows FF and FH of the pass on Q283: a forged line shown as Kea's by Trace, Problems and Explain; a line of year 2999 ended the inbox for that log; a date that is none answered 500).
 **Enforced at.** `jen/services/kea_log_trace.py` (`not_keas_own`, `own_lines`, `_parse_ts` in `parse_lines`, `newest_ts`, `count_after`), `jen/services/kea_log_trace6.py::_read`,
 `jen/services/kea_log_inputs.py` (the five readers), `jen/services/client_problems.py` (`future_limit`, `collect`, `sweep`).
@@ -2278,6 +2405,10 @@ fourteen hours more while that offset is only assumed) is no event, is counted, 
 - `tests/test_q284_log_lines.py::TestTheFutureBound`
 - `tests/test_q284_trace_problems.py::TestALineFromTheFutureIsNeverTheWatermark`
 - `tests/test_q284_trace_problems.py::TestTraceOnALineWhoseTimestampIsNoDate`
+- `tests/test_q285_log_lines.py::TestTheJudgeTakesWhatTheReadersTake`
+- `tests/test_q285_log_lines.py::TestTheRunningProcessIsNotTheLastHeader`
+- `tests/test_q285_clock.py::TestPureTheBandAndTheBound`
+- `tests/test_q285_clock.py::TestAHostWhoseClockIsAhead`
 
 ### KEASTORE-033 - A DUID is linked to a device from what kea-dhcp6 captured or by hand, and only for a DUID the caller can see
 **Rule.** `device_duids` holds which device a DUID belongs to. A row is written in two ways only: `device_duids.learn`, from a lease on which

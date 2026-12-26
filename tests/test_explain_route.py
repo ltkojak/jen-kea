@@ -409,6 +409,19 @@ class TestLeaseAwareVerdicts:
         )
         assert "NOT selected" in page and "Everything below assumes it was" in page
 
+    def test_the_answer_itself_says_the_subnet_is_not_the_one_kea_selects(self, logged_in_client, small, mock_kea):
+        """(Q285, IL) The Answer card stood above the step that ruled its subnet out, with nothing beside the address."""
+        page = logged_in_client.get("/tools/explain?mac=aa:bb:cc:dd:ee:01&subnet=1&giaddr=10.9.9.9").get_data(
+            as_text=True
+        )
+        said = page.index('id="explain-not-selected"')
+        assert "what the client would get IF Kea selected this subnet" in page[said : said + 900]
+        assert said < page.index("valid-lifetime from"), "inside the Answer card, above its figures"
+
+    def test_control__a_relay_that_does_match_has_no_such_line(self, logged_in_client, small, mock_kea):
+        page = logged_in_client.get("/tools/explain?mac=aa:bb:cc:dd:ee:01&subnet=1").get_data(as_text=True)
+        assert 'id="explain-not-selected"' not in page and "IF Kea selected this subnet" not in page
+
 
 class TestTheUsableLeaseIsTheOnlyLeaseTheRouteKnows:
     """v5.68.0-beta.10 (Q145): the route filtered the lease for the INPUTS and then let the unfiltered one choose the subnet (refused:

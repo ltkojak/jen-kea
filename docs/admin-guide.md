@@ -17,6 +17,7 @@ Quick links into the procedures below, roughly in the order you're likely to nee
 - **Upgrade Kea to 3.2** — [Upgrading Kea](#upgrading-kea-the-32-readiness-group-v5380)
 - **Migrate from Windows DHCP** — [Migrating from Windows DHCP](#migrating-from-windows-dhcp-v5240)
 - **Migrate from ISC DHCP** — [Migrating from ISC DHCP (dhcpd.conf)](#migrating-from-isc-dhcp-dhcpdconf-v5370)
+- **Import IPv6 into kea-dhcp6** from a `dhcpd6.conf` or a Windows export: [Importing IPv6 into kea-dhcp6](#importing-ipv6-into-kea-dhcp6-dhcpd6conf-and-windows-dhcpv6-v740)
 - **Recover Jen on a new machine** — [Recover Jen on a new machine](#recover-jen-on-a-new-machine); `sudo ./install.sh --restore` from a Settings → Databases → Recovery bundle (stops Jen, snapshots what it replaces, health-checks, and rolls back on failure)
 - **Undo a restore** — `sudo ./install.sh --rollback <snapshot dir>`, see [Recover Jen on a new machine](#recover-jen-on-a-new-machine)
 - **Restore from a backup on the same machine** — Settings → Databases → Backups (export/import individual tables without moving to a new box)
@@ -1068,7 +1069,9 @@ Seven plugins ship inside Jen (every directory under `plugins/`; `shipped_plugin
 `jen/services/plugins.py` is the list). None is on until you enable it under **Settings → Plugins**, and a change
 there needs a Jen restart. Each keeps its own tables in Jen's database (created by its own migrations when it
 first loads), sends nothing anywhere until you configure a target, and follows the same subnet rules as the core
-pages: a restricted user sees only what belongs to their subnets. Four of them are IPv4 only; from 7.4.0-beta.2, with IPv6
+pages: a restricted user sees only what belongs to their subnets. From 7.4.0-beta.4, with IPv6 on in Jen, Wake & Actions lists
+the hosts kea-dhcp6 knows, Presence follows a tracked device by IPv6 too, and Network Discovery has a passive IPv6 view (it never
+scans an IPv6 prefix); each is described under its own name below. From 7.4.0-beta.2, with IPv6
 on in Jen, DNS Sync can publish AAAA records (a switch per DNS server, off until you turn it on), Host Watchdog can probe an
 IPv6 address and Switch Port Locator can reach a switch at one, and each judges an IPv6 address by the IPv4 subnet its IPv6
 subnet is paired with (the IPv6 subnets an account is given by their own id, above, are not read by the plugins: an unpaired subnet is in no plugin's scope). None needs
@@ -1088,12 +1091,45 @@ Health names it in "Plugins read Kea's data through Jen". It still runs; ask its
 subnet), the hosts you marked known, and its schedule in its own `nd_*` tables. *Sends* probes to the addresses of
 the subnet you scan and, when an unknown host appears, a "Rogue Device" alert to the channels you opted in. The
 known list has no subnet, so marking or forgetting a host is for an administrator who can see every subnet (5.65.9).
+The scan is IPv4 only and stays so. With IPv6 on in Jen (plugin 1.5.0), **IPv6 on the network** is a passive view that
+sends nothing and stores nothing: the leases and reservations of kea-dhcp6 beside the IPv6 neighbor table of the Jen host
+(`ip -6 neigh show`, run as Jen's own user, no new privilege). A device in the table that kea-dhcp6 does not know is marked
+"On the network, not from DHCP" and linked to the IPv4 client of the same hardware address when Jen knows one; a link-local
+address is shown as such and is never a device of its own beside a known address. The view is scoped by the IPv6 subnet.
 
 **IPAM Lite** — the whole address space of a subnet, Kea-managed or not: what is leased, reserved, static or
 planned, with labels and owners. *Needs* nothing from the host. *Stores* the static and planned entries, the
 unmanaged subnets you add, and an assignment history in its own `ipam_*` tables. *Sends* nothing outside Jen, except
 a conflict alert when a static entry's address is taken by a DHCP client. The subnet page folds every run of four or
 more empty addresses into one row, on subnets of any size (`?all=1` shows them all).
+
+*IPv6 (IPAM Lite 1.10.0, Jen 7.4.0).* With IPv6 on in Jen, the IPAM overview has a section **IPv6 prefixes** with a card
+for each IPv6 subnet the account may see. An IPv6 subnet is shown as a prefix and never as a grid: a /64 holds 2^64
+addresses, so nothing is drawn or counted address by address, and every size on the page is arithmetic (a number while
+it is short, a power of two above that). The page of a prefix shows the address pools and the prefix-delegation pools
+kea-dhcp6 has for it ("Not read" when kea-dhcp6 did not answer for its configuration), and a list of what is known in
+it: Kea's IPv6 reservations, the current IPv6 leases (a delegated prefix is a row too), the DNS servers and Kea servers
+the subnet's configuration names, and your own entries. The list is searched by a fragment of the address, the DUID,
+the hostname, the MAC, the label or the owner, and each row that names a client has Investigate.
+
+An administrator can add, edit and delete an entry for an address inside the prefix: static, planned or a note, with a
+label, an owner, a hostname, notes and the client the address is for, as a DUID or a MAC. An address is stored in one
+spelling, so `2001:DB8::0:5` and `2001:db8::5` are one entry. An entry that names its client is in conflict with a
+reservation or a lease of a different client on that address, and not with what that client itself holds; an entry that
+names nobody is in conflict with a lease on its address unless Kea also reserves the address, the IPv4 rule. An address a
+reservation or a lease holds can be marked static or planned only by an entry that carries that client's DUID or MAC.
+**Export CSV** writes the list with a `family` column, and the import on the same page takes that file, a Netbox
+export or any CSV with an address column, with a preview before anything is saved. The periodic conflict check, its
+alert, Jen's search and the plugin's REST routes cover IPv6 entries too (`GET /api/v1/plugins/ipam/prefix/<id>`, and
+`family=6` on the `entries` routes).
+
+An IPv6 subnet is judged by Jen's IPv6 access rule: an account or an API key limited to some subnets sees the IPv6
+subnets paired with its IPv4 subnets and the ones it is given by their own id, and a prefix that is not its own answers
+as one that does not exist. An IPv6 subnet id and an IPv4 subnet id are two numberings, and IPAM stores the family with
+every row. The alert for an IPv6 conflict goes by the IPv4 subnet the IPv6 subnet is paired with; for an unpaired one, a
+channel limited to some subnets does not get it. With IPv6 off in Jen there is no IPv6 section and no IPv6 link, every
+IPv6 address of the plugin answers 404, and the IPv4 pages are what they were. Unmanaged subnets, the address map, Next
+free and Mark Range are IPv4 only.
 
 **Host Watchdog** — probes chosen hosts and alerts when one stops answering, and again when it returns. *Needs*
 `ping` on the Jen host for ICMP targets (Ubuntu's `/usr/bin/ping` carries the capability, package `iputils-ping`);
@@ -1130,6 +1166,10 @@ directed broadcast address and the limited broadcast address, at most one per MA
 is audited with how it was sent and, for the API, the key's name. A wake toward a subnet the Jen host has no
 address in says that it arrives only if a router forwards directed broadcasts. The subnet of a wake or a new
 saved host is the one the MAC is in (its active lease, then its reservation, then the device's last known subnet), never a value in the request, and a MAC Jen has never seen is for accounts that can see every subnet.
+With IPv6 on in Jen (plugin 1.4.0) the page also lists the hosts kea-dhcp6 holds a reservation for: one reserved by hardware
+address can be woken, one reserved by DUID is listed as not wakeable with the reason. The wake itself is unchanged, a layer 2
+broadcast sent over IPv4, and no IPv6 packet is sent. A host only kea-dhcp6 knows is woken on the IPv4 subnet its IPv6 subnet is
+paired with; with no pair it is for accounts that can see every subnet.
 
 **Presence** — publishes tracked devices' online or offline state. *Needs* the Jen host's IPv4 neighbor table
 (`ip -4 neigh`, read every five minutes alongside lease events). *Stores* the devices you track, their current
@@ -1139,6 +1179,11 @@ endpoint; nothing is published for a device you did not choose to track. Because
 enabled destination, adding, pausing, testing and removing a destination is superadmin-only; other admins see the list
 read-only. A device that is not on a segment the Jen host has an interface on cannot appear in its neighbor table,
 so its state follows lease events only, and the page says "lease-based" beside it.
+With IPv6 on in Jen (plugin 1.4.0) the same pass also reads the IPv6 neighbor table (`ip -6 neigh show`, as Jen's own user) and
+the leases kea-dhcp6 recorded a hardware address with; a device present by IPv6 alone is online, and the page and the audit row
+say which family it was seen by (`pr_state.seen_family`, plugin migration 4). It may send one small UDP datagram to an IPv6
+address it already holds for a tracked device, never to a multicast address. A device on privacy addresses is seen by its
+neighbor entry and not by a lease, and a client kea-dhcp6 knows only by DUID cannot be matched to a tracked MAC.
 
 *Presence* is also the push alternative to the polling example in the Home Assistant quick start above, which asks
 the REST API whether a device is online.
@@ -1489,6 +1534,8 @@ The **Switch to live API** button sits at the bottom and is enabled when steps 1
 
 **A change that was left half-done.** If Jen stopped between `config-set` and the check that follows it, the next read says what it would settle as and settles nothing - a page never settles or sends anything (it may still note a change made outside Jen in Config history). The next change finishes or removes it, and the card has **Settle it now** (a superadmin, a recent confirmation, audited). A settlement is a write, not a comparison: it sends the running daemon a `config-set` of the configuration the daemon itself shows and lets Kea's answer decide, so it needs write mode Live API and a readiness check with your consent for the server as it is configured now (`docs/troubleshooting.md`, "What Settle it now does"). **A settlement asks the file before it writes it (7.0.0-beta.4), and the file is proved by the daemon's own clock (7.0.0-beta.5).** Finishing a live change means a `config-write`, which renders the daemon's configuration over the file on the host - so Jen first reads the file (an edit it finds is kept in Config history) and proves it. The proof is three questions in order, the first that holds decides: is the file Jen's own rendering (the file Kea wrote after an earlier change over the API, by hash)? is it byte for byte the file this change was planned over (the Plan proved it before anything was sent, and the change's record carries its hash)? or did the daemon load it - the file was written before the daemon last committed a configuration, as the Kea host's own clock says (`jen-kea-helper` build 22 reads the file's modification time and the daemon's `status-get`), and the daemon carries everything the file says? A file that is none of the three stops the change: the alert above **Settle it now** says "a change of ... is live and its file write waits: the file on kea-a is not the file this change was planned over (written at ..., the daemon last loaded its configuration at ...); the daemon has not loaded that edit", the row stays, and nothing is overwritten. The way out is to restart Kea on that host or reload its configuration (it loads the file) or to press **Record consent** on the Live API panel with the box *The config file has an edit the daemon never loaded; discard it* ticked (it overwrites the edit with what the daemon runs, and the edit stays in Config history). A record an earlier release wrote carries no planned file: the sentence says the file cannot be proved against the file this change was planned over, and the way out is to restart Kea there and then press **Settle it now**. The card's *Config file matches running config* row says the same in the proof's words: *one the daemon has loaded (written ..., loaded ...)*, *Jen's own rendering*, *written at ..., after the daemon's last load at ... - the daemon has not loaded that edit*, or *cannot be proved: helper build 22 needed*. **The Health page** has a row, *Live API changes are open*, that names every Live API server whose gate is closed (a superadmin reads the gate's own words, an admin or a viewer reads that a superadmin has to read the card), and the Doctor names two server sections that point at one Kea endpoint - one daemon configured twice, where every change would stop with "changed since you started". The same question is asked before every other `config-write`: a change to a server in Live API, and a switch to it. **Record consent** on a server that is already in Live API records the consents and renders nothing, unless the file carries an edit and you discarded it; the line says which. If Jen's record of changes cannot be read, nothing is sent to that server until it can. **Author Kea Config** writes the file Jen authors; a server in Live API is named as not a target, with the way to File over SSH. From 7.0.0-beta.7 the alert carries a box beside *Settle it now* for the case where the file was edited by hand after the change stopped: tick it to keep the change (the file's edit is recorded in Config history, then Kea's configuration is written over it), or leave it and restart Kea to keep the edit instead, which drops the change. From 7.0.0-beta.8 the box works for a change recorded by a release before 7.0.0-beta.5 too (one whose record carries no planned file): the file as it stands is kept in Config history, then Kea's configuration is written over it. The readiness check (*Run check* under *Readiness check* on the Live API panel) asks for your password again like the card's other buttons, and leaves an audit row.
 
+**A reply that was lost (7.4.0-beta.4).** When Kea does not answer a `config-set` and its configuration has moved before Jen's second attempt, Jen asks the daemon once what it runs. If that is the change and nothing else, Jen sends the daemon the document it shows and takes Kea's answer to that as the answer of the change, so a lost reply ends as a finished change (or a refused one, put back) with no press from you, and a change set carries on to the next server. If the daemon shows anything else, cannot be read, or leaves that set unanswered too, the change ends unproved, its record stays on the card, and the change set's result names the server **NOT PROVED**. The server's own line says what Jen read: where the daemon runs the change, *Settle it now* finishes it there, and since the servers changed before it were put back, make the change again afterward so that every server has it; where the daemon does not run the change (Kea may have refused it and kept part of it), *Settle it now* will not finish it and the way out is a restore from Config history. The by-hand line under "ROLLBACK FAILED" is for a File over SSH server.
+
 **The fleet page and the support bundle (7.0.0-beta.4).** The Servers page names every server's write mode - one word beside each server, for a fleet of one, two or three, in every role (the link to the card is an admin's; the gate's own sentences - the daemon's account, a file's mode, an include's path, "this endpoint has no authentication" - are a superadmin's, on this page and on the card: an admin and a viewer read the mode and that a change will stop until a superadmin has read the card). `servers.json` in a support bundle carries each server's write mode, the configured value and the stored readiness facts (flags and strings: when it was checked, how the endpoint is authenticated, whether the file matched, the consents on record) and never a configuration or a value under a secret key.
 
 **Recovery bundles.** A recovery bundle exported on 5.x restores on 7.0 (the major-version check accepts it); export a fresh one after upgrading.
@@ -1567,6 +1614,8 @@ printf '%s\n' '# Jen (DHCP console) — SSH user "youruser". The helper op allow
 
 **Build 25 (7.4.0-beta.4) adds no op and no path either.** It changes what the timer's tick does when something is in its way, and what happens to a daemon that is stopped. (1) *Each daemon's record is worked by itself.* An error in one record, even one the helper did not foresee, is recorded for that record (`helper-exception: ...` in the tick's `failed` list and in the record's `last_error`) and the tick goes on to the next record. The record that is most overdue is worked first. A configuration lock that another operation holds is not waited for, and the one restart is not issued, until the tick's other records have been worked; then the tick waits for the lock at most 20 seconds (builds 18 to 24 waited 60) and issues the restart. The restore's `kea-dhcp4 -t` or `kea-dhcp6 -t` is given 30 seconds and its `systemctl restart` 60: a step that takes longer is a failed attempt of that record, and the next tick tries again. With build 24 a held lock, a daemon that did not answer, or a `-t` that never ended in kea-dhcp4's record kept kea-dhcp6 at DEBUG past its deadline plus two minutes, and the reverse. (2) **A daemon that is not running is not started.** When the deadline comes, or you turn logging off, and the daemon's unit is `inactive` or `failed` with no process of that daemon on the host, the helper restores the file and closes the record with the evidence `not-running`. It sends no signal and starts nothing. Jen shows the session as restored and says that the daemon was not running and was left stopped (and whether its unit had failed). Whenever the daemon is started again it reads the restored file. Builds up to 24 went on to their one restart here, which started a DHCP server its operator had stopped. A daemon of that name that somebody runs outside its unit counts as running: the helper then does what build 24 did. (3) *The timer keeps its minute.* The timer unit carries `AccuracySec=1s`; without it systemd may let a tick slide by up to a minute, so a logger could go back two minutes after its deadline. The helper writes the new unit file the next time logging is turned on or the timer is checked. The logger is back **within two minutes** of the deadline, whatever the state of the host's next daemon. The sudoers line is the same one; **Settings → Kea → SSH → Update helper** brings a host to build 25. A Jen of this release still turns logging on with a host at build 24 (kea-dhcp6) or 18 (kea-dhcp4); that host behaves as its own build does until it is updated. One thing build 25 does not change: the helper reads the configuration file as plain JSON, so a file with a comment added by hand cannot be restored by the host ("the config is not valid JSON" in the record's error; see Troubleshooting).
 
+**Build 26 (7.4.0-beta.4) adds no op and no path either.** It closes the ways build 25 could still start a daemon its operator had stopped, and three ways a tick could do the wrong thing. (1) *The one restart is `systemctl try-restart`.* systemd does nothing with it to a unit that does not run, so a daemon stopped at any moment of the restore stays stopped; the helper also asks whether the daemon runs once more immediately before that restart, and a daemon found stopped there has its record closed as in build 25 (`how: nothing`, evidence `not-running`) with the one restart unspent. (2) *A unit that is masked or removed, with no process of the daemon on the host, is "not running".* Build 25 answered "no Kea unit was found on this host" at every tick for such a host and the session never closed. (3) *A process of the daemon that is not the unit's.* When the unit does not run and somebody runs the daemon's binary by hand, nothing is started and the record stays unresolved with the error "the unit ... is not running and was not started": the file is restored, and the daemon somebody started by hand has to be told by that person. (4) *The deadline is asked again under the config lock.* A session that was extended while the tick waited for the lock is no longer put back early; `--self-restore --now` and `investigation-disarm`, a person's word, restore whatever the deadline says. (5) *An exception is recorded on the record as it is on disk*, so a restart already counted is not forgotten. (6) *Every `systemctl` call is bounded at 15 seconds*; one that does not answer is read as "unknown", never as "stopped". Jen 7.4.0-beta.4 itself asks the unit's state (the `service` op's `status`, which every build has) before any restart of its own for investigation logging, and leaves a stopped daemon stopped: "The logger is back in the file; the daemon was not running and was left stopped, so nothing was restarted." The legacy grant has no part in any of this: a host without the helper has no timer, and Jen's own restart there asks the unit's state the same way.
+
 **Installing the helper.** From Jen: **Settings → Kea → SSH**, then
 **Install helper** next to the server (this uses the legacy path once —
 see below — so the old grant must still be present for the button to
@@ -1583,7 +1632,7 @@ is your installed Jen version, shown on the About page; `7`/`23` are this
 release's `HELPER_VERSION`/`HELPER_BUILD`):
 
 ```bash
-d="$(mktemp -d)" && cd "$d" && curl -fsSLO https://github.com/ltkojak/jen-kea/releases/download/vX.Y.Z/jen-kea-helper && curl -fsSLO https://github.com/ltkojak/jen-kea/releases/download/vX.Y.Z/jen-kea-helper.sig && printf '%s\n' 'release@jen ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFXk5NbQwUy85pHCzLfOwPisL0JGLCOrHuRjRZSf25vD' > allowed_signers && ssh-keygen -Y verify -f allowed_signers -I release@jen -n jen-kea-helper -s jen-kea-helper.sig < jen-kea-helper && /usr/bin/python3 -I jen-kea-helper version </dev/null | /usr/bin/python3 -c 'import json,sys;d=json.load(sys.stdin);sys.exit(0 if d.get("ok") is True and d.get("helper_version")==7 and d.get("helper_build")==25 else 1)' && sudo install -o root -g root -m 0755 jen-kea-helper /usr/local/sbin/jen-kea-helper
+d="$(mktemp -d)" && cd "$d" && curl -fsSLO https://github.com/ltkojak/jen-kea/releases/download/vX.Y.Z/jen-kea-helper && curl -fsSLO https://github.com/ltkojak/jen-kea/releases/download/vX.Y.Z/jen-kea-helper.sig && printf '%s\n' 'release@jen ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFXk5NbQwUy85pHCzLfOwPisL0JGLCOrHuRjRZSf25vD' > allowed_signers && ssh-keygen -Y verify -f allowed_signers -I release@jen -n jen-kea-helper -s jen-kea-helper.sig < jen-kea-helper && /usr/bin/python3 -I jen-kea-helper version </dev/null | /usr/bin/python3 -c 'import json,sys;d=json.load(sys.stdin);sys.exit(0 if d.get("ok") is True and d.get("helper_version")==7 and d.get("helper_build")==26 else 1)' && sudo install -o root -g root -m 0755 jen-kea-helper /usr/local/sbin/jen-kea-helper
 ```
 
 then add the sudoers line above. **Settings → Kea → SSH** shows the
@@ -1602,7 +1651,7 @@ trust (`scp`, a USB drive), then run the same verify-then-install steps
 locally, in the directory holding both files:
 
 ```bash
-printf '%s\n' 'release@jen ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFXk5NbQwUy85pHCzLfOwPisL0JGLCOrHuRjRZSf25vD' > allowed_signers && ssh-keygen -Y verify -f allowed_signers -I release@jen -n jen-kea-helper -s jen-kea-helper.sig < jen-kea-helper && /usr/bin/python3 -I jen-kea-helper version </dev/null | /usr/bin/python3 -c 'import json,sys;d=json.load(sys.stdin);sys.exit(0 if d.get("ok") is True and d.get("helper_version")==7 and d.get("helper_build")==25 else 1)' && sudo install -o root -g root -m 0755 jen-kea-helper /usr/local/sbin/jen-kea-helper
+printf '%s\n' 'release@jen ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFXk5NbQwUy85pHCzLfOwPisL0JGLCOrHuRjRZSf25vD' > allowed_signers && ssh-keygen -Y verify -f allowed_signers -I release@jen -n jen-kea-helper -s jen-kea-helper.sig < jen-kea-helper && /usr/bin/python3 -I jen-kea-helper version </dev/null | /usr/bin/python3 -c 'import json,sys;d=json.load(sys.stdin);sys.exit(0 if d.get("ok") is True and d.get("helper_version")==7 and d.get("helper_build")==26 else 1)' && sudo install -o root -g root -m 0755 jen-kea-helper /usr/local/sbin/jen-kea-helper
 ```
 
 Never skip the verify step just because you trust the transport — it's
@@ -1931,7 +1980,7 @@ Jen can put a Kea server's `kea-dhcp4` logger at DEBUG, debuglevel 55, for 5, 15
 
 **Early access, off by default (v5.68.0-beta.30).** The `investigation_logging_enabled` setting (Settings → Kea → Investigation logging, superadmin) is off on every install. It gates turning logging ON and nothing else: the Trace, Servers and Investigation surfaces do not render the buttons, the route and `turn_on` refuse with the reason, and everything that restores, shows or ends a session - turn off, the sweep, forget, acknowledge, Health, the host's own timer - works whether it is on or off. It needs the Kea host helper at build 18 or later on the server (Update helper).
 
-**Investigation logging for kea-dhcp6 (7.4.0-beta.4).** With IPv6 switched on in Jen, the same card and the same switch cover kea-dhcp6: the Servers card and the Trace page show a second row, *Investigation logging (kea-dhcp6)*, for a server that has SSH and a kea-dhcp6 address, and its buttons put the `kea-dhcp6` logger of `Dhcp6` in that server's `kea-dhcp6.conf` at DEBUG 55 under the same `jen-investigation` marker. A session belongs to one daemon: on the one server that may have logging on, kea-dhcp4 and kea-dhcp6 can both be on, each with its own deadline, its own marker in its own file, its own record on the Kea host (`investigation-dhcp6.json` beside `investigation-dhcp4.json`) and its own restore, and turning one off changes nothing of its twin. The rule of one server at a time is unchanged and counts both daemons: while either is on, a second server is refused, and the server cannot be removed from Jen or pointed at another host. Jen's record is the same `investigation_logging` row; a kea-dhcp6 session is stored under `<server id>:dhcp6` and kea-dhcp4's under the server id as before, so a record written by an earlier release reads as it did. kea-dhcp6 needs **helper build 24** on that host (kea-dhcp4 still works from build 18); an older helper is refused with the build it has and *Settings → Kea → SSH → Update helper*. Switching IPv6 off in Jen removes kea-dhcp6's buttons and refuses a turn-on ("Investigation logging for kea-dhcp6 needs IPv6 switched on in Jen"); a kea-dhcp6 session that is on is still shown on the Servers card, the banner and Health, still turned off by its button, and still put back at its deadline by the host and by Jen's sweep. The write stays on the file path for kea-dhcp6 as for kea-dhcp4, whatever the daemon's Write mode: a server that is Read-only in Jen cannot have logging turned on for either daemon, and a daemon in Live API mode has its file compared with what it runs first, so turning logging on never takes a change out of it. By hand the command on the host is the same one, `sudo jen-kea-helper --self-restore --now`, and it puts back every session that host holds, kea-dhcp4's too if one is on; the file to edit by hand for a kea-dhcp6 session is `kea-dhcp6.conf` (the `kea-dhcp6` entry of `Dhcp6` → `loggers`). A restore that leaves no logger entry removes the `loggers` key itself, for both daemons: Kea refuses a file that holds an empty `loggers` list.
+**Investigation logging for kea-dhcp6 (7.4.0-beta.4).** With IPv6 switched on in Jen, the same card and the same switch cover kea-dhcp6: the Servers card and the Trace page show a second row, *Investigation logging (kea-dhcp6)*, for a server that has SSH and a kea-dhcp6 address, and its buttons put the `kea-dhcp6` logger of `Dhcp6` in that server's `kea-dhcp6.conf` at DEBUG 55 under the same `jen-investigation` marker. A session belongs to one daemon: on the one server that may have logging on, kea-dhcp4 and kea-dhcp6 can both be on, each with its own deadline, its own marker in its own file, its own record on the Kea host (`investigation-dhcp6.json` beside `investigation-dhcp4.json`) and its own restore, and turning one off changes nothing of its twin. The rule of one server at a time is unchanged and counts both daemons: while either is on, a second server is refused, and the server cannot be removed from Jen or pointed at another host. Jen keeps two records, one per daemon: the `investigation_logging` setting holds kea-dhcp4's sessions under the server id, exactly as every release wrote them, and the `investigation_logging6` setting holds kea-dhcp6's, under the server id too. An earlier release therefore reads its own record unchanged. Nothing stored is keyed `<server id>:dhcp6`: an entry under such a key in either setting is a damaged record, and Jen says so on the Servers page; do not write one by hand. kea-dhcp6 needs **helper build 24** on that host (kea-dhcp4 still works from build 18); an older helper is refused with the build it has and *Settings → Kea → SSH → Update helper*. Switching IPv6 off in Jen removes kea-dhcp6's buttons and refuses a turn-on ("Investigation logging for kea-dhcp6 needs IPv6 switched on in Jen"); a kea-dhcp6 session that is on is still shown on the Servers card, the banner and Health, still turned off by its button, and still put back at its deadline by the host and by Jen's sweep. The write stays on the file path for kea-dhcp6 as for kea-dhcp4, whatever the daemon's Write mode: a server that is Read-only in Jen cannot have logging turned on for either daemon, and a daemon in Live API mode has its file compared with what it runs first, so turning logging on never takes a change out of it. By hand the command on the host is the same one, `sudo jen-kea-helper --self-restore --now`, and it puts back every session that host holds, kea-dhcp4's too if one is on; the file to edit by hand for a kea-dhcp6 session is `kea-dhcp6.conf` (the `kea-dhcp6` entry of `Dhcp6` → `loggers`). A restore that leaves no logger entry removes the `loggers` key itself, for both daemons: Kea refuses a file that holds an empty `loggers` list.
 
 **The Kea host puts the logger back by itself (v5.68.0-beta.29).** Since beta.29 the promise "it is put back" is kept by the Kea host, not by Jen: turning logging on arms a root-owned timer on that host (helper build 15 - see "Kea host helper" above), and at the deadline the host restores the logger and tells Kea, **with Jen stopped, Jen's database down, or Jen's settings pointed at another Kea.** What Jen records (below) is the display of that - the banner, the Servers page, the Health row (which shows the host's own error when its restore fails) - and the way you turn it off early. The Health row says "the Kea host puts the logger back by itself then (within two minutes)" for an armed entry. At the deadline a daemon that is stopped has its file restored and is **not started** (helper build 25): Jen says the daemon was not running and was left stopped, and the by-hand step for one is the single command `sudo jen-kea-helper --self-restore --now` on that host. `install.sh --configure` refuses to change where Jen reaches a Kea (the API URL, the connection mode, an SSH host, user or config path) without `--change-endpoints` and lists what would change; the old Kea restores itself at its deadline, and Jen keeps showing its entry until you press Forget on Servers.
 
@@ -1957,7 +2006,7 @@ The alert type `client_problems` ("Client had DHCP trouble") is opt-in per chann
 
 **DHCPv6 (7.4.0-beta.4, Q283).** While IPv6 is on in Jen (`ipv6_enabled`), the sweep makes a second pass over each SSH-configured server: the last 1000 lines of kea-dhcp6's log (the file that server's own `kea-dhcp6` logger writes, else `[kea6] dhcp6_log_path`), through the same `tail-log` op. It adds no helper op and needs no helper build beyond the one `tail-log` already needs. The kinds are the DHCPv4 ones with **Request refused** in the place of NAK (the failed allocation `ALLOC_ENGINE_V6_ALLOC_FAIL*`, which kea-dhcp6 logs at its default level; the `..._FAIL` lines and a status code that is not Success at DEBUG), and several lines of one packet (one DUID and one transaction id) are one event. A row is keyed by the client's DUID, never by a MAC. The log pass has its own watermark (`client_problems_wm6:<server id>`), since kea-dhcp6's log is a different file with its own newest line, and it converts the log's local times with the offset measured for kea-dhcp6 from its own log and leases, else the one measured for kea-dhcp4 of the same server, else UTC (the paragraph on the clock below). A kea-dhcp6 that writes no log file (a packaged one logs to stdout) is not an error of the sweep: its log kinds do not appear, the two lease kinds still do, and the job's log line does not name it. A log file that is not there, or a logger that names no file, is the one cause with no line; a kea-dhcp6 log that could not be read for any reason besides that one is named there as `<server> (kea-dhcp6): <code>`. The IPv6 leases are read once a sweep through the same reader the IPv6 Leases page uses (Kea's database, or kea-dhcp6 itself on an install whose leases are in a file): a declined IPv6 lease, and a reservation by DUID whose address or delegated prefix a different DUID holds. A lease read that fails opens nothing and resolves nothing, and the job's log line names it (`IPv6 leases: <error>`). Migration 47 widened `client_problems.ip` to 45 characters and added `duid` (NULL on a DHCPv4 row, the DUID in lowercase hex on a DHCPv6 client's row, empty on a DHCPv6 row about an address alone) and its key twin `duid_key`; the unique key is now `uq_client_problem_duid` (server, generation, kind, MAC, DUID, address, subnet). Both DUID columns are ASCII, which keeps the key at 656 bytes and inside what a table in the older COMPACT or REDUNDANT row format allows a column. No row is touched by the migration. A reader's subnet filter judges each family on its own numbering: DHCPv4 rows on the account's IPv4 subnets, DHCPv6 rows on the IPv6 subnets it may see (`accessible_subnet6_map`), so an IPv6 subnet id is never compared with an IPv4 list. The alert for a DHCPv6 client carries the IPv4 subnet its IPv6 subnet is paired with, as every IPv6 alert does: a channel with a subnet scope hears it only through that pair, and an unpaired IPv6 subnet's alert goes to channels with no scope. The Health Center's **Problems inbox sweep** row is still about the kea-dhcp4 log; a kea-dhcp6 log that cannot be read is named in the job's log line (`<server> (kea-dhcp6): <code>`).
 
-**The clock of kea-dhcp6's log, and lines from the future (Q284).** The kea-dhcp6 pass converts the log's local times with an offset measured from kea-dhcp6's own evidence, the way kea-dhcp4's is: the leases its log shows being given against the IPv6 leases' expiry (`client_problems_clock6:<server id>`). Until that has been measured it uses the offset measured for the same host from kea-dhcp4, and with neither it reads the times as UTC, which the hover on **Last seen** says and, once a DHCPv6 problem has been dated that way, the Health Center's **Problems inbox sweep** row says as a warning: on a Kea host west of UTC such a problem is dated hours old and its alert is not sent. A line dated later than Jen's own clock by more than five minutes (fourteen hours more while the offset is not measured) is left out, counted, and never becomes the watermark, for both daemons (`client_problems_future:<server id>`, `client_problems_future6:<server id>`); the Problems page says once how many lines the last read left out. At DEBUG Kea prints text a client chose (a vendor class, the text of an option) as the client sent it; a line with the shape of a log line that does not carry the daemon's own process id is read as part of the line before it, never as a line of Kea's.
+**The clock of kea-dhcp6's log, and lines from the future (Q284).** The kea-dhcp6 pass converts the log's local times with an offset measured from kea-dhcp6's own evidence, the way kea-dhcp4's is: the leases its log shows being given against the IPv6 leases' expiry (`client_problems_clock6:<server id>`). Until that has been measured it uses the offset measured for the same host from kea-dhcp4, and with neither it reads the times as UTC, which the hover on **Last seen** says and, once a DHCPv6 problem has been dated that way, the Health Center's **Problems inbox sweep** row says as a warning: on a Kea host west of UTC such a problem is dated hours old and its alert is not sent. A line dated later than Jen's own clock by more than five minutes (fourteen hours more while the offset is not measured) never becomes the ordinary watermark, for both daemons. From 7.4.0-beta.4 it is still an EVENT when it is no more than fifteen hours beyond that limit: a Kea host whose clock runs ahead, or whose time zone stepped before Jen measured the offset again, is a real host with real refusals, and until this release every one of them was left out (a host one hour ahead on a busy log: no problem recorded, no alert). Such a line is counted with its time set to now, and Jen keeps its place among them with a mark of its own (`client_problems_wma:<server id>`, `client_problems_wma6:<server id>`), which becomes the ordinary watermark once the offset has caught up, so nothing is counted twice. Only a line beyond the fifteen hours (a date of 2999, a client's text) is left out and counted (`client_problems_future:<server id>`, `client_problems_future6:<server id>`), and the Problems page says once how many lines the last read left out and what to do; that note is shown only for a log the sweep still reads (kea-dhcp6's with IPv6 on, either daemon's on a server that has SSH). A measured offset outside UTC-12 to UTC+14 is no time zone and is refused. At DEBUG Kea prints text a client chose (a vendor class, the text of an option) as the client sent it, line feed included; Jen takes a line for Kea's only where its process id fits the daemon's own: one daemon is one process at a time, so the ids of its lines are runs that never come back, and a line whose id breaks that is read as part of the line before it. A client that knows the daemon's process id, or forged lines that outnumber the daemon's own in the part of the log that was read, are not caught, which is why Trace and Problems say that at DEBUG a line carries text the client chose.
 
 **Build 19 (7.0.0-beta.1) - who may write the daemon's own file.** Jen changes a configuration over the daemon's API and `config-write` persists it by writing the `-c` file in place, as the account the daemon runs as. Three ops answer for that account: `config-write-check` (facts only: the file's owner, group and mode, the account the unit runs as, whether it may write the file, and any `<?include?>` directive the file carries), `allow-config-write` (the daemon's group and mode 0660, set by file descriptor on a regular file the helper opens without following links, under the file's lock; never the directory, never an `o` bit) and `deny-config-write` (0640, the group kept). A later `apply-config` or restore of a group-writable file keeps the bit it finds, and the backup `<conf>.jen_backup` is never group-writable. The timer's `--self-restore` now keeps verifying after a restore - until Jen forgets the session or its deadline plus 15 minutes it asks again whether the file or the running daemon carries the investigation marker, and puts the logger back again when it does (an API write that lands over a restore is the reason). Build 20 narrows that to the marker of the session the record is of: a marker carries its session's deadline, and a NEW session's marker (written a moment before its arm replaces the record) is not a stray to put back. The sudoers line is unchanged (one line, the helper); the ops are named on the helper table of Settings → Kea → SSH, and the card offers *Allow the daemon to write its file* and *Take the write right back* behind a recent confirmation of your password.
 
@@ -2732,7 +2781,7 @@ When one server of a pair stops, the one that is left does not become `partner-d
 
 | What the Servers page and Health say | What it means | What to do |
 |---|---|---|
-| partner unavailable: this server is NOT answering clients yet; Kea takes over when it sees clients going unanswered | The standby of a hot-standby pair has lost its primary. It hears clients and answers none of them until Kea makes it `partner-down`, which Kea does only after enough clients (`max-unacked-clients`) have gone unanswered for long enough (`max-ack-delay`). On a quiet network that can last for as long as the primary is away | Bring the primary back. To have a standby take over without waiting for clients, set `max-unacked-clients` to `0` in the HA hook of both servers: a server then becomes `partner-down` as soon as its partner has been silent for `max-response-delay` (Kea's documentation, "High Availability", describes the trade) |
+| partner unavailable: this server is NOT answering clients yet; Kea takes over by its own failure detection | The standby of a hot-standby pair has lost its primary. It hears clients and answers none of them until Kea makes it `partner-down`, which Kea does only after enough clients (`max-unacked-clients`) have gone unanswered for long enough (`max-ack-delay`). On a quiet network that can last for as long as the primary is away | Bring the primary back. To have a standby take over without waiting for clients, set `max-unacked-clients` to `0` in the HA hook of both servers: a server then becomes `partner-down` as soon as its partner has been silent for `max-response-delay` (Kea's documentation, "High Availability", describes the trade) |
 | partner unavailable: this server answers its own share only | One server of a load-balancing pair has lost its partner and still answers only the clients that are its own; the partner's share gets no answer until Kea makes this server `partner-down` | The same: bring the partner back, or let Kea take over |
 | partner unavailable: this server answers alone | The primary of a hot-standby pair has lost its standby. Every client is answered; there is no backup | Bring the standby back |
 
@@ -2741,10 +2790,19 @@ While it lasts:
 - **Servers.** The badge is red and the sentence above stands beside it; the banner "This HA pair currently has no working backup." (and kea-dhcp6's)
   is drawn, as it is for `partner-down`.
 - **Health.** **HA state healthy**, **kea-dhcp6 HA state healthy** and **Kea pair** warn, with the same sentence about the named server.
-- **Alerts.** One **HA failover / state change** alert says `hot-standby → hot-standby (partner unavailable)` once Jen has read the state on four looks in
-  a row (about fifteen seconds), so a partner that is only restarting sends nothing from the server that stayed up. `partner-down` is told at once. A
-  failover is therefore one alert or two: the state between, when it lasts, and `partner-down`. A question Kea did not answer changes nothing: Jen keeps
-  what it last read, and says so only after three looks in a row went unanswered.
+- **Alerts.** One **HA failover / state change** alert says `hot-standby → hot-standby (partner unavailable)` once Jen has read the state for fifteen
+  seconds, so a partner that is only restarting sends nothing from the server that stayed up. The fifteen seconds are time, counted from the first
+  reading: when the failed server's whole host is off and each of Jen's looks waits for a timeout, the alert still comes at the first look after them.
+  `partner-down` is told at once. A failover is therefore one alert or two: the state between, when it lasts, and `partner-down`. A question Kea did
+  not answer changes nothing: Jen keeps what it last read, and silence never tells a recovery. With a `heartbeat-delay` longer than Kea's default of
+  10 s a partner's restart can last longer than fifteen seconds, and the state between is then told and told back.
+- **Load balancing.** With Kea's default `delayed-updates-limit` a load-balancing server that loses its partner goes to `communication-recovery`
+  and back when the partner answers. Jen reads that state as the same thing: the partner is not answering and this server answers its own share only;
+  the pages say so from the first reading and the alert `load-balancing → communication-recovery` is sent once it has lasted fifteen seconds.
+- **A passive-backup pair, and a third server in the role `backup`.** Kea says nothing of the partner in `passive-backup`, so the sign is the member
+  that does not answer: the banner is drawn and both HA rows of Health warn ("named no HA state beside ...: no server is a working backup") when any
+  member of a passive-backup pair is down. A server in the state `backup` is never counted as anybody's working backup: beside a hot-standby pair
+  with one member gone the banner is drawn as it is without it.
 - **REST and the dashboard.** `GET /api/v1/servers` keeps `ha_state` as Kea's own word (`hot-standby`) and adds `ha_partner_unreachable: true`, for the
   server and inside its `kea6` object; the dashboard's HA widget does not call the server healthy.
 
@@ -3069,7 +3127,7 @@ identified by `dhcp-client-identifier` rather than a MAC, hosts whose
 `fixed-address` is a hostname or in no declared subnet, `deny booting`
 hosts, and per-host `filename`/`next-server`. Server tuning knobs with
 no Kea equivalent (`log-facility`, `ping-check`, …) are collapsed into
-one summary line. `dhcpd6.conf` is not imported (IPv4 only).
+one summary line. A `dhcpd6.conf` has an importer of its own from 7.4.0-beta.4, with IPv6 on (the next chapter).
 
 **Leases are never imported** — this is a config migration. Kea starts
 with an empty lease database; clients keep the address dhcpd gave them
@@ -3085,6 +3143,100 @@ above, including the primary-server-only rule and the 30-minute
 reservation retry window after a failed restart.
 
 ---
+
+## Importing IPv6 into kea-dhcp6 (dhcpd6.conf and Windows DHCPv6) (v7.4.0)
+
+With IPv6 switched on, the Subnets page offers a superadmin two more
+buttons: **Import from ISC DHCPv6** and **Import from Windows DHCPv6**. Both run the wizard
+the IPv4 importers run, with the same five steps (upload, review, preview, apply, and the
+retry of the reservations after a restart that failed), the same superadmin and recent
+sign-in gates, and the same promise: nothing is written before Apply, and Apply writes
+exactly the configuration the preview tested with `kea-dhcp6 -t` on the server it names.
+With IPv6 off the buttons are not shown and the pages do not exist (404); nothing changes
+for an IPv4-only install, and the IPv4 importers read a file as they always did.
+
+Subnet IDs are IPv6 subnet IDs: the review page suggests the next free ones of kea-dhcp6
+and of Jen's `[subnets6]`, an IPv4 subnet with the same number is no obstacle, and the
+subnets you import are added to `[subnets6]` the way the IPv6 subnet pages add them. A
+subnet whose prefix kea-dhcp6 already has, or overlaps, is skipped and said. A global
+option or a client class kea-dhcp6 already has under that code or name is kept as it is.
+
+Reservations are written where kea-dhcp6 keeps reservations on your install: into its
+hosts database through its own command, or into its configuration file. One difference
+between the two: a reservation's own options are written to the file, and are not
+written to a hosts database (the result page says how many were left out).
+
+### An ISC dhcpd6.conf
+
+Upload the file `dhcpd -6` runs on (often `/etc/dhcp/dhcpd6.conf`). `include` is not
+followed, and `dhcpd6.leases` is not read.
+
+**What maps:**
+
+- `subnet6 prefix/length { … }` → a `subnet6`, named by the comment on the line above it.
+- `range6 low high;` and `range6 prefix/length;` → address pools.
+- `prefix6 low high /length;` → prefix delegation pools. Kea's pool is one block, so a
+  range that is not one block becomes the fewest blocks that hold exactly its prefixes.
+- `host` with `host-identifier option dhcp6.client-id` (a DUID) or `hardware ethernet`,
+  and `fixed-address6` and/or `fixed-prefix6` → a reservation, placed in the subnet its
+  address lies in (or, for a prefix alone, the subnet whose delegation pool holds it, or
+  the `subnet6` it is written inside). A host with both identifiers is imported by its
+  DUID. For a host known only by `hardware ethernet`, kea-dhcp6 learns the address from
+  the DUID or the link-local source (`mac-sources`); check that such clients match.
+- `option dhcp6.*` for the options Jen's IPv6 option table holds: name servers, domain
+  search, SIP servers and domains, NIS and NIS+ servers and domains, SNTP servers,
+  information refresh time, preference, unicast, the two time zone options and the boot
+  file URL. Global options are inherited by every subnet, as Kea's are.
+- `default-lease-time` → `valid-lifetime`, `preferred-lifetime` → `preferred-lifetime`,
+  `max-lease-time` → `max-valid-lifetime`, `option dhcp-renewal-time` and
+  `option dhcp-rebinding-time` (the names dhcpd reads T1 and T2 from) → `renew-timer` and
+  `rebind-timer`, each inherited from global and `shared-network` the way dhcpd inherits
+  it. Where the file sets none, dhcpd's own defaults are written (12 hours valid,
+  five eighths of that preferred) and a warning says so.
+- `shared-network N { … }` → a shared network of that name, when two or more of its
+  subnets are imported.
+- `class "C" { match if … }` on `option dhcp6.client-id`, whole or its leading bytes
+  (`substring(option dhcp6.client-id, 0, n)`), joined by `and` or `or`, optionally in
+  `not (…)` → a client class. `pool6 { allow members of "C"; … }` guards its address
+  pools and its delegation pools with C; `deny members of "C"` guards them with a
+  generated `not_C`. A class a guard needs is created even with the class box unticked.
+
+**What does not map** is a warning with its line number on the review page, never a silent
+drop and never a guess: `range6 … temporary` (Kea has no temporary-address pool), any
+`option dhcp6.*` outside the table above, DHCPv4 options and IPv4 `subnet` blocks in the
+file, option definitions and option spaces, `option dhcp6.rapid-commit` (in Kea it is the
+subnet's own `rapid-commit` setting), a class that matches on
+anything but the client's DUID, a pool that names such a class (imported unguarded, and
+said), `host-identifier` by a relay option, a host with no address in any `subnet6` of the
+file, `include`, `if` blocks and DDNS statements.
+
+Jen's test suite reads three `dhcpd6.conf` files that a real `dhcpd -6 -t`
+(ISC DHCP 4.4.3-P1) accepted, and the configuration Jen makes of each was accepted by
+`kea-dhcp6 -t` of Kea 3.0.5, 3.2.1 and 3.3.4.
+
+### The IPv6 section of a Windows export
+
+Upload the XML that `Export-DhcpServer` wrote (the file the IPv4 import takes; this page
+reads its `<IPv6>` section).
+
+> **Not yet checked against a real server.** The DHCPv6 import was built from Microsoft's
+> published format and has not yet been checked against an export of a real server with
+> IPv6 scopes. The upload page, the review page and the preview all say so. Read the
+> preview before you apply. If a scope is missing from the review page or is read
+> wrongly, stop there: nothing has been written.
+
+**What maps:** each IPv6 scope → a `/64` `subnet6` (a Windows DHCPv6 scope is always a /64)
+with one pool, the whole prefix minus the scope's exclusion ranges; the scope's preferred
+and valid lifetimes, with T1 and T2 where the export gives them; the scope's Preference →
+option 7; server and scope option values for the options Jen's IPv6 option table holds;
+reservations by DUID. An inactive scope is listed unticked.
+
+**What does not map**, each one a warning: the IAID of a reservation (Kea reserves for the
+DUID alone, so two reservations of one DUID with different IAIDs become one reservation
+with both addresses), options held for a vendor or user class, option codes outside
+Jen's table, class registrations, a reservation whose DUID Kea does not take or whose
+address is outside its scope, and leases. Windows DHCPv6 has no prefix delegation to
+import.
 
 ## Single sign-on (OIDC) (v5.25.0)
 

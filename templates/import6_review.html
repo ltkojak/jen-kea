@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Review {{ src.label }} Import{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>{{ icon(src.icon, "ico-lg") }} Review Import</h1>
+    <p>Nothing has been written to Kea yet. Uncheck anything you don't want, adjust the IPv6 subnet ID or name if needed, then continue.</p>
+</div>
+
+{% if plan.warnings %}
+<div class="card u-d32792">
+    <div class="card-header"><span class="card-title">{{ icon("triangle-alert") }} {{ plan.warnings|length|plural('note') }} from the {{ src.file }}</span></div>
+    <ul class="u-dd2c5a">
+        {% for w in plan.warnings %}
+        <li>{{ w }}</li>
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}
+
+<form method="POST" action="{{ url_for(src.preview_endpoint, source=src.key) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    {% if plan.server_options %}
+    <div class="card u-87c136">
+        <div class="card-header"><h3>Server-level options</h3></div>
+        <label class="u-fcdcd0">
+            <input type="checkbox" name="server_options" value="1"{% if src.key == 'isc6' %} checked{% endif %}>
+            Import {{ server_options_count|plural('server-level option') }} as global options of kea-dhcp6
+        </label>
+        <div class="form-hint">{% if src.key == 'isc6' %}On by default: a dhcpd6.conf's global options reach every subnet the way Kea's global option-data does.{% else %}Off by default: server-level options usually repeat what each scope already sets.{% endif %} An option kea-dhcp6 already has at global level is kept as it is.</div>
+    </div>
+    {% endif %}
+
+    {% if class_names %}
+    <div class="card u-87c136">
+        <div class="card-header"><h3>Client classes</h3></div>
+        <label class="u-fcdcd0">
+            <input type="checkbox" name="classes" value="1" checked>
+            Create {{ class_names|length|plural('client class', 'client classes') }} from the {{ src.file }}
+            ({{ class_names|join(', ') }})
+        </label>
+        <div class="form-hint">A class that guards a pool of an included subnet is created whatever this box says (the guard needs it).</div>
+    </div>
+    {% endif %}
+
+    <div class="card u-e40f75">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Include</th>
+                    <th>{{ src.thing|capitalize }}</th>
+                    <th>IPv6 subnet ID</th>
+                    <th>Name</th>
+                    <th>Prefix</th>
+                    <th>Address pools</th>
+                    <th>Prefix delegation pools</th>
+                    <th>Preferred / valid</th>
+                    <th>Options</th>
+                    <th>Reservations</th>
+                    <th>{{ src.classes_label }}</th>
+                    <th>{{ src.network_label }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                <tr>
+                    <td>
+                        <input type="checkbox" name="include_{{ row.scope.key }}" value="1" aria-label="Include {{ row.scope.prefix }}"
+                               {% if row.scope.active %}checked{% endif %}>
+                    </td>
+                    <td>
+                        {{ row.scope.name }}
+                        {% if not row.scope.active %}<span class="u-b0381d"> inactive</span>{% endif %}
+                    </td>
+                    <td><input type="number" name="id_{{ row.scope.key }}" value="{{ row.suggested_id }}" min="1" aria-label="IPv6 subnet ID for {{ row.scope.prefix }}" class="u-8573ba"></td>
+                    <td><input type="text" name="name_{{ row.scope.key }}" value="{{ row.suggested_name }}" aria-label="Name for {{ row.scope.prefix }}" class="u-830eb9"></td>
+                    <td class="mono">{{ row.scope.prefix }}</td>
+                    <td>{{ row.pool_count|number }}</td>
+                    <td>{{ row.pd_count|number }}</td>
+                    <td>{% if row.preferred %}{{ row.preferred }}s{% else %}Kea's default{% endif %} / {% if row.valid %}{{ row.valid }}s{% else %}Kea's default{% endif %}</td>
+                    <td>{{ row.option_count|number }}</td>
+                    <td>{{ row.reservation_count|number }}</td>
+                    <td>{{ row.guard_count|number }}</td>
+                    <td>{{ row.scope.network or "none" }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <div class="u-3efc98">
+        <button type="submit" class="btn btn-primary">{{ icon("eye") }} Preview Changes</button>
+        <a href="{{ url_for(src.upload_endpoint) }}" class="btn btn-secondary">Cancel</a>
+    </div>
+</form>
+{% endblock %}

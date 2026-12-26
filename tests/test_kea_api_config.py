@@ -373,18 +373,17 @@ class TestASetTimeoutIsAsked:
     (Q284, S1) It is sent again only over the digest it was first sent over: `config-hash-get` is asked before every attempt after the first, and a daemon that shows another digest, or does not
     say, gets no second set - the change is `unverified`, its record stays and the settlement asks Kea (`tests/test_q284_settlement.py`)."""
 
-    def test_applied_then_no_answer_is_not_sent_again_and_the_settlement_finishes_it(self, fake, server, store):
-        """It was `test_applied_then_no_answer_is_sent_again_and_continues`: the digest moved between the attempts, and Jen cannot tell its own lost answer from somebody's change."""
+    def test_applied_then_no_answer_is_asked_with_the_document_the_daemon_shows(self, fake, server, store):
+        """It was `..._is_not_sent_again_and_the_settlement_finishes_it` (Q284) and `..._is_sent_again_and_continues` before that. (Q285, HJ) The digest moved between the attempts and Jen
+        cannot tell its own lost answer from somebody's change by a digest, so the CANDIDATE is not sent again; the daemon shows the change and nothing else, so it is sent the document it
+        shows, and Kea's answer to that finishes the change in this request."""
         _hang_once(fake, "config-set", "after")
         result, _c, digest = _apply(server)
-        assert result["code"] == "unverified" and result["needs_hands"] and not result["ok"], result
-        assert result["before_hash"] == digest != result["after_hash"] == fake.digest()
-        assert fake.commands.count("config-set") == 1 and "config-write" not in fake.commands
-        assert fake.running["valid-lifetime"] == 7200 and fake.file != fake.running
-        assert store.pending(SID, "dhcp4") is not None
-        lines, settled = api.settle_pending(server, "dhcp4")
-        assert settled and "finished" in lines[0], lines
-        assert fake.file == fake.running and store.pending(SID, "dhcp4") is None
+        assert result["ok"] and not result.get("needs_hands"), result
+        assert fake.commands.count("config-set") == 2 and "config-write" in fake.commands
+        assert fake.running["valid-lifetime"] == 7200 and fake.file == fake.running
+        assert store.pending(SID, "dhcp4") is None
+        assert api.settle_pending(server, "dhcp4")[1] is False
 
     def test_never_run_and_then_answered_is_the_answer(self, fake, server):
         _hang_once(fake, "config-set", "before")
@@ -408,7 +407,8 @@ class TestASetTimeoutIsAsked:
             result["code"] == "unverified" and result["needs_hands"] and not result["ok"]
         )  # (Q284, S1) it was `noanswer`
         assert result["before_hash"] == digest != result["after_hash"]
-        assert "config-write" not in fake.commands and fake.commands.count("config-set") == 1
+        # (Q285, HJ) the candidate went out ONCE; the daemon shows the change, so it is sent the document it shows, and those sets get no answer either: still not proved
+        assert "config-write" not in fake.commands and fake.commands.count("config-set") == 1 + api.SET_ATTEMPTS
 
     def test_neither_the_change_nor_the_one_before_needs_hands_with_both_digests(self, fake, server):
         fake.hang = {"config-set": "before"}
@@ -568,7 +568,10 @@ class TestASettlementAsksKeaWithASet:
         # (Q284, S1) a daemon that shows another digest after the first attempt gets no second one: `unverified`; one that shows the same digest is sent every attempt: `noanswer`
         left = "noanswer" if fake.digest() == digest else "unverified"
         assert result["code"] == left and result["needs_hands"], result
-        assert fake.commands.count("config-set") == (api.SET_ATTEMPTS if left == "noanswer" else 1)
+        # (Q285, HJ) a daemon that shows the change and nothing else is then sent the document it shows, and in this fault that set is not answered either: SET_ATTEMPTS more
+        assert fake.commands.count("config-set") in (
+            (api.SET_ATTEMPTS,) if left == "noanswer" else (1, 1 + api.SET_ATTEMPTS)
+        ), fake.commands
         fake.hang = {}
         fake.commands.clear()
         fake.received.clear()
@@ -915,6 +918,7 @@ class TestASettlementAsksKeaWithASet:
                 "discard_pending",
                 "finish",
                 "finish",
+                "finish",  # (Q285, HX) and a restore that ends before anything is sent puts it back the same way (`_as_it_was`)
                 "finish",  # (Q284, S7; reader C's C9) `apply` puts a superseded record back to pending when the restore over it was refused and the daemon still shows the change
                 "mark_damaged",
                 "mark_damaged",
@@ -929,11 +933,15 @@ class TestASettlementAsksKeaWithASet:
             "kea_api_config:_undo",
             "kea_api_config:apply",
         ], callers
-        assert TestTheModuleIsTheOneSender._callers("_set_if_unchanged") == [
-            "kea_api_config:_reconcile_pending",
-            "kea_api_config:_reconcile_pending",
-            "kea_api_config:_stale_pending",
-        ]
+        assert (
+            TestTheModuleIsTheOneSender._callers("_set_if_unchanged")
+            == [
+                "kea_api_config:_ask_where_the_change_shows",  # (Q285, HJ) `apply`'s own question after a lost answer over a daemon that shows the change
+                "kea_api_config:_reconcile_pending",
+                "kea_api_config:_reconcile_pending",
+                "kea_api_config:_stale_pending",
+            ]
+        )
 
 
 class TestNoReplyOrPayloadIsLogged:
@@ -1693,15 +1701,19 @@ class TestKeaWritesItsDefaultsOut:
         return out
 
     def test_a_set_that_applied_with_no_answer_is_recognized_though_the_daemon_expanded_it(self, fake, server):
-        """(Q284, S1, S3) The set is not sent again over a digest that moved; the settlement finds the daemon's document EQUAL to the change, the defaults Kea wrote out aside, and finishes it."""
+        """(Q284, S1, S3; Q285, HJ) The candidate is not sent again over a digest that moved; the daemon's document is EQUAL to the change, the defaults Kea wrote out aside, so the daemon is
+        sent the document it shows and Kea's answer to that finishes the change in the same request."""
         fake.expand = _expands
         _hang_once(fake, "config-set", "after")
         cfg, digest = _plan(server)
         result = api.apply(server, "dhcp4", self._new_subnet(cfg), digest, "x", before_cfg=cfg)
-        assert result["code"] == "unverified" and fake.commands.count("config-set") == 1, result
-        lines, settled = api.settle_pending(server, "dhcp4")
-        assert settled and "finished" in lines[0], lines
+        assert result["ok"] and fake.commands.count("config-set") == 2, result
+        sent = [args["Dhcp4"] for command, args in fake.received if command == "config-set"]
+        assert "max-valid-lifetime" not in str(sent[0]) or sent[0] != sent[1], (
+            "the second set is the document the daemon SHOWED"
+        )
         assert any(s.get("id") == 9 for s in fake.file["subnet4"])
+        assert api.settle_pending(server, "dhcp4")[1] is False, "nothing is left to settle"
 
     def test_a_pending_change_that_is_live_is_finished_though_the_daemon_expanded_it(self, fake, server, store):
         fake.expand = _expands
@@ -3024,9 +3036,12 @@ class TestSecondPassRowsOfBeta5:
         fake.commands.clear()
         out = api.apply(server, "dhcp4", _candidate_of(cfg, 4), digest, "restore", source="restore", before_cfg=cfg)
         assert out["code"] == "guard" and "config-set" not in fake.commands
-        assert store.pending(SID, "dhcp4") is None, "it no longer blocks ..."
-        assert [r["source"] for r in store.rows if r["summary"] == "never landed"] == ["damaged"], (
-            "... and it is still in Config history"
+        # (Q285, HX) a restore that was refused before anything was sent leaves the record it was to be placed over AS IT FOUND
+        # IT: pending. Until Q285 it stayed `damaged`, so a change whose file write was owed had nothing pending after a refused
+        # restore, and Kea's next restart dropped it with no line saying so.
+        assert (store.pending(SID, "dhcp4") or {}).get("summary") == "never landed"
+        assert [r["source"] for r in store.rows if r["summary"] == "never landed"] == ["pending"], (
+            "it is still in Config history, as the restore found it"
         )
 
     # E4 - a rendering that could not be recorded is said

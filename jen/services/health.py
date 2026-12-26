@@ -305,6 +305,22 @@ def _state_beside_its_partner(name, state, alone) -> str:
     return state + kea_ha.PARTNER_UNAVAILABLE_SUFFIX + (f": {said}" if said else "")
 
 
+def _no_working_backup(states, alone, daemon) -> str:
+    """(Q285; the pass on Q284, HM) "" when the pair has a working backup (`kea_ha.pair_works`), else the sentence a Health row says. Every server here
+    names a state it rests in or none at all, so what is left is a pair whose resting states are `passive-backup` and `backup` with a member that named
+    no state: Kea says nothing of the partner in that mode, and the member that does not answer is the one sign. `states` is `(server, state)` for every
+    member; `daemon` is "" or "kea-dhcp6 on "."""
+    from jen.services import kea_ha
+
+    if kea_ha.pair_works((st, srv.get("id") in alone) for srv, st in states):
+        return ""
+    silent = [f"{daemon}{_server_name(srv)}" for srv, st in states if not st]
+    said = ", ".join(sorted({st for _srv, st in states if st}))
+    if silent:
+        return f"{', '.join(silent)} named no HA state beside {said}: no server is a working backup"
+    return f"{said}: no server is a working backup"
+
+
 def _kea_ha_state(ctx) -> Check:
     from jen.services import kea_ha
 
@@ -327,7 +343,7 @@ def _kea_ha_state(ctx) -> Check:
     alone = {
         srv.get("id"): kea_ha.reading(srv, "dhcp4", _ha_status_of(ctx, srv))
         for srv, st in states
-        if st in kea_ha.STEADY_STATES
+        if st in kea_ha.PARTNER_ASKED_STATES
     }
     alone = {sid: r for sid, r in alone.items() if r["unreachable"]}
     unhealthy = [
@@ -338,6 +354,10 @@ def _kea_ha_state(ctx) -> Check:
     if unhealthy:
         c.status = "warn"
         c.detail = "; ".join(f"{_server_name(srv)}: {st}" for srv, st in unhealthy)
+        return c
+    no_backup = _no_working_backup(states, alone, "")
+    if no_backup:
+        c.status, c.detail = "warn", no_backup
         return c
     c.status, c.detail = "ok", f"{', '.join(sorted(set(reported)))}"
     return c
@@ -376,6 +396,11 @@ def _kea6_ha_state(ctx) -> Check | None:
     if unhealthy:
         c.status = "warn"
         c.detail = "; ".join(f"kea-dhcp6 on {_server_name(srv)}: {st}" for srv, st in unhealthy)
+        return c
+    members = [(s["server"], s.get("ha6_state")) for s in ctx["server_status"] if s.get("ha6_member") is not False]
+    no_backup = _no_working_backup(members, alone, "kea-dhcp6 on ")
+    if no_backup:
+        c.status, c.detail = "warn", no_backup
         return c
     c.status, c.detail = "ok", f"{', '.join(sorted(set(reported)))}"
     return c

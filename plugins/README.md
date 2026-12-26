@@ -139,6 +139,7 @@ nothing new lives behind it, and importing it does no work:
 | Diagnostic surface (v5.65.2) | decorator `diagnostic_surface(subject="client")` — mark a route that looks up one client (see below) |
 | Client | `client_subnet_for_mac(mac)` → the subnet a client is in now, by Jen's ONE precedence (current lease, then reservation, then the device's last known subnet), or `None` — treat `None` as unrestricted-only via `can_access_subnet` (v5.65.6) |
 | Subnets | `subnet_map()` (all IPv4 subnets; the IPv6 ones are `subnet6_map()`, below), `subnet_context(subnet_id)`, `classify_address(ctx, ip)`, `in_pool(ctx, ip)`, `dhcp4_config()` |
+| IPv6 subnets (7.4.0) | `subnet6_context(subnet6_id)`, `dhcp6_config()`, `get_accessible_subnet6_map()`, `api_key_can_access_subnet6(key, subnet6_id)`, beside `can_access_subnet6(subnet6_id)`: the IPv6 twins of the names above (see "IPv6 subnets" below) |
 | Alerts | `send_alert(alert_type, subnet_id=…, subject=…, body=…)`; `safe_text(value)` (v7.2.0) escapes ONE value that came from a device or was typed by an operator (a hostname, a vendor, a label) before it goes into a subject or a body. Telegram and Pushover read the message as HTML and refuse the whole message when it does not parse, so a label like `AT&T <gateway>` sent as it is means that alert never arrives. Escape each such value; never the whole body, which carries your own `<b>` |
 | Background | `register_periodic(plugin_id, name, fn, every_minutes)`, `unregister_periodic`, `periodic_jobs()` |
 | Events (v5.42.0; `emit` added v5.57.0) | `subscribe(kind_or_"*", fn)`, `unsubscribe(fn)`, `emit(kind, **fields)`, `event_kinds` (the pinned kind vocabulary) |
@@ -549,6 +550,40 @@ if not can_access_subnet(row["subnet_id"]):  # a session user
     abort(403)
 if not api_key_can_access_subnet(g.api_key, sid):  # an API key
     return jsonify({"error": "Not found."}), 404
+```
+
+### IPv6 subnets: `subnet6_context`, `get_accessible_subnet6_map`, `api_key_can_access_subnet6` (7.4.0)
+
+An IPv6 subnet id is a numbering of its own: IPv6 subnet 1 is not IPv4 subnet 1, and a row a plugin stores for one must
+say which family its `subnet_id` is. Judge an IPv6 subnet with the IPv6 names only, never by passing its id to an IPv4
+helper. All four answer "nothing" while IPv6 is off in Jen, and none of them moved `PLUGIN_API_VERSION`: a plugin that
+uses them sets `requires_jen` to 7.4.0.
+
+- `get_accessible_subnet6_map()` is `{subnet6_id: {"name", "cidr", "paired_subnet4_id"}}` for the IPv6 subnets the
+  signed-in account may see, a copy. Empty while IPv6 is off and for a caller who is not signed in.
+- `can_access_subnet6(subnet6_id)` is the check for one subnet and the signed-in account; answer 404 when it says no,
+  as Jen's own IPv6 pages do, so an id cannot be probed.
+- `api_key_can_access_subnet6(key, subnet6_id)` is the same rule for an API key row (`flask.g.api_key`): every IPv6
+  subnet for a key with every subnet, else the ones paired with an IPv4 subnet the key lists and the ones the key is
+  given by their own id. False for a missing key, an unknown id and `None`: there is nothing unattributed to allow.
+- `subnet6_context(subnet6_id)` is `subnet_context` for an IPv6 subnet: `{"subnet_id", "name", "cidr", "prefixlen",
+  "dns", "pools", "pd_pools", "kea_host_ips", "infrastructure", "config_read"}`, or `None` for an unknown id and while
+  IPv6 is off. `pools` is `[(first, last, text)]` with the addresses as integers; `pd_pools` is `[{"prefix",
+  "prefix_len", "delegated_len", "first", "last", "text"}]`. `config_read` is False when kea-dhcp6 did not answer:
+  the pools are then unknown, which is not "none". There is no `gateways` and no `broadcast`: DHCPv6 announces no
+  router and IPv6 has no broadcast address. Sizes are arithmetic on `first` and `last`; never loop over an IPv6 pool or
+  prefix.
+- `dhcp6_config()` is kea-dhcp6's `Dhcp6` map from a cached `config-get`, or `None`.
+
+```python
+from jen.plugin_api import api_key_can_access_subnet6, can_access_subnet6, subnet6_context
+
+if not can_access_subnet6(subnet6_id):  # a session user
+    abort(404)
+if not api_key_can_access_subnet6(g.api_key, subnet6_id):  # an API key
+    return jsonify({"error": "subnet not accessible to this key"}), 403
+ctx = subnet6_context(subnet6_id)
+pool_sizes = [last - first + 1 for first, last, _text in ctx["pools"]]
 ```
 
 ### Client-facing routes — `diagnostic_surface` (v5.65.2)

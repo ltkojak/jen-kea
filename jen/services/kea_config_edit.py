@@ -809,6 +809,34 @@ def attach_class6(cfg, name, scope_level, scope_key, mode="guard", attach=True, 
     return _attach_class(cfg, _FAM6, name, scope_level, scope_key, mode, attach, version)
 
 
+def attach_class_pd_pool6(cfg, name, subnet_id, pd_pool, mode="guard", attach=True):
+    """(Q285) `attach_class6` for ONE prefix-delegation pool of subnet6 `subnet_id`: `pd_pool` is `(prefix, prefix length, delegated length)`, the prefix compared
+    as an address the way `set_pd_pools6` compares it. Beside `attach_class6` because that one never takes a prefix-delegation pool as a scope (the pages keep such an
+    attachment as it is); the importers are the caller, for a `pool6` of a dhcpd6.conf that holds a `prefix6` and an `allow members of`. Same codes and the same
+    write as `attach_class6`: "ok", "notfound" (no such subnet or no such pool in it), "noclass" (an attach of a name the document does not define)."""
+    cfg = copy.deepcopy(cfg)
+    section = cfg.get("Dhcp6")
+    if not isinstance(section, dict):
+        return cfg, "notfound"
+    try:
+        wanted = _pd_identity({"prefix": pd_pool[0], "prefix-len": pd_pool[1], "delegated-len": pd_pool[2]})
+    except (TypeError, IndexError):
+        wanted = None
+    if wanted is None:
+        return cfg, "notfound"
+    for subnet in _iter_subnets(cfg, "Dhcp6", "subnet6"):
+        if subnet.get("id") != subnet_id:
+            continue
+        for entry in subnet.get("pd-pools") or []:
+            if isinstance(entry, dict) and _pd_identity(entry) == wanted:
+                defined = {c.get("name") for c in section.get("client-classes") or [] if isinstance(c, dict)}
+                if attach and name not in defined:
+                    return cfg, "noclass"
+                return cfg, _attach_class6(cfg, section, entry, name, mode, attach)
+        return cfg, "notfound"
+    return cfg, "notfound"
+
+
 # ── DDNS naming (v5.23.0 — Q19) ──────────────────────────────────────────────
 
 # Dhcp4.dhcp-ddns's own fields (whether Kea talks to D2 at all, and how).
@@ -1139,13 +1167,15 @@ def _logger_entry(loggers: list, service: str = "dhcp4"):
 #: logger entry, measured on real kea-dhcp4 and kea-dhcp6 3.0.5, 3.2.1 and 3.3.4 (tests/vectors/investigation_output.json holds what was read): with it the INFO
 #: lines the daemon wrote before the session still arrive where they did, in the form they had, and DEBUG arrives beside them.
 INVESTIGATION_DEFAULT_OUTPUT = {"output": "stderr"}
-#: the two spellings of the key Kea reads on a logger entry; the file's own is kept when Jen copies one
+#: the two spellings of the key Kea reads on a logger entry. (Q285; the pass on Q284, IO) Jen copies the VALUE and writes it under the first: `kea_log_trace.logger_file_outputs`,
+#: the helper's `_file_log_path` and the Doctor read `output-options` only, so an entry copied under `output_options` logged to a file Jen did not read while Trace, Explain and
+#: Problems read the configured default path
 _OUTPUT_KEYS = ("output-options", "output_options")
 
 
 def _created_output(loggers: list, service: str = "dhcp4") -> tuple[str, list]:
     """(key, value) of the output the entry Jen creates carries (Q284, FN): the `output-options` of the daemon's first logger of another name that has any (`kea-dhcp4.leases`
-    beside no `kea-dhcp4`: the operator already said where this daemon's lines go), under the key that entry spells it with; with no such logger, Kea's own default
+    beside no `kea-dhcp4`: the operator already said where this daemon's lines go), read under either spelling and always written as `output-options`; with no such logger, Kea's own default
     destination, `INVESTIGATION_DEFAULT_OUTPUT`. Never asked for an entry that exists: its outputs are the operator's and are not touched."""
     prefix = _SERVICE_LOGGER[service] + "."
     for other in loggers:
@@ -1153,7 +1183,7 @@ def _created_output(loggers: list, service: str = "dhcp4") -> tuple[str, list]:
             for key in _OUTPUT_KEYS:
                 options = other.get(key)
                 if isinstance(options, list) and options:
-                    return key, copy.deepcopy(options)
+                    return _OUTPUT_KEYS[0], copy.deepcopy(options)
     return _OUTPUT_KEYS[0], [dict(INVESTIGATION_DEFAULT_OUTPUT)]
 
 

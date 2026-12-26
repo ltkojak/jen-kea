@@ -358,7 +358,7 @@ def api_v1_servers():
                 # (Q284, D15) `ha_state` stays Kea's own word, so no consumer breaks; this says what it does not: the state is `hot-standby` or
                 # `load-balancing` and the partner is not answering (what the alert loop last learned: nothing is sent for it)
                 "ha_partner_unreachable": bool(
-                    s.get("ha_state") in _ha.STEADY_STATES and _ha.reading(s["server"], "dhcp4")["unreachable"]
+                    s.get("ha_state") in _ha.PARTNER_ASKED_STATES and _ha.reading(s["server"], "dhcp4")["unreachable"]
                 ),
                 "version": s.get("version", ""),
                 "packet_health": _packet_health_summary(s["server"]["id"]) if s["up"] else None,

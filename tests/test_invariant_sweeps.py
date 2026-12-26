@@ -1702,6 +1702,16 @@ S16_REVIEWED = {
     ("jen/routes/subnets.py", "_finish_windows_import"): (
         "the last step of the superadmin's import wizard, which writes the whole subnet map it just built (shape b)"
     ),
+    ("jen/routes/subnets.py", "_finish_import6"): (
+        "(Q285) the same last step for kea-dhcp6: it writes the whole `[subnets6]` map it just added to, a superadmin's route (shape b)"
+    ),
+    ("jen/routes/subnets.py", "_suggested_subnet_names6"): (
+        "(Q285) the IPv6 import wizard's id suggestions: the ids `[subnets6]` holds, to suggest a free one, a superadmin's route (shape b)"
+    ),
+    ("jen/routes/subnets.py", "import_windows_preview"): (
+        "(Q285) the import wizard's preview, a superadmin's route: for an IPv6 import it asks whether a chosen id is already in `[subnets6]` "
+        "and refuses it; no subnet's name or prefix is shown from the map (shape b)"
+    ),
     ("jen/routes/subnets.py", "_class_scope_rows"): (
         "the 'Applies to' checklist of the class editor, a whole-config surface: its one caller `dhcp_class_edit_page` returns before it unless `_classes_check_access()` (`all_subnets`) holds (shape b)"
     ),
@@ -1773,6 +1783,12 @@ S16_REVIEWED = {
     ): "the first-run setup wizard's progress check, a superadmin's (shape b)",
     ("jen/services/subnet_context.py", "subnet_context"): (
         "a lookup by the id the caller holds: the two plugin callers (ipam, network-discovery) reach it through `plugin_helpers.subnet_or_404`, which asserts access (shape d)"
+    ),
+    ("jen/services/subnet_context.py", "subnet6_context"): (
+        "(Q285) a lookup by the IPv6 subnet id the caller holds, the IPv6 twin of the entry above: IPAM Lite's prefix view asks "
+        "`can_access_subnet6` (a session) or `api_key_can_access_subnet6` (a key) for that id first (`_subnet6_or_404`, `_api_subnet6`), "
+        "and its overview asks only for the ids of `get_accessible_subnet6_map()` (shape d); "
+        "tests/test_q285_ipam6.py::TestAnAccountLimitedToSomeSubnets"
     ),
     (
         "jen/services/support_bundle.py",

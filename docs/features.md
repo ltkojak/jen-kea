@@ -58,6 +58,12 @@ capability shipped in. What Jen is for, in five sentences, is the README's
   networks, hosts, classes, pool allow/deny) through the same review →
   preview → apply wizard, every unmappable directive listed with its
   line number (v5.37.0)
+- Import IPv6 into kea-dhcp6, with IPv6 on: an ISC `dhcpd6.conf` (subnets, address
+  ranges, prefix delegation ranges, hosts by DUID or hardware address, classes on the
+  client's DUID, pool allow/deny) and the IPv6 section of a Windows `Export-DhcpServer`
+  export, through the same review → preview → apply wizard; the Windows half was built
+  from Microsoft's published format and is not yet checked against an export of a real
+  server with IPv6 scopes (v7.4.0)
 - "Why did this client get this?" — give it a MAC (and whatever else the
   client sends) and see the path Kea takes: subnet, reservation, which
   classes matched and why, eligible pools, the answer address, and every

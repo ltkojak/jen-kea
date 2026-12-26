@@ -16,7 +16,7 @@
 </div>
 
 {% if restart_failed %}
-<form method="post" action="{{ url_for('subnets.import_windows_apply_reservations', source=src.key) }}" class="u-cccfa4">
+<form method="post" action="{{ url_for(src.retry_endpoint, source=src.key) }}" class="u-cccfa4">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button type="submit" class="btn btn-primary">Add the reservations now</button>
 </form>

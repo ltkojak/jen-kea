@@ -10,6 +10,11 @@
     <div class="card-header"><span class="card-title">Answer</span>
         <span class="u-865c33">DUID {{ v6_duid }}{% if v6.subnet %} · subnet {{ v6.subnet.id }} · {{ v6.subnet.cidr }}{% if v6.subnet.shared_network %} · shared network {{ v6.subnet.shared_network }}{% endif %}{% if v6_how %} · {{ v6_how }}{% endif %}{% endif %}</span>
     </div>
+    {# (Q285, IL) the answer is for a subnet the first step rules out: said here, where the answer is read, and not three cards lower #}
+    {% set picked_step = v6.steps|selectattr('stage', 'equalto', 'subnet')|first %}
+    {% if picked_step and picked_step.verdict == 'NOT selected' %}
+    <div class="alert alert-warning u-d6f2af" id="explain6-not-selected">{{ picked_step.detail|replace('Everything below assumes it was.', '') }}<strong>The answer here is what the client would get IF Kea selected this subnet; it is not what the client gets where it is now.</strong></div>
+    {% endif %}
     <div class="form-row">
         {% for kind, label in (('na', 'address (IA_NA)'), ('pd', 'delegated prefix (IA_PD)')) %}
         {% set a = v6.answer[kind] %}

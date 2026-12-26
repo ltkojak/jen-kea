@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Import from ISC DHCPv6{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>{{ icon(src.icon, "ico-lg") }} Import from ISC DHCPv6</h1>
+    <p>Migrate IPv6 subnets, pools, delegated prefixes, reservations and classes from an ISC <code>dhcpd6.conf</code> into kea-dhcp6.</p>
+</div>
+
+{% if no_target %}
+<div class="alert alert-warning">{{ icon("triangle-alert") }} {{ no_target }} You can upload and review a file; Preview needs a server to test it on.</div>
+{% endif %}
+
+<div class="card u-49f14f">
+    <div class="card-header"><h3>Step 1: Upload dhcpd6.conf</h3></div>
+    <p class="u-f0aa70">
+        Copy the file <code>dhcpd -6</code> runs on (often <code>/etc/dhcp/dhcpd6.conf</code>) from the ISC DHCP server. If it uses
+        <code>include</code>, paste the included files into it first: includes are not followed.
+    </p>
+    <form method="POST" action="{{ url_for('subnets.import_isc6') }}" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+            <label for="f-conf_file">dhcpd6.conf</label>
+            <input id="f-conf_file" type="file" name="conf_file" accept=".conf,text/plain" required class="u-046678" aria-describedby="f-conf_file-hint">
+            <div class="form-hint" id="f-conf_file-hint">IPv6 (<code>dhcpd6.conf</code>), up to 5 MB. A <code>dhcpd.conf</code> goes to <a href="{{ url_for('subnets.import_isc') }}">Import from ISC DHCP</a>. The leases file is not read: kea-dhcp6 starts with no leases, and clients get new ones as they renew.</div>
+        </div>
+        <button type="submit" class="btn btn-primary">{{ icon("upload") }} Upload &amp; Review</button>
+    </form>
+</div>
+
+<div class="alert alert-info">
+    {{ icon("info") }} Nothing is written to Kea at upload. The review step lists every subnet, pool, reservation and class Jen
+    would create, and every statement it cannot map, with its line number. Preview then asks Kea to test the result
+    and shows a diff before anything changes. This only ever touches the kea-dhcp6 config of
+    <strong>{{ import_target_name }}</strong>{% if import_target_named %}, the first server that takes changes{% endif %}{% if import_target_transport == 'api' %} (live over its API, no restart){% elif import_target_transport == 'file' %} (its file is rewritten and kea-dhcp6 is restarted){% endif %}.
+    If you run an HA pair, sync the change to the partner the way you already do.
+</div>
+
+<div class="alert alert-warning">
+    {{ icon("triangle-alert") }} What maps: <code>subnet6</code>, <code>range6</code> (two addresses, or a prefix), <code>prefix6</code>
+    (prefix delegation pools), <code>pool6</code> with <code>allow</code>/<code>deny members of</code>, <code>shared-network</code>,
+    <code>default-lease-time</code> (the valid lifetime), <code>preferred-lifetime</code>, <code>max-lease-time</code>, the renewal and
+    rebinding times, <code>host</code> reservations (<code>host-identifier option dhcp6.client-id</code> or
+    <code>hardware ethernet</code>, with <code>fixed-address6</code> and <code>fixed-prefix6</code>), the
+    <code>option dhcp6.*</code> values that Jen's IPv6 Options page knows (name servers, domain search, SNTP, SIP, NIS,
+    information refresh time, preference, unicast, time zones, boot file URL), and <code>class … match if</code> on
+    <code>option dhcp6.client-id</code>. Not mapped, and listed as warnings: <code>range6 … temporary</code>,
+    every option outside that list, option definitions, matches on anything but the client id, <code>include</code>,
+    <code>if</code>/<code>elsif</code>, <code>subclass</code>, <code>spawn</code>, failover, OMAPI and DDNS keys/zones.
+</div>
+{% endblock %}

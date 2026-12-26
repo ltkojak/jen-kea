@@ -249,7 +249,8 @@ def explain6_context(args, say) -> dict | None:
         logger.warning(f"explain: IPv6 reservations could not be read: {type(e).__name__}: {e}")
         say("IPv6 reservations could not be read; the decision below is made without them.")
         loaded, reservations_unread = [], f"{type(e).__name__}"
-    reservations = [r for r in loaded if not r.get("subnet_id") or visible(r.get("subnet_id"))]
+    # (Q285, IE) a global reservation (no subnet id) is for an account with every subnet only: RBAC-008, as `/reservations` and `/client` keep it
+    reservations = [r for r in loaded if (visible(r.get("subnet_id")) if r.get("subnet_id") else everything)]
     raw_subnet = (args.get("subnet6") or "").strip()
     subnet_id, how = None, ""
     if is_whole(raw_subnet):

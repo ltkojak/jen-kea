@@ -12,6 +12,10 @@
 .explain-results { min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
 .explain-results .mono, .explain-results code, .explain-results td, .explain-results th, .explain-results li, .explain-results p, .explain-results span, .explain-results a { overflow-wrap: anywhere; word-break: break-word; white-space: normal; }
 .explain-results table { max-width: 100%; table-layout: auto; }
+/* Q285 (IN) - but a column heading and a short word are never cut inside the word: at 390 px the rule above gave "CLAS / S" and "not / eval / uab / le".
+   A heading keeps its words whole, which is also the least width of its column, and a cell is never narrower than eight characters. */
+.explain-results th { overflow-wrap: normal; word-break: normal; }
+.explain-results td { min-width: 8ch; }
 .explain-results input, .explain-results select, .explain-grid input, .explain-grid select { max-width: 100%; min-width: 0; }
 </style>
 

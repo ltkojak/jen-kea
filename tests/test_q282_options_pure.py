@@ -446,6 +446,10 @@ BUILDERS = {
         "_options_to_kea",
     ): "WRITER of any catalog option, for the Windows and the ISC importer: `data` is `normalize`d",
     (
+        "jen/services/dhcp6_import.py",
+        "options_to_kea6",
+    ): "(Q285) WRITER of any option of the IPv6 table, for the IPv6 importers: `data` is `normalize`d",
+    (
         "jen/services/dhcp_options.py",
         "database_form",
     ): "(Q283, E6) the hosts-database form of an entry `normalize` made: unescapes it, never escapes",
@@ -468,6 +472,11 @@ READERS = {
     ("jen/routes/subnets.py", "_get_subnet_kea_data"): "routers and domain-name-servers of a subnet",
     ("jen/services/kea6.py", "get_subnet6_kea_data"): "dns-servers of a subnet",
     ("jen/services/subnet_context.py", "subnet_context"): "routers and domain-name-servers of `effective_options` rows",
+    ("jen/services/subnet_context.py", "subnet6_context"): "(Q285) dns-servers of `effective_options` rows",
+    (
+        "jen/services/dhcp6_import.py",
+        "to_kea6",
+    ): "(Q285) hands the `data` `options_to_kea6` made to `set_option6`: copied, not shown",
     ("jen/services/config_doctor.py", "_routers"): "routers (3), compared between two subnets, not shown",
     ("jen/services/kea_config_edit.py", "_upsert_option"): "routers, domain-name-servers, dns-servers",
     ("jen/services/kea_store/host_set.py", "row_of"): "domain-name-servers of a reservation",
@@ -528,6 +537,8 @@ class TestEveryWriterAndEveryReaderOfAnOptionsData:
         assert callers == {
             ("jen/routes/subnets.py", "dhcp_options_set"),
             ("jen/services/win_dhcp_import.py", "_options_to_kea"),
+            # (Q285) the IPv6 importers' one writer of an option, through the IPv6 option table
+            ("jen/services/dhcp6_import.py", "options_to_kea6"),
         }
 
     def test_set_option4_and_set_option6_are_called_only_by_the_options_route(self):
@@ -538,7 +549,8 @@ class TestEveryWriterAndEveryReaderOfAnOptionsData:
             for node, fn in _walk_with_function(tree):
                 if _is_call_of(node, "set_option4") or _is_call_of(node, "set_option6"):
                     callers.add((rel, fn))
-        assert callers == {("jen/routes/subnets.py", "dhcp_options_set")}
+        # (Q285) and by the IPv6 import, for a server option: the `data` it passes is the one `options_to_kea6` got from `normalize`
+        assert callers == {("jen/routes/subnets.py", "dhcp_options_set"), ("jen/services/dhcp6_import.py", "to_kea6")}
 
     def test_the_route_does_not_escape_a_second_time(self):
         src = (ROOT / "jen/routes/subnets.py").read_text(encoding="utf-8")

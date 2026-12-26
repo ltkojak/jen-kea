@@ -827,11 +827,15 @@ Open **Management → Wake** to see and manage a list of saved hosts: hosts you 
 
 A wake packet goes out to both the target subnet's own broadcast address and the general broadcast address, which covers the common case of Jen and its targets sharing the same network; a target on a different network needs directed broadcast allowed on the router between them. Jen won't send more than one wake packet to the same MAC within five seconds, however it was triggered.
 
+**With IPv6 on in Jen.** Wake-on-LAN is a layer 2 broadcast: the packet carries the device's hardware address and is the same packet whatever addresses the device has, so nothing about a wake is IPv6. The Wake page also lists, for administrators, the hosts kea-dhcp6 holds a reservation for. One reserved by hardware address has a **Wake** button. One reserved by DUID is listed as not wakeable: a magic packet needs the hardware address, and a DUID is not one. A device known by both families appears once.
+
 ### Presence (v5.62.0)
 
 Track a device and Jen tells the rest of your house when it comes and goes — a phone leaving for work, a laptop waking up on the desk — by publishing its online/offline state to Home Assistant, MQTT, or any HTTP endpoint that can receive one.
 
 Nothing is published for a device you haven't explicitly tracked. Open **Management → Presence** and either use **Track Device** (pick from recent leases and devices you can access) or the **Track presence** action on any Lease or Device row. A tracked device's state comes from two places: an active Kea lease means it's online right away, and a background check every five minutes catches everything else — a device has to be missed three times in a row before Jen calls it offline, so one skipped check never flags it by mistake. For a device on a network the Jen host is on, a check that did not see the device asks it first: Jen sends it one small UDP datagram and counts it as there when it answers the host's ARP question within nine seconds.
+
+**With IPv6 on in Jen**, a tracked device is followed by IPv6 as well: the check also looks at the Jen host's IPv6 neighbor table and at the leases kea-dhcp6 recorded the device's hardware address with. A device present by IPv6 alone is online, and the list says whether it was seen by IPv4, by IPv6 or by both. A device that uses privacy addresses holds no lease for them, so it is seen by its neighbor entry and not by a lease. A DUID is not a MAC: a client kea-dhcp6 knows only by DUID cannot be matched to a tracked device.
 
 Add a destination under **Publish To** to actually receive the updates:
 
@@ -848,3 +852,5 @@ Every destination receives the state of every tracked device, whichever subnet i
 Scans a subnet with `nmap` and accounts for every live host: a Kea lease or reservation, the subnet's own infrastructure addresses, an IPAM Lite entry, a device Jen has seen, or one you marked *known*. Only a host that is none of those is *unknown*, and only an unknown host the previous scan had not seen sends a Rogue Device alert. Scans run from **Network → Discovery** or on a schedule; the results page shows the latest completed scan and says so when a newer one failed or is still running.
 
 **Mark Known** and **Forget Host** on a result row are for an administrator who can see every subnet (since 5.65.9). The known list has no subnet, so marking a host known silences its alert on every subnet; an administrator scoped to some subnets does not see the buttons and is refused if the request is made anyway. Starting a scan still needs only an administrator with access to that subnet.
+
+**IPv6 on the network** (with IPv6 on in Jen) is a passive view, linked from the Discovery page. Nothing is scanned: an IPv6 prefix is far too large to sweep, and Jen never tries. The page lists the hosts kea-dhcp6 knows beside the IPv6 neighbor table of the Jen host. A device that is in the neighbor table and that kea-dhcp6 does not know is marked **On the network, not from DHCP**, with its hardware address and a link to the IPv4 client of the same hardware address when Jen knows one. A link-local address (`fe80::`) is shown as such next to the device's known addresses and is not counted as a device of its own. The page shows only what the Jen host itself has talked to or heard, so a quiet device on the network can be missing from it.

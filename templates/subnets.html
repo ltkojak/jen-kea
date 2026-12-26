@@ -228,6 +228,10 @@ document.addEventListener('click', function(e) {
         {% if current_user.role == 'superadmin' %}
         <a href="{{ url_for('subnets.import_windows') }}" class="btn btn-secondary">{{ icon("app-window") }} Import from Windows DHCP</a>
         <a href="{{ url_for('subnets.import_isc') }}" class="btn btn-secondary">{{ icon("file-text") }} Import from ISC DHCP</a>
+        {% if ipv6_on %}
+        <a href="{{ url_for('subnets.import_windows6') }}" class="btn btn-secondary">{{ icon("app-window") }} Import from Windows DHCPv6</a>
+        <a href="{{ url_for('subnets.import_isc6') }}" class="btn btn-secondary">{{ icon("file-text") }} Import from ISC DHCPv6</a>
+        {% endif %}
         {% endif %}
         {% if current_user.all_subnets %}<a href="/subnets/add" class="btn btn-primary">{{ icon("plus") }} Add Subnet</a>{% endif %}
         {% if ipv6_on and current_user.all_subnets and ssh_ready6 %}<a href="/subnets/add6" class="btn btn-primary">{{ icon("plus") }} Add IPv6 subnet</a>{% endif %}

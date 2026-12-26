@@ -283,32 +283,43 @@ def servers():
             # (Q283, F2) the page asks the one definition of what it has just read, so a badge is never green beside a partner that does not answer
             # (Q284, FI) a `status-get` nobody answered is not "the partner answers": `reading` then says what the alert loop last learned
             # (Q284, GC) and the sentence beside the badge says who is answered, from the server's own `scopes`
-            if s["ha_state"] in __ha.STEADY_STATES:
+            if s["ha_state"] in __ha.PARTNER_ASKED_STATES:
                 read = __ha.reading(s["server"], "dhcp4", s["ha_status"])
                 s["ha_partner_unreachable"] = read["unreachable"]
+                s["ha_answering"] = read["answering"] if read["unreachable"] else ""
                 s["ha_partner_sentence"] = __ha.partner_sentence(read["answering"]) if read["unreachable"] else ""
-            if s.get("ha6_state") in __ha.STEADY_STATES:
+            if s.get("ha6_state") in __ha.PARTNER_ASKED_STATES:
                 read = __ha.reading(s["server"], "dhcp6", s["ha6_status"])
                 if s["ha6_status"] is None:
                     # what the status row carries is the loop's own reading; `reading` adds who is answered
                     read = {**read, "unreachable": bool(s.get("ha6_partner_unreachable"))}
                 s["ha6_partner_unreachable"] = read["unreachable"]
+                s["ha6_answering"] = read["answering"] if read["unreachable"] else ""
                 s["ha6_partner_sentence"] = __ha.partner_sentence(read["answering"]) if read["unreachable"] else ""
         if any(s["ha_status"] for s in statuses):
             compare_rows = __ha.compare_assigned(
                 [s["server"] for s in statuses if s["up"]], subnet_filter=current_user.can_access_subnet
             )
 
-    # (Q284, D15, D16) the two "no working backup" banners, after the status blocks are read: a backup is working when a server's state is one a
-    # pair rests in (`kea_ha.healthy`: `hot-standby` or `load-balancing` beside a partner that ANSWERS, or the two states of a passive-backup pair).
-    # They were counted from the heartbeat's state alone, so a survivor still in `hot-standby` beside a dead partner drew no banner until `partner-down`.
+    # (Q284, D15, D16) the two "no working backup" banners, after the status blocks are read. They were counted from the heartbeat's state alone, so a
+    # survivor still in `hot-standby` beside a dead partner drew no banner until `partner-down`.
+    # (Q285, HM) the question is the PAIR's (`kea_ha.pair_works`): a server in a steady state beside a partner that answers, or a passive-backup pair
+    # whose every member names its state. `backup` is nobody's working backup: counted by name it kept the banner away from a pair whose only answering
+    # server was dead.
+    # (Q285, IN) and the banner's second sentence is about what IS: over a standby that answers nobody, "if the active server fails" has already happened.
+    IF_IT_FAILS = "If the active {what} fails right now, there is nothing to fail over to."
+    HAS_FAILED = "The active {what} is not answering, and no server answers clients until Kea takes over."
+
+    def _after(kinds, what):
+        return (HAS_FAILED if __ha.NOBODY in kinds else IF_IT_FAILS).format(what=what)
+
     def _said(state, unreachable):
         return state + (__ha.PARTNER_UNAVAILABLE_SUFFIX if unreachable and state in __ha.STEADY_STATES else "")
 
     ha_degraded = False
     ha_degraded_reason = ""
     if not single_server and ha_mode:
-        any_healthy = any(__ha.healthy(s["ha_state"], s.get("ha_partner_unreachable")) for s in statuses)
+        any_healthy = __ha.pair_works((s["ha_state"], s.get("ha_partner_unreachable")) for s in statuses)
         any_offline = any(not s["up"] for s in statuses)
         if not any_healthy:
             ha_degraded = True
@@ -326,8 +337,9 @@ def servers():
     # setting: a row says kea-dhcp6 is an HA member when its own heartbeat named a state)
     ha6_degraded = False
     ha6_degraded_reason = ""
-    if any(s.get("ha6_member") for s in statuses) and not any(
-        __ha.healthy(s.get("ha6_state"), s.get("ha6_partner_unreachable")) for s in statuses
+    # (Q285, HM) every server is a member of the question except one whose kea-dhcp6 SAID it runs no HA hook (`ha6_member` False)
+    if any(s.get("ha6_member") for s in statuses) and not __ha.pair_works(
+        (s.get("ha6_state"), s.get("ha6_partner_unreachable")) for s in statuses if s.get("ha6_member") is not False
     ):
         ha6_degraded = True
         reported6 = {_said(s["ha6_state"], s.get("ha6_partner_unreachable")) for s in statuses if s.get("ha6_state")}
@@ -340,6 +352,8 @@ def servers():
         ha_mode=ha_mode,
         ha_degraded=ha_degraded,
         ha_degraded_reason=ha_degraded_reason,
+        ha_degraded_after=_after({s.get("ha_answering") for s in statuses}, "server"),
+        ha6_degraded_after=_after({s.get("ha6_answering") for s in statuses}, "kea-dhcp6"),
         ha6_degraded=ha6_degraded,
         ha6_degraded_reason=ha6_degraded_reason,
         ha6_shown=any(s.get("ha6_state") for s in statuses),
@@ -544,8 +558,14 @@ def investigation_logging(server_id, action):
         logger.error(f"investigation logging {action} on {server.get('name')} failed: {e}")
         flash("Could not change the log level - check server logs for details.", "error")
         return done()
+    # (Q285, IN) a line that says "the daemon" says which one: the flash can stand under a banner about the other daemon of the host
+    whose = (
+        f"{server['name']} ({'kea-dhcp4' if service == 'dhcp4' else 'kea-dhcp6'}): "
+        if result.get("left_stopped")
+        else ""
+    )
     for line in result["lines"]:
-        flash(line, "success" if result["ok"] else "error")
+        flash(whose + line, "success" if result["ok"] else "error")
     if result["ok"] and action == "on":
         flash(
             f"Investigation logging is on for {server['name']}{'' if service == 'dhcp4' else ' (kea-dhcp6)'} until {result['until']}; the Kea host puts the log level back by itself.",

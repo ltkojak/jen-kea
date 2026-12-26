@@ -2198,10 +2198,14 @@ def check_ha6_in_the_loop(srv, probe) -> str:
         if args is not None and state:
             # (Q283, F2) one `status-get` beside the heartbeat, only for a steady state: is the partner answering? (a heartbeat's `partner-state` is not carried by kea-dhcp6)
             # (Q284, FI, FZ) `kea_ha.look` sends it and decides what this look says: None for a `status-get` nobody answered (what was remembered stays,
-            # nothing is announced) and for a partner unavailable on fewer than `INTERIM_LOOKS` consecutive looks
+            # nothing is announced) and for a partner read unavailable for less than `kea_ha.INTERIM_SECONDS`
             told = _ha.look(srv, state, "dhcp6")
         elif args is None:
-            _ha.forget_look(srv, "dhcp6")
+            # (Q285, IJ) Kea's own "no such command" is a daemon with no HA hook: nothing to remember. Any other answer with no state is a look that learned nothing
+            if isinstance(reply, dict) and not reply.get("transport") and reply.get("result") == 2:
+                _ha.forget_look(srv, "dhcp6")
+            else:
+                _ha.miss_look(srv, "dhcp6")
         if args is not None:
             _kea.remember_ha6(
                 srv,
@@ -2230,7 +2234,7 @@ def check_ha4_in_the_loop(srv, srv_up) -> str:
     """(Q284) kea-dhcp4's HA state of ONE server, as `check_alerts` asks it on every pass (it was written inline there): one heartbeat of a server that
     answered `version-get`, where there is more than one server, and `kea_ha.look` for what this look says. An answer with no state is no state: nothing is
     checked and the stored record is not touched. Returns what the check did, "asked-not" when nothing was sent, "no-state", or "waited" when this look
-    announces nothing (a `status-get` nobody answered: FI; a partner unavailable on fewer than `kea_ha.INTERIM_LOOKS` consecutive looks: FZ)."""
+    announces nothing (a `status-get` nobody answered: FI; a partner read unavailable for less than `kea_ha.INTERIM_SECONDS`: FZ, IJ)."""
     from jen.services import kea_ha as _ha
 
     if not srv_up or len(extensions.KEA_SERVERS or []) < 2:
@@ -2239,7 +2243,9 @@ def check_ha4_in_the_loop(srv, srv_up) -> str:
     # (Q240, AY8) an answer with no `state` used to be the state "": announced as a change to nothing, stored, and announced back
     ha_state = heartbeat_state(srv, __kea_command("ha-heartbeat", server=srv))
     if not ha_state:
-        _ha.forget_look(srv)
+        _ha.miss_look(
+            srv
+        )  # (Q285, IJ) a heartbeat that named no state is a look that learned nothing: what was remembered is kept for three such looks
         return "no-state"
     try:
         # (Q283, F2) a steady state beside a partner that does not answer is announced as `<state> (partner unavailable)`: one `status-get`, asked only for a steady state

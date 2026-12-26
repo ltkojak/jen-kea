@@ -479,6 +479,9 @@ class TestTheFreeCountOfAPool:
             "leased": 1,
             "declined": 1,
             "addresses": {"2001:db8:1::1000", "2001:db8:1::1001"},
+            "declined_addresses": {
+                "2001:db8:1::1001"
+            },  # (Q285, IF e) which ones: a reserved address among them is not handed out
         }
         assert x6.count_pool(rows, 2, "na", self.POOL)["leased"] == 0
 
@@ -627,7 +630,13 @@ class TestNothingOfASubnetTheCallerCannotSeeEntersAResult:
         for word in HIDDEN_WORDS:
             assert word not in text, word
         assert result["reservation"] is None
-        assert next(s for s in result["steps"] if s["stage"] == "reservation")["verdict"] == "none"
+        # (Q285, IM) not "none": a sibling that was not read may hold one, so KNOWN is not stated either way
+        step = next(s for s in result["steps"] if s["stage"] == "reservation")
+        assert step["verdict"] == "undecided" and "Jen cannot tell whether the client is KNOWN" in step["detail"]
+        assert "The client is UNKNOWN" not in text and '"UNKNOWN"' not in json.dumps(result["classes"], default=str)
+        # the same words for a client with no reservation anywhere: nothing of the hidden subnet is told
+        nobody = ask(_campus(), {"duid": OTHER.replace("02", "7f")}, subnet_id=7, visible={7})
+        assert next(s for s in nobody["steps"] if s["stage"] == "reservation")["detail"] == step["detail"]
         assert "a subnet of this shared network you cannot see" in text
         assert result["subnet"]["candidates"] == [{"id": 7, "subnet": "2001:db8:7::/64"}]
         assert result["subnet"]["hidden_siblings"] is True
@@ -651,6 +660,39 @@ class TestNothingOfASubnetTheCallerCannotSeeEntersAResult:
         assert "2001:db8:8::779" in json.dumps(
             ask(_campus(), subnet_id=7, visible=None, reservations=[row]), default=str
         )
+
+    def test_a_global_reservation_is_for_an_account_with_every_subnet_only(self):
+        """(Q285, IE; RBAC-008) the configuration's global reservation and one handed in: neither enters a limited caller's result,
+        and the page says the same words for a client that has one and for a client that has none."""
+        cfg = _campus()
+        cfg["reservations-global"] = True
+        cfg["reservations"] = [{"duid": DUID, "ip-addresses": ["2001:db8:8::a1"], "hostname": "global-host"}]
+        row = {
+            "subnet_id": None,
+            "id_name": "duid",
+            "identifier_hex": DUID.upper(),
+            "addresses": ("2001:db8:9::a2",),
+            "prefixes": (),
+        }
+        limited = ask(cfg, subnet_id=7, visible={7}, reservations=[row])
+        text = json.dumps(limited, default=str)
+        for word in ("2001:db8:8::a1", "global-host", "2001:db8:9::a2", "The client is KNOWN"):
+            assert word not in text, word
+        assert limited["reservation"] is None
+        step = next(s for s in limited["steps"] if s["stage"] == "reservation")
+        assert (
+            step["verdict"] == "undecided" and "global reservations, which your account does not read" in step["detail"]
+        )
+        bare = dict(cfg, reservations=[])
+        assert json.dumps(ask(bare, subnet_id=7, visible={7}), default=str) == json.dumps(
+            ask(cfg, subnet_id=7, visible={7}), default=str
+        ), "a client with a global reservation and one without read the same to a limited account"
+        # the control, on the subnet that stands alone (in the shared network the client also matches a sibling's reservation)
+        whole = json.dumps(ask(cfg, subnet_id=9, visible=None), default=str)
+        assert "2001:db8:8::a1" in whole and "global-host" in whole and "does not read" not in whole
+
+    def test_without_reservations_global_nothing_is_said_of_them(self):
+        assert "does not read" not in json.dumps(ask(_campus(), subnet_id=7, visible={7}), default=str)
 
     def test_a_full_pool_beside_a_hidden_sibling_is_not_called_noaddrsavail(self):
         asked = []

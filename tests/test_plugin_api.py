@@ -78,6 +78,9 @@ class TestSurface:
             "classify_address": subnet_context.classify_address,
             "in_pool": subnet_context.in_pool,
             "dhcp4_config": subnet_context.dhcp4_config,
+            # (Q285) the IPv6 twins, for a plugin that shows a prefix: the service's own functions
+            "dhcp6_config": subnet_context.dhcp6_config,
+            "subnet6_context": subnet_context.subnet6_context,
             "emit": events.emit,
             "register_alert_type": alerts.register_alert_type,
             "register_row_action": row_actions.register_row_action,

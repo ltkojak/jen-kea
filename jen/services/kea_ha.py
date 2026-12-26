@@ -129,6 +129,15 @@ def ha_status(server: dict, service: str = "dhcp4") -> dict | None:
 STEADY_STATES = ("hot-standby", "load-balancing")
 
 
+#: (Q285; the pass on Q284, HN) Load balancing's own interim. With Kea's default `delayed-updates-limit` (100) a load-balancing server that loses its partner
+#: goes to `communication-recovery` at the first failed heartbeat and back when the partner answers: it serves its own share and holds the lease updates.
+#: Measured on real kea-dhcp4 and kea-dhcp6 3.3.4 (`pass/q284pass/D.md`): a partner away for 8 s made FOUR alerts, and no page said whose clients were
+#: answered. It is read as what it is: the partner is not in touch, the server answers its own share, and it is told only once it has lasted.
+RECOVERY_STATE = "communication-recovery"
+#: The states for which a server is asked `status-get` (is the partner in touch, whom does it answer): the two steady states and load balancing's interim.
+PARTNER_ASKED_STATES = STEADY_STATES + (RECOVERY_STATE,)
+
+
 def partner_unreachable(ha: dict | None) -> bool:
     """(Q283, F2) THE definition of "the pair is NOT in touch": a server in a steady state whose partner's `status-get` `last-state` is `unavailable`, or whose
     `in-touch` is false, is WITHOUT its partner and its own state still reads `hot-standby`. The Servers page, Health (`kea_ha_state`, `kea6_ha_state`, `kea_pair`),
@@ -141,6 +150,8 @@ def partner_unreachable(ha: dict | None) -> bool:
     if not isinstance(ha, dict):
         return False
     local, remote = ha.get("local") or {}, ha.get("remote") or {}
+    if local.get("state") == RECOVERY_STATE:
+        return True  # (Q285, HN) Kea's own word for "the partner does not answer and I am waiting for it"
     if local.get("state") not in STEADY_STATES:
         return False
     return remote.get("state") == "unavailable" or remote.get("in_touch") is False
@@ -162,9 +173,27 @@ HEALTHY_STATES = STEADY_STATES + ("passive-backup", "backup")
 
 
 def healthy(state, unreachable=False) -> bool:
-    """(Q284, D15, D16) Does `state` say the pair works: a state of `HEALTHY_STATES`, and not a steady state beside a partner that does not answer
-    (`unreachable`: `partner_unreachable` of the server's `status-get`, or what `reading` answers)."""
+    """(Q284, D15, D16) Is `state` one this SERVER rests in: a state of `HEALTHY_STATES`, and not a steady state beside a partner that does not answer
+    (`unreachable`: `partner_unreachable` of the server's `status-get`, or what `reading` answers). It says nothing of the pair: `pair_works` does."""
     return state in HEALTHY_STATES and not (unreachable and state in STEADY_STATES)
+
+
+def pair_works(members) -> bool:
+    """(Q285; the pass on Q284, HM) Does the pair have a working backup? `members` is `(state, unreachable)` for EVERY configured member, `state` None or ""
+    for one that named no state (it does not answer).
+
+    - A server in a steady state whose partner answers: yes.
+    - `backup` is nobody's working backup. It is the state of a server that only receives leases: beside a hot-standby pair with one member dead it changes
+      nothing, and by itself (the `passive-backup` server gone) it answers no client. D16 of Q284 counted it as healthy by name, and a passive-backup pair
+      with its only answering server DEAD drew no banner and was green in Health (real kea-dhcp4 and kea-dhcp6 3.2.1, 6 of 6 new clients unanswered).
+    - A passive-backup pair works when EVERY member names its state and each is `passive-backup` or `backup`: Kea says nothing of the partner in this mode,
+      so a member that does not answer is the only sign there is.
+    """
+    members = [(state or "", bool(unreachable)) for state, unreachable in members]
+    if any(state in STEADY_STATES and not unreachable for state, unreachable in members):
+        return True
+    states = [state for state, _unreachable in members]
+    return "passive-backup" in states and all(state in ("passive-backup", "backup") for state in states)
 
 
 #: (Q284, GC) Which clients a server WITHOUT its partner answers, from its own `status-get` `scopes` (the scopes it serves now) beside the partner's
@@ -187,7 +216,7 @@ def answering(ha: dict | None) -> str:
         return ""
     if not scopes:
         return NOBODY
-    if (ha.get("local") or {}).get("state") == "load-balancing" and len(scopes) < 2:
+    if (ha.get("local") or {}).get("state") in ("load-balancing", RECOVERY_STATE) and len(scopes) < 2:
         return SHARE  # each server of a load-balancing pair has a scope of its own, and takes the partner's only as `partner-down`
     theirs = (ha.get("remote") or {}).get("scopes")
     if isinstance(theirs, list) and any(scope not in scopes for scope in theirs):
@@ -198,7 +227,7 @@ def answering(ha: dict | None) -> str:
 def answering_sentence(kind: str, subject: str = "this server") -> str:
     """(Q284, GC) The ONE wording of `answering`, for the Servers page ("this server") and Health (the server's name). "" for a kind that is not known."""
     if kind == NOBODY:
-        return f"{subject} is NOT answering clients yet; Kea takes over when it sees clients going unanswered"
+        return f"{subject} is NOT answering clients yet; Kea takes over by its own failure detection"
     if kind == SHARE:
         return f"{subject} answers its own share only"
     if kind == ALONE:
@@ -213,20 +242,31 @@ def partner_sentence(kind: str, subject: str = "this server") -> str:
     return f"partner unavailable: {said}" if said else "partner unavailable"
 
 
-#: (Q284, FZ) The interim state is announced when this many consecutive looks of the alert loop read it (a look is one pass, about five seconds). A partner
-#: that restarts is `unavailable` from the heartbeat that failed until the next one, Kea's `heartbeat-delay` later (10 s by default): two looks five seconds
-#: apart both fall inside it (measured: the looks at +4.8 s and +9.9 s read it, the one at +15.0 s did not), and four cannot. `partner-down` waits for nothing.
+#: (Q285; the pass on Q284, IJ) The interim state is announced once it has been read for this long: counted in TIME from the first look that read it, never
+#: in looks. A partner that restarts is `unavailable` from the heartbeat that failed until the next one, Kea's `heartbeat-delay` later (10 s by default;
+#: measured: looks at +4.8 s and +9.9 s read it, the one at +15.0 s did not), so fifteen seconds is past a restart. Q284 counted four looks "about five
+#: seconds apart", and a look is as long as its slowest answer: with the failed server's HOST off every pass waits for a timeout per daemon, and the alert
+#: came 128 s and 138 s after the failure on real pairs, while `kea_down` came at +13 s. `partner-down` waits for nothing.
+INTERIM_SECONDS = 15.0
+#: What `INTERIM_SECONDS` comes to on a loop whose looks are five seconds apart (the looks at +0, +5, +10 and +15 s): the number the tests of Q284 walk.
 INTERIM_LOOKS = 4
-#: (Q284, FI) This many consecutive looks with no usable `status-get` and what the loop remembered is given up: the state is then announced as Kea's
-#: heartbeat names it, as it was before a look could be missed.
+#: (Q284, FI) This many consecutive looks with no usable answer and what the loop remembered is given up. (Q285, HV) Given up is "not known", never "the
+#: partner answers": a partner that was read unavailable stays read so, and nothing is announced from silence.
 MISSED_LOOKS = 3
 
-#: (Q284, FI, FZ) What the alert loop last learned of each daemon's partner: `{(server id, service): {"unreachable", "answering", "seen", "misses", "at"}}`,
-#: `seen` the consecutive looks that read the partner unavailable, `misses` the consecutive looks `status-get` did not answer, `at` a `time.monotonic()`
-#: stamp. Written ONLY by `look` and `forget_look`, which only the alert loop calls (`alerts.check_ha4_in_the_loop`, `alerts.check_ha6_in_the_loop`); read by
-#: `reading`, which sends nothing. The suite resets it with `_reset_kea_health_cache`.
+#: (Q284, FI, FZ) What the alert loop last learned of each daemon's partner: `{(server id, service): {"unreachable", "answering", "first", "misses", "at"}}`,
+#: `first` the `_now()` of the first look of this run that read the partner unavailable (None while it answers), `misses` the consecutive looks nobody
+#: answered, `at` a `time.monotonic()` stamp. Written ONLY by `look`, `miss_look` and `forget_look`, which only the alert loop calls
+#: (`alerts.check_ha4_in_the_loop`, `alerts.check_ha6_in_the_loop`); read by `reading`, which sends nothing. The suite resets it with `_reset_kea_health_cache`.
 _LAST_LOOK: dict = {}
 _LOOK_MAX_AGE_S = 90  # older than this is "nothing learned": a page never shows a stale reading (`kea._HA6_MAX_AGE_S`)
+
+
+def _now() -> float:
+    """The clock the interim is counted on (a test moves it)."""
+    import time
+
+    return time.monotonic()
 
 
 def _remembered(server: dict, service: str) -> dict | None:
@@ -239,43 +279,67 @@ def _remembered(server: dict, service: str) -> dict | None:
 
 
 def forget_look(server: dict, service: str = "dhcp4") -> None:
-    """(Q284) The alert loop did not ask this daemon this pass (it does not answer, one server, no HA state named): what it remembered is gone."""
+    """(Q284) The alert loop does not ask this daemon (it is down, one server, the HA hook is not loaded): what it remembered is gone."""
     _LAST_LOOK.pop((server.get("id"), service), None)
 
 
-def look(server: dict, state: str, service: str = "dhcp4") -> str | None:
-    """(Q284, FI, FZ) ONE look of the alert loop at a daemon whose heartbeat named `state`: the state to hand to the `ha_failover` check, or None when this
-    look says nothing (the check is not called, so what was last told stays told).
+def miss_look(server: dict, service: str = "dhcp4") -> None:
+    """(Q285, IJ) The daemon is up and its `ha-heartbeat` named no state this pass (it did not answer in time): a look that learned nothing. What was
+    remembered is kept, with the time the partner was first read unavailable, for `MISSED_LOOKS` such looks in a row; Q284 forgot it at the first, so beside
+    a daemon that missed every second heartbeat the count began again each time and the interim was never told (72 s on a real pair, nothing)."""
+    import time
 
-    - A state that is not steady is its own name, at once (`partner-down` waits for nothing), and `status-get` is not sent.
-    - A steady state sends one `status-get`. No usable answer ("Kea did not say", `ha_status` None) is NOT "the partner answers": what was remembered is
-      kept and nothing is said, until `MISSED_LOOKS` consecutive looks went unanswered.
-    - The partner unavailable is announced, as `<state> (partner unavailable)`, from the `INTERIM_LOOKS`-th consecutive look that reads it; a look nobody
-      answered neither counts nor breaks the count. Until then nothing is said. What `reading` shows is true from the first look.
+    key = (server.get("id"), service)
+    was = _remembered(server, service)
+    if not was:
+        _LAST_LOOK.pop(key, None)
+        return
+    misses = was.get("misses", 0) + 1
+    if misses >= MISSED_LOOKS and not was.get("unreachable"):
+        _LAST_LOOK.pop(key, None)
+        return
+    _LAST_LOOK[key] = {**was, "misses": misses, "at": time.monotonic()}
+
+
+def look(server: dict, state: str, service: str = "dhcp4") -> str | None:
+    """(Q284, FI, FZ; Q285, IJ, HV, HN) ONE look of the alert loop at a daemon whose heartbeat named `state`: the state to hand to the `ha_failover` check,
+    or None when this look says nothing (the check is not called, so what was last told stays told).
+
+    - A state that is neither steady nor `communication-recovery` is its own name, at once (`partner-down` waits for nothing), and `status-get` is not sent.
+    - Otherwise one `status-get` is sent. No usable answer ("Kea did not say", `ha_status` None) is NOT "the partner answers": what was remembered is kept
+      and nothing is said. After `MISSED_LOOKS` such looks in a row the heartbeat's state is told again ONLY where the partner was not read unavailable:
+      silence never tells a recovery (Q284 told `hot-standby (partner unavailable) -> hot-standby` after three, with the primary dead).
+    - The partner unavailable is announced, as `<state> (partner unavailable)` (`communication-recovery` as itself), once `INTERIM_SECONDS` have passed
+      since the first look that read it; a look nobody answered neither restarts nor ends that time. Until then nothing is said. What `reading` shows is
+      true from the first look.
     """
     import time
 
     key = (server.get("id"), service)
-    if state not in STEADY_STATES:
+    if state not in PARTNER_ASKED_STATES:
         _LAST_LOOK.pop(key, None)
         return state
     was = _remembered(server, service)
     ha = ha_status(server, service)
-    now = time.monotonic()
+    at = time.monotonic()
     if ha is None:
-        misses = (was["misses"] if was else 0) + 1
-        if misses >= MISSED_LOOKS:
-            _LAST_LOOK[key] = {"unreachable": False, "answering": "", "seen": 0, "misses": misses, "at": now}
+        misses = (was.get("misses", 0) if was else 0) + 1
+        kept = was or {"unreachable": state == RECOVERY_STATE, "answering": "", "first": None}
+        _LAST_LOOK[key] = {**kept, "misses": misses, "at": at}
+        if misses >= MISSED_LOOKS and not kept["unreachable"]:
             return state
-        kept = was or {"unreachable": False, "answering": "", "seen": 0}
-        _LAST_LOOK[key] = {**kept, "misses": misses, "at": now}
         return None
-    if not partner_unreachable(ha):
-        _LAST_LOOK[key] = {"unreachable": False, "answering": "", "seen": 0, "misses": 0, "at": now}
+    if state != RECOVERY_STATE and not partner_unreachable(ha):
+        _LAST_LOOK[key] = {"unreachable": False, "answering": "", "first": None, "misses": 0, "at": at}
         return state
-    seen = (was["seen"] if was else 0) + 1
-    _LAST_LOOK[key] = {"unreachable": True, "answering": answering(ha), "seen": seen, "misses": 0, "at": now}
-    return state + PARTNER_UNAVAILABLE_SUFFIX if seen >= INTERIM_LOOKS else None
+    now = _now()
+    first = was.get("first") if was and was.get("unreachable") else None
+    if first is None:
+        first = now
+    _LAST_LOOK[key] = {"unreachable": True, "answering": answering(ha), "first": first, "misses": 0, "at": at}
+    if now - first < INTERIM_SECONDS:
+        return None
+    return state if state == RECOVERY_STATE else state + PARTNER_UNAVAILABLE_SUFFIX
 
 
 _NOT_ASKED = object()

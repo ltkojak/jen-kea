@@ -310,6 +310,8 @@ class TestEveryWriterOfALifetimeIsAccountedFor:
             # a NEW subnet block (the add pages): no old value and no bound yet; the daemon accepts a lifetime written alone (the vector's `new-subnet-valid-7200`, every version, both families)
             ("jen/routes/subnets.py", "add_subnet6_post", "assign"),
             ("jen/routes/subnets.py", "add_subnet_post", "assign"),
+            # (Q285) the import of an IPv6 dhcpd.conf or Windows export: a NEW subnet block too (`add_subnet6` takes it), a lifetime written only in an order Kea takes
+            ("jen/services/dhcp6_import.py", "scope_to_subnet6", "assign"),
             # the edit: the only writer that has an OLD value; it goes through `_set_lifetime`, which moves the bounds Kea rendered with it
             ("jen/services/kea_config_edit.py", "patch_subnet4", "_set_lifetime"),
             ("jen/services/kea_config_edit.py", "patch_subnet6", "_set_lifetime"),

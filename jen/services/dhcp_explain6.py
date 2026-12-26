@@ -81,6 +81,9 @@ STATUS_NO_ADDRS = "NoAddrsAvail"
 STATUS_NO_PREFIX = "NoPrefixAvail"
 #: (Q284, E1) the only words a result has for a subnet the caller may not see
 HIDDEN_SIBLING = "a subnet of this shared network you cannot see"
+#: (Q285, IE) said whenever the selected subnet honors global reservations and the caller is limited to some subnets, whether or not
+#: one exists for the client: RBAC-008 keeps kea-dhcp6's global reservations for an account with every subnet
+GLOBALS_HIDDEN = "this subnet honors kea-dhcp6's global reservations, which your account does not read"
 
 
 # ── small readers ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -118,12 +121,23 @@ def mac_in_duid(duid_hex: str) -> str:
     return ":".join(raw[i : i + 2] for i in range(0, 12, 2))
 
 
+def duid_other_hardware(duid_hex: str) -> int | None:
+    """(Q285, IF h) The hardware type of a DUID-LLT or DUID-LL that is NOT Ethernet (1), else None. Measured on real kea-dhcp6 3.0.5, 3.2.1 and
+    3.3.4 with types 6 and 27: Kea learns a hardware address from such a DUID and this module does not read one (`mac_in_duid`)."""
+    body = hex_body(duid_hex)
+    if body[:4] not in ("0001", "0003") or len(body) < 8:
+        return None
+    kind = int(body[4:8], 16)
+    return None if kind == 1 else kind
+
+
 def kea_mac(client: dict) -> tuple[str, str]:
-    """(mac, how Kea learns it) for this client, ("", "") when Kea cannot learn one. D26 / F38: the MAC inside a DUID-LLT or
-    DUID-LL, else the relay's client link-layer address option (79), else the hardware address Kea itself captured on a lease."""
-    inside = mac_in_duid(client.get("duid") or "")
-    if inside:
-        return inside, f"the MAC inside its {duid_type(client.get('duid'))}"
+    """(mac, how Kea learns it) for this client, ("", "") when Kea cannot learn one. D26 / F38: the relay's client link-layer address
+    option (79), else the MAC inside a DUID-LLT or DUID-LL, else the hardware address Kea itself captured on a lease.
+
+    (Q285, IF g) Option 79 comes FIRST. Measured on real kea-dhcp6 3.0.5, 3.2.1 and 3.3.4 (`pass/q284pass/E.md`, g01 c23, c24, c26, f25
+    c03): a client whose DUID was made from another network card, behind a relay that adds option 79, gets the hw-address reservation of
+    option 79's MAC. This module read the DUID's first and named the other reservation, or a pool."""
     chain = client.get("relays") if isinstance(client.get("relays"), list) else []
     if chain and isinstance(chain[-1], dict):
         options = chain[-1].get("options") or {}
@@ -133,6 +147,9 @@ def kea_mac(client: dict) -> tuple[str, str]:
     mac = colon_hex(client.get("mac"))
     if len(mac) == 17 and client.get("mac_source") == "option-79":
         return mac, "the relay's client link-layer address option (79)"
+    inside = mac_in_duid(client.get("duid") or "")
+    if inside:
+        return inside, f"the MAC inside its {duid_type(client.get('duid'))}"
     if len(mac) == 17 and client.get("mac_source") == "hwaddr":
         return mac, "the hardware address Kea captured on its lease"
     return "", ""
@@ -1013,6 +1030,9 @@ def _config_rows(cfg: dict, visible=None) -> list[dict]:
             owner = _whole(raw.get("subnet-id", subnet_id)) or 0
             if owner and not _shown(owner, visible):
                 continue
+            if not owner and visible is not None:
+                # (Q285, IE) a global reservation is in no subnet's list: RBAC-008 keeps it for a caller with every subnet
+                continue
             flex = str(raw.get(kind))
             if kind == "flex-id" and flex[:1] == "'" and flex[-1:] == "'":
                 identifier = flex[1:-1].encode().hex()
@@ -1088,10 +1108,10 @@ def _mac_sources_doubt(cfg: dict, client: dict) -> str:
     sources = cfg.get("mac-sources") if isinstance(cfg, dict) else None
     if not isinstance(sources, list) or not sources or "any" in sources:
         return ""
-    if mac_in_duid(client.get("duid") or ""):
-        mine = _MAC_SOURCE_OF["duid"]
-    elif kea_mac(client)[0] and "option (79)" in kea_mac(client)[1]:
+    if kea_mac(client)[0] and "option (79)" in kea_mac(client)[1]:
         mine = _MAC_SOURCE_OF["option-79"]
+    elif mac_in_duid(client.get("duid") or ""):
+        mine = _MAC_SOURCE_OF["duid"]
     else:
         mine = ()
     if mine and any(name in sources for name in mine) and sources[0] in mine:
@@ -1117,6 +1137,9 @@ def match_reservation(cfg: dict, client: dict, subnet_ids: list, flags: dict, ro
     for row in _given_rows(rows) + _config_rows(cfg, visible):
         if row["subnet_id"] and not _shown(row["subnet_id"], visible):
             continue
+        if not row["subnet_id"] and visible is not None:
+            # (Q285, IE) the choke point: a global reservation, handed in or the configuration's, is for a caller with every subnet
+            continue
         key = (row["subnet_id"], row["id_name"], row["identifier_hex"])
         if key not in seen:
             seen.add(key)
@@ -1135,6 +1158,7 @@ def match_reservation(cfg: dict, client: dict, subnet_ids: list, flags: dict, ro
         "doubt": "",
         "known": False,
         "matches": [],
+        "maybe": [],  # (Q285) reservations that may match and that Jen could not test: an address of one makes the answer undecided
     }
     scopes = [(list(subnet_ids), "subnet", flags["in_subnet"]), ([0], "global", flags["global"])]
     in_scope = [
@@ -1155,6 +1179,18 @@ def match_reservation(cfg: dict, client: dict, subnet_ids: list, flags: dict, ro
     matches: list[dict] = []
     doubts: list[str] = []
     unknown_match = False  # a reservation may match that Jen could not test
+    if in_scope and any(
+        (h.get("parameters") or {}).get("replace-client-id") is True
+        for h in _listed(cfg.get("hooks-libraries"))
+        if "libdhcp_flex_id" in str(h.get("library"))
+    ):
+        # (Q285, IF h; f12) Kea then uses the flex-id in place of the client's DUID, for reservations and for leases alike
+        doubts.append(
+            "the flex-id hook's replace-client-id is on: Kea uses the flex-id in place of the client's DUID, and Jen did not "
+            "check what it matches then"
+        )
+        out["maybe"].extend(in_scope)
+        unknown_match = True
     for kind in enabled:
         if kind == "duid" and duid:
             matches.extend(scoped("duid", duid))
@@ -1162,6 +1198,16 @@ def match_reservation(cfg: dict, client: dict, subnet_ids: list, flags: dict, ro
             sources = _mac_sources_doubt(cfg, client)
             if sources and any(row["id_name"] == "hw-address" for row in in_scope):
                 doubts.append(sources)
+                unknown_match = True
+                continue
+            other = duid_other_hardware(client.get("duid") or "")
+            if other is not None and not mac_hex and any(row["id_name"] == "hw-address" for row in in_scope):
+                # (Q285, IF h) Kea learns a hardware address from this DUID and Jen does not: a hw-address reservation may match
+                doubts.append(
+                    f"this client's DUID carries a hardware address of type {other}, which Kea reads and Jen does not, and "
+                    "hw-address reservations exist here"
+                )
+                out["maybe"].extend(row for row in in_scope if row["id_name"] == "hw-address")
                 unknown_match = True
                 continue
             for hit in scoped("hw-address", mac_hex) if mac_hex else []:
@@ -1241,7 +1287,11 @@ def _others_book(cfg: dict, client: dict, subnet_ids, reserved_in, visible, mine
     "complete": False when a part could not be read, "why": the sentence for it}. The configuration's own are read here;
     `reserved_in(subnet_id)` gives the host store's (None: not read)."""
     duid = hex_body(client.get("duid"))
-    own = {("duid", duid), ("hw-address", kea_mac(client)[0].replace(":", ""))}
+    # (Q285, IF h; f18) the client's own are the ones Kea MATCHES it by: a reservation under an identifier type that is not enabled is
+    # another client's to Kea, and its address is not handed out (measured: a pool of one address, that address the client's own
+    # reservation by hw-address with hw-address not enabled: NoAddrsAvail, where this said "1 free").
+    enabled = enabled_identifiers(cfg)
+    own = {pair for pair in (("duid", duid), ("hw-address", kea_mac(client)[0].replace(":", ""))) if pair[0] in enabled}
     own |= {
         (m["id_name"], m["identifier_hex"]) for m in mine
     }  # every reservation that matched the client, a flex-id one too
@@ -1323,7 +1373,7 @@ def count_pool(leases, subnet_id, kind: str, pool) -> dict:
     text of each}. `kind` "na" is an entry of `pools`, "pd" an entry of `pd-pools`. A declined address is not handed out and is not a
     lease: it is counted apart."""
     ranges = _pools6.address_ranges([pool]) if kind == "na" else _pools6.pd_ranges([pool])
-    out = {"leased": 0, "declined": 0, "addresses": set()}
+    out = {"leased": 0, "declined": 0, "addresses": set(), "declined_addresses": set()}
     for lease in leases or ():
         if _whole(lease.get("subnet_id")) != _whole(subnet_id):
             continue
@@ -1340,6 +1390,7 @@ def count_pool(leases, subnet_id, kind: str, pool) -> dict:
         state = _whole(lease.get("state")) or 0
         if state == 1:
             out["declined"] += 1
+            out["declined_addresses"].add(str(address))
         elif state == 0 and not lease.get("expired"):
             out["leased"] += 1
         else:
@@ -1385,8 +1436,9 @@ def _pool_rows(subnet: dict, kind: str, members: dict, pool_used, judge=None, bo
                 unsure = "its leases could not be counted"
         if isinstance(counted, dict):
             used, declined, taken = counted.get("leased"), counted.get("declined") or 0, counted.get("addresses")
+            declined_which = sorted(counted.get("declined_addresses") or ())
         else:
-            used, declined, taken = counted, 0, None
+            used, declined, taken, declined_which = counted, 0, None, []
         reserved = 0
         if book is not None and flags is not None and not out_of_pool and used is not None:
             # an address reserved for another client is not handed out while the subnet honors reservations inside its pools
@@ -1408,8 +1460,11 @@ def _pool_rows(subnet: dict, kind: str, members: dict, pool_used, judge=None, bo
                 held = {str(_net(f"{a}{length}")) for a in taken if _net(f"{a}{length}") is not None}
                 reserved = len(theirs - held)
             if not book["complete"] and used is not None:
-                unsure = (
-                    "the reservations of this subnet could not all be read, and a reserved address is not handed out"
+                # (Q285, IU) and no count is made from the part that was read: with a pool of one address, that address another
+                # client's reservation and the hosts database unread, the answer said "(1 free)" three lines above the doubt
+                used, unsure = (
+                    None,
+                    "the reservations of this subnet could not all be read, and a reserved address is not handed out",
                 )
         free = max(0, size - used - declined - reserved) if size is not None and used is not None else None
         rows.append(
@@ -1423,6 +1478,7 @@ def _pool_rows(subnet: dict, kind: str, members: dict, pool_used, judge=None, bo
                 "size": size,
                 "used": used,
                 "declined": declined,
+                "declined_addresses": declined_which,
                 "reserved": reserved,
                 "free": free,
                 "unsure": unsure,
@@ -1561,6 +1617,23 @@ def _ia_answer(kind, wanted, res, leases, candidates, members, pool_used, holder
                 holder = holder_of(value, kind)
             except Exception:
                 holder, holder_failed = None, True
+        declined = bool(holder and holder.get("declined")) or any(
+            str(_addr(str(value).split("/")[0])) in (row.get("declined_addresses") or ()) for row in rows
+        )
+        if declined:
+            # (Q285, IF e) measured on real kea-dhcp6 (f10) and on Jen's page over a `lease6` row in state 1: a client whose reserved
+            # address was DECLINED is given an address from a pool. The holder lookup read current leases only, and a declined row
+            # carries no DUID, so this read "Would get <address> from the reservation".
+            out["why_not"].append(
+                {
+                    "text": f"the reserved {noun} {value} is declined (a client reported it in use), so Kea does not hand it out; "
+                    "the client is given one from a pool until the declined entry expires",
+                    "element": "reservation",
+                }
+            )
+            reserved, holder = [], None
+    if reserved:
+        value = reserved[0]
         if holder:
             how = (
                 f"the reserved {noun} {value} is held by another client ({holder.get('duid') or 'unknown'})"
@@ -2120,10 +2193,51 @@ def explain6(
     scope_ids = [subnet.get("id")] + [s.get("id") for s in siblings]
     found = match_reservation(cfg, client, scope_ids, flags, reservations, visible)
     res, ignored, doubt, known = found["hit"], found["ignored"], found["doubt"], found["known"]
+    # (Q285, IF d) A reservation in a SIBLING subnet: Kea judges it by that subnet's own reservation flags and class guard (measured, f01
+    # to f03: "Would get ...::aa from the reservation" where Kea gave a pool address, KNOWN where Kea says UNKNOWN, and the other way
+    # round). This module has one `flags`, the selected subnet's. Where a sibling that holds a reservation of this client has other flags
+    # or a guard of its own, nothing is named.
+    by_id = {s.get("id"): s for s in siblings}
+    wide = match_reservation(cfg, client, scope_ids, {**flags, "in_subnet": True}, reservations, visible)
+    own_rules = sorted(
+        {
+            m["subnet_id"]
+            for m in wide["matches"]
+            if m["scope"] == "subnet"
+            and m["subnet_id"] in by_id
+            and (
+                {k: flags_of(by_id[m["subnet_id"]])[k] for k in ("in_subnet", "global", "out_of_pool")}
+                != {k: flags[k] for k in ("in_subnet", "global", "out_of_pool")}
+                or _classes.guard_classes(by_id[m["subnet_id"]])
+            )
+        }
+    )
+    if own_rules:
+        doubt = "; ".join(
+            x
+            for x in (
+                doubt,
+                f"the client has a reservation in subnet {', '.join(str(i) for i in own_rules)} of this shared network, which has "
+                "reservation flags or a class guard of its own; Kea judges the reservation by those, and Jen did not check how",
+            )
+            if x
+        )
+        res, known, ignored = None, None, None
     if reservations_unread and not found["matches"]:
         # (E3) what could not be asked is not "no reservation"
         doubt = "; ".join(
             x for x in (doubt, f"the client's reservations could not all be read ({reservations_unread})") if x
+        )
+        known, ignored = None, None
+    if visible is not None and flags["global"] and not found["hit"]:
+        # (Q285, IE) the same words for a client with a global reservation and for one without: nothing of the list is read
+        doubt = "; ".join(x for x in (doubt, GLOBALS_HIDDEN) if x)
+        known, ignored = None, None
+    if hidden and not found["hit"] and known is False:
+        # (Q285, IM) a subnet of the shared network the caller cannot see was not read, and a reservation there makes the client
+        # KNOWN: "The client is UNKNOWN" was stated as a fact where Kea gave the reserved address. The same words for every client.
+        doubt = "; ".join(
+            x for x in (doubt, f"{HIDDEN_SIBLING} may hold a reservation for this client, and it was not read") if x
         )
         known, ignored = None, None
     cannot.extend(found["cannot_tell"])
@@ -2143,8 +2257,23 @@ def explain6(
             )
         )
         cannot.append(f"{CANNOT_TELL} which reservation Kea honors for this client: {doubt}.")
+        # (Q285) the reservations that match are still shown, each with its place: only the choice between them is not made.
+        # `match_reservation` read none of a subnet the caller cannot see.
+        seen_matches = list({id(m): m for m in found["matches"] + (wide["matches"] if own_rules else [])}.values())
+        matching = [
+            f"matches this client: {'the global reservation' if m['scope'] == 'global' else 'a reservation in subnet ' + str(m['subnet_id'])}"
+            f" by {m['identifier_type']}: "
+            + (", ".join(list(m["addresses"]) + list(m["prefixes"])) or "no fixed address or prefix")
+            + (f", hostname {m['hostname']!r}" if m.get("hostname") else "")
+            for m in seen_matches
+        ]
         steps.append(
-            {"stage": "reservation", "verdict": "undecided", "detail": text, "evidence": [flag_line, order_line]}
+            {
+                "stage": "reservation",
+                "verdict": "undecided",
+                "detail": text,
+                "evidence": [flag_line, order_line] + list(dict.fromkeys(matching)),
+            }
         )
     elif res:
         what = ", ".join(list(res["addresses"]) + list(res["prefixes"])) or "no fixed address or prefix"
@@ -2230,7 +2359,9 @@ def explain6(
                     rows_by_name[name]["reason"] = "undecided: a reservation that may be the one Kea honors assigns it"
     drop = True if early_drop else member_state("DROP", members, kea_said, configured | {"DROP"})
     if "DROP" not in configured and not early_drop:
-        drop = False
+        # (Q285, IF f) DROP is Kea's own class and needs no entry in `client-classes`: a reservation that assigns it is answered
+        # nothing (measured, f09, three shapes). This read `False` wherever no class DROP was configured.
+        drop = True if "DROP" in sure_classes else (None if "DROP" in maybe_classes else False)
 
     # ── 4. guards, IA_NA and IA_PD ──
     state, guards = guard(subnet)
@@ -2300,7 +2431,7 @@ def explain6(
         "book": book,
         "flags_of": flags_of,
         "doubt": doubt,
-        "matches": found["matches"],
+        "matches": found["matches"] + (wide["matches"] if own_rules else []) + found.get("maybe", []),
         "leases_unread": leases_unread,
         "beyond": ", or ".join(beyond),
     }
@@ -2359,11 +2490,23 @@ def explain6(
             step["why_not"] = answer["why_not"]
         steps.append(step)
 
+    # (Q285, IF a, b) Where the address the client KEEPS or has RESERVED lies. Kea sends the options of the pool it is in, and the
+    # lifetimes and options of the subnet it is in (measured on real kea-dhcp6 3.0.5, 3.2.1 and 3.3.4: f06, f07, f27 for a pool's own
+    # options, f04 and f05 for a sibling subnet's). Only an address newly taken from a pool set `answer["pool"]`, so a renewing client
+    # under a pool with its own DNS was shown the subnet's.
+    def _home(answer):
+        if answer.get("pool"):
+            return answer["pool"]
+        if answer["verdict"] not in ("lease", "reserved") or not answer.get("value"):
+            return None
+        return next((row for row in answer["pools"] if _in_pool(answer["value"], answer["kind"], row["dict"])), None)
+
+    homes = {answer["kind"]: _home(answer) for answer in (na, pd)}
     # additional classes: evaluated after the lease, for options only
     additional = set(_classes.additional_classes(subnet)) | set(_classes.additional_classes(network) if network else [])
     for answer in (na, pd):
-        if answer.get("pool"):
-            additional |= set(_classes.additional_classes(answer["pool"]["dict"]))
+        if homes[answer["kind"]]:
+            additional |= set(_classes.additional_classes(homes[answer["kind"]]["dict"]))
     for c in class_cfg:
         if (c.get(_classes.NEW_ONLY) or c.get(_classes.OLD_ONLY)) and c["name"] in additional:
             judge(c, members, additional_ok=True)
@@ -2406,16 +2549,40 @@ def explain6(
         levels.append((f"class:{c.get('name')}", _opts._opts(c)))
     if network:
         levels.append((f"shared-network:{network_name}", _opts._opts(network)))
-    lease_subnet = subnet
+    lease_subnet = options_subnet = subnet
     for answer in (na, pd):
-        if answer.get("pool") and answer["pool"]["subnet_id"] != subnet.get("id"):
-            lease_subnet = next((s for s in siblings if s.get("id") == answer["pool"]["subnet_id"]), subnet)
+        home = homes[answer["kind"]]
+        lies_in = home["subnet_id"] if home else None
+        if (
+            lies_in is None
+            and answer["kind"] == "na"
+            and answer["verdict"] in ("lease", "reserved")
+            and answer.get("value")
+        ):
+            # an address outside every pool: the subnet whose prefix holds it
+            address = _addr(str(answer["value"]))
+            lies_in = next(
+                (
+                    s.get("id")
+                    for s in [subnet] + siblings
+                    if address is not None and _net(s.get("subnet")) is not None and address in _net(s.get("subnet"))
+                ),
+                None,
+            )
+        if lies_in is not None and lies_in != subnet.get("id"):
+            lease_subnet = next((s for s in siblings if s.get("id") == lies_in), subnet)
+            # measured (f04, f05): the LIFETIMES are those of the subnet the address lies in. The subnet's own OPTIONS are that
+            # subnet's for a reserved address or one newly taken from its pool, and the SELECTED subnet's for a lease the client keeps.
+            if answer["verdict"] == "lease":
+                options_subnet = subnet
+            else:
+                options_subnet = lease_subnet
             break
-    levels.append(("subnet", _opts._opts(lease_subnet)))
-    if pd.get("pool"):
-        levels.append(("prefix pool", _opts._opts(pd["pool"]["dict"])))
-    if na.get("pool"):
-        levels.append(("pool", _opts._opts(na["pool"]["dict"])))
+    levels.append(("subnet", _opts._opts(options_subnet)))
+    if homes["pd"]:
+        levels.append(("prefix pool", _opts._opts(homes["pd"]["dict"])))
+    if homes["na"]:
+        levels.append(("pool", _opts._opts(homes["na"]["dict"])))
     if res and res.get("options"):
         levels.append(("reservation", [o for o in res["options"] if isinstance(o, dict)]))
     options = merge_options(levels)
@@ -2469,6 +2636,20 @@ def explain6(
             )
             if x
         )
+    # (Q285, IF c) kinds no real kea-dhcp6 answered this module's way: a client that KEEPS its lease under a class that sets a lifetime
+    # (g05: Jen 1500/700, Kea 4000/3000), and an additional class's lifetimes and options (f08). Hedged, not answered.
+    kept_lease = any(answer["verdict"] == "lease" for answer in (na, pd))
+    late = [c["name"] for c in matched_dicts + possible_dicts if c["name"] in additional]
+    if kept_lease and any(_opts._opts(c) for c in matched_dicts + possible_dicts if c["name"] in late):
+        options_uncertain = "; ".join(
+            x
+            for x in (
+                options_uncertain,
+                f"additional class {', '.join(late)} sets options and the client keeps its lease; Jen did not check which "
+                "of them Kea sends on a renewal",
+            )
+            if x
+        )
     if options_uncertain:
         cannot.append(f"{CANNOT_TELL} every option for sure: {options_uncertain}.")
     for row in options:
@@ -2484,10 +2665,25 @@ def explain6(
             found_life["uncertain"] = (
                 f"classes {', '.join(names)} each set it, and Jen did not check the order in which Kea assigned them"
             )
+    for found_life, key in ((valid, "valid-lifetime"), (preferred, "preferred-lifetime")):
+        setting = [c["name"] for c in matched_dicts + possible_dicts if c.get(key) is not None]
+        if found_life.get("uncertain") or not setting:
+            continue
+        if any(name in late for name in setting):
+            found_life["uncertain"] = (
+                f"additional class {', '.join(n for n in setting if n in late)} sets it; Kea evaluates an additional class after "
+                "the lease is made, and Jen did not check that its lifetime applies"
+            )
+        elif kept_lease:
+            found_life["uncertain"] = (
+                f"class {', '.join(setting)} sets it and the client keeps its lease; Jen did not check which lifetime Kea "
+                "sends on a renewal"
+            )
     if (
         _whole(valid["value"]) is not None
         and _whole(preferred["value"]) is not None
         and _whole(preferred["value"]) > _whole(valid["value"])
+        and not preferred.get("uncertain")
     ):
         # (D10) measured: a class's valid-lifetime of 100 under a global preferred-lifetime of 3000 was sent as 100 / 62
         preferred["uncertain"] = (

@@ -1,0 +1,282 @@
+{% extends "base.html" %}
+{% from '_investigate.html' import investigate_link %}
+{% block title %}IPAM: {{ subnet.name }}{% endblock %}
+{% block content %}
+{# v1.10.0 - one IPv6 subnet as a PREFIX: its pools and a list of what is known in it. Never a grid, and no script: the entry
+   form is drawn by the server (`?edit=<address>`), so the page works the same with or without one. #}
+
+<style>
+.ip6-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.ip6-actions{display:flex;gap:8px;flex-wrap:wrap}
+.ip6-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px;margin-bottom:16px}
+.ip6-grid .card{margin-bottom:0}
+.ip6-card-title{font-weight:600;font-size:13px;margin-bottom:8px}
+.ip6-big{font-size:20px;font-weight:700;color:var(--primary)}
+.ip6-muted{font-size:12px;color:var(--text-muted)}
+.ip6-list{list-style:none;margin:0;padding:0}
+.ip6-list li{display:flex;justify-content:space-between;gap:12px;padding:3px 0;font-size:13px}
+.ip6-counts{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--text-muted);margin-bottom:12px}
+.ip6-search{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.ip6-search input[type=text]{flex:1;min-width:200px}
+.ip6-table{padding:0}
+.ip6-addr{color:var(--primary);font-weight:600;word-break:break-all}
+.ip6-id{font-size:12px;color:var(--text-muted);word-break:break-all}
+.ip6-tag{font-size:10px;font-weight:600;border:1px solid var(--border);border-radius:3px;padding:1px 5px;margin-left:6px;vertical-align:middle;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
+.ip6-st-dynamic{color:var(--primary)}
+.ip6-st-reserved{color:var(--success)}
+.ip6-st-static{color:var(--warning)}
+.ip6-st-planned{color:#8b5cf6}
+.ip6-st-conflict{color:var(--danger);font-weight:600}
+.ip6-st-infrastructure,.ip6-st-note{color:var(--text-muted)}
+.ip6-row-actions{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.ip6-row-actions form{margin:0}
+.ip6-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.ip6-form .form-group{margin:0}
+.ip6-form input,.ip6-form select,.ip6-form textarea{width:100%}
+.ip6-wide{grid-column:1/-1}
+.ip6-buttons{display:flex;gap:10px;margin-top:12px}
+.ip6-empty{text-align:center;color:var(--text-muted);padding:24px}
+.ip6-history{width:100%;font-size:12px}
+.ip6-summary{cursor:pointer;font-weight:600;font-size:13px}
+</style>
+
+{% if kea_unavailable %}
+<div class="alert alert-danger" data-ipam-note="kea6-unavailable">Kea's IPv6 leases and reservations could not be read just now, so this page lists IPAM's own entries only. An address listed with no lease may be held by one. Try again in a moment.</div>
+{% endif %}
+{% if entries_unavailable %}
+<div class="alert alert-danger" data-ipam-note="entries-unavailable">IPAM's own entries could not be read, so this page lists what Kea holds only. Try again in a moment.</div>
+{% endif %}
+
+<div class="page-header ip6-head">
+    <div>
+        <h1>{{ icon("clipboard-list", "ico-lg") }} {{ subnet.name }} <span class="ip6-tag">IPv6</span></h1>
+        <p class="mono">{{ ctx.cidr or subnet.cidr }}</p>
+    </div>
+    <div class="ip6-actions">
+        <a href="{{ url_for('ipam.index') }}" class="btn btn-secondary">{{ icon("arrow-left") }} IPAM</a>
+        <a href="{{ url_for('ipam.export6_csv', subnet_id=subnet_id) }}" class="btn btn-secondary">{{ icon("download") }} Export CSV</a>
+        {% if can_write and not edit_ip and not adding %}
+        <a href="{{ url_for('ipam.prefix_detail', subnet_id=subnet_id, edit='new') }}#entry-form" class="btn btn-primary">＋ Add Entry</a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="ip6-grid">
+    <div class="card">
+        <div class="ip6-card-title">Prefix</div>
+        <div class="ip6-big">/{{ prefixlen }}</div>
+        <div class="ip6-muted">{{ sizes.addresses }} addresses. A prefix this size is listed, never drawn address by address.</div>
+    </div>
+    <div class="card" data-ipam-card="pools6">
+        <div class="ip6-card-title">Address pools</div>
+        {% if not ctx.config_read %}
+        <div class="ip6-muted" data-ipam-note="config6-unread">Not read: kea-dhcp6 did not answer for its configuration.</div>
+        {% elif sizes.pools %}
+        <ul class="ip6-list">
+            {% for pool in sizes.pools %}
+            <li><span class="mono">{{ pool.text }}</span><span class="ip6-muted">{{ pool.size }} addresses</span></li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <div class="ip6-muted">None. kea-dhcp6 leases no address from this subnet.</div>
+        {% endif %}
+    </div>
+    <div class="card" data-ipam-card="pd-pools6">
+        <div class="ip6-card-title">Prefix-delegation pools</div>
+        {% if not ctx.config_read %}
+        <div class="ip6-muted">Not read: kea-dhcp6 did not answer for its configuration.</div>
+        {% elif sizes.pd_pools %}
+        <ul class="ip6-list">
+            {% for pool in sizes.pd_pools %}
+            <li><span class="mono">{{ pool.text }}</span><span class="ip6-muted">{{ pool.size }} prefixes of /{{ pool.delegated_len }}</span></li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <div class="ip6-muted">None. kea-dhcp6 delegates no prefix from this subnet.</div>
+        {% endif %}
+    </div>
+</div>
+
+{% if can_write and (edit_ip or adding) %}
+<div class="card" id="entry-form">
+    <div class="ip6-card-title">{% if edit_entry %}Edit the entry for {{ edit_ip }}{% elif edit_ip %}Add an entry for {{ edit_ip }}{% else %}Add an entry{% endif %}</div>
+    <form method="POST" action="{{ url_for('ipam.save_entry6', subnet_id=subnet_id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="ip6-form">
+            <div class="form-group">
+                <label for="ip6-ip">IPv6 address</label>
+                <input type="text" id="ip6-ip" name="ip" class="mono" value="{{ edit_ip or '' }}" {% if edit_ip %}readonly{% endif %} required autocomplete="off" placeholder="inside {{ subnet.cidr }}">
+            </div>
+            <div class="form-group">
+                <label for="ip6-status">Status</label>
+                <select id="ip6-status" name="ipam_status">
+                    <option value="static" {% if edit_status == 'static' %}selected{% endif %}>Static</option>
+                    <option value="planned" {% if edit_status == 'planned' %}selected{% endif %}>Planned</option>
+                    <option value="available" {% if edit_status == 'available' %}selected{% endif %}>Note only</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="ip6-label">Label</label>
+                <input type="text" id="ip6-label" name="label" maxlength="100" value="{{ edit_values.label }}" autocomplete="off">
+            </div>
+            <div class="form-group">
+                <label for="ip6-owner">Owner</label>
+                <input type="text" id="ip6-owner" name="owner" maxlength="100" value="{{ edit_values.owner }}" autocomplete="off">
+            </div>
+            <div class="form-group">
+                <label for="ip6-hostname">Hostname</label>
+                <input type="text" id="ip6-hostname" name="hostname" maxlength="255" value="{{ edit_values.hostname }}" autocomplete="off">
+            </div>
+            <div class="form-group">
+                <label for="ip6-duid">DUID <span class="ip6-muted">(optional)</span></label>
+                <input type="text" id="ip6-duid" name="duid" class="mono" value="{{ edit_duid }}" autocomplete="off" placeholder="00:03:00:01:...">
+            </div>
+            <div class="form-group">
+                <label for="ip6-mac">MAC address <span class="ip6-muted">(optional)</span></label>
+                <input type="text" id="ip6-mac" name="mac" class="mono" value="{{ edit_values.mac }}" autocomplete="off">
+            </div>
+            <div class="form-group ip6-wide">
+                <label for="ip6-notes">Notes</label>
+                <textarea id="ip6-notes" name="notes" rows="2">{{ edit_values.notes }}</textarea>
+                <div class="form-hint">The DUID or the MAC says which client the address is for. A reservation or a lease of that client on the address is then no conflict; one of a different client is.</div>
+            </div>
+        </div>
+        <div class="ip6-buttons">
+            <button type="submit" class="btn btn-primary">Save Entry</button>
+            <a href="{{ url_for('ipam.prefix_detail', subnet_id=subnet_id) }}" class="btn btn-secondary">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="ip6-counts" data-ipam-counts="6">
+        <span>{{ counts.known }} known</span>
+        <span class="ip6-st-reserved">● {{ counts.reserved }} reserved</span>
+        <span class="ip6-st-dynamic">● {{ counts.dynamic }} leased</span>
+        <span class="ip6-st-static">● {{ counts.static }} static</span>
+        <span class="ip6-st-planned">◔ {{ counts.planned }} planned</span>
+        {% if counts.infrastructure %}<span>◆ {{ counts.infrastructure }} infrastructure</span>{% endif %}
+        {% if counts.note %}<span>○ {{ counts.note }} noted</span>{% endif %}
+        {% if counts.conflict %}<span class="ip6-st-conflict">{{ icon("triangle-alert") }} {{ counts.conflict }} conflict{{ 's' if counts.conflict != 1 else '' }}</span>{% endif %}
+    </div>
+    <form method="GET" action="{{ url_for('ipam.prefix_detail', subnet_id=subnet_id) }}" class="ip6-search">
+        <input type="text" name="q" value="{{ query }}" maxlength="100" placeholder="Search by address, DUID, hostname, MAC, label or owner" autocomplete="off" aria-label="Search this prefix">
+        <select name="filter" aria-label="Status">
+            <option value="all" {% if status_filter == 'all' %}selected{% endif %}>Every status</option>
+            {% for s in statuses %}
+            <option value="{{ s }}" {% if status_filter == s %}selected{% endif %}>{{ 'Leased' if s == 'dynamic' else ('Noted' if s == 'note' else s|capitalize) }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-secondary">Search</button>
+        {% if query or status_filter != 'all' %}<a href="{{ url_for('ipam.prefix_detail', subnet_id=subnet_id) }}" class="btn btn-secondary">Clear</a>{% endif %}
+    </form>
+    {% if query or status_filter != 'all' %}<div class="ip6-muted">{{ matched }} of {{ counts.known }} match.</div>{% endif %}
+</div>
+
+<div class="card ip6-table">
+<div class="table-wrap">
+<table id="ipam6-table" class="rowlist">
+    <thead><tr>
+        <th>Address or prefix</th>
+        <th>Status</th>
+        <th>Hostname / Label</th>
+        <th>Client</th>
+        <th>Owner</th>
+        <th>Notes</th>
+        <th></th>
+    </tr></thead>
+    <tbody>
+    {% for row in rows %}
+    <tr data-status="{{ row.status }}" data-ip="{{ row.ip }}">
+        <td class="mono ip6-addr" data-m="primary">{{ row.ip }}
+            {% if row.kind == 'prefix' %}<span class="ip6-tag" title="A delegated or reserved prefix">prefix</span>{% endif %}
+            {% if row.in_pool %}<span class="ip6-tag" title="Inside a pool of kea-dhcp6">pool</span>{% endif %}
+        </td>
+        <td data-m="badge">
+            {% if row.status == 'dynamic' %}<span class="ip6-st-dynamic">● Leased</span>
+            {% elif row.status == 'reserved' %}<span class="ip6-st-reserved">● Reserved</span>
+            {% elif row.status == 'static' %}<span class="ip6-st-static">● Static</span>
+            {% elif row.status == 'planned' %}<span class="ip6-st-planned">◔ Planned</span>
+            {% elif row.status == 'infrastructure' %}<span class="ip6-st-infrastructure" title="Known from the subnet's own configuration">◆ {{ row.label }}</span>
+            {% elif row.status == 'conflict' %}<span class="ip6-st-conflict" title="Marked {{ row.designated }} in IPAM, and a {{ row.held_by }} of a different client holds it">{{ icon("triangle-alert") }} Conflict</span>
+            {% else %}<span class="ip6-st-note">○ Noted</span>{% endif %}
+            {% if row.designated in ('static', 'planned') and row.status in ('reserved', 'dynamic') %}<span class="ip6-tag">{{ row.designated }}</span>{% endif %}
+        </td>
+        <td data-m="secondary">{{ row.hostname or row.label or '—' }}{% if row.hostname and row.label and row.label != row.hostname and row.status != 'infrastructure' %} <span class="ip6-muted">{{ row.label }}</span>{% endif %}</td>
+        <td class="mono ip6-id" data-label="Client">
+            {% if row.mac %}{{ row.mac }}{% endif %}
+            {% if row.duid_text %}<div title="DUID">{{ row.duid_text }}</div>{% endif %}
+            {% if not row.mac and not row.duid_text %}—{% endif %}
+        </td>
+        <td class="ip6-muted" data-label="Owner">{{ row.owner or '—' }}</td>
+        <td class="ip6-muted" data-label="Notes">{{ row.notes or '—' }}</td>
+        <td data-m="actions">
+            <div class="ip6-row-actions">
+                {{ investigate_link(row.who, "icon") }}
+                {% if can_write and row.kind == 'address' %}
+                <a href="{{ url_for('ipam.prefix_detail', subnet_id=subnet_id, edit=row.ip) }}#entry-form" class="btn btn-sm btn-secondary">{{ 'Edit' if row.has_entry else 'Add entry' }}</a>
+                {% if row.has_entry %}
+                <form method="POST" action="{{ url_for('ipam.delete_entry6', subnet_id=subnet_id) }}" data-confirm="Remove IPAM's entry for {{ row.ip }}? What Kea holds for the address is not changed.">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="ip" value="{{ row.ip }}">
+                    <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+                </form>
+                {% endif %}
+                {% endif %}
+            </div>
+        </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="ip6-empty">{% if query or status_filter != 'all' %}Nothing in this prefix matches.{% else %}Nothing is known in this prefix yet: no reservation, no current lease and no entry.{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{% if hidden_rows %}
+<div class="ip6-empty" data-ipam-note="list6-capped">{{ hidden_rows }} more not shown. Search to narrow the list; the CSV export holds every row.</div>
+{% endif %}
+</div>
+
+{% if can_write %}
+<details class="card">
+    <summary class="ip6-summary">{{ icon("upload") }} Import addresses from a CSV</summary>
+    <form method="POST" action="{{ url_for('ipam.import6_preview', subnet_id=subnet_id) }}" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="ip6-form">
+            <div class="form-group">
+                <label for="ip6-import-format">Source</label>
+                <select id="ip6-import-format" name="import_format">
+                    <option value="jen">Jen IPAM export of a prefix (CSV)</option>
+                    <option value="netbox">Netbox: IP Addresses export (CSV)</option>
+                    <option value="generic">Any CSV with an address column</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="ip6-import-file">CSV file</label>
+                <input type="file" id="ip6-import-file" name="import_file" accept=".csv" required>
+            </div>
+            <div class="form-hint ip6-wide">Columns are matched by name (ip or address, status, label, owner, notes, hostname, mac, duid). Rows that are not an IPv6 address inside {{ subnet.cidr }}, rows of a prefix, and rows a file marks as family 4 are skipped. You get a preview before anything is saved.</div>
+        </div>
+        <div class="ip6-buttons">
+            <button type="submit" class="btn btn-primary">Preview Import</button>
+        </div>
+    </form>
+</details>
+{% endif %}
+
+{% if recent_history %}
+<details class="card">
+    <summary class="ip6-summary">{{ icon("clock") }} Recent changes ({{ recent_history|length }})</summary>
+    <table class="ip6-history">
+        <thead><tr><th>When (UTC)</th><th>Address</th><th>Action</th><th>Label</th><th>Owner</th><th>By</th></tr></thead>
+        <tbody>
+        {% for h in recent_history %}
+        <tr><td>{{ h.acted_at }}</td><td class="mono">{{ h.ip }}</td><td>{{ h.action }}</td><td>{{ h.label or '—' }}</td><td>{{ h.owner or '—' }}</td><td>{{ h.acted_by }}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</details>
+{% endif %}
+
+{% endblock %}

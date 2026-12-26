@@ -18,8 +18,10 @@ import jen.models.db as __db
 import jen.models.user as __user
 import jen.services.auth as __auth
 import jen.services.capabilities as __caps
+import jen.services.dhcp6_import as __d6
 import jen.services.dhcp_options as __opts
 import jen.services.ipv6_cards as __cards
+import jen.services.isc_dhcp6_import as __isc6
 import jen.services.isc_dhcp_import as __isc
 import jen.services.kea as __kea
 import jen.services.kea6 as __kea6
@@ -33,6 +35,7 @@ import jen.services.kea_store as __store
 import jen.services.pd_pools6 as __pd
 import jen.services.pools as __pools
 import jen.services.subnet_tones as __tones
+import jen.services.win_dhcp6_import as __win6
 import jen.services.win_dhcp_import as __win
 from jen import extensions
 from jen.services.access import (
@@ -2969,6 +2972,24 @@ _WIN_IMPORT_MAX_BYTES = 5 * 1024 * 1024
 # registered under both /subnets/import-windows/… and
 # /subnets/import-isc/… ; the plan entry records which importer produced
 # it and the templates word themselves from this table.
+# (Q285) what a family of the wizard is: the daemon it writes, and the routes of its steps after the upload
+_IMPORT_FAMILY4 = {
+    "family": "v4",
+    "service": "dhcp4",
+    "review_endpoint": "subnets.import_windows_review",
+    "preview_endpoint": "subnets.import_windows_preview",
+    "apply_endpoint": "subnets.import_windows_apply",
+    "retry_endpoint": "subnets.import_windows_apply_reservations",
+}
+_IMPORT_FAMILY6 = {
+    "family": "v6",
+    "service": "dhcp6",
+    "review_endpoint": "subnets.import6_review",
+    "preview_endpoint": "subnets.import_windows_preview",
+    "apply_endpoint": "subnets.import_windows_apply",
+    "retry_endpoint": "subnets.import_windows_apply_reservations",
+}
+
 _IMPORT_SOURCES = {
     "windows": {
         "key": "windows",
@@ -2980,6 +3001,7 @@ _IMPORT_SOURCES = {
         "network_label": "Superscope",
         "upload_endpoint": "subnets.import_windows",
         "audit": "IMPORT_WINDOWS_DHCP",
+        **_IMPORT_FAMILY4,
     },
     "isc": {
         "key": "isc",
@@ -2991,6 +3013,32 @@ _IMPORT_SOURCES = {
         "network_label": "Shared network",
         "upload_endpoint": "subnets.import_isc",
         "audit": "IMPORT_ISC_DHCP",
+        **_IMPORT_FAMILY4,
+    },
+    # (Q285) the same five steps for kea-dhcp6: its own upload pages and routes (404 with IPv6 off), the same templates after the review
+    "isc6": {
+        "key": "isc6",
+        "label": "ISC DHCPv6",
+        "icon": "file-text",
+        "file": "dhcpd6.conf",
+        "thing": "subnet",
+        "classes_label": "Guarded pools",
+        "network_label": "Shared network",
+        "upload_endpoint": "subnets.import_isc6",
+        "audit": "IMPORT_ISC_DHCP6",
+        **_IMPORT_FAMILY6,
+    },
+    "windows6": {
+        "key": "windows6",
+        "label": "Windows DHCPv6",
+        "icon": "app-window",
+        "file": "export",
+        "thing": "scope",
+        "classes_label": "Guarded pools",
+        "network_label": "Shared network",
+        "upload_endpoint": "subnets.import_windows6",
+        "audit": "IMPORT_WINDOWS_DHCP6",
+        **_IMPORT_FAMILY6,
     },
 }
 
@@ -3000,16 +3048,28 @@ def _import_src(entry, url_source="windows"):
     return _IMPORT_SOURCES.get(key, _IMPORT_SOURCES["windows"])
 
 
+def _import_family(source) -> str:
+    """The family of a wizard step, from the source its URL names (never from a form). An IPv6 step does not exist with IPv6 off: 404."""
+    family = _IMPORT_SOURCES[source]["family"]
+    if family == "v6":
+        _require_ipv6()
+    return family
+
+
 def _prune_win_import_plans():
     now = time.time()
     for token in [t for t, entry in _WIN_IMPORT_PLANS.items() if entry["expires"] < now]:
         _WIN_IMPORT_PLANS.pop(token, None)
 
 
-def _get_import_plan():
+def _get_import_plan(family="v4"):
+    """`(token, entry)` of this session's import. (Q285) An import of the other family is no import here: the IPv4 steps never read an IPv6 plan, nor the IPv6 steps an IPv4 one."""
     _prune_win_import_plans()
     token = session.get("win_import_token")
-    return token, _WIN_IMPORT_PLANS.get(token) if token else None
+    entry = _WIN_IMPORT_PLANS.get(token) if token else None
+    if entry is not None and _IMPORT_SOURCES.get(entry.get("source"), {}).get("family") != family:
+        entry = None
+    return token, entry
 
 
 def _store_import_plan(plan, source, extra=None):
@@ -3224,18 +3284,25 @@ def _read_review_form(plan, form):
 
 @bp.route("/subnets/import-windows/preview", methods=["POST"], defaults={"source": "windows"})
 @bp.route("/subnets/import-isc/preview", methods=["POST"], defaults={"source": "isc"})
+@bp.route("/subnets/import-isc6/preview", methods=["POST"], defaults={"source": "isc6"})
+@bp.route("/subnets/import-windows6/preview", methods=["POST"], defaults={"source": "windows6"})
 @login_required
 @_superadmin_required
 def import_windows_preview(source):
-    token, entry = _get_import_plan()
+    # (Q285) the preview step of either family: the same reads, the same test and the same stored candidate; the URL's source picks the daemon and the mapper
+    family = _import_family(source)
+    token, entry = _get_import_plan(family)
     src = _import_src(entry, source)
+    service = src["service"]
     if entry is None:
         flash(f"Your {src['label']} import expired or was never started — upload the {src['file']} again.", "error")
         return redirect(url_for(src["upload_endpoint"]))
     plan = entry["plan"]
-    review_url = url_for("subnets.import_windows_review", source=src["key"])
+    review_url = url_for(src["review_endpoint"], source=src["key"])
 
-    subnet_names, selections = _read_review_form(plan, request.form)
+    subnet_names, selections = (
+        _read_review_form6(plan, request.form) if family == "v6" else _read_review_form(plan, request.form)
+    )
     bad_ids = [
         sid for sid, sel in selections["scopes"].items() if sel and (subnet_names.get(sid) or {}).get("id") is None
     ]
@@ -3246,19 +3313,28 @@ def import_windows_preview(source):
     if len(chosen_ids) != len(set(chosen_ids)):
         flash(f"Two included {src['thing']}s were given the same subnet ID — make them unique.", "error")
         return redirect(review_url)
+    if family == "v6":
+        # the IPv6 numbering is its own: an id Jen's `[subnets6]` already holds, or one Kea does not take, is refused here (kea-dhcp6's own ids are met by the mapper)
+        refused = sorted(i for i in chosen_ids if i in extensions.SUBNET6_MAP or not 0 < i < 4294967295)
+        if refused:
+            flash(
+                f"Subnet ID {refused[0]} is already an IPv6 subnet of Jen's, or is not a subnet ID Kea takes. Choose another.",
+                "error",
+            )
+            return redirect(review_url)
 
     entry["subnet_names"] = subnet_names
     entry["selections"] = selections
 
     primary = __changeset.first_write_target(
-        "dhcp4"
+        service
     )  # (Q218 BH6 h, AC27) the first server that takes changes - not `KEA_SERVERS[0]`, which may be Read-only while the next one is on Live API
     if primary is None:
-        flash(NO_IMPORT_TARGET, "error")
+        flash(_NO_DHCP6_TARGET if family == "v6" else NO_IMPORT_TARGET, "error")
         return redirect(review_url)
-    kind = __changeset._transport(primary, "dhcp4")
+    kind = __changeset._transport(primary, service)
 
-    existing_cfg, _sha = __host.read_via_transport(primary, "dhcp4")
+    existing_cfg, _sha = __host.read_via_transport(primary, service)
     if existing_cfg is None:
         flash(
             f"Could not read the Kea configuration of {primary.get('name') or 'the first server that takes changes'}.",
@@ -3266,11 +3342,12 @@ def import_windows_preview(source):
         )
         return redirect(review_url)
 
-    new_cfg, reservations, subnets_to_declare, report = __win.to_kea(plan, existing_cfg, subnet_names, selections)
+    mapper = __d6.to_kea6 if family == "v6" else __win.to_kea
+    new_cfg, reservations, subnets_to_declare, report = mapper(plan, existing_cfg, subnet_names, selections)
     if src["key"] == "isc":
         # to_kea's summary lines say "scope" (the Windows word); a dhcpd.conf has subnets
         report = [("subnet " + line[len("scope ") :]) if line.startswith("scope ") else line for line in report]
-    test_result = __host.test_via_transport(primary, "dhcp4", new_cfg)
+    test_result = __host.test_via_transport(primary, service, new_cfg)
 
     # v5.28.0 (Q24, C4) — preview==apply: Apply pushes exactly this
     # candidate config (never a fresh to_kea() call) and refuses unless
@@ -3375,17 +3452,87 @@ def _finish_windows_import(token, entry):
     return report
 
 
+def _finish_import6(token, entry):
+    """(Q285) `_finish_windows_import` for kea-dhcp6: the reservations, written where kea-dhcp6 keeps reservations (its hosts database through its own command, one
+    at a time, or its configuration file through ONE change set: `kea_store.host6_writes`, the path of the IPv6 Reservations page), then the new entries of
+    `[subnets6]`, then the audit row."""
+    from jen.services.kea_store import host6_writes as __writes6
+
+    reservation_rows = entry["reservation_rows"]
+    subnets_to_declare = entry["subnets_to_declare"]
+    report = entry["report"]
+    added, errors = 0, []
+    try:
+        target = __writes6.new_goes_to6() if reservation_rows else __writes6.DATABASE
+    except __store.StoreUnavailable as e:
+        target = None
+        errors.append(e.sentence)
+    if target == __writes6.CONFIG:
+        items = [(res["subnet-id"], {k: v for k, v in res.items() if k != "subnet-id"}) for res in reservation_rows]
+        applied, lines, _code = __writes6.config_add6(items, f"{_plural(len(items), 'reservation')} imported")
+        if applied:
+            added = len(items)
+        else:
+            errors.extend(text for _style, text in lines)
+    elif target == __writes6.DATABASE:
+        # a hosts database's `dhcp6_options` was not measured (Q283, E6): Jen writes no option of its own to an IPv6 reservation there, and says so
+        dropped = sum(1 for res in reservation_rows if res.get("option-data"))
+        if dropped:
+            report.append(
+                f"{_plural(dropped, 'reservation')} had options of their own in the file: kea-dhcp6 keeps its reservations in a database here, "
+                "and Jen does not write an IPv6 reservation's options to a database. Not imported; the reservations themselves are."
+            )
+        for res in reservation_rows:
+            sent = {k: v for k, v in res.items() if k != "option-data"}
+            result = __writes6.kea_add6(sent)
+            if result.get("result") == 0:
+                added += 1
+            else:
+                errors.append(
+                    f"{', '.join((res.get('ip-addresses') or []) + (res.get('prefixes') or []))} / "
+                    f"{res.get('duid') or res.get('hw-address')}: {result.get('text', 'unknown error')}"
+                )
+    report.append(f"Reservations: {added} added, {len(errors)} failed.")
+    report.extend(f"Reservation {e}" for e in errors)
+
+    if subnets_to_declare:
+        new_map = dict(extensions.SUBNET6_MAP)
+        for subnet_id, info in subnets_to_declare.items():
+            new_map = __config.subnets6_with(new_map, subnet_id, info["name"], info["cidr"], None)
+        try:
+            __config.write_subnets6_config(new_map)
+            report.append(f"{_plural(len(subnets_to_declare), 'IPv6 subnet')} registered with Jen.")
+        except ValueError as e:
+            report.append(f"Subnets were added to Kea, but Jen's own record could not be saved: {e}")
+
+    entry["state"] = "complete"
+    _WIN_IMPORT_PLANS.pop(token, None)
+    session.pop("win_import_token", None)
+    __user.audit(
+        _import_src(entry)["audit"],
+        "apply",
+        f"{_plural(len(subnets_to_declare), 'subnet')}, {_plural(added, 'reservation')}",
+    )
+    return report
+
+
 @bp.route("/subnets/import-windows/apply", methods=["POST"], defaults={"source": "windows"})
 @bp.route("/subnets/import-isc/apply", methods=["POST"], defaults={"source": "isc"})
+@bp.route("/subnets/import-isc6/apply", methods=["POST"], defaults={"source": "isc6"})
+@bp.route("/subnets/import-windows6/apply", methods=["POST"], defaults={"source": "windows6"})
 @login_required
 @_superadmin_required
 @_recent_auth_required(
     minutes=10
 )  # Q203 AS2: it writes the daemon's whole config file and restarts it - the gate every other writer of that file carries
 def import_windows_apply(source):
-    token, entry = _get_import_plan()
+    # (Q285) the apply step of either family: the URL's source picks the daemon and what finishes the import; every check and every sentence is one
+    family = _import_family(source)
+    token, entry = _get_import_plan(family)
     src = _import_src(entry, source)
-    review_url = url_for("subnets.import_windows_review", source=src["key"])
+    service = src["service"]
+    finish = _finish_import6 if family == "v6" else _finish_windows_import
+    review_url = url_for(src["review_endpoint"], source=src["key"])
     if entry is None or entry.get("selections") is None:
         flash(f"Your {src['label']} import expired — upload the {src['file']} again.", "error")
         return redirect(url_for(src["upload_endpoint"]))
@@ -3407,11 +3554,11 @@ def import_windows_apply(source):
         flash("Preview the import — with a passing config test — before applying it.", "error")
         return redirect(review_url)
 
-    primary = __changeset.first_write_target("dhcp4")  # (Q218 BH6 h, AC27)
+    primary = __changeset.first_write_target(service)  # (Q218 BH6 h, AC27)
     if primary is None:
-        flash(NO_IMPORT_TARGET, "error")
+        flash(_NO_DHCP6_TARGET if family == "v6" else NO_IMPORT_TARGET, "error")
         return redirect(review_url)
-    kind = __changeset._transport(primary, "dhcp4")
+    kind = __changeset._transport(primary, service)
     if entry.get("preview_kind", "file") != kind:
         flash(
             f"{_import_target_name(primary)}'s write mode changed since you previewed this import — preview it again.",
@@ -3419,7 +3566,7 @@ def import_windows_apply(source):
         )
         return redirect(review_url)
 
-    live_cfg, live_sha = __host.read_via_transport(primary, "dhcp4")
+    live_cfg, live_sha = __host.read_via_transport(primary, service)
     if live_cfg is None:
         flash(f"Could not read the Kea configuration of {_import_target_name(primary)}.", "error")
         return redirect(review_url)
@@ -3436,7 +3583,7 @@ def import_windows_apply(source):
             with __changeset.change_lock():
                 apply_result = __api.apply(
                     primary,
-                    "dhcp4",
+                    service,
                     entry["candidate_cfg"],
                     entry["preview_sha"],
                     f"{src['label']} import",
@@ -3456,7 +3603,7 @@ def import_windows_apply(source):
             if apply_result.get("needs_hands"):
                 noted = __changeset.record_attention(
                     primary.get("id"),
-                    "dhcp4",
+                    service,
                     f"{src['label']} import",
                     "config-api-unverified",
                     server_name=primary.get("name", ""),
@@ -3473,14 +3620,14 @@ def import_windows_apply(source):
             return redirect(review_url)
         entry["report"].append(f"{_import_target_name(primary)} took the change live; no restart.")
         __changeset.resolve_attention(
-            primary.get("id"), "dhcp4", categories=("config-api-unverified", "config-restart-failed")
+            primary.get("id"), service, categories=("config-api-unverified", "config-restart-failed")
         )
-        report = _finish_windows_import(token, entry)
+        report = finish(token, entry)
         return render_template("import_windows_result.html", report=report, src=src)
 
     apply_result = __host.apply_config(
         primary,
-        "dhcp4",
+        service,
         entry["candidate_cfg"],
         expect_sha256=entry["preview_sha"],
         summary=f"{src['label']} import",
@@ -3493,9 +3640,9 @@ def import_windows_apply(source):
         return redirect(review_url)
 
     report = entry["report"]
-    restart = __host.service_action(primary, "dhcp4", "restart")
+    restart = __host.service_action(primary, service, "restart")
     if restart.get("waited"):
-        flash(__host.waited_sentence(_import_target_name(primary), "kea-dhcp4", restart["waited"]), "warning")
+        flash(__host.waited_sentence(_import_target_name(primary), f"kea-{service}", restart["waited"]), "warning")
     if not restart["ok"]:
         # Config is live on disk but Kea hasn't picked it up — don't add
         # reservations against a server that may still be serving the OLD
@@ -3514,7 +3661,7 @@ def import_windows_apply(source):
         # Q204 AT7: and the answer is read - the restore says so when the store refused ("Jen could not record that the daemon is unproved"), and so does the import, in the flash and in the report
         stored = __changeset.record_attention(
             primary.get("id"),
-            "dhcp4",
+            service,
             f"{src['label']} import",
             "config-restart-failed",
             server_name=primary.get("name", ""),
@@ -3536,14 +3683,16 @@ def import_windows_apply(source):
         )
         return render_template("import_windows_result.html", report=report, restart_failed=True, src=src)
     report.append(f"Kea restarted on {_import_target_name(primary)}.")
-    __changeset.resolve_attention(primary.get("id"), "dhcp4", categories=("config-restart-failed",))
+    __changeset.resolve_attention(primary.get("id"), service, categories=("config-restart-failed",))
 
-    report = _finish_windows_import(token, entry)
+    report = finish(token, entry)
     return render_template("import_windows_result.html", report=report, src=src)
 
 
 @bp.route("/subnets/import-windows/apply-reservations", methods=["POST"], defaults={"source": "windows"})
 @bp.route("/subnets/import-isc/apply-reservations", methods=["POST"], defaults={"source": "isc"})
+@bp.route("/subnets/import-isc6/apply-reservations", methods=["POST"], defaults={"source": "isc6"})
+@bp.route("/subnets/import-windows6/apply-reservations", methods=["POST"], defaults={"source": "windows6"})
 @login_required
 @_superadmin_required
 def import_windows_apply_reservations(source):
@@ -3557,10 +3706,14 @@ def import_windows_apply_reservations(source):
     that Kea's daemon never restarted onto the new config, so someone
     could have hand-edited or otherwise changed the file again in the
     meantime — adding reservations against a config that isn't the one
-    that was just applied would be worse than not adding them yet."""
-    token, entry = _get_import_plan()
+    that was just applied would be worse than not adding them yet.
+
+    (Q285) The retry step of either family: the URL's source picks the daemon."""
+    family = _import_family(source)
+    token, entry = _get_import_plan(family)
     src = _import_src(entry, source)
-    review_url = url_for("subnets.import_windows_review", source=src["key"])
+    service = src["service"]
+    review_url = url_for(src["review_endpoint"], source=src["key"])
     if entry is None or entry.get("reservation_rows") is None:
         flash(f"Your {src['label']} import expired — upload the {src['file']} again.", "error")
         return redirect(url_for(src["upload_endpoint"]))
@@ -3568,7 +3721,7 @@ def import_windows_apply_reservations(source):
         flash("The imported config hasn't been applied yet — use Apply.", "error")
         return redirect(review_url)
 
-    primary = __changeset.first_write_target("dhcp4")  # (Q218 BH6 h, AC27) the server the import was applied to
+    primary = __changeset.first_write_target(service)  # (Q218 BH6 h, AC27) the server the import was applied to
     if primary is None or not primary.get("ssh_host"):
         flash(
             f"{primary.get('name') if primary else 'The first server that takes changes'} needs an SSH host before you can add reservations (this step is file-only).",
@@ -3577,9 +3730,9 @@ def import_windows_apply_reservations(source):
         return redirect(
             review_url
         )  # (the retry exists for a failed RESTART: an import applied over the API has none, so this step is file-only)
-    live_cfg, live_sha = __host.read_config_versioned(primary, "dhcp4")
+    live_cfg, live_sha = __host.read_config_versioned(primary, service)
     if live_cfg is None:
-        flash(f"Could not read the kea-dhcp4.conf of {_import_target_name(primary)}.", "error")
+        flash(f"Could not read the kea-{service}.conf of {_import_target_name(primary)}.", "error")
         return redirect(review_url)
     if live_sha != entry.get("applied_sha"):
         flash(
@@ -3589,5 +3742,165 @@ def import_windows_apply_reservations(source):
         )
         return redirect(review_url)
 
-    report = _finish_windows_import(token, entry)
+    report = (_finish_import6 if family == "v6" else _finish_windows_import)(token, entry)
     return render_template("import_windows_result.html", report=report, src=src)
+
+
+# ── the import wizard for kea-dhcp6 (Q285, 7.4.0) ────────────────────────────
+#
+# The five steps of the IPv4 wizard (upload, review, preview, apply, and the retry of the reservations after a restart that failed) for a `dhcpd6.conf` and for the
+# `<IPv6>` section of a Windows export. Every route is superadmin only and answers 404 while Jen's IPv6 switch is off; apply carries the recent-auth gate the IPv4
+# apply carries. The preview, the apply and the retry are the IPv4 route functions under IPv6 URLs of their own (`_import_family` reads the family from the URL's source):
+# the candidate is read from, tested on and written to the first server that takes a change to kea-dhcp6, the way the IPv4 wizard writes kea-dhcp4.
+
+
+def _import6_upload_page(template, src):
+    target = __changeset.first_write_target("dhcp6")
+    return render_template(
+        template,
+        src=src,
+        import_target_name=_import_target_name(target),
+        import_target_named=bool((target or {}).get("name")),
+        import_target_transport=__changeset._transport(target, "dhcp6") if target else "off",
+        no_target=None if target else _NO_DHCP6_TARGET,
+        unchecked=__win6.UNCHECKED,
+    )
+
+
+def _import6_file(field, upload_endpoint, what):
+    """`(bytes, None)` of the uploaded file, or `(None, the redirect)` with the reason flashed."""
+    file = request.files.get(field)
+    if not file or not file.filename:
+        flash("No file selected.", "error")
+        return None, redirect(url_for(upload_endpoint))
+    data = file.read(_WIN_IMPORT_MAX_BYTES + 1)
+    if len(data) > _WIN_IMPORT_MAX_BYTES:
+        flash(f"That file is larger than the 5 MB limit for {what}.", "error")
+        return None, redirect(url_for(upload_endpoint))
+    return data, None
+
+
+@bp.route("/subnets/import-isc6", methods=["GET", "POST"])
+@login_required
+@_superadmin_required
+def import_isc6():
+    _require_ipv6()
+    _prune_win_import_plans()
+    src = _IMPORT_SOURCES["isc6"]
+    if request.method == "GET":
+        return _import6_upload_page("import_isc6.html", src)
+    data, refused = _import6_file("conf_file", "subnets.import_isc6", "a dhcpd6.conf")
+    if refused is not None:
+        return refused
+    plan = __isc6.parse_config6(data)
+    if not plan.scopes:
+        flash(
+            "No `subnet6 prefix/length { ... }` declarations found in that file. Is it a dhcpd6.conf? "
+            + (plan.warnings[0] if plan.warnings else ""),
+            "error",
+        )
+        return redirect(url_for("subnets.import_isc6"))
+    _store_import_plan(plan, "isc6")
+    __user.audit(
+        src["audit"],
+        "upload",
+        f"{_plural(len(plan.scopes), 'subnet')} parsed, {_plural(len(plan.warnings), 'warning')}",
+    )
+    return redirect(url_for("subnets.import6_review", source="isc6"))
+
+
+@bp.route("/subnets/import-windows6", methods=["GET", "POST"])
+@login_required
+@_superadmin_required
+def import_windows6():
+    _require_ipv6()
+    _prune_win_import_plans()
+    src = _IMPORT_SOURCES["windows6"]
+    if request.method == "GET":
+        return _import6_upload_page("import_windows6.html", src)
+    data, refused = _import6_file("xml_file", "subnets.import_windows6", "a DHCP export")
+    if refused is not None:
+        return refused
+    try:
+        plan = __win6.parse_export6(data)
+    except Exception as e:
+        logger.warning(f"Windows DHCP export (IPv6) failed to parse: {type(e).__name__}")
+        flash(
+            "Could not parse that file as a Windows DHCP export. It must be the XML that Export-DhcpServer wrote.",
+            "error",
+        )
+        return redirect(url_for("subnets.import_windows6"))
+    if not plan.scopes:
+        flash("That export holds no IPv6 scope, so there is nothing to import for kea-dhcp6.", "error")
+        return redirect(url_for("subnets.import_windows6"))
+    _store_import_plan(plan, "windows6")
+    __user.audit(
+        src["audit"], "upload", f"{_plural(len(plan.scopes), 'scope')} parsed, {_plural(len(plan.warnings), 'warning')}"
+    )
+    return redirect(url_for("subnets.import6_review", source="windows6"))
+
+
+def _suggested_subnet_names6(plan):
+    """`{Scope6.key: {"id", "name"}}`: the next free ids of the IPv6 numbering (kea-dhcp6's own ids and `[subnets6]`), never an IPv4 id."""
+    existing = set(__kea6.get_layout6()["ids"]) | set(extensions.SUBNET6_MAP.keys())
+    next_id = max(existing, default=0) + 1
+    out = {}
+    for scope in plan.scopes:
+        name = __win._sanitize_subnet_name(scope.name, next_id)
+        out[scope.key] = {"id": next_id, "name": name[:64] or scope.prefix}
+        next_id += 1
+    return out
+
+
+def _read_review_form6(plan, form):
+    """`_read_review_form` for a Plan6: the rows are named by `Scope6.key`."""
+    subnet_names = {}
+    selected = {}
+    for scope in plan.scopes:
+        selected[scope.key] = form.get(f"include_{scope.key}") == "1"
+        chosen = __whole(form.get(f"id_{scope.key}", "").strip())
+        subnet_names[scope.key] = {"id": chosen, "name": form.get(f"name_{scope.key}", "").strip() or scope.name}
+    selections = {"scopes": selected, "server_options": form.get("server_options") == "1"}
+    selections["classes"] = form.get("classes") == "1" if plan.classes else True
+    return subnet_names, selections
+
+
+@bp.route("/subnets/import-isc6/review", defaults={"source": "isc6"})
+@bp.route("/subnets/import-windows6/review", defaults={"source": "windows6"})
+@login_required
+@_superadmin_required
+def import6_review(source):
+    _require_ipv6()
+    token, entry = _get_import_plan("v6")
+    src = _import_src(entry, source)
+    if entry is None:
+        src = _IMPORT_SOURCES[source]
+        flash(f"Your {src['label']} import expired or was never started. Upload the {src['file']} again.", "error")
+        return redirect(url_for(src["upload_endpoint"]))
+    plan = entry["plan"]
+    suggested = _suggested_subnet_names6(plan)
+    rows = []
+    for scope in plan.scopes:
+        mapped = __d6.scope_to_subnet6(scope, suggested[scope.key]["id"])
+        rows.append(
+            {
+                "scope": scope,
+                "suggested_id": suggested[scope.key]["id"],
+                "suggested_name": suggested[scope.key]["name"],
+                "pool_count": len(mapped.subnet.get("pools") or []),
+                "pd_count": len(mapped.subnet.get("pd-pools") or []),
+                "option_count": len(mapped.subnet.get("option-data") or []),
+                "reservation_count": len(scope.reservations),
+                "guard_count": len(mapped.pool_guards) + len(mapped.pd_guards),
+                "preferred": mapped.subnet.get("preferred-lifetime"),
+                "valid": mapped.subnet.get("valid-lifetime"),
+            }
+        )
+    return render_template(
+        "import6_review.html",
+        plan=plan,
+        rows=rows,
+        server_options_count=len(plan.server_options),
+        src=src,
+        class_names=[c.name for c in plan.classes],
+    )

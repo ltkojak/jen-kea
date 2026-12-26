@@ -1,0 +1,297 @@
+{% extends "base.html" %}
+{% from '_investigate.html' import investigate_link %}
+{% block title %}Presence{% endblock %}
+{% block content %}
+
+<style>
+/* static declarations live here, not in inline style attributes (docs/ui.md); a plugin page has no
+   shared stylesheet hook, so the page carries its own block */
+.pr-card-flush{padding:0}
+.pr-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:500;align-items:center;justify-content:center}
+.pr-dialog{overflow-y:auto;max-height:90vh}
+.pr-dialog-track{width:min(440px,94vw)}
+.pr-dialog-sink{width:min(460px,94vw)}
+.pr-hidden{display:none}
+/* v1.2.9 - the Publish To card: its heading and its add button in one header row, one sentence under it */
+.pr-card-head{padding:16px 20px 0;margin-bottom:6px}
+.pr-card-note{padding:0 20px;margin-bottom:14px}
+.pr-empty{padding:20px;text-align:center}
+@media screen and (max-width: 768px){
+.pr-card-head{padding:14px 14px 0}
+.pr-card-note{padding:0 14px}
+}
+{% if not rows %}
+/* v1.2.9 - the card of first steps, shown in place of an empty table */
+.first-run h3{font-size:15px;margin-bottom:12px}
+.first-run ol{padding-left:22px}
+.first-run li{margin-bottom:10px;line-height:1.6}
+.first-run li:last-child{margin-bottom:0}
+.first-run .btn{margin-left:8px}
+{% endif %}
+</style>
+
+<div class="page-header flex items-center between wrap gap-3">
+    <div>
+        <h1>{{ icon("wifi", "ico-lg") }} Presence</h1>
+        <p>Publishes tracked devices' online/offline state to Home Assistant, MQTT, or any HTTP endpoint.</p>
+    </div>
+    {% if is_admin %}
+    <button type="button" id="pr-add-btn" class="btn btn-primary" data-pr-open="pr-add-modal">{{ icon("plus") }} Track Device</button>
+    {% endif %}
+</div>
+
+{% if ipv6_enabled %}
+<div class="alert alert-info">{{ icon("info") }} Presence tracks IPv4-identified devices only.</div>
+{% endif %}
+
+{% if not rows %}
+{# v1.2.9 - nothing tracked yet: the first steps, in place of an empty table #}
+<div class="card first-run">
+    <h3>Getting started</h3>
+    <ol>
+        {% if is_superadmin %}
+        <li>Add a destination first, if the state should go to Home Assistant, an MQTT broker or an HTTP address: a destination is sent only the changes that happen after it was added.
+            <button type="button" class="btn btn-sm btn-secondary" data-pr-open="pr-add-sink-modal">{{ icon("plus") }} Add Destination</button>
+            Then track a device here, or use "Track presence" on any Lease or Device row.
+            <button type="button" class="btn btn-sm btn-primary" data-pr-open="pr-add-modal">{{ icon("plus") }} Track Device</button></li>
+        {% elif is_admin %}
+        <li>Track a device here, or use "Track presence" on any Lease or Device row.
+            <button type="button" class="btn btn-sm btn-primary" data-pr-open="pr-add-modal">{{ icon("plus") }} Track Device</button>
+            A superadmin adds the destinations under Publish To, and a destination is sent only the changes that happen after it was added.</li>
+        {% else %}
+        <li>Track a device. <span class="muted">Tracking a device needs an admin.</span></li>
+        {% endif %}
+        <li>Jen then watches each tracked device's DHCP lease and, on the networks the Jen host is attached to, checks every five minutes whether the device still answers; each change between online and offline is sent to every destination that is not paused.</li>
+    </ol>
+</div>
+{% else %}
+<div class="card pr-card-flush">
+<div class="table-wrap">
+<table class="rowlist">
+    <thead><tr>
+        <th>Device</th>
+        <th>Status</th>
+        <th>Since</th>
+        <th></th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr>
+        <td data-m="primary">
+            {{ r.label or r.mac }}
+            {% if r.label %}<span class="small muted mono">({{ r.mac }})</span>{% endif %}
+            {% if r.subnet_name %}<span class="small muted">{{ r.subnet_name }}</span>{% endif %}
+            {% if r.now_in %}<span class="small muted">now in {{ r.now_in }}</span>{% endif %}
+        </td>
+        <td data-m="badge">
+            {% if r.online %}<span class="ok">{{ icon("circle-check") }} Online</span>
+            {% elif r.online is none %}<span class="muted">{{ icon("circle") }} Unknown</span>
+            {% else %}<span class="bad">{{ icon("circle-x") }} Offline</span>{% endif %}
+            {% if r.lease_based %}<span class="small muted" title="This device is not on a segment the Jen host is attached to, so its state follows DHCP lease events only.">lease-based</span>{% endif %}
+        </td>
+        <td class="small muted" data-m="hide">{{ r.since | utcfmt if r.since else '—' }}</td>
+        <td data-m="trailing">
+            {{ investigate_link(r.mac, "icon") }}
+            {% if is_admin %}
+            {% if move_choices %}
+            <form method="POST" action="{{ url_for('presence.move_subnet', mac=r.mac) }}" class="contents"
+                  data-confirm="Move {{ r.label or r.mac }} to the subnet you picked?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <select name="subnet_id" aria-label="Move to subnet">{% for c in move_choices %}<option value="{{ c.id }}"{% if c.id == r.subnet_id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>
+                <button type="submit" class="btn btn-sm btn-secondary" title="Move to this subnet">Move</button>
+            </form>
+            {% endif %}
+            <form method="POST" action="{{ url_for('presence.untrack', mac=r.mac) }}" class="contents"
+                  data-confirm="Stop tracking {{ r.label or r.mac }}?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-sm btn-secondary bad" title="Untrack" aria-label="Untrack">{{ icon("trash") }}</button>
+            </form>
+            {% endif %}
+        </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+</div>
+{% endif %}
+
+{% if is_admin %}
+{# v1.2.9 - "Sinks" is now "Publish To": the heading and the add button share the card's header, and one sentence says what a destination is #}
+<div class="card pr-card-flush">
+<div class="card-header pr-card-head">
+    <h2 class="card-title">Publish To</h2>
+    {% if is_superadmin %}
+    <button type="button" id="pr-add-sink-btn" class="btn btn-sm btn-secondary" data-pr-open="pr-add-sink-modal">{{ icon("plus") }} Add Destination</button>
+    {% endif %}
+</div>
+<p class="small muted pr-card-note">Each tracked device's online or offline state is sent to every destination here that is not paused (Home Assistant, an MQTT broker or an HTTP address); with no destination the state is still recorded and shown on this page, and nothing is sent.{% if not is_superadmin %} A destination receives every tracked device's state, so only a superadmin can add, change or remove one.{% endif %}</p>
+{% if not sinks %}
+<p class="muted pr-empty">No destination yet.</p>
+{% else %}
+<div class="table-wrap">
+<table class="rowlist">
+    <thead><tr>
+        <th>Destination</th>
+        <th>Type</th>
+        <th></th>
+    </tr></thead>
+    <tbody>
+    {% for s in sinks %}
+    <tr>
+        <td data-m="primary">
+            {{ s.name }}
+            {% if not s.enabled %}<span class="badge">paused</span>{% endif %}
+            {% if s.last_error %}<span class="bad small" title="{{ s.last_error }}">{{ icon("triangle-alert") }}</span>{% endif %}
+        </td>
+        <td data-m="hide">{{ {'ha_webhook': 'Home Assistant webhook', 'mqtt': 'MQTT', 'http': 'Generic HTTP'}[s.kind] }}</td>
+        <td data-m="trailing">
+            {% if is_superadmin %}
+            <div class="flex gap-1 items-center">
+                <form method="POST" action="{{ url_for('presence.test_sink', sink_id=s.id) }}" class="contents">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm btn-secondary" title="Send a test message">Send Test</button>
+                </form>
+                <form method="POST" action="{{ url_for('presence.toggle_sink', sink_id=s.id) }}" class="contents">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm btn-secondary">{{ 'Pause' if s.enabled else 'Enable' }}</button>
+                </form>
+                <form method="POST" action="{{ url_for('presence.delete_sink', sink_id=s.id) }}" class="contents"
+                      data-confirm="Remove {{ s.name }}?" data-confirm-label="Remove">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm btn-secondary bad">{{ icon("trash") }}</button>
+                </form>
+            </div>
+            {% endif %}
+        </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{% endif %}
+</div>
+{% endif %}
+
+{% if is_admin %}
+<div id="pr-add-modal" class="pr-modal">
+<div class="card pr-dialog pr-dialog-track">
+    <div class="flex between items-center mb-3">
+        <h3>{{ icon("plus") }} Track Device</h3>
+        <button id="pr-add-close-btn" class="btn btn-sm btn-secondary" aria-label="Close">{{ icon("x") }}</button>
+    </div>
+    <form method="POST" action="{{ url_for('presence.track') }}" id="pr-add-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+            <label>MAC address</label>
+            <input type="text" name="mac" id="pr-mac" list="pr-candidates" class="mono" placeholder="aa:bb:cc:dd:ee:ff" required autocapitalize="off" autocomplete="off" spellcheck="false">
+            <datalist id="pr-candidates">
+                {% for c in candidates %}
+                <option value="{{ c.mac }}">{{ c.label or c.mac }}</option>
+                {% endfor %}
+            </datalist>
+        </div>
+        <div class="form-group">
+            <label>Label <span class="small muted">(optional)</span></label>
+            <input type="text" name="label" id="pr-label" maxlength="100" autocomplete="off">
+        </div>
+        <div class="flex gap-2 mt-3">
+            <button type="submit" class="btn btn-primary">Track Device</button>
+            <button type="button" id="pr-add-cancel-btn" class="btn btn-secondary">Cancel</button>
+        </div>
+    </form>
+</div>
+</div>
+
+{% endif %}
+{% if is_superadmin %}
+<div id="pr-add-sink-modal" class="pr-modal">
+<div class="card pr-dialog pr-dialog-sink">
+    <div class="flex between items-center mb-3">
+        <h3>{{ icon("plus") }} Add Destination</h3>
+        <button id="pr-add-sink-close-btn" class="btn btn-sm btn-secondary" aria-label="Close">{{ icon("x") }}</button>
+    </div>
+    <form method="POST" action="{{ url_for('presence.add_sink') }}" id="pr-add-sink-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+            <label>Name</label>
+            <input type="text" name="name" maxlength="100" required autocomplete="off">
+        </div>
+        <div class="form-group">
+            <label>Type</label>
+            <select name="kind" id="pr-sink-kind">
+                <option value="ha_webhook">Home Assistant webhook</option>
+                <option value="mqtt">MQTT</option>
+                <option value="http">Generic HTTP</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label id="pr-url-label">URL</label>
+            <input type="text" name="url" id="pr-url" autocomplete="off" placeholder="https://ha.local:8123/api/webhook/xyz">
+            <div class="form-hint" id="pr-url-hint">http:// or https://. An MQTT password needs a user name in the URL (mqtt://user@host:1883); a password typed into the URL is moved to the encrypted credential.</div>
+        </div>
+        <div class="form-group" id="pr-credential-group">
+            <label id="pr-credential-label">Bearer token <span class="small muted">(optional)</span></label>
+            <input type="password" name="credential" autocomplete="new-password">
+            <div class="form-hint">Stored encrypted; never shown again once saved.</div>
+        </div>
+        <div class="form-group pr-hidden" id="pr-mqtt-fields">
+            <label>Topic prefix</label>
+            <input type="text" name="topic_prefix" value="jen/presence" autocomplete="off">
+            <label class="flex items-center gap-1 mt-2"><input type="checkbox" name="retain" checked> Retain messages</label>
+            <label class="flex items-center gap-1"><input type="checkbox" name="discovery"> Send Home Assistant MQTT discovery messages</label>
+        </div>
+        <div class="flex gap-2 mt-3">
+            <button type="submit" class="btn btn-primary">Add Destination</button>
+            <button type="button" id="pr-add-sink-cancel-btn" class="btn btn-secondary">Cancel</button>
+        </div>
+    </form>
+</div>
+</div>
+{% endif %}
+
+<script nonce="{{ csp_nonce }}">
+function _prModal(id, show) {
+    document.getElementById(id).style.display = show ? 'flex' : 'none';
+}
+{% if is_admin %}
+var PR_CANDIDATES = {{ candidates|tojson }};
+// v1.2.9 - every button that opens a dialog names it in data-pr-open (the header's, the Publish To card's, the first steps')
+document.querySelectorAll('[data-pr-open]').forEach(function(btn) {
+    btn.addEventListener('click', function() { _prModal(btn.getAttribute('data-pr-open'), true); });
+});
+document.getElementById('pr-add-close-btn').addEventListener('click', function() { _prModal('pr-add-modal', false); });
+document.getElementById('pr-add-cancel-btn').addEventListener('click', function() { _prModal('pr-add-modal', false); });
+document.getElementById('pr-add-modal').addEventListener('click', function(e) { if (e.target === this) _prModal('pr-add-modal', false); });
+document.getElementById('pr-mac').addEventListener('input', function() {
+    var match = PR_CANDIDATES.find(function(c) { return c.mac === this.value; }.bind(this));
+    if (!match) return;
+    var labelField = document.getElementById('pr-label');
+    if (!labelField.value) labelField.value = match.label || '';
+});
+
+{% endif %}
+{% if is_superadmin %}
+document.getElementById('pr-add-sink-close-btn').addEventListener('click', function() { _prModal('pr-add-sink-modal', false); });
+document.getElementById('pr-add-sink-cancel-btn').addEventListener('click', function() { _prModal('pr-add-sink-modal', false); });
+document.getElementById('pr-add-sink-modal').addEventListener('click', function(e) { if (e.target === this) _prModal('pr-add-sink-modal', false); });
+document.getElementById('pr-sink-kind').addEventListener('change', function() {
+    var isMqtt = this.value === 'mqtt';
+    document.getElementById('pr-mqtt-fields').classList.toggle('pr-hidden', !isMqtt);
+    document.getElementById('pr-url-label').textContent = isMqtt ? 'MQTT URL' : 'URL';
+    document.getElementById('pr-url').placeholder = isMqtt ? 'mqtt://user@host:1883' : 'https://ha.local:8123/api/webhook/xyz';
+    document.getElementById('pr-credential-label').textContent = isMqtt ? 'MQTT password (optional)' : 'Bearer token (optional)';
+});
+
+{% endif %}
+{% if is_admin %}
+document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+        _prModal('pr-add-modal', false);
+        {% if is_superadmin %}_prModal('pr-add-sink-modal', false);{% endif %}
+    }
+});
+{% endif %}
+</script>
+
+{% endblock %}

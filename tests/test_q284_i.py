@@ -1,7 +1,7 @@
 """
 tests/test_q284_i.py
 ─────────────────────
-Q284, the investigation lane: what the pass on 7.4.0-beta.4 found in investigation logging for two daemons.
+Q284, the investigation lane: what the pass on Q283 (commit 9909a599, never tagged) found in investigation logging for two daemons.
 
   I1 (FB)  kea-dhcp6's sessions are stored in a setting of their own (`investigation_logging6`), so the release before this one, and the stable one, read
            `investigation_logging` as their own record: no kea-dhcp6 entry, nothing refused. The two older readers are run here, from the text `git show` gave.
@@ -99,7 +99,7 @@ class TestTheOlderReleasesReadTheRecordAsTheirOwn:
 
     @pytest.mark.parametrize("release", RELEASES)
     def test_control_the_shape_this_release_replaced_is_what_the_older_reader_trips_on(self, v6, release):
-        """The measurement measures: the record as 7.4.0-beta.4 stored it (one setting, the daemon in the key) is read by the older code as a session of a server
+        """The measurement measures: the record as Q283 (commit 9909a599, never released) stored it (one setting, the daemon in the key) is read by the older code as a session of a server
         `1:dhcp6` - an entry it holds every later write against."""
         assert inv.turn_on(v6.servers[0], 15, service="dhcp6")["ok"]
         entry = json.loads(v6.store[inv.RECORD6_KEY])["servers"]["1"]

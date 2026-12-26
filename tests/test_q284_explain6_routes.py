@@ -97,7 +97,9 @@ class TestASiblingSubnetTheAccountCannotSee:
         for secret in SECRETS:
             assert secret not in text, secret
         assert HIDDEN_SENTENCE in text
-        assert "The client is UNKNOWN." in text and "The client is KNOWN." not in text
+        # (Q285, IM) the hidden sibling was not read and a reservation there makes the client KNOWN: UNKNOWN is no longer stated as a fact, for either client
+        assert "Jen cannot tell whether the client is KNOWN." in text
+        assert "The client is UNKNOWN." not in text and "The client is KNOWN." not in text
 
     def test_the_two_clients_read_the_same_to_a_limited_account(self, client, db, world6, monkeypatch):
         monkeypatch.setattr("jen.routes.explain.dhcp6_config", lambda force=False: campus())
@@ -136,7 +138,7 @@ class TestASiblingSubnetTheAccountCannotSee:
 
     def test_pool_used6_reads_nothing_outside_visible(self, world6):
         pool = {"pool": "2001:db8:b::/64"}
-        assert ctx.pool_used6(8, "na", pool)["leased"] == 1
+        assert ctx.pool_used6(8, "na", pool, None)["leased"] == 1
         assert ctx.pool_used6(8, "na", pool, {8})["leased"] == 1
         assert ctx.pool_used6(8, "na", pool, {7}) is None
 

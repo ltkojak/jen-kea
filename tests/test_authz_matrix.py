@@ -1052,11 +1052,29 @@ PLUGIN_ROUTE_ALLOWLIST = {
             "_api_list_entries",
             "_api_save_entry",
             "_api_next_free",
+            # (Q285 lane 11) the IPv6 prefix view: an IPv6 subnet id in the URL, judged with `can_access_subnet6`
+            # (`_subnet6_or_404`) or, for a key, `api_key_can_access_subnet6` (`_api_subnet6`); 404 while IPv6 is off
+            "prefix_detail",
+            "export6_csv",
+            "save_entry6",
+            "delete_entry6",
+            "import6_preview",
+            "import6_commit",
+            "_api_prefix",
         )
     },
     **{
         f"network-discovery:{fn}": _PLUGIN_SUBNET_URL
-        for fn in ("index", "start_scan", "set_schedule", "results", "export_results", "mark_known", "api_scan_status")
+        for fn in (
+            "index",
+            "start_scan",
+            "set_schedule",
+            "results",
+            "export_results",
+            "mark_known",
+            "api_scan_status",
+            "passive6",
+        )
     },
 }
 

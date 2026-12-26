@@ -203,7 +203,7 @@ class TestVersion:
         assert code == 0
         assert out["ok"] is True
         assert out["helper_version"] == helper.HELPER_VERSION == 7
-        assert out["helper_build"] == helper.HELPER_BUILD == 25
+        assert out["helper_build"] == helper.HELPER_BUILD == 26
         assert out["python"].count(".") == 2
         assert err.startswith("jen-kea-helper: version ok")
 
@@ -721,7 +721,7 @@ class TestConfigLoadedOp:
 
     def test_the_op_is_in_the_table_and_the_build_is_24(self, helper):
         assert helper._OPS["config-loaded"] is helper.op_config_loaded
-        assert helper.HELPER_BUILD == 25 and len(helper._OPS) == 18
+        assert helper.HELPER_BUILD == 26 and len(helper._OPS) == 18
 
 
 class TestConfigLoadedForKeaDhcp6:

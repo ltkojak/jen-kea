@@ -217,6 +217,11 @@ CALLERS = {
     ): "the original as `reservation-get` gave it, put back",
     ("jen/routes/reservations.py", "import_reservations6", "kea_add6"): "`reservation6`: no option",
     ("jen/services/reservations6_ops.py", "add6", "kea_add6"): "`reservation6`: no option",
+    (
+        "jen/routes/subnets.py",
+        "_finish_import6",
+        "kea_add6",
+    ): "(Q285) the IPv6 importers' row with its `option-data` taken off: no option reaches the database (the report says how many were left out)",
 }
 FILE_FORM_CALLERS = {("jen/routes/subnets.py", "_finish_windows_import", "kea_add")}
 
@@ -398,6 +403,13 @@ REVIEWED_SENT = {
         "calls": ["__writes.kea_add(sent)"],
         "made": [
             'sent=(dict(res,**{"option-data":__opts.database_form(res["option-data"])})ifres.get("option-data")elseres)'
+        ],
+    },
+    ("jen/routes/subnets.py", "_finish_import6"): {
+        "calls": ["__writes6.kea_add6(sent)"],
+        "made": [
+            'dropped=sum(1forresinreservation_rowsifres.get("option-data"))',
+            'sent={k:vfork,vinres.items()ifk!="option-data"}',
         ],
     },
     ("jen/services/dbexport.py", "_restore_kea_api_rows"): {

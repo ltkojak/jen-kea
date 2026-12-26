@@ -351,19 +351,17 @@ class TestAWriteTimeoutIsNeverOk:
         assert result["code"] == "unverified" and not result["ok"] and result["needs_hands"]
         assert "file may not carry" in result["detail"]
 
-    def test_a_set_that_was_applied_and_then_no_answer_is_not_sent_again_and_the_settlement_finishes_it(
+    def test_a_set_that_was_applied_and_then_no_answer_is_asked_with_the_document_the_daemon_shows(
         self, fake, server, store, service
     ):
-        """(Q284, S1) It was `..._is_sent_again_and_continues`: the daemon's digest moved between the attempts, and Jen cannot tell its own lost answer from somebody's change, so no second
-        set is sent. The record stays and the settlement, which asks Kea, finishes it."""
+        """(Q284, S1) It was `..._is_sent_again_and_continues`: the daemon's digest moved between the attempts, and Jen cannot tell its own lost answer from somebody's change by a digest, so the
+        CANDIDATE is not sent again. (Q285, HJ) It ended there, `unverified`, and in a change set the servers before this one were rolled back while this one kept the change. The daemon shows
+        the change and nothing else, so it is sent the document it shows, and Kea's answer to that set finishes the change in this request."""
         _hang_once(fake, "config-set", "after")
-        result, _c, digest = _apply(server, service)
-        assert result["code"] == "unverified" and result["needs_hands"] and not result["ok"], result
-        assert result["before_hash"] == digest != result["after_hash"]
-        assert fake.running["valid-lifetime"] == 7200 and fake.commands.count("config-set") == 1
-        assert "config-write" not in fake.commands and store.pending(SID, service) is not None
-        lines, settled = api.settle_pending(server, service)
-        assert settled and "finished" in lines[0] and fake.file == fake.running, lines
+        result, _c, _digest = _apply(server, service)
+        assert result["ok"] and not result.get("needs_hands"), result
+        assert fake.running["valid-lifetime"] == 7200 and fake.commands.count("config-set") == 2
+        assert fake.file == fake.running and store.pending(SID, service) is None
 
 
 def _clock_world(monkeypatch, fake, store, server, service, build=None):
@@ -1809,25 +1807,24 @@ class TestOnlyAnAnswerToAConfigSetIsAProof:
         assert fake.running["valid-lifetime"] == 7200, "the daemon shows the change"
         # (Q284, S1) it was `noanswer` after every attempt: the digest moved after the first, so the first is the only one
         assert not result["ok"] and result["code"] == "unverified" and result["needs_hands"], result
-        assert fake.commands.count("config-set") == 1
+        # (Q285, HJ) the candidate went out once; the daemon shows it, so it is sent the document it shows, and no reply to those came back either
+        assert fake.commands.count("config-set") == 1 + api.SET_ATTEMPTS
         assert result["before_hash"] == digest != result["after_hash"]
         assert "config-write" not in fake.commands, "nothing was written to the file"
         assert store.pending(SID, service) is not None
 
-    def test_c4_with_the_first_reply_lost_no_second_set_is_sent_and_the_settlement_gets_the_refusal(
+    def test_c4_with_the_first_reply_lost_the_set_of_what_the_daemon_shows_is_refused_and_it_is_undone(
         self, fake, server, store, service
     ):
-        """(Q284, S1) It was `..._the_second_answer_is_the_refusal_and_it_is_undone`. The daemon holds a document it refused and its digest moved, which is also what somebody's own change looks
-        like: no second set. Nothing is written to the file, the record stays, and the settlement's set of the document the daemon shows gets Kea's refusal and names the restore."""
+        """(Q283) `..._the_second_answer_is_the_refusal_and_it_is_undone`; (Q284, S1) no second set of the candidate over a digest that moved, and the refusal reached the settlement only.
+        (Q285, HJ) The daemon holds a document it refused; it shows the change and nothing else, so it is sent the document it shows in this request, Kea's answer is the refusal, and the
+        previous configuration is put back: the change set sees a refused change, never a server left with the change while the others were rolled back."""
         self._refuses(fake, "c")
         _hang_once(fake, "config-set", "after")
+        before = copy.deepcopy(fake.running)
         result, _c, digest = _apply(server, service)
-        assert result["code"] == "unverified" and result["needs_hands"], result
-        assert fake.commands.count("config-set") == 1 and "config-write" not in fake.commands
-        assert fake.digest() != digest and store.pending(SID, service) is not None
-        lines, settled = api.settle_pending(server, service)
-        assert settled is False and "refused the change its configuration shows" in lines[0], lines
-        assert "restore the revision you want from Config history" in lines[0] and "config-write" not in fake.commands
+        assert result["code"] == "set-failed" and not result.get("needs_hands"), result
+        assert fake.running == before and fake.digest() == digest and "config-write" not in fake.commands
 
     def test_a_set_that_is_answered_is_sent_once(self, fake, server, service):
         result, _c, _d = _apply(server, service)

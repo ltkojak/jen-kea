@@ -35,10 +35,25 @@ from tests.test_q282_ha6_pure import heartbeat, status_get
 from tests.test_q283_pair_in_touch import told  # noqa: F401  (what `send_alert` was handed)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture(autouse=True)
+def _five_seconds_a_look(monkeypatch):
+    """(Q285, IJ) The interim is counted in time (`kea_ha.INTERIM_SECONDS`): each look of this file that reads a partner unavailable is five seconds after
+    the last, as the loop's looks are when every server answers, so `kea_ha.INTERIM_LOOKS` of them tell it. The time itself: `tests/test_q285_ha.py`."""
+    clock = {"t": 0.0}
+
+    def tick():
+        clock["t"] += 5.0
+        return clock["t"]
+
+    monkeypatch.setattr(kea_ha, "_now", tick)
+
+
 VECTORS = json.loads((ROOT / "tests" / "vectors" / "q284_ha_scopes.json").read_text(encoding="utf-8"))
 REFUSED = {"result": 1, "text": "unable to process"}
 INTERIM = "hot-standby (partner unavailable)"
-NOBODY = "partner unavailable: this server is NOT answering clients yet; Kea takes over when it sees clients going unanswered"
+NOBODY = "partner unavailable: this server is NOT answering clients yet; Kea takes over by its own failure detection"
 BANNER4 = "This HA pair currently has no working backup"
 BANNER6 = "This kea-dhcp6 HA pair currently has no working backup"
 
@@ -157,7 +172,7 @@ class TestWhoIsAnswered:
     def test_health_says_it_in_all_three_rows(self, fake):  # noqa: F811
         _standby_without_its_primary(fake)
         rows = _rows()
-        said = "is NOT answering clients yet; Kea takes over when it sees clients going unanswered"
+        said = "is NOT answering clients yet; Kea takes over by its own failure detection"
         assert rows["kea_ha_state"].status == "warn"
         assert f"kea-b: {INTERIM}: kea-b {said}" in rows["kea_ha_state"].detail
         assert rows["kea6_ha_state"].status == "warn"
@@ -238,18 +253,18 @@ class TestOneMissedStatusGetSaysNothing:
         assert _look6(fake) == ["sent"]
         assert _failovers(told) == [("kea-a (kea-dhcp6)", "hot-standby", INTERIM)]
 
-    def test_three_looks_in_a_row_with_no_answer_and_the_heartbeats_state_is_told_as_before(self, db, fake, told):  # noqa: F811
+    def test_three_looks_in_a_row_with_no_answer_never_tell_a_recovery(self, db, fake, told):  # noqa: F811
+        """(Q285, HV) Q284 told `hot-standby (partner unavailable) -> hot-standby` here, with the primary dead: silence is not a recovery."""
         _pair(fake)
         _on_and_probed(fake)
         fake.script[("kea-a", "dhcp6", "status-get")] = gone()
         _look6(fake, kea_ha.INTERIM_LOOKS + 1)
         told.clear()
         fake.script[("kea-a", "dhcp6", "status-get")] = REFUSED
-        assert (
-            _look6(fake, kea_ha.MISSED_LOOKS - 1) == ["waited"] * (kea_ha.MISSED_LOOKS - 1) and _failovers(told) == []
-        )
-        _look6(fake)
-        assert _failovers(told) == [("kea-a (kea-dhcp6)", INTERIM, "hot-standby")]
+        looks = kea_ha.MISSED_LOOKS + 2
+        assert _look6(fake, looks) == ["waited"] * looks and _failovers(told) == []
+        assert kea._LAST_HA6[fake.servers[0]["id"]]["partner_unreachable"] is True
+        assert _rows()["kea6_ha_state"].status == "warn"
 
     def test_a_first_look_nobody_answered_records_nothing_and_says_nothing(self, db, fake, told):  # noqa: F811
         """Jen starts during the interim it had told, and its first `status-get` is missed: `9909a599` told a recovery."""
@@ -647,3 +662,71 @@ class TestScenario43ReadsTheAlertsAsTheProductWritesThem:
         assert s43_alerts.about(["kea-b (kea-dhcp6) state changed: a → b"], "kea-b") == [], (
             "kea-dhcp4's name is not kea-dhcp6's"
         )
+
+
+def _stop(fake, index):  # noqa: F811
+    """The server at `index` answers nothing at all from here on (refused at once: nothing listens)."""
+    fake._httpd[index].shutdown()
+    fake._httpd[index].server_close()
+    fake.servers[index]["api_url"] = fake.servers[index]["api6_url"] = "http://127.0.0.1:9"
+
+
+class TestQ285APairWithNoWorkingBackupSaysSo:
+    """Q285 (the pass on Q284, HM, IN, HN), over the Q282 world's real local servers: the Servers page's two banners and Health's two HA rows ask
+    `kea_ha.pair_works`. The rule itself and its control are `tests/test_q285_ha.py::TestBackupIsNobodysWorkingBackup`."""
+
+    def _passive_backup(self, fake, dead):  # noqa: F811
+        _pair(fake, ("passive-backup", "backup"), ("passive-backup", "backup"))
+        for service in ("dhcp4", "dhcp6"):
+            fake.script[("kea-a", service, "status-get")] = status_get("passive-backup", "backup")
+            fake.script[("kea-b", service, "status-get")] = status_get("backup", "passive-backup")
+        _stop(fake, dead)
+        _on_and_probed(fake)
+
+    @pytest.mark.parametrize(
+        "dead, left", [(0, "backup"), (1, "passive-backup")], ids=["the-one-that-answers", "the-backup"]
+    )
+    def test_a_passive_backup_pair_with_a_member_dead_draws_both_banners(self, logged_in_client, fake, dead, left):  # noqa: F811
+        """HM, real kea-dhcp4 and kea-dhcp6 3.2.1: the primary stopped, the backup heard 6 of 6 new clients and answered none; no banner, both rows ok."""
+        self._passive_backup(fake, dead)
+        page = logged_in_client.get("/servers").data.decode()
+        assert BANNER4 in page and BANNER6 in page
+        rows = _rows()
+        gone_name = fake.servers[dead]["name"]
+        assert rows["kea_ha_state"].status == "warn" and rows["kea6_ha_state"].status == "warn", (
+            rows["kea_ha_state"].detail,
+            rows["kea6_ha_state"].detail,
+        )
+        assert (
+            rows["kea_ha_state"].detail == f"{gone_name} named no HA state beside {left}: no server is a working backup"
+        )
+        assert rows["kea6_ha_state"].detail == (
+            f"kea-dhcp6 on {gone_name} named no HA state beside {left}: no server is a working backup"
+        )
+
+    def test_the_banner_over_a_standby_that_answers_nobody_says_what_is(self, logged_in_client, fake):  # noqa: F811
+        """IN: "If the active server fails right now, there is nothing to fail over to" over a standby whose card says it answers nobody."""
+        _standby_without_its_primary(fake)
+        page = logged_in_client.get("/servers").data.decode()
+        assert "The active server is not answering, and no server answers clients until Kea takes over." in page
+        assert "If the active server fails right now" not in page
+
+    def test_control__a_primary_alone_keeps_the_sentence_about_what_may_come(self, logged_in_client, fake):  # noqa: F811
+        _pair(fake)
+        fake.script[("kea-a", "dhcp4", "status-get")] = gone(scopes=["server1"], last_scopes=[])
+        fake.script[("kea-b", "dhcp4", "ha-heartbeat")] = heartbeat("waiting", "waiting")
+        _on_and_probed(fake)
+        page = logged_in_client.get("/servers").data.decode()
+        assert BANNER4 in page and "If the active server fails right now, there is nothing to fail over to." in page
+
+    def test_a_load_balancing_server_in_communication_recovery_says_whom_it_answers(self, logged_in_client, fake):  # noqa: F811
+        """HN, real 3.3.4 with Kea's default `delayed-updates-limit`: the server answered its own share (7 of 12) and no page said so."""
+        _pair(fake, ("load-balancing", "load-balancing"), ("communication-recovery", "load-balancing"))
+        recovering = status_get("communication-recovery", "unavailable")
+        recovering["arguments"]["high-availability"][0]["ha-servers"]["local"]["scopes"] = ["server1"]
+        fake.script[("kea-a", "dhcp4", "status-get")] = recovering
+        _on_and_probed(fake)
+        page = logged_in_client.get("/servers").data.decode()
+        assert "partner unavailable: this server answers its own share only" in page
+        row = _rows()["kea_ha_state"]
+        assert row.status == "warn" and "kea-a answers its own share only" in row.detail, row.detail

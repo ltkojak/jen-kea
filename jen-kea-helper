@@ -290,6 +290,20 @@ later reads the restored file. (5) The timer unit gains `AccuracySec=1s` (system
 rewritten by the next `investigation-arm` or `investigation-timer`, as any difference always was. (6) The re-verification no longer raises on a file whose `loggers` is not a list.
 For a host with kea-dhcp4 alone nothing else changed: every op but `investigation-disarm`, `--self-restore`, `investigation-status` (which can now show a record closed as in (4))
 and the two that write the timer unit (`investigation-arm`, `investigation-timer`: the one line of (5)) answers as build 24 and does what build 24 did, and those differ only in (2) to (5).
+
+Build 26 (v7.4.0-beta.4, Q285) - the rows of the pass on build 25 (HP, HQ, HT). No new op, no sudoers byte, no new file, no new key in any reply. (1) The restore's one restart is
+`systemctl try-restart`, which restarts a unit that runs and does NOTHING to one that does not: build 25 asked `_not_running` once, at the top of the routine, and then issued
+`restart`, which starts a stopped unit - so a unit stopped while a second process of the same binary runs on the host (a container's, a test instance), or stopped in the seconds
+the routine waits for its SIGHUP, was STARTED. `_not_running` is asked again immediately before the try-restart; a daemon found stopped there is left stopped and the record closed
+as in build 25's (4). When the unit does not run and `_not_running` cannot say so (a process of the binary that is not the unit's exists, or the processes cannot be listed), nothing
+is started and the record stays unresolved, saying so.
+(2) A unit that is masked or removed is no longer "no Kea unit was found" for ever: with no unit systemd reports as `loaded` AND no process of the daemon's binary on the host, the
+daemon is not running, the file is restored and the record closed (`unit_state` "inactive"). With a process running and no usable unit the error stands, as it must. (3) The tick asks
+a record's `until` AGAIN under the config lock: a session extended while the tick waited for the lock is no longer undone up to its whole length early. `investigation-disarm` and
+`--self-restore --now` are not asked (they are a person's word). (4) An exception out of a record is recorded on the record as it is on disk NOW, not on the copy read before the
+restore: a restart budget spent inside the failed attempt stays spent. (5) Every `systemctl` call the helper makes is bounded (`_SYSTEMCTL_TIMEOUT_S`, 15 s; the try-restart keeps
+`_RESTART_TIMEOUT_S`): one that does not answer is an answer of nothing - a unit state "unknown", no main pid, an op's `systemctl` error - never a hang of the tick.
+For a daemon that runs under its unit nothing changed: one SIGHUP, the daemon's own answer, and at most the one restart, as build 25.
 `HELPER_VERSION` stays 7.
 
 Build 24 (v7.4.0-beta.4, Q283) - investigation logging for kea-dhcp6. The three ops (`investigation-arm`, `-disarm`, `-status`) and `--self-restore [--now]` take `service` `dhcp4` OR
@@ -356,7 +370,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 HELPER_VERSION = 7
-HELPER_BUILD = 25
+HELPER_BUILD = 26
 # v5.66.0-beta.2 (Q104) — HELPER_BUILD is bumped on EVERY change to this file, never by
 # HELPER_VERSION alone; op_update's own _HELPER_BUILD_RE parses "^HELPER_BUILD = (\d+)$" out
 # of a candidate's raw bytes, so this line (like HELPER_VERSION's own, just above) must never
@@ -419,6 +433,7 @@ def _is_under(path, root):
 
 _TICK_LOCK_WAIT_S = 20.0  # (build 25) how long the TICK waits for a per-config lock, and only after its other records have been worked (`_Later`)
 _KEA_TEST_TIMEOUT_S = 30.0  # (build 25) the restore's `-t`: real Kea answers in about 0.1 s; past this the attempt failed and the next tick retries
+_SYSTEMCTL_TIMEOUT_S = 15.0  # (build 26) every other `systemctl` call: a systemd that does not answer is an answer of nothing, never a tick that hangs
 _RESTART_TIMEOUT_S = 60.0  # (build 25) the restore's `systemctl restart`: a daemon that does not stop when asked no longer holds the tick for systemd's whole stop timeout
 _LOCK_WAIT_S = 60.0  # how long the restore of `investigation-disarm` waits for the per-config lock before it fails loudly (the tick: `_TICK_LOCK_WAIT_S`; the other ops block, bounded by Jen's own SSH timeout)
 
@@ -553,6 +568,14 @@ def _run_bin(name, args, **kw):
     binary = _find_bin(name)
     if binary is None:
         return None
+    if name == "systemctl" and "timeout" not in kw:
+        # (build 26) bounded: a call that does not answer comes back as a failed one with nothing on its output, which every caller already reads as "unknown" / "no pid" / an error
+        try:
+            return subprocess.run([binary, *args], env=_CLEAN_ENV, timeout=_SYSTEMCTL_TIMEOUT_S, **kw)  # nosec B603
+        except subprocess.TimeoutExpired:
+            text = kw.get("text") or kw.get("universal_newlines")
+            said = f"systemctl {' '.join(args)} did not answer in {int(_SYSTEMCTL_TIMEOUT_S)} s"
+            return subprocess.CompletedProcess([binary, *args], 124, "" if text else b"", said if text else said.encode("ascii", "replace"))
     return subprocess.run([binary, *args], env=_CLEAN_ENV, **kw)  # nosec B603
 
 
@@ -2518,15 +2541,23 @@ def _reload_daemon(service, state, config, patient=True):
     (`_not_running`) is left stopped - ("nothing", "not-running", None), nothing signalled and nothing started; and with `patient` False the one restart is not issued here: `_Later` is
     raised instead, and the tick comes back for it when its other records have been worked."""
     unit = _resolve_unit(service)
-    if unit is None:
-        return None, None, "no Kea unit was found on this host"
     state.pop("unit_state", None)
-    stopped = _not_running(service, unit)
-    if stopped is not None:
+
+    def left_stopped(unit_state):
         state["signalled"] = False  # nothing was sent: there is no daemon to send it to, and the helper does not start one
-        state["unit_state"] = stopped  # "inactive" (stopped) or "failed" (it ended by itself): Jen says which
+        state["unit_state"] = unit_state  # "inactive" (stopped) or "failed" (it ended by itself): Jen says which
         state.pop("socket_note", None)
         return "nothing", _EVIDENCE_NOT_RUNNING, None
+
+    if unit is None:
+        # (build 26) a unit that is masked or removed (`systemctl disable --now` with `mask`, the usual way to retire a server) is not `loaded`. With no process of the daemon's binary on
+        # the host either, no daemon runs: the file is restored and there is nobody to tell. Build 25 answered "no Kea unit was found" at every tick and the session never closed.
+        if _daemon_pids(service) == []:
+            return left_stopped("inactive")
+        return None, None, "no Kea unit was found on this host"
+    stopped = _not_running(service, unit)
+    if stopped is not None:
+        return left_stopped(stopped)
     sock, socket_note = _inv_socket(service, config)
     if sock is None:
         state["socket_note"] = socket_note  # (shown by status; Jen appends it to a failed restore's line)
@@ -2563,6 +2594,10 @@ def _reload_daemon(service, state, config, patient=True):
                 return None, None, f"Kea refused the restored config: {extra}"[:400]
             started = extra  # quoted below, never evidence
     note = f"; the reload started ({started.strip()[:160]}) and nothing shows it completed" if started else ""
+    # (build 26) asked AGAIN, now, before the restart budget is touched: the first answer is as old as the wait for the SIGHUP, and a person may have stopped the daemon in it
+    stopped = _not_running(service, unit)
+    if stopped is not None:
+        return left_stopped(stopped)
     if int(state.get("restarts") or 0) >= 1:
         return None, None, "nothing shows Kea re-read the restored file and the unit was already restarted once for this state: not restarting again" + note
     if not patient:
@@ -2575,14 +2610,24 @@ def _reload_daemon(service, state, config, patient=True):
         return None, None, (
             f"restart refused: the restart budget could not be recorded on disk ({e.strerror or e}); the session stays unresolved and the next tick retries"
         )
+    # the unit does not run and `_not_running` did not say so: a process of the binary that is not the unit's exists, or the processes could not be listed
+    unit_down = _unit_main_pid(unit) == 0 and _unit_state(unit) in ("inactive", "failed")
     try:
-        proc = _run_bin("systemctl", ["restart", unit], capture_output=True, text=True, timeout=_RESTART_TIMEOUT_S)
+        # (build 26) `try-restart`, never `restart`: a unit that does not run is not started by it
+        proc = _run_bin("systemctl", ["try-restart", unit], capture_output=True, text=True, timeout=_RESTART_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         # (build 25) the job stays with systemd, which finishes it by its own stop timeout; the restart is spent and the next tick asks the daemon it finds
-        return None, None, f"systemctl restart {unit} did not finish in {int(_RESTART_TIMEOUT_S)} s; the next tick looks again"
+        return None, None, f"systemctl try-restart {unit} did not finish in {int(_RESTART_TIMEOUT_S)} s; the next tick looks again"
     if proc is None or proc.returncode != 0:
         tail = "\n".join(((proc.stderr or proc.stdout) if proc else "").splitlines()[-3:])
-        return None, None, f"systemctl restart {unit} failed: {tail}"
+        return None, None, f"systemctl try-restart {unit} failed: {tail}"
+    if unit_down and _unit_main_pid(unit) == 0 and _unit_state(unit) in ("inactive", "failed"):
+        # the try-restart did nothing, as it must: nothing was started, and no daemon the helper can reach was told. (A unit that RAN and is down now is a restart that failed: that
+        # is `_await_restart`'s to say, from Kea's own start-failure line.)
+        return None, None, (
+            f"the unit {unit} is not running and was not started; a process of {_SERVICE_BINARY[service]} that is not the unit's may run on this host and was not told about the "
+            "restored file, so the session stays unresolved" + note
+        )
     verdict, evidence, extra = _await_restart(unit, pid, sock, cursor, file_entry, service)
     if verdict == "ok":
         return "restart", evidence, None
@@ -2591,12 +2636,16 @@ def _reload_daemon(service, state, config, patient=True):
     return None, None, "restarted, but neither Kea's own answer, its log nor a fresh active process shows the restored file running" + note
 
 
+class _NotDue(Exception):
+    """(build 26) Raised out of the tick's restore when the record, read again under the config lock, is no longer due: the session was extended while the tick waited. Not a failure."""
+
+
 class _Later(Exception):
     """(build 25) Raised out of an IMPATIENT restore at one of the two steps that can take long - a config lock somebody holds, the one restart - before the step is taken, so that the
     tick works its other records first and comes back. Nothing is recorded for the record: it has not failed, it has not been tried to its end."""
 
 
-def _restore_state(service, state, lock_wait=_LOCK_WAIT_S, patient=True):
+def _restore_state(service, state, lock_wait=_LOCK_WAIT_S, patient=True, due_only=False):
     """The restore routine - shared by `investigation-disarm`, the timer and boot. Under the lock it RE-READS the state (two restores in the same second must not both act: the second would
     spend the one restart on a daemon that is already restored), reads the config, puts the logger back from the STATE's `restore`, validates with `-t` as the daemon, writes the file
     privately (the previous one kept as `.jen_backup`) and asks the daemon to re-read it, verified by `_reload_daemon`'s contract. Updates and saves the state: `restored_at`, `how`
@@ -2606,7 +2655,7 @@ def _restore_state(service, state, lock_wait=_LOCK_WAIT_S, patient=True):
     path = state["path"]
     try:
         with _locked(path, wait_s=lock_wait if patient else 0):
-            return _restore_locked(service, state, path, patient)
+            return _restore_locked(service, state, path, patient, due_only)
     except _LockBusy as e:
         if not patient:
             raise _Later("lock") from e
@@ -2616,12 +2665,17 @@ def _restore_state(service, state, lock_wait=_LOCK_WAIT_S, patient=True):
         return _restore_failed(service, state, f"the config lock could not be taken ({e}); the next tick retries")
 
 
-def _restore_locked(service, state, path, patient=True):
+def _restore_locked(service, state, path, patient=True, due_only=False):
     kind, fresh = _read_state(service)
     if kind != "ok":
         return False, None, "the state file changed underneath this restore" + (f" ({fresh})" if kind == "bad" else "")
     if fresh.get("restored_at"):
         return True, fresh.get("how"), "already restored"
+    if due_only:
+        # (build 26) the tick's own question, asked again under the lock: an `investigation-arm` that extended the session while this tick waited for the lock wrote a later `until`
+        due = _parse_iso(fresh.get("until"))
+        if due is not None and due > _now():
+            raise _NotDue()
     state = fresh
     try:
         raw, st = _open_conf(path)
@@ -2969,7 +3023,10 @@ def _tick_record(service, state, force, patient):
     due = _parse_iso(state.get("until"))
     if not force and due is not None and due > _now():
         return None
-    ok, how, detail = _restore_state(service, state, _TICK_LOCK_WAIT_S, patient)
+    try:
+        ok, how, detail = _restore_state(service, state, _TICK_LOCK_WAIT_S, patient, due_only=not force)
+    except _NotDue:
+        return None  # (build 26) extended while the tick waited for the lock: not due any more
     return (True, {"service": service, "how": how}) if ok else (False, {"service": service, "error": detail})
 
 
@@ -2982,6 +3039,13 @@ def _tick_guarded(service, state, force, patient):
         raise
     except Exception as e:  # noqa: BLE001 - one record's exception never ends the tick for the next record
         detail = f"helper-exception: {e}"[:500]
+        # (build 26) the record as it is on disk NOW: the copy this tick read is older than the attempt, and writing it back made a spent restart budget zero again
+        try:
+            kind, fresh = _read_state(service)
+        except Exception:  # the copy in hand is then the best there is
+            kind, fresh = "bad", None
+        if kind == "ok":
+            state = fresh
         if not state.get("restored_at"):
             try:
                 _restore_failed(service, state, detail)

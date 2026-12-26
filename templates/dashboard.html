@@ -948,10 +948,10 @@ function loadHaState() {
     loadCatalogWidget('ha_state', function(rows) {
         if (!rows) return '<p class="u-6f1339">Only one server is configured — no HA state to show.</p>';
         return '<table class="rowlist"><tbody>' + rows.map(function(r) {
-            var cls = r.is_active ? 'ok' : (r.healthy ? 'muted' : 'bad');
+            var cls = r.partner_unreachable ? 'bad' : (r.is_active ? 'ok' : (r.healthy ? 'muted' : 'bad'));
             return '<tr><td data-m="primary">' + escapeHtml(r.name) + '</td>' +
                 '<td data-m="secondary" class="' + cls + '">' + escapeHtml(r.state || (r.up ? 'no HA state reported' : 'unreachable')) +
-                (r.is_active ? ' · active' : '') + '</td></tr>';
+                (r.partner_unreachable ? ' · partner unavailable' : (r.is_active ? ' · active' : '')) + '</td></tr>';
         }).join('') + '</tbody></table>';
     });
 }

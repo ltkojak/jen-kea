@@ -19,7 +19,7 @@
 </div>
 
 <div class="card u-87c136">
-    <div class="card-header"><h3>kea-dhcp4 -t result</h3></div>
+    <div class="card-header"><h3>kea-{{ src.service }} -t result</h3></div>
     {% if test_result.ok %}
     <div class="u-5a4529">{{ icon("circle-check") }} Kea accepted this config.</div>
     {% elif test_result.ok is none %}
@@ -38,7 +38,7 @@
     {% endif %}
 </div>
 
-<form method="POST" action="{{ url_for('subnets.import_windows_apply', source=src.key) }}"
+<form method="POST" action="{{ url_for(src.apply_endpoint, source=src.key) }}"
       data-confirm="{{ import_apply_confirm }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="u-3efc98">
@@ -47,7 +47,7 @@
         {% else %}
         <button type="submit" class="btn btn-danger" disabled title="Kea did not accept this config.">{{ icon("zap") }} Confirm &amp; Apply</button>
         {% endif %}
-        <a href="{{ url_for('subnets.import_windows_review', source=src.key) }}" class="btn btn-secondary">← Back to Review</a>
+        <a href="{{ url_for(src.review_endpoint, source=src.key) }}" class="btn btn-secondary">← Back to Review</a>
     </div>
 </form>
 {% endblock %}

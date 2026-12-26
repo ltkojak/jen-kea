@@ -13,7 +13,7 @@
 </div>
 
 {% if ipv6_enabled %}
-<div class="alert alert-info">{{ icon("info") }} IPAM Lite tracks IPv4 addresses only. IPv6 subnets aren't shown here — see <a href="/subnets">Subnets</a> for IPv6 lease/reservation counts.</div>
+<div class="alert alert-info">{{ icon("info") }} The address grid and unmanaged subnets hold IPv4 addresses only. An IPv6 subnet is shown below as a prefix: its pools and a list of what is known in it.</div>
 {% endif %}
 
 <style>
@@ -62,6 +62,12 @@
 .ip-dc2e42{color:var(--primary)}
 .ip-f045bb{color:var(--text)}
 .ip-fc84e9{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px}
+{% if ipv6_enabled and subnets6 %}
+/* v1.10.0 - the IPv6 subnets, each a prefix */
+.ip6-heading{font-size:14px;font-weight:600;margin:8px 0 12px}
+.ip6-prefix{font-size:20px;font-weight:700;color:var(--primary)}
+.ip6-tag{font-size:10px;font-weight:600;border:1px solid var(--border);border-radius:3px;padding:1px 5px;margin-left:6px;vertical-align:middle;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
+{% endif %}
 
 {% include 'ipam/_bar_widths.html' %}
 .ip-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:500;align-items:center;justify-content:center}
@@ -164,6 +170,49 @@
 {% elif not first_run %}
 <div class="card ip-90505a">
     No subnets available.
+</div>
+{% endif %}
+
+{% if ipv6_enabled and subnets6 %}
+{# v1.10.0 - each IPv6 subnet this account may see, as a prefix. Sizes are arithmetic; nothing here walks a /64. #}
+<h2 class="ip6-heading" id="ipam-ipv6">IPv6 prefixes</h2>
+<div class="ip-cd5a1e" data-ipam-section="ipv6">
+{% for subnet_id, info in subnets6.items() %}
+{% set s = summaries6.get(subnet_id, {}) %}
+<a href="{{ url_for('ipam.prefix_detail', subnet_id=subnet_id) }}" class="ip-7ed833">
+<div class="card ipam-subnet-card" data-ipam-prefix="{{ subnet_id }}">
+    <div class="ip-fc84e9">
+        <div>
+            <div class="ip-6ae05f">{{ info.name }} <span class="ip6-tag">IPv6</span></div>
+            <div class="ip-865c33">{{ info.cidr }}</div>
+        </div>
+        {% if s %}<span class="ip6-prefix">/{{ s.prefixlen }}</span>{% endif %}
+    </div>
+    {% if s %}
+    <div class="ip-865c33">{{ s.sizes.addresses }} addresses{% if s.config_read %} · {{ s.sizes.pools|length }} address pool{{ 's' if s.sizes.pools|length != 1 else '' }} · {{ s.sizes.pd_pools|length }} prefix-delegation pool{{ 's' if s.sizes.pd_pools|length != 1 else '' }}{% else %} · pools not read{% endif %}</div>
+    <div class="ip-cc366e">
+        {% if s.kea_read %}
+        <span class="ip-5872de"><span class="ip-dc2e42">●</span> {{ s.dynamic }} leased</span>
+        <span class="ip-5872de"><span class="ip-5a4529">●</span> {{ s.reserved }} reserved</span>
+        {% else %}
+        <span class="ip-5872de" data-ipam-note="kea6-unread">Kea's IPv6 leases and reservations: not read</span>
+        {% endif %}
+        {% if s.entries_read %}
+        <span class="ip-5872de"><span class="ip-52df2b">●</span> {{ s.static }} static</span>
+        <span class="ip-5872de"><span class="ip-6414af">●</span> {{ s.planned }} planned</span>
+        {% else %}
+        <span class="ip-5872de">IPAM's entries: not read</span>
+        {% endif %}
+        {% if s.conflict %}
+        <span class="ip-31ced1">{{ icon("triangle-alert") }} {{ s.conflict }} conflict{{ 's' if s.conflict != 1 else '' }}</span>
+        {% endif %}
+    </div>
+    {% else %}
+    <div class="ip-865c33">No data</div>
+    {% endif %}
+</div>
+</a>
+{% endfor %}
 </div>
 {% endif %}
 

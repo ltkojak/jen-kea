@@ -567,7 +567,7 @@ provenance = _inputs.provenance
 # ── a DHCPv6 client (Q283) ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 
-def pool_used6(subnet_id, kind: str, pool, visible=None) -> dict | None:
+def pool_used6(subnet_id, kind: str, pool, visible) -> dict | None:
     """What stands in one pool of IPv6 subnet `subnet_id`: `kind` "na" an entry of `pools`, "pd" an entry of `pd-pools`. Read through
     the store's IPv6 lease reader and counted by `dhcp_explain6.count_pool`: {"leased": current leases, "declined": declined
     addresses, "addresses": each one's text}. None when the pool or the leases cannot be read.
@@ -591,7 +591,7 @@ class NotRead(RuntimeError):
     """(Q284, E6) A lookup the evaluation asked for could not be read. It is raised, never turned into "there is none"."""
 
 
-def reservations6_of(visible=None) -> tuple[list[dict] | None, str]:
+def reservations6_of(visible) -> tuple[list[dict] | None, str]:
     """(Q284, E3, E8) (every IPv6 reservation of the subnets in `visible` and the global ones, "") as the store's rows, or (None,
     why they could not be read). `visible` as `pool_used6` takes it: a reservation of a subnet outside it is dropped here, before
     anything reads it. Rows a file's reservation shadows are left out. The rows are COUNTED (an address reserved for another client
@@ -604,18 +604,33 @@ def reservations6_of(visible=None) -> tuple[list[dict] | None, str]:
     rows = [
         dict(row)
         for row in found.rows
-        if not row["shadowed"] and (not row["subnet_id"] or visible is None or row["subnet_id"] in visible)
+        # (Q285, IE) a global reservation (no subnet id) is for a caller with every subnet only: RBAC-008
+        if not row["shadowed"] and (visible is None or (row["subnet_id"] and row["subnet_id"] in visible))
     ]
     return rows, ""
 
 
 def holder_of6(value, kind: str, duid: str, accessible_ids=None) -> dict | None:
     """The current lease on an address (or a delegated prefix, by its own address) held by a DUID other than `duid`:
-    {"duid", "expire", "linkable": True, "who"} or None. `accessible_ids` is None for a caller who may see every subnet, else the
+    {"duid", "expire", "linkable": True, "who"} or None; `{"declined": True, ...}` for an address a client declined (Q285). `accessible_ids` is None for a caller who may see every subnet, else the
     caller's subnets (`access.session_subnets()`); a lease in an IPv6 subnet the caller may not see is reported as nothing."""
     from jen.services import access as _access
 
+    def _seen(subnet_id) -> bool:
+        return _access.subnet6_visible(
+            subnet_id, accessible_ids if accessible_ids is not None else (), all_subnets=accessible_ids is None
+        )
+
     try:
+        # (Q285, IF e) a DECLINED address is held by nobody and is not handed out, to the client it is reserved for either: Kea gives
+        # that client an address from a pool (measured on real kea-dhcp6 and on this page over a `lease6` row in state 1). The lookup
+        # below reads current leases only, and a declined row carries no DUID, so it read "nobody holds it".
+        page = _store.lease6_page(
+            _store.Lease6Query(address=str(value).split("/")[0], show_expired=True), scope=_store.Scope.ALL
+        )
+        for lease in page.rows:
+            if lease.get("state") == 1 and not lease.get("expired") and _seen(lease.get("subnet_id")):
+                return {"declined": True, "duid": "", "expire": "", "linkable": False, "who": ""}
         row = _store.lease6_to_release(str(value).split("/")[0], scope=_store.Scope.ALL)
     except Exception as e:
         # (Q284, E6) not read is not "nobody holds it": the engine says it cannot tell
@@ -626,9 +641,7 @@ def holder_of6(value, kind: str, duid: str, accessible_ids=None) -> dict | None:
     holder = _li.norm_duid(row["duid_hex"])
     if not holder or holder == _li.norm_duid(duid):
         return None
-    if not _access.subnet6_visible(
-        row.get("subnet_id"), accessible_ids if accessible_ids is not None else (), all_subnets=accessible_ids is None
-    ):
+    if not _seen(row.get("subnet_id")):
         return None
     shown = ":".join(holder[i : i + 2] for i in range(0, len(holder), 2))
     expire = row.get("expire")
@@ -663,8 +676,23 @@ def run6(
     duid = built["client"].get("duid") or ""
     allowed = None if visible is None else {int(i) for i in visible}
 
+    def _global_in_force() -> bool:
+        """Does `reservations-global` stand anywhere this caller may read: the top level, a shared network, one of its subnets?"""
+        networks = [n for n in cfg.get("shared-networks") or [] if isinstance(n, dict)]
+        subnets = [x for x in cfg.get("subnet6") or [] if isinstance(x, dict)]
+        subnets += [x for n in networks for x in n.get("subnet6") or [] if isinstance(x, dict)]
+        return any(
+            scope.get("reservations-global") is True
+            for scope in [cfg, *networks, *(x for x in subnets if x.get("id") in allowed)]
+        )
+
     def reserved_in(subnet_id):
         if every_reservation is None:
+            return None
+        if subnet_id == 0 and allowed is not None and _global_in_force():
+            # (Q285, IE with IU) the global reservations are for a caller with every subnet only (RBAC-008), so a limited caller's
+            # rows hold none of them; where Kea honors global reservations they are "not read", never "there are none", and no
+            # free count is made over them. The same for every DUID, so the words tell nothing of who has one.
             return None
         return [row for row in every_reservation if (row.get("subnet_id") or 0) == subnet_id]
 

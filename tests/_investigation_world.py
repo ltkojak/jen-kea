@@ -139,6 +139,7 @@ class FakeKea:
             True  # False is the helper before build 25: its fallback restart STARTS a daemon that was not running
         )
         self.told_jen = None  # the `restored_at` of the not-running completion the host has ANSWERED Jen with (a status or a disarm): what Jen was told
+        self.status_unanswered = False  # (Q285) the host does not answer the unit-state question: Jen's restart then goes ahead as it always did, and I23 does not hold it
         self.started = []  # who started this daemon while its operator had it stopped ("host", "jen"): the walk's I23
         self.tick_before_arm = False  # Q216 BF1: the host's timer fires BETWEEN Jen's file write and its arm (the walk's fault `tick_between_write_and_arm`)
 
@@ -171,7 +172,9 @@ class FakeKea:
         as `not-running` (an entry Jen holds no arm for is restored by Jen's own file path, which asks the host nothing: registered, not held here)."""
         if not self.stopped:
             return
-        if who == "host" or (self._closed_as_not_running() and self.told_jen == self.helper_state.get("restored_at")):
+        # (Q285, HS) Jen never may either, whatever the host told it: it asks the unit's state before every restart of its own. The one case not held is a host that did not
+        # answer that question (`status_unanswered`): the restart then goes ahead, as it did before the question existed
+        if who == "host" or not self.status_unanswered:
             self.started.append(who)
         self.stopped = self.unit_failed = False
 
@@ -237,6 +240,12 @@ class FakeKea:
         return {"result": 0}
 
     def service_action(self, server, service, action):
+        if action == "status":
+            # (Q285, HS) `systemctl is-active` of the daemon's unit, as the helper's `service` op answers it: Jen asks it before every restart of its own
+            self.calls.append(f"status:{service}")
+            if self.status_unanswered:
+                return {"ok": False, "code": "error", "detail": "TimeoutError", "transport": True}
+            return {"ok": True, "state": ("failed" if self.unit_failed else "inactive") if self.stopped else "active"}
         self.calls.append(f"{action}:{service}")
         if not kea_takes(self.file, self.service):
             self.refused_by_kea += 1

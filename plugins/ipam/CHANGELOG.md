@@ -1,5 +1,45 @@
 # IPAM Lite Plugin — Changelog
 
+## [1.10.0] - 2026-12-25
+
+IPv6, as a prefix view. With IPv6 on in Jen, IPAM Lite shows each IPv6 subnet as a prefix: its address pools, its prefix-delegation pools and a list of what is known in it. It never draws an IPv6 subnet as a grid and never walks one: a /64 holds 2^64 addresses, and every size on the page is arithmetic. With IPv6 off in Jen, IPAM Lite is what 1.9.0 was: no IPv6 section, no IPv6 link, and every IPv6 address of the plugin answers 404, as Jen's own IPv6 pages do. The plugin needs Jen 7.4.0 (`requires_jen`), whose plugin API has the IPv6 names it uses; `plugin_api` stays 3. There are thirteen migrations, 17 to 29. Update Jen first, to the 7.4.0 release this version is bundled with: the version check cannot tell an earlier 7.4.0 beta, which does not have those names, from a later one.
+
+### The prefix view
+
+The overview has a section **IPv6 prefixes** with a card for each IPv6 subnet the account may see: the prefix length, how many address pools and prefix-delegation pools kea-dhcp6 has for it, and how many addresses in it are leased, reserved, static, planned or in conflict. The whole section costs three reads however many subnets there are: Kea's IPv6 leases once, its IPv6 reservations once, IPAM's IPv6 entries once. A read that did not answer shows as "not read", never as zero.
+
+A card opens the prefix page. It shows the address pools with their sizes and the prefix-delegation pools with how many prefixes of the delegated length each holds (a number while it is short, a power of two above that), and says "Not read" when kea-dhcp6 did not answer for its configuration. Below is the list: one row for each address Kea reserves, each address a client holds a lease on, each delegated or reserved prefix, each entry of your own, and the DNS servers and Kea servers the subnet's configuration names. A row shows the hostname, the client (its MAC and its DUID, as far as Kea knows them), your label, owner and notes, whether the address lies in a pool, and Investigate for the client. The list can be searched by a fragment of the address, the DUID (with or without colons), the hostname, the MAC, the label or the owner, and filtered by status. An address typed in any spelling finds its row. At most 1,000 rows are drawn; the page says how many more there are, and the CSV export holds every row.
+
+### Entries, and what a conflict is
+
+An admin can add, edit and delete an entry for an address inside the prefix: static, planned, or a note, with a label, an owner, a hostname, notes, and the client the address is for, as a DUID or a MAC. An address outside the subnet's prefix is refused, and so is text that is not a plain IPv6 address (a zone index, a prefix length). An address is stored in one spelling, the compressed lower-case one, so `2001:DB8::0:5` and `2001:db8::5` are one entry, and a second save updates the first.
+
+IPv6 gives a conflict a better rule than IPv4 could have, because an entry can say which client it is for. An entry that names its client is in conflict with a reservation or a current lease of a different client on its address, and never with what that client itself holds. An entry that names nobody keeps the IPv4 rule: a lease on the address is a conflict unless Kea also reserves the address. Marking an address static or planned while a reservation or a lease holds it is refused, unless the entry carries that reservation's or that lease's own DUID or MAC. As with IPv4, a save reads before it writes, and a read that does not answer refuses the save and writes nothing.
+
+The periodic conflict check covers IPv6 with the same two rules it keeps for IPv4: an alert only for a conflict whose tracking row was committed, and a tracking row dropped only for a family that was read in that run. An IPv6 conflict's alert and Timeline event carry the IPv4 subnet the IPv6 subnet is paired with, since a channel's subnet scope is IPv4 ids; for an unpaired IPv6 subnet a channel limited to some subnets does not get the alert.
+
+### CSV, search and the JSON API
+
+**Export CSV** on a prefix page writes the list with `family` as its first column (6 on every row) and a `duid` column. The import on the same page takes that file, a Netbox IP Addresses export or any CSV with an address column, shows a preview, and saves on confirmation. Rows that are not an IPv6 address inside the prefix, rows of a prefix, and rows a file marks as family 4 are skipped; two spellings of one address in a file are one row. The IPv4 export is byte for byte what it was (no `family` column), an IPv4 file imports as before, and a file that marks its rows as family 6 imports nothing into an IPv4 subnet.
+
+Jen's global search finds IPv6 entries by label, owner, hostname, address or DUID. A result is offered for an IPv6 subnet only to an account that sees every subnet or the IPv4 subnet it is paired with.
+
+`GET /api/v1/plugins/ipam/prefix/<subnet6_id>` answers the prefix view as JSON. `GET /api/v1/plugins/ipam/entries` takes `family=6`, and `POST /api/v1/plugins/ipam/entries` takes `"family": 6` with an optional `duid`; without `family` both are the IPv4 routes they were. A key limited to some subnets is judged by Jen's IPv6 rule for keys (403 for a subnet that is not the key's), `family` values that are neither 4 nor 6 answer 400, and family 6 answers 404 while IPv6 is off in Jen.
+
+### Access
+
+Every IPv6 route judges the subnet with Jen's IPv6 access rule (`can_access_subnet6` for an account, `api_key_can_access_subnet6` for a key). An IPv6 subnet id and an IPv4 subnet id are two numberings: IPv6 subnet 1 is not IPv4 subnet 1, an account allowed one is not thereby allowed the second, and every row IPAM stores carries its family. A subnet that does not exist and one that is not the account's answer 404 alike.
+
+### Migrations 17 to 29
+
+One statement each. The entries, the history and the conflict state get a `family` column (4 for every row that existed) and an `ip` wide enough for an IPv6 address; the entries get a `duid` column; the entries and the conflict state get a unique key that includes the family, added before the old key is dropped. The unmanaged-subnet table's `cidr` and `gateway` are widened too; unmanaged subnets themselves stay IPv4 only in this release. A migration that was interrupted re-runs: Jen's runner reads "already there" as done.
+
+### What is not in this release
+
+Unmanaged IPv6 subnets, an IPv6 "next free", an IPv6 Mark Range and an IPv6 Netbox-shaped export are not built. The card IPAM adds to Jen's Investigation page reads IPv4 entries only. Network Discovery reads IPAM's entries by subnet id without a family until its own next release; it scans IPv4 subnets only, so an IPv6 entry whose subnet id equals an IPv4 subnet's could be offered to it as a row that matches no scanned address.
+
+This version needs Jen 7.4.0.
+
 ## [1.9.0] - 2026-12-05
 
 IPAM Lite reads Kea's leases and reservations through Jen (7.3.0) and no longer from Kea's MySQL tables itself. It asks Jen for the current leases of a subnet and for Kea's reservations, and Jen answers the same wherever Kea keeps them, so the plugin now works where Kea keeps them in PostgreSQL, in a lease file or in its configuration file. On an install whose Kea uses MySQL it also sees reservations kept in Kea's configuration file, which it could not see before. What counts as a current lease is Jen's one definition, as before; the plugin no longer spells it.

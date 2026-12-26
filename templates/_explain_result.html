@@ -15,6 +15,11 @@
             {% if client.mac %} · <a href="/timeline?mac={{ client.mac }}">{{ icon("clock") }} What happened to this client?</a>{% endif %}
             {% if client.mac and current_user.role in ('superadmin','admin') and current_user.all_subnets %} · <a href="/tools/trace?mac={{ client.mac }}">{{ icon("search-code") }} What Kea logged</a>{% endif %}</span>
     </div>
+    {# (Q285, IL) the answer is for a subnet the first step rules out: said here, where the answer is read, and not three cards lower #}
+    {% set picked_step = result.steps|selectattr('stage', 'equalto', 'subnet')|first %}
+    {% if picked_step and picked_step.verdict == 'NOT selected' %}
+    <div class="alert alert-warning u-d6f2af" id="explain-not-selected">{{ picked_step.detail|replace('Everything below assumes it was.', '') }}<strong>The answer here is what the client would get IF Kea selected this subnet; it is not what the client gets where it is now.</strong></div>
+    {% endif %}
     <div style="display:flex;gap:28px;flex-wrap:wrap;align-items:flex-end;">
         <div>
             <div style="font-size:24px;font-weight:700;color:{% if result.answer.ip %}var(--primary-ink){% else %}var(--warning-ink){% endif %};" class="mono">{{ result.answer.ip or 'no address' }}</div>

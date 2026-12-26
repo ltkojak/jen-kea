@@ -28,6 +28,7 @@ import re
 from flask import (
     Blueprint,
     Response,
+    abort,
     flash,
     jsonify,
     make_response,
@@ -413,7 +414,9 @@ def _load_kea_sets(subnet_id, cidr=None, strict=False):
     return active_leases, reservations
 
 
-def _load_entries(db_kind, subnet_id, strict=False):
+def _load_entries(db_kind, subnet_id, strict=False, family=4):
+    """IPAM's own entries of one subnet, `{ip: row}`. v1.10.0 - `family` says whose subnet id it is: an IPv4 subnet and an IPv6
+    subnet number on their own, so id 1 of each are two subnets, and every read and write of this table names the family."""
     ipam_entries = {}
     db = None
     try:
@@ -421,16 +424,16 @@ def _load_entries(db_kind, subnet_id, strict=False):
         with db.cursor() as cur:
             cur.execute(
                 """
-                SELECT ip, label, owner, notes, hostname, mac, is_static, entry_status
+                SELECT ip, label, owner, notes, hostname, mac, duid, is_static, entry_status
                 FROM ipam_static_entries
-                WHERE subnet_kind=%s AND subnet_id=%s
+                WHERE subnet_kind=%s AND subnet_id=%s AND family=%s
             """,
-                (db_kind, subnet_id),
+                (db_kind, subnet_id, family),
             )
             for row in cur.fetchall():
                 ipam_entries[row["ip"]] = row
     except Exception as e:
-        logger.error(f"IPAM: entries error for {db_kind}/{subnet_id}: {e}")
+        logger.error(f"IPAM: entries error for {db_kind}/{subnet_id} (IPv{family}): {e}")
         if strict:
             raise _LookupFailed("IPAM's own entries", "entries") from e
     finally:
@@ -917,21 +920,21 @@ def _check_access(kind, subnet_id, notify=True):
 # ── History ───────────────────────────────────────────────────────────────────
 
 
-def _record_history(cur, ip, db_kind, subnet_id, action, label="", owner="", actor=None):
+def _record_history(cur, ip, db_kind, subnet_id, action, label="", owner="", actor=None, family=4):
     """`actor` overrides current_user.username — the JSON API (v1.6.0) has
     no Flask-Login session, just an API key, so it passes its own actor
     string instead."""
     cur.execute(
         """
         INSERT INTO ipam_assignment_history
-            (ip, subnet_kind, subnet_id, label, owner, action, acted_at, acted_by)
-        VALUES (%s, %s, %s, %s, %s, %s, UTC_TIMESTAMP(), %s)
+            (ip, subnet_kind, subnet_id, family, label, owner, action, acted_at, acted_by)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, UTC_TIMESTAMP(), %s)
     """,
-        (ip, db_kind, subnet_id, label, owner, action, actor or current_user.username),
+        (ip, db_kind, subnet_id, family, label, owner, action, actor or current_user.username),
     )
 
 
-def _history_rows(db_kind, subnet_id, ip=None, limit=25):
+def _history_rows(db_kind, subnet_id, ip=None, limit=25, family=4):
     db = None
     rows = []
     try:
@@ -940,14 +943,15 @@ def _history_rows(db_kind, subnet_id, ip=None, limit=25):
             if ip:
                 cur.execute(
                     "SELECT ip, label, owner, action, acted_at, acted_by FROM ipam_assignment_history "
-                    "WHERE subnet_kind=%s AND subnet_id=%s AND ip=%s ORDER BY acted_at DESC, id DESC LIMIT %s",
-                    (db_kind, subnet_id, ip, int(limit)),
+                    "WHERE subnet_kind=%s AND subnet_id=%s AND family=%s AND ip=%s "
+                    "ORDER BY acted_at DESC, id DESC LIMIT %s",
+                    (db_kind, subnet_id, family, ip, int(limit)),
                 )
             else:
                 cur.execute(
                     "SELECT ip, label, owner, action, acted_at, acted_by FROM ipam_assignment_history "
-                    "WHERE subnet_kind=%s AND subnet_id=%s ORDER BY acted_at DESC, id DESC LIMIT %s",
-                    (db_kind, subnet_id, int(limit)),
+                    "WHERE subnet_kind=%s AND subnet_id=%s AND family=%s ORDER BY acted_at DESC, id DESC LIMIT %s",
+                    (db_kind, subnet_id, family, int(limit)),
                 )
             for r in cur.fetchall():
                 rows.append(
@@ -984,6 +988,18 @@ def _find_header(fieldnames, aliases):
     return None
 
 
+def _extract_ip6(raw):
+    """Pull a bare IPv6 address out of a cell, in its canonical spelling - tolerates Netbox-style '2001:db8::5/64'."""
+    return _canon6((raw or "").strip().split("/")[0])
+
+
+def _wrong_family(row, family_col, family):
+    """Pure: does a CSV row SAY it belongs to the family that is not being imported? A file with no `family` column (every
+    export before 1.10.0, and every IPv4 one) says nothing, and its rows are judged by their addresses alone."""
+    said = (row.get(family_col) or "").strip() if family_col else ""
+    return bool(said) and said != str(family)
+
+
 def _extract_ip(raw):
     """Pull a bare IPv4 out of a cell — tolerates Netbox-style '10.0.0.5/24'."""
     raw = (raw or "").strip()
@@ -1015,16 +1031,30 @@ def _read_csv_rows(file_storage):
 
 
 def _has_content(row):
-    return any(row.get(k) for k in ("label", "owner", "notes", "hostname", "mac"))
+    return any(row.get(k) for k in ("label", "owner", "notes", "hostname", "mac", "duid"))
 
 
-def _parse_import_rows(rows, fieldnames, fmt):
+def _parse_import_rows(rows, fieldnames, fmt, family=4):
     """Map a raw CSV (rows + header list) to a common entry shape:
     {ip, status, label, owner, notes, hostname, mac}
     status is one of 'available' | 'static' | 'planned'.
     Returns (parsed_rows, errors) — errors are fatal (no rows returned).
+
+    v1.10.0 - `family` is the family of the subnet the file is imported into. For 6 the address column is read as IPv6, a row
+    carries `duid` too, and a row of a PREFIX is left out. For either family a row whose own `family` column names the one that
+    is not being imported is left out; a file with no such column is read as before.
     """
     parsed = []
+    extract = _extract_ip6 if family == 6 else _extract_ip
+    family_col = _find_header(fieldnames, ["family"])
+    kind_col = _find_header(fieldnames, ["kind"]) if family == 6 else None
+    duid_col = _find_header(fieldnames, ["duid", "client duid", "client-id", "client id"]) if family == 6 else None
+
+    def _more(r):
+        return {"duid": (r.get(duid_col) or "").strip() if duid_col else ""} if family == 6 else {}
+
+    def _left_out(r):
+        return _wrong_family(r, family_col, family) or bool(kind_col and _norm_header(r.get(kind_col)) == "prefix")
 
     if fmt == "jen":
         ip_col = _find_header(fieldnames, _GENERIC_HEADER_ALIASES["ip"])
@@ -1037,7 +1067,7 @@ def _parse_import_rows(rows, fieldnames, fmt):
         hostname_col = _find_header(fieldnames, ["hostname"])
         mac_col = _find_header(fieldnames, ["mac"])
         for r in rows:
-            ip = _extract_ip(r.get(ip_col))
+            ip = None if _left_out(r) else extract(r.get(ip_col))
             if not ip:
                 continue
             status = _norm_header(r.get(status_col) if status_col else "")
@@ -1056,6 +1086,7 @@ def _parse_import_rows(rows, fieldnames, fmt):
                     "notes": (r.get(notes_col) or "").strip() if notes_col else "",
                     "hostname": (r.get(hostname_col) or "").strip() if hostname_col else "",
                     "mac": (r.get(mac_col) or "").strip() if mac_col else "",
+                    **_more(r),
                 }
             )
 
@@ -1069,7 +1100,7 @@ def _parse_import_rows(rows, fieldnames, fmt):
         comments_col = _find_header(fieldnames, ["comments"])
         tenant_col = _find_header(fieldnames, ["tenant"])
         for r in rows:
-            ip = _extract_ip(r.get(ip_col))
+            ip = extract(r.get(ip_col))
             if not ip:
                 continue
             nb_status = _norm_header(r.get(status_col) if status_col else "")
@@ -1094,6 +1125,7 @@ def _parse_import_rows(rows, fieldnames, fmt):
                     "notes": " — ".join(notes_parts),
                     "hostname": dns_name,
                     "mac": "",
+                    **_more(r),
                 }
             )
 
@@ -1108,7 +1140,7 @@ def _parse_import_rows(rows, fieldnames, fmt):
         mac_col = _find_header(fieldnames, _GENERIC_HEADER_ALIASES["mac"])
         status_col = _find_header(fieldnames, _GENERIC_HEADER_ALIASES["status"])
         for r in rows:
-            ip = _extract_ip(r.get(ip_col))
+            ip = None if _left_out(r) else extract(r.get(ip_col))
             if not ip:
                 continue
             raw_status = _norm_header(r.get(status_col) if status_col else "")
@@ -1122,6 +1154,7 @@ def _parse_import_rows(rows, fieldnames, fmt):
                     "notes": (r.get(notes_col) or "").strip() if notes_col else "",
                     "hostname": (r.get(hostname_col) or "").strip() if hostname_col else "",
                     "mac": (r.get(mac_col) or "").strip() if mac_col else "",
+                    **_more(r),
                 }
             )
     else:
@@ -1157,12 +1190,24 @@ def index():
             logger.error(f"IPAM: summary failed for unmanaged subnet {sid}: {e}")
             summaries[("u", sid)] = {}
 
+    # v1.10.0 - with IPv6 on in Jen, the IPv6 subnets this account may see, each as a prefix. Off: none is asked for.
+    subnets6, summaries6 = {}, {}
+    if _ipv6_on():
+        try:
+            subnets6 = _accessible_subnets6()
+            summaries6 = _summaries6(subnets6)
+        except Exception as e:
+            logger.error(f"IPAM: the IPv6 subnets could not be listed: {e}")
+            subnets6, summaries6 = {}, {}
+
     can_manage_unmanaged = _can_manage_unmanaged()
     return render_template(
         "ipam/index.html",
         subnet_map=subnet_map,
         ipam_subnets=ipam_subnets,
         summaries=summaries,
+        subnets6=subnets6,
+        summaries6=summaries6,
         first_run=_first_run(subnet_map, ipam_subnets, summaries, can_manage_unmanaged),
         is_admin=is_admin_or_above(),
         can_manage_unmanaged=can_manage_unmanaged,
@@ -1547,24 +1592,25 @@ def import_preview(kind, subnet_id):
     )
 
 
-def _upsert_entry(cur, ip, db_kind, subnet_id, label, owner, notes, hostname, mac, status):
+def _upsert_entry(cur, ip, db_kind, subnet_id, label, owner, notes, hostname, mac, status, family=4, duid=None):
+    """v1.10.0 - `family` is 4 or 6 (the row's key holds it), and `duid` is the client an IPv6 entry is for (hex, or None)."""
     is_static = 1 if status == "static" else 0
     cur.execute(
         """
         INSERT INTO ipam_static_entries
-            (ip, subnet_kind, subnet_id, label, owner, notes,
-             hostname, mac, is_static, entry_status,
+            (ip, subnet_kind, subnet_id, family, label, owner, notes,
+             hostname, mac, duid, is_static, entry_status,
              created_at, updated_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                 UTC_TIMESTAMP(), UTC_TIMESTAMP())
         ON DUPLICATE KEY UPDATE
             label=VALUES(label), owner=VALUES(owner),
             notes=VALUES(notes), hostname=VALUES(hostname),
-            mac=VALUES(mac), is_static=VALUES(is_static),
+            mac=VALUES(mac), duid=VALUES(duid), is_static=VALUES(is_static),
             entry_status=VALUES(entry_status),
             updated_at=UTC_TIMESTAMP()
     """,
-        (ip, db_kind, subnet_id, label, owner, notes, hostname, mac, is_static, status),
+        (ip, db_kind, subnet_id, family, label, owner, notes, hostname, mac, duid or None, is_static, status),
     )
 
 
@@ -1741,7 +1787,7 @@ def save_entry(kind, subnet_id):
                 cur.execute(
                     """
                     DELETE FROM ipam_static_entries
-                    WHERE ip=%s AND subnet_kind=%s AND subnet_id=%s
+                    WHERE ip=%s AND subnet_kind=%s AND subnet_id=%s AND family=4
                 """,
                     (ip, db_kind, subnet_id),
                 )
@@ -1804,7 +1850,7 @@ def delete_entry(kind, subnet_id):
             cur.execute(
                 """
                 DELETE FROM ipam_static_entries
-                WHERE ip=%s AND subnet_kind=%s AND subnet_id=%s
+                WHERE ip=%s AND subnet_kind=%s AND subnet_id=%s AND family=4
             """,
                 (ip, db_kind, subnet_id),
             )
@@ -1887,7 +1933,7 @@ def range_action(kind, subnet_id):
             for ip in ips:
                 if action == "clear":
                     cur.execute(
-                        "DELETE FROM ipam_static_entries WHERE ip=%s AND subnet_kind=%s AND subnet_id=%s",
+                        "DELETE FROM ipam_static_entries WHERE ip=%s AND subnet_kind=%s AND subnet_id=%s AND family=4",
                         (ip, db_kind, subnet_id),
                     )
                     _record_history(cur, ip, db_kind, subnet_id, "cleared")
@@ -2113,8 +2159,12 @@ def _check_conflicts():
     one run with the Kea database away used to read as "no conflicts anywhere", drop every row, and announce every standing
     conflict again on the next good run. (IPAM-2) An alert is sent only for a conflict whose tracking row was COMMITTED,
     after the connection is closed: the alert used to go out inside the transaction, so any later statement that failed
-    rolled the row back and the same conflict was announced again on every run while the failure lasted."""
-    conflicts, unread = _kea_conflicts()
+    rolled the row back and the same conflict was announced again on every run while the failure lasted.
+
+    v1.10.0 - the same job for IPv6 (`_kea6_conflicts`), with both rules. A tracking row carries its family, an IPv4 subnet id
+    and an IPv6 subnet id being two numberings, and a family that was not read this run (IPv6 while it is off in Jen) keeps
+    every row it has."""
+    found = {4: _kea_conflicts(), _FAMILY6: _kea6_conflicts()}
     seen_keys = set()
     new = []
     committed = False
@@ -2122,23 +2172,34 @@ def _check_conflicts():
     try:
         db = _jen_db()
         with db.cursor() as cur:
-            for sid, info, entry in conflicts:
-                key = (entry["ip"], "kea", sid)
-                seen_keys.add(key)
-                cur.execute("SELECT id FROM ipam_conflict_state WHERE ip=%s AND subnet_kind=%s AND subnet_id=%s", key)
-                row = cur.fetchone()
-                if row:
-                    cur.execute("UPDATE ipam_conflict_state SET last_seen=UTC_TIMESTAMP() WHERE id=%s", (row["id"],))
-                    continue
-                cur.execute("INSERT INTO ipam_conflict_state (ip, subnet_kind, subnet_id) VALUES (%s, %s, %s)", key)
-                new.append((sid, info, entry))
-            if unread is not None:
-                cur.execute("SELECT id, ip, subnet_kind, subnet_id FROM ipam_conflict_state")
-                stale = [
-                    r["id"]
-                    for r in cur.fetchall()
-                    if (r["ip"], r["subnet_kind"], r["subnet_id"]) not in seen_keys and r["subnet_id"] not in unread
-                ]
+            for family, (conflicts, _unread) in found.items():
+                for sid, info, entry in conflicts:
+                    key = (entry["ip"], "kea", sid, family)
+                    seen_keys.add(key)
+                    cur.execute(
+                        "SELECT id FROM ipam_conflict_state WHERE ip=%s AND subnet_kind=%s AND subnet_id=%s AND family=%s",
+                        key,
+                    )
+                    row = cur.fetchone()
+                    if row:
+                        cur.execute(
+                            "UPDATE ipam_conflict_state SET last_seen=UTC_TIMESTAMP() WHERE id=%s", (row["id"],)
+                        )
+                        continue
+                    cur.execute(
+                        "INSERT INTO ipam_conflict_state (ip, subnet_kind, subnet_id, family) VALUES (%s, %s, %s, %s)",
+                        key,
+                    )
+                    new.append((sid, info, entry, family))
+            if any(unread is not None for _conflicts, unread in found.values()):
+                cur.execute("SELECT id, ip, subnet_kind, subnet_id, family FROM ipam_conflict_state")
+                stale = []
+                for r in cur.fetchall():
+                    unread = found.get(r["family"], ([], None))[1]
+                    if unread is None or r["subnet_id"] in unread:
+                        continue
+                    if (r["ip"], r["subnet_kind"], r["subnet_id"], r["family"]) not in seen_keys:
+                        stale.append(r["id"])
                 for row_id in stale:
                     cur.execute("DELETE FROM ipam_conflict_state WHERE id=%s", (row_id,))
         db.commit()
@@ -2155,8 +2216,8 @@ def _check_conflicts():
             db.close()
     if not committed:
         return
-    for sid, info, entry in new:
-        _announce_conflict(sid, info, entry)
+    for sid, info, entry, family in new:
+        _announce_conflict(sid, info, entry, family)
 
 
 def _alert_text(value):
@@ -2171,8 +2232,12 @@ def _alert_text(value):
     return safe_text(value)
 
 
-def _announce_conflict(sid, info, entry):
+def _announce_conflict(sid, info, entry, family=4):
     """One new conflict: the alert and the Timeline event, each on its own so one failing does not stop the next.
+
+    v1.10.0 - for an IPv6 conflict `sid` is an IPv6 subnet id, which no channel's subnet scope and no Timeline row is read
+    by. Both are given the IPv4 subnet the IPv6 subnet is paired with, and the alert is `scoped`, so for an unpaired subnet a
+    channel limited to some subnets does not get it. `mac` is then the holder's MAC, or its DUID where Kea saw no MAC.
 
     v1.8.4 (BG1) - the subnet's name, the designation and the hostname go into the alert through `_alert_text`. The address
     and the MAC are not text anyone chose, and the Timeline event is not HTML, so those stay as they are."""
@@ -2181,7 +2246,8 @@ def _announce_conflict(sid, info, entry):
 
         send_alert(
             _CONFLICT_ALERT_TYPE,
-            subnet_id=sid,
+            subnet_id=sid if family == 4 else info.get("paired_subnet4_id"),
+            scoped=family != 4,
             ip=entry["ip"],
             subnet=_alert_text(info["name"]),
             designated=_alert_text(entry["designated"] or "static"),
@@ -2195,9 +2261,9 @@ def _announce_conflict(sid, info, entry):
 
         emit(
             "plugin.ipam.conflict",
-            mac=entry["mac"] or None,
+            mac=(entry["mac"] or None) if family == 4 or len(entry["mac"]) == 17 else None,
             ip=entry["ip"],
-            subnet_id=sid,
+            subnet_id=sid if family == 4 else info.get("paired_subnet4_id"),
             detail=f"{entry['ip']} designated {entry['designated']} in {info['name']}, but a DHCP client holds it",
         )
     except Exception as e:
@@ -2235,7 +2301,7 @@ def _ipam_search(query, accessible_subnet_ids, all_subnets):
             cur.execute(
                 f"""
                 SELECT ip, subnet_kind, subnet_id, label, owner, hostname, mac FROM ipam_static_entries
-                WHERE subnet_kind='kea' AND {scope_clause}
+                WHERE subnet_kind='kea' AND family=4 AND {scope_clause}
                   AND (label LIKE %s OR owner LIKE %s OR ip LIKE %s OR hostname LIKE %s)
                 ORDER BY updated_at DESC LIMIT 20
             """,  # nosec B608 - scope_clause is `search_scope()`'s own %s placeholders, values bound below
@@ -2252,6 +2318,945 @@ def _ipam_search(query, accessible_subnet_ids, all_subnets):
                 )
     except Exception as e:
         logger.error(f"IPAM: search provider failed: {e}")
+    finally:
+        if db:
+            db.close()
+    return out + _ipam_search6(q, accessible_subnet_ids, all_subnets)
+
+
+# ── IPv6: the prefix view (v1.10.0) ───────────────────────────────────────────
+# An IPv6 subnet is never drawn as a grid and never walked: a /64 holds 2^64 addresses. The page shows the prefix itself (its
+# address pools and its prefix-delegation pools, every size by arithmetic) and a LIST of what is known in it: Kea's IPv6
+# reservations, its current IPv6 leases and IPAM's own entries. An IPv6 subnet id is a numbering of its own, so every row IPAM
+# stores for one carries family 6, every route judges the subnet with `can_access_subnet6`, and nothing here answers while IPv6
+# is off in Jen. An address is stored in ONE spelling, the compressed lower-case one, so two spellings of it are one row.
+
+_FAMILY6 = 6
+# A DUID is at most 130 bytes (RFC 8415, section 11.1): 260 hex digits, the width of the `duid` column.
+_DUID_MAX_HEX = 260
+_HEX_RE = re.compile(r"^[0-9a-f]+$")
+# The most rows of one prefix drawn on its page; a search narrows a longer list.
+_LIST6_MAX = 1000
+_STATUSES6 = ("reserved", "dynamic", "static", "planned", "conflict", "infrastructure", "note")
+_INFRA6_LABELS = {"dns": "DNS server", "kea-server": "Kea server"}
+LOOKUP6_REFUSAL = "Could not check Kea's IPv6 leases and reservations - nothing was changed. Try again in a moment."
+_EXPORT6_HEADER = ["family", "ip", "kind", "status", "hostname", "duid", "mac", "label", "owner", "notes", "in_pool"]
+
+
+def _ipv6_on():
+    """Is IPv6 on in Jen? Anything but a plain yes is no."""
+    try:
+        from jen.plugin_api import ipv6_enabled
+
+        return bool(ipv6_enabled())
+    except Exception as e:
+        logger.warning(f"IPAM: could not ask whether IPv6 is on: {e}")
+        return False
+
+
+def _canon6(raw):
+    """Pure: the ONE spelling an IPv6 address is stored and compared in (compressed, lower case), or None for text that is not a
+    plain IPv6 address: a zone index, a prefix length and an IPv4 address are all refused."""
+    text = str(raw or "").strip()
+    if not text or "%" in text or "/" in text:
+        return None
+    try:
+        return ipaddress.IPv6Address(text).compressed
+    except ValueError:
+        return None
+
+
+def _normalize_duid(raw):
+    """Pure: '' for no DUID given, lower-case hex with nothing between the bytes for a valid one, None for garbled input. The
+    bytes may be written with `:` or `-` between them or with nothing."""
+    text = str(raw or "").strip().lower()
+    if not text:
+        return ""
+    if text.startswith("duid:"):
+        text = text[5:]
+    text = text.replace(":", "").replace("-", "")
+    if not text or len(text) % 2 or len(text) > _DUID_MAX_HEX or not _HEX_RE.match(text):
+        return None
+    return text
+
+
+def _duid_text(hexed):
+    """Pure: a DUID as the page prints it, `00:01:...`."""
+    hexed = hexed or ""
+    return ":".join(hexed[i : i + 2] for i in range(0, len(hexed), 2))
+
+
+def _size_text(count):
+    """Pure: a number of addresses or prefixes as text, never by counting them: the number itself while it is short, a power of
+    two when it is one, `about 2^n` (rounded down) when it is not."""
+    count = int(count)
+    if count < 1_000_000:
+        return f"{count:,}"
+    power = count.bit_length() - 1
+    return f"2^{power}" if count == 1 << power else f"about 2^{power}"
+
+
+def _prefix_sizes(network, ctx):
+    """Pure arithmetic: what the page says about the prefix and its pools, `{"addresses", "pools": [...], "pd_pools": [...]}`."""
+    return {
+        "addresses": _size_text(1 << (128 - network.prefixlen)),
+        "pools": [{"text": text, "size": _size_text(last - first + 1)} for first, last, text in ctx.get("pools", [])],
+        "pd_pools": [
+            {
+                "text": f"{p['prefix']}/{p['prefix_len']}",
+                "delegated_len": p["delegated_len"],
+                "size": _size_text(1 << (p["delegated_len"] - p["prefix_len"])),
+            }
+            for p in ctx.get("pd_pools", [])
+        ],
+    }
+
+
+def _bare_ctx6(cidr):
+    return {"cidr": cidr, "dns": [], "pools": [], "pd_pools": [], "infrastructure": {}, "config_read": False}
+
+
+def _subnet6_ctx(subnet_id, subnet):
+    """Jen's `subnet6_context()` for the subnet, else a bare one that says the configuration was not read."""
+    try:
+        from jen.plugin_api import subnet6_context
+
+        ctx = subnet6_context(subnet_id)
+        if ctx:
+            return ctx
+    except Exception as e:
+        logger.warning(f"IPAM: subnet6_context unavailable for {subnet_id}: {e}")
+    return _bare_ctx6(subnet.get("cidr", ""))
+
+
+def _accessible_subnets6():
+    from jen.plugin_api import get_accessible_subnet6_map
+
+    return get_accessible_subnet6_map()
+
+
+def _subnet6_or_404(subnet_id):
+    """(subnet, network) for an IPv6 subnet the signed-in account may see. 404 while IPv6 is off, for a subnet Jen does not know
+    and for one that is not this account's: one answer, as Jen's own IPv6 pages give, so an id cannot be probed."""
+    if not _ipv6_on():
+        abort(404)
+    from jen.plugin_api import can_access_subnet6
+
+    if not can_access_subnet6(subnet_id):
+        abort(404)
+    subnet = _accessible_subnets6().get(subnet_id)
+    if subnet is None:
+        abort(404)
+    try:
+        return subnet, ipaddress.IPv6Network(subnet["cidr"], strict=False)
+    except (KeyError, ValueError):
+        abort(404)
+
+
+def _kea6_rows(strict=False):
+    """(leases, reservations): every current IPv6 lease and every IPv6 reservation, as `jen.plugin_api` gives them, read ONCE
+    for a page that shows many subnets. A read that failed is two empty lists, or `_LookupFailed` for a caller that decides."""
+    try:
+        from jen.plugin_api import leases6, reservations6
+
+        return list(leases6()), list(reservations6())
+    except Exception as e:
+        logger.error(f"IPAM: Kea's IPv6 leases and reservations were not read: {type(e).__name__}")
+        if strict:
+            raise _LookupFailed("Kea's IPv6 leases and reservations", "kea") from e
+        return [], []
+
+
+def _kea6_sets(subnet_id, network, lease_rows, reservation_rows):
+    """Pure: one subnet's (leases, reservations) from the rows of every subnet, each `{key: {"hostname", "duid", "mac",
+    "lease_type", "prefix"}}`. The key is the canonical address, or `address/length` for a delegated or reserved PREFIX. A
+    reservation is the subnet's own, or a global one whose address lies inside the subnet's prefix (Kea applies it everywhere);
+    a global reservation of a prefix belongs to no subnet and is left out."""
+    leases, reservations = {}, {}
+    for row in lease_rows:
+        if str(row.get("subnet_id")) != str(subnet_id):
+            continue
+        addr = _canon6(row.get("address"))
+        if not addr:
+            continue
+        is_prefix = row.get("lease_type") == "IA_PD"
+        if is_prefix:
+            try:
+                addr = ipaddress.IPv6Network(f"{addr}/{row.get('prefix_len')}", strict=False).compressed
+            except ValueError:
+                continue
+        leases[addr] = {
+            "hostname": row.get("hostname") or "",
+            "duid": (row.get("duid_hex") or "").lower(),
+            "mac": _format_identifier(row.get("mac_hex") or "", 0) if len(row.get("mac_hex") or "") == 12 else "",
+            "lease_type": row.get("lease_type") or "",
+            "prefix": is_prefix,
+        }
+    for row in reservation_rows:
+        is_global = row.get("subnet_id") is None
+        if not is_global and str(row.get("subnet_id")) != str(subnet_id):
+            continue
+        ident_hex, ident_type = row.get("ident_hex") or "", row.get("ident_type")
+        holder = {
+            "hostname": row.get("hostname") or "",
+            "duid": ident_hex.lower() if ident_type == 1 else "",
+            "mac": _format_identifier(ident_hex, 0) if ident_type == 0 and len(ident_hex) == 12 else "",
+            "lease_type": "",
+        }
+        for raw in row.get("addresses") or ():
+            addr = _canon6(raw)
+            if not addr or (is_global and ipaddress.IPv6Address(addr) not in network):
+                continue
+            reservations[addr] = dict(holder, prefix=False)
+        if is_global:
+            continue
+        for raw in row.get("prefixes") or ():
+            try:
+                reserved = ipaddress.IPv6Network(str(raw).strip(), strict=False)
+            except ValueError:
+                continue
+            reservations[reserved.compressed] = dict(holder, prefix=True)
+    return leases, reservations
+
+
+def _load_kea6_sets(subnet_id, network, strict=False):
+    """One subnet's (leases, reservations) from Kea: its own leases and every reservation (a global one counts where its address
+    falls). A read that failed is two empty dicts, or `_LookupFailed` for a caller that decides something from the answer."""
+    try:
+        from jen.plugin_api import leases6_of_subnet, reservations6
+
+        lease_rows, reservation_rows = list(leases6_of_subnet(subnet_id)), list(reservations6())
+    except Exception as e:
+        logger.error(
+            f"IPAM: Kea's IPv6 leases and reservations of subnet {subnet_id} were not read: {type(e).__name__}"
+        )
+        if strict:
+            raise _LookupFailed("Kea's IPv6 leases and reservations", "kea") from e
+        return {}, {}
+    return _kea6_sets(subnet_id, network, lease_rows, reservation_rows)
+
+
+def _same_client6(entry, holder):
+    """Pure: is the client an IPAM entry names the one that holds the address? True when the entry's DUID or its MAC is the
+    holder's, False when the entry names a client and the holder is not it, None when the entry names nobody."""
+    entry_duid = (entry.get("duid") or "").lower()
+    entry_mac = (entry.get("mac") or "").lower()
+    if not entry_duid and not entry_mac:
+        return None
+    if entry_duid and holder.get("duid") and entry_duid == holder["duid"]:
+        return True
+    return bool(entry_mac and holder.get("mac") and entry_mac == holder["mac"])
+
+
+def _conflict6(entry, lease, reservation):
+    """Pure: what holds a static or planned address AGAINST its entry: "lease", "reservation" or "" for no conflict.
+
+    An entry that names its client (a DUID or a MAC) is in conflict with a reservation or a current lease of ANOTHER client, and
+    with nothing that client itself holds. An entry that names nobody keeps the IPv4 rule: a lease on the address is a conflict
+    unless Kea also reserves the address (reserving in Kea what is marked static in IPAM is ordinary)."""
+    if not entry or _designated_status(entry) not in _DESIGNATED:
+        return ""
+    names_a_client = bool((entry.get("duid") or "") or (entry.get("mac") or ""))
+    if reservation is not None and names_a_client and _same_client6(entry, reservation) is False:
+        return "reservation"
+    if lease is not None:
+        if names_a_client:
+            return "" if _same_client6(entry, lease) else "lease"
+        return "" if reservation is not None else "lease"
+    return ""
+
+
+def _designation_blocker6(ip, status, new_entry, leases, reservations, existing):
+    """Pure: why `ip` cannot be newly marked static or planned, or "". The IPv4 rule (`_designation_blocker`) with one more way
+    through: an entry that names the client which holds the address (its reservation's or its lease's DUID or MAC) may be
+    saved, because that is the same client and no conflict. An address that is ALREADY designated stays editable."""
+    if status not in _DESIGNATED:
+        return ""
+    if existing and _designated_status(existing) in _DESIGNATED:
+        return ""
+    reservation, lease = reservations.get(ip), leases.get(ip)
+    if reservation is not None and _same_client6(new_entry, reservation) is not True:
+        return (
+            f"{ip} is a Kea reservation, so it cannot also be marked {status}. "
+            "An entry that carries the reservation's own DUID or MAC can be."
+        )
+    if reservation is None and lease is not None and _same_client6(new_entry, lease) is not True:
+        return (
+            f"{ip} is held by a DHCP lease right now, so it cannot be marked {status} until the lease ends. "
+            "An entry that carries the lease's own DUID or MAC can be."
+        )
+    return ""
+
+
+def _in_pool6(ctx, key):
+    """Pure: is an address inside an address pool, or a prefix inside a prefix-delegation pool?"""
+    try:
+        if "/" in key:
+            value = int(ipaddress.IPv6Network(key, strict=False).network_address)
+            return any(p["first"] <= value <= p["last"] for p in ctx.get("pd_pools", []))
+        value = int(ipaddress.IPv6Address(key))
+    except ValueError:
+        return False
+    return any(first <= value <= last for first, last, _t in ctx.get("pools", []))
+
+
+def _sort_key6(key):
+    address, _, length = key.partition("/")
+    try:
+        return (1 if length else 0, int(ipaddress.IPv6Address(address)), int(length or 128))
+    except ValueError:
+        return (2, 0, 0)
+
+
+def _prefix_rows(leases, reservations, entries, ctx):
+    """Pure: the list of what is known in one IPv6 subnet, in address order (addresses first, then prefixes). One row per
+    address or prefix that Kea reserves, a client currently leases, IPAM holds an entry for, or the subnet's own configuration
+    names (a DNS server, a Kea server). Nothing is made for an address nobody knows: the list is never the prefix."""
+    infra = ctx.get("infrastructure", {})
+    rows = []
+    for key in sorted(set(leases) | set(reservations) | set(entries) | set(infra), key=_sort_key6):
+        lease, reservation, entry = leases.get(key), reservations.get(key), entries.get(key)
+        row = {
+            "ip": key,
+            "kind": "prefix" if "/" in key else "address",
+            "status": "note",
+            "hostname": "",
+            "duid": "",
+            "mac": "",
+            "label": "",
+            "owner": "",
+            "notes": "",
+            "designated": "",
+            "infra": infra.get(key, ""),
+            "in_pool": _in_pool6(ctx, key),
+            "lease_type": (lease or {}).get("lease_type", ""),
+            "has_entry": entry is not None,
+            "held_by": "",
+        }
+        if entry:
+            row["label"] = entry.get("label") or ""
+            row["owner"] = entry.get("owner") or ""
+            row["notes"] = entry.get("notes") or ""
+            row["hostname"] = entry.get("hostname") or ""
+            row["mac"] = entry.get("mac") or ""
+            row["duid"] = entry.get("duid") or ""
+            row["designated"] = _designated_status(entry)
+        holder = reservation or lease
+        against = _conflict6(entry, lease, reservation)
+        if against:
+            row["status"] = "conflict"
+            row["held_by"] = against
+            holder = reservation if against == "reservation" else lease
+        elif reservation is not None:
+            row["status"] = "reserved"
+        elif lease is not None:
+            row["status"] = "dynamic"
+        elif row["infra"]:
+            row["status"] = "infrastructure"
+            if not row["label"]:
+                row["label"] = _INFRA6_LABELS.get(row["infra"], row["infra"])
+        elif row["designated"] in _DESIGNATED:
+            row["status"] = row["designated"]
+        if holder:
+            # the client that HOLDS the address is the one the row names; the entry's own client stays in the edit form
+            row["hostname"] = holder["hostname"] or row["hostname"]
+            row["duid"] = holder["duid"] or ("" if against else row["duid"])
+            row["mac"] = holder["mac"] or ("" if against else row["mac"])
+        row["duid_text"] = _duid_text(row["duid"])
+        row["who"] = row["mac"] or row["duid_text"]
+        rows.append(row)
+    return rows
+
+
+def _count_rows6(rows):
+    """Pure: how many rows of each status, and how many of them are delegated or reserved prefixes."""
+    counts = dict.fromkeys(_STATUSES6, 0)
+    counts["prefixes"] = 0
+    for row in rows:
+        counts[row["status"]] = counts.get(row["status"], 0) + 1
+        if row["kind"] == "prefix":
+            counts["prefixes"] += 1
+    counts["known"] = len(rows)
+    return counts
+
+
+def _match6(row, query):
+    """Pure: does a row answer a search? By a fragment of the address, the DUID (with or without `:` between its bytes), the
+    hostname, the MAC, the label or the owner; an address typed in any spelling finds its own row."""
+    q = (query or "").strip().lower()
+    if not q:
+        return True
+    canonical = _canon6(q)
+    if canonical and canonical == row["ip"]:
+        return True
+    hay = (row["ip"], row["hostname"].lower(), row["label"].lower(), row["owner"].lower(), row["mac"], row["duid_text"])
+    if any(q in text for text in hay):
+        return True
+    bare = q.replace(":", "").replace("-", "")
+    return bool(bare) and bool(_HEX_RE.match(bare)) and (bare in row["duid"] or bare in row["mac"].replace(":", ""))
+
+
+def _load_entries6_all():
+    """Every IPv6 entry of IPAM's own on a Kea subnet, grouped: `{subnet6_id: {ip: row}}`, in ONE query (the overview shows many
+    subnets). Raises `_LookupFailed` when the table does not answer."""
+    out = {}
+    db = None
+    try:
+        db = _jen_db()
+        with db.cursor() as cur:
+            cur.execute(
+                "SELECT ip, subnet_id, label, owner, notes, hostname, mac, duid, is_static, entry_status "
+                "FROM ipam_static_entries WHERE subnet_kind='kea' AND family=6"
+            )
+            for row in cur.fetchall():
+                out.setdefault(row["subnet_id"], {})[row["ip"]] = row
+    except Exception as e:
+        logger.error(f"IPAM: IPv6 entries error: {e}")
+        raise _LookupFailed("IPAM's own entries", "entries") from e
+    finally:
+        if db:
+            db.close()
+    return out
+
+
+def _summaries6(subnets):
+    """The overview's numbers for every IPv6 subnet the caller sees, from a BOUNDED number of reads whatever the number of
+    subnets: Kea's IPv6 leases once, its IPv6 reservations once, IPAM's IPv6 entries once. `{subnet6_id: {...}}`; a subnet's
+    `kea_read` or `entries_read` is False when that read did not answer, so "not read" is never shown as "none"."""
+    if not subnets:
+        return {}
+    kea_read = entries_read = True
+    try:
+        lease_rows, reservation_rows = _kea6_rows(strict=True)
+    except _LookupFailed:
+        kea_read, lease_rows, reservation_rows = False, [], []
+    try:
+        entries_by_subnet = _load_entries6_all()
+    except _LookupFailed:
+        entries_read, entries_by_subnet = False, {}
+    out = {}
+    for sid, info in subnets.items():
+        try:
+            network = ipaddress.IPv6Network(info["cidr"], strict=False)
+        except (KeyError, ValueError):
+            out[sid] = {}
+            continue
+        ctx = _subnet6_ctx(sid, info)
+        leases, reservations = _kea6_sets(sid, network, lease_rows, reservation_rows)
+        counts = _count_rows6(_prefix_rows(leases, reservations, entries_by_subnet.get(sid, {}), ctx))
+        counts.update(
+            sizes=_prefix_sizes(network, ctx),
+            prefixlen=network.prefixlen,
+            config_read=bool(ctx.get("config_read")),
+            kea_read=kea_read,
+            entries_read=entries_read,
+        )
+        out[sid] = counts
+    return out
+
+
+def _prefix_view(subnet_id, subnet, network):
+    """What the prefix page, its export and its API answer are made of: the context, the rows and which reads did not answer."""
+    ctx = _subnet6_ctx(subnet_id, subnet)
+    kea_unavailable = entries_unavailable = False
+    try:
+        leases, reservations = _load_kea6_sets(subnet_id, network, strict=True)
+    except _LookupFailed:
+        kea_unavailable, leases, reservations = True, {}, {}
+    try:
+        entries = _load_entries("kea", subnet_id, strict=True, family=_FAMILY6)
+    except _LookupFailed:
+        entries_unavailable, entries = True, {}
+    return {
+        "ctx": ctx,
+        "rows": _prefix_rows(leases, reservations, entries, ctx),
+        "entries": entries,
+        "kea_unavailable": kea_unavailable,
+        "entries_unavailable": entries_unavailable,
+    }
+
+
+def _prefix_url(subnet_id, **args):
+    return url_for("ipam.prefix_detail", subnet_id=subnet_id, **args)
+
+
+@bp.route("/prefix/<int:subnet_id>")
+@login_required
+def prefix_detail(subnet_id):
+    """One IPv6 subnet: its pools, its prefix-delegation pools and the list of what is known in it."""
+    subnet, network = _subnet6_or_404(subnet_id)
+    view = _prefix_view(subnet_id, subnet, network)
+    rows = view["rows"]
+    counts = _count_rows6(rows)
+
+    query = request.args.get("q", "").strip()[:100]
+    status_filter = request.args.get("filter", "all")
+    if status_filter not in ("all", *_STATUSES6):
+        status_filter = "all"
+    shown = [r for r in rows if (status_filter == "all" or r["status"] == status_filter) and _match6(r, query)]
+
+    # `?edit=<address>` opens the entry form on that address (an entry that exists, or a known address with none yet)
+    can_write = is_admin_or_above()
+    edit_ip = _canon6(request.args.get("edit", "")) if can_write else None
+    if edit_ip and ipaddress.IPv6Address(edit_ip) not in network:
+        edit_ip = None
+    edit_entry = view["entries"].get(edit_ip) if edit_ip else None
+
+    return render_template(
+        "ipam/prefix.html",
+        subnet_id=subnet_id,
+        subnet=subnet,
+        prefixlen=network.prefixlen,
+        ctx=view["ctx"],
+        sizes=_prefix_sizes(network, view["ctx"]),
+        rows=shown[:_LIST6_MAX],
+        hidden_rows=max(len(shown) - _LIST6_MAX, 0),
+        matched=len(shown),
+        counts=counts,
+        query=query,
+        status_filter=status_filter,
+        statuses=_STATUSES6,
+        kea_unavailable=view["kea_unavailable"],
+        entries_unavailable=view["entries_unavailable"],
+        recent_history=_history_rows("kea", subnet_id, limit=15, family=_FAMILY6),
+        edit_ip=edit_ip,
+        adding=can_write and not edit_ip and request.args.get("edit") == "new",
+        edit_entry=edit_entry,
+        edit_values={k: (edit_entry or {}).get(k) or "" for k in ("label", "owner", "hostname", "mac", "notes")},
+        edit_status=_designated_status(edit_entry) if edit_entry else "static",
+        edit_duid=_duid_text((edit_entry or {}).get("duid") or ""),
+        can_write=can_write,
+    )
+
+
+@bp.route("/prefix/<int:subnet_id>/export")
+@login_required
+def export6_csv(subnet_id):
+    """The list of the prefix as CSV. The first column is the family, so a file says what it holds and the import can tell."""
+    subnet, network = _subnet6_or_404(subnet_id)
+    view = _prefix_view(subnet_id, subnet, network)
+    if view["kea_unavailable"] or view["entries_unavailable"]:
+        flash("The list could not be read in full, so it was not exported. Try again in a moment.", "error")
+        return redirect(_prefix_url(subnet_id))
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(safe_row(_EXPORT6_HEADER))
+    for row in view["rows"]:
+        writer.writerow(
+            safe_row(
+                [
+                    _FAMILY6,
+                    row["ip"],
+                    row["kind"],
+                    row["status"],
+                    row["hostname"],
+                    row["duid_text"],
+                    row["mac"],
+                    row["label"],
+                    row["owner"],
+                    row["notes"],
+                    "yes" if row["in_pool"] else "no",
+                ]
+            )
+        )
+    safe_name = _FILENAME_SAFE_RE.sub("_", subnet["name"]).strip("_") or "subnet"
+    response = make_response(output.getvalue())
+    response.headers["Content-Type"] = "text/csv"
+    response.headers["Content-Disposition"] = f"attachment; filename=ipam-{safe_name}-ipv6-{subnet_id}-jen.csv"
+    return response
+
+
+def _entry6_fields(source):
+    """The fields of an IPv6 entry from a form or an import row, cut to their columns: (fields, error). `mac` and `duid` are
+    '' when not given; a garbled one is the error."""
+    mac = _normalize_mac(str(source.get("mac", "") or "").strip())
+    if mac is None:
+        return None, "Invalid MAC address format."
+    duid = _normalize_duid(source.get("duid", ""))
+    if duid is None:
+        return None, "Invalid DUID: hex bytes, with or without a colon between them."
+    return {
+        "label": str(source.get("label", "") or "").strip()[:100],
+        "owner": str(source.get("owner", "") or "").strip()[:100],
+        "notes": str(source.get("notes", "") or "").strip(),
+        "hostname": str(source.get("hostname", "") or "").strip()[:255],
+        "mac": mac,
+        "duid": duid,
+    }, ""
+
+
+def _write_entry6(cur, ip, subnet_id, fields, status, action, actor=None):
+    _upsert_entry(
+        cur,
+        ip,
+        "kea",
+        subnet_id,
+        fields["label"],
+        fields["owner"],
+        fields["notes"],
+        fields["hostname"],
+        fields["mac"],
+        status,
+        family=_FAMILY6,
+        duid=fields["duid"],
+    )
+    _record_history(cur, ip, "kea", subnet_id, action, fields["label"], fields["owner"], actor=actor, family=_FAMILY6)
+
+
+def _delete_entry6(cur, ip, subnet_id, action, actor=None):
+    cur.execute(
+        "DELETE FROM ipam_static_entries WHERE ip=%s AND subnet_kind='kea' AND subnet_id=%s AND family=6",
+        (ip, subnet_id),
+    )
+    _record_history(cur, ip, "kea", subnet_id, action, actor=actor, family=_FAMILY6)
+
+
+@bp.route("/prefix/<int:subnet_id>/entry", methods=["POST"])
+@login_required
+def save_entry6(subnet_id):
+    """Create or update IPAM's entry for one IPv6 address of the subnet."""
+    if not _ipv6_on():
+        abort(404)
+    if not _require_write():
+        return redirect(url_for("ipam.index"))
+    subnet, network = _subnet6_or_404(subnet_id)
+    detail_url = _prefix_url(subnet_id)
+
+    raw_ip = request.form.get("ip", "").strip()
+    ip = _canon6(raw_ip)
+    if ip is None:
+        flash("Invalid IPv6 address.", "error")
+        return redirect(detail_url)
+    if ipaddress.IPv6Address(ip) not in network:
+        flash(f"{ip} is not inside {subnet['cidr']}.", "error")
+        return redirect(detail_url)
+    status = request.form.get("ipam_status", "").strip()
+    if status not in _DESIGNATED:
+        status = "available"
+    fields, error = _entry6_fields(request.form)
+    if error:
+        flash(error, "error")
+        return redirect(_prefix_url(subnet_id, edit=ip))
+
+    # every save reads first, as the IPv4 save does: a read that does not answer refuses before anything is written
+    try:
+        existing = _load_entries("kea", subnet_id, strict=True, family=_FAMILY6).get(ip)
+        if status in _DESIGNATED:
+            leases, reservations = _load_kea6_sets(subnet_id, network, strict=True)
+            blocked = _designation_blocker6(ip, status, fields, leases, reservations, existing)
+            if blocked:
+                flash(blocked, "error")
+                return redirect(_prefix_url(subnet_id, edit=ip))
+    except _LookupFailed as failed:
+        flash(ENTRIES_REFUSAL if failed.source == "entries" else LOOKUP6_REFUSAL, "error")
+        return redirect(detail_url)
+
+    clearing = status == "available" and not any(fields.values())
+    db = None
+    try:
+        db = _jen_db()
+        with db.cursor() as cur:
+            if clearing:
+                _delete_entry6(cur, ip, subnet_id, "cleared")
+            else:
+                _write_entry6(cur, ip, subnet_id, fields, status, status if status != "available" else "note")
+        db.commit()
+        if clearing:
+            flash(f"Entry for {ip} cleared.", "success")
+        else:
+            flash(f"Entry saved for {ip}.", "success")
+            _audit(
+                "IPAM_ENTRY",
+                ip,
+                f"kind=kea family=6 subnet={subnet_id} label={fields['label']} owner={fields['owner']} status={status}",
+            )
+    except Exception as e:
+        logger.error(f"IPAM: error saving an IPv6 entry: {e}")
+        flash("Could not save the entry; the details are in Jen's log.", "error")
+    finally:
+        if db:
+            db.close()
+    return redirect(detail_url)
+
+
+@bp.route("/prefix/<int:subnet_id>/entry/delete", methods=["POST"])
+@login_required
+def delete_entry6(subnet_id):
+    if not _ipv6_on():
+        abort(404)
+    if not _require_write():
+        return redirect(url_for("ipam.index"))
+    _subnet6_or_404(subnet_id)
+    detail_url = _prefix_url(subnet_id)
+    ip = _canon6(request.form.get("ip", ""))
+    if ip is None:
+        flash("Invalid IPv6 address.", "error")
+        return redirect(detail_url)
+    db = None
+    try:
+        db = _jen_db()
+        with db.cursor() as cur:
+            _delete_entry6(cur, ip, subnet_id, "removed")
+        db.commit()
+        flash(f"Entry for {ip} removed.", "success")
+        _audit("IPAM_DELETE", ip, f"kind=kea family=6 subnet={subnet_id} entry removed")
+    except Exception as e:
+        logger.error(f"IPAM: error removing an IPv6 entry: {e}")
+        flash("Could not remove the entry; the details are in Jen's log.", "error")
+    finally:
+        if db:
+            db.close()
+    return redirect(detail_url)
+
+
+@bp.route("/prefix/<int:subnet_id>/import/preview", methods=["POST"])
+@login_required
+def import6_preview(subnet_id):
+    """A CSV for an IPv6 subnet, shown before anything is saved: IPAM's own export of a prefix, a Netbox export or any CSV with
+    an address column. A file that says its family is 4 imports nothing here."""
+    if not _ipv6_on():
+        abort(404)
+    if not _require_write():
+        return redirect(url_for("ipam.index"))
+    subnet, network = _subnet6_or_404(subnet_id)
+    detail_url = _prefix_url(subnet_id)
+
+    if request.content_length and request.content_length > _IMPORT_MAX_BYTES:
+        flash("That CSV is larger than 2 MB. Split it.", "error")
+        return redirect(detail_url)
+    fmt = request.form.get("import_format", "").strip().lower()
+    if fmt not in _IMPORT_FORMATS:
+        flash("Unknown import source.", "error")
+        return redirect(detail_url)
+    upload = request.files.get("import_file")
+    if not upload or not upload.filename:
+        flash("Choose a CSV file to import.", "error")
+        return redirect(detail_url)
+    if not upload.filename.lower().endswith(".csv"):
+        flash("Only CSV files are supported.", "error")
+        return redirect(detail_url)
+    try:
+        raw_rows, fieldnames = _read_csv_rows(upload)
+    except _ImportTooLarge as e:
+        flash(str(e), "error")
+        return redirect(detail_url)
+    except Exception as e:
+        logger.error(f"IPAM: could not read an uploaded CSV: {e}")
+        flash("Could not read that CSV file.", "error")
+        return redirect(detail_url)
+    if not raw_rows:
+        flash("The CSV file has no data rows.", "error")
+        return redirect(detail_url)
+
+    parsed, errors = _parse_import_rows(raw_rows, fieldnames, fmt, family=_FAMILY6)
+    if errors:
+        for e in errors:
+            flash(e, "error")
+        return redirect(detail_url)
+    if not parsed:
+        flash("Nothing in that file looked like an IPv6 address to import.", "error")
+        return redirect(detail_url)
+    if len(parsed) > _IMPORT_MAX_ROWS:
+        flash(
+            f"That file has {len(parsed)} importable rows. Imports are capped at {_IMPORT_MAX_ROWS} rows per file.",
+            "error",
+        )
+        return redirect(detail_url)
+
+    preview_rows = {}
+    skipped = 0
+    for row in parsed:
+        ip = _canon6(row["ip"])
+        fields, error = _entry6_fields(row)
+        if ip is None or error or ipaddress.IPv6Address(ip) not in network:
+            skipped += 1
+            continue
+        # two spellings of one address in a file are one row: the later one, as a second save would be
+        preview_rows[ip] = dict(fields, ip=ip, status=row["status"], in_subnet=True)
+    importable = list(preview_rows.values())
+    if not importable:
+        flash(f"None of the {len(parsed)} rows in that file fall inside {subnet['cidr']}.", "error")
+        return redirect(detail_url)
+
+    return render_template(
+        "ipam/import_preview.html",
+        kind="kea6",
+        family6=True,
+        subnet_id=subnet_id,
+        subnet=subnet,
+        import_format=fmt,
+        rows=importable,
+        skipped=skipped,
+        payload=json.dumps(importable),
+    )
+
+
+@bp.route("/prefix/<int:subnet_id>/import/commit", methods=["POST"])
+@login_required
+def import6_commit(subnet_id):
+    if not _ipv6_on():
+        abort(404)
+    if not _require_write():
+        return redirect(url_for("ipam.index"))
+    subnet, network = _subnet6_or_404(subnet_id)
+    detail_url = _prefix_url(subnet_id)
+
+    try:
+        rows = json.loads(request.form.get("payload", "[]"))
+        if not isinstance(rows, list):
+            raise ValueError
+    except (ValueError, TypeError):
+        flash("The import was not received whole. Upload the file again.", "error")
+        return redirect(detail_url)
+    try:
+        leases, reservations = _load_kea6_sets(subnet_id, network, strict=True)
+        existing_entries = _load_entries("kea", subnet_id, strict=True, family=_FAMILY6)
+    except _LookupFailed as failed:
+        flash(ENTRIES_REFUSAL if failed.source == "entries" else LOOKUP6_REFUSAL, "error")
+        return redirect(detail_url)
+
+    saved = rejected = 0
+    db = None
+    try:
+        db = _jen_db()
+        with db.cursor() as cur:
+            for row in rows[:_IMPORT_MAX_ROWS]:
+                if not isinstance(row, dict):
+                    rejected += 1
+                    continue
+                ip = _canon6(row.get("ip"))
+                fields, error = _entry6_fields(row)
+                if ip is None or error or ipaddress.IPv6Address(ip) not in network:
+                    rejected += 1
+                    continue
+                status = row.get("status")
+                if status not in _DESIGNATED:
+                    status = "available"
+                if _designation_blocker6(ip, status, fields, leases, reservations, existing_entries.get(ip)):
+                    rejected += 1
+                    continue
+                _write_entry6(cur, ip, subnet_id, fields, status, "import")
+                saved += 1
+        db.commit()
+        if saved:
+            flash(
+                f"Imported {saved} address{'es' if saved != 1 else ''}"
+                + (f" ({rejected} skipped)" if rejected else "")
+                + ".",
+                "success",
+            )
+            _audit(
+                "IPAM_IMPORT", subnet["cidr"], f"kind=kea family=6 subnet={subnet_id} saved={saved} rejected={rejected}"
+            )
+        else:
+            flash("Nothing was imported: every row was rejected.", "error")
+    except Exception as e:
+        logger.error(f"IPAM: IPv6 import failed: {e}")
+        flash("Import failed; the details are in Jen's log.", "error")
+    finally:
+        if db:
+            db.close()
+    return redirect(detail_url)
+
+
+def _conflicts6_in(leases, reservations, entries):
+    """Pure: the conflicts of ONE IPv6 subnet, [{ip, designated, hostname, mac}] in address order (`_conflict6` per entry).
+    `mac` is the holder's MAC, or its DUID where Kea saw no hardware address: it is what the alert and the Timeline name."""
+    out = []
+    for ip in sorted(entries, key=_sort_key6):
+        entry = entries[ip]
+        against = _conflict6(entry, leases.get(ip), reservations.get(ip))
+        if not against:
+            continue
+        holder = reservations[ip] if against == "reservation" else leases[ip]
+        out.append(
+            {
+                "ip": ip,
+                "designated": _designated_status(entry),
+                "hostname": holder["hostname"] or entry.get("hostname") or "",
+                "mac": holder["mac"] or _duid_text(holder["duid"]),
+                "held_by": against,
+            }
+        )
+    return out
+
+
+def _kea6_conflicts():
+    """`_kea_conflicts()` for IPv6: `(conflicts, unread)` over every IPv6 subnet Jen knows, each conflict `(subnet6_id, info,
+    entry)`. `unread` is None when IPv6 is off, when Jen knows no IPv6 subnet, or when Kea's IPv6 leases and reservations or
+    IPAM's own entries could not be read at all: the run then knows nothing of IPv6, which is not "no conflict"."""
+    if not _ipv6_on():
+        return [], None
+    try:
+        from jen.plugin_api import subnet6_map
+
+        subnets = subnet6_map()
+    except Exception as e:
+        logger.error(f"IPAM: conflict scan could not read Jen's IPv6 subnets: {e}")
+        return [], None
+    if not subnets:
+        return [], None
+    try:
+        lease_rows, reservation_rows = _kea6_rows(strict=True)
+        entries_by_subnet = _load_entries6_all()
+    except _LookupFailed as failed:
+        logger.error(f"IPAM: conflict scan could not read {failed} (IPv6)")
+        return [], None
+    out, unread = [], set()
+    for sid, info in subnets.items():
+        try:
+            network = ipaddress.IPv6Network(info["cidr"], strict=False)
+        except (KeyError, ValueError):
+            unread.add(sid)
+            continue
+        leases, reservations = _kea6_sets(sid, network, lease_rows, reservation_rows)
+        for entry in _conflicts6_in(leases, reservations, entries_by_subnet.get(sid, {})):
+            out.append((sid, info, entry))
+    return out, unread
+
+
+def _ipam_search6(query, accessible_subnet_ids, all_subnets):
+    """The search provider's IPv6 half: IPAM's own IPv6 entries by label, owner, hostname, address fragment or DUID. A row is
+    offered only for a subnet the caller is handed: every subnet, or an IPv6 subnet PAIRED with an IPv4 subnet of the caller's.
+    Its `subnet_id` is that IPv4 subnet's (None for an unpaired one), because Jen's own filter after this reads IPv4 ids."""
+    if not _ipv6_on():
+        return []
+    from jen.plugin_api import like_pattern, subnet6_map
+
+    accessible = {int(i) for i in (accessible_subnet_ids or ())}
+    subnets = subnet6_map()
+    like = like_pattern(query)
+    duid_like = like_pattern(query.replace(":", "").replace("-", "").lower())
+    out = []
+    db = None
+    try:
+        db = _jen_db()
+        with db.cursor() as cur:
+            cur.execute(
+                "SELECT ip, subnet_id, label, owner, hostname FROM ipam_static_entries "
+                "WHERE subnet_kind='kea' AND family=6 "
+                "AND (label LIKE %s OR owner LIKE %s OR ip LIKE %s OR hostname LIKE %s OR duid LIKE %s) "
+                "ORDER BY updated_at DESC LIMIT 200",
+                (like, like, like, like, duid_like),
+            )
+            for row in cur.fetchall():
+                paired = (subnets.get(row["subnet_id"]) or {}).get("paired_subnet4_id")
+                if row["subnet_id"] not in subnets or not (
+                    all_subnets or (paired is not None and paired in accessible)
+                ):
+                    continue
+                out.append(
+                    {
+                        "title": row["label"] or row["hostname"] or row["ip"],
+                        "subtitle": f"{row['ip']} · {row['owner'] or 'no owner'}",
+                        "href": f"/network/ipam/prefix/{row['subnet_id']}?q={row['ip']}",
+                        "subnet_id": paired,
+                    }
+                )
+                if len(out) >= 20:
+                    break
+    except Exception as e:
+        logger.error(f"IPAM: IPv6 search failed: {e}")
     finally:
         if db:
             db.close()
@@ -2358,7 +3363,7 @@ def _entries_for_addresses(addresses, accessible_subnet_ids, all_subnets):
         with db.cursor() as cur:
             cur.execute(
                 f"SELECT ip, subnet_id, label, owner, hostname, mac, is_static, entry_status FROM ipam_static_entries "
-                f"WHERE subnet_kind='kea' AND {scope_clause} AND ip IN ({in_placeholders(addresses)}) "
+                f"WHERE subnet_kind='kea' AND family=4 AND {scope_clause} AND ip IN ({in_placeholders(addresses)}) "
                 f"ORDER BY ip LIMIT {_INVESTIGATION_MAX_ENTRIES}",  # nosec B608 - scope_clause and the IN list are %s placeholders; every value is bound below
                 (*scope_params, *addresses),
             )
@@ -2419,6 +3424,49 @@ def _api_subnet(subnet_id):
     return subnet, None
 
 
+def _api_family(raw):
+    """(family, None) for `family` absent (4), 4 or 6; (None, refusal) for anything else, and a 404 for 6 while IPv6 is off in
+    Jen, as Jen's own IPv6 routes answer."""
+    if raw is None or raw == "" or str(raw) == "4":
+        return 4, None
+    if isinstance(raw, bool) or str(raw) != "6":
+        return None, (jsonify({"error": "family must be 4 or 6"}), 400)
+    if not _ipv6_on():
+        return None, (jsonify({"error": "not found"}), 404)
+    return _FAMILY6, None
+
+
+def _api_subnet6(subnet_id):
+    """`_api_subnet` for an IPv6 subnet id: (subnet, network, None), else (None, None, (response, status)). The key's own scope
+    decides (`api_key_can_access_subnet6`), first, so a subnet that does not exist and one the key may not see answer alike."""
+    from flask import g
+
+    from jen.plugin_api import api_key_can_access_subnet6, subnet6_map
+
+    if not _ipv6_on():
+        return None, None, (jsonify({"error": "not found"}), 404)
+    if not api_key_can_access_subnet6(g.api_key, subnet_id):
+        return None, None, (jsonify({"error": "subnet not accessible to this key"}), 403)
+    subnet = subnet6_map().get(subnet_id)
+    try:
+        return subnet, ipaddress.IPv6Network(subnet["cidr"], strict=False), None
+    except (KeyError, TypeError, ValueError):
+        return None, None, (jsonify({"error": "not found"}), 404)
+
+
+def _api_entry6(ip, e):
+    return {
+        "ip": ip,
+        "label": e.get("label") or "",
+        "owner": e.get("owner") or "",
+        "notes": e.get("notes") or "",
+        "hostname": e.get("hostname") or "",
+        "mac": e.get("mac") or "",
+        "duid": _duid_text(e.get("duid") or ""),
+        "status": _designated_status(e),
+    }
+
+
 def _api_list_entries():
     try:
         subnet_id = int(request.args.get("subnet_id", ""))
@@ -2426,6 +3474,24 @@ def _api_list_entries():
         return jsonify({"error": "subnet_id is required"}), 400
     if subnet_id <= 0:
         return jsonify({"error": "subnet_id is required"}), 400
+    family, refused = _api_family(request.args.get("family"))
+    if refused:
+        return refused
+    if family == _FAMILY6:
+        _subnet, _network, refused = _api_subnet6(subnet_id)
+        if refused:
+            return refused
+        try:
+            entries = _load_entries("kea", subnet_id, strict=True, family=_FAMILY6)
+        except _LookupFailed:
+            return jsonify({"error": _API_ENTRIES_UNREAD}), 503
+        return jsonify(
+            {
+                "subnet_id": subnet_id,
+                "family": _FAMILY6,
+                "entries": [_api_entry6(ip, entries[ip]) for ip in sorted(entries, key=_sort_key6)],
+            }
+        )
     subnet, refused = _api_subnet(subnet_id)
     if refused:
         return refused
@@ -2452,6 +3518,105 @@ def _api_list_entries():
     )
 
 
+def _api_save_entry6(body, subnet_id):
+    """`POST /entries` with `"family": 6`: one IPv6 entry, under the rules of the page's own save."""
+    from flask import g
+
+    from jen.plugin_api import str_field
+
+    subnet, network, refused = _api_subnet6(subnet_id)
+    if refused:
+        return refused
+    raw_ip = str_field(body, "ip")
+    ip = _canon6(raw_ip)
+    if ip is None:
+        return jsonify({"error": "invalid ip"}), 400
+    if ipaddress.IPv6Address(ip) not in network:
+        return jsonify({"error": f"{ip} is not inside {subnet['cidr']}"}), 400
+    status = body.get("status", "static")
+    if status not in _DESIGNATED:
+        return jsonify({"error": "status must be static or planned"}), 400
+    for name in ("mac", "duid"):
+        if body.get(name) and not isinstance(body.get(name), str):
+            return jsonify({"error": f"{name} must be a string"}), 400
+    fields, error = _entry6_fields(
+        {
+            "label": str_field(body, "label", 100),
+            "owner": str_field(body, "owner", 100),
+            "notes": str_field(body, "notes"),
+            "hostname": str_field(body, "hostname", 255),
+            "mac": body.get("mac") or "",
+            "duid": body.get("duid") or "",
+        }
+    )
+    if error:
+        return jsonify({"error": "invalid mac" if "MAC" in error else "invalid duid"}), 400
+    try:
+        leases, reservations = _load_kea6_sets(subnet_id, network, strict=True)
+        existing = _load_entries("kea", subnet_id, strict=True, family=_FAMILY6).get(ip)
+    except _LookupFailed as failed:
+        return _api_refusal(failed, "Kea's IPv6 leases and reservations could not be checked; nothing was changed")
+    blocked = _designation_blocker6(ip, status, fields, leases, reservations, existing)
+    if blocked:
+        return jsonify({"error": blocked}), 409
+    db = None
+    try:
+        db = _jen_db()
+        with db.cursor() as cur:
+            _write_entry6(cur, ip, subnet_id, fields, status, status, actor=f"api:{g.api_key['name']}")
+        db.commit()
+    except Exception as e:
+        logger.error(f"IPAM: API IPv6 entry save failed: {e}")
+        return jsonify({"error": "could not save the entry"}), 500
+    finally:
+        if db:
+            db.close()
+    return jsonify({"ok": True, "ip": ip, "status": status, "family": _FAMILY6})
+
+
+def _api_prefix(subnet_id):
+    """`GET /prefix/<subnet6_id>`: the prefix view as JSON - the prefix, its pools and the rows the page lists."""
+    subnet, network, refused = _api_subnet6(subnet_id)
+    if refused:
+        return refused
+    view = _prefix_view(subnet_id, subnet, network)
+    if view["kea_unavailable"]:
+        return jsonify({"error": "Kea's IPv6 leases and reservations could not be read"}), 503
+    if view["entries_unavailable"]:
+        return jsonify({"error": _API_ENTRIES_UNREAD}), 503
+    ctx = view["ctx"]
+    return jsonify(
+        {
+            "subnet_id": subnet_id,
+            "family": _FAMILY6,
+            "name": subnet.get("name", ""),
+            "cidr": network.compressed,
+            "prefix_len": network.prefixlen,
+            "config_read": bool(ctx.get("config_read")),
+            "pools": [{"pool": text} for _first, _last, text in ctx.get("pools", [])],
+            "pd_pools": [
+                {"prefix": p["prefix"], "prefix_len": p["prefix_len"], "delegated_len": p["delegated_len"]}
+                for p in ctx.get("pd_pools", [])
+            ],
+            "rows": [
+                {
+                    "ip": r["ip"],
+                    "kind": r["kind"],
+                    "status": r["status"],
+                    "hostname": r["hostname"],
+                    "duid": r["duid_text"],
+                    "mac": r["mac"],
+                    "label": r["label"],
+                    "owner": r["owner"],
+                    "notes": r["notes"],
+                    "in_pool": r["in_pool"],
+                }
+                for r in view["rows"]
+            ],
+        }
+    )
+
+
 def _api_save_entry():
     from flask import g
 
@@ -2464,6 +3629,11 @@ def _api_save_entry():
         subnet_id = int(body.get("subnet_id"))
     except (TypeError, ValueError):
         return jsonify({"error": "subnet_id is required"}), 400
+    family, refused = _api_family(body.get("family"))
+    if refused:
+        return refused
+    if family == _FAMILY6:
+        return _api_save_entry6(body, subnet_id)
     subnet, refused = _api_subnet(subnet_id)
     if refused:
         return refused
@@ -2557,6 +3727,9 @@ def register(app):
     api_bp.add_url_rule("/entries", "api_save_entry", api_key_required(write=True)(_api_save_entry), methods=["POST"])
     api_bp.add_url_rule(
         "/next-free/<int:subnet_id>", "api_next_free", api_key_required(write=False)(_api_next_free), methods=["GET"]
+    )
+    api_bp.add_url_rule(
+        "/prefix/<int:subnet_id>", "api_prefix", api_key_required(write=False)(_api_prefix), methods=["GET"]
     )
     app.register_blueprint(api_bp)
 

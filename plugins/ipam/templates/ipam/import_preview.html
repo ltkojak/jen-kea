@@ -3,6 +3,8 @@
 {% block title %}IPAM — Import Preview{% endblock %}
 {% block content %}
 {% set unmanaged = (kind == 'u') %}
+{# v1.10.0 - `family6` is set by the import of an IPv6 subnet: the same page, its own two addresses to post to and go back to #}
+{% set family6 = family6|default(false) %}
 {% set format_labels = {'jen': 'Jen IPAM export', 'netbox': 'Netbox', 'generic': 'Generic CSV'} %}
 
 <div class="page-header">
@@ -62,7 +64,7 @@
         <th>IP Address</th>
         <th>Status</th>
         <th>Label / Hostname</th>
-        <th>MAC Address</th>
+        <th>{% if family6 %}MAC Address / DUID{% else %}MAC Address{% endif %}</th>
         <th>Owner</th>
         <th>Notes</th>
     </tr></thead>
@@ -76,7 +78,7 @@
             {% else %}<span class="ip-5872de">○ Available</span>{% endif %}
         </td>
         <td class="ip-5e0faa">{{ entry.label or entry.hostname or '—' }}</td>
-        <td class="mono ip-865c33">{{ entry.mac or '—' }}{% if entry.mac %} {{ investigate_link(entry.mac, "icon") }}{% endif %}</td>
+        <td class="mono ip-865c33">{{ entry.mac or (entry.duid if family6 else '') or '—' }}{% if entry.mac %} {{ investigate_link(entry.mac, "icon") }}{% elif family6 and entry.duid %} {{ investigate_link(entry.duid, "icon") }}{% endif %}</td>
         <td class="ip-865c33">{{ entry.owner or '—' }}</td>
         <td class="ip-90b7fd">{{ entry.notes or '—' }}</td>
     </tr>
@@ -91,12 +93,12 @@
 {% endif %}
 </div>
 
-<form method="POST" action="{{ url_for('ipam.import_commit', kind=kind, subnet_id=subnet_id) }}"
+<form method="POST" action="{% if family6 %}{{ url_for('ipam.import6_commit', subnet_id=subnet_id) }}{% else %}{{ url_for('ipam.import_commit', kind=kind, subnet_id=subnet_id) }}{% endif %}"
       class="ip-8989ee">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="payload" value='{{ payload|e }}'>
     <button type="submit" class="btn btn-primary">Confirm Import ({{ rows|length }})</button>
-    <a href="{{ url_for('ipam.subnet_detail', kind=kind, subnet_id=subnet_id) }}" class="btn btn-secondary">Cancel</a>
+    <a href="{% if family6 %}{{ url_for('ipam.prefix_detail', subnet_id=subnet_id) }}{% else %}{{ url_for('ipam.subnet_detail', kind=kind, subnet_id=subnet_id) }}{% endif %}" class="btn btn-secondary">Cancel</a>
 </form>
 
 {% endblock %}

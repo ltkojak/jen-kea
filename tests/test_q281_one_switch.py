@@ -39,7 +39,10 @@ def test_no_other_route_module_reads_the_family_itself():
                 body = ast.unparse(node)
                 if re.search(r"\.get\('family'\)", body) and node.name != "_family":
                     readers.append(f"{path.name}:{node.name}")
-    assert readers == [], f"read the family through _family(): {readers}"
+    # (Q285) reviewed: `_get_import_plan` reads the `family` key of an import SOURCE's own record (`_IMPORT_SOURCES`), never the request
+    assert readers == ["subnets.py:_get_import_plan"], f"read the family through _family(): {readers}"
+    body = ast.unparse(_function("jen/routes/subnets.py", "_get_import_plan"))
+    assert "request" not in body and "_IMPORT_SOURCES.get(entry.get('source'), {}).get('family')" in body
 
 
 def test_the_switch_is_one_macro_and_every_caller_gives_it_the_path_only():

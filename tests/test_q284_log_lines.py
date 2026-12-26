@@ -95,8 +95,8 @@ class TestTheProcessIdRuleOnHonestLogs:
         pids = []
         for line in lines:
             m = klt._BRACKET_RE.match(line)
-            if m and (not pids or pids[-1] != m["pid"]):
-                pids.append(m["pid"])
+            if m and (not pids or pids[-1] != klt._process_id(m["bracket"])):
+                pids.append(klt._process_id(m["bracket"]))
         assert len(pids) == (3 if kind == "restart" else 2), ("the vector holds the restarts it is named for", pids)
         assert len(set(pids)) == len(pids), "a process id that is gone does not come back in the file"
         assert klt.not_keas_own(lines, service) == set()
@@ -124,7 +124,7 @@ class TestTheProcessIdRuleOnHonestLogs:
             for i in at:
                 begun = max(k for k in range(i) if "_DYNAMIC_RECONFIGURATION " in lines[k])
                 after = next(k for k in range(i + 1, len(lines)) if klt._BRACKET_RE.match(lines[k]))
-                ids = {klt._BRACKET_RE.match(lines[k])["pid"] for k in (begun, i, after)}
+                ids = {klt._process_id(klt._BRACKET_RE.match(lines[k])["bracket"]) for k in (begun, i, after)}
                 assert len(ids) == 1, (service, i, ids)
 
 
@@ -182,7 +182,9 @@ class TestTheProcessIdRuleOnForgedLines:
 
     def test_a_line_with_an_id_of_an_earlier_process_after_the_running_one_started_is_refused(self):
         lines = _vec("restart-3.2.1-dhcp6")
-        first = klt._BRACKET_RE.match(next(line for line in lines if klt._BRACKET_RE.match(line)))["pid"]
+        first = klt._process_id(
+            klt._BRACKET_RE.match(next(line for line in lines if klt._BRACKET_RE.match(line)))["bracket"]
+        )
         late = l6("2026-12-23 23:59:59.000", pid=f"{first}.1")
         assert klt.not_keas_own(lines + [late] + lines[-3:], "dhcp6") == {len(lines)}
 

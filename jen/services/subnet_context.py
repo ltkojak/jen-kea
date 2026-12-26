@@ -274,3 +274,141 @@ def in_pool(ctx: dict, ip: str) -> bool:
         return False
     n = int(a)
     return any(first <= n <= last for first, last, _text in (ctx or {}).get("pools", []))
+
+
+# ── IPv6 (Q285): what Jen knows about one IPv6 subnet ────────────────────────────
+
+
+def _ip6_or_none(value):
+    try:
+        return ipaddress.IPv6Address(str(value).strip())
+    except (ValueError, TypeError):
+        return None
+
+
+def parse_pool6(pool, network: ipaddress.IPv6Network) -> tuple[int, int, str] | None:
+    """A kea-dhcp6 address pool (`a - b`, `a-b` or a prefix) as (first, last, text), the addresses as integers and the text in
+    canonical form; None for text that is not a pool or for one that lies outside `network`."""
+    text = str(pool or "").strip()
+    if not text:
+        return None
+    if "-" in text:
+        first, last = (_ip6_or_none(part) for part in text.split("-", 1))
+        if first is None or last is None or int(first) > int(last) or first not in network or last not in network:
+            return None
+        return int(first), int(last), f"{first.compressed} - {last.compressed}"
+    try:
+        sub = ipaddress.IPv6Network(text, strict=False)
+    except ValueError:
+        return None
+    if not sub.subnet_of(network):
+        return None
+    return int(sub.network_address), int(sub.broadcast_address), sub.compressed
+
+
+def parse_pd_pool6(entry) -> dict | None:
+    """One entry of a subnet's `pd-pools` as `{"prefix", "prefix_len", "delegated_len", "first", "last", "text"}` (`first` and
+    `last` are the pool's first and last address as integers), or None for an entry Kea would not take."""
+    if not isinstance(entry, dict):
+        return None
+    try:
+        prefix_len, delegated_len = int(entry["prefix-len"]), int(entry["delegated-len"])
+        network = ipaddress.IPv6Network(f"{str(entry['prefix']).strip()}/{prefix_len}", strict=False)
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not prefix_len <= delegated_len <= 128:
+        return None
+    return {
+        "prefix": network.network_address.compressed,
+        "prefix_len": prefix_len,
+        "delegated_len": delegated_len,
+        "first": int(network.network_address),
+        "last": int(network.broadcast_address),
+        "text": f"{network.compressed} delegating /{delegated_len}",
+    }
+
+
+def subnet6_context(subnet6_id: int, dhcp6_cfg: dict | None = None) -> dict | None:
+    """(Q285) `subnet_context` for an IPv6 subnet: what Jen knows of it, for a plugin that shows a prefix.
+
+        {"subnet_id", "name", "cidr", "prefixlen",
+         "dns": [...],                                  # the effective `dns-servers` option
+         "pools": [(first_int, last_int, "a - b"), ...],     # address pools
+         "pd_pools": [{"prefix", "prefix_len", "delegated_len", "first", "last", "text"}, ...],
+         "kea_host_ips": {...},                         # the Kea servers' IPv6 literals inside the prefix
+         "infrastructure": {address: "dns" | "kea-server"},
+         "config_read": bool}                           # False: kea-dhcp6 did not answer, so pools and DNS are unknown, not none
+
+    None while IPv6 is off in Jen and for an id that is not in the IPv6 subnet map. An IPv6 subnet has no router option (routers are
+    announced on the link, not by DHCPv6) and no broadcast address, so there is no `gateways` and no `broadcast`. Addresses are in
+    canonical (compressed, lower case) form. With an explicit `dhcp6_cfg` nothing is asked of Kea."""
+    try:
+        from jen.services import kea6 as _kea6
+
+        if not _kea6.is_ipv6_enabled():
+            return None
+        sid = int(subnet6_id)
+    except (TypeError, ValueError):
+        return None
+    info = extensions.SUBNET6_MAP.get(sid)
+    if not info:
+        return None
+    try:
+        network = ipaddress.IPv6Network(info["cidr"], strict=False)
+    except (ValueError, KeyError):
+        return None
+
+    cfg = dhcp6_cfg if dhcp6_cfg is not None else dhcp6_config()
+    dns: list[str] = []
+    pools: list[tuple[int, int, str]] = []
+    pd_pools: list[dict] = []
+    config_read = False
+    if isinstance(cfg, dict):
+        try:
+            from jen.services import dhcp_options as _opts
+            from jen.services import kea_config_view as _view
+
+            for row in _opts.effective_options(cfg, sid, family="v6"):
+                if row.get("code") == 23 or row.get("name") == "dns-servers":
+                    found_dns = (_ip6_or_none(part) for part in str(row.get("data", "")).split(","))
+                    dns = [a.compressed for a in found_dns if a is not None]
+            found = _view.subnet6_by_id(cfg, sid)
+            if found:
+                for p in found[0].get("pools") or []:
+                    parsed = parse_pool6(p.get("pool") if isinstance(p, dict) else p, network)
+                    if parsed:
+                        pools.append(parsed)
+                for p in found[0].get("pd-pools") or []:
+                    parsed_pd = parse_pd_pool6(p)
+                    if parsed_pd:
+                        pd_pools.append(parsed_pd)
+            config_read = True
+        except Exception as e:
+            logger.warning(f"subnet6_context: could not read options/pools for IPv6 subnet {sid}: {e}")
+
+    infra: dict[str, str] = {}
+    for ip in dns:
+        if ipaddress.IPv6Address(ip) in network:
+            infra.setdefault(ip, "dns")
+    kea_ips = set()
+    for s in extensions.KEA_SERVERS:
+        hosts = [s.get("ssh_host") or ""] + [urlparse(s.get(k) or "").hostname or "" for k in ("api_url", "api6_url")]
+        for host in hosts:
+            a = _ip6_or_none(host)
+            if a is not None and a in network:
+                kea_ips.add(a.compressed)
+    for ip in kea_ips:
+        infra.setdefault(ip, "kea-server")
+
+    return {
+        "subnet_id": sid,
+        "name": info.get("name", ""),
+        "cidr": network.compressed,
+        "prefixlen": network.prefixlen,
+        "dns": dns,
+        "pools": pools,
+        "pd_pools": pd_pools,
+        "kea_host_ips": kea_ips,
+        "infrastructure": infra,
+        "config_read": config_read,
+    }

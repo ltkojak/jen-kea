@@ -319,6 +319,24 @@ def _by_hand_for(targets) -> str:
     return " ".join(parts)
 
 
+def _not_proved_line(targets) -> str:
+    """(Q285; the pass on Q284, HY A1) The line for a target whose own write was sent and got no answer (the result says `unanswered`). It read "ROLLBACK FAILED ... config-set the previous revision ... or restart Kea"
+    for an api target: no rollback of THAT server was tried, the change may be live there, and the line sent the operator to undo it by hand beside a card that offers to settle it. An
+    api target is named for what it is, with the one action that asks Kea; a file target keeps the by-hand sentence."""
+    files = [t for t in targets if t.transport != "api"]
+    apis = [t.name for t in targets if t.transport == "api"]
+    parts = []
+    if apis:
+        parts.append(
+            f"🛑 NOT PROVED — {', '.join(apis)}: the change was sent and Kea's answer did not prove it, so the daemon may run it and its file does not hold it. "
+            "Its own line above says what Jen read there. Where the daemon runs the change, Settle it now on the server's Write mode card finishes it there, and the servers this "
+            "change set put back do not have it: make the change again afterward. Where it does not, restore the revision you want from Config history."
+        )
+    if files:
+        parts.append("🛑 ROLLBACK FAILED — " + _by_hand_for(files))
+    return " ".join(parts)
+
+
 def _default_conflict_phrase(name: str) -> str:
     return f"the config on {name} changed since you started"
 
@@ -803,7 +821,15 @@ def _run_change_unlocked(
             if restart_stuck:
                 lines.append(("error", "🛑 ROLLBACK FAILED — " + _by_hand_for(restart_stuck)))
             if unproved:
-                lines.append(("error", "🛑 ROLLBACK FAILED — " + _by_hand_for(unproved)))
+                # (Q285) NOT PROVED is for a set nobody answered (`unanswered`); a target Kea refused, or one nothing was sent to, keeps the by-hand line
+                lines.append(
+                    (
+                        "error",
+                        _not_proved_line(unproved)
+                        if res.get("unanswered")
+                        else "🛑 ROLLBACK FAILED — " + _by_hand_for(unproved),
+                    )
+                )
             needs = revert_failed + restart_stuck + unproved
             return ChangeSetResult(
                 "rollback_failed",

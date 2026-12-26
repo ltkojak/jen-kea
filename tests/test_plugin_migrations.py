@@ -196,8 +196,9 @@ class TestRealShippedManifests:
         # tolerance — on MySQL 8 as well as MariaDB. v5.30.0: IPAM Lite
         # v1.5.0 adds 14 (history index) and 15 (ipam_subnets.gateway).
         # v5.57.1: IPAM Lite v1.6.0 adds 16 (ipam_conflict_state).
-        assert count == 16
-        assert _plugin_applied_versions("ipam") == set(range(1, 17))
+        assert count == 29
+        # (Q285 lane 11) IPAM Lite v1.10.0 adds 17 to 29: family, a wider ip, the keys with the family, duid.
+        assert _plugin_applied_versions("ipam") == set(range(1, 30))
         with db.cursor() as cur:
             for tbl in ("ipam_static_entries", "ipam_assignment_history", "ipam_subnets"):
                 cur.execute(f"SHOW TABLES LIKE '{tbl}'")

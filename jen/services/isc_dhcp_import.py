@@ -370,9 +370,12 @@ def _comparison_to_rule(toks: list[Tok]) -> tuple[dict | None, str | None]:
     return None, f"`{' '.join(t.text for t in subject)}` is not a supported match subject"
 
 
-def match_to_rules(toks: list[Tok]) -> tuple[list[dict], str, bool, str | None]:
+def match_to_rules(toks: list[Tok], comparison=None) -> tuple[list[dict], str, bool, str | None]:
     """The tokens after `match if` -> (rules, combinator "all"|"any",
-    negate, None) or ([], "all", False, reason)."""
+    negate, None) or ([], "all", False, reason). (Q285) `comparison` is the
+    reader of ONE `lhs = rhs`; with none given it is the IPv4 one, and the
+    dhcpd6.conf importer hands its own (the boolean structure is the same)."""
+    comparison = comparison or _comparison_to_rule
     toks = _strip_parens(toks)
     negate = False
     if toks and toks[0].text.lower() == "not" and not toks[0].quoted:
@@ -395,7 +398,7 @@ def match_to_rules(toks: list[Tok]) -> tuple[list[dict], str, bool, str | None]:
         part = _strip_parens(part)
         if any(t.text.lower() in ("and", "or", "not") and not t.quoted for t in part):
             return [], "all", False, "nested boolean expressions are not supported"
-        rule, reason = _comparison_to_rule(part)
+        rule, reason = comparison(part)
         if reason:
             return [], "all", False, reason
         rules.append(rule)

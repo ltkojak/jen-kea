@@ -494,10 +494,21 @@ def _candidates():
     try:
         db = _get_db()
         with db.cursor() as cur:
-            cur.execute(
-                "SELECT ip, mac, label, subnet_id FROM ipam_static_entries "
-                "WHERE subnet_kind='kea' AND entry_status IN ('static','planned')"
-            )
+            # 1.3.2 - from IPAM Lite 1.10.0 the table also holds entries of IPv6 subnets, whose ids are a numbering of their own:
+            # `_can` judges an IPv4 subnet id, so only the IPv4 entries are read. An IPAM Lite before 1.10.0 has no `family`
+            # column (MySQL's 1054) and holds IPv4 only: there the read is the one it always was.
+            try:
+                cur.execute(
+                    "SELECT ip, mac, label, subnet_id FROM ipam_static_entries "
+                    "WHERE subnet_kind='kea' AND family=4 AND entry_status IN ('static','planned')"
+                )
+            except Exception as e:
+                if not (getattr(e, "args", ()) and e.args[0] == 1054):
+                    raise
+                cur.execute(
+                    "SELECT ip, mac, label, subnet_id FROM ipam_static_entries "
+                    "WHERE subnet_kind='kea' AND entry_status IN ('static','planned')"
+                )
             for row in cur.fetchall():
                 if not _can(row["subnet_id"]):
                     continue

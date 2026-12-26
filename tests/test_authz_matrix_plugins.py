@@ -866,6 +866,52 @@ ROWS = [
         _ipam_no_entry,
         {},
     ),
+    # (Q285 lane 11) the IPv6 prefix view's writes. IPv6 is off in this matrix, so each is the 404 every IPv6 route gives
+    # then; the same routes with IPv6 on and an account limited to some subnets are tests/test_q285_ipam6.py's.
+    (
+        "ipam save an IPv6 entry in prefix 2",
+        "POST",
+        "/network/ipam/prefix/2/entry",
+        FormBody(ip="2001:db8:77::200", label="created-by-matrix", ipam_status="static"),
+        UI,
+        {404},
+        (),
+        _ipam_no_entry,
+        {},
+    ),
+    (
+        "ipam delete an IPv6 entry in prefix 2",
+        "POST",
+        "/network/ipam/prefix/2/entry/delete",
+        FormBody(ip="2001:db8:77::200"),
+        UI,
+        {404},
+        (),
+        _ipam_no_entry,
+        {},
+    ),
+    (
+        "ipam import preview into prefix 2",
+        "POST",
+        "/network/ipam/prefix/2/import/preview",
+        None,
+        UI,
+        {404},
+        (),
+        _ipam_no_entry,
+        {},
+    ),
+    (
+        "ipam import commit into prefix 2",
+        "POST",
+        "/network/ipam/prefix/2/import/commit",
+        None,
+        UI,
+        {404},
+        (),
+        _ipam_no_entry,
+        {},
+    ),
     (
         "ipam api save an entry in subnet B",
         "POST",
@@ -1236,6 +1282,16 @@ POSITIVE_ROWS = [
         None,
     ),
     ("ipam api next-free in subnet A", "GET", "/api/v1/plugins/ipam/next-free/1", None, None),
+    (
+        "ipam api the IPv6 prefix view",
+        "GET",
+        "/api/v1/plugins/ipam/prefix/1",
+        None,
+        # (Q285 lane 11) not a known bug: IPv6 is off in this matrix and it knows no IPv6 subnet, so the route answers the 404
+        # every IPv6 route gives then. Its 200, with IPv6 on, a real kea-dhcp6 store and a key limited to some subnets, is
+        # tests/test_q285_ipam6.py::TestTheApiWithAKeyLimitedToSomeSubnets::test_the_prefix_view_as_json
+        "IPv6 is off in this matrix: 404, as every IPv6 route answers then; the 200 is in tests/test_q285_ipam6.py",
+    ),
 ]
 
 

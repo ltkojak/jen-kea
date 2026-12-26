@@ -31,7 +31,7 @@
 
 {% if future_notes %}
 {# (Q284, T2) said once, here: a line dated later than Jen's own clock is left out and never moves Jen's place in the log #}
-<div class="card"><p class="u-865c33">{{ icon("triangle-alert") }} Lines dated in the future were left out of this list at the last read: {% for n in future_notes %}{{ n.name }} ({{ n.daemon }}) {{ n.count|plural('line') }}{% if not loop.last %}, {% endif %}{% endfor %}. A Kea host whose clock is ahead writes them, and so can a client while Kea logs at DEBUG. Jen keeps its place in the log by its own clock, so the lines that follow are still read.</p></div>
+<div class="card"><p class="u-865c33">{{ icon("triangle-alert") }} Lines dated in the future were left out of this list at the last read: {% for n in future_notes %}{{ n.name }} ({{ n.daemon }}) {{ n.count|plural('line') }}{% if not loop.last %}, {% endif %}{% endfor %}. A Kea host whose clock is ahead writes them, and so can a client while Kea logs at DEBUG. Jen keeps its place in the log by its own clock, so the lines that follow are still read. What to do: compare the clock of the Kea host with this one (<code>timedatectl</code> on each) and correct the one that is wrong; this note goes away at the first read that finds no such line.</p></div>
 {% endif %}
 
 {% if failed %}
@@ -65,8 +65,8 @@
                 {# (Q283) the one-line answer is the DHCPv4 Overview's. (Q284, T5) A row's own buttons go where there is an answer for a client that never got a
                    lease: Kea's log by the DUID or the MAC (Trace) and what Kea would do (Explain); Investigate only when /client has something to show #}
                 {% if c.family != "v6" %}<button type="button" class="btn btn-sm btn-secondary" hx-get="/problems/answer?q={{ c.who|urlencode }}" hx-trigger="click" hx-target="#why-{{ loop.index }}" hx-swap="innerHTML">Why?</button>{% endif %}
-                {% if c.links.trace %}<a href="{{ c.links.trace }}" class="btn btn-sm btn-secondary">{{ icon("search-code") }} Trace</a>{% endif %}
-                {% if c.links.explain %}<a href="{{ c.links.explain }}" class="btn btn-sm btn-secondary">{{ icon("compass") }} Explain</a>{% endif %}
+                {% if c.links.trace %}<a href="{{ c.links.trace }}" class="btn btn-sm btn-secondary" aria-label="Trace {{ c.who }} in Kea's log">{{ icon("search-code") }} Trace</a>{% endif %}
+                {% if c.links.explain %}<a href="{{ c.links.explain }}" class="btn btn-sm btn-secondary" aria-label="Explain what Kea would do for {{ c.who }}">{{ icon("compass") }} Explain</a>{% endif %}
                 {% if c.links.investigate %}{{ investigate_link(c.who, "button") }}{% endif %}
             </td>
         </tr>

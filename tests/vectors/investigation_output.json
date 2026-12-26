@@ -85,7 +85,7 @@
     ]
    },
    "entry_outputs": {
-    "output_options": [
+    "output-options": [
      {
       "output": "/var/log/kea/packets.log"
      }
@@ -101,7 +101,8 @@
      "DEBUG": 0
     },
     "destination": "that logger's file"
-   }
+   },
+   "q285": "(Q285, IO) the value is copied and written as output-options, the one spelling Jen's readers of a logger's file take; the measurement of Q284 was of the same value under the file's spelling, and Kea reads both"
   },
   {
    "name": "a logger of another name only, with no output",

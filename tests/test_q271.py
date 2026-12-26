@@ -412,7 +412,9 @@ NOT_IN_A_PLUGIN = (
 READERS = ("dns-sync", "ipam", "network-discovery", "presence", "watchdog", "wol")
 #: (Q279) The plugins that use the IPv6 reads as well, and so need the release of Jen that offers those. Switch Port Locator is one of them
 #: and is not a reader of the four: it asks only for the IPv6 leases of a device.
-READERS6 = ("dns-sync", "switchport", "watchdog")
+#: (Q285 lane 11) IPAM Lite 1.10.0 is one too: its prefix view reads the IPv6 leases and reservations.
+#: (Q285) So are Network Discovery 1.5.0, Presence 1.4.0 and Wake-on-LAN 1.4.0: each reads the IPv6 leases of the devices it shows. All seven now.
+READERS6 = ("dns-sync", "ipam", "network-discovery", "presence", "switchport", "watchdog", "wol")
 
 
 class TestTheBundledPlugins:

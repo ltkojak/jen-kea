@@ -149,14 +149,14 @@
 {% if ha6_degraded %}
 <div class="alert alert-warning u-3bceda">
     {{ icon("siren") }} <strong>This kea-dhcp6 HA pair currently has no working backup.</strong>
-    {{ ha6_degraded_reason|capitalize }}. If the active kea-dhcp6 fails right now, there is nothing to fail over to.
+    {{ ha6_degraded_reason|capitalize }}. {{ ha6_degraded_after }}
 </div>
 {% endif -%}
 {% if not single_server and ha_mode %}
 {% if ha_degraded %}
 <div class="alert alert-warning u-3bceda">
     {{ icon("siren") }} <strong>This HA pair currently has no working backup.</strong>
-    {{ ha_degraded_reason|capitalize }}. If the active server fails right now, there is nothing to fail over to.
+    {{ ha_degraded_reason|capitalize }}. {{ ha_degraded_after }}
 </div>
 {% endif %}
 <div class="card" style="border-color:rgba(0,180,216,0.4);padding:12px 16px;">

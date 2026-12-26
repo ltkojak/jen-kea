@@ -1,10 +1,10 @@
 {
   "id": "ipam",
   "name": "IPAM Lite",
-  "version": "1.9.0",
-  "description": "Full IP address space management for Kea-managed AND unmanaged subnets, using everything Jen already knows: gateway, DNS and pool awareness (an address inside a DHCP pool is marked; infrastructure addresses are labelled, never \"available\"), a one-click next free address outside the pools, the devices table beside each lease, conflicts when a static address is taken by a DHCP client, per-address history, range operations, and Netbox/CSV import and export with a review step. Alerts on new conflicts, a JSON API for entries and next-free, and a global search provider. Replaces Netbox for simple static IP tracking.",
+  "version": "1.10.0",
+  "description": "Full IP address space management for Kea-managed AND unmanaged subnets, using everything Jen already knows: gateway, DNS and pool awareness (an address inside a DHCP pool is marked; infrastructure addresses are labelled, never \"available\"), a one-click next free address outside the pools, the devices table beside each lease, conflicts when a static address is taken by a DHCP client, per-address history, range operations, and Netbox/CSV import and export with a review step. With IPv6 on in Jen, each IPv6 subnet as a prefix: its address pools, its prefix-delegation pools and a list of what is known in it (reservations, leases, your own entries), never an address grid. Alerts on new conflicts, a JSON API for entries and next-free, and a global search provider. Replaces Netbox for simple static IP tracking.",
   "author": "Matthew Thibodeau",
-  "requires_jen": "7.3.0",
+  "requires_jen": "7.4.0",
   "kea_stores": ["sql", "api"],
   "plugin_api": 3,
   "tags": [
@@ -37,6 +37,19 @@
     {"version": 13, "description": "entries: backfill entry_status from is_static", "sql": "UPDATE ipam_static_entries SET entry_status = CASE WHEN is_static=1 THEN 'static' ELSE 'available' END WHERE entry_status IS NULL"},
     {"version": 14, "description": "history: index (subnet_kind, subnet_id, acted_at) for the per-address and recent-changes views (v1.5.0)", "sql": "ALTER TABLE ipam_assignment_history ADD INDEX idx_hist_kind_subnet_at (subnet_kind, subnet_id, acted_at)"},
     {"version": 15, "description": "unmanaged subnets: optional gateway, shown as infrastructure (v1.5.0)", "sql": "ALTER TABLE ipam_subnets ADD COLUMN gateway VARCHAR(15) NULL AFTER description"},
-    {"version": 16, "description": "ipam_conflict_state table: tracks which conflicts have already alerted (v1.6.0)", "sql": "CREATE TABLE IF NOT EXISTS ipam_conflict_state (id INT AUTO_INCREMENT PRIMARY KEY, ip VARCHAR(15) NOT NULL, subnet_kind ENUM('kea','ipam') NOT NULL, subnet_id INT NOT NULL, first_detected DATETIME DEFAULT CURRENT_TIMESTAMP, last_seen DATETIME DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY uniq_conflict (ip, subnet_kind, subnet_id))"}
+    {"version": 16, "description": "ipam_conflict_state table: tracks which conflicts have already alerted (v1.6.0)", "sql": "CREATE TABLE IF NOT EXISTS ipam_conflict_state (id INT AUTO_INCREMENT PRIMARY KEY, ip VARCHAR(15) NOT NULL, subnet_kind ENUM('kea','ipam') NOT NULL, subnet_id INT NOT NULL, first_detected DATETIME DEFAULT CURRENT_TIMESTAMP, last_seen DATETIME DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY uniq_conflict (ip, subnet_kind, subnet_id))"},
+    {"version": 17, "description": "entries: family (4 for every row so far, 6 for an entry in an IPv6 subnet, v1.10.0)", "sql": "ALTER TABLE ipam_static_entries ADD COLUMN family TINYINT NOT NULL DEFAULT 4 AFTER subnet_id"},
+    {"version": 18, "description": "entries: ip holds an IPv6 address", "sql": "ALTER TABLE ipam_static_entries MODIFY COLUMN ip VARCHAR(45) NOT NULL"},
+    {"version": 19, "description": "entries: unique (ip, subnet_kind, subnet_id, family) - an IPv4 subnet id and an IPv6 subnet id are two numberings", "sql": "ALTER TABLE ipam_static_entries ADD UNIQUE KEY uniq_ip_kind_subnet_family (ip, subnet_kind, subnet_id, family)"},
+    {"version": 20, "description": "entries: the key without the family goes", "sql": "ALTER TABLE ipam_static_entries DROP INDEX uniq_ip_kind_subnet"},
+    {"version": 21, "description": "entries: duid, the client an IPv6 entry is for (hex, at most 130 bytes)", "sql": "ALTER TABLE ipam_static_entries ADD COLUMN duid VARCHAR(260) NULL AFTER mac"},
+    {"version": 22, "description": "history: family", "sql": "ALTER TABLE ipam_assignment_history ADD COLUMN family TINYINT NOT NULL DEFAULT 4 AFTER subnet_id"},
+    {"version": 23, "description": "history: ip holds an IPv6 address", "sql": "ALTER TABLE ipam_assignment_history MODIFY COLUMN ip VARCHAR(45) NOT NULL"},
+    {"version": 24, "description": "conflict state: family", "sql": "ALTER TABLE ipam_conflict_state ADD COLUMN family TINYINT NOT NULL DEFAULT 4 AFTER subnet_id"},
+    {"version": 25, "description": "conflict state: ip holds an IPv6 address", "sql": "ALTER TABLE ipam_conflict_state MODIFY COLUMN ip VARCHAR(45) NOT NULL"},
+    {"version": 26, "description": "conflict state: unique (ip, subnet_kind, subnet_id, family)", "sql": "ALTER TABLE ipam_conflict_state ADD UNIQUE KEY uniq_conflict_family (ip, subnet_kind, subnet_id, family)"},
+    {"version": 27, "description": "conflict state: the key without the family goes", "sql": "ALTER TABLE ipam_conflict_state DROP INDEX uniq_conflict"},
+    {"version": 28, "description": "unmanaged subnets: gateway wide enough for an IPv6 address", "sql": "ALTER TABLE ipam_subnets MODIFY COLUMN gateway VARCHAR(45) NULL"},
+    {"version": 29, "description": "unmanaged subnets: cidr wide enough for an IPv6 prefix", "sql": "ALTER TABLE ipam_subnets MODIFY COLUMN cidr VARCHAR(49) NOT NULL"}
   ]
 }

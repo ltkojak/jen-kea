@@ -766,6 +766,25 @@ def _record_daemon_after_reload(server: dict) -> None:
         )  # (Q217 AB1) a swallowed failure is read at warning, not debug
 
 
+#: (Q285; the pass on Q284, HS) what `systemctl is-active` says of a unit nobody runs: stopped by a person, or ended by itself
+UNIT_STOPPED_STATES = ("inactive", "failed")
+
+
+def _unit_stopped(server: dict) -> str | None:
+    """(Q285; the pass on Q284, HS, HQ, decision 6) Is the daemon's unit NOT RUNNING, asked of the Kea host now? The unit's state ("inactive", "failed") when the host answers that,
+    else None - an active unit, a host that does not answer, a host with no unit: for those Jen's restart goes ahead as it always did. Asked immediately before every restart this
+    module issues: a restart STARTS a stopped unit, and a daemon its operator stopped is not started by a log level being put back (INV-028). Until this Q only the Kea host's own
+    restore asked, so Turn it off pressed twice, and a restore of a session the host held no record for, started the daemon and said it was "restarted to take the restore"."""
+    reply = _host.service_action(_srv(server), _svc(server), "status")
+    state = str(reply.get("state") or "") if isinstance(reply, dict) and reply.get("ok") else ""
+    return state if state in UNIT_STOPPED_STATES else None
+
+
+def _step_left_stopped(unit_state: str) -> dict:
+    """The answer of a daemon step that found the unit stopped and issued nothing: `left_stopped` carries the unit's state for the caller, which ends the session."""
+    return {"ok": True, "mode": "", "lines": [], "left_stopped": unit_state}
+
+
 def _daemon_step(
     server: dict, use_reload: bool, *, allow_restart: bool, verify=None, refused_note: str | None = None
 ) -> dict:
@@ -807,6 +826,9 @@ def _daemon_step(
                     )
                 ],
             }
+        stopped = _unit_stopped(server)
+        if stopped is not None:
+            return _step_left_stopped(stopped)
         restarted = _host.service_action(_srv(server), _svc(server), "restart")
         if restarted.get("ok"):
             _record_daemon_after_reload(
@@ -825,6 +847,9 @@ def _daemon_step(
                 f"({restarted.get('detail', 'no detail')}). The daemon is still running on its previous settings."
             ],
         }
+    stopped = _unit_stopped(server)
+    if stopped is not None:
+        return _step_left_stopped(stopped)
     restarted = _host.service_action(_srv(server), _svc(server), "restart")
     if restarted.get("ok"):
         _record_daemon_after_reload(server)  # (Q218 BH6 b, AC11)
@@ -1490,11 +1515,15 @@ def _settled(server: dict, entry: dict, seconds: float) -> str:
 #: (Q284, M3; helper build 25) The host's evidence for a restore that told no daemon anything: none was running. Beside `how: "nothing"` only.
 HOST_NOT_RUNNING = "not-running"
 LEFT_STOPPED = "The Kea host put the logger back in the file; the daemon was not running and was left stopped."
+#: (Q285, HS) the same end reached by Jen's own path: the file is restored (by Jen now, or by the host before) and Jen's restart was not issued
+LEFT_STOPPED_BY_JEN = (
+    "The logger is back in the file; the daemon was not running and was left stopped, so nothing was restarted."
+)
 UNIT_HAD_FAILED = " Its unit had failed."
 
 
-def _left_stopped_sentence(unit_state) -> str:
-    return LEFT_STOPPED + (UNIT_HAD_FAILED if unit_state == "failed" else "")
+def _left_stopped_sentence(unit_state, by_jen: bool = False) -> str:
+    return (LEFT_STOPPED_BY_JEN if by_jen else LEFT_STOPPED) + (UNIT_HAD_FAILED if unit_state == "failed" else "")
 
 
 def _host_left_stopped(server: dict, entry: dict, reply: dict) -> str | None:
@@ -1515,11 +1544,11 @@ def _host_left_stopped(server: dict, entry: dict, reply: dict) -> str | None:
     return None
 
 
-def _finish_left_stopped(record: dict, key: str, entry: dict, unit_state: str) -> dict:
+def _finish_left_stopped(record: dict, key: str, entry: dict, unit_state: str, by_jen: bool = False) -> dict:
     """(Q284, M3) The host restored the FILE and found no daemon to tell: the session is over. The entry is dropped and NOTHING is asked of the daemon - no
     `config-get`, no reload, no restart, no `service` op: a daemon its operator stopped is not started by a log level being put back, and when it is started it
     reads the restored file. (Until Q284 the unanswered `config-get` kept the entry, and the next sweep restarted - that is, STARTED - the daemon.)"""
-    lines = [_left_stopped_sentence(unit_state)]
+    lines = [_left_stopped_sentence(unit_state, by_jen)]
     if not _drop(record, key):
         lines.append(
             "Jen could not clear its own record of this (its database did not take the write); the next sweep does."
@@ -1616,9 +1645,23 @@ def _restore_core(server: dict, record: dict, now: datetime | None, summary: str
     # minute: two restarts a minute of a production daemon whose unit will not start. `_daemon_phase` has always spent ONE restart per entry, "whether or not it
     # worked"; this path now does too. A person pressing Turn off is the person's own act and is never held back.
     allow_restart = now is None or not (entry and entry.get("restore_restarted"))
+    # (Q285, HS) the restart folded into this write is Jen's own restart too: a daemon that cannot reload (a stopped one answers nothing, so it reads as one) is asked for its
+    # unit's state first, and a unit that does not run gets the file and no restart
+    left_stopped = _unit_stopped(server) if allow_restart and _reload_support(server) != "yes" else None
+    if left_stopped is not None:
+        allow_restart = False
     result, use_reload, support = _change(server, mutate, summary, "", allow_restart=allow_restart)
     folded = (not use_reload) and allow_restart  # the change set restarted the daemon inside the write
     lines = host_lines + [text for _kind, text in result.lines]
+    if (
+        left_stopped is not None
+        and result.status in ("ok", "nothing")
+        and entry is not None
+        and not captured.get("raw_marker")
+    ):
+        done = _finish_left_stopped(record, key, entry, left_stopped, by_jen=True)
+        done["lines"] = lines + done["lines"]
+        return done
     if result.status == "aborted" and result.last_code == "marker-invalid":
         # v5.68.0-beta.13 (Q148): the marker's restore object is missing or malformed. Nothing was written (the change set aborted before
         # any write), the entry is KEPT so the Health row and the Servers page keep saying so, and a person is told how to finish it.
@@ -1716,6 +1759,11 @@ def _daemon_phase(server: dict, record: dict, entry: dict, lines: list[str], *, 
         entry["pending"] = None
         _put(record, key, entry)
         return {"ok": False, "mode": "", "lines": lines + [hand_text(_row(key, entry, _now()))]}
+    if step.get("left_stopped") is not None:
+        # (Q285, HS) the file is restored and the unit does not run: the session is over and nothing was started
+        done = _finish_left_stopped(record, key, entry, step["left_stopped"], by_jen=True)
+        done["lines"] = lines + done["lines"]
+        return done
     if step["mode"] == "restart":
         entry["restarted"] = True
     state = observe(server, entry, wait_s=OBSERVE_AFTER_RESTART_S if step["mode"] == "restart" else 0.0)

@@ -115,39 +115,107 @@ def _parse_ts(text: str) -> datetime | None:
 #: The quoting a line gets when it has a Kea header's shape and is not the daemon's own: it is then a continuation line to every reader.
 NOT_KEAS_PREFIX = "> "
 
+# (Q285; the pass on Q284, HH) The judge takes ANY bracket, as the readers do (`_LINE_RE` here, `_LINE_RE6`, `kea_log_inputs._HEADER_RE`). Until this Q it judged only a bracket with digits
+# after the slash, so `[kea-dhcp6.leases/x.1]`, `[kea-dhcp6.leases/]`, `[kea-dhcp6x.leases/1.1]` and `[/]` were lines no rule looked at and every reader took: no guess of the process id
+# was needed.
 _BRACKET_RE = re.compile(
-    r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?\s+[A-Z]+\s+"
-    r"\[(?P<daemon>[^\]/.\s]*)[^\]/]*(?:/(?P<pid>\d+)[^\]]*)?\]\s+(?P<id>[A-Z][A-Z0-9_]+)"
+    r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?\s+[A-Z]+\s+\[(?P<bracket>[^\]]*)\]\s+(?P<id>[A-Z][A-Z0-9_]+)"
 )
+#: What Kea prints after the slash: the process id, and the thread id after a dot. Anything else there is not a process id.
+_PID_RE = re.compile(r"^(?P<pid>\d+)(?:\.[0-9A-Za-z]+)?$")
 _DAEMON_OF = {"dhcp4": "kea-dhcp4", "dhcp6": "kea-dhcp6"}
+_ID_OF = {"dhcp4": "DHCP4_", "dhcp6": "DHCP6_"}
+#: Above this many distinct process ids in one window the exact reading costs too much, and only the id most headers carry is the daemon's (a log holds one id, or one per restart).
+OWN_IDS_EXACT = 64
+
+
+def _judged(bracket: str, msg_id: str, service: str) -> bool:
+    """Is a header with this bracket and message id one a reader of `service`'s daemon could take? Its bracket begins with the daemon's name (`kea-dhcp6`, and so `kea-dhcp6x` too: the
+    IPv6 reader's own expression), or its message id is the daemon's own family under ANY bracket (the IPv4 reader has always taken those), or its bracket names no Kea program at all
+    (`[/]`, `[x]`: Kea writes none such). A bracket that names another Kea program with another program's message is that program's line and is left alone: one file can hold two daemons."""
+    daemon = _DAEMON_OF.get(service, service)
+    return bracket.startswith(daemon) or msg_id.startswith(_ID_OF.get(service, "\0")) or not bracket.startswith("kea-")
+
+
+def _process_id(bracket: str) -> str:
+    """The process id a bracket carries, as text; `""` for a bracket with no slash, and the text after the slash behind a `?` when that is not a process id (`x.1`, the empty string, `1x`): an
+    id of its own, which no Kea process has."""
+    _logger, slash, tail = bracket.partition("/")
+    if not slash:
+        return ""
+    m = _PID_RE.match(tail)
+    return m.group("pid") if m else "?" + tail
+
+
+def _kept(ids: list[str]) -> set[int]:
+    """The positions of `ids` (the process ids of the judged headers, in file order) that are the daemon's own: the LARGEST set of headers in which every id is one run that never comes
+    back - a process, then (after a restart) the next one. (Q285, HI) Until this Q the process that wrote the LAST header was the running one, so one forged line at the end of the window
+    made every real line after the first forged one "not Kea's": the sweep stored none of them and its watermark moved past them. A run is a process from its first header on, so the
+    question is which id each stretch belongs to, asked from the end: `best(end)` is the most headers kept among the first `end`."""
+    where: dict[str, list[int]] = {}
+    for k, pid in enumerate(ids):
+        where.setdefault(pid, []).append(k)
+    if len(where) > OWN_IDS_EXACT:
+        most = max(where, key=lambda pid: (len(where[pid]), where[pid][-1]))
+        return set(where[most])
+    from bisect import bisect_left
+
+    best: dict[int, tuple[int, str]] = {0: (0, "")}
+
+    def solve(end: int) -> int:
+        # an explicit stack: a window can hold thousands of headers and the chain of runs is as deep as there are restarts
+        stack = [end]
+        while stack:
+            at = stack[-1]
+            if at in best:
+                stack.pop()
+                continue
+            starts = {pid: found[0] for pid, found in where.items() if found[0] < at}
+            missing = [first for first in starts.values() if first not in best]
+            if missing:
+                stack.extend(missing)
+                continue
+            # most headers kept; on a tie the id whose run reaches furthest toward `at` (the old reading: the last header's process)
+            choice = max(
+                starts,
+                key=lambda pid: (
+                    bisect_left(where[pid], at) + best[starts[pid]][0],
+                    where[pid][bisect_left(where[pid], at) - 1],
+                ),
+            )
+            best[at] = (bisect_left(where[choice], at) + best[starts[choice]][0], choice)
+            stack.pop()
+        return best[end][0]
+
+    solve(len(ids))
+    kept: set[int] = set()
+    end = len(ids)
+    while end > 0:
+        pid = best[end][1]
+        found = where[pid]
+        kept.update(found[: bisect_left(found, end)])
+        end = found[0]
+    return kept
 
 
 def not_keas_own(lines: list[str], service: str = "dhcp4") -> set[int]:
-    """The indexes of the lines of `lines` that have the shape of a header of `service`'s daemon and are NOT its own (Q284, T3). The headers
-    judged are the ones a reader of that daemon would take: the bracket names the daemon (`[kea-dhcp6.`), or, for kea-dhcp4, the id is a
-    `DHCP4_` one under any bracket (the IPv4 reader has always taken those). Their process ids, in file order, are read from the END: the
-    process that wrote the last header is the running one; every header from its first line on that carries another id is not Kea's; the
-    lines before its first line are the process before it, judged the same way. A header with no process id at all counts as an id of its
-    own, so it is refused beside lines that carry one, and a log whose pattern prints none is left as it is (nothing to judge by).
+    """The indexes of the lines of `lines` that have the shape of a header of `service`'s daemon and are NOT its own (Q284, T3; Q285, HH and HI). The headers judged are the ones a reader
+    of that daemon could take (`_judged`). One daemon is one process at a time, so its headers' process ids are runs that never come back; the daemon's own headers are the largest set of
+    judged headers of which that is true (`_kept`), and every other judged header is refused. A header with no process id counts as an id of its own, and so does one whose text after the
+    slash is not a process id; a log whose pattern prints none at all is one run and is left as it is (nothing to judge by).
 
-    What the rule cannot see, by construction: a forged header at the very start of the window with no line of the same id after it reads
-    as the last line of an earlier process, and a client that knows the daemon's process id passes."""
-    daemon = _DAEMON_OF.get(service, service)
+    What the rule cannot see, by construction: a forged header at the very start or the very end of the window whose id no other line carries reads as the last line of an earlier
+    process or the first of a new one; forged headers that outnumber the daemon's own in a window are taken for it; and a client that knows the daemon's process id passes. A daemon
+    whose process id returns after two restarts (812, 815, 812) loses the shortest of the three stretches."""
     seq: list[tuple[int, str]] = []
     for i, raw in enumerate(lines):
         m = _BRACKET_RE.match(raw.strip())
-        if not m:
-            continue
-        if m.group("daemon") == daemon or (service == "dhcp4" and m.group("id").startswith("DHCP4_")):
-            seq.append((i, m.group("pid") or ""))
-    bad: set[int] = set()
-    end = len(seq)
-    while end > 0:
-        running = seq[end - 1][1]
-        first = next(k for k in range(end) if seq[k][1] == running)
-        bad.update(seq[k][0] for k in range(first, end) if seq[k][1] != running)
-        end = first
-    return bad
+        if m and _judged(m.group("bracket"), m.group("id"), service):
+            seq.append((i, _process_id(m.group("bracket"))))
+    if not seq:
+        return set()
+    kept = _kept([pid for _i, pid in seq])
+    return {i for k, (i, _pid) in enumerate(seq) if k not in kept}
 
 
 def own_lines(lines: list[str], service: str = "dhcp4") -> list[str]:

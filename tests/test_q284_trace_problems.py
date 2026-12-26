@@ -1,7 +1,7 @@
 """
 tests/test_q284_trace_problems.py
 ──────────────────────────────────
-Q284 (lane T) - the rows of the pass on 7.4.0-beta.4 about Trace and Problems, on the pages and in the sweep (the parsing is pure and is in
+Q284 (lane T) - the rows of the pass on Q283 (commit 9909a599, never tagged) about Trace and Problems, on the pages and in the sweep (the parsing is pure and is in
 tests/test_q284_log_lines.py):
 
   T1  a line whose timestamp is no date used to answer 500 on Trace
@@ -267,7 +267,7 @@ class TestARowsOwnButtons:
         body = _page(logged_in_client)
         for duid in (D_TEN, D_TWO):
             assert (
-                f'href="/tools/trace?duid={duid}&amp;server=1"' in body and f'href="/tools/explain?duid={duid}"' in body
+                f'href="/tools/trace?duid={duid}&amp;server=1"' in body and f'href="/tools/explain?duid={duid}' in body
             ), duid
 
     def test_investigate_is_offered_only_for_a_client_that_has_a_lease(self, logged_in_client, db, inbox):
@@ -293,7 +293,7 @@ class TestARowsOwnButtons:
     def test_a_dhcp4_row_with_no_lease_the_same(self, logged_in_client, inbox):
         body = _page(logged_in_client)
         mac = MAC_B.replace(":", "%3A")
-        assert f'href="/tools/trace?mac={mac}&amp;server=1"' in body and f'href="/tools/explain?mac={mac}"' in body
+        assert f'href="/tools/trace?mac={mac}&amp;server=1"' in body and f'href="/tools/explain?mac={mac}' in body
         assert f"/client?q={mac}" not in body
 
     def test_trace_is_offered_to_who_may_open_it(self, client, db, inbox):
@@ -301,7 +301,18 @@ class TestARowsOwnButtons:
         _sign_in(client, db, inbox, "t", [1, 2])
         body = _page(client)
         assert D_TEN in body and "/tools/trace?" not in body
+        assert f'href="/tools/explain?duid={D_TEN}' in body
+
+    def test_an_admin_with_some_subnets_is_offered_no_trace_either(self, client, db, inbox):
+        """FY (Q285, IW; mutation R5). The test above signs in a VIEWER, whom the role alone keeps out: `may_trace` without its `all_subnets` passed it. An admin restricted to the same
+        subnets sees the same row with Explain and no Trace link, and the page the link would have led to refuses that account."""
+        _sign_in(client, db, inbox, "ta", [1, 2], role="admin")
+        body = _page(client)
+        assert D_TEN in body and "/tools/trace?" not in body
         assert f'href="/tools/explain?duid={D_TEN}"' in body
+        assert client.get(f"/tools/trace?duid={D_TEN}&server=1").status_code == 403, (
+            "the control: Trace itself refuses this account (the first test of this class is the account that is offered it)"
+        )
 
 
 # ── T6 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -442,5 +453,7 @@ class TestWhatThePageAndTheDocumentsSayKeaDhcp6Writes:
         guide = (ROOT / "docs" / "admin-guide.md").read_text(encoding="utf-8")
         # the two sentences about a kea-dhcp6 log that is not there are lane X's of this Q (docs/troubleshooting.md, docs/admin-guide.md); what the
         # sweep does is the test above. Here: the guide says where kea-dhcp6's clock comes from and what happens to a line from the future
-        assert "client_problems_future6:<server id>" in guide and "never becomes the watermark" in guide
+        # (Q285, HG) such a line never becomes the ORDINARY watermark; within fifteen hours of the limit it is an event under a mark of its own
+        assert "client_problems_future6:<server id>" in guide and "never becomes the ordinary watermark" in guide
+        assert "client_problems_wma:<server id>" in guide and "client_problems_wma6:<server id>" in guide
         assert "client_problems_clock6:<server id>" in guide

@@ -144,7 +144,16 @@ from jen.services.row_actions import register_row_action  # noqa: E402
 from jen.services.search_providers import register_search_provider  # noqa: E402
 
 # ── What Jen knows about a subnet ────────────────────────────────────────────
-from jen.services.subnet_context import classify_address, dhcp4_config, in_pool, subnet_context  # noqa: E402
+# (Q285) the IPv6 twins: `dhcp6_config()` is kea-dhcp6's inner `Dhcp6` map or None, and `subnet6_context(subnet6_id)` what Jen knows of one
+# IPv6 subnet (its address pools, its prefix-delegation pools, its DNS servers) or None. Both answer None while IPv6 is off in Jen.
+from jen.services.subnet_context import (  # noqa: E402
+    classify_address,
+    dhcp4_config,
+    dhcp6_config,
+    in_pool,
+    subnet6_context,
+    subnet_context,
+)
 
 
 def subnet_map() -> dict:
@@ -195,6 +204,39 @@ def api_key_can_access_subnet(key, subnet_id, *, allow_unattributed: bool = Fals
         return False
 
 
+def get_accessible_subnet6_map() -> dict:
+    """(Q285) `get_accessible_subnet_map()` for IPv6: `{subnet6_id: {"name", "cidr", ...}}` for the IPv6 subnets the SESSION user may see,
+    a copy. Empty while IPv6 is off in Jen and for a caller who is not signed in. The ids are IPv6 subnet ids, a numbering of their own:
+    never compare one with an IPv4 subnet id."""
+    from jen.services import access as _access
+    from jen.services import plugin_store as _plugin_store
+
+    if not _plugin_store.ipv6_enabled():
+        return {}
+    return {int(sid): dict(info) for sid, info in _access.accessible_subnet6_map().items()}
+
+
+def api_key_can_access_subnet6(key, subnet6_id) -> bool:
+    """(Q285) `api_key_can_access_subnet` for an IPv6 subnet: may the API key row (`flask.g.api_key`) be answered about IPv6 subnet
+    `subnet6_id`? The one rule of `can_access_subnet6`, for a key: every known IPv6 subnet for a key with every subnet, else the subnets
+    paired with an IPv4 subnet the key lists and the ones the key is given by their own id. False for a missing key, for an id that is no
+    known IPv6 subnet (None included: there is nothing unattributed to allow), and for everything while IPv6 is off in Jen."""
+    from jen.services import access as _access
+    from jen.services import plugin_store as _plugin_store
+
+    if not key or not isinstance(key, dict):
+        return False
+    if isinstance(subnet6_id, bool):
+        return False
+    try:
+        sid = int(subnet6_id)
+    except (TypeError, ValueError):
+        return False
+    if not _plugin_store.ipv6_enabled():
+        return False
+    return sid in _access.subnet6_map_for_key(key)
+
+
 def jen_version() -> str:
     from jen import JEN_VERSION
 
@@ -208,6 +250,7 @@ __all__ = [
     "PLUGIN_API_VERSION",
     "admin_required",
     "api_key_can_access_subnet",
+    "api_key_can_access_subnet6",
     "api_key_required",
     "assert_subnet_access",
     "audit",
@@ -218,11 +261,13 @@ __all__ = [
     "client_subnet_for_mac",
     "decrypt_secret",
     "dhcp4_config",
+    "dhcp6_config",
     "diagnostic_surface",
     "emit",
     "encrypt_secret",
     "event_kinds",
     "filter_subnet_ids",
+    "get_accessible_subnet6_map",
     "get_accessible_subnet_map",
     "get_global_setting",
     "get_jen_db",
@@ -264,6 +309,7 @@ __all__ = [
     "send_alert",
     "set_global_setting",
     "str_field",
+    "subnet6_context",
     "subnet6_for_ip",
     "subnet6_map",
     "subnet_context",

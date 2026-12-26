@@ -85,6 +85,18 @@ class TestTheServersPageIsNotGreenBesideAPartnerThatDoesNotAnswer:
         assert WORDS.encode() not in logged_in_client.get("/servers").data
 
 
+@pytest.fixture(autouse=True)
+def _five_seconds_a_look(monkeypatch):
+    """(Q285, IJ) The interim is counted in time: each look that reads a partner unavailable is five seconds after the last (`tests/test_q284_ha.py`)."""
+    clock = {"t": 0.0}
+
+    def tick():
+        clock["t"] += 5.0
+        return clock["t"]
+
+    monkeypatch.setattr(kea_ha, "_now", tick)
+
+
 @pytest.fixture
 def told(monkeypatch):
     sent = []

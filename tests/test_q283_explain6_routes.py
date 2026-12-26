@@ -326,6 +326,22 @@ class TestTheScopeOfADhcpv6Evaluation:
         for secret in ("Bravo6", "SecretNet", "2001:db8:b::/64", "subnet 8"):
             assert secret not in body, secret
 
+    def test_the_answer_itself_says_the_subnet_is_not_the_one_kea_selects(self, logged_in_client, world6):
+        """(Q285, IL) Subnet 7 asked for, a relay link-address that leads to subnet 8: the Answer card says so itself."""
+        body = logged_in_client.get(
+            "/tools/explain", query_string={"duid": DUID_LL, "subnet6": "7", "d6_link_address": "2001:db8:b::1"}
+        ).data.decode()
+        said = body.index('id="explain6-not-selected"')
+        assert "would NOT be selected" in body[said : said + 900]
+        assert "what the client would get IF Kea selected this subnet" in body[said : said + 900]
+        assert body.index('id="explain6-answer"') < said < body.index("options configured for the reply")
+
+    def test_control__the_subnet_the_relay_leads_to_has_no_such_line(self, logged_in_client, world6):
+        body = logged_in_client.get(
+            "/tools/explain", query_string={"duid": DUID_LL, "subnet6": "8", "d6_link_address": "2001:db8:b::1"}
+        ).data.decode()
+        assert 'id="explain6-answer"' in body and 'id="explain6-not-selected"' not in body
+
     def test_an_ipv6_subnet_given_by_its_own_id_is_enough(self, client, db, world6):
         c = _restricted(client, db, "_q283_e", v4=(1,), own6=(9,))
         body = c.get("/tools/explain", query_string={"duid": DUID_C}).data.decode()
@@ -362,13 +378,20 @@ class TestPoolOccupancyThroughTheStore:
     def test_the_leases_inside_a_pool_are_counted_by_the_stores_ipv6_reader(self, world6, db):
         pool = {"pool": "2001:db8:a::10 - 2001:db8:a::1f"}
         # (Q284) the count says what stands in the pool: the current leases, the declined addresses and which addresses they are
-        assert ctx.pool_used6(7, "na", pool) == {"leased": 1, "declined": 0, "addresses": {"2001:db8:a::10"}}
-        assert ctx.pool_used6(7, "na", {"pool": "2001:db8:a::1000 - 2001:db8:a::10ff"})["leased"] == 0
+        assert ctx.pool_used6(7, "na", pool, None) == {
+            "leased": 1,
+            "declined": 0,
+            "addresses": {"2001:db8:a::10"},
+            "declined_addresses": set(),
+        }
+        assert ctx.pool_used6(7, "na", {"pool": "2001:db8:a::1000 - 2001:db8:a::10ff"}, None)["leased"] == 0
         assert (
-            ctx.pool_used6(7, "pd", {"prefix": "2001:db8:a:1000::", "prefix-len": 52, "delegated-len": 56})["leased"]
+            ctx.pool_used6(7, "pd", {"prefix": "2001:db8:a:1000::", "prefix-len": 52, "delegated-len": 56}, None)[
+                "leased"
+            ]
             == 0
         )
-        assert ctx.pool_used6(8, "na", {"pool": "2001:db8:b::/64"})["leased"] == 1
+        assert ctx.pool_used6(8, "na", {"pool": "2001:db8:b::/64"}, None)["leased"] == 1
 
     def test_a_pool_whose_one_address_is_leased_is_full_and_the_answer_is_noaddrsavail(
         self, logged_in_client, world6, monkeypatch

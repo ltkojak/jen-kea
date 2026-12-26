@@ -4,6 +4,7 @@
 #   systemctl show -p LoadState --value <unit>   -> "loaded"
 #   systemctl show -p User --value <unit>        -> nothing (no unit, so no User=)
 #   systemctl restart <unit>                     -> restart the daemon
+#   systemctl try-restart <unit>                 -> restart the daemon only if it runs (Q285, helper build 26)
 #   systemctl is-active <unit>                   -> "active" / "inactive"
 # (Q277) the same four calls for a kea-dhcp6 unit answer for kea-dhcp6 (keactl6); see the block before the first `case`.
 # v5.68.0-beta.29 (Q165) - the investigation-logging timer. The helper's `investigation-arm` writes jen-kea-investigation.service/.timer and then runs
@@ -54,6 +55,15 @@ case "$UNIT" in
         if /usr/local/bin/keactl6 running; then echo active; exit 0; fi
         echo inactive
         exit 3
+        ;;
+      try-restart)
+        # (Q285, helper build 26) systemd's try-restart: restart the unit only if it runs; a stopped unit stays stopped and the answer is 0
+        if ! /usr/local/bin/keactl6 running; then exit 0; fi
+        /usr/local/bin/keactl6 restart || {
+          echo "Job for kea-dhcp6-server.service failed. See 'journalctl -xe' for details." >&2
+          exit 1
+        }
+        exit 0
         ;;
       restart|start)
         /usr/local/bin/keactl6 restart || {
@@ -106,6 +116,15 @@ case "$1" in
     if /usr/local/bin/keactl running; then echo active; exit 0; fi
     echo inactive
     exit 3
+    ;;
+  try-restart)
+    # (Q285, helper build 26) systemd's try-restart: restart the unit only if it runs; a stopped unit stays stopped and the answer is 0
+    if ! /usr/local/bin/keactl running; then exit 0; fi
+    /usr/local/bin/keactl restart || {
+      echo "Job for kea-dhcp4-server.service failed. See 'journalctl -xe' for details." >&2
+      exit 1
+    }
+    exit 0
     ;;
   restart|start)
     /usr/local/bin/keactl restart || {

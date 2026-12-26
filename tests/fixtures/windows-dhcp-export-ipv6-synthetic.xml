@@ -1,0 +1,219 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SYNTHETIC. This is NOT the export of a real Windows DHCP server.
+
+  Written by hand for Q285 (Jen 7.4.0) from Microsoft's published format, to test Jen's DHCPv6 importer
+  (jen/services/win_dhcp6_import.py). The one real export in this directory, windows-dhcp-export-real.xml,
+  has an <IPv6> section with class registrations, option definitions and the stateless store, and no scope;
+  the <Classes>, <OptionDefinitions> and <StatelessStore> below copy its shape. The <Scopes> half is laid out
+  the way that real export lays out its IPv4 scopes (every field a child element), with the properties the
+  DhcpServer PowerShell module documents: Get-DhcpServerv6Scope (Prefix, Name, Description, State, Preference,
+  PreferredLifetime, ValidLifetime, T1, T2), Get-DhcpServerv6ExclusionRange (StartRange, EndRange),
+  Get-DhcpServerv6Reservation (IPAddress, ClientDuid, Iaid, Name, Description) and
+  Get-DhcpServerv6OptionValue (OptionId, Value, VendorClass, UserClass).
+
+  Replace this file with a real export when one with IPv6 scopes is at hand. Addresses are RFC 3849
+  documentation prefixes.
+-->
+<DHCPServer xmlns="http://schemas.microsoft.com/windows/DHCPServer">
+  <MajorVersion xmlns="">10</MajorVersion>
+  <MinorVersion xmlns="">0</MinorVersion>
+  <IPv4 xmlns="">
+    <ConflictDetectionAttempts>0</ConflictDetectionAttempts>
+    <Scopes />
+  </IPv4>
+  <IPv6 xmlns="">
+    <Classes>
+      <Class>
+        <Name>Microsoft Windows Options</Name>
+        <Type>Vendor</Type>
+        <Data>0x4d53465420352e30</Data>
+        <Description>Microsoft vendor-specific options for Windows Clients</Description>
+        <VendorId>311</VendorId>
+      </Class>
+    </Classes>
+    <OptionDefinitions>
+      <OptionDefinition>
+        <Name>Domain Search List </Name>
+        <OptionId>24</OptionId>
+        <Type>String</Type>
+        <MultiValued>true</MultiValued>
+        <DefaultValue />
+        <Description>Domain search list used by clients to resolve hostnames with DNS, by preference </Description>
+        <VendorClass />
+      </OptionDefinition>
+      <OptionDefinition>
+        <Name>DNS Recursive Name Server IPv6 Address List </Name>
+        <OptionId>23</OptionId>
+        <Type>IPv6Address</Type>
+        <MultiValued>true</MultiValued>
+        <DefaultValue />
+        <Description>IPv6 Addresses of DNS recursive name servers available to the client </Description>
+        <VendorClass />
+      </OptionDefinition>
+      <OptionDefinition>
+        <Name>SNTP Servers IPv6 Address List </Name>
+        <OptionId>31</OptionId>
+        <Type>IPv6Address</Type>
+        <MultiValued>true</MultiValued>
+        <DefaultValue />
+        <Description>IPv6 Addresses of SNTP servers available to the client </Description>
+        <VendorClass />
+      </OptionDefinition>
+      <OptionDefinition>
+        <Name>Information Refresh Time </Name>
+        <OptionId>32</OptionId>
+        <Type>DWord</Type>
+        <MultiValued>false</MultiValued>
+        <DefaultValue>86400</DefaultValue>
+        <Description>This option specifies an upper bound for how long a client should wait before refreshing information retrieved from DHCPv6 Server </Description>
+        <VendorClass />
+      </OptionDefinition>
+      <OptionDefinition>
+        <Name>Site Asset Tag </Name>
+        <OptionId>200</OptionId>
+        <Type>String</Type>
+        <MultiValued>false</MultiValued>
+        <DefaultValue />
+        <Description>An option this site defined for itself </Description>
+        <VendorClass />
+      </OptionDefinition>
+    </OptionDefinitions>
+    <OptionValues>
+      <OptionValue>
+        <OptionId>23</OptionId>
+        <Value>2001:db8:53::1</Value>
+        <Value>2001:db8:53::2</Value>
+        <VendorClass />
+        <UserClass />
+      </OptionValue>
+      <OptionValue>
+        <OptionId>24</OptionId>
+        <Value>corp.example.com</Value>
+        <VendorClass />
+        <UserClass />
+      </OptionValue>
+    </OptionValues>
+    <Scopes>
+      <Scope>
+        <Prefix>2001:db8:100:1::</Prefix>
+        <Name>Head office</Name>
+        <Description>Floors 1 to 3</Description>
+        <State>Active</State>
+        <Preference>0</Preference>
+        <PreferredLifetime>8.00:00:00</PreferredLifetime>
+        <ValidLifetime>12.00:00:00</ValidLifetime>
+        <T1>4.00:00:00</T1>
+        <T2>6.09:36:00</T2>
+        <ExclusionRanges>
+          <IPRange>
+            <StartRange>2001:db8:100:1::</StartRange>
+            <EndRange>2001:db8:100:1::ffff</EndRange>
+          </IPRange>
+          <IPRange>
+            <StartRange>2001:db8:100:1:ffff::</StartRange>
+            <EndRange>2001:db8:100:1:ffff:ffff:ffff:ffff</EndRange>
+          </IPRange>
+        </ExclusionRanges>
+        <OptionValues>
+          <OptionValue>
+            <OptionId>23</OptionId>
+            <Value>2001:db8:100:1::53</Value>
+            <VendorClass />
+            <UserClass />
+          </OptionValue>
+          <OptionValue>
+            <OptionId>24</OptionId>
+            <Value>hq.corp.example.com</Value>
+            <Value>corp.example.com</Value>
+            <VendorClass />
+            <UserClass />
+          </OptionValue>
+          <OptionValue>
+            <OptionId>200</OptionId>
+            <Value>HQ-0001</Value>
+            <VendorClass />
+            <UserClass />
+          </OptionValue>
+          <OptionValue>
+            <OptionId>31</OptionId>
+            <Value>2001:db8:100:1::123</Value>
+            <VendorClass>Microsoft Windows Options</VendorClass>
+            <UserClass />
+          </OptionValue>
+        </OptionValues>
+        <Reservations>
+          <Reservation>
+            <IPAddress>2001:db8:100:1::10</IPAddress>
+            <ClientDuid>00-01-00-01-2A-7C-11-22-00-15-5D-01-02-03</ClientDuid>
+            <Iaid>251726684</Iaid>
+            <Name>fileserver.corp.example.com</Name>
+            <Description>File server</Description>
+            <OptionValues>
+              <OptionValue>
+                <OptionId>23</OptionId>
+                <Value>2001:db8:100:1::54</Value>
+                <VendorClass />
+                <UserClass />
+              </OptionValue>
+            </OptionValues>
+          </Reservation>
+          <Reservation>
+            <IPAddress>2001:db8:100:1::11</IPAddress>
+            <ClientDuid>00-01-00-01-2A-7C-11-22-00-15-5D-01-02-03</ClientDuid>
+            <Iaid>251726685</Iaid>
+            <Name>fileserver.corp.example.com</Name>
+            <Description>File server, second adapter</Description>
+          </Reservation>
+          <Reservation>
+            <IPAddress>2001:db8:100:1::20</IPAddress>
+            <ClientDuid>00-03-00-01-00-1B-21-AA-BB-CC</ClientDuid>
+            <Iaid>1</Iaid>
+            <Name>Front Desk Printer</Name>
+            <Description />
+          </Reservation>
+          <Reservation>
+            <IPAddress>2001:db8:100:1::30</IPAddress>
+            <ClientDuid>not-a-duid</ClientDuid>
+            <Iaid>7</Iaid>
+            <Name>broken</Name>
+            <Description />
+          </Reservation>
+          <Reservation>
+            <IPAddress>2001:db8:100:9::40</IPAddress>
+            <ClientDuid>00-01-00-01-2B-00-00-01-00-15-5D-0A-0B-0C</ClientDuid>
+            <Iaid>9</Iaid>
+            <Name>elsewhere</Name>
+            <Description />
+          </Reservation>
+        </Reservations>
+      </Scope>
+      <Scope>
+        <Prefix>2001:db8:100:2::</Prefix>
+        <Name>Warehouse, east</Name>
+        <Description />
+        <State>Active</State>
+        <Preference>10</Preference>
+        <PreferredLifetime>01:00:00</PreferredLifetime>
+        <ValidLifetime>02:00:00</ValidLifetime>
+        <T1>00:30:00</T1>
+        <T2>00:48:00</T2>
+      </Scope>
+      <Scope>
+        <Prefix>2001:db8:100:3::</Prefix>
+        <Name>Decommissioned lab</Name>
+        <Description />
+        <State>InActive</State>
+        <Preference>0</Preference>
+        <PreferredLifetime>8.00:00:00</PreferredLifetime>
+        <ValidLifetime>12.00:00:00</ValidLifetime>
+        <T1>4.00:00:00</T1>
+        <T2>6.09:36:00</T2>
+      </Scope>
+    </Scopes>
+    <StatelessStore>
+      <Enabled>false</Enabled>
+      <PurgeInterval>2.00:00:00</PurgeInterval>
+    </StatelessStore>
+  </IPv6>
+</DHCPServer>

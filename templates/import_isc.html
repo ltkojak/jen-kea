@@ -19,7 +19,7 @@
         <div class="form-group">
             <label for="f-conf_file">dhcpd.conf</label>
             <input id="f-conf_file" type="file" name="conf_file" accept=".conf,text/plain" required class="u-046678" aria-describedby="f-conf_file-hint">
-            <div class="form-hint" id="f-conf_file-hint">IPv4 (<code>dhcpd.conf</code>), up to 5 MB. A <code>dhcpd6.conf</code> is not imported.</div>
+            <div class="form-hint" id="f-conf_file-hint">IPv4 (<code>dhcpd.conf</code>), up to 5 MB. A <code>dhcpd6.conf</code> is not imported{% if ipv6_enabled %} here: use <a href="{{ url_for('subnets.import_isc6') }}">Import from ISC DHCPv6</a>{% endif %}.</div>
         </div>
         <div class="form-group">
             <label for="f-leases_file">dhcpd.leases (optional)</label>

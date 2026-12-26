@@ -276,15 +276,33 @@ def _reservation_identity(entry: object):
     return tuple(found) or None
 
 
+def _is_subnet_list(path: str) -> bool:
+    """Is `path` a list of subnets: `subnet4` or `subnet6` of the section or of a shared network?"""
+    return _INDEX.sub("[]", path).rpartition(".")[2] in ("subnet4", "subnet6")
+
+
+def _subnet_identity(entry: object):
+    """A subnet's `id` (a whole number, never a bool), or None."""
+    found = entry.get("id") if isinstance(entry, dict) else None
+    return found if isinstance(found, int) and not isinstance(found, bool) else None
+
+
 def _in_the_daemons_order(running: list, candidate: list, path: str) -> list:
     """`candidate` with each entry beside the daemon's entry for the same identifier, when `path` is a reservation list and the two lists name the same identifiers, each once; else `candidate`
-    as it is. The lists are the same length (the caller checked)."""
-    if not _is_reservation_list(path):
+    as it is. The lists are the same length (the caller checked).
+
+    (Q285; the pass on Q284, HL 1) A list of SUBNETS is matched by `id` the same way: Kea reports a network's subnets sorted by id, and Jen appends a subnet it moves into a network, so a move
+    into a network that holds a subnet with a higher id was compared by position, read "neither the state before it nor the change" and could never be settled."""
+    if _is_subnet_list(path):
+        identify = _subnet_identity
+    elif _is_reservation_list(path):
+        identify = _reservation_identity
+    else:
         return candidate
-    theirs = [_reservation_identity(entry) for entry in running]
+    theirs = [identify(entry) for entry in running]
     mine = {}
     for entry in candidate:
-        identity = _reservation_identity(entry)
+        identity = identify(entry)
         if identity is None or identity in mine:
             return candidate
         mine[identity] = entry
@@ -463,6 +481,19 @@ _BOUND_OF = {
 }
 
 
+_NETWORK_SUBNET = re.compile(r"^shared-networks\[\]\.(subnet[46]\[\]\.)")
+
+
+def _vector_path(blank: str, defaults: frozenset) -> str | None:
+    """(Q285; the pass on Q284, HL 2) The path a key is recorded under in the defaults vector: its own, or - for a key of a subnet INSIDE a shared network that the vector does not list - the
+    path of the same key in a top-level subnet. Kea writes a subnet's defaults out wherever the subnet stands; the kea-dhcp6 vectors were recorded with no subnet inside a network, so
+    `always-send` under `shared-networks[].subnet6[].option-data[]` was "something the change does not say" and a subnet with DNS servers added into a network never settled."""
+    if blank in defaults:
+        return blank
+    plain = _NETWORK_SUBNET.sub(r"\1", blank)
+    return plain if plain != blank and plain in defaults else None
+
+
 def _is_default(path: str, value: object, defaults: frozenset, chain: tuple = ()) -> bool:
     """Is a key the daemon runs and the file does not say one of Kea's own written-out defaults? (Q217 row 1 of the second pass; Q218 D1.) Its path must be in the vector AND its VALUE must be what a
     default is: an empty list, an object whose every child is itself a default, the recorded list for a list that Kea defaults to non-empty - so a populated `option-data`, `reservations`, `relay` or
@@ -470,8 +501,8 @@ def _is_default(path: str, value: object, defaults: frozenset, chain: tuple = ()
     same-named key in an enclosing scope of the running configuration (Kea inherits an omitted scalar from the scope above it: a subnet's `valid-lifetime` is the global one). A scalar the operator
     DELETED from the file while the daemon runs another value is a difference: a `config-write` would put it back. `chain` is the running objects from the section down to the one that holds this
     key. A vector with no recorded scalar values (`scalars is None`) judges a scalar by its path alone - the limit `docs/ARCHITECTURE.md` 3.17 names for a vector not yet re-recorded."""
-    blank = _INDEX.sub("[]", path)
-    if blank not in defaults:
+    blank = _vector_path(_INDEX.sub("[]", path), defaults)
+    if blank is None:
         return False
     if isinstance(value, dict):
         return all(_is_default(f"{path}.{k}", v, defaults, chain + (value,)) for k, v in value.items())
@@ -1406,6 +1437,13 @@ def _pair_waits(server: dict, service: str) -> str:
         return ""
     from jen.services import kea_changeset as _cs  # lazy: the change set imports this module
 
+    # (Q285; the pass on Q284, HY R4) the wait is for the two members of ONE pair. The server about to be settled is asked first: Kea answers that it has no HA command (or reports no
+    # state), so it is in no pair and waits for nobody. Until this Q a settlement on any server waited fifteen seconds and was refused "for an HA state" after a settlement on a server that
+    # then died, in an installation with no HA at all. No answer from this server is not that answer: the wait stands.
+    mine = _cmd(server, service, "ha-heartbeat", timeout=3)
+    if _answered(mine) and not _kea.ha_text(_kea.ha_arguments(mine) or {}, "state", ""):
+        _LAST_SETTLEMENT_SET.pop(service, None)
+        return ""
     deadline = _pair_clock() + PAIR_SETTLE_SECONDS
     while True:
         reply = _cmd(first, service, "ha-heartbeat", timeout=3)
@@ -1719,6 +1757,25 @@ def _set_if_unchanged(server: dict, service: str, document: dict, digest: str) -
     return _set_until_answered(server, service, document, digest)
 
 
+def _ask_where_the_change_shows(server: dict, service: str, document: dict, reply: dict) -> dict:
+    """(Q285; the pass on Q284, HJ) A `config-set` nobody answered whose second attempt was held back because the digest MOVED (`stopped: "changed"`): most often the first attempt arrived and
+    its answer was lost. Q284 ended there, `unverified`; in a change set that counted as a failed target, the servers already changed were rolled back and this one kept the change - a pair left
+    with two configurations after one lost reply. So the daemon is asked once what it runs, and when that IS the change and nothing else (`_is_the_change` is True: equality, S3's rule), it is sent
+    the document it shows through `_set_if_unchanged` - exactly what a settlement sends, at once, under the change lock this request already holds. Kea's answer to THAT set is the answer:
+    `apply` goes on with it as it does with any answered set (an acceptance is proved and written to the file; a refusal puts the previous configuration back). The daemon shows anything else,
+    cannot be read, or does not answer this set either: `reply` comes back as it was and the change ends `unverified` as before. Nothing is ever sent over a document that is not the change."""
+    if _answered(reply) or reply.get("stopped") != "changed":
+        return reply
+    got, digest, _why = _get(server, service)
+    if got is None or not digest:
+        return reply
+    if _is_the_change(server, service, got, document) is not True:
+        return dict(reply, shown=False)
+    again = _set_if_unchanged(server, service, got, digest)
+    # the set that would have proved it got no answer either: the line must not say the daemon does not show the change, for Jen has just read that it does (the cells of the pass, 3 lost replies)
+    return again if _answered(again) else dict(reply, shown=True)
+
+
 def _stopped_sentence(server: dict, service: str, reply: dict) -> str:
     """(Q284, S1, S2) The words for a `config-set` that was held back (`_set_until_answered`, `_set_if_unchanged`): what Jen saw, and that nothing more was sent."""
     who = _daemon_on(server, service)
@@ -1804,20 +1861,39 @@ def _after_a_set_without_an_answer(server: dict, service: str, expect_hash: str,
     line a person reads.
 
     (Q284, S1) A set held back before its second attempt (`reply["stopped"]`) is `unverified` and `needs_hands`: the daemon's digest moved, or could not be read, after an attempt nobody answered. The
-    first attempt may have arrived (its answer lost), or something else changed the daemon: a digest cannot say which, so nothing more is sent, nothing is written to the file and the record stays."""
+    first attempt may have arrived (its answer lost), or something else changed the daemon: a digest cannot say which, so nothing more is sent, nothing is written to the file and the record stays.
+
+    (Q285) Every result of this function says `unanswered`: the change set names such a target NOT PROVED (`kea_changeset._not_proved_line`). A target Kea REFUSED, or one nothing was sent to,
+    is not marked and keeps the by-hand line."""
     if reply and reply.get("stopped"):
+        if reply.get("shown") is True:
+            what = (
+                "Jen then read the daemon and it runs this change and nothing else; the set that would have proved it was not answered either. The record of the change stays; "
+                "Settle it now on the server's Write mode card finishes it"
+            )
+        elif reply.get("shown") is False:
+            what = (
+                "Jen then read the daemon and it does not run this change and nothing else: Kea may have refused it and kept part of it, or something else changed the daemon. "
+                "The record of the change stays, and Settle it now will not finish it: restore the revision you want from Config history, which puts it in place"
+            )
+        else:
+            what = (
+                "The daemon could not be read afterward. The record of the change stays; Settle it now on the server's Write mode card asks Kea, and restoring the revision you want "
+                "from Config history puts it in place"
+            )
         return _unproved(
             "unverified",
-            f"{_stopped_sentence(server, service, reply)}. Either this change arrived and its answer was lost, or something else changed the daemon: the record of the change stays, "
-            "and Settle it now on the server's Write mode card asks Kea",
+            f"{_stopped_sentence(server, service, reply)}. {what}",
             before_hash=expect_hash,
             after_hash=reply.get("seen_hash"),
+            unanswered=True,
         )
     got, digest, why = _get(server, service)
     if got is None:
         return _unproved(
             "noanswer",
             f"{_name(server)} did not answer the change or the question that followed it ({why}); the daemon may or may not carry it",
+            unanswered=True,
         )
     return _unproved(
         "noanswer",
@@ -1826,6 +1902,7 @@ def _after_a_set_without_an_answer(server: dict, service: str, expect_hash: str,
         "and restart it there if it does not (a restart reloads its file, which this change never touched)",
         before_hash=expect_hash,
         after_hash=digest,
+        unanswered=True,
     )
 
 
@@ -1939,7 +2016,17 @@ def apply(
             )
         if stale != "stale":
             superseded = None
-    else:
+
+    def _as_it_was(outcome: dict) -> dict:
+        """(Q285; the pass on Q284, HX) A restore that ends BEFORE anything is sent - the file proof refuses it, or its own record cannot be written - leaves the record it was to be placed
+        over as it found it: `_stale_pending` marked that record `damaged` so that the restore's own could be written, and the daemon still runs what it ran. Until this Q only a restore
+        that was sent and did not take put it back (`_drop_pending`, Q284 S7); after these two the daemon ran a change whose file write was owed with nothing pending, and Kea's next
+        restart dropped it with no line saying so."""
+        if superseded is not None:
+            _rev.finish(superseded["id"], source=PENDING, sha256=superseded.get("sha256") or "")
+        return outcome
+
+    if source != "restore":
         blocked = pending_block(server, service)
         if blocked:
             return _unproved(
@@ -1949,7 +2036,7 @@ def apply(
         # (Q219) a caller with no Plan (a restore, an import) proves the file itself, BEFORE anything is sent: the proof is true now, while no pending row makes the daemon's last commit Jen's own
         refusal, proof = _ask_the_file(server, service)
         if refusal is not None:
-            return _result(False, "guard", refusal["detail"])
+            return _as_it_was(_result(False, "guard", refusal["detail"]))
         planned_sha = proof["sha256"]
 
     row_sha = planned_sha if _has_ssh(server) else None
@@ -2013,10 +2100,12 @@ def apply(
         if (
             pending_id is None
         ):  # (Q218 BH2 b) a change nobody can find the record of is never sent: the daemon would run it with nothing on file to settle it by
-            return _result(
-                False,
-                "unreadable",
-                "the record of this change could not be written to Config history; nothing was sent - the database refused the row, or an earlier change on this server is still on record",
+            return _as_it_was(
+                _result(
+                    False,
+                    "unreadable",
+                    "the record of this change could not be written to Config history; nothing was sent - the database refused the row, or an earlier change on this server is still on record",
+                )
             )
 
     def _drop_pending(outcome: dict) -> dict:
@@ -2047,6 +2136,9 @@ def apply(
         )
 
     reply = _set_until_answered(server, service, cfg, expect_hash or now)  # (5)
+    reply = _ask_where_the_change_shows(
+        server, service, cfg, reply
+    )  # (Q285, HJ) a lost answer over a daemon that shows the change
     if _ok(reply):
         answered = _digest(
             reply

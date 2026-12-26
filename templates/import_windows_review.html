@@ -7,9 +7,9 @@
 </div>
 
 {% if plan.warnings %}
-<div class="card" style="border-color:var(--warning);margin-bottom:20px;">
+<div class="card u-d32792">
     <div class="card-header"><span class="card-title">{{ icon("triangle-alert") }} {{ plan.warnings|length|plural('warning') }} from the {{ src.file }}</span></div>
-    <ul style="margin:0;padding-left:20px;font-size:13px;color:var(--text-muted);">
+    <ul class="u-dd2c5a">
         {% for w in plan.warnings %}
         <li>{{ w }}</li>
         {% endfor %}
@@ -55,7 +55,7 @@
     </div>
     {% endif %}
 
-    <div class="card" style="margin-bottom:16px;padding:0;overflow-x:auto;">
+    <div class="card u-e40f75">
         <table class="table">
             <thead>
                 <tr>
@@ -81,10 +81,10 @@
                     </td>
                     <td>
                         {{ row.scope.name }}
-                        {% if row.scope.state|lower != 'active' %}<span style="color:var(--warning-ink);font-size:11px;"> inactive</span>{% endif %}
+                        {% if row.scope.state|lower != 'active' %}<span class="u-b0381d"> inactive</span>{% endif %}
                     </td>
-                    <td><input type="number" name="id_{{ row.scope.scope_id }}" value="{{ row.suggested_id }}" aria-label="Subnet ID for scope {{ row.scope.scope_id }}" style="width:80px;"></td>
-                    <td><input type="text" name="name_{{ row.scope.scope_id }}" value="{{ row.suggested_name }}" aria-label="Name for scope {{ row.scope.scope_id }}" style="width:140px;"></td>
+                    <td><input type="number" name="id_{{ row.scope.scope_id }}" value="{{ row.suggested_id }}" aria-label="Subnet ID for scope {{ row.scope.scope_id }}" class="u-8573ba"></td>
+                    <td><input type="text" name="name_{{ row.scope.scope_id }}" value="{{ row.suggested_name }}" aria-label="Name for scope {{ row.scope.scope_id }}" class="u-830eb9"></td>
                     <td class="mono">{{ row.cidr }}</td>
                     <td>{{ row.pool_count|number }}</td>
                     <td>{{ row.scope.lease_seconds }}s</td>

@@ -598,7 +598,7 @@ class TestTheWrappersAroundTheHelperOps:
             kea_host.INVESTIGATION_MIN_HELPER_BUILD == 18
         )  # the investigation ops arrived at 18 and still need only 18
         assert (
-            kea_host.JEN_HELPER_SHIPPED_BUILD == 25 and kea_host.CONFIG_WRITE_MIN_HELPER_BUILD == 19
+            kea_host.JEN_HELPER_SHIPPED_BUILD == 26 and kea_host.CONFIG_WRITE_MIN_HELPER_BUILD == 19
         )  # builds 20 and 21 changed the tick and a wall, not the ops: the ops still need only 19; build 24 (Q283) is the one that lets them take kea-dhcp6, build 25 (Q284) changed the tick and what is done about a stopped daemon
 
 

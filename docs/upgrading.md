@@ -10,6 +10,17 @@ item below. The previous page, covering everything since 7.2.0 through
 the 7.3.0 baseline, is archived at
 [`docs/release-history/upgrading-7.2.0-to-7.3.0.md`](release-history/upgrading-7.2.0-to-7.3.0.md).
 
+## 7.4.0-beta.4: Explain, Trace, Problems and investigation logging for DHCPv6, the IPv6 importers, and plugins that know IPv6
+
+Four steps (7.4.0-beta.4). It adds migration 47 (automatic: `client_problems` gains a DUID and a wider address column, no row is touched), Kea host helper build 26 and no sudoers line. Six bundled plugin releases ship with it (IPAM Lite 1.10.0, Wake & Actions 1.4.0, Presence 1.4.0, Network Discovery 1.5.0, Local DNS Sync 1.3.3, Host Watchdog 1.3.2); an install updates them with Jen. What to check, and what you may notice:
+
+- **A reservation 7.4.0-beta.3 imported into a hosts database with a text option that holds a comma or a backslash reaches clients wrong, and this release does not repair it.** Delete the reservation's option and set it again, or import the reservation again; the CHANGELOG entry says how to find them.
+- **Update the Kea host helper to build 26** (Settings, Kea, SSH, Update helper; the by-hand lines are in the admin guide). An install whose `kea-dhcp4.conf` has no `loggers` entry could not turn investigation logging off on an older helper; build 26 restores such a file as it was. From build 26 a daemon you stopped is left stopped when a session ends.
+- **Over Live API, a change whose answer was lost is asked of the daemon and finished at once when the daemon runs it.** Where it cannot be proved, the server reads NOT PROVED and its line says what Jen read and whether Settle it now or a restore from Config history is the way out.
+- **An HA server whose partner is gone no longer reads healthy**, and the alert for the state in between is sent after fifteen seconds of it.
+- **With IPv6 on:** investigation logging, Trace, Explain and the Problems inbox reach kea-dhcp6 and a DHCPv6 client; the Subnets page imports a `dhcpd6.conf` and a Windows DHCPv6 export (the Windows half has not been checked against a real server's export, and says so); IPAM Lite shows an IPv6 subnet as a prefix.
+- **With IPv6 off** none of the IPv6 pages, buttons or Health rows exist. IPAM Lite 1.10.0 and Presence 1.4.0 still run their own migrations (a family column, wider address columns; no row is changed).
+
 ## 7.4.0-beta.3: kea-dhcp6 is configured from Jen, DDNS settings need every subnet, and a text option keeps its commas
 
 Three steps (7.4.0-beta.3). It adds migration 46 (automatic: two nullable columns of Jen's own database), Kea host helper build 23 and no sudoers line. Three bundled plugin releases ship with it (Local DNS Sync 1.3.1 and 1.3.2, Host Watchdog 1.3.1); an install updates them with Jen. There is nothing you must do. What to check, and what you may notice:

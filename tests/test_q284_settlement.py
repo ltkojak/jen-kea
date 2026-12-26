@@ -110,20 +110,37 @@ class TestASecondAttemptAsksTheDigestFirst:
         assert "its digest could not be read before a second attempt" in result["detail"], result
         assert store.pending(SID, service) is not None and "config-write" not in fake.commands
 
-    def test_a_set_that_arrived_and_lost_its_answer_is_not_sent_twice_and_the_settlement_finishes_it(
+    def test_a_set_that_arrived_and_lost_its_answer_is_asked_with_the_document_the_daemon_shows(
         self, fake, server, store, service
     ):
-        """The digest moved because the first attempt ARRIVED. A digest cannot tell that from somebody else's change, so nothing more is sent; the record stays and the settlement asks Kea."""
+        """(Q285, HJ) The digest moved because the first attempt ARRIVED. A digest cannot tell that from somebody else's change, so the candidate is not sent again; the daemon is asked what it
+        runs, it shows the change and nothing else, and it is sent the document it shows - Kea's answer to that set is the answer, and the change is finished in this request. Q284 ended it
+        `unverified`, which in a change set rolled back the servers before this one."""
         _lose_the_first(fake, when="after")
         result, _cfg, _digest = _apply(server, service)
-        assert fake.commands.count("config-set") == 1 and result["code"] == "unverified", result
-        assert "Either this change arrived and its answer was lost" in result["detail"]
-        assert fake.running["valid-lifetime"] == 7200 and fake.file["valid-lifetime"] != 7200
-        fake.hooks.clear()
-        fake.hang = {}
-        lines, settled = api.settle_pending(server, service)
-        assert settled and "was finished now" in lines[0], lines
-        assert fake.file == fake.running and [r["source"] for r in store.rows] == ["jen"]
+        assert result["ok"] and not result.get("needs_hands"), result
+        assert fake.commands.count("config-set") == 2, fake.commands
+        at = fake.commands.index("config-set")
+        assert fake.commands[at + 1 : at + 4] == ["config-hash-get", "config-get", "config-hash-get"], (
+            "asked before a second attempt, read once, and asked again immediately before the set of what it shows"
+        )
+        assert fake.running["valid-lifetime"] == 7200 and fake.file == fake.running
+        assert store.pending(SID, service) is None and [r["source"] for r in store.rows] == ["jen"]
+
+    def test_a_daemon_that_shows_something_else_is_sent_nothing_and_the_line_names_the_third_cause(
+        self, fake, server, store, service
+    ):
+        """(Q285, HK) The first attempt arrived, its answer was lost AND another client changed the daemon: what it shows is not the change and nothing else, so nothing is sent."""
+
+        _lose_the_first(fake, when="after")
+        # after the set ran (a hook of `config-set` runs before it, and the set replaces the whole document): at the question that follows it
+        fake.hooks["config-hash-get"] = lambda f: _others_change(f) if "config-set" in f.commands else None
+        result, _cfg, _digest = _apply(server, service)
+        assert fake.commands.count("config-set") == 1 and result["code"] == "unverified" and result["needs_hands"], (
+            result
+        )
+        assert "Kea may have refused it and kept part of it, or something else changed the daemon" in result["detail"]
+        assert "config-write" not in fake.commands and store.pending(SID, service) is not None
 
     def test_the_undo_is_held_to_the_digest_it_saw(self, fake, server, store, service):
         """Kea refuses the change; the undo's first attempt is lost and another client changes the daemon: the undo is not sent over it."""
@@ -489,6 +506,43 @@ class TestARestoreThatDidNotTakeLeavesTheRecord:
         assert out["ok"], out
         assert sorted(r["source"] for r in store.rows) == ["damaged", "restore"]
 
+    def test_a_restore_the_file_proof_refuses_leaves_the_record_pending(
+        self, fake, server, store, service, monkeypatch
+    ):
+        """(Q285; the pass on Q284, HX) The same record, and the restore ends before anything is sent: the file on the host is not one the proof accepts. The record was left `damaged`,
+        nothing was pending, and the daemon ran a change its file did not hold."""
+        cfg, _digest = _left_pending(fake, server, service, when="after")
+        owed = store.pending(SID, service)["id"]
+        fake.set_fails, fake.set_fails_how, fake.set_fails_always = "Unable to open database", "b", True
+        monkeypatch.setattr(api, "_has_ssh", lambda _server: True)
+        monkeypatch.setattr(api, "_ask_the_file", lambda _server, _service: ({"detail": "the file was edited"}, None))
+        live, now = _plan(server, service)
+        sets = fake.commands.count("config-set")
+        out = api.apply(server, service, copy.deepcopy(cfg), now, "restore", source="restore", before_cfg=live)
+        assert not out["ok"] and out["code"] == "guard" and out["detail"] == "the file was edited", out
+        assert fake.commands.count("config-set") == sets + 1, (
+            "the one set `_stale_pending` asks with; the restore itself was not sent"
+        )
+        assert [(r["id"], r["source"]) for r in store.rows] == [(owed, "pending")], store.rows
+
+    def test_a_restore_whose_own_record_cannot_be_written_leaves_the_record_pending(
+        self, fake, server, store, service, monkeypatch
+    ):
+        """(Q285, HX) And the second way: the database refuses the restore's own row."""
+        cfg, _digest = _left_pending(fake, server, service, when="after")
+        owed = store.pending(SID, service)["id"]
+        fake.set_fails, fake.set_fails_how, fake.set_fails_always = "Unable to open database", "b", True
+        real = api._rev.record
+
+        def refuses(*args, **kwargs):
+            return None if kwargs.get("source") == api.PENDING else real(*args, **kwargs)
+
+        monkeypatch.setattr(api._rev, "record", refuses)
+        live, now = _plan(server, service)
+        out = api.apply(server, service, copy.deepcopy(cfg), now, "restore", source="restore", before_cfg=live)
+        assert not out["ok"] and out["code"] == "unreadable", out
+        assert [(r["id"], r["source"]) for r in store.rows] == [(owed, "pending")], store.rows
+
 
 class TestNoFunctionNameInAnOperatorsLine:
     def test_no_text_a_person_reads_names_a_private_function(self):
@@ -566,6 +620,7 @@ class TestTwoSettlementsOnOnePair:
         other, server_b = second
         self._both_pending(fake, server, second, store, service)
         _heartbeat(fake, "waiting")
+        _heartbeat(other, "hot-standby")  # (Q285, HY R4) the server about to be settled is a member of a pair itself
         clock = iter(range(0, 1000, 4))
         monkeypatch.setattr(api, "_pair_clock", lambda: float(next(clock)), raising=False)
         assert api.pending_block(server, service) == ""
@@ -581,6 +636,7 @@ class TestTwoSettlementsOnOnePair:
         self._both_pending(fake, server, second, store, service)
         states = iter(["waiting", "syncing", "ready", "hot-standby"])
         _heartbeat(fake, lambda: next(states))
+        _heartbeat(other, "hot-standby")
         assert api.pending_block(server, service) == ""
         assert api.pending_block(server_b, service) == ""
         assert other.commands.count("config-set") == 1 and fake.commands.count("ha-heartbeat") == 4
@@ -590,8 +646,38 @@ class TestTwoSettlementsOnOnePair:
         other, server_b = second
         self._both_pending(fake, server, second, store, service)
         _heartbeat(fake, None)
+        _heartbeat(other, "hot-standby")
         assert api.pending_block(server, service) == "" and api.pending_block(server_b, service) == ""
         assert fake.commands.count("ha-heartbeat") == 1 and other.commands.count("config-set") == 1
+
+    def test_a_server_in_no_pair_waits_for_nobody_though_the_first_died(
+        self, fake, server, second, store, service, monkeypatch
+    ):
+        """(Q285; the pass on Q284, HY R4) No HA in the installation. A settlement's set went to kea-a, which then died: a settlement on kea-b waited fifteen seconds and was refused "for an
+        HA state". kea-b answers that it has no HA command, and is settled; the server that died is not asked at all."""
+        other, server_b = second
+        self._both_pending(fake, server, second, store, service)
+        assert api.pending_block(server, service) == ""
+        fake.stopped = True
+        fake.commands.clear()
+        clock = iter(range(0, 1000, 4))
+        monkeypatch.setattr(api, "_pair_clock", lambda: float(next(clock)), raising=False)
+        assert api.pending_block(server_b, service) == ""
+        assert other.commands.count("config-set") == 1 and store.pending(SID + 1, service) is None
+        assert other.commands.count("ha-heartbeat") == 1 and "ha-heartbeat" not in fake.commands
+
+    def test_a_member_that_does_not_answer_the_question_still_waits(
+        self, fake, server, second, store, service, monkeypatch
+    ):
+        """The control of the row above: no answer from the server about to be settled is not "in no pair"."""
+        other, server_b = second
+        self._both_pending(fake, server, second, store, service)
+        _heartbeat(fake, "waiting")
+        assert api.pending_block(server, service) == ""
+        other.hang = {"ha-heartbeat": "before"}
+        clock = iter(range(0, 1000, 4))
+        monkeypatch.setattr(api, "_pair_clock", lambda: float(next(clock)), raising=False)
+        assert "has not returned to its HA state" in api.pending_block(server_b, service)
 
     def test_one_server_settled_twice_asks_nobody(self, fake, server, store, service):
         _left_pending(fake, server, service, when="before")

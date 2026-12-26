@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Import from Windows DHCPv6{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>{{ icon(src.icon, "ico-lg") }} Import from Windows DHCPv6</h1>
+    <p>Migrate IPv6 scopes, exclusions, reservations and option values from a Windows DHCP server export into kea-dhcp6.</p>
+</div>
+
+<div class="alert alert-warning">
+    {{ icon("triangle-alert") }} <strong>Not yet checked against a real server.</strong> {{ unchecked }}
+    If your export is read wrongly, or a scope is missing from the review step, nothing has been written: stop there.
+</div>
+
+{% if no_target %}
+<div class="alert alert-warning">{{ icon("triangle-alert") }} {{ no_target }} You can upload and review a file; Preview needs a server to test it on.</div>
+{% endif %}
+
+<div class="card u-49f14f">
+    <div class="card-header"><h3>Step 1: Upload the export</h3></div>
+    <p class="u-f0aa70">
+        On the Windows DHCP server, run:
+    </p>
+    <pre class="mono u-5ba99b">Export-DhcpServer -ComputerName &lt;server&gt; -Leases:$False -File C:\dhcp-export.xml</pre>
+    <p class="u-ec7b9e">
+        It is the same file the IPv4 import takes: this page reads its <code>&lt;IPv6&gt;</code> section. Nothing is written to Kea yet;
+        the next step shows what would be created before anything changes.
+    </p>
+    <form method="POST" action="{{ url_for('subnets.import_windows6') }}" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+            <label for="f-xml_file">Export File</label>
+            <input id="f-xml_file" type="file" name="xml_file" accept=".xml" required class="u-046678" aria-describedby="f-xml_file-hint">
+            <div class="form-hint" id="f-xml_file-hint">The raw XML from Export-DhcpServer, up to 5 MB. Its IPv4 scopes go to <a href="{{ url_for('subnets.import_windows') }}">Import from Windows DHCP</a>.</div>
+        </div>
+        <button type="submit" class="btn btn-primary">{{ icon("upload") }} Upload &amp; Review</button>
+    </form>
+</div>
+
+<div class="alert alert-info">
+    {{ icon("info") }} This only ever touches the kea-dhcp6 config of <strong>{{ import_target_name }}</strong>{% if import_target_named %}, the first server that takes changes{% endif %}{% if import_target_transport == 'api' %} (live over its API, no restart){% elif import_target_transport == 'file' %} (its file is rewritten and kea-dhcp6 is restarted){% endif %}.
+    If you run an HA pair, sync the change to the partner the way you already do.
+</div>
+
+<div class="alert alert-info">
+    {{ icon("info") }} What maps: each scope (a /64) with its preferred and valid lifetimes and its T1 and T2, its pool as the
+    prefix minus the exclusion ranges, its option values and the server's (for the options Jen's IPv6 Options page knows),
+    and its reservations by DUID. Not carried, and listed as warnings: the IAID of a reservation (a Kea reservation is
+    for the DUID alone), option values held for a vendor or user class, class registrations, option definitions, and
+    the stateless client inventory.
+</div>
+{% endblock %}
