@@ -8,7 +8,14 @@ The unit suite is one `pytest tests/` of about two hours on a hosted runner. The
 `.github/workflows/tests.yml` runs it as PARTS, each part a job of its own with its own database, so a leg ends when its
 slowest part does. This file is the only place that says which file is in which part:
 
-    python3 tools/ci_shard.py <part> <parts>      # prints the paths of that part, one a line
+    python3 tools/ci_shard.py <part> <parts>            # prints the paths of that part, one a line
+    python3 tools/ci_shard.py <part> <parts> --ignore   # prints `--ignore=<path>` for every path NOT in it
+
+The workflow runs a part as `pytest tests/` with the second list, never as `pytest <the paths of the part>`. A
+directory named on pytest's command line has its `conftest.py` loaded before collection starts, and
+`tests/e2e/conftest.py` opens with `pytest.importorskip("playwright")`: where playwright is not installed (the unit
+job) that skip, raised there, ends pytest with nothing collected. Under `pytest tests/` the same line skips the
+directory at collection, as it always did. (The first push of Q287 named the paths: every first part went red.)
 
 A UNIT is a `tests/test_*.py` file, or a directory of `tests/` that holds one (`tests/e2e`, `tests/kea_compat`,
 `tests/system`: a directory stays whole, its own `conftest.py` with it). Every unit is in exactly one part.
@@ -76,18 +83,23 @@ def parts(weights, total):
 
 
 def main(argv):
-    if len(argv) != 3 or not argv[1].isdigit() or not argv[2].isdigit():
-        print("usage: ci_shard.py <part> <parts>", file=sys.stderr)
+    ignore = argv[3:] == ["--ignore"]
+    if len(argv) not in (3, 4) or (len(argv) == 4 and not ignore) or not argv[1].isdigit() or not argv[2].isdigit():
+        print("usage: ci_shard.py <part> <parts> [--ignore]", file=sys.stderr)
         return 2
     index, total = int(argv[1]), int(argv[2])
     if total < 1 or index >= total:
         print(f"ci_shard.py: part {index} of {total} does not exist", file=sys.stderr)
         return 2
-    chosen = parts(units(), total)[index]
+    every = units()
+    chosen = parts(every, total)[index]
     if not chosen:
         print(f"ci_shard.py: part {index} of {total} is empty", file=sys.stderr)
         return 1
-    print("\n".join(chosen))
+    if ignore:
+        print("\n".join(f"--ignore={path}" for path in every if path not in set(chosen)))
+    else:
+        print("\n".join(chosen))
     return 0
 
 

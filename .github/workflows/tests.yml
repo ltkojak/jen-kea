@@ -140,10 +140,15 @@ jobs:
           JEN_DB_USER: jen
           JEN_DB_PASS: ci_jen_pw
         run: |
+          # `pytest tests/` less every file of the other parts, never `pytest <the files of this part>`:
+          # a directory named on the command line has its conftest loaded before collection, and
+          # tests/e2e's skips the run itself where playwright is not installed (tools/ci_shard.py).
           mapfile -t files < <(python3 tools/ci_shard.py "${{ matrix.part }}" "$PYTEST_PARTS")
-          echo "part ${{ matrix.part }} of $PYTEST_PARTS: ${#files[@]} files and directories"
+          mapfile -t others < <(python3 tools/ci_shard.py "${{ matrix.part }}" "$PYTEST_PARTS" --ignore)
+          echo "part ${{ matrix.part }} of $PYTEST_PARTS: ${#files[@]} files and directories, ${#others[@]} left to the other parts"
           test "${#files[@]}" -gt 0
-          python3 -m pytest "${files[@]}" -v
+          test "${#others[@]}" -gt 0
+          python3 -m pytest tests/ "${others[@]}" -v
 
   # Q287 - the parts of the `pytest` job, together, are the whole suite: the node ids pytest collects
   # for `tests/` are the node ids it collects for the parts, each once. A collection needs no database.
@@ -183,8 +188,10 @@ jobs:
           last=$((PYTEST_PARTS - 1))
           for part in $(seq 0 "$last"); do
             mapfile -t files < <(python3 tools/ci_shard.py "$part" "$PYTEST_PARTS")
+            mapfile -t others < <(python3 tools/ci_shard.py "$part" "$PYTEST_PARTS" --ignore)
             test "${#files[@]}" -gt 0
-            python3 -m pytest "${files[@]}" --collect-only -q -q -p no:cacheprovider > "$out/part$part.raw"
+            test "${#others[@]}" -gt 0
+            python3 -m pytest tests/ "${others[@]}" --collect-only -q -q -p no:cacheprovider > "$out/part$part.raw"
             grep '::' "$out/part$part.raw" | sed 's/\[.*\]$//' >> "$out/parts.unsorted"
             echo "part $part: ${#files[@]} files and directories, $(grep -c '::' "$out/part$part.raw") tests"
           done

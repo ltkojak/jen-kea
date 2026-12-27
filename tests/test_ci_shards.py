@@ -126,6 +126,18 @@ class TestEveryTestFileIsInExactlyOnePart:
         assert shard.main(["ci_shard.py", "1", "4"]) == 0
         assert capsys.readouterr().out.splitlines() == shard.parts(shard.units(), 4)[1]
 
+    def test_the_ignore_list_is_every_unit_of_the_other_parts(self, capsys):
+        shard = _shard()
+        units = shard.units()
+        for index in range(4):
+            assert shard.main(["ci_shard.py", str(index), "4", "--ignore"]) == 0
+            ignored = [line.removeprefix("--ignore=") for line in capsys.readouterr().out.splitlines()]
+            mine = shard.parts(units, 4)[index]
+            assert sorted(ignored + mine) == sorted(units)
+            assert not set(ignored) & set(mine)
+        assert shard.main(["ci_shard.py", "0", "4", "--other"]) == 2
+        assert shard.main(["ci_shard.py", "0", "4", "--ignore", "x"]) == 2
+
     def test_zero_parts_is_an_error_of_the_function_too(self):
         with pytest.raises(ValueError):
             _shard().parts({"tests/test_a.py": 1}, 0)
@@ -141,16 +153,20 @@ class TestTheWorkflowRunsTheParts:
 
     def test_the_pytest_job_runs_the_files_of_its_part_and_nothing_else(self):
         job = _job(_text(TESTS_YML), "pytest")
-        assert 'mapfile -t files < <(python3 tools/ci_shard.py "${{ matrix.part }}" "$PYTEST_PARTS")' in job
-        assert 'python3 -m pytest "${files[@]}" -v' in job
+        assert 'mapfile -t others < <(python3 tools/ci_shard.py "${{ matrix.part }}" "$PYTEST_PARTS" --ignore)' in job
+        assert 'python3 -m pytest tests/ "${others[@]}" -v' in job
         assert "python3 -m pytest tests/ -v" not in job
+        # never the paths of the part on the command line: tests/e2e named there ends the run where playwright is absent
+        assert 'pytest "${files[@]}"' not in _text(TESTS_YML)
 
     def test_an_empty_part_fails_the_step_before_pytest_runs(self):
         """`pytest` with no path runs the whole of `tests/` (pytest.ini `testpaths`): a part whose list came back
         empty would pass, slowly, as the whole suite. The guard stands between the list and the run."""
         job = _job(_text(TESTS_YML), "pytest")
-        guard = 'test "${#files[@]}" -gt 0'
-        assert job.index("mapfile -t files") < job.index(guard) < job.index('python3 -m pytest "${files[@]}" -v')
+        run = job.index('python3 -m pytest tests/ "${others[@]}" -v')
+        assert job.index("mapfile -t files") < job.index('test "${#files[@]}" -gt 0') < run
+        # and a part with nothing to leave out would be the whole suite
+        assert job.index("mapfile -t others") < job.index('test "${#others[@]}" -gt 0') < run
 
     def test_every_leg_of_before_is_still_a_leg(self):
         job = _job(_text(TESTS_YML), "pytest")
@@ -161,7 +177,7 @@ class TestTheWorkflowRunsTheParts:
     def test_a_job_compares_what_pytest_collects_for_the_whole_and_for_the_parts(self):
         job = _job(_text(TESTS_YML), "pytest-parts")
         assert "python3 -m pytest tests/ --collect-only -q -q" in job
-        assert 'python3 -m pytest "${files[@]}" --collect-only -q -q' in job
+        assert 'python3 -m pytest tests/ "${others[@]}" --collect-only -q -q' in job
         assert 'diff "$out/whole.txt" "$out/parts.txt"' in job
         # a parameter's text is dropped (one test is parametrized by the time of the collection), the line is kept
         assert job.count("| sed 's/\\[.*\\]$//'") == 2
