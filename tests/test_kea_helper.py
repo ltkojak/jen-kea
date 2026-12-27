@@ -223,6 +223,7 @@ class TestBuildBumpReminder:
         24: "dcc5bbbf9e0b069bb0b84e75bbbef7da1d5eab198fe74ae1681bd3391fa4ebd4",  # on main only: v7.4.0-beta.4 shipped build 26
         25: "80c5c495ed901e87a8db78c99df93d7e7062a9e8fed2d6bb3767f7158b83383f",  # on main only: v7.4.0-beta.4 shipped build 26
         26: "709af7b2f24cb20137ff4de7966043125c4bee8795dec94b75432b635458d9dd",  # shipped in v7.4.0-beta.4 (Q286: build 27 follows it)
+        27: "73b8b67a36aa3d4eceaa0a0373b52c779bb11c8f155d823fd9dc8a594dcd2365",  # shipped in v7.4.0-beta.5 and in v7.4.0
     }
     A, B, C = "a" * 64, "b" * 64, "c" * 64
 
