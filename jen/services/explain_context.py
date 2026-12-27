@@ -542,6 +542,8 @@ def run(cfg, built: dict, *, subnet_id, lease, reservations, accessible_ids=None
         pool_used=pool_used,
         holder_of=lambda ip, mac: holder_of(ip, mac, accessible_ids),
         lease_subnet_name=lease_subnet_name,
+        # (Q286, KQ) `accessible_ids` is None for a caller with every subnet: the engine reads no sibling outside it
+        visible=accessible_ids,
     )
 
 
@@ -681,9 +683,13 @@ def run6(
         networks = [n for n in cfg.get("shared-networks") or [] if isinstance(n, dict)]
         subnets = [x for x in cfg.get("subnet6") or [] if isinstance(x, dict)]
         subnets += [x for n in networks for x in n.get("subnet6") or [] if isinstance(x, dict)]
+        # (Q286, KQ) a shared network with no subnet the caller may see has no say: its flag would show through a withheld free count
+        mine = [
+            n for n in networks if any(isinstance(x, dict) and x.get("id") in allowed for x in n.get("subnet6") or [])
+        ]
         return any(
             scope.get("reservations-global") is True
-            for scope in [cfg, *networks, *(x for x in subnets if x.get("id") in allowed)]
+            for scope in [cfg, *mine, *(x for x in subnets if x.get("id") in allowed)]
         )
 
     def reserved_in(subnet_id):

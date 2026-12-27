@@ -96,7 +96,10 @@ def option_statement6(toks: list[_isc.Tok], context: str) -> tuple[tuple[int, st
     code = _DHCPD6_OPTION_CODES.get(short)
     if code is None or code not in _opts.V6_OPTIONS:
         return None, f"{where}: option `{name}` is not in Jen's IPv6 option table - not imported"
-    return (code, _isc._option_value_text(toks[1:])), None
+    value, problem = _isc.option_value(toks[1:])
+    if problem:
+        return None, f"{where}: option `{name}`: {problem}"
+    return (code, value), None
 
 
 def _comparison_to_rule6(toks: list[_isc.Tok]) -> tuple[dict | None, str | None]:
@@ -129,7 +132,7 @@ def _comparison_to_rule6(toks: list[_isc.Tok]) -> tuple[dict | None, str | None]
             "(it reads a match on option dhcp6.client-id)"
         )
     if value_tok.quoted:
-        value = ":".join(f"{b:02x}" for b in value_tok.text.encode("utf-8"))
+        value = ":".join(f"{b:02x}" for b in value_tok.data())  # (Q286 JS) the bytes, escapes decoded
     elif _isc._HEX_WORD_RE.match(value_tok.text):
         value = _isc._hex_colon(value_tok.text)
     else:
@@ -193,6 +196,43 @@ class _Interp6:
         self.quiet: list[str] = []
         self.noted: set[str] = set()
         self.nets: dict[str, ipaddress.IPv6Network] = {}  # Scope6.key -> its network
+        self.seen_nets: set[ipaddress.IPv6Network] = set()
+        self.class_names: dict[str, str] = {}  # (Q286 JY) name in the file -> name in Kea
+        self.network_names: dict[str, str] = {}
+        self.guard_names: dict[tuple, str] = {}  # (negated, class names) -> the generated class's name
+        self.generated: set[str] = set()
+
+    # -- names ------------------------------------------------------------------
+    def name_things(self, stmts: list[_isc.Stmt]) -> None:
+        """(Q286 JY) A Kea name for every class and shared network the file declares, no two of them one, before anything is read."""
+        classes: list[str] = []
+        networks: list[str] = []
+        todo = list(stmts)
+        while todo:
+            st = todo.pop(0)
+            if st.kw == "class" and len(st.head) > 1:
+                classes.append(st.head[1].text)
+            elif st.kw == "shared-network" and st.body is not None:
+                networks.append(st.head[1].text if len(st.head) > 1 else f"shared-{st.line}")
+            todo[:0] = st.body or []
+        self.class_names = _win.safe_names(classes, _auth.valid_class_name, _win._sanitize_class_name)
+        self.network_names = _win.safe_names(networks, _auth.valid_shared_network_name, _win._sanitize_class_name)
+
+    def _guard_name(self, chosen: list[Class6], negated: bool, context: str, line: int) -> str:
+        """(Q286 JY) The name of the generated class of a guard: one for one guard, never another class's (a cut at 64 characters made two
+        one, and a file may have a `not_a` of its own)."""
+        names = tuple(c.name for c in chosen)
+        if (negated, names) not in self.guard_names:
+            base = "_or_".join(names)
+            wanted = _win._sanitize_class_name(("not_" + base) if negated else base)
+            taken = set(self.class_names.values()) | set(self.guard_names.values())
+            self.guard_names[negated, names] = name = _win.unique_name(wanted, taken)
+            if name != wanted:
+                self.warn(
+                    f"{context} (line {line}): the class made for {'not ' if negated else ''}{' or '.join(names)} is named "
+                    f"{name!r} - {wanted!r} is another class's name"
+                )
+        return self.guard_names[negated, names]
 
     # -- notes ----------------------------------------------------------------
     def warn(self, msg: str) -> None:
@@ -284,7 +324,7 @@ class _Interp6:
 
     # -- the levels above a subnet ----------------------------------------------
     def walk(self, stmts: list[_isc.Stmt], ctx: _Ctx6, network: str | None, level: str) -> None:
-        for st in stmts:
+        for st in _isc.settings_first(stmts):
             kw, line = st.kw, st.line
             words = st.words()
             if kw == "subnet6":
@@ -299,8 +339,8 @@ class _Interp6:
                     self.warn(f"line {line}: shared-network without a block - ignored")
                     continue
                 name = words[1] if len(words) > 1 else f"shared-{line}"
-                if not _auth.valid_shared_network_name(name):
-                    safe = _win._sanitize_class_name(name)
+                safe = self.network_names[name]
+                if safe != name:
                     self.warn(f"line {line}: shared network {name!r} renamed to {safe!r} for Kea")
                     name = safe
                 self.plan.networks.setdefault(name, [])
@@ -410,7 +450,7 @@ class _Interp6:
         prefix = str(net)
         if _d6.network6(words[1]) is None:
             self.warn(f"line {line}: subnet6 {words[1]} is not the network address - using {prefix}")
-        if any(other == net for other in self.nets.values()):
+        if net in self.seen_nets:
             self.warn(f"line {line}: subnet6 {prefix} declared twice - the second is skipped")
             return
         sctx = ctx.child()
@@ -457,7 +497,7 @@ class _Interp6:
             scope.pd_pools.extend(PdPool6(prefix, length, delegated, name) for prefix, length, delegated in pds)
 
         def body_of(stmts: list[_isc.Stmt], bctx: _Ctx6) -> None:
-            for sub in stmts:
+            for sub in _isc.settings_first(stmts):
                 kw = sub.kw
                 if kw == "range6":
                     text = self._range6(sub, net, context)
@@ -478,7 +518,7 @@ class _Interp6:
                         )
                         inner = bctx.child()
                         inner.in_group = True
-                        for g in sub.body:
+                        for g in _isc.settings_first(sub.body):
                             if g.kw == "host":
                                 self.handle_host(g, inner, scope)
                             elif g.kw == "option":
@@ -523,6 +563,7 @@ class _Interp6:
             self.warn(f"{context} (line {line}): no range6 and no prefix6 - imported without pools (reservations only)")
         self.plan.scopes.append(scope)
         self.nets[scope.key] = net
+        self.seen_nets.add(net)
         if network is not None:
             self.plan.networks.setdefault(network, []).append(scope.key)
 
@@ -557,9 +598,8 @@ class _Interp6:
         if not denies and len(chosen) == 1:
             chosen[0].referenced = True
             return chosen[0].name
-        base = "_or_".join(c.name for c in chosen)
-        name = _win._sanitize_class_name(("not_" + base) if denies else base)
-        if not any(c.name == name for c in self.plan.classes):
+        name = self._guard_name(chosen, bool(denies), context, line)
+        if name not in self.generated:
             self.plan.classes.append(
                 Class6(
                     name=name,
@@ -570,6 +610,7 @@ class _Interp6:
                     referenced=True,
                 )
             )
+            self.generated.add(name)
         return name
 
     # -- class ------------------------------------------------------------------
@@ -583,7 +624,7 @@ class _Interp6:
         if source_name in self.classes:
             self.warn(f"line {line}: class {source_name!r} declared twice - the second is skipped")
             return
-        name = _d6.safe_class_name(source_name)
+        name = self.class_names.get(source_name) or _d6.safe_class_name(source_name)
         if name != source_name:
             self.warn(f"line {line}: class {source_name!r} renamed to {name!r} for Kea")
         cdef = _ClassDef6(cls=Class6(name=name), source_name=source_name)
@@ -645,11 +686,7 @@ class _Interp6:
             if kw == "host-identifier":
                 if len(hw) >= 4 and hw[1].lower() == "option" and hw[2].lower() == "dhcp6.client-id":
                     tok = h.head[3]
-                    duid = (
-                        _d6.duid(":".join(f"{b:02x}" for b in tok.text.encode("utf-8")))
-                        if tok.quoted
-                        else _d6.duid(tok.text)
-                    )
+                    duid = _d6.duid(":".join(f"{b:02x}" for b in tok.data())) if tok.quoted else _d6.duid(tok.text)
                     if duid is None or len(hw) != 4:
                         self.warn(f"{label}: host-identifier option dhcp6.client-id is not a DUID Kea takes - skipped")
                         return
@@ -729,24 +766,36 @@ class _Interp6:
         )
         self.hosts.append(_Host6(reservation, line, label, inside))
 
+    def refusals(self) -> None:
+        """(Q286 JR) Say which subnets kea-dhcp6 refuses as the file has them: the preview's test is red for the whole file, and unticking
+        the named subnet is the way out."""
+        for scope in self.plan.scopes:
+            clash = _d6.pool_clash(_d6.scope_to_subnet6(scope, 1).subnet)
+            if clash:
+                scope.refusal = (
+                    f"subnet {scope.prefix}{'' if scope.name == scope.prefix else f' (named {scope.name!r})'}: its address pool {clash[0]} and its delegated-prefix pool {clash[1]} "
+                    "share addresses, which kea-dhcp6 refuses (the whole import fails its test). Untick this subnet on the review "
+                    "page to import the rest, or change the file."
+                )
+
     def place_hosts(self) -> None:
         """Each host goes to ONE subnet: the one that holds its first placeable address, else the one whose prefix-delegation pool
         holds its prefix, else the subnet6 block it was written in. An address of it outside that subnet is said and left out."""
+        subnets, delegated = _win.NetIndex(), _win.NetIndex()  # (Q286 JZ) not every subnet for every host
+        for scope in self.plan.scopes:
+            subnets.add(self.nets[scope.key], scope)
+            for pd in scope.pd_pools:
+                delegated.add(ipaddress.IPv6Network(f"{pd.prefix}/{pd.prefix_len}", strict=False), scope)
         for host in self.hosts:
             res = host.reservation
             target: Scope6 | None = None
             for address in res.addresses:
-                target = next((s for s in self.plan.scopes if ipaddress.IPv6Address(address) in self.nets[s.key]), None)
+                target = subnets.holding(int(ipaddress.IPv6Address(address)))
                 if target is not None:
                     break
             if target is None and res.prefixes:
                 wanted = ipaddress.IPv6Network(res.prefixes[0])
-                for scope in self.plan.scopes:
-                    if any(
-                        wanted.subnet_of(ipaddress.IPv6Network(f"{pd.prefix}/{pd.prefix_len}")) for pd in scope.pd_pools
-                    ):
-                        target = scope
-                        break
+                target = delegated.holding(int(wanted.network_address), wanted.prefixlen)
             if target is None and not res.addresses:
                 target = host.inside
             if target is None:
@@ -767,6 +816,7 @@ class _Interp6:
 
     def finish(self) -> Plan6:
         self.place_hosts()
+        self.refusals()
         if self.quiet:
             self.warn("server tuning directives with no Kea equivalent, ignored: " + ", ".join(self.quiet))
         if not self.plan.scopes:
@@ -776,10 +826,11 @@ class _Interp6:
 
 def parse_config6(data: bytes) -> Plan6:
     """dhcpd6.conf bytes -> a Plan6. Never raises on odd input: what Jen cannot map is a warning line with its source line."""
-    text = data.decode("utf-8", errors="replace")
+    text = data.decode("utf-8-sig", errors="replace")  # (Q286 JZ) a byte order mark is not part of the first statement
     toks, comments = _isc.tokenize(text)
     stmts, syntax_warnings = _isc.parse_statements(toks)
     interp = _Interp6(comments)
     interp.plan.warnings.extend(syntax_warnings)
+    interp.name_things(stmts)
     interp.walk(stmts, _Ctx6(), None, "global")
     return interp.finish()

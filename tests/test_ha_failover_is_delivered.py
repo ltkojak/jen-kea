@@ -526,7 +526,9 @@ class TestTheSmallRowsOfTheHaRecord:
         source = (ROOT / "jen/services/alerts.py").read_text(encoding="utf-8")
         funcs = {n.name: n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef)}
         text = ast.get_source_segment(source, funcs["check_ha4_in_the_loop"])
-        assert text.count('heartbeat_state(srv, __kea_command("ha-heartbeat", server=srv))') == 1
+        # (Q286, KK) the answer is kept in `reply`: Kea's own "no such command" ends the memory, any other answer with no state is a missed look
+        assert text.count('reply = __kea_command("ha-heartbeat", server=srv)') == 1
+        assert text.count("heartbeat_state(srv, reply)") == 1
         assert text.count("ha-heartbeat") == 1 and "ha.get(" not in text
         assert "ha-heartbeat" not in ast.get_source_segment(source, funcs["check_alerts"])
 

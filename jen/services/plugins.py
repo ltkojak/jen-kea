@@ -244,6 +244,19 @@ def heal_stray_writable_plugin_copies() -> None:
             )
 
 
+# ── Two copies of one plugin id (v7.4.0-beta.5, Q286 JX) ───────────────────
+
+
+def _supersedes(version, incumbent) -> bool:
+    """Does a copy at `version` replace one already chosen at `incumbent`? The HIGHER version wins and, on a tie, the
+    copy looked at later does: the callers look at the bundled tree, then the root-owned one, then the writable one,
+    so an installed copy keeps winning a tie and only a NEWER bundled copy takes over from it. An unparsable version
+    sorts lowest (jen/version.py::parse_version)."""
+    from jen.version import parse_version
+
+    return parse_version(version) >= parse_version(incumbent)
+
+
 # ── Versioning helper ─────────────────────────────────────────────────────────
 
 
@@ -320,14 +333,16 @@ def discover_plugins() -> list[dict]:
     Scan the shipped plugin tree (extensions.PLUGIN_DIR_BUNDLED), then the
     root-owned registry-installed tree (extensions.PLUGIN_DIR_ROOT, v5.27.0
     Q23), then the legacy writable one (extensions.PLUGIN_DIR, under
-    CONTENT_DIR). A plugin present in more than one is taken from
-    whichever base was scanned LAST — so a writable copy still shadows a
-    root-owned one if both happen to exist (the request processor
-    removes the writable copy once a root install lands; see
-    jen-update-root.py::_install_one_plugin), and either shadows bundled.
+    CONTENT_DIR). A plugin present in more than one is taken from the copy
+    with the HIGHER version; on a tie, from the base scanned last (writable,
+    then root-owned, then bundled). v7.4.0-beta.5 (Q286 JX): until then the
+    last base won whatever its version, so a copy installed from the Plugins
+    page before an upgrade kept running over the newer bundled one, and an
+    older reader of another plugin's table read it wrongly.
 
     Returns manifest dicts with added 'path' / 'enabled' / 'version_ok' /
-    'bundled' / 'root_owned' keys.
+    'bundled' / 'root_owned' keys, and 'installed_older' (the version of an
+    installed copy the bundled one outranks, else "").
     """
     by_id: dict[str, dict] = {}
     bases = (
@@ -361,6 +376,16 @@ def discover_plugins() -> list[dict]:
                         f"Plugin directory '{name}' declares id {str(manifest.get('id'))[:60]!r}: ignored (the directory name and the manifest id must be the same)"
                     )
                     continue
+                current = by_id.get(name)
+                if current is not None and not _supersedes(manifest.get("version"), current.get("version")):
+                    # only the bundled copy is ever scanned first, so an outranked copy that leaves a bundled one in place is an installed one
+                    if current["bundled"] and (
+                        not current["installed_older"]
+                        or _supersedes(manifest.get("version"), current["installed_older"])
+                    ):
+                        current["installed_older"] = str(manifest.get("version") or "?")
+                    continue
+                manifest["installed_older"] = ""
                 manifest["path"] = path
                 manifest["bundled"] = bundled
                 manifest["root_owned"] = root_owned
@@ -376,7 +401,7 @@ def discover_plugins() -> list[dict]:
                 # loaded set _load_plugin sanitized: a registry plugin with a bad icon name would have
                 # printed the word on its card (v5.65.8, Q97 j)
                 sanitize_nav_icons(manifest)
-                by_id[manifest["id"]] = manifest  # later base in `bases` wins
+                by_id[manifest["id"]] = manifest  # a later base replaces only at the same or a higher version
             except Exception as e:
                 logger.warning(f"Could not load plugin manifest from {path}: {e}")
     return [by_id[k] for k in sorted(by_id)]
@@ -567,19 +592,42 @@ def _enabled_file(plugin_id: str) -> str:
 
 
 def _plugin_dir(plugin_id: str) -> str | None:
-    """The on-disk directory for a plugin — the writable copy if there is
-    one, else the root-owned copy, else the shipped copy, else None.
+    """The on-disk directory of the copy of a plugin that runs, else None.
 
     v5.28.0 (Q24, A7) — PLUGIN_DIR_ROOT was missing here entirely, which
     made enable_plugin()/disable_plugin() silent no-ops for a
     root-owned plugin (installed via v5.27.0's root path): the enable
     marker was never written because this always returned None for it.
-    Order matches discover_plugins()'s own precedence."""
-    for base in (extensions.PLUGIN_DIR, extensions.PLUGIN_DIR_ROOT, extensions.PLUGIN_DIR_BUNDLED):
+    The choice is discover_plugins()'s own (Q286 JX: the higher version,
+    a tie to the installed copy), so the tables `_manifest_for_owned_tables`
+    derives are the running code's. A directory with no readable manifest
+    counts only when no copy has one."""
+    found, chosen, chosen_version = None, None, None
+    for base in (extensions.PLUGIN_DIR_BUNDLED, extensions.PLUGIN_DIR_ROOT, extensions.PLUGIN_DIR):
         path = os.path.join(base, plugin_id)
-        if os.path.isdir(path):
-            return path
-    return None
+        if not os.path.isdir(path):
+            continue
+        found = path
+        try:
+            with open(os.path.join(path, "manifest.json"), encoding="utf-8") as f:
+                manifest = json.load(f)
+            if manifest.get("id") != plugin_id:
+                continue
+        except (OSError, ValueError, AttributeError):
+            continue
+        version = manifest.get("version")
+        if chosen is None or _supersedes(version, chosen_version):
+            chosen, chosen_version = path, version
+    return chosen or found
+
+
+def _outranked_by_bundled(plugin_id: str, version) -> str:
+    """The bundled copy's version when it is higher than `version` (so an installed copy at `version` is not the one
+    that runs), else ""."""
+    if plugin_id not in shipped_plugin_ids():
+        return ""
+    bundled = _read_manifest_version(os.path.join(extensions.PLUGIN_DIR_BUNDLED, plugin_id))
+    return str(bundled) if bundled and not _supersedes(version, bundled) else ""
 
 
 def _is_enabled(plugin_id: str) -> bool:
@@ -889,6 +937,10 @@ def _apply_plugin_result(plugin_id: str, action: str, ok: bool, raw_detail: str)
         set_global_setting(f"plugin_migrated_ok:{plugin_id}", version)
         enable_plugin(plugin_id)
         set_global_setting("restart_pending", "true")
+        if manifest.get("installed_older"):  # Q286 JX: what was just installed is older than the bundled copy
+            older = manifest["installed_older"]
+            detail = f"installed v{older}, but the built-in v{version} is newer and is the one that runs"
+            return detail, "PLUGIN_INSTALL", f"root-owned install completed v{older}; built-in v{version} runs"
         return f"installed v{version}", "PLUGIN_INSTALL", f"root-owned install completed v{version}"
 
     remove_plugin_row(plugin_id)
@@ -1163,6 +1215,12 @@ def install_plugin(plugin_id: str, registry_entry: dict) -> tuple[bool, str]:
             f"Plugin '{plugin_id}' v{manifest.get('version')} installed"
             + (f" ({mig_count} migration(s) applied)" if mig_count else "")
         )
+        newer = _outranked_by_bundled(plugin_id, manifest.get("version"))
+        if newer:
+            return True, (
+                f"Plugin '{manifest['name']}' v{manifest.get('version')} installed, but the built-in v{newer} is "
+                "newer and is the one that runs."
+            )
         return True, f"Plugin '{manifest['name']}' v{manifest.get('version')} installed. Restart Jen to activate."
 
     except Exception as e:
@@ -1208,7 +1266,12 @@ def uninstall_plugin(plugin_id: str) -> tuple[bool, str]:
             return True, f"'{plugin_id}' is a built-in plugin and can't be removed — it has been disabled instead."
         return False, "Plugin not found."
     try:
+        # Q286 JX: an installed copy the bundled one outranks was never loaded, so removing it unloads nothing
+        newer = _outranked_by_bundled(plugin_id, _read_manifest_version(path))
         shutil.rmtree(path)
+        if newer:
+            logger.info(f"Removed the older installed copy of plugin '{plugin_id}'")
+            return True, f"The older installed copy of '{plugin_id}' was removed; the built-in v{newer} keeps running."
         _loaded_plugins.pop(plugin_id, None)
         _load_failed.pop(plugin_id, None)
         if _plugin_dir(plugin_id) is None:  # no shipped or root-owned copy left either

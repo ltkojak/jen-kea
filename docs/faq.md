@@ -251,7 +251,7 @@ Yes, as of v2.5.0. Add your standby server and set HA mode in **Settings → Kea
 Hot-standby, load-balancing, and passive-backup — matching Kea's supported HA modes.
 
 ### How does Jen know which node is active?
-Jen queries `ha-heartbeat` on all configured servers every 10 seconds (cached) and selects the primary node in `hot-standby`, `load-balancing`, or `partner-down` state. Falls back to the first reachable server if no active node is identified.
+Jen queries `ha-heartbeat` on all configured servers every 10 seconds (cached) and selects the primary node in a state that serves (`hot-standby`, `load-balancing`, `partner-down` and the like), else any server in one of those states, before one that is `waiting`, `syncing` or `ready`. Falls back to the first reachable server if no active node is identified.
 
 ### Will Jen alert me on a failover?
 Yes — enable the **HA failover / state change** alert type on any alert channel. Jen fires this alert any time a server's HA state changes.

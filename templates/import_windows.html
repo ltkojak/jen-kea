@@ -27,10 +27,7 @@
     </form>
 </div>
 
-<div class="alert alert-info">
-    {{ icon("info") }} This only ever touches the config of <strong>{{ import_target_name }}</strong>{% if import_target_named %}, the first server that takes changes{% endif %}{% if import_target_transport == 'api' %} (live over its API, no restart){% elif import_target_transport == 'file' %} (its file is rewritten and Kea is restarted){% endif %}. If you run an HA pair,
-    sync the change to the partner the same way you already do for any other config edit.
-</div>
+{% with what='config', daemon='Kea' %}{% include '_import_where.html' %}{% endwith %}
 
 <div class="alert alert-warning">
     {{ icon("triangle-alert") }} Validated against a real <code>Export-DhcpServer</code> file (two scopes, 57 reservations,

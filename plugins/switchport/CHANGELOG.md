@@ -1,5 +1,13 @@
 # Switch Port Locator Plugin — Changelog
 
+## [1.2.1] - 2026-12-26
+
+`requires_jen` (7.4.0) is unchanged and there is no migration.
+
+### Fixed: an IPv4-mapped IPv6 address is refused as a switch's management address
+
+`::ffff:10.0.0.1` is the IPv4 address 10.0.0.1 written as an IPv6 one. It is spelled differently by different releases of Python, so a switch stored by that text could change its spelling under a system update, and it belongs to no IPv6 subnet in any case. It is now refused like the other unusable literals; type the IPv4 address. A switch already saved that way is left as it is and can be edited.
+
 ## [1.2.0] - 2026-12-19
 
 Two changes: a poll that did not finish no longer changes what a switch shows, and a switch may be addressed by an IPv6 address. `requires_jen` is now 7.4.0 (the plugin asks Jen whether IPv6 is on and for its IPv6 subnets, `jen.plugin_api` names that Jen 7.4.0 added), `plugin_api` (3) is unchanged, and there is no migration.

@@ -19,12 +19,13 @@
 
 <form method="POST" action="{{ url_for(src.preview_endpoint, source=src.key) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="plan_id" value="{{ plan_id }}">
 
     {% if plan.server_options %}
     <div class="card u-87c136">
         <div class="card-header"><h3>Server-level options</h3></div>
         <label class="u-fcdcd0">
-            <input type="checkbox" name="server_options" value="1"{% if src.key == 'isc6' %} checked{% endif %}>
+            <input type="checkbox" name="server_options" value="1"{% if ('server_options' in kept if kept is not none else src.key == 'isc6') %} checked{% endif %}>
             Import {{ server_options_count|plural('server-level option') }} as global options of kea-dhcp6
         </label>
         <div class="form-hint">{% if src.key == 'isc6' %}On by default: a dhcpd6.conf's global options reach every subnet the way Kea's global option-data does.{% else %}Off by default: server-level options usually repeat what each scope already sets.{% endif %} An option kea-dhcp6 already has at global level is kept as it is.</div>
@@ -35,7 +36,7 @@
     <div class="card u-87c136">
         <div class="card-header"><h3>Client classes</h3></div>
         <label class="u-fcdcd0">
-            <input type="checkbox" name="classes" value="1" checked>
+            <input type="checkbox" name="classes" value="1"{% if ('classes' in kept if kept is not none else true) %} checked{% endif %}>
             Create {{ class_names|length|plural('client class', 'client classes') }} from the {{ src.file }}
             ({{ class_names|join(', ') }})
         </label>
@@ -59,6 +60,7 @@
                     <th>Reservations</th>
                     <th>{{ src.classes_label }}</th>
                     <th>{{ src.network_label }}</th>
+                    <th>Interface</th>
                 </tr>
             </thead>
             <tbody>
@@ -66,14 +68,15 @@
                 <tr>
                     <td>
                         <input type="checkbox" name="include_{{ row.scope.key }}" value="1" aria-label="Include {{ row.scope.prefix }}"
-                               {% if row.scope.active %}checked{% endif %}>
+                               {% if (('include_' ~ row.scope.key) in kept if kept is not none else row.scope.active) %}checked{% endif %}>
                     </td>
                     <td>
                         {{ row.scope.name }}
                         {% if not row.scope.active %}<span class="u-b0381d"> inactive</span>{% endif %}
+                        {% if row.refusal %}<div class="u-497726">{{ icon("circle-x") }} {{ row.refusal }}</div>{% endif %}
                     </td>
-                    <td><input type="number" name="id_{{ row.scope.key }}" value="{{ row.suggested_id }}" min="1" aria-label="IPv6 subnet ID for {{ row.scope.prefix }}" class="u-8573ba"></td>
-                    <td><input type="text" name="name_{{ row.scope.key }}" value="{{ row.suggested_name }}" aria-label="Name for {{ row.scope.prefix }}" class="u-830eb9"></td>
+                    <td><input type="number" name="id_{{ row.scope.key }}" value="{{ kept.get('id_' ~ row.scope.key, row.suggested_id) if kept is not none else row.suggested_id }}" min="1" aria-label="IPv6 subnet ID for {{ row.scope.prefix }}" class="u-8573ba"></td>
+                    <td><input type="text" name="name_{{ row.scope.key }}" value="{{ kept.get('name_' ~ row.scope.key, row.suggested_name) if kept is not none else row.suggested_name }}" aria-label="Name for {{ row.scope.prefix }}" class="u-830eb9"></td>
                     <td class="mono">{{ row.scope.prefix }}</td>
                     <td>{{ row.pool_count|number }}</td>
                     <td>{{ row.pd_count|number }}</td>
@@ -82,11 +85,14 @@
                     <td>{{ row.reservation_count|number }}</td>
                     <td>{{ row.guard_count|number }}</td>
                     <td>{{ row.scope.network or "none" }}</td>
+                    <td><input type="text" name="iface_{{ row.scope.key }}" value="{{ kept.get('iface_' ~ row.scope.key, '') if kept is not none else '' }}" placeholder="optional" maxlength="32" aria-label="Interface for {{ row.scope.prefix }}" class="u-8573ba"></td>
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
+
+    <p class="form-hint">Interface: kea-dhcp6 picks a subnet for a client that is not behind a relay by its interface: set it if this Kea host is on the clients' own link.</p>
 
     <div class="u-3efc98">
         <button type="submit" class="btn btn-primary">{{ icon("eye") }} Preview Changes</button>

@@ -993,6 +993,7 @@ NAMED_ALLOWLIST = {
     "devices.link_duid": "admin write of device_duids (Jen's own table, no client table): the DUID must have a current lease in the caller's IPv6 scope and the device must pass _may_touch_device - tests/test_q278_devices.py::TestRestrictedAccounts",
     "devices.unlink_duid": "admin delete of a device_duids row, judged as link_duid is - tests/test_q278_devices.py::TestRestrictedAccounts",
     "health.health_center": "the page shell over the same subnet-filtered run as the decorated health_center_data",
+    "explain.reservation_text": "superadmin only (every subnet): the database reservations whose text option Kea cuts or does not unescape - tests/test_q286_e.py",
 }
 
 _PLUGIN_CLIENT_FACING = (

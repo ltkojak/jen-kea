@@ -203,7 +203,7 @@ class TestVersion:
         assert code == 0
         assert out["ok"] is True
         assert out["helper_version"] == helper.HELPER_VERSION == 7
-        assert out["helper_build"] == helper.HELPER_BUILD == 26
+        assert out["helper_build"] == helper.HELPER_BUILD == 27
         assert out["python"].count(".") == 2
         assert err.startswith("jen-kea-helper: version ok")
 
@@ -220,6 +220,9 @@ class TestBuildBumpReminder:
         21: "0cb830fcf281e8b1f7ff916c940afa6de480c51cffdf80a4f660f71b37f85274",
         22: "58f1f4d241851f9f1181259f513763b05815a65eebe97478932e93c9dd79b5d0",
         23: "745123121fee1244a6984b721711e387f8f7f0f68f5079b746067b40f5a741cf",  # shipped in v7.4.0-beta.3 (Q283: build 24 follows it)
+        24: "dcc5bbbf9e0b069bb0b84e75bbbef7da1d5eab198fe74ae1681bd3391fa4ebd4",  # on main only: v7.4.0-beta.4 shipped build 26
+        25: "80c5c495ed901e87a8db78c99df93d7e7062a9e8fed2d6bb3767f7158b83383f",  # on main only: v7.4.0-beta.4 shipped build 26
+        26: "709af7b2f24cb20137ff4de7966043125c4bee8795dec94b75432b635458d9dd",  # shipped in v7.4.0-beta.4 (Q286: build 27 follows it)
     }
     A, B, C = "a" * 64, "b" * 64, "c" * 64
 
@@ -721,7 +724,7 @@ class TestConfigLoadedOp:
 
     def test_the_op_is_in_the_table_and_the_build_is_24(self, helper):
         assert helper._OPS["config-loaded"] is helper.op_config_loaded
-        assert helper.HELPER_BUILD == 26 and len(helper._OPS) == 18
+        assert helper.HELPER_BUILD == 27 and len(helper._OPS) == 18
 
 
 class TestConfigLoadedForKeaDhcp6:
@@ -1654,6 +1657,68 @@ class TestApplyConfig:
         )
         # expect "" conflicts (file exists), but the lock is taken first
         assert pathlib.Path(p + ".jen_lock").exists()
+
+
+class TestServiceBuild27:
+    """Build 27 (Q286, JN, KD) - the `service` op's `try-restart`, its bound and `outside_unit`."""
+
+    def _systemctl(self, helper, monkeypatch, state="active", main_pid=4242, slow=False):
+        calls = []
+
+        class Proc:
+            def __init__(self, out="", rc=0):
+                self.returncode, self.stdout, self.stderr = rc, out, ""
+
+        def fake_run(argv, **kw):
+            calls.append((argv, kw.get("timeout")))
+            if argv[1] == "show":
+                return Proc("loaded" if "LoadState" in argv else str(main_pid))
+            if argv[1] == "is-active":
+                return Proc(state)
+            if slow:
+                raise helper.subprocess.TimeoutExpired(argv, kw.get("timeout"))
+            return Proc()
+
+        monkeypatch.setattr(helper, "_find_bin", lambda name: name)
+        monkeypatch.setattr(helper.subprocess, "run", fake_run)
+        return calls
+
+    def test_jn__try_restart_is_systemds_try_restart(self, helper, monkeypatch):
+        calls = self._systemctl(helper, monkeypatch)
+        _code, out, _ = _run(helper, "service", {"service": "dhcp4", "action": "try-restart"})
+        assert out["ok"] is True and out["state"] == "active" and "outside_unit" not in out
+        verbs = [argv[1] for argv, _t in calls if argv[1] not in ("show", "is-active")]
+        assert verbs == ["try-restart"]
+
+    @pytest.mark.parametrize("action", ["restart", "try-restart", "enable", "disable"])
+    def test_kd__a_stop_and_start_waits_the_restarts_bound(self, helper, monkeypatch, action):
+        calls = self._systemctl(helper, monkeypatch)
+        _run(helper, "service", {"service": "dhcp4", "action": action})
+        (bound,) = [t for argv, t in calls if argv[1] == action]
+        assert bound == helper._RESTART_TIMEOUT_S > 15
+
+    def test_kd__a_restart_that_outlives_the_bound_says_so(self, helper, monkeypatch):
+        self._systemctl(helper, monkeypatch, slow=True)
+        _code, out, _ = _run(helper, "service", {"service": "dhcp4", "action": "restart"})
+        assert out["ok"] is False and "did not finish" in out["detail"]
+
+    @pytest.mark.parametrize(
+        ("state", "main_pid", "pids", "outside"),
+        [
+            ("inactive", 0, [812], True),
+            ("failed", 0, [812], True),
+            ("inactive", 0, [], False),
+            ("active", 812, [812], False),
+        ],
+    )
+    def test_kd__status_says_outside_unit_only_for_a_process_beside_a_stopped_unit(
+        self, helper, monkeypatch, state, main_pid, pids, outside
+    ):
+        self._systemctl(helper, monkeypatch, state=state, main_pid=main_pid)
+        monkeypatch.setattr(helper, "_daemon_pids", lambda service: list(pids))
+        monkeypatch.setattr(helper, "_pidfile_process", lambda service: False)
+        _code, out, _ = _run(helper, "service", {"service": "dhcp4", "action": "status"})
+        assert out["state"] == state and out.get("outside_unit", False) is outside
 
 
 class TestService:

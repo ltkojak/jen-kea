@@ -118,7 +118,11 @@ from jen.services.plugin_helpers import (  # noqa: E402
 # (v7.4.0-beta.2, Q279) The same for IPv6: the leases and reservations of kea-dhcp6, wherever it keeps them, under the rules of the four
 # above. A read that could not be made raises, and so does each of the IPv6 four while IPv6 is off in Jen (ask `ipv6_enabled()` first). A
 # subnet id in an IPv6 row is an IPv6 subnet id: judge it with `can_access_subnet6`. `subnet6_map()` is a copy of what is configured.
+# (v7.4.0-beta.5, Q286) The two reservation reads leave the holder of a GLOBAL reservation out for a caller who does not have every subnet
+# (`"withheld": True` on that row). `scope=EVERY_SUBNET` / `SOME_SUBNETS` says whom a read is for where there is no request to tell.
 from jen.services.plugin_store import (  # noqa: E402
+    EVERY_SUBNET,
+    SOME_SUBNETS,
     ipv6_enabled,
     leases4,
     leases4_of_mac,
@@ -237,6 +241,14 @@ def api_key_can_access_subnet6(key, subnet6_id) -> bool:
     return sid in _access.subnet6_map_for_key(key)
 
 
+def loaded_plugins() -> dict:
+    """(Q286) `{plugin id: version}` of the plugins whose code is running in THIS process (what was loaded at start, which after an update
+    without a restart is not what is on disk). A plugin that shares a table with another asks it whether the other one can read what it writes."""
+    from jen.services.plugins import get_loaded_plugins
+
+    return {pid: str(manifest.get("version") or "") for pid, manifest in get_loaded_plugins().items()}
+
+
 def jen_version() -> str:
     from jen import JEN_VERSION
 
@@ -246,8 +258,10 @@ def jen_version() -> str:
 __all__ = [
     "ACTIVE_LEASE4",
     "ACTIVE_LEASE6",
+    "EVERY_SUBNET",
     "PERIODIC_MIN_MINUTES",
     "PLUGIN_API_VERSION",
+    "SOME_SUBNETS",
     "admin_required",
     "api_key_can_access_subnet",
     "api_key_can_access_subnet6",
@@ -292,6 +306,7 @@ __all__ = [
     "leases6_of_duid",
     "leases6_of_subnet",
     "like_pattern",
+    "loaded_plugins",
     "normalize_mac",
     "periodic_jobs",
     "register_alert_type",

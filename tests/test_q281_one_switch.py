@@ -40,9 +40,13 @@ def test_no_other_route_module_reads_the_family_itself():
                 if re.search(r"\.get\('family'\)", body) and node.name != "_family":
                     readers.append(f"{path.name}:{node.name}")
     # (Q285) reviewed: `_get_import_plan` reads the `family` key of an import SOURCE's own record (`_IMPORT_SOURCES`), never the request
-    assert readers == ["subnets.py:_get_import_plan"], f"read the family through _family(): {readers}"
-    body = ast.unparse(_function("jen/routes/subnets.py", "_get_import_plan"))
-    assert "request" not in body and "_IMPORT_SOURCES.get(entry.get('source'), {}).get('family')" in body
+    # (Q286, JU) reviewed: `_waiting_plans` reads the same key of each waiting plan's source record, to leave IPv6 plans out while IPv6 is off
+    assert readers == ["subnets.py:_get_import_plan", "subnets.py:_waiting_plans"], (
+        f"read the family through _family(): {readers}"
+    )
+    for name in ("_get_import_plan", "_waiting_plans"):
+        body = ast.unparse(_function("jen/routes/subnets.py", name))
+        assert "request" not in body and "_IMPORT_SOURCES.get(entry.get('source'), {}).get('family')" in body, name
 
 
 def test_the_switch_is_one_macro_and_every_caller_gives_it_the_path_only():

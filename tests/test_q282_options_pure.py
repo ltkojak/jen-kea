@@ -446,6 +446,10 @@ BUILDERS = {
         "_options_to_kea",
     ): "WRITER of any catalog option, for the Windows and the ISC importer: `data` is `normalize`d",
     (
+        "jen/services/win_dhcp_import.py",
+        "hex_entry",
+    ): "(Q286, JS) WRITER of a text option a JSON string cannot carry, for the four importers: `csv-format` false hex of its bytes, read by `hex_text`",
+    (
         "jen/services/dhcp6_import.py",
         "options_to_kea6",
     ): "(Q285) WRITER of any option of the IPv6 table, for the IPv6 importers: `data` is `normalize`d",
@@ -462,6 +466,10 @@ BUILDERS = {
     ): "READER: (Q283) Explain's options for a DHCPv6 client (`text_from_kea`)",
     ("jen/services/client_subject.py", "load_reservations4"): "READER of a host database row; feeds `_merge_options`",
     ("jen/routes/reports.py", "reports"): "not an option: a chart series of the Reports page",
+    (
+        "jen/routes/explain.py",
+        "reservation_text",
+    ): "(Q286, JV) not written to Kea: the entry `database_differs` is asked about; the page shows the stored text and `database_text` of it, on purpose",
 }
 
 # Every function that READS the "data" of something (`x.get("data")`, `x["data"]`): the ones that can show an option's data to a person are text aware or
@@ -475,8 +483,12 @@ READERS = {
     ("jen/services/subnet_context.py", "subnet6_context"): "(Q285) dns-servers of `effective_options` rows",
     (
         "jen/services/dhcp6_import.py",
-        "to_kea6",
-    ): "(Q285) hands the `data` `options_to_kea6` made to `set_option6`: copied, not shown",
+        "_to_kea6",
+    ): "(Q286, JZ) `to_kea6`'s body, run on its own copy. (Q285) hands the `data` `options_to_kea6` made to `set_option6`: copied, not shown",
+    (
+        "jen/services/win_dhcp_import.py",
+        "class_option_notes",
+    ): "(Q286, JY) compares a class's `data` with a subnet's for a note that names the option, never the value",
     ("jen/services/config_doctor.py", "_routers"): "routers (3), compared between two subnets, not shown",
     ("jen/services/kea_config_edit.py", "_upsert_option"): "routers, domain-name-servers, dns-servers",
     ("jen/services/kea_store/host_set.py", "row_of"): "domain-name-servers of a reservation",
@@ -485,6 +497,10 @@ READERS = {
         "_options_of",
     ): "reads a reservation's options for `load_reservations`, shown through `_merge_options`",
     ("jen/services/dhcp_options.py", "options_at"): "text aware",
+    (
+        "jen/services/dhcp_options.py",
+        "database_differs",
+    ): "(Q286, JV) asks only whether a held text has a comma or a backslash; shows nothing",
     (
         "jen/services/dhcp_options.py",
         "database_form",
@@ -550,7 +566,8 @@ class TestEveryWriterAndEveryReaderOfAnOptionsData:
                 if _is_call_of(node, "set_option4") or _is_call_of(node, "set_option6"):
                     callers.add((rel, fn))
         # (Q285) and by the IPv6 import, for a server option: the `data` it passes is the one `options_to_kea6` got from `normalize`
-        assert callers == {("jen/routes/subnets.py", "dhcp_options_set"), ("jen/services/dhcp6_import.py", "to_kea6")}
+        # (Q286, JZ) `_to_kea6` is that importer's body, run on its own copy of the document
+        assert callers == {("jen/routes/subnets.py", "dhcp_options_set"), ("jen/services/dhcp6_import.py", "_to_kea6")}
 
     def test_the_route_does_not_escape_a_second_time(self):
         src = (ROOT / "jen/routes/subnets.py").read_text(encoding="utf-8")

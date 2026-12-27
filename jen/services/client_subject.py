@@ -35,6 +35,7 @@ import jen.models.db as __db
 from jen.services import device_duids as _duids
 from jen.services import kea_store as _store
 from jen.services import leases_sql as _leases_sql
+from jen.services.kea_log_trace6 import canon6
 
 logger = logging.getLogger(__name__)
 
@@ -362,6 +363,13 @@ def _unread(sentence: str) -> ReservationList:
     return out
 
 
+class FileOptions(list):
+    """(Q286, JV) The options of a reservation Kea's configuration FILE holds. Kea reads such a text by the file's rule, not by the hosts
+    database's (`dhcp_explain.explain`). An ordinary list to everything else."""
+
+    from_file = True
+
+
 def load_reservations4(hw_hex: str = "", cid_hex: str = "") -> list[dict]:
     """Host-DB reservations matching either identifier — Explain's own
     dual match (hw-address OR client-id), moved here verbatim so it isn't
@@ -377,6 +385,8 @@ def load_reservations4(hw_hex: str = "", cid_hex: str = "") -> list[dict]:
             for r in cur.fetchall():
                 classes = [c.strip() for c in str(r.get("dhcp4_client_classes") or "").split(",") if c.strip()]
                 cur.client_subject_load_reservations4_1(r=r)
+                # (Q286, JV) a row the DATABASE holds is read by the database's rule; one of Kea's configuration file by the file's
+                from_file = r.get("source") == "config"
                 options = [
                     # (Q283, E6) a value Kea holds as bytes is marked as one (`csv-format` false), so `_merge_options` shows a text held that way as the text
                     {"code": o["code"], "data": o["formatted_value"]}
@@ -388,6 +398,9 @@ def load_reservations4(hw_hex: str = "", cid_hex: str = "") -> list[dict]:
                     }
                     for o in cur.fetchall()
                 ]
+                if from_file:
+                    # (Q286, JV) the list itself says it, so the row is answered as it always was (q263, q268)
+                    options = FileOptions(options)
                 rows.append(
                     {
                         "subnet_id": r["subnet_id"] or 0,
@@ -500,9 +513,10 @@ def load_link_mac(duid_hex: str, accessible_ids=None) -> str:
 
 
 def _canonical_v6(text: str) -> str:
-    """The compressed lowercase text of an IPv6 address, or "" when `text` is not one."""
+    """The compressed lowercase text of an IPv6 address, or "" when `text` is not one. (Q286, KM) `kea_log_trace6.canon6`: a mapped address is
+    spelled the same whatever Python runs Jen, and the same way as the rows of the Problems inbox."""
     try:
-        return str(ipaddress.IPv6Address((text or "").strip()))
+        return canon6(ipaddress.IPv6Address((text or "").strip()))
     except ValueError:
         return ""
 
@@ -592,7 +606,7 @@ def load_reservations6(duid_hex: str = "", mac: str = "", addresses=()) -> list[
     want_addrs = set()
     for a in addresses or ():
         try:
-            want_addrs.add(str(ipaddress.IPv6Address(a)))
+            want_addrs.add(canon6(ipaddress.IPv6Address(a)))
         except ValueError:
             continue
     if not (want_duid or want_mac or want_addrs) or not _v6_enabled():
@@ -616,7 +630,9 @@ def load_reservations6(duid_hex: str = "", mac: str = "", addresses=()) -> list[
         by_identifier = (kind == 1 and want_duid and identifier == want_duid) or (
             kind == 0 and want_mac and identifier == want_mac
         )
-        if by_identifier or any(r.get("address") in want_addrs for r in h.get("reservations", [])):
+        if by_identifier or any(
+            _canonical_v6(str(r.get("address") or "")) in want_addrs for r in h.get("reservations", [])
+        ):
             out.append(h)
     return out
 
@@ -942,6 +958,15 @@ def resolve(identifier: str, *, accessible_ids=None, all_subnets: bool = True, n
 # ── authorize() ──────────────────────────────────────────────────────────────
 
 
+def _holds_typed_address(subject: "ClientSubject", leases6: list, reservations6: list) -> bool:
+    """(Q286, KN) For a subject found by a typed IPv6 ADDRESS: is that address one of a lease or reservation the caller may see? A client that
+    has something visible elsewhere is not thereby told that a hidden or global address is its own."""
+    typed = _canonical_v6(subject.identifier)
+    named = [lease.get("address") for lease in leases6]
+    named += [r.get("address") for host in reservations6 for r in host.get("reservations") or []]
+    return bool(typed) and any(_canonical_v6(str(value)) == typed for value in named if value)
+
+
 def _subnet_ok(subnet_id, accessible_ids) -> bool:
     try:
         return subnet_id is not None and int(subnet_id) in accessible_ids
@@ -1022,6 +1047,11 @@ def authorize(
         reservations6 = [h for h in subject.reservations6 if _v6_visible(h.get("subnet_id"), ids)]
         duid, mac_source = subject.duid, subject.mac_source
         v6_kind = subject.kind in ("ipv6", "duid")
+        # (Q286, KN) the TYPED address is judged, not only the client it led to: an address the caller may not see (a hidden subnet's, a global
+        # reservation's) is answered as one nobody holds, whatever else of that client the caller may see
+        unseen_address = subject.kind == "ipv6" and not _holds_typed_address(subject, leases6, reservations6)
+        if unseen_address:
+            leases6, reservations6 = [], []
         if v6_kind and not leases6 and not reservations6:
             # the client was found through a v6 lease or reservation in a subnet the caller cannot see: its MAC, its
             # device, its v4 leases and reservations, and (for a typed address) its DUID are all derived from that, so
@@ -1103,7 +1133,9 @@ def authorize(
             previous_holders=previous,
             link_mac=link_mac,
             duid_links=duid_links,
-            subnet_ids=frozenset(i for i in subject.subnet_ids if _subnet_ok(i, ids)),
+            subnet_ids=frozenset()
+            if unseen_address
+            else frozenset(i for i in subject.subnet_ids if _subnet_ok(i, ids)),
             candidates=candidates,
         )
 

@@ -541,7 +541,7 @@ class TestTheCallersDoNotChange:
                         sites.append((path.relative_to(ROOT).as_posix(), node))
         return sites
 
-    def test_twenty_two_call_sites_exactly_six_pass_transport_file_and_none_passes_api(self):
+    def test_twenty_three_call_sites_exactly_six_pass_transport_file_and_none_passes_api(self):
         sites = self._calls()
         # (Q249) thirteen, and the two of the Kea logging card: the change and its put-back (`kea_log_trace.change_log_output`), each on the server's own transport
         # (Q266) and the one that adds Kea's lease hook: hooks are never changed over the API, so it names the file path
@@ -550,7 +550,9 @@ class TestTheCallersDoNotChange:
         # (Q280) and the three of the IPv6 subnet routes (`add_subnet6_post`, `delete_subnet6`, `_apply_dhcp6_change`): none names a transport (each follows kea-dhcp6's own write mode since Q282)
         # (Q281) and the one of the IPv6 Naming save (`ddns._apply_dhcp6_change`): it names no transport. The IPv6 option and class routes go
         # through the subnet routes' `_apply_dhcp6_change`, which Q280 counted.
-        assert len(sites) == 22, [(p, n.lineno) for p, n in sites]
+        # (Q286, JH) and the one of an import written to two or more servers (`subnets._apply_to_several`): ONE change set, no transport named, so each
+        # server is written its own way
+        assert len(sites) == 23, [(p, n.lineno) for p, n in sites]
         assert [p for p, _n in sites].count("jen/services/kea_log_trace.py") == 2
         file_path, other = [], []
         for path, node in sites:
@@ -796,9 +798,25 @@ class TestTheFirstWriteTarget:
     def test_no_import_route_reads_the_first_server_in_the_list(self):
         source = (ROOT / "jen" / "routes" / "subnets.py").read_text(encoding="utf-8")
         assert "extensions.KEA_SERVERS[0]" not in source.replace("`KEA_SERVERS[0]`", "")
-        assert (
-            source.count("first_write_target(") == 5
-        )  # the upload page (Q219: it names the server), the import preview, its apply and the reservations step, and the IPv6 upload page (Q285: it names kea-dhcp6's server)
+        # (Q286, JH) an import goes to EVERY server that takes changes: the preview, the apply, its confirmation and the reservations step ask
+        # `_import_write_targets`, and only the upload page (one target or none: it names the server) still asks `first_write_target`
+        assert source.count("first_write_target(") == 1
+        assert source.count("_import_write_targets(") == 7  # the definition and six calls
+
+    def test_an_imports_targets_are_the_servers_that_take_changes(self, monkeypatch):
+        """(Q286, JH) the list every import route asks: never a Read-only server, in configuration order (so its first is `first_write_target`)."""
+        from jen.routes import subnets
+
+        servers = [
+            {"id": 1, "name": "kea-a", "api_url": "http://a/", "config_transport": "off"},
+            {"id": 2, "name": "kea-b", "api_url": "http://b/", "config_transport": "api"},
+            {"id": 3, "name": "kea-c", "api_url": "http://c/", "ssh_host": "10.0.0.3"},
+        ]
+        monkeypatch.setattr(extensions, "KEA_SERVERS", servers)
+        assert [s["id"] for s in subnets._import_write_targets("dhcp4")] == [2, 3]
+        assert subnets._import_write_targets("dhcp4")[0] == cs.first_write_target("dhcp4")
+        monkeypatch.setattr(extensions, "KEA_SERVERS", servers[:1])
+        assert subnets._import_write_targets("dhcp4") == []
 
 
 class TestAnAdminIsNotToldAHostFactByAChangeSetLine:

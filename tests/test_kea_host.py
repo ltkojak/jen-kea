@@ -172,6 +172,73 @@ class TestHighLevelHelperPath:
         assert res["ok"] is True and res["lines"] == ["a", "b"]
 
 
+class TestTryRestart:
+    """Q286 (JN) - `try-restart` to a helper that has it, to one that does not, and on the legacy grant."""
+
+    def _replies(self, monkeypatch, *replies):
+        sent = []
+
+        def call(server, op, payload, **kw):
+            sent.append(payload["action"])
+            return dict(replies[len(sent) - 1])
+
+        monkeypatch.setattr(kea_host, "helper_call", call)
+        monkeypatch.setattr(kea_host, "_record_from_resp", lambda *a: None)
+        monkeypatch.setattr(kea_host, "_wait_for_a_start", lambda server, service: 0.0)
+        monkeypatch.setattr(kea_host, "_hold_the_restart", lambda server, service, result: result)
+        return sent
+
+    def test_jn__a_unit_that_runs_is_restarted(self, monkeypatch):
+        sent = self._replies(monkeypatch, {"ok": True, "unit": "u", "state": "active"})
+        res = kea_host.service_action(SERVER, "dhcp4", "try-restart")
+        assert res["ok"] and "not_started" not in res and sent == ["try-restart"]
+
+    @pytest.mark.parametrize("state", ["inactive", "deactivating"])
+    def test_jn__a_unit_that_does_not_run_is_not_started(self, monkeypatch, state):
+        self._replies(monkeypatch, {"ok": True, "unit": "u", "state": state, "outside_unit": True})
+        res = kea_host.service_action(SERVER, "dhcp4", "try-restart")
+        assert res["not_started"] is True and res["state"] == state and res["outside_unit"] is True
+
+    @pytest.mark.parametrize("state", ["active", "reloading"])
+    def test_jn__an_older_helper_restarts_only_a_unit_that_says_it_runs(self, monkeypatch, state):
+        sent = self._replies(
+            monkeypatch,
+            {"ok": False, "error": "not-allowed"},
+            {"ok": True, "unit": "u", "state": state},
+            {"ok": True, "unit": "u", "state": "active"},
+        )
+        assert kea_host.service_action(SERVER, "dhcp6", "try-restart")["ok"]
+        assert sent == ["try-restart", "status", "restart"]
+
+    @pytest.mark.parametrize(
+        "seen",
+        [
+            {"ok": True, "state": "inactive"},
+            {"ok": True, "state": "failed"},
+            {"ok": True, "state": "deactivating"},
+            {"ok": True, "state": "activating"},
+            {"ok": True, "state": "unknown"},
+            {"ok": False, "error": "systemctl"},
+        ],
+        ids=lambda s: s.get("state", "no-answer"),
+    )
+    def test_jn__an_older_helper_restarts_nothing_on_any_other_word(self, monkeypatch, seen):
+        sent = self._replies(monkeypatch, {"ok": False, "error": "not-allowed"}, seen)
+        res = kea_host.service_action(SERVER, "dhcp4", "try-restart")
+        assert sent == ["try-restart", "status"]
+        assert res.get("not_started", not res["ok"]) is True
+
+    def test_jn__the_legacy_grant_sends_try_restart_and_never_restart(self, monkeypatch, app):
+        made = _connect_seq(monkeypatch, [("", "sudo: a password is required")], [("", "sudo: not allowed", 1)])
+        monkeypatch.setattr(kea_host, "_flag_legacy", lambda srv: None)
+        with app.test_request_context("/"):
+            res = kea_host.service_action(SERVER, "dhcp4", "try-restart")
+        assert res["ok"] is False and res["via"] == "legacy"
+        command = made[-1].calls[0]
+        assert "systemctl try-restart kea-dhcp4-server" in command and "isc-kea-dhcp4-server" in command
+        assert "systemctl restart" not in command
+
+
 class TestLegacyFallback:
     """A HelperMissing on any high-level call runs the legacy command and
     reports via == 'legacy'."""
@@ -2410,7 +2477,7 @@ class TestMissingBinaryTellsTheRealReason:
         import re
 
         src = (pathlib.Path(__file__).resolve().parent.parent / "jen-kea-helper").read_text(encoding="utf-8")
-        assert int(re.search(r"^HELPER_BUILD = (\d+)$", src, re.M).group(1)) == kea_host.JEN_HELPER_SHIPPED_BUILD == 26
+        assert int(re.search(r"^HELPER_BUILD = (\d+)$", src, re.M).group(1)) == kea_host.JEN_HELPER_SHIPPED_BUILD == 27
 
 
 class TestReadConfigForAValueNotForHistory:

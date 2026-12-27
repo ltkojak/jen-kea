@@ -27,10 +27,13 @@ import json
 import re
 from datetime import datetime
 
+from jen.services.kea_log_trace import _judged
 from jen.services.kea_log_trace import own_lines as _own_lines
 
 _TS = r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?"
-_HEADER_RE = re.compile(rf"^(?P<ts>{_TS})\s+(?P<level>[A-Z]+)\s+\[[^\]]*\]\s+(?P<id>[A-Z0-9_]+)\s*(?P<rest>.*)$")
+_HEADER_RE = re.compile(
+    rf"^(?P<ts>{_TS})\s+(?P<level>[A-Z]+)\s+\[(?P<bracket>[^\]]*)\]\s+(?P<id>[A-Z0-9_]+)\s*(?P<rest>.*)$"
+)
 _LABEL_RE = re.compile(r"\[hwtype=\d+ (?P<mac>[0-9a-fA-F:]{17})\],\s*cid=\[(?P<cid>[^\]]*)\]")
 _CLASSES_RE = re.compile(r"to the following classes?: (?P<classes>.+?)\s*$")
 _OPTION_RE = re.compile(r"^(?P<indent>\s*)type=(?P<code>\d+), len=\d+:\s*(?P<value>.*?)\s*$")
@@ -46,6 +49,14 @@ CLASS_LIST_IDS = ("DHCP4_CLASSES_ASSIGNED", "DHCP4_CLASSES_ASSIGNED_AFTER_SUBNET
 #: the debuglevels the measured facts need — named in the hint when an input is missing
 LEVEL_FOR_CLASSES = 45
 LEVEL_FOR_PACKET = 55
+
+
+def _header(raw: str, service: str) -> re.Match | None:
+    """(Q286, KI) `_HEADER_RE` on one line that is this daemon's: None for a header that names another Kea program (`[kea-ctrl-agent/1.1] ...`, which a
+    client can write as well as anyone), judged as the process-id rule judges it (`kea_log_trace._judged`). A line under this daemon's own name is then
+    held to its process id by `own_lines`, which every caller has applied."""
+    m = _HEADER_RE.match(raw.strip())
+    return m if m and _judged(m.group("bracket"), m.group("id"), service) else None
 
 
 def _norm_mac(mac: str) -> str:
@@ -76,7 +87,7 @@ def client_id_from_log(lines: list[str], mac: str) -> dict | None:
     lines = _own_lines(lines, "dhcp4")
     found = None
     for raw in lines:
-        m = _HEADER_RE.match(raw.strip())
+        m = _header(raw, "dhcp4")
         label = _LABEL_RE.search(raw)
         if not m or not label or _norm_mac(label.group("mac")) != needle:
             continue
@@ -96,7 +107,7 @@ def latest_classes(lines: list[str], mac: str) -> dict | None:
     lines = _own_lines(lines, "dhcp4")
     found = None
     for raw in lines:
-        m = _HEADER_RE.match(raw.strip())
+        m = _header(raw, "dhcp4")
         if not m or m.group("id") not in CLASS_LIST_IDS:
             continue
         label = _LABEL_RE.search(raw)
@@ -141,7 +152,7 @@ def transactions(lines: list[str], mac: str) -> list[dict]:
     i = 0
     while i < len(lines):
         raw = lines[i]
-        m = _HEADER_RE.match(raw.strip())
+        m = _header(raw, "dhcp4")
         label = _LABEL_RE.search(raw)
         tid_m = _TID_RE.search(raw)
         if not m or not label or not tid_m or _norm_mac(label.group("mac")) != needle:
@@ -227,7 +238,7 @@ def latest_query_data(lines: list[str], mac: str) -> dict | None:
     best = None
     i = 0
     while i < len(lines):
-        m = _HEADER_RE.match(lines[i].strip())
+        m = _header(lines[i], "dhcp4")
         label = _LABEL_RE.search(lines[i])
         if m and m.group("id") == "DHCP4_QUERY_DATA" and label and _norm_mac(label.group("mac")) == needle:
             block = []
@@ -475,7 +486,7 @@ def transactions6(lines: list[str], duid: str) -> list[dict]:
     i = 0
     while i < len(lines):
         raw = lines[i]
-        m = _HEADER_RE.match(raw.strip())
+        m = _header(raw, "dhcp6")
         label = _LABEL6_RE.search(raw)
         if not m or not label or norm_duid(label.group("duid")) != needle:
             i += 1

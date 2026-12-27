@@ -948,7 +948,8 @@ function loadHaState() {
     loadCatalogWidget('ha_state', function(rows) {
         if (!rows) return '<p class="u-6f1339">Only one server is configured — no HA state to show.</p>';
         return '<table class="rowlist"><tbody>' + rows.map(function(r) {
-            var cls = r.partner_unreachable ? 'bad' : (r.is_active ? 'ok' : (r.healthy ? 'muted' : 'bad'));
+            // (Q286, KK) not green for a server that is not in a resting state: a lone `partner-down` serves but has no backup, and so do both halves of a split pair
+            var cls = r.partner_unreachable ? 'bad' : (r.is_active ? (r.healthy ? 'ok' : 'warn') : (r.healthy ? 'muted' : 'bad'));
             return '<tr><td data-m="primary">' + escapeHtml(r.name) + '</td>' +
                 '<td data-m="secondary" class="' + cls + '">' + escapeHtml(r.state || (r.up ? 'no HA state reported' : 'unreachable')) +
                 (r.partner_unreachable ? ' · partner unavailable' : (r.is_active ? ' · active' : '')) + '</td></tr>';

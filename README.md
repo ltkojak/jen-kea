@@ -142,7 +142,7 @@ Full detail, with the version each capability shipped in, is in [`docs/features.
 | Import | From a Windows DHCP export or an ISC `dhcpd.conf`, reviewed and previewed before applying | The server's Write mode, as above |
 | Diagnose | **Investigate a client** — a MAC, IPv4/IPv6 address, DUID or hostname resolved once, with Explain, Trace, Timeline, DNS, Config and a Changes tab (the config revisions that touched this client), one click from every row that names a client; Configuration Doctor; DNS↔DHCP reconcile | Trace needs the Kea host helper; IPv6 and DUID subjects need IPv6 turned on |
 | Plan | Pool exhaustion forecast; Kea 3.2 readiness check | — |
-| High availability | Live HA state, a per-subnet lease comparison across the pair, and a guided maintenance stepper | the `libdhcp_ha` hook |
+| High availability | Live HA state, a per-subnet lease comparison across the pair, and a guided maintenance stepper (one HA relationship: Jen reads the servers it is given as one group and writes every one of them, so more than one HA relationship, or an HA pair beside a server with other subnets, is not supported) | the `libdhcp_ha` hook |
 | Packet health | Drops, parse failures and NAKs from Kea's own counters, with Kea 3.2's richer drop reasons | Kea 3.2+ for drop-reason detail |
 | Recovery | One encrypted bundle (Jen's database, config, keys, content); `install.sh --restore` puts it back | — |
 | IPv6 (DHCPv6) | Leases, Devices, Reservations, Subnets, Dashboard and Search in a v6 view; author a starting `kea-dhcp6.conf` | Off by default; Kea built with DHCPv6 |

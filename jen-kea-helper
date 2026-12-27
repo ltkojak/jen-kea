@@ -306,6 +306,15 @@ restore: a restart budget spent inside the failed attempt stays spent. (5) Every
 For a daemon that runs under its unit nothing changed: one SIGHUP, the daemon's own answer, and at most the one restart, as build 25.
 `HELPER_VERSION` stays 7.
 
+Build 27 (v7.4.0-beta.5, Q286) - the rows of the pass on build 26 (JN, KD). No new op, no sudoers byte, no new file. (1) The `service` op takes a fifth verb, `try-restart`
+(`systemctl try-restart`: restarts a unit that runs, does nothing to one that does not), so Jen's restore of a logger never starts a daemon its operator stopped, however late the
+stop comes. (2) The `service` op's `restart`, `try-restart`, `enable` and `disable` wait up to `_RESTART_TIMEOUT_S` (60 s), as builds up to 25 waited: build 26 gave them the 15 s of
+a question, so a daemon that took longer to stop was reported "did NOT restart" while the restart was on its way. Questions stay bounded at 15 s. (3) `status` and `try-restart`
+replies carry `outside_unit: true` when the unit is `inactive` or `failed` with no main pid and a process of the daemon runs all the same (by its command name, or named by its pid
+file): somebody started it by hand, and Jen does not call such a daemon stopped. The restore's own question also asks whether a process holds the daemon's unix control socket. (4) A
+restore issues no `try-restart` to a unit that does not run, and one the unit stopped under is not counted: the one restart of a record is spent only on a restart that could act.
+Builds 26 and 27 answer every op the same for a daemon that runs under its unit. `HELPER_VERSION` stays 7.
+
 Build 24 (v7.4.0-beta.4, Q283) - investigation logging for kea-dhcp6. The three ops (`investigation-arm`, `-disarm`, `-status`) and `--self-restore [--now]` take `service` `dhcp4` OR
 `dhcp6`; anything else is refused as before. NO new op, no sudoers byte, no new file outside `/var/lib/jen-kea-helper/`: kea-dhcp6's record is `investigation-dhcp6.json` beside
 `investigation-dhcp4.json`, and the ONE timer (`jen-kea-investigation`, its two unit files unchanged byte for byte) restores every armed record whose own deadline has passed. Each
@@ -370,7 +379,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 HELPER_VERSION = 7
-HELPER_BUILD = 26
+HELPER_BUILD = 27
 # v5.66.0-beta.2 (Q104) — HELPER_BUILD is bumped on EVERY change to this file, never by
 # HELPER_VERSION alone; op_update's own _HELPER_BUILD_RE parses "^HELPER_BUILD = (\d+)$" out
 # of a candidate's raw bytes, so this line (like HELPER_VERSION's own, just above) must never
@@ -414,6 +423,7 @@ _ALLOWED_SERVICES = ("dhcp4", "dhcp6", "d2")
 # whose realpath is under it), and a unix control socket is connected to only in one of these directories - the places Kea's own packages put them.
 _CRED_ROOT = "/etc/kea"
 _SOCKET_DIRS = ("/run/kea", "/var/run/kea", "/tmp")  # nosec B108 - a directory the daemon's socket may be in, never one the helper writes
+_PID_DIRS = ("/run/kea", "/var/run/kea")  # (build 27) where Kea's packages write `<config name>.<binary>.pid`; read only
 _CRED_MAX = 4096
 # every read-only open the helper judges on its DESCRIPTOR is non-blocking (build 18, Q170 fixup): a FIFO or a device at a path the helper opens must be seen by `fstat` before any read can wait
 # on it. `O_NONBLOCK` changes nothing for a regular file.
@@ -1393,10 +1403,18 @@ def _unit_state(unit):
     return proc.stdout.strip() or "unknown"
 
 
+def _service_reply(service, unit):
+    """The answer of `status` and `try-restart`: the unit and its state, and (build 27) `outside_unit` only when the unit does not run and a process of the daemon does all the same."""
+    reply = {"ok": True, "unit": unit, "state": _unit_state(unit)}
+    if reply["state"] in ("inactive", "failed") and _unit_main_pid(unit) == 0 and (_daemon_pids(service) or _pidfile_process(service)):
+        reply["outside_unit"] = True
+    return reply
+
+
 def op_service(payload):
     service = payload.get("service")
     action = payload.get("action")
-    if not _valid_service(service) or action not in ("restart", "enable", "disable", "status"):
+    if not _valid_service(service) or action not in ("restart", "try-restart", "enable", "disable", "status"):
         return {"ok": False, "error": "not-allowed"}, None
 
     unit = _resolve_unit(service)
@@ -1404,18 +1422,25 @@ def op_service(payload):
         return {"ok": False, "error": "no-unit"}, None
 
     if action == "status":
-        return {"ok": True, "unit": unit, "state": _unit_state(unit)}, unit
+        return _service_reply(service, unit), unit
 
     args = [action]
     if action in ("enable", "disable"):
         args.append("--now")
     args.append(unit)
-    proc = _run_bin("systemctl", args, capture_output=True, text=True)
+    try:
+        # (build 27) a stop-and-start is waited for, not bounded like a question: build 26 called a slow stop a failed restart
+        proc = _run_bin("systemctl", args, capture_output=True, text=True, timeout=_RESTART_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        detail = f"systemctl {action} {unit} did not finish in {int(_RESTART_TIMEOUT_S)} s; systemd goes on with the job"
+        return {"ok": False, "error": "systemctl", "detail": detail}, unit
     if proc is None:
         return {"ok": False, "error": "systemctl", "detail": "systemctl not found under _BIN_DIRS"}, unit
     if proc.returncode != 0:
         tail = "\n".join((proc.stderr or proc.stdout or "").splitlines()[-5:])
         return {"ok": False, "error": "systemctl", "detail": tail}, unit
+    if action == "try-restart":
+        return _service_reply(service, unit), unit
     return {"ok": True, "unit": unit, "state": _unit_state(unit)}, unit
 
 
@@ -2098,15 +2123,62 @@ def _daemon_pids(service):
     return pids
 
 
-def _not_running(service, unit):
-    """(build 25) Is the daemon of `service` NOT RUNNING, so that there is nobody to tell about the restored file and nothing to start? Three things, all asked now: systemd says the
+def _pidfile_process(service):
+    """(build 27) Does a Kea pid file of this daemon name a process that is running it? The pid must be alive AND its command line must name the daemon's binary: Kea leaves the file
+    behind when it is killed, and a reused pid is somebody else's process."""
+    name = _SERVICE_BINARY[service]
+    for directory in _PID_DIRS:
+        try:
+            entries = os.listdir(directory)
+        except OSError:
+            continue
+        for entry in entries:
+            if not entry.endswith(f".{name}.pid"):
+                continue
+            try:
+                with open(os.path.join(directory, entry), "rb") as f:
+                    pid = int(f.read(32).strip())
+                with open(os.path.join(_PROC_DIR, str(pid), "cmdline"), "rb") as f:
+                    command = f.read(4096)
+            except (OSError, ValueError):
+                continue
+            if pid > 0 and name.encode("ascii") in command:
+                return True
+    return False
+
+
+def _socket_held(service, config):
+    """(build 27) Does somebody listen on the unix control socket the daemon's own config names? Connected and closed, nothing sent; only a socket in `_SOCKET_DIRS`."""
+    spec, _note = _inv_socket(service, config)
+    if spec is None or spec[0] != "unix":
+        return False
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    except (OSError, AttributeError):
+        return False
+    try:
+        s.settimeout(_SOCKET_WAIT_S)
+        s.connect(spec[1])
+        return True
+    except OSError:
+        return False
+    finally:
+        with contextlib.suppress(OSError):
+            s.close()
+
+
+def _not_running(service, unit, config=None):
+    """(build 25) Is the daemon of `service` NOT RUNNING, so that there is nobody to tell about the restored file and nothing to start? Asked now: systemd says the
     unit is `inactive` or `failed` (stopped by a person, or ended by itself during the session; `activating`, `deactivating`, `reloading` and anything unknown are not this), the unit
-    has no main pid, and no process of the daemon's binary exists on the host at all (one started by hand, outside the unit, may be reading this very file: then nothing is claimed and
-    the routine goes on as it did in build 24). Returns the unit's state as systemd names it ("inactive" or "failed") when all three hold, else None."""
+    has no main pid, and no process of the daemon's binary exists on the host at all (one started by hand, outside the unit, may be reading this very file: then nothing is claimed).
+    Build 27 also asks whether a pid file of the daemon names a running process and, with `config` (which passed `-t`), whether somebody holds its unix control socket. Returns the
+    unit's state as systemd names it ("inactive" or "failed") when all of it holds, else None."""
     if _unit_main_pid(unit) != 0:
         return None
     unit_state = _unit_state(unit)
     if unit_state not in ("inactive", "failed") or _daemon_pids(service) != []:
+        return None
+    if _pidfile_process(service) or (config is not None and _socket_held(service, config)):
         return None
     return unit_state
 
@@ -2552,10 +2624,10 @@ def _reload_daemon(service, state, config, patient=True):
     if unit is None:
         # (build 26) a unit that is masked or removed (`systemctl disable --now` with `mask`, the usual way to retire a server) is not `loaded`. With no process of the daemon's binary on
         # the host either, no daemon runs: the file is restored and there is nobody to tell. Build 25 answered "no Kea unit was found" at every tick and the session never closed.
-        if _daemon_pids(service) == []:
+        if _daemon_pids(service) == [] and not _pidfile_process(service) and not _socket_held(service, config):
             return left_stopped("inactive")
         return None, None, "no Kea unit was found on this host"
-    stopped = _not_running(service, unit)
+    stopped = _not_running(service, unit, config)
     if stopped is not None:
         return left_stopped(stopped)
     sock, socket_note = _inv_socket(service, config)
@@ -2595,9 +2667,17 @@ def _reload_daemon(service, state, config, patient=True):
             started = extra  # quoted below, never evidence
     note = f"; the reload started ({started.strip()[:160]}) and nothing shows it completed" if started else ""
     # (build 26) asked AGAIN, now, before the restart budget is touched: the first answer is as old as the wait for the SIGHUP, and a person may have stopped the daemon in it
-    stopped = _not_running(service, unit)
+    stopped = _not_running(service, unit, config)
     if stopped is not None:
         return left_stopped(stopped)
+    not_started = (
+        f"the unit {unit} is not running and was not started; a process of {_SERVICE_BINARY[service]} that is not the unit's may run on this host and was not told about the "
+        "restored file, so the session stays unresolved" + note
+    )
+    # (build 27) the unit does not run and `_not_running` did not say so: somebody else's process of the daemon, or processes that could not be listed. A `try-restart` would do
+    # nothing, so none is issued and the record's one restart stays unspent (build 26 counted it, for a try-restart that could not act)
+    if _unit_main_pid(unit) == 0 and _unit_state(unit) in ("inactive", "failed"):
+        return None, None, not_started
     if int(state.get("restarts") or 0) >= 1:
         return None, None, "nothing shows Kea re-read the restored file and the unit was already restarted once for this state: not restarting again" + note
     if not patient:
@@ -2610,8 +2690,6 @@ def _reload_daemon(service, state, config, patient=True):
         return None, None, (
             f"restart refused: the restart budget could not be recorded on disk ({e.strerror or e}); the session stays unresolved and the next tick retries"
         )
-    # the unit does not run and `_not_running` did not say so: a process of the binary that is not the unit's exists, or the processes could not be listed
-    unit_down = _unit_main_pid(unit) == 0 and _unit_state(unit) in ("inactive", "failed")
     try:
         # (build 26) `try-restart`, never `restart`: a unit that does not run is not started by it
         proc = _run_bin("systemctl", ["try-restart", unit], capture_output=True, text=True, timeout=_RESTART_TIMEOUT_S)
@@ -2621,13 +2699,17 @@ def _reload_daemon(service, state, config, patient=True):
     if proc is None or proc.returncode != 0:
         tail = "\n".join(((proc.stderr or proc.stdout) if proc else "").splitlines()[-3:])
         return None, None, f"systemctl try-restart {unit} failed: {tail}"
-    if unit_down and _unit_main_pid(unit) == 0 and _unit_state(unit) in ("inactive", "failed"):
-        # the try-restart did nothing, as it must: nothing was started, and no daemon the helper can reach was told. (A unit that RAN and is down now is a restart that failed: that
-        # is `_await_restart`'s to say, from Kea's own start-failure line.)
-        return None, None, (
-            f"the unit {unit} is not running and was not started; a process of {_SERVICE_BINARY[service]} that is not the unit's may run on this host and was not told about the "
-            "restored file, so the session stays unresolved" + note
-        )
+    if _unit_main_pid(unit) == 0 and _unit_state(unit) == "inactive":
+        # (build 27) a unit that is down now with nothing of Kea's saying it refused its file was stopped between the question and the try-restart, which therefore did
+        # nothing: not the record's one restart. A start Kea refused IS the restart, and is said so below
+        refused = _find_id(cursor.new_lines() or [], _inv_ids(service, "start_fail")) if cursor is not None else None
+        if refused:
+            return None, None, f"restarted, but Kea refused the restored config: {refused}"[:400]
+        state["restarts"] -= 1
+        with contextlib.suppress(OSError):
+            _save_state(service, state)
+        stopped = _not_running(service, unit, config)
+        return left_stopped(stopped) if stopped is not None else (None, None, not_started)
     verdict, evidence, extra = _await_restart(unit, pid, sock, cursor, file_entry, service)
     if verdict == "ok":
         return "restart", evidence, None

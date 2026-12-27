@@ -627,7 +627,8 @@ def cached_kea_health(server: dict = None, max_age: float = _HEALTH_MAX_AGE_S) -
     str | None, "checked_at": iso | None}. None means "not known" - nothing has probed yet, or the
     last probe is older than `max_age` seconds (the poller stopped) - never a guess. Never blocks."""
     entry = _HEALTH_CACHE.get(_health_key(server if server is not None else cached_active_server()))
-    if not entry or (time.time() - entry["at"]) > max_age:
+    # (Q286, KK) a negative age (the clock set back) is not fresh
+    if not entry or not 0 <= time.time() - entry["at"] <= max_age:
         return {"up": None, "version": None, "checked_at": None}
     return {
         "up": entry["up"],
@@ -663,7 +664,11 @@ _HA6_MAX_AGE_S = 90  # an answer older than this is "not asked": a page never sh
 def remember_ha6(server: dict, *, state, partner, member, partner_unreachable=False) -> None:
     """(Q282, H11) The alert loop's own answer for one server's kea-dhcp6 (the question was sent): `state` and `partner` are text or None, `member` is True (a
     state was named), False (Kea's "no such command": no HA hook) or None (no answer that was Kea's). Called only by `alerts.check_ha6_in_the_loop`."""
+    was = _LAST_HA6.get(server.get("id"))
+    now = time.monotonic()
     _LAST_HA6[server.get("id")] = {
+        # (Q286, KK) the seconds since the last record, a measured pass of the loop: how long what it learned is good for
+        "every": (now - was["at"]) if was else 0.0,
         "asked": True,
         "state": state,
         "partner": partner,
@@ -671,7 +676,7 @@ def remember_ha6(server: dict, *, state, partner, member, partner_unreachable=Fa
         "partner_unreachable": bool(
             partner_unreachable
         ),  # (Q283, F2) `kea_ha.partner_unreachable` of the `status-get` the loop sent beside the heartbeat
-        "at": time.monotonic(),
+        "at": now,
     }
 
 
@@ -683,9 +688,11 @@ def forget_ha6(server: dict) -> None:
 
 def last_ha6(server: dict) -> dict | None:
     """(Q282, H11) What the alert loop last learned of this server's kea-dhcp6 HA state, or None when it learned nothing or it is older than
-    `_HA6_MAX_AGE_S` seconds. Sends nothing."""
+    `_HA6_MAX_AGE_S` seconds (Q286: or than two passes of the loop, when a pass is longer). Sends nothing."""
+    from jen.services import kea_ha
+
     got = _LAST_HA6.get(server.get("id"))
-    if not got or (time.monotonic() - got["at"]) > _HA6_MAX_AGE_S:
+    if not got or (time.monotonic() - got["at"]) > kea_ha.max_age(got, _HA6_MAX_AGE_S):
         return None
     return got
 
@@ -750,11 +757,15 @@ def get_active_kea_server() -> dict | None:
     Return the best server to target for config-get and subnet editing.
     - No server configured: None (it used to raise IndexError).
     - Single server: always returns server 1.
-    - HA: returns the primary in hot-standby/load-balancing/partner-down state.
+    - HA: returns the primary in a state that serves (`kea_ha.SERVING_STATES`); else (Q286, JW) any server in such a state, before one that is
+      `waiting`, `syncing`, `ready` or in a state Jen does not know: a failed primary that comes back answers `ha-heartbeat` in `waiting` with the leases
+      of before the outage, while the standby serves. A choice made while the chosen server was not in such a state is not kept for the ten seconds
+      (where every server that was asked answered, so asking again costs no timeout).
     - Falls back to the first reachable server that may answer for the first one: the first configured server itself, or a server that
       answers `ha-heartbeat` (it says itself that it runs HA; Jen does not ask whose partner it is), unless the first server itself last
       answered that it runs no HA (Q275).
-    Result is cached for 10 seconds to avoid hammering ha-heartbeat.
+    Result is cached for 10 seconds to avoid hammering ha-heartbeat. (Q286, KK) A negative age, Jen's clock set back, is not fresh: it pinned the
+    choice, a dead server too, for the length of the step.
 
     (Q274, BV24 of the pass on v7.3.1) Until 7.3.2 the fallback was the first reachable server whatever it was. With two servers that are
     not an HA pair and the first one stopped, every read went to the second, and its answer was shown as the answer: the Leases page of a
@@ -784,20 +795,26 @@ def get_active_kea_server() -> dict | None:
 
     now = time.time()
     cache = extensions._active_server_cache
-    if cache["server"] and (now - cache["ts"]) < 10:
+    if cache["server"] and 0 <= now - cache["ts"] < 10:
         return cache["server"]
 
     # (Q270, BS4) ONE probe round per call: each server is asked once (a server that does not answer costs one timeout, and the answer - it is not answering - is what the choice below
     # and the cache hold), and the cache is stamped when the answer ARRIVED, not when the call began: after a 20 s round a stamp from before it was already stale.
-    active_states = ("hot-standby", "load-balancing", "partner-down")
+    from jen.services.kea_ha import SERVING_STATES
+
     chosen = None
+    serving = None  # (Q286, JW) the first server, of any role, that serves
     first_up = None
+    first_up_is_ha = False
+    states: dict = {}  # {server id: the state its heartbeat named}
+    silent = False  # a server that did not answer `version-get` in this round
     first = extensions.KEA_SERVERS[0]
     for server in extensions.KEA_SERVERS:
         if server is not first and cache.get("first_runs_ha") is False:
             # (Q275, BW6) the first server said itself that it runs no HA: no other server is its partner, so none is asked
             continue
         if not kea_is_up(server=server):
+            silent = True
             continue
         reply = kea_command("ha-heartbeat", server=server, timeout=_PROBE_TIMEOUT_S)
         args = ha_arguments(reply)
@@ -809,17 +826,23 @@ def get_active_kea_server() -> dict | None:
                 cache["first_runs_ha"] = False
         if first_up is None and (server is first or args is not None):
             first_up = server
+            first_up_is_ha = args is not None
         if args is not None:
-            state = ha_text(args, "state", "")
-            role = server.get("role", "primary")
-            if state in active_states and role == "primary":
-                chosen = server
-                break
+            state = states[server.get("id")] = ha_text(args, "state", "")
+            if state in SERVING_STATES:
+                if server.get("role", "primary") == "primary":
+                    chosen = server
+                    break
+                serving = serving or server
 
     # Fallback: the first reachable server that may answer for the first, and with none the first configured one - remembered too, so a pair that is down is not probed again by every call for ten seconds
+    # (Q286, JW) a serving server stands before one that is not, but never before a first server that answered as no HA member (BW6)
+    if chosen is None and serving is not None and (first_up is None or first_up_is_ha or cache.get("first_runs_ha")):
+        chosen = serving
     chosen = chosen or first_up or extensions.KEA_SERVERS[0]
     cache["server"] = chosen
-    cache["ts"] = time.time()
+    unsettled = states.get(chosen.get("id"), "serving") not in (*SERVING_STATES, "serving")
+    cache["ts"] = 0 if unsettled and not silent else time.time()
     return chosen
 
 

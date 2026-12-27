@@ -400,7 +400,7 @@ class TestToKea:
         order = [c["name"] for c in d4["client-classes"]]
         assert order.index("printers") < order.index("not_printers")
         office = next(s for s in d4["subnet4"] if s["id"] == 100)
-        guards = {p["pool"]: p.get("client-class") for p in office["pools"]}
+        guards = {p["pool"]: (p.get("client-classes") or [None])[0] for p in office["pools"]}
         assert guards["10.0.1.210 - 10.0.1.219"] == "voip-phones"
         assert guards["10.0.1.220 - 10.0.1.229"] == "not_printers"
         assert guards["10.0.1.230 - 10.0.1.239"] == "pxe-clients_or_voip-phones"

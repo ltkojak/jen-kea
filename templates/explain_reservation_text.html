@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from '_investigate.html' import investigate_link %}
+{% from '_copy.html' import copy_cell %}
+{% block title %}Reservation text options{% endblock %}
+{% block content %}
+{# (Q286, JV) superadmin only: the database reservations whose text option Kea does not send as it reads #}
+<div class="page-header">
+    <h1>Reservation text options Kea sends differently</h1>
+    <p>Kea does not unescape a text option held in its hosts database, and sends it only up to the first comma. These reservations hold a comma or a backslash. Jen's reservation form has no field for these options: to put one right, change it with Kea's own reservation commands or tools, as plain text without a comma.</p>
+</div>
+{% if problem %}
+<div class="alert alert-warning">{{ problem }}</div>
+{% elif not rows %}
+<div class="card"><p>No reservation in Kea's hosts database holds a comma or a backslash in a text option.</p></div>
+{% else %}
+<div class="card">
+    <div class="table-wrap">
+    <table>
+        <thead><tr><th>Subnet</th><th>Address</th><th>MAC</th><th>Hostname</th><th>Option</th><th>Stored</th><th>Kea sends</th></tr></thead>
+        <tbody>
+            {% for r in rows %}
+            <tr>
+                <td>{{ r.subnet_id if r.subnet_id else "global" }}</td>
+                <td>{{ copy_cell(r.ip) }}</td>
+                <td>{{ copy_cell(r.mac) }} {% if r.mac %}{{ investigate_link(r.mac) }}{% endif %}</td>
+                <td>{{ r.hostname }}</td>
+                <td>{{ r.code }}</td>
+                <td class="mono">{{ r.stored }}</td>
+                <td class="mono">{{ r.sent }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

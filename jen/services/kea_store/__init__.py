@@ -323,6 +323,17 @@ def export_reservations() -> dict:
     return {"reservations": hosts, "server": _hosts._name(server), "version": version}
 
 
+def database_reservation_rows() -> list:
+    """(Q286, JV) Every IPv4 reservation Kea's hosts DATABASE holds, with its options as stored, as rows (`host_set.rows_of_table`): read from
+    the tables where this install reads them there, else asked of Kea. The configuration file's reservations are not among them, and an install
+    with no hosts database has none. Raises `StoreUnavailable` when it cannot be read: a list that could not be read is never an empty one."""
+    kind = export_kind()
+    if kind == EXPORT_TABLES:
+        with _sql.statements(fresh=True) as db:
+            return _hosts.rows_of_table(db)
+    return _hosts.database_rows_from_kea() if kind == EXPORT_API else []
+
+
 #: (Q266, BO5) What a route may catch above its broad `except` and SHOW: the store's own two exceptions, whose `sentence` is written here
 #: and carries no credential and no driver's text. 7.3.0-beta.1 logged the sentence and showed "check the logs". A route never shows what a
 #: broad `except` caught (sweep S11), so this is a clause of its own at each place.

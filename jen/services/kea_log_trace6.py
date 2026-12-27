@@ -207,17 +207,25 @@ def colon_hex(duid: str) -> str:
     return ":".join(body[i : i + 2] for i in range(0, len(body), 2))
 
 
+def canon6(address: ipaddress.IPv6Address) -> str:
+    """Pure (Q286, KM): the one spelling of an IPv6 address Jen keeps as text. An IPv4-mapped one is written `::ffff:a.b.c.d` by hand: Python spells it
+    `::ffff:a00:1` before 3.10.22 / 3.12.13 / 3.13 and dotted after, so a kept row stopped matching itself after a patch upgrade."""
+    mapped = address.ipv4_mapped
+    return f"::ffff:{mapped}" if mapped is not None else address.compressed
+
+
 def norm_addr(text: str) -> str:
-    """An IPv6 address or prefix in the compressed form `ipaddress` gives it, "" when it is neither (a /128 is the address alone)."""
+    """An IPv6 address or prefix in the compressed form `canon6` gives it, "" when it is neither (a /128 is the address alone)."""
     raw = (text or "").strip().strip("[]")
     try:
         if "/" in raw:
             net = ipaddress.ip_network(raw, strict=False)
-            return str(net.network_address) if net.prefixlen == 128 else f"{net.network_address}/{net.prefixlen}"
+            base = canon6(net.network_address) if net.version == 6 else str(net.network_address)
+            return base if net.prefixlen == 128 else f"{base}/{net.prefixlen}"
         addr = ipaddress.ip_address(raw)
     except ValueError:
         return ""
-    return str(addr) if addr.version == 6 else ""
+    return canon6(addr) if addr.version == 6 else ""
 
 
 def _label(rest: str) -> tuple[str, str, bool]:

@@ -133,6 +133,12 @@
         </div>
 
         {% if family == 'v6' %}
+        <div class="form-group">
+            <label for="f-interface">Interface</label>
+            <input type="text" name="interface" id="f-interface" value="{{ kea.interface }}" placeholder="optional, e.g. eth1" maxlength="32" class="u-72126d" aria-describedby="f-interface-hint">
+            <div class="form-hint" id="f-interface-hint">kea-dhcp6 picks a subnet for a client that is not behind a relay by its interface: set it if this Kea host is on the clients' own link. Empty the box to remove it.</div>
+        </div>
+
         {# (Q280) The prefix delegation pools: the subnet's whole list, saved in the same change as the fields above. A page that could not read them, or that cannot show one of them, offers no rows and posts none, so a save never removes a pool it did not show. #}
         <fieldset class="form-group u-af512e" id="pd-section">
             <legend class="stat-label u-fdf33f">Prefix delegation pools</legend>
@@ -248,9 +254,11 @@ var _orig = {
     renew_timer:        {{ (kea.own_renew_timer if kea.own_renew_timer is not none else "") | tojson }},
     rebind_timer:       {{ (kea.own_rebind_timer if kea.own_rebind_timer is not none else "") | tojson }},
     dns_servers:        {{ kea.dns_servers | tojson }},
+    interface:          {{ kea.interface | tojson }},
 };
 
 var _labels = {
+    interface:          'Interface',
     pool:               'Address Pool',
     preferred_lifetime: 'Preferred Lifetime',
     valid_lifetime:     'Valid Lifetime',
@@ -266,6 +274,7 @@ var _fields = {
     renew_timer:        'f-renew',
     rebind_timer:       'f-rebind',
     dns_servers:        'f-dns',
+    interface:          'f-interface',
 };
 {% else %}
 var _orig = {
@@ -328,8 +337,8 @@ function getChanges() {
         if (!el) return;
         var newVal = el.value.trim();
         var oldVal = String(_orig[key] || '').trim();
-        if (newVal !== oldVal && newVal !== '') {
-            changes.push({ label: _labels[key], from: oldVal || '(not set)', to: newVal });
+        if (newVal !== oldVal && (newVal !== '' || key === 'interface')) {
+            changes.push({ label: _labels[key], from: oldVal || '(not set)', to: newVal || '(removed)' });
         }
     });
     {% if family == 'v6' and not kea.error and not kea.pd_skipped %}

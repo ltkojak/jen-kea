@@ -30,12 +30,7 @@
     </form>
 </div>
 
-<div class="alert alert-info">
-    {{ icon("info") }} Nothing is written to Kea at upload. The review step lists every subnet, reservation and class Jen
-    would create — and every directive it cannot map, with its line number — then Preview runs
-    <code>kea-dhcp4 -t</code> and shows a diff before anything changes. This only ever touches the
-    <strong>primary</strong> Kea server's config; an HA partner gets it the way you already sync config.
-</div>
+{% with what='config', daemon='Kea', intro='Nothing is written to Kea at upload. The review step lists every subnet, reservation and class Jen would create, and every directive it cannot map, with its line number. Preview then runs kea-dhcp4 -t and shows a diff before anything changes.' %}{% include '_import_where.html' %}{% endwith %}
 
 <div class="alert alert-warning">
     {{ icon("triangle-alert") }} What maps: global and per-subnet options, <code>default-lease-time</code>, <code>subnet</code>/<code>range</code>

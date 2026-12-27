@@ -457,6 +457,13 @@ def _rule_expression(rule: dict, family: str = "v4") -> str:
         return f"member('{stripped}')"
 
     kea = meta["kea"]
+    if meta["kind"] == "string" and rule.get("hex"):
+        # (Q286 JS) an importer's rule whose value is BYTES (dhcpd's escapes), not text a Kea string literal can hold: compared as bytes
+        digits = _hexify(value, field)
+        accessor = kea.removesuffix(".text") + ".hex" if kea.endswith(".text") else kea
+        if op == "starts_with":
+            return f"substring({accessor},0,{(len(digits) - 2) // 2}) == {digits}"
+        return f"{accessor} == {digits}"
     if meta["kind"] == "string":
         stripped, lit = _stringify(value, field)
         if op == "starts_with":

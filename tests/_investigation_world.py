@@ -12,6 +12,7 @@ fixture's value (the beta.27 CI failure). The only fixture is `world`.
 import copy
 import importlib.util
 import pathlib
+import sys
 from datetime import datetime, timedelta, timezone
 from importlib.machinery import SourceFileLoader
 
@@ -50,6 +51,16 @@ def _cfg(loggers="absent", service="dhcp4"):
 #: (Q283) the two daemons of one Kea host: each its own file, section, logger, unit and host record
 SECTION = {"dhcp4": "Dhcp4", "dhcp6": "Dhcp6"}
 CONF = {"dhcp4": "/etc/kea/kea-dhcp4.conf", "dhcp6": "/etc/kea/kea-dhcp6.conf"}
+
+
+def _from_a_restore():
+    """(Q286) Is the call being made from `investigation_logging._restore_restart`, the one place a restore restarts a daemon (also with its verb taken away)?"""
+    frame = sys._getframe(1)
+    while frame is not None:
+        if frame.f_code.co_name == "_restore_restart":
+            return True
+        frame = frame.f_back
+    return False
 
 
 def kea_takes(cfg, service="dhcp4") -> bool:
@@ -139,8 +150,13 @@ class FakeKea:
             True  # False is the helper before build 25: its fallback restart STARTS a daemon that was not running
         )
         self.told_jen = None  # the `restored_at` of the not-running completion the host has ANSWERED Jen with (a status or a disarm): what Jen was told
-        self.status_unanswered = False  # (Q285) the host does not answer the unit-state question: Jen's restart then goes ahead as it always did, and I23 does not hold it
-        self.started = []  # who started this daemon while its operator had it stopped ("host", "jen"): the walk's I23
+        self.status_unanswered = (
+            False  # the host does not answer the unit-state question (Q286: Jen then restarts nothing)
+        )
+        self.stopping = False  # (Q286) the operator's `systemctl stop` is in progress: the unit is `deactivating`, the daemon still runs
+        self.hand_run = False  # (Q286, KD) a process of the daemon that is not the unit's runs while the unit is stopped (helper build 27's `outside_unit`)
+        self.verbs = []  # the verbs sent to the unit, as sent ("restart", "try-restart"): `calls` says "restart:<svc>" for both
+        self.started = []  # who started this daemon while its operator had it stopped or was stopping it ("host", "jen"): the walk's I23
         self.tick_before_arm = False  # Q216 BF1: the host's timer fires BETWEEN Jen's file write and its arm (the walk's fault `tick_between_write_and_arm`)
 
     def digest(self):
@@ -156,7 +172,7 @@ class FakeKea:
 
     def start_daemon(self):
         """The operator starts it again: it reads its file."""
-        self.stopped = self.unit_failed = False
+        self.stopped = self.unit_failed = self.stopping = False
         self.loaded = copy.deepcopy(self.file)
 
     def _closed_as_not_running(self):
@@ -170,13 +186,12 @@ class FakeKea:
     def _started_by(self, who):
         """Something other than the operator starts the daemon. The HOST never may (build 25); Jen never may once the host has TOLD it that it closed the session
         as `not-running` (an entry Jen holds no arm for is restored by Jen's own file path, which asks the host nothing: registered, not held here)."""
-        if not self.stopped:
+        if not (self.stopped or self.stopping):
             return
-        # (Q285, HS) Jen never may either, whatever the host told it: it asks the unit's state before every restart of its own. The one case not held is a host that did not
-        # answer that question (`status_unanswered`): the restart then goes ahead, as it did before the question existed
-        if who == "host" or not self.status_unanswered:
-            self.started.append(who)
-        self.stopped = self.unit_failed = False
+        # (Q285, HS; Q286, JN) Jen never may either, whatever the host told it and whether or not the host answers the unit question: its restore sends `try-restart`
+        # to a unit it was told is running, and nothing else. A `restart` cancels a stop in progress and starts a stopped unit
+        self.started.append(who)
+        self.stopped = self.unit_failed = self.stopping = False
 
     def kea_command(self, command, **kw):
         self.calls.append(command)
@@ -245,17 +260,38 @@ class FakeKea:
             self.calls.append(f"status:{service}")
             if self.status_unanswered:
                 return {"ok": False, "code": "error", "detail": "TimeoutError", "transport": True}
-            return {"ok": True, "state": ("failed" if self.unit_failed else "inactive") if self.stopped else "active"}
+            return self._unit_reply()
+        self.verbs.append(action)
+        if action == "try-restart":
+            action = "restart"
+            if self.stopped or self.stopping:  # systemd does nothing to a unit that does not run, or is stopping
+                self.calls.append(f"restart:{service}")
+                return {**self._unit_reply(), "not_started": True}
         self.calls.append(f"{action}:{service}")
         if not kea_takes(self.file, self.service):
             self.refused_by_kea += 1
             return {"ok": False, "detail": "unit failed: the daemon does not start on its file"}
         if self.restart_ok:
-            self._started_by("jen")
+            if _from_a_restore():
+                self._started_by("jen")
+            else:
+                # (Q286) a restart that is not a restore's is part of a change a person asked for (turning logging ON, another configuration change): their act
+                self.stopped = self.unit_failed = self.stopping = False
             if not self.restart_ignored:
                 self.loaded = copy.deepcopy(self.file)
             self.list_unreachable = False  # the restarted daemon answers on its control socket again
         return {"ok": self.restart_ok, "detail": "" if self.restart_ok else "unit failed"}
+
+    def _unit_reply(self):
+        """`systemctl is-active` of the daemon's unit, as the helper's `service` op answers `status` and `try-restart`."""
+        if self.stopping:
+            return {"ok": True, "state": "deactivating"}
+        if not self.stopped:
+            return {"ok": True, "state": "active"}
+        reply = {"ok": True, "state": "failed" if self.unit_failed else "inactive"}
+        if self.hand_run:
+            reply["outside_unit"] = True
+        return reply
 
     def apply_change(self, service, mutate_fn, summary, **kw):
         after, code = mutate_fn(self.file)
@@ -277,12 +313,14 @@ class FakeKea:
         self.writes += 1
         if kw.get("restart", True):  # the real change set restarts the daemon inside apply_change
             if self.restart_ok:
-                if str(summary).startswith("investigation logging"):
+                if str(summary).startswith("investigation logging") and not (
+                    self.stopping and str(summary).startswith("investigation logging on for")
+                ):
                     self._started_by(
                         "jen"
                     )  # (a person's own change of the configuration restarting the daemon is the person's act)
                 else:
-                    self.stopped = self.unit_failed = False
+                    self.stopped = self.unit_failed = self.stopping = False
                 if not self.restart_ignored:
                     self.loaded = copy.deepcopy(self.file)
                 self.list_unreachable = False  # the restarted daemon answers on its control socket again
@@ -449,6 +487,10 @@ class FakeKea:
         st["restarts"] += 1
         if not self.restart_ok:
             return None, None, f"systemctl restart kea-{self.service}-server failed"
+        if (
+            self.stopping and self.leaves_stopped
+        ):  # (build 26) `try-restart` does nothing to a unit that is being stopped
+            return None, None, f"the unit of kea-{self.service} is being stopped and was not restarted"
         self._started_by("host")
         self.loaded = copy.deepcopy(
             self.file

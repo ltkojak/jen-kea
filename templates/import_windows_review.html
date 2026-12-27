@@ -31,12 +31,13 @@
 
 <form method="POST" action="{{ url_for('subnets.import_windows_preview', source=src.key) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="plan_id" value="{{ plan_id }}">
 
     {% if plan.server_options %}
     <div class="card u-87c136">
         <div class="card-header"><h3>Server-level options</h3></div>
         <label class="u-fcdcd0">
-            <input type="checkbox" name="server_options" value="1"{% if src.key == 'isc' %} checked{% endif %}>
+            <input type="checkbox" name="server_options" value="1"{% if ('server_options' in kept if kept is not none else src.key == 'isc') %} checked{% endif %}>
             Import {{ server_options_count|plural('server-level option') }} as global options
         </label>
         <div class="form-hint">{% if src.key == 'isc' %}On by default — a dhcpd.conf's global options are inherited by every subnet exactly as Kea's global option-data is.{% else %}Off by default — server-level options usually overlap with what each subnet already sets.{% endif %}</div>
@@ -47,7 +48,7 @@
     <div class="card u-87c136">
         <div class="card-header"><h3>Client classes</h3></div>
         <label class="u-fcdcd0">
-            <input type="checkbox" name="classes" value="1" checked>
+            <input type="checkbox" name="classes" value="1"{% if ('classes' in kept if kept is not none else true) %} checked{% endif %}>
             Create {{ global_class_count|plural('client class', 'client classes') }} declared in the {{ src.file }}
             ({% for c in plan.global_classes %}{{ c.name }}{% if not loop.last %}, {% endif %}{% endfor %})
         </label>
@@ -77,14 +78,14 @@
                 <tr>
                     <td>
                         <input type="checkbox" name="include_{{ row.scope.scope_id }}" value="1"
-                               {% if row.scope.state|lower == 'active' %}checked{% endif %}>
+                               {% if (('include_' ~ row.scope.scope_id) in kept if kept is not none else row.scope.state|lower == 'active') %}checked{% endif %}>
                     </td>
                     <td>
                         {{ row.scope.name }}
                         {% if row.scope.state|lower != 'active' %}<span class="u-b0381d"> inactive</span>{% endif %}
                     </td>
-                    <td><input type="number" name="id_{{ row.scope.scope_id }}" value="{{ row.suggested_id }}" aria-label="Subnet ID for scope {{ row.scope.scope_id }}" class="u-8573ba"></td>
-                    <td><input type="text" name="name_{{ row.scope.scope_id }}" value="{{ row.suggested_name }}" aria-label="Name for scope {{ row.scope.scope_id }}" class="u-830eb9"></td>
+                    <td><input type="number" name="id_{{ row.scope.scope_id }}" value="{{ kept.get('id_' ~ row.scope.scope_id, row.suggested_id) if kept is not none else row.suggested_id }}" aria-label="Subnet ID for scope {{ row.scope.scope_id }}" class="u-8573ba"></td>
+                    <td><input type="text" name="name_{{ row.scope.scope_id }}" value="{{ kept.get('name_' ~ row.scope.scope_id, row.suggested_name) if kept is not none else row.suggested_name }}" aria-label="Name for scope {{ row.scope.scope_id }}" class="u-830eb9"></td>
                     <td class="mono">{{ row.cidr }}</td>
                     <td>{{ row.pool_count|number }}</td>
                     <td>{{ row.scope.lease_seconds }}s</td>

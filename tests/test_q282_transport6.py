@@ -1867,11 +1867,11 @@ class TestOnlyAnAnswerToAConfigSetIsAProof:
         assert not calls("_after_a_set_without_an_answer") & {"_carries", "_canonical", "_result"}
         # the undo reads `_ok` of the set's own reply before it reads anything else
         undo = ast.get_source_segment(src, by["_undo"])
-        assert undo.index("if not _ok(reply):") < undo.index("_get(server, service)")
+        assert undo.index("if not _ok(reply):") < undo.index("_get_again(server, service)")
         # (Q284, S1) the undo is sent over the digest it has just read (or the one before the change)
         assert (
             "if not _answered(" not in undo
-            and "_set_until_answered(server, service, before_cfg, hash(server, service)" in undo
+            and "_set_until_answered(server, service, before_cfg, _hash_again(server, service)" in undo
         )
 
 

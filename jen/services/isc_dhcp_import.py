@@ -59,9 +59,58 @@ class Tok:
     text: str
     line: int
     quoted: bool = False
+    raw: bytes | None = None  # (Q286 JS) a quoted string written with escapes: the bytes dhcpd reads
+
+    def data(self) -> bytes:
+        """The token's bytes, as dhcpd holds them."""
+        return self.raw if self.raw is not None else self.text.encode("utf-8", errors="replace")
 
 
 _PUNCT = set("{};,()=")
+
+#: How deep `{ }` blocks (and the parentheses of a `match if`) may nest before a file is refused (Q286 JZ): a file nested thousands deep
+#: was a `RecursionError`, a 500. A real dhcpd.conf nests a handful.
+MAX_DEPTH = 64
+
+# dhcpd's own string escapes (ISC DHCP 4.4, `common/conflex.c` `read_string`); any other character after a backslash is itself
+_ESCAPES = {"t": 0x09, "r": 0x0D, "n": 0x0A, "b": 0x08}
+_OCTAL = frozenset("01234567")
+_HEXDIGITS = frozenset("0123456789abcdefABCDEF")
+
+
+def _read_string(text: str, start: int) -> tuple[bytes, bool, int, int]:
+    """The quoted string that opens at `text[start]`, read as dhcpd reads it (Q286 JS): `(its bytes, whether it had an escape, the index
+    after the closing quote, the newlines inside it)`. `\\ooo` (first digit 0-3) and `\\xHH` are one byte, `\\t \\r \\n \\b` a control
+    character, and a backslash before anything else (a quote, a backslash) keeps that character."""
+    buf = bytearray()
+    escaped = False
+    i, n, lines = start + 1, len(text), 0
+    while i < n and text[i] != '"':
+        ch = text[i]
+        if ch == "\\" and i + 1 < n:
+            escaped = True
+            i += 1
+            ch = text[i]
+            if ch in _ESCAPES:
+                buf.append(_ESCAPES[ch])
+                i += 1
+                continue
+            if ch in "0123":
+                end = i + 1
+                while end < min(i + 3, n) and text[end] in _OCTAL:
+                    end += 1
+                buf.append(int(text[i:end], 8))
+                i = end
+                continue
+            if ch == "x" and i + 2 < n and text[i + 1] in _HEXDIGITS and text[i + 2] in _HEXDIGITS:
+                buf.append(int(text[i + 1 : i + 3], 16))
+                i += 3
+                continue
+        if ch == "\n":
+            lines += 1
+        buf += ch.encode("utf-8", errors="replace")
+        i += 1
+    return bytes(buf), escaped, i + 1, lines
 
 
 def tokenize(text: str) -> tuple[list[Tok], dict[int, str]]:
@@ -87,17 +136,9 @@ def tokenize(text: str) -> tuple[list[Tok], dict[int, str]]:
             i = j
             continue
         if ch == '"':
-            j = i + 1
-            buf = []
-            while j < n and text[j] != '"':
-                if text[j] == "\\" and j + 1 < n:
-                    j += 1
-                if text[j] == "\n":
-                    line += 1
-                buf.append(text[j])
-                j += 1
-            toks.append(Tok("".join(buf), line, quoted=True))
-            i = j + 1
+            data, escaped, i, lines = _read_string(text, i)
+            line += lines
+            toks.append(Tok(data.decode("utf-8", errors="replace"), line, quoted=True, raw=data if escaped else None))
             continue
         if ch in _PUNCT:
             toks.append(Tok(ch, line))
@@ -130,6 +171,16 @@ def parse_statements(toks: list[Tok]) -> tuple[list[Stmt], list[str]]:
     unterminated statement become warnings, never exceptions."""
     warnings: list[str] = []
     pos = 0
+    depth_now = 0
+    for t in toks:  # (Q286 JZ) asked before the tree is built: the builder and the walkers over it recurse once a level
+        if not t.quoted and t.text == "{":
+            depth_now += 1
+            if depth_now > MAX_DEPTH:
+                return [], [
+                    f"line {t.line}: blocks are nested more than {MAX_DEPTH} deep, which no dhcpd.conf needs - the file is not read"
+                ]
+        elif not t.quoted and t.text == "}" and depth_now:
+            depth_now -= 1
 
     def block(depth: int) -> list[Stmt]:
         nonlocal pos
@@ -204,6 +255,19 @@ def _option_value_text(toks: list[Tok]) -> str:
     return ", ".join(i for i in items if i)
 
 
+def option_value(toks: list[Tok]) -> tuple[str | None, str | None]:
+    """(Q286 JS) The value tokens of an option as the plan holds it, or (None, why it cannot be held). A string written with escapes
+    that is not plain ASCII is kept as its BYTES (`win_dhcp_import.HexValue`), which the mappers write as hex."""
+    if any(t.raw is None and "\ufffd" in t.text for t in toks):
+        return None, "its value holds bytes that are not UTF-8 text - not imported (write them as escapes, \\ooo)"
+    if not any(t.raw is not None and any(byte > 0x7F for byte in t.raw) for t in toks):
+        return _option_value_text(toks), None
+    values = [t for t in toks if t.quoted or t.text != ","]
+    if len(values) != 1:
+        return None, "one of its several values holds bytes that are not text - not imported"
+    return _win.HexValue(values[0].data().hex(), values[0].text), None
+
+
 def option_statement(toks: list[Tok], context: str) -> tuple[tuple[int, str] | None, str | None]:
     """The tokens after `option` -> ((code, raw), None) or (None, warning).
     Handles the numeric `option-N` form, dhcpd's decimal-byte RFC 3442
@@ -230,7 +294,9 @@ def option_statement(toks: list[Tok], context: str) -> tuple[tuple[int, str] | N
         return None, f"{context} (line {line}): option `{name}` is not in Jen's catalog — skipped"
     if code == 1:
         return None, f"{context} (line {line}): option subnet-mask not imported — Kea derives it from the prefix"
-    raw = _option_value_text(toks[1:])
+    raw, problem = option_value(toks[1:])
+    if problem:
+        return None, f"{context} (line {line}): option `{name}`: {problem}"
     if code == 121 and _DECIMAL_LIST_RE.match(raw):
         # dhcpd writes RFC 3442 routes as decimal bytes: "24, 10,0,1, 10,0,0,1"
         # kept as hex — to_kea() decodes it, exactly as for the Windows export
@@ -259,6 +325,18 @@ _HEX_WORD_RE = re.compile(r"^[0-9a-fA-F]{1,2}(:[0-9a-fA-F]{1,2})+$")
 
 def _hex_colon(word: str) -> str:
     return ":".join(f"{int(p, 16):02x}" for p in word.split(":"))
+
+
+def binary_value(tok: Tok) -> bytes | None:
+    """(Q286 JS) None for a value a Kea single-quoted literal holds as it is; its bytes for one written with escapes that it does not:
+    a control character, a byte that is not text, a quote, or a space at either end (`kea_classes` strips a literal)."""
+    if not tok.quoted or tok.raw is None or not tok.raw:
+        return None
+    try:
+        text = tok.raw.decode("ascii")
+    except UnicodeDecodeError:
+        return tok.raw
+    return None if text.isprintable() and "'" not in text and text == text.strip() else tok.raw
 
 
 def _split_top(toks: list[Tok], seps: set[str]) -> list[list[Tok]]:
@@ -317,6 +395,7 @@ def _comparison_to_rule(toks: list[Tok]) -> tuple[dict | None, str | None]:
         offset = 0
 
     words = [t.text.lower() for t in subject]
+    binary = binary_value(value_tok)  # (Q286 JS) bytes a Kea string literal cannot hold, else None
     if words == ["hardware"]:
         if value_tok.quoted or not _HEX_WORD_RE.match(value_tok.text):
             return None, "hardware must be compared to a colon-hex value"
@@ -341,7 +420,7 @@ def _comparison_to_rule(toks: list[Tok]) -> tuple[dict | None, str | None]:
         field_name, kind = _OPTION_FIELDS[name]
         if kind == "hex":
             if value_tok.quoted:
-                value = value_tok.text.encode("utf-8").hex()
+                value = value_tok.data().hex()
             elif _HEX_WORD_RE.match(value_tok.text):
                 value = _hex_colon(value_tok.text)
             else:
@@ -350,6 +429,13 @@ def _comparison_to_rule(toks: list[Tok]) -> tuple[dict | None, str | None]:
                 return None, f"substring() on option {name} is not supported"
             return {"field": field_name, "op": "equals", "value": value}, None
         # string kinds
+        if binary is not None:
+            if prefix_len is not None and offset != 0:
+                return None, "substring() on an option must start at offset 0"
+            if prefix_len is not None and len(binary) != prefix_len:
+                return None, f"substring(…, 0, {prefix_len}) compared to a {len(binary)}-byte value never matches"
+            op = "equals" if prefix_len is None else "starts_with"
+            return {"field": field_name, "op": op, "value": binary.hex(":"), "hex": True}, None
         if value_tok.quoted:
             value = value_tok.text
         elif _HEX_WORD_RE.match(value_tok.text):
@@ -376,6 +462,14 @@ def match_to_rules(toks: list[Tok], comparison=None) -> tuple[list[dict], str, b
     reader of ONE `lhs = rhs`; with none given it is the IPv4 one, and the
     dhcpd6.conf importer hands its own (the boolean structure is the same)."""
     comparison = comparison or _comparison_to_rule
+    nested = 0
+    for t in toks:  # (Q286 JZ) `_strip_parens` reads the whole expression once a pair: thousands of pairs were minutes
+        if not t.quoted and t.text == "(":
+            nested += 1
+            if nested > MAX_DEPTH:
+                return [], "all", False, f"parentheses nested more than {MAX_DEPTH} deep"
+        elif not t.quoted and t.text == ")" and nested:
+            nested -= 1
     toks = _strip_parens(toks)
     negate = False
     if toks and toks[0].text.lower() == "not" and not toks[0].quoted:
@@ -406,6 +500,16 @@ def match_to_rules(toks: list[Tok], comparison=None) -> tuple[list[dict], str, b
 
 
 # ── interpretation ───────────────────────────────────────────────────────────
+
+#: statements that are not settings of their scope: where they stand among the blocks is kept (a pool's order in the subnet)
+_NOT_SETTINGS = frozenset({"range", "range6", "prefix6"})
+
+
+def settings_first(stmts: list[Stmt]) -> list[Stmt]:
+    """(Q286 JI) A scope's own statements, then everything else, each in the file's order. dhcpd has no order inside a scope: what is
+    written after a block applies to it as what is written before does, so every setting is read before any block is entered."""
+    own = [s for s in stmts if s.body is None and s.kw not in _NOT_SETTINGS]
+    return own + [s for s in stmts if s.body is not None or s.kw in _NOT_SETTINGS]
 
 
 @dataclass
@@ -516,9 +620,12 @@ class _Interp:
         self.comments = comments
         self.classes: dict[str, _ClassDef] = {}  # by source name
         self.pending_hosts: list[_PendingHost] = []
+        self.scope_ids: set[str] = set()
         self.quiet: list[str] = []
         self.noted: set[str] = set()
         self.global_ctx = _Ctx()
+        self.class_names: dict[str, str] = {}  # (Q286 JY) name in the file -> name in Kea
+        self.guard_names: dict[tuple, str] = {}  # (negated, class names) -> the generated class's name
 
     # -- helpers ------------------------------------------------------------
     def warn(self, msg: str) -> None:
@@ -535,9 +642,35 @@ class _Interp:
             return comment
         return f"{network} {cidr}" if network else cidr
 
+    # -- names ---------------------------------------------------------------
+    def name_classes(self, stmts: list[Stmt]) -> None:
+        """(Q286 JY) A Kea name for every class the file declares, wherever it declares it, before any pool makes a generated one."""
+        sources = []
+        todo = list(stmts)
+        while todo:
+            st = todo.pop(0)
+            if st.kw == "class" and len(st.head) > 1:
+                sources.append(st.head[1].text)
+            todo[:0] = st.body or []
+        self.class_names = _win.safe_names(sources, _auth.valid_class_name, _win._sanitize_class_name)
+
+    def _guard_name(self, base: str, negated: bool, names: tuple, context: str) -> str:
+        """(Q286 JY) The name of the generated class of a guard: one for one guard, never another class's."""
+        key = (negated, names)
+        if key not in self.guard_names:
+            wanted = _win._sanitize_class_name(base)
+            taken = set(self.class_names.values()) | set(self.guard_names.values())
+            self.guard_names[key] = name = _win.unique_name(wanted, taken)
+            if name != wanted:
+                what = "not " if negated else ""
+                self.warn(
+                    f"{context}: the class made for {what}{' or '.join(names)} is named {name!r} - {wanted!r} is another class's name"
+                )
+        return self.guard_names[key]
+
     # -- walking -------------------------------------------------------------
     def walk(self, stmts: list[Stmt], ctx: _Ctx, network: str | None, level: str) -> None:
-        for st in stmts:
+        for st in settings_first(stmts):
             kw = st.kw
             line = st.line
             words = st.words()
@@ -692,7 +825,7 @@ class _Interp:
         cidr = f"{net.network_address}/{prefix}"
         if str(net.network_address) != addr:
             self.warn(f"line {line}: subnet {addr} netmask {mask} is not the network address — using {cidr}")
-        if any(s.scope_id == str(net.network_address) for s in self.plan.scopes):
+        if str(net.network_address) in self.scope_ids:
             self.warn(f"line {line}: subnet {cidr} declared twice — the second is skipped")
             return
         sctx = ctx.child()
@@ -715,7 +848,7 @@ class _Interp:
                 return
             into.append((lo, hi, rst.line))
 
-        for sub in st.body:
+        for sub in settings_first(st.body):
             kw = sub.kw
             if kw == "range":
                 add_range(sub, ranges)
@@ -776,7 +909,7 @@ class _Interp:
                     # a group inside a subnet: hosts and options only
                     gctx = sctx.child()
                     gctx.in_group = True
-                    for g in sub.body:
+                    for g in settings_first(sub.body):
                         if g.kw == "host":
                             self.handle_host(g, gctx, hosts_here)
                         elif g.kw == "option":
@@ -867,6 +1000,7 @@ class _Interp:
             boot_file=sctx.boot_file,
         )
         self.plan.scopes.append(scope)
+        self.scope_ids.add(scope.scope_id)
         if network is not None:
             self.plan.superscopes.setdefault(network, []).append(scope.scope_id)
 
@@ -905,7 +1039,7 @@ class _Interp:
             gen = "not_" + "_or_".join(c.name for c in names)
             for c in names:
                 self._ensure_global(c)
-            return _win._sanitize_class_name(gen), rules, combinator, True, {}
+            return self._guard_name(gen, True, tuple(c.name for c in names), context), rules, combinator, True, {}
         if len(names) == 1:
             c = names[0]
             return c.name, list(c.rules), c.combinator, c.negate, dict(c.options)
@@ -914,7 +1048,7 @@ class _Interp:
         for c in names:
             self._ensure_global(c)
         gen = "_or_".join(c.name for c in names)
-        return _win._sanitize_class_name(gen), rules, "any", False, {}
+        return self._guard_name(gen, False, tuple(c.name for c in names), context), rules, "any", False, {}
 
     def _ensure_global(self, cdef: _ClassDef) -> None:
         """A class referenced via member('…') must exist in Kea on its own."""
@@ -975,7 +1109,7 @@ class _Interp:
                     continue
                 code, raw = parsed
                 if code == 12:
-                    hostname = raw
+                    hostname = raw.lossy if isinstance(raw, _win.HexValue) else raw
                 elif code == 61:
                     has_client_id = True
                 else:
@@ -1030,14 +1164,12 @@ class _Interp:
             self.pending_hosts.append(_PendingHost(res, line))
 
     def place_pending_hosts(self) -> None:
+        index = _win.NetIndex(32)  # (Q286 JZ) not every subnet for every host
+        for scope in self.plan.scopes:
+            net = ipaddress.IPv4Network(f"{scope.scope_id}/{_win._prefix_len(scope.subnet_mask)}", strict=False)
+            index.add(net, scope)
         for ph in self.pending_hosts:
-            target = None
-            addr = ipaddress.IPv4Address(ph.reservation.ip)
-            for scope in self.plan.scopes:
-                net = ipaddress.IPv4Network(f"{scope.scope_id}/{_win._prefix_len(scope.subnet_mask)}", strict=False)
-                if addr in net:
-                    target = scope
-                    break
+            target = index.holding(int(ipaddress.IPv4Address(ph.reservation.ip)))
             if target is None:
                 self.warn(
                     f"host {ph.reservation.hostname or ph.reservation.mac} (line {ph.line}): fixed-address {ph.reservation.ip} is in no declared subnet — not imported"
@@ -1053,9 +1185,8 @@ class _Interp:
             self.warn(f"line {line}: class needs a name and a block — skipped")
             return
         source_name = words[1]
-        name = source_name
-        if not _auth.valid_class_name(name):
-            name = _win._sanitize_class_name(name)
+        name = self.class_names.get(source_name) or _win._sanitize_class_name(source_name)
+        if name != source_name and source_name not in self.classes:
             self.warn(f"line {line}: class {source_name!r} renamed to {name!r} for Kea")
         if source_name in self.classes:
             self.warn(f"line {line}: class {source_name!r} declared twice — the second is skipped")
@@ -1085,7 +1216,11 @@ class _Interp:
                     cdef.options[parsed[0]] = parsed[1]
             elif kw == "filename":
                 if len(cw) > 1:
-                    cdef.options[67] = cw[1]
+                    value, problem = option_value(c.head[1:2])
+                    if problem:
+                        self.warn(f"class {source_name} (line {c.line}): filename: {problem}")
+                    else:
+                        cdef.options[67] = value
             elif kw == "next-server":
                 self.warn(
                     f"class {source_name} (line {c.line}): per-class next-server is not imported — set it on the subnet"
@@ -1121,11 +1256,12 @@ class _Interp:
 def parse_config(data: bytes) -> Plan:
     """dhcpd.conf bytes -> a Plan. Never raises on odd input; every
     construct Jen can't map is a warning line with its source line."""
-    text = data.decode("utf-8", errors="replace")
+    text = data.decode("utf-8-sig", errors="replace")  # (Q286 JZ) a byte order mark is not part of the first statement
     toks, comments = tokenize(text)
     stmts, syntax_warnings = parse_statements(toks)
     interp = _Interp(comments)
     interp.plan.warnings.extend(syntax_warnings)
+    interp.name_classes(stmts)
     interp.walk(stmts, interp.global_ctx, None, "global")
     return interp.finish()
 
@@ -1136,7 +1272,7 @@ def parse_config(data: bytes) -> Plan:
 def parse_leases(data: bytes) -> dict[str, dict]:
     """{ip: {"state", "mac"}} — the LAST declaration for an address wins,
     which is how dhcpd itself reads its append-only leases file."""
-    text = data.decode("utf-8", errors="replace")
+    text = data.decode("utf-8-sig", errors="replace")
     toks, _comments = tokenize(text)
     stmts, _warnings = parse_statements(toks)
     out: dict[str, dict] = {}

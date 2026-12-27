@@ -10,11 +10,25 @@ item below. The previous page, covering everything since 7.2.0 through
 the 7.3.0 baseline, is archived at
 [`docs/release-history/upgrading-7.2.0-to-7.3.0.md`](release-history/upgrading-7.2.0-to-7.3.0.md).
 
+## 7.4.0-beta.5: who sees a global reservation, a daemon you stopped stays stopped, and imports reach every server
+
+One step (7.4.0-beta.5). It adds no core migration and no sudoers line, and Kea host helper build 27. Seven bundled plugin releases ship with it (IPAM Lite 1.10.1, Presence 1.4.1, Wake & Actions 1.4.1, Local DNS Sync 1.3.4, Host Watchdog 1.3.3, Network Discovery 1.5.1, Switch Port Locator 1.2.1); an install updates them with Jen. What to do and what you may notice:
+
+- **Press Update helper** (Settings, Kea, SSH) on each Kea host, for build 27. Build 27 lets Jen put an investigation logger back without ever starting a daemon you stopped. A host on an older helper is still asked whether the daemon runs, but a stop that lands between that question and the restart is closed only by build 27.
+- **On a Kea host with only the legacy sudoers line, Jen no longer restarts kea-dhcp4** when investigation logging ends and a reload does not take. The documented line grants `try-restart` for kea-dhcp6 and not for kea-dhcp4. The file is restored; restart the daemon yourself when you want it.
+- **The newer of two copies of a plugin runs.** A copy you installed from Settings, Plugins that is older than the one Jen ships is left in place and not loaded, and the page says so. Presence adds one table (its migration 5).
+- **Going back to 7.3.2:** if IPAM Lite has entries in IPv6 subnets, delete them first. 7.3.2 and the plugins of its time read them as entries of the IPv4 subnet with the same number.
+- **The global reservation fix is in Jen, not in the plugin alone.** IPAM Lite 1.10.1 on an older Jen still shows the holder, so update Jen.
+- **An import is now written to every server that is not Read-only, or to none.** Reservations that could not be added wait on the page of waiting imports for thirty minutes, and a restart of Jen forgets them.
+- **If you delete subnets, their ids now leave the subnet lists of accounts and API keys.** Lists that already hold the id of a subnet you deleted before are not changed; look at them if you have added subnets back with old ids.
+- **A Kea host whose clock is ahead** is counted once per refusal again. More than fifteen hours ahead it is counted short, and the Problems card says so.
+- **More than one HA pair on one Jen is not supported**, and the Servers page now says so.
+
 ## 7.4.0-beta.4: Explain, Trace, Problems and investigation logging for DHCPv6, the IPv6 importers, and plugins that know IPv6
 
-Four steps (7.4.0-beta.4). It adds migration 47 (automatic: `client_problems` gains a DUID and a wider address column, no row is touched), Kea host helper build 26 and no sudoers line. Six bundled plugin releases ship with it (IPAM Lite 1.10.0, Wake & Actions 1.4.0, Presence 1.4.0, Network Discovery 1.5.0, Local DNS Sync 1.3.3, Host Watchdog 1.3.2); an install updates them with Jen. What to check, and what you may notice:
+Three steps (7.4.0-beta.4). It adds migration 47 (automatic: `client_problems` gains a DUID and a wider address column, no row is touched), Kea host helper build 26 and no sudoers line. Six bundled plugin releases ship with it (IPAM Lite 1.10.0, Wake & Actions 1.4.0, Presence 1.4.0, Network Discovery 1.5.0, Local DNS Sync 1.3.3, Host Watchdog 1.3.2); an install updates them with Jen. What to check, and what you may notice:
 
-- **A reservation 7.4.0-beta.3 imported into a hosts database with a text option that holds a comma or a backslash reaches clients wrong, and this release does not repair it.** Delete the reservation's option and set it again, or import the reservation again; the CHANGELOG entry says how to find them.
+- **A reservation 7.4.0-beta.3 imported into a hosts database with a text option that holds a comma or a backslash reaches clients wrong, and this release does not repair it.** Importing the file again does not repair it (a subnet already in Kea is skipped with its reservations), and Edit reservation has no field for the option. A superadmin can list the affected DHCPv4 reservations at `/tools/explain/reservation-text` (7.4.0-beta.5 and later); change them with Kea's own reservation commands, or delete that subnet's reservations and the subnet and import again. An install that never ran beta.3 can still have a text with a comma that 7.3.2 imported into a hosts database, which Kea cuts at the comma; the list shows those too.
 - **Update the Kea host helper to build 26** (Settings, Kea, SSH, Update helper; the by-hand lines are in the admin guide). An install whose `kea-dhcp4.conf` has no `loggers` entry could not turn investigation logging off on an older helper; build 26 restores such a file as it was. From build 26 a daemon you stopped is left stopped when a session ends.
 - **Over Live API, a change whose answer was lost is asked of the daemon and finished at once when the daemon runs it.** Where it cannot be proved, the server reads NOT PROVED and its line says what Jen read and whether Settle it now or a restore from Config history is the way out.
 - **An HA server whose partner is gone no longer reads healthy**, and the alert for the state in between is sent after fifteen seconds of it.

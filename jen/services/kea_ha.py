@@ -127,6 +127,18 @@ def ha_status(server: dict, service: str = "dhcp4") -> dict | None:
 
 #: (Q269, plan R36) The two states a pair rests in: both servers answer, or one answers for both. Anything else is a state on its way somewhere.
 STEADY_STATES = ("hot-standby", "load-balancing")
+#: (Q286, JW) The states in which a server takes part in answering clients, so that its own leases are the pair's: what the choice of the server Jen reads
+#: (`kea.get_active_kea_server`) takes before `waiting`, `syncing`, `ready`, `in-maintenance`, `backup` or a word Jen does not know. `communication-recovery`
+#: is load balancing's interim (it serves its own share), `partner-in-maintenance` answers everything, `terminated` keeps serving its own scopes.
+SERVING_STATES = (
+    "hot-standby",
+    "load-balancing",
+    "partner-down",
+    "passive-backup",
+    "communication-recovery",
+    "partner-in-maintenance",
+    "terminated",
+)
 
 
 #: (Q285; the pass on Q284, HN) Load balancing's own interim. With Kea's default `delayed-updates-limit` (100) a load-balancing server that loses its partner
@@ -186,14 +198,94 @@ def pair_works(members) -> bool:
     - `backup` is nobody's working backup. It is the state of a server that only receives leases: beside a hot-standby pair with one member dead it changes
       nothing, and by itself (the `passive-backup` server gone) it answers no client. D16 of Q284 counted it as healthy by name, and a passive-backup pair
       with its only answering server DEAD drew no banner and was green in Health (real kea-dhcp4 and kea-dhcp6 3.2.1, 6 of 6 new clients unanswered).
-    - A passive-backup pair works when EVERY member names its state and each is `passive-backup` or `backup`: Kea says nothing of the partner in this mode,
-      so a member that does not answer is the only sign there is.
+    - A passive-backup pair works when the `passive-backup` server answers and AT LEAST ONE `backup` is alive (Q286, KK: with two backups and one dead
+      the pair was said to have "no working backup" while the other held a copy), and no member names a state of any other mode. Kea says nothing of the
+      partner in this mode, so a member that does not answer is the only sign there is.
     """
     members = [(state or "", bool(unreachable)) for state, unreachable in members]
     if any(state in STEADY_STATES and not unreachable for state, unreachable in members):
         return True
     states = [state for state, _unreachable in members]
-    return "passive-backup" in states and all(state in ("passive-backup", "backup") for state in states)
+    return (
+        "passive-backup" in states
+        and "backup" in states
+        and all(state in ("", "passive-backup", "backup") for state in states)
+    )
+
+
+def member_answers(up, state, unreachable, kind="") -> bool:
+    """(Q286, JJ) May this member be answering clients? False only where Jen KNOWS it is not: it does not answer Jen (`up` False), its state is one that
+    answers nobody, or it is a steady state (or `communication-recovery`) without its partner and its own `scopes` say `NOBODY` (`kind`). A member that
+    answered with no state, or with a word Jen does not know, may be answering (True): nothing is claimed about it."""
+    if not up:
+        return False
+    if not state:
+        return True
+    if state in PARTNER_ASKED_STATES:
+        return not (unreachable and kind == NOBODY)
+    return state not in ("backup", "waiting", "syncing", "ready", "in-maintenance")
+
+
+def relationships(dhcp4_cfg) -> list[tuple]:
+    """(Q286, JK) The HA relationships one `Dhcp4` map names: for each, `(the peers' names, this-server-name, the set of (name, url))`. Empty for a map with
+    no HA hook or another shape."""
+    if not isinstance(dhcp4_cfg, dict) or not isinstance(dhcp4_cfg.get("hooks-libraries"), list):
+        return []
+    out = []
+    for lib in dhcp4_cfg["hooks-libraries"]:
+        if not isinstance(lib, dict) or str(lib.get("library", "")).rsplit("/", 1)[-1] != "libdhcp_ha.so":
+            continue
+        entries = (lib.get("parameters") or {}).get("high-availability") or []
+        for entry in entries if isinstance(entries, list) else []:
+            peers = entry.get("peers") if isinstance(entry, dict) else None
+            peers = [p for p in (peers if isinstance(peers, list) else []) if isinstance(p, dict)]
+            me = entry.get("this-server-name") if isinstance(entry, dict) else None
+            out.append(
+                (
+                    frozenset(str(p.get("name")) for p in peers),
+                    str(me) if me else "",
+                    frozenset((str(p.get("name")), str(p.get("url"))) for p in peers),
+                )
+            )
+    return out
+
+
+def _subnet_prefixes(dhcp4_cfg) -> frozenset:
+    nets = [dhcp4_cfg]
+    nets += [n for n in dhcp4_cfg.get("shared-networks") or [] if isinstance(n, dict)]
+    return frozenset(
+        str(s.get("subnet")) for n in nets for s in n.get("subnet4") or [] if isinstance(s, dict) and s.get("subnet")
+    )
+
+
+def unsupported_grouping(configs) -> bool:
+    """(Q286, JK) Does Jen hold, as one group, servers that are not one: more than one HA relationship, or an HA pair beside a server with no HA hook whose
+    subnets are other ones? `configs` is the `Dhcp4` map of each server whose config was read (a server that was not read is left out: nothing is claimed
+    about it). Jen reads one server and writes every one, and does not support either (not built).
+
+    Two relationships are seen where: a server has two of its own (a hub); the peers' names differ; two servers say they are the SAME peer (two pairs that
+    use Kea's default names); or two servers of one set of names share no `(name, url)` and hold other subnets. A pair whose two sides list each other by
+    different URLs and hold the same subnets is one."""
+    paired: list[tuple] = []  # (names, me, urls, subnets)
+    alone = []
+    for cfg in configs:
+        if not isinstance(cfg, dict) or not cfg:
+            continue
+        found = relationships(cfg)
+        if len(found) > 1:
+            return True
+        if not found:
+            alone.append(_subnet_prefixes(cfg))
+            continue
+        paired.append((*found[0], _subnet_prefixes(cfg)))
+    for at, (names, me, urls, subnets) in enumerate(paired):
+        for other_names, other_me, other_urls, other_subnets in paired[:at]:
+            if names != other_names or (me and me == other_me):
+                return True
+            if not urls & other_urls and subnets != other_subnets:
+                return True
+    held = [subnets for *_rest, subnets in paired]
+    return bool(held) and any(subnets not in held for subnets in alone)
 
 
 #: (Q284, GC) Which clients a server WITHOUT its partner answers, from its own `status-get` `scopes` (the scopes it serves now) beside the partner's
@@ -259,7 +351,11 @@ MISSED_LOOKS = 3
 #: answered, `at` a `time.monotonic()` stamp. Written ONLY by `look`, `miss_look` and `forget_look`, which only the alert loop calls
 #: (`alerts.check_ha4_in_the_loop`, `alerts.check_ha6_in_the_loop`); read by `reading`, which sends nothing. The suite resets it with `_reset_kea_health_cache`.
 _LAST_LOOK: dict = {}
-_LOOK_MAX_AGE_S = 90  # older than this is "nothing learned": a page never shows a stale reading (`kea._HA6_MAX_AGE_S`)
+#: Older than this is "nothing learned" to a READER (`reading`): a page never shows a stale state (`kea._HA6_MAX_AGE_S`). (Q286, KK) The loop itself has no
+#: such bound: its next look at a daemon is the next pass, however long the pass ran, and a pass that waited for several hosts that are off took 100 s, so
+#: that each look forgot the one before it and the interim was never told. A record holds `every`, the seconds between the last two looks (what a pass
+#: measured), and a reader allows twice that when it is more.
+_LOOK_MAX_AGE_S = 90
 
 
 def _now() -> float:
@@ -269,13 +365,27 @@ def _now() -> float:
     return time.monotonic()
 
 
+def max_age(got: dict, bound: float) -> float:
+    """(Q286, KK) How old a record of the alert loop may be for a reader: `bound`, or twice the seconds the loop was last measured to take between two looks."""
+    return max(bound, 2 * got.get("every", 0.0))
+
+
 def _remembered(server: dict, service: str) -> dict | None:
     import time
 
     got = _LAST_LOOK.get((server.get("id"), service))
-    if not got or (time.monotonic() - got["at"]) > _LOOK_MAX_AGE_S:
+    if not got or (time.monotonic() - got["at"]) > max_age(got, _LOOK_MAX_AGE_S):
         return None
     return got
+
+
+def _store(key, record: dict) -> None:
+    """Write the loop's record, with the measured pass: the seconds since this daemon's last record."""
+    import time
+
+    at = time.monotonic()
+    was = _LAST_LOOK.get(key)
+    _LAST_LOOK[key] = {**record, "at": at, "every": (at - was["at"]) if was else 0.0}
 
 
 def forget_look(server: dict, service: str = "dhcp4") -> None:
@@ -283,22 +393,27 @@ def forget_look(server: dict, service: str = "dhcp4") -> None:
     _LAST_LOOK.pop((server.get("id"), service), None)
 
 
+def forget_looks(service: str | None = None, keep=None) -> None:
+    """(Q286, KK) What the loop remembered of daemons it no longer asks: every one of `service` (IPv6 turned off), or of a server id that is not in `keep`
+    (removed from Jen). With no age bound on the loop's own memory, what ends a record is one of these and `forget_look`."""
+    for key in list(_LAST_LOOK):
+        if key[1] == service or (keep is not None and key[0] not in keep):
+            _LAST_LOOK.pop(key, None)
+
+
 def miss_look(server: dict, service: str = "dhcp4") -> None:
     """(Q285, IJ) The daemon is up and its `ha-heartbeat` named no state this pass (it did not answer in time): a look that learned nothing. What was
     remembered is kept, with the time the partner was first read unavailable, for `MISSED_LOOKS` such looks in a row; Q284 forgot it at the first, so beside
     a daemon that missed every second heartbeat the count began again each time and the interim was never told (72 s on a real pair, nothing)."""
-    import time
-
     key = (server.get("id"), service)
-    was = _remembered(server, service)
+    was = _LAST_LOOK.get(key)
     if not was:
-        _LAST_LOOK.pop(key, None)
         return
     misses = was.get("misses", 0) + 1
     if misses >= MISSED_LOOKS and not was.get("unreachable"):
         _LAST_LOOK.pop(key, None)
         return
-    _LAST_LOOK[key] = {**was, "misses": misses, "at": time.monotonic()}
+    _store(key, {**was, "misses": misses})
 
 
 def look(server: dict, state: str, service: str = "dhcp4") -> str | None:
@@ -313,30 +428,27 @@ def look(server: dict, state: str, service: str = "dhcp4") -> str | None:
       since the first look that read it; a look nobody answered neither restarts nor ends that time. Until then nothing is said. What `reading` shows is
       true from the first look.
     """
-    import time
-
     key = (server.get("id"), service)
     if state not in PARTNER_ASKED_STATES:
         _LAST_LOOK.pop(key, None)
         return state
-    was = _remembered(server, service)
+    was = _LAST_LOOK.get(key)  # (Q286, KK) the loop's own memory: no age bound (`_LOOK_MAX_AGE_S`)
     ha = ha_status(server, service)
-    at = time.monotonic()
     if ha is None:
         misses = (was.get("misses", 0) if was else 0) + 1
         kept = was or {"unreachable": state == RECOVERY_STATE, "answering": "", "first": None}
-        _LAST_LOOK[key] = {**kept, "misses": misses, "at": at}
+        _store(key, {**kept, "misses": misses})
         if misses >= MISSED_LOOKS and not kept["unreachable"]:
             return state
         return None
     if state != RECOVERY_STATE and not partner_unreachable(ha):
-        _LAST_LOOK[key] = {"unreachable": False, "answering": "", "first": None, "misses": 0, "at": at}
+        _store(key, {"unreachable": False, "answering": "", "first": None, "misses": 0})
         return state
     now = _now()
     first = was.get("first") if was and was.get("unreachable") else None
     if first is None:
         first = now
-    _LAST_LOOK[key] = {"unreachable": True, "answering": answering(ha), "first": first, "misses": 0, "at": at}
+    _store(key, {"unreachable": True, "answering": answering(ha), "first": first, "misses": 0})
     if now - first < INTERIM_SECONDS:
         return None
     return state if state == RECOVERY_STATE else state + PARTNER_UNAVAILABLE_SUFFIX
@@ -348,7 +460,8 @@ _NOT_ASKED = object()
 def reading(server: dict, service: str = "dhcp4", ha=_NOT_ASKED) -> dict:
     """(Q284, FI, D15) `{"unreachable": bool, "answering": str}` for one daemon, for a reader that shows it (the Servers page, Health, the REST list, the
     dashboard). With `ha` (a `status-get` the reader has just read, `ha_status`'s answer) that answer decides; with `ha` None ("Kea did not say") or not
-    given, it is what the alert loop last learned (`look`), and "nothing known" when it learned nothing in the last 90 seconds. Sends nothing."""
+    given, it is what the alert loop last learned (`look`), and "nothing known" when it learned nothing in the last 90 seconds (Q286: or in two passes
+    of the loop, when a pass is longer). Sends nothing."""
     if isinstance(ha, dict):
         return {"unreachable": partner_unreachable(ha), "answering": answering(ha)}
     got = _remembered(server, service)

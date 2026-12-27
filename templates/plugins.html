@@ -107,6 +107,9 @@
                 </div>
                 {% endif %}
                 {% endif %}
+                {% if p.get('installed_older') %}
+                <div class="u-15f77e">Bundled v{{ p.version }} is newer than the installed v{{ p.installed_older }} and is the one {% if p.enabled %}running{% else %}that would run{% endif %}.</div>
+                {% endif %}
                 {% if is_systemd_host and not p.bundled %}
                 {% if p.root_owned %}
                 <div style="margin-top:4px;font-size:10px;color:var(--success-ink);">{{ icon("lock") }} root-owned</div>

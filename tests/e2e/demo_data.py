@@ -473,6 +473,177 @@ def dashboard_prefs_v2() -> dict:
     }
 
 
+# ── (Q286, lane T) The same homelab's IPv6 side. Only the GUI tour turns it on
+# (tests/e2e/test_gui_tour.py): the journeys and the documentation screenshots
+# keep IPv6 off, so their pages are what they were. Two subnets carry the ids of
+# the IPv4 subnets they are paired with: an IPv6 id is a numbering of its own,
+# and the pages must say which family they mean. Addresses are 2001:db8::/32. ──
+SUBNETS6 = {
+    10: {"name": "Production v6", "cidr": "2001:db8:10::/64", "paired_subnet4_id": 10},
+    30: {"name": "IoT v6", "cidr": "2001:db8:30::/64", "paired_subnet4_id": 30},
+}
+LEASE6_COUNTS = {10: 8, 30: 4}
+#: the address and the key of the one reserved IPv6 client the tour opens (a DUID-LL of its own, no real hardware)
+FEATURED6_DUID = "00030001025a10000001"
+FEATURED6_ADDRESS = "2001:db8:10::10"
+FEATURED6_PREFIX = "2001:db8:1000::"
+FEATURED6_KEY = f"6~10~duid~{FEATURED6_DUID}"
+
+
+def duid6(n: int) -> str:
+    """The DUID of the n-th fictional IPv6 client (a DUID-LL with a locally administered MAC)."""
+    return f"00030001025a20{n:06x}"
+
+
+def leases6() -> list[dict]:
+    """The active IPv6 leases: the featured client first, then a handful in each subnet."""
+    rows = [
+        {
+            "address": FEATURED6_ADDRESS,
+            "duid": FEATURED6_DUID,
+            "subnet_id": 10,
+            "hostname": "nas-01",
+            "iaid": 1,
+            "lease_type": 0,
+            "prefix_len": 128,
+        }
+    ]
+    n = 0
+    for sid, count in LEASE6_COUNTS.items():
+        for i in range(count):
+            n += 1
+            rows.append(
+                {
+                    "address": f"2001:db8:{sid}::1{i:02x}",
+                    "duid": duid6(n),
+                    "subnet_id": sid,
+                    "hostname": HOSTNAMES[(n * 5) % len(HOSTNAMES)][0],
+                    "iaid": n + 1,
+                    "lease_type": 0,
+                    "prefix_len": 128,
+                }
+            )
+    rows.append(
+        {
+            "address": "2001:db8:1001::",
+            "duid": duid6(1),
+            "subnet_id": 10,
+            "hostname": "lab-pve-01",
+            "iaid": 100,
+            "lease_type": 2,
+            "prefix_len": 64,
+        }
+    )
+    return rows
+
+
+def reservations6() -> list[dict]:
+    return [
+        {
+            "duid": FEATURED6_DUID,
+            "subnet_id": 10,
+            "hostname": "nas-01",
+            "address": FEATURED6_ADDRESS,
+            "prefix": FEATURED6_PREFIX,
+        },
+        {"duid": duid6(3), "subnet_id": 30, "hostname": "cam-driveway", "address": "2001:db8:30::20", "prefix": ""},
+    ]
+
+
+def kea6_config() -> dict:
+    """The Dhcp6 section the demo kea-dhcp6 answers `config-get` with: the two subnets (one in a shared network), a delegated-prefix pool, options at
+    three levels, a client class and the loggers, so every IPv6 page has something to draw."""
+
+    def subnet(sid: int) -> dict:
+        base = f"2001:db8:{sid}::"
+        return {
+            "id": sid,
+            "subnet": SUBNETS6[sid]["cidr"],
+            "interface": "eth0",
+            "pools": [{"pool": f"{base}100 - {base}1ff"}],
+            "option-data": [{"name": "dns-servers", "code": 23, "data": "2001:db8:10::53"}],
+        }
+
+    first = subnet(10)
+    first["pd-pools"] = [{"prefix": "2001:db8:1000::", "prefix-len": 48, "delegated-len": 64}]
+    return {
+        "valid-lifetime": 7200,
+        "preferred-lifetime": 3600,
+        "renew-timer": 1800,
+        "rebind-timer": 2880,
+        "interfaces-config": {"interfaces": ["eth0"]},
+        "lease-database": {"type": "mysql", "name": "kea", "host": "127.0.0.1"},
+        "hosts-database": {"type": "mysql", "name": "kea", "host": "127.0.0.1"},
+        "hooks-libraries": [
+            {"library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_host_cmds.so"},
+            {"library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_lease_cmds.so"},
+        ],
+        "option-data": [{"name": "domain-search", "code": 24, "data": "home.example"}],
+        "client-classes": [{"name": "pxe-v6", "test": "option[16].exists"}],
+        "subnet6": [first],
+        "shared-networks": [{"name": "iot-wifi", "interface": "eth0", "subnet6": [subnet(30)]}],
+    }
+
+
+def seed6(conn) -> None:
+    """The IPv6 leases and reservations, into the Kea tables of jen_test (`lease6`, `hosts` + `ipv6_reservations`)."""
+    import ipaddress
+
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM lease6")
+        cur.execute("DELETE FROM ipv6_reservations")
+        cur.execute("DELETE FROM hosts WHERE dhcp6_subnet_id IS NOT NULL AND dhcp4_subnet_id IS NULL")
+        for lease in leases6():
+            cur.execute(
+                "INSERT INTO lease6 (address, duid, valid_lifetime, expire, subnet_id, pref_lifetime, lease_type, iaid, "
+                "prefix_len, hostname, hwaddr, state) VALUES (%s, %s, 7200, DATE_ADD(NOW(), INTERVAL 5 HOUR), %s, 3600, "
+                "%s, %s, %s, %s, NULL, 0)",
+                (
+                    ipaddress.IPv6Address(lease["address"]).packed,
+                    bytes.fromhex(lease["duid"]),
+                    lease["subnet_id"],
+                    lease["lease_type"],
+                    lease["iaid"],
+                    lease["prefix_len"],
+                    lease["hostname"],
+                ),
+            )
+        for res in reservations6():
+            cur.execute(
+                "INSERT INTO hosts (dhcp_identifier, dhcp_identifier_type, dhcp6_subnet_id, hostname) "
+                "VALUES (%s, 1, %s, %s)",
+                (bytes.fromhex(res["duid"]), res["subnet_id"], res["hostname"]),
+            )
+            host_id = cur.lastrowid
+            cur.execute(
+                "INSERT INTO ipv6_reservations (address, prefix_len, type, host_id) VALUES (%s, 128, 0, %s)",
+                (ipaddress.IPv6Address(res["address"]).packed, host_id),
+            )
+            if res["prefix"]:
+                cur.execute(
+                    "INSERT INTO ipv6_reservations (address, prefix_len, type, host_id) VALUES (%s, 64, 2, %s)",
+                    (ipaddress.IPv6Address(res["prefix"]).packed, host_id),
+                )
+    conn.commit()
+
+
+def seed_ipam6(cur) -> None:
+    """A few IPAM Lite entries of the IPv6 subnets (`family` 6): the prefix view lists them beside Kea's leases and reservations."""
+    cur.execute("DELETE FROM ipam_static_entries WHERE family=6")
+    rows = [
+        ("2001:db8:10::1", 10, "Core router", "Network", "static", None),
+        ("2001:db8:10::53", 10, "Resolver", "Network", "static", None),
+        (FEATURED6_ADDRESS, 10, "Rack NAS", "Storage", "static", FEATURED6_DUID),
+        ("2001:db8:30::5", 30, "Hub (planned)", "IoT", "planned", None),
+    ]
+    for ip, sid, label, owner, status, duid in rows:
+        cur.execute(
+            "INSERT INTO ipam_static_entries (ip, subnet_kind, subnet_id, family, label, owner, entry_status, is_static, duid) "
+            "VALUES (%s, 'kea', %s, 6, %s, %s, %s, 1, %s)",
+            (ip, sid, label, owner, status, duid),
+        )
+
+
 def seed(conn) -> None:
     """Write every row this module builds into `conn` (an already-connected,
     already-migrated jen_test database — jen_test serves as both jen_db and

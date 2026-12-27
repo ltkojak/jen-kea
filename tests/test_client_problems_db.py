@@ -101,6 +101,7 @@ def _clean(db):
         cur.execute("DELETE FROM client_problems")
         cur.execute(
             "DELETE FROM settings WHERE setting_key LIKE 'client_problems_wm:%' OR setting_key LIKE 'client_problems_clock:%' "
+            "OR setting_key LIKE 'client_problems_wm_%' OR setting_key LIKE 'client_problems_ahead%' "
             "OR setting_key = 'client_problems_dropped'"
         )
         cur.execute(

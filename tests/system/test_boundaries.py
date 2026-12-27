@@ -5379,6 +5379,13 @@ S43_CHANNEL = "s43-hook"
 S43_KEY_NAME = "s43-key"
 S43_RECORD = "alert_state:event:ha_states"  # alerts._HA_KNOWN: {key: [told, seen]}, the key being the server id and, for kea-dhcp6, `<id>:dhcp6`
 S43_BANNER = "This kea-dhcp6 HA pair currently has no working backup."  # templates/servers.html
+# (Q286, KH) the banner's SECOND sentence (jen/routes/servers.py `HAS_FAILED` / `IF_IT_FAILS`): which of the two stands there is what Q286's row JJ is about
+S43_HAS_FAILED = "The active kea-dhcp6 is not answering, and no server answers clients until Kea takes over."
+S43_IF_IT_FAILS = "If the active kea-dhcp6 fails right now, there is nothing to fail over to."
+# (Q286, KH) how long the survivor stays in `hot-standby` beside its stopped partner before Kea makes it `partner-down`. The alert loop tells the interim state
+# once it has been read for fifteen seconds (`kea_ha.INTERIM_SECONDS`); with the five seconds of `pass/q282/s2`'s recordings Kea always took over first, so this
+# scenario never met the interim it is about
+S43_MAX_RESPONSE_DELAY = 60000
 
 S43_CLEAN = """
 from jen.models import db
@@ -5396,8 +5403,8 @@ with app.app_context():
 
 
 def _s43_ha6_document(original, host, ips):
-    """kea-dhcp6's own document of `host` with the HA hook added as a hot-standby pair, the timings and `max-unacked-clients` 0 of `pass/q282/s2/docs/ha-dhcp6-hot-standby-mua0-*.json` (the run
-    FACTS G's timelines were measured on): the standby takes over about six seconds after the primary stops."""
+    """kea-dhcp6's own document of `host` with the HA hook added as a hot-standby pair, `max-unacked-clients` 0 and the heartbeat of `pass/q282/s2/docs/ha-dhcp6-hot-standby-mua0-*.json` (the run
+    FACTS G's timelines were measured on) but a `max-response-delay` of `S43_MAX_RESPONSE_DELAY`: the standby takes over about a minute after the primary stops, so the minute before it is the interim."""
     cfg = json.loads(original)
     cfg["Dhcp6"]["hooks-libraries"].append(
         {
@@ -5408,7 +5415,7 @@ def _s43_ha6_document(original, host, ips):
                         "this-server-name": S43_NAMES6[host],
                         "mode": "hot-standby",
                         "heartbeat-delay": 2000,
-                        "max-response-delay": 5000,
+                        "max-response-delay": S43_MAX_RESPONSE_DELAY,
                         "max-ack-delay": 1000,
                         "max-unacked-clients": 0,
                         "peers": [
@@ -5477,12 +5484,11 @@ def _s43_api(headers):
 def test_43_a_kea_dhcp6_ha_pair_is_shown_on_servers_health_and_the_rest_list_and_a_failover_is_alerted_beside_an_untouched_kea_dhcp4_pair(
     stack,
 ):
-    """INVARIANT (Q282, H): with IPv6 on, a kea-dhcp6 address on both hosts and kea-dhcp6 run as a hot-standby HA pair next to a kea-dhcp4 HA pair, (a) after the alert loop's passes the Servers page draws
+    """INVARIANT (Q282, H; Q286, KH): with IPv6 on, a kea-dhcp6 address on both hosts and kea-dhcp6 run as a hot-standby HA pair next to a kea-dhcp4 HA pair, (a) after the alert loop's passes the Servers page draws
     a `kea-dhcp6 HA` row of `hot-standby` on each server, Health's `kea6_ha_state` is ok, `/api/v1/servers` carries `kea6.ha_state` and the stored HA record holds `<id>:dhcp6` beside the kea-dhcp4 keys; (b) with
     kea-dhcp6 stopped on the primary, the survivor (the standby) reads `partner-down` from its own daemon, the Servers page shows it (and the banner for a kea-dhcp6 pair with no working backup), Health
-    says `warn` and names `kea-dhcp6 on kea-b`, the REST list says `partner-down`, and the webhook channel receives one or two `ha_failover` messages about `kea-b (kea-dhcp6)`, the LAST naming `partner-down` as the new state (two: first from
-    `hot-standby` to `hot-standby (partner unavailable)`, then from that to `partner-down`; one: from `hot-standby` to `partner-down`, the loop not having read the state between on `kea_ha.INTERIM_LOOKS` consecutive looks, which is
-    what this stack's `max-unacked-clients` 0 gives), none naming any other state and NONE about kea-a's kea-dhcp6, which is stopped; (Q284, H5) the list is read AGAIN after the pages have been waited for and thirty seconds more, and is
+    says `warn` and names `kea-dhcp6 on kea-b`, the REST list says `partner-down`, and the webhook channel receives two `ha_failover` messages about `kea-b (kea-dhcp6)`, first from
+    `hot-standby` to `hot-standby (partner unavailable)` (told while the standby still waits, `S43_MAX_RESPONSE_DELAY` long), then from that to `partner-down`, none naming any other state and NONE about kea-a's kea-dhcp6, which is stopped; (Q284, H5) the list is read AGAIN after the pages have been waited for and thirty seconds more, and is
     still that list: no repeat and no recovery that did not happen follows the first `partner-down` (`tests/system/s43_alerts.py`, tried against the product's own texts in `tests/test_q284_ha.py`); the scenario prints which of one
     or two it saw; the kea-dhcp4 pair never
     moved (its states by the daemons' own `status-get`, its two records in the HA record unchanged, and no alert of its own); (c) with kea-dhcp6 started again the survivor returns to `hot-standby`, the
@@ -5624,17 +5630,37 @@ def test_43_a_kea_dhcp6_ha_pair_is_shown_on_servers_health_and_the_rest_list_and
         st.dexec(st.KEA_A, "/usr/local/bin/keactl6", "stop")
         st.wait_for(lambda: not st.kea_answers("kea-a", st.KEA6_PORT), timeout=30, what="kea-dhcp6 on kea-a stopped")
         assert st.kea_answers("kea-a"), "the scenario's premise: kea-dhcp4 on kea-a still answers"
+
+        # (Q286, KH) the interim: the standby still reads `hot-standby` and answers nobody, the alert loop tells it once it has lasted fifteen seconds, and
+        # the banner says BOTH sentences - no working backup, and no server answers clients
+        move = s43_alerts.move
+        st.wait_for(
+            lambda: any(
+                x["alert_type"] == "ha_failover"
+                and "kea-b (kea-dhcp6)" in _s36_plain(x["message"])
+                and (move(x["message"]) or ("", ""))[1] == s43_alerts.INTERIM
+                for x in _s36_read(before)["rows"]
+            ),
+            timeout=S43_MAX_RESPONSE_DELAY / 1000,
+            interval=3,
+            what="the ha_failover of kea-b's kea-dhcp6 naming the interim state (partner unavailable)",
+        )
+        assert _s43_state6("kea-b") == "hot-standby", (
+            "the premise: Kea has not yet made the standby partner-down while the interim is read"
+        )
+        _rows, interim_page = _s43_servers_rows(web)
+        assert S43_BANNER in interim_page and S43_HAS_FAILED in interim_page and S43_IF_IT_FAILS not in interim_page, (
+            "INVARIANT: in the interim the Servers page says there is no working backup AND that no server answers clients until Kea takes over"
+        )
         st.wait_for(
             lambda: _s43_state6("kea-b") == "partner-down",
-            timeout=60,
+            timeout=120,
             interval=2,
             what="the surviving kea-dhcp6 of kea-b reading partner-down by its own status-get",
         )
         assert st.ha_state("kea-a") == "hot-standby" and st.ha_state("kea-b") == "hot-standby", (
             "INVARIANT: the kea-dhcp4 pair did not move when kea-dhcp6 stopped"
         )
-
-        move = s43_alerts.move
 
         def told_down():
             seen = _s36_read(before)
@@ -5661,10 +5687,9 @@ def test_43_a_kea_dhcp6_ha_pair_is_shown_on_servers_health_and_the_rest_list_and
             f"INVARIANT: every failover alert of this scenario names kea-dhcp6, none is kea-dhcp4's: {plain}"
         )
         interim = s43_alerts.INTERIM
-        assert [move(m) for m in about_b] in (
-            [("hot-standby", "partner-down")],
-            [("hot-standby", interim), (interim, "partner-down")],
-        ), f"INVARIANT: the alerts go from hot-standby to partner-down, over the interim state at most once: {about_b}"
+        assert [move(m) for m in about_b] == [("hot-standby", interim), (interim, "partner-down")], (
+            f"INVARIANT: the alerts go from hot-standby to the interim state and then to partner-down, each once: {about_b}"
+        )
         ok, saw = s43_alerts.failover(plain, "kea-b (kea-dhcp6)", "kea-a (kea-dhcp6)")
         assert ok, (
             f"INVARIANT: the failover is told as one alert or as two, and nothing is said of the stopped kea-dhcp6: {saw}"
@@ -5688,6 +5713,8 @@ def test_43_a_kea_dhcp6_ha_pair_is_shown_on_servers_health_and_the_rest_list_and
             ok = (
                 rows == ["partner-down"]
                 and S43_BANNER in text
+                and S43_IF_IT_FAILS in text
+                and S43_HAS_FAILED not in text
                 and check["status"] == "warn"
                 and "kea-dhcp6 on kea-b: partner-down" in check["detail"]
                 and api["kea-b"]["kea6"]["ha_state"] == "partner-down"
@@ -5731,8 +5758,9 @@ def test_43_a_kea_dhcp6_ha_pair_is_shown_on_servers_health_and_the_rest_list_and
         )
 
         def returned():
-            seen = _s36_read(before)
-            _s, record_now = _s43_record(before)
+            # one read, one transaction: the rows and the record are of the same moment. Read one after the other, an alert sent between the two left the record
+            # saying `hot-standby` beside a list that did not yet hold the alert which made it say so
+            seen, record_now = _s43_record(before)
             told = [
                 _s36_plain(x["message"])
                 for x in seen["rows"]
@@ -6079,3 +6107,75 @@ def test_45_the_kea_host_puts_kea_dhcp6s_investigation_logging_back_at_the_deadl
         with contextlib.suppress(Exception):
             st.wait_jen_healthy(timeout=180)
         _s44_end(web is not None)
+
+
+# ── 46. (Q286, KH) try-restart, which no proof run had ever made the helper issue: a reload that does not take, and a daemon that is stopped ─────────
+S46_DECOY = "/run/jen-decoy-mainpid"  # read by the `systemctl` stand-in (tests/system/compose/kea-node/systemctl)
+
+
+def _s46_running():
+    return st.dexec(st.KEA_A, "pgrep", "-x", "kea-dhcp4", check=False).stdout.split()
+
+
+def test_46_the_kea_hosts_restore_restarts_a_running_daemon_with_try_restart_when_the_reload_does_not_take_and_leaves_a_stopped_one_stopped(
+    stack,
+):
+    """INVARIANT (Q286, KH; INV-028): (a) investigation logging is on for kea-dhcp4 of kea-a and the SIGHUP of the host's restore never reaches the daemon
+    (the `systemctl` stand-in names a decoy process as the unit's main process while `S46_DECOY` exists): the host asks the daemon, sees it still at DEBUG,
+    and restarts it with `systemctl try-restart` - the record says `how: restart`, the process is a new one and runs the logger of its file. Every restore
+    of every other scenario is a reload, so `try-restart` had run in no proof run. (b) the daemon is STOPPED by a person during a session: the host puts
+    the file back, records that nothing was to be told (`how: nothing`, `evidence: not-running`), spends no restart and starts nothing - after two more
+    ticks of the timer the daemon is still stopped."""
+    web = st.Web().login()
+    _s_enable_investigation_logging(web)
+    assert _s46_running(), "kea-dhcp4 is running on kea-a"
+    try:
+        # (a) the reload that does not take
+        _s19_on(web)
+        before = _s46_running()
+        st.sh(
+            st.KEA_A, f"setsid sh -c 'trap \"\" HUP; exec sleep 900' >/dev/null 2>&1 & echo $! > {S46_DECOY}"
+        )  # the decoy outlives the SIGHUP meant for the daemon
+        _s19_deadline_passes()
+
+        def restarted():
+            state = _s19_state()
+            logger = _s19_logger()
+            return state and state["restored_at"] and logger["severity"] != "DEBUG" and not logger["marker"] and state
+
+        state = st.wait_for(restarted, timeout=150, interval=3, what="the Kea host to restore the logger by a restart")
+        assert (state["how"], state.get("restarts")) == ("restart", 1), (
+            f"INVARIANT: the host used its one try-restart: {state}"
+        )
+        assert _s46_running() and _s46_running() != before, (
+            "INVARIANT: the daemon is running again, and it is a new process"
+        )
+        assert '"jen-investigation"' not in st.kea_conf_bytes(st.KEA_A)
+        _s19_jen_back_and_clean(web)
+
+        # (b) the daemon stopped during a session
+        web = st.Web().login()
+        _s19_on(web)
+        st.dexec(st.KEA_A, "/usr/local/bin/keactl", "stop")
+        assert not _s46_running(), "the premise: kea-dhcp4 is stopped"
+        _s19_deadline_passes()
+
+        def closed():
+            state = _s19_state()
+            return state and state["restored_at"] and state
+
+        state = st.wait_for(
+            closed, timeout=60, interval=2, what="the Kea host to close the session of a stopped daemon"
+        )
+        assert (state["how"], state["evidence"], state.get("restarts", 0)) == ("nothing", "not-running", 0), state
+        time.sleep(12)  # two more ticks of the timer (5 s each)
+        assert not _s46_running(), "INVARIANT: a stopped daemon stays stopped: nothing started it"
+        assert '"jen-investigation"' not in st.kea_conf_bytes(st.KEA_A), "the file was put back all the same"
+    finally:
+        st.sh(
+            st.KEA_A, f"kill $(cat {S46_DECOY}) 2>/dev/null; rm -f {S46_DECOY}", check=False
+        )  # the decoy alone: the timer sleeps too
+        st.dexec(st.KEA_A, "/usr/local/bin/keactl", "start", check=False)
+        with contextlib.suppress(Exception):
+            web = st.Web().login()
+            web.post("/servers/1/investigation-logging/off", data={"back": "servers"}, page="/servers")

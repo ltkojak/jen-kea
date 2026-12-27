@@ -153,6 +153,33 @@ def _JEN_VERSION():
     return JEN_VERSION
 
 
+def _end_restart_notes(attention, statuses):
+    """(Q286, KY) A "did not restart" note ends when the daemon is found running AGAIN - started by hand, not only by Jen's button: its `status-get` says it has been up for less time than the
+    note is old. A daemon that never stopped (still on the old configuration) has been up longer and keeps its note."""
+    from datetime import datetime, timezone
+
+    by_id = {s["server"].get("id"): s["server"] for s in statuses}
+    ended = False
+    for i in (attention or {}).get("incidents", []):
+        server, service = by_id.get(i.get("server_id")), i.get("service")
+        if i.get("category") != "config-restart-failed" or server is None:
+            continue
+        if not (service == "dhcp4" or (service == "dhcp6" and __kea6.is_ipv6_enabled())):
+            continue
+        try:
+            age = (datetime.now(timezone.utc) - datetime.fromisoformat(i.get("at"))).total_seconds()
+        except (TypeError, ValueError):
+            continue
+        reply = __kea.kea_command("status-get", service=service, server=server, timeout=3)
+        uptime = (reply.get("arguments") or {}).get("uptime") if reply.get("result") == 0 else None
+        if isinstance(uptime, int) and uptime < age:
+            ended = (
+                bool(__changeset.resolve_attention(server["id"], service, categories=("config-restart-failed",)))
+                or ended
+            )
+    return __changeset.attention() if ended else attention
+
+
 @bp.route("/servers")
 @login_required
 @diagnostic_surface(subject="client")
@@ -257,6 +284,7 @@ def servers():
             s["is_active"] = True
         else:
             s["is_active"] = False
+    attention = _end_restart_notes(__changeset.attention(), statuses)
     history_allowed = current_user.all_subnets
     history_counts = {s["server"]["id"]: __rev.count(s["server"]["id"]) for s in statuses} if history_allowed else {}
 
@@ -264,6 +292,7 @@ def servers():
     # worth the extra round trips on a genuine multi-server deployment;
     # a single-server install never has an HA hook to report.
     compare_rows = []
+    dhcp4_maps: list = []
     if not single_server:
         for s in statuses:
             if s["up"]:
@@ -273,6 +302,8 @@ def servers():
                     (cfg_result.get("arguments") or {}).get("Dhcp4", {}) if cfg_result.get("result") == 0 else {}
                 )
                 s["ha_config"] = __ha.ha_config(dhcp4_cfg)
+                # (Q286, JK) kept out of the row the template gets: a Kea config holds passwords
+                dhcp4_maps.append(dhcp4_cfg)
                 # (Q282) kea-dhcp6's own status block, read only for a server whose kea-dhcp6 named an HA state a moment ago (`status-get` of service dhcp6)
                 # (Q283, R3) and only for a server that is up: a server that does not answer is not asked, for a view waits ten seconds on every question
                 s["ha6_status"] = __ha.ha_status(s["server"], "dhcp6") if s.get("ha6_member") else None
@@ -307,11 +338,18 @@ def servers():
     # whose every member names its state. `backup` is nobody's working backup: counted by name it kept the banner away from a pair whose only answering
     # server was dead.
     # (Q285, IN) and the banner's second sentence is about what IS: over a standby that answers nobody, "if the active server fails" has already happened.
+    # (Q286, JJ) the question is asked of EVERY member: a standby that answers nobody beside a primary that answers is what a standby is (a cut HA link
+    # said "no server answers clients" while the primary answered every one). And where nobody answers and no server said Kea will take over, say that.
     IF_IT_FAILS = "If the active {what} fails right now, there is nothing to fail over to."
     HAS_FAILED = "The active {what} is not answering, and no server answers clients until Kea takes over."
+    NOBODY_ANSWERS = "No {what} that Jen can reach is answering clients."
 
-    def _after(kinds, what):
-        return (HAS_FAILED if __ha.NOBODY in kinds else IF_IT_FAILS).format(what=what)
+    def _after(members, what):
+        """`members` is `(may be answering, kind)` for every member: `kea_ha.member_answers` and `kea_ha.answering`."""
+        members = list(members)
+        if any(answers for answers, _kind in members):
+            return IF_IT_FAILS.format(what=what)
+        return (HAS_FAILED if __ha.NOBODY in {k for _a, k in members} else NOBODY_ANSWERS).format(what=what)
 
     def _said(state, unreachable):
         return state + (__ha.PARTNER_UNAVAILABLE_SUFFIX if unreachable and state in __ha.STEADY_STATES else "")
@@ -345,15 +383,44 @@ def servers():
         reported6 = {_said(s["ha6_state"], s.get("ha6_partner_unreachable")) for s in statuses if s.get("ha6_state")}
         ha6_degraded_reason = f"reported state: {', '.join(sorted(reported6))}"
 
+    # (Q286, JK) servers of more than one HA relationship, or a pair beside a server with other subnets, are read as one group: said, not supported
+    ha_ungrouped = not single_server and __ha.unsupported_grouping(dhcp4_maps)
+
     return render_template(
         "servers.html",
         statuses=statuses,
+        ha_ungrouped=ha_ungrouped,
         single_server=single_server,
         ha_mode=ha_mode,
         ha_degraded=ha_degraded,
         ha_degraded_reason=ha_degraded_reason,
-        ha_degraded_after=_after({s.get("ha_answering") for s in statuses}, "server"),
-        ha6_degraded_after=_after({s.get("ha6_answering") for s in statuses}, "kea-dhcp6"),
+        ha_degraded_after=_after(
+            (
+                (
+                    __ha.member_answers(s["up"], s["ha_state"], s.get("ha_partner_unreachable"), s.get("ha_answering")),
+                    s.get("ha_answering"),
+                )
+                for s in statuses
+            ),
+            "server",
+        ),
+        ha6_degraded_after=_after(
+            (
+                (
+                    __ha.member_answers(
+                        # kea-dhcp6 has no `up` of its own in the status row: the last probe of it says it (nothing is asked)
+                        __kea6.cached_kea6_health(s["server"])["up"] is not False,
+                        s.get("ha6_state"),
+                        s.get("ha6_partner_unreachable"),
+                        s.get("ha6_answering"),
+                    ),
+                    s.get("ha6_answering"),
+                )
+                for s in statuses
+                if ha6_degraded and s.get("ha6_member") is not False
+            ),
+            "kea-dhcp6",
+        ),
         ha6_degraded=ha6_degraded,
         ha6_degraded_reason=ha6_degraded_reason,
         ha6_shown=any(s.get("ha6_state") for s in statuses),
@@ -362,7 +429,7 @@ def servers():
         history_counts=history_counts,
         ha_actions=__ha.HA_ACTIONS,
         compare_rows=compare_rows,
-        changeset_attention=__changeset.attention(),
+        changeset_attention=attention,
         recovery_record_unreadable=current_user.role == "superadmin" and __changeset.note_state() == "malformed",
         # (Q283) {server id: {"dhcp4": row, "dhcp6": row}}: each daemon of a server has a session of its own
         investigation=__inv.by_server(),
@@ -623,6 +690,12 @@ def investigation_logging_forget(server_id):
 @login_required
 @_admin_required
 def restart_kea_server(server_id):
+    # (Q286, KY) the daemon the form names: kea-dhcp4 unless it says kea-dhcp6 (which needs IPv6 on in Jen)
+    service = request.form.get("service", "dhcp4")
+    if service not in ("dhcp4", "dhcp6") or (service == "dhcp6" and not __kea6.is_ipv6_enabled()):
+        flash("That daemon cannot be restarted from here.", "error")
+        return redirect(url_for("servers.servers"))
+    what = "Kea" if service == "dhcp4" else "kea-dhcp6"
     server = next((s for s in extensions.KEA_SERVERS if s["id"] == server_id), None)
     if not server:
         flash("Server not found.", "error")
@@ -633,13 +706,13 @@ def restart_kea_server(server_id):
     try:
         # v5.11.0 — via jen.services.kea_host (helper op `service`, or the
         # legacy dual-name systemctl). Both unit names are tried inside it.
-        res = __host.service_action(server, "dhcp4", "restart")
+        res = __host.service_action(server, service, "restart")
         if res.get("waited"):
-            flash(__host.waited_sentence(server["name"], "kea-dhcp4", res["waited"]), "warning")
+            flash(__host.waited_sentence(server["name"], f"kea-{service}", res["waited"]), "warning")
         if res["ok"]:
-            flash(f"Kea restarted on {server['name']}.", "success")
-            __changeset.resolve_attention(server_id, "dhcp4", categories=("config-restart-failed",))
-            __user.audit("RESTART_KEA", server["name"], "Remote restart via jen-kea-helper")
+            flash(f"{what} restarted on {server['name']}.", "success")
+            __changeset.resolve_attention(server_id, service, categories=("config-restart-failed",))
+            __user.audit("RESTART_KEA", server["name"], f"Remote restart via jen-kea-helper ({service})")
         else:
             flash(f"Restart failed on {server['name']}: {res['detail']}", "error")
     except Exception as e:
@@ -1198,6 +1271,9 @@ def _restore_over_api(server, server_id, rev_id, service, cfg, back):
                 flash("Jen could not record that the daemon is unproved; check it on the host.", "warning")
         return back
     __changeset.resolve_attention(server_id, service, categories=("config-api-unverified", "config-restart-failed"))
+    __changeset.settled(
+        server, service, None
+    )  # (Q286, KU) a restore over the API puts the daemon where it was asked: the unproved change is over
     flash(
         f"Restored revision #{rev_id} to {name} over the API; no restart was needed (the daemon runs digest {str(res.get('sha256') or '')[:12]}).",
         "success",

@@ -27,13 +27,7 @@
     </form>
 </div>
 
-<div class="alert alert-info">
-    {{ icon("info") }} Nothing is written to Kea at upload. The review step lists every subnet, pool, reservation and class Jen
-    would create, and every statement it cannot map, with its line number. Preview then asks Kea to test the result
-    and shows a diff before anything changes. This only ever touches the kea-dhcp6 config of
-    <strong>{{ import_target_name }}</strong>{% if import_target_named %}, the first server that takes changes{% endif %}{% if import_target_transport == 'api' %} (live over its API, no restart){% elif import_target_transport == 'file' %} (its file is rewritten and kea-dhcp6 is restarted){% endif %}.
-    If you run an HA pair, sync the change to the partner the way you already do.
-</div>
+{% with what='kea-dhcp6 config', daemon='kea-dhcp6', intro='Nothing is written to Kea at upload. The review step lists every subnet, pool, reservation and class Jen would create, and every statement it cannot map, with its line number. Preview then asks Kea to test the result and shows a diff before anything changes.' %}{% include '_import_where.html' %}{% endwith %}
 
 <div class="alert alert-warning">
     {{ icon("triangle-alert") }} What maps: <code>subnet6</code>, <code>range6</code> (two addresses, or a prefix), <code>prefix6</code>

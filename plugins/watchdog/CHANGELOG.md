@@ -1,12 +1,20 @@
 # Host Watchdog Plugin — Changelog
 
+## [1.3.3] - 2026-12-26
+
+A documentation release: the code is that of 1.3.2 apart from comments. `requires_jen` (7.4.0) and `plugin_api` (3) are unchanged. No migration.
+
+### Corrected: the two plugins cannot be updated in either order
+
+The entry for 1.3.2 said that this plugin and IPAM Lite could be updated in either order. That holds for this version with an older IPAM Lite, not the other way about: a copy of this plugin from before 1.3.2 reads IPAM Lite 1.10.0's IPv6 entries as entries of the IPv4 subnet with the same number. Update this plugin before IPAM Lite 1.10.0, or at the same time. A copy installed from Settings, Plugins that is older than the one Jen ships no longer runs in its place from Jen 7.4.0-beta.5: the newer of the two is loaded.
+
 ## [1.3.2] - 2026-12-25
 
 The host picker's read of IPAM Lite's entries names its family. `requires_jen` (7.4.0) and `plugin_api` (3) are unchanged. No migration.
 
 ### Fixed: an IPAM entry of an IPv6 subnet is not offered as a host of an IPv4 subnet
 
-From IPAM Lite 1.10.0 its table also holds entries of IPv6 subnets. An IPv6 subnet id and an IPv4 subnet id are two numberings, and the Add Target picker judges each IPAM entry by its subnet id as an IPv4 one: with IPAM Lite 1.10.0 installed, an entry for an address in IPv6 subnet 1 would have been offered to anyone who may see IPv4 subnet 1. The read now asks for `family = 4`. An IPAM Lite before 1.10.0 has no such column and holds IPv4 only; there the read is the one it always was, so the two plugins can be updated in either order. The picker's IPv6 hosts still come from Kea's IPv6 reservations, as in 1.3.0.
+From IPAM Lite 1.10.0 its table also holds entries of IPv6 subnets. An IPv6 subnet id and an IPv4 subnet id are two numberings, and the Add Target picker judges each IPAM entry by its subnet id as an IPv4 one: with IPAM Lite 1.10.0 installed, an entry for an address in IPv6 subnet 1 would have been offered to anyone who may see IPv4 subnet 1. The read now asks for `family = 4`. An IPAM Lite before 1.10.0 has no such column and holds IPv4 only; there the read is the one it always was. (Corrected in 1.3.3: that does not let the two be updated in either order. Update this plugin before IPAM Lite 1.10.0 or at the same time, because an earlier copy of this plugin reads IPAM's IPv6 entries as IPv4 ones.) The picker's IPv6 hosts still come from Kea's IPv6 reservations, as in 1.3.0.
 
 ## [1.3.1] - 2026-12-20
 

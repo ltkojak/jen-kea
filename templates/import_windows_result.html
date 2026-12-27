@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Import Complete{% endblock %}
+{% block title %}{{ 'Import Complete' if complete else 'Import Not Complete' }}{% endblock %}
 {% block content %}
 <div class="page-header">
-    <h1>{{ icon(src.icon, "ico-lg") }} Import Complete</h1>
+    <h1>{{ icon(src.icon, "ico-lg") }} {{ 'Import Complete' if complete else 'Import Not Complete' }}</h1>
     <p>Here's what happened.</p>
 </div>
 
@@ -15,11 +15,13 @@
     </ul>
 </div>
 
-{% if restart_failed %}
+{% if waiting %}
 <form method="post" action="{{ url_for(src.retry_endpoint, source=src.key) }}" class="u-cccfa4">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="plan_id" value="{{ plan_id }}">
     <button type="submit" class="btn btn-primary">Add the reservations now</button>
 </form>
+<p class="form-hint">You can come back to this later from the <a href="{{ url_for('subnets.import_waiting') }}">waiting imports page</a>.</p>
 {% endif %}
 <a href="{{ url_for('subnets.subnets') }}" class="btn btn-primary">← Back to Subnets</a>
 {% endblock %}

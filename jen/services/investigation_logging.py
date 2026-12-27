@@ -211,6 +211,7 @@ _ENTRY_STR_FIELDS = (
     "log_path",
     "damaged_marker",
     "conf",
+    "not_restarted",
 )
 _ENTRY_BOOL_FIELDS = (
     "armed",
@@ -221,6 +222,7 @@ _ENTRY_BOOL_FIELDS = (
     "restarted",
     "restore_restarted",
     "deadline_malformed",
+    "outside_unit",
 )
 
 
@@ -451,6 +453,9 @@ def _row(key, entry: dict, now: datetime) -> dict:
         "ssh_host": entry.get("ssh_host", ""),
         "kea_conf": entry.get("kea_conf", ""),
         "stuck": stuck,
+        # (Q286, JN, KD) the sentence of a restore step that restarted nothing, and whether it found the daemon running beside its unit
+        "not_restarted": entry.get("not_restarted", ""),
+        "outside_unit": bool(entry.get("outside_unit")),
         # fixup 4: the bound on the daemon step, the API-vs-SSH contradiction, and whether a PERSON has to act
         "reload_tries": tries,
         "restarted": restarted,
@@ -516,6 +521,8 @@ def hand_text(e: dict) -> str:
             "over SSH (ssh_host) - api_url and ssh_host may not be the same Kea. The config file there is back as it was, but the Kea on that host was "
             f"asked to read the DEBUG file and may still be running DEBUG 55: {by_hand_daemon(e)}"
         )
+    if e.get("not_restarted"):
+        return e["not_restarted"]
     if e.get("exhausted"):
         tried = (
             f"reloaded {RELOAD_TRIES} times and restarted once"
@@ -768,21 +775,79 @@ def _record_daemon_after_reload(server: dict) -> None:
 
 #: (Q285; the pass on Q284, HS) what `systemctl is-active` says of a unit nobody runs: stopped by a person, or ended by itself
 UNIT_STOPPED_STATES = ("inactive", "failed")
+#: (Q286, JN) the verb of a restore's restart. `systemctl try-restart` restarts a daemon that runs and starts nothing, however late its operator stops it
+RESTORE_RESTART = "try-restart"
+
+#: (Q286, JN) said when the Kea host did not say that the unit runs: nothing is restarted, the restore is not proved, and this is what a person does
+NOT_PROVED = (
+    "{name}: the logger is back in the file and nothing was restarted: the Kea host did not say that the unit of {daemon} is running ({said}), and a restart "
+    "would start a stopped daemon. The restore is not proved. On the Kea host run `systemctl status isc-{daemon}-server` (`{daemon}-server` on the "
+    "distribution's own package): if it runs, `sudo systemctl try-restart` it and then press Turn it off; if it is stopped, leave it, it reads the restored "
+    "file when it is started.{legacy}"
+)
+NOT_PROVED_LEGACY = (
+    " This host has no helper: under the legacy sudoers line Jen cannot ask about a stopped daemon, and has no try-restart for kea-dhcp4. Install the helper "
+    "(Settings → Kea → SSH → Update helper)."
+)
+#: (Q286, KD) said when the unit is stopped and a process of the daemon runs all the same (helper build 27's `outside_unit`)
+RUNS_OUTSIDE_UNIT = (
+    "{name}: the daemon runs outside its unit: systemd says the unit is {word}, and a process of {daemon} runs that systemd did not start. The logger is back "
+    "in the file; nothing was restarted or started, and the session stays open. Stop that process (and start the unit if you want it), or restart it the way "
+    "it was started."
+)
 
 
-def _unit_stopped(server: dict) -> str | None:
-    """(Q285; the pass on Q284, HS, HQ, decision 6) Is the daemon's unit NOT RUNNING, asked of the Kea host now? The unit's state ("inactive", "failed") when the host answers that,
-    else None - an active unit, a host that does not answer, a host with no unit: for those Jen's restart goes ahead as it always did. Asked immediately before every restart this
-    module issues: a restart STARTS a stopped unit, and a daemon its operator stopped is not started by a log level being put back (INV-028). Until this Q only the Kea host's own
-    restore asked, so Turn it off pressed twice, and a restore of a session the host held no record for, started the daemon and said it was "restarted to take the restore"."""
+def _unit_question(server: dict) -> tuple[str, str, str]:
+    """(Q285; the pass on Q284, HS, HQ; Q286, JN, KD) What the Kea host says of the daemon's unit NOW, as (verdict, the unit's word, how it was asked). "running": the unit
+    runs (`active`, `reloading`), and a restart may act on it. "stopped": it is `inactive` or `failed` - nothing is started by a log level being put back (INV-028).
+    "outside": stopped, and a process of the daemon runs all the same. "unproved": every other word, and no answer: nothing is restarted (until Q286 this went ahead with
+    the restart, which starts a stopped unit). The legacy path's `systemctl status` answers ok only for a unit that runs."""
     reply = _host.service_action(_srv(server), _svc(server), "status")
-    state = str(reply.get("state") or "") if isinstance(reply, dict) and reply.get("ok") else ""
-    return state if state in UNIT_STOPPED_STATES else None
+    reply = reply if isinstance(reply, dict) else {}
+    via = str(reply.get("via") or "")
+    if not reply.get("ok"):
+        return "unproved", "", via
+    state = str(reply.get("state") or "")
+    if via == "legacy" or state in _host.UNIT_RUNS_STATES:
+        return "running", state, via
+    if state in UNIT_STOPPED_STATES:
+        return ("outside" if reply.get("outside_unit") else "stopped"), state, via
+    return "unproved", state, via
+
+
+def _not_restarted(server: dict, verdict: str, word: str, via: str) -> dict:
+    """The answer of a daemon step that restarted nothing and proved nothing: `not_restarted` is the sentence, `outside_unit` says the daemon runs beside its unit."""
+    name, daemon = _name(server), _unit(_svc(server))
+    if verdict == "outside":
+        text = RUNS_OUTSIDE_UNIT.format(name=name, word=word, daemon=daemon)
+    else:
+        said = f'it said "{word}"' if word else "it gave no answer"
+        text = NOT_PROVED.format(
+            name=name, daemon=daemon, said=said, legacy=NOT_PROVED_LEGACY if via == "legacy" else ""
+        )
+    return {"ok": False, "mode": "", "lines": [text], "not_restarted": text, "outside_unit": verdict == "outside"}
 
 
 def _step_left_stopped(unit_state: str) -> dict:
     """The answer of a daemon step that found the unit stopped and issued nothing: `left_stopped` carries the unit's state for the caller, which ends the session."""
     return {"ok": True, "mode": "", "lines": [], "left_stopped": unit_state}
+
+
+def _restore_restart(server: dict) -> tuple[dict | None, dict]:
+    """THE restart of a restore (Q286, JN): every one this module issues to put a logger back goes through here. The unit is asked first, only a unit that runs is sent
+    anything, and what is sent is `try-restart`. Returns (the step's answer, {}) when nothing was restarted, else (None, the host's reply to the restart)."""
+    verdict, word, via = _unit_question(server)
+    if verdict == "stopped":
+        return _step_left_stopped(word), {}
+    if verdict != "running":
+        return _not_restarted(server, verdict, word, via), {}
+    reply = _host.service_action(_srv(server), _svc(server), RESTORE_RESTART)
+    if reply.get("not_started"):  # stopped between the question and the verb: the verb did nothing
+        word = str(reply.get("state") or "inactive")
+        if reply.get("outside_unit"):
+            return _not_restarted(server, "outside", word, via), {}
+        return _step_left_stopped(word), {}
+    return None, reply
 
 
 def _daemon_step(
@@ -826,10 +891,9 @@ def _daemon_step(
                     )
                 ],
             }
-        stopped = _unit_stopped(server)
-        if stopped is not None:
-            return _step_left_stopped(stopped)
-        restarted = _host.service_action(_srv(server), _svc(server), "restart")
+        step, restarted = _restore_restart(server)
+        if step is not None:
+            return step
         if restarted.get("ok"):
             _record_daemon_after_reload(
                 server
@@ -844,13 +908,12 @@ def _daemon_step(
             "mode": "",
             "lines": [
                 f"❌ The config was written but Kea did not take it: config-reload was refused ({refused}) and the restart failed "
-                f"({restarted.get('detail', 'no detail')}). The daemon is still running on its previous settings."
+                f"({restarted.get('detail', 'no detail')}). Check on the Kea host that the daemon runs."
             ],
         }
-    stopped = _unit_stopped(server)
-    if stopped is not None:
-        return _step_left_stopped(stopped)
-    restarted = _host.service_action(_srv(server), _svc(server), "restart")
+    step, restarted = _restore_restart(server)
+    if step is not None:
+        return step
     if restarted.get("ok"):
         _record_daemon_after_reload(server)  # (Q218 BH6 b, AC11)
         return {"ok": True, "mode": "restart", "lines": ["Kea was restarted."]}
@@ -858,7 +921,7 @@ def _daemon_step(
         "ok": False,
         "mode": "",
         "lines": [
-            f"❌ Kea did not restart ({restarted.get('detail', 'no detail')}). The daemon is still running as it was."
+            f"❌ Kea did not restart ({restarted.get('detail', 'no detail')}). Check on the Kea host that the daemon runs."
         ],
     }
 
@@ -1640,28 +1703,13 @@ def _restore_core(server: dict, record: dict, now: datetime | None, summary: str
             captured["raw_marker"] = _raw_marker_text(cfg, _svc(server))
         return _edit.clear_investigation_logging(cfg, now=now, **_kw(server))
 
-    # v5.68.0-beta.28 (Q163, found by the walk): for a daemon with no `config-reload` (or one whose API is silent) the restore folds a RESTART into the change set,
-    # and a restart that fails is rolled back - the marker is written back, the daemon restarted AGAIN - and the entry stays due. The sweep then did the same every
-    # minute: two restarts a minute of a production daemon whose unit will not start. `_daemon_phase` has always spent ONE restart per entry, "whether or not it
-    # worked"; this path now does too. A person pressing Turn off is the person's own act and is never held back.
+    # v5.68.0-beta.28 (Q163, found by the walk): a daemon with no `config-reload` (or one whose API is silent) is restored by ONE restart per entry, whether or not it
+    # worked, so that the sweep does not restart a production daemon whose unit will not start every minute. A person pressing Turn off is the person's own act.
+    # (Q286, JN) the write never carries that restart inside the change set any more (its verb was `restart`, which starts a stopped unit, and its rollback wrote DEBUG
+    # back): the file is written, and the restart is `_restore_restart`'s
     allow_restart = now is None or not (entry and entry.get("restore_restarted"))
-    # (Q285, HS) the restart folded into this write is Jen's own restart too: a daemon that cannot reload (a stopped one answers nothing, so it reads as one) is asked for its
-    # unit's state first, and a unit that does not run gets the file and no restart
-    left_stopped = _unit_stopped(server) if allow_restart and _reload_support(server) != "yes" else None
-    if left_stopped is not None:
-        allow_restart = False
-    result, use_reload, support = _change(server, mutate, summary, "", allow_restart=allow_restart)
-    folded = (not use_reload) and allow_restart  # the change set restarted the daemon inside the write
+    result, use_reload, support = _change(server, mutate, summary, "", allow_restart=False)
     lines = host_lines + [text for _kind, text in result.lines]
-    if (
-        left_stopped is not None
-        and result.status in ("ok", "nothing")
-        and entry is not None
-        and not captured.get("raw_marker")
-    ):
-        done = _finish_left_stopped(record, key, entry, left_stopped, by_jen=True)
-        done["lines"] = lines + done["lines"]
-        return done
     if result.status == "aborted" and result.last_code == "marker-invalid":
         # v5.68.0-beta.13 (Q148): the marker's restore object is missing or malformed. Nothing was written (the change set aborted before
         # any write), the entry is KEPT so the Health row and the Servers page keep saying so, and a person is told how to finish it.
@@ -1679,9 +1727,24 @@ def _restore_core(server: dict, record: dict, now: datetime | None, summary: str
         entry = entry or _entry_for(server, _iso(now or _now()))
         if captured.get("restore") is not None and entry.get("restore") is None:
             entry["restore"] = captured["restore"]
-        if folded:  # the change set restarted the daemon: both steps done - now look at it
-            entry.update(file="restored", pending=None, restarted=True, restore_restarted=True)
-            entry.pop("error", None)
+        # the file is clean, the daemon not yet looked at: say so in the index before the daemon is asked
+        entry.pop("error", None)
+        entry.update(file="restored", pending="reload")
+        _put(record, key, entry)
+        if not use_reload and allow_restart:
+            step = _daemon_step(server, use_reload=False, allow_restart=True)
+            if step.get("left_stopped") is not None:
+                done = _finish_left_stopped(record, key, entry, step["left_stopped"], by_jen=True)
+                done["lines"] = lines + done["lines"]
+                return done
+            if step.get("not_restarted"):
+                return _keep_not_restarted(record, key, entry, lines, step)
+            _restart_was_sent(entry)
+            if not step["ok"]:
+                entry.update(pending="restart", error=step["lines"][-1][:300])
+                _put(record, key, entry)
+                return {"ok": False, "mode": "", "lines": lines + step["lines"]}
+            entry["pending"] = None
             state = observe(server, entry, wait_s=OBSERVE_AFTER_RESTART_S)
             why = (
                 f"{_unreachable_note(server)}, so Kea was restarted to take the restore (DEBUG 55 has to come off)."
@@ -1689,10 +1752,6 @@ def _restore_core(server: dict, record: dict, now: datetime | None, summary: str
                 else "Kea has no config-reload here, so it was restarted."
             )
             return _finish(server, record, entry, state, "restart", lines + [why])
-        # the file is clean, the daemon not yet looked at: say so in the index before the daemon is asked
-        entry.pop("error", None)
-        entry.update(file="restored", pending="reload")
-        _put(record, key, entry)
         fresh = True
     elif result.status == "nothing":
         # no marker in the file: nothing to write. The daemon may still be at DEBUG - the very case a forgotten reload leaves - so LOOK before acting.
@@ -1712,7 +1771,7 @@ def _restore_core(server: dict, record: dict, now: datetime | None, summary: str
             # neither investigation DEBUG nor what it was: a hand edit, another tool, or the API answering for a different Kea. Jen has nothing to
             # put back and a reload or restart would not be the fix: it is left alone, said so, and a person decides (Forget, after a look)
             return _left_alone(record, key, entry, lines)
-        if state == "unknown" and before != "debug" and now is not None:
+        if state == "unknown" and before != "debug" and now is not None and not entry.get("not_restarted"):
             # Kea's API did not answer and the daemon was NOT last seen at DEBUG: the sweep does not reload or restart on a guess (a restart every
             # minute of a daemon Jen cannot see is not a fix). One that was last SEEN at DEBUG, or a person pressing Turn off, goes on to the
             # documented fallback below - and the observation after it moves `daemon` off "debug", so that happens once.
@@ -1724,10 +1783,6 @@ def _restore_core(server: dict, record: dict, now: datetime | None, summary: str
     else:
         if entry is not None:
             entry["error"] = (lines[-1] if lines else "restore failed")[:300]
-            if folded and result.last_code == "restart-failed":
-                # the restore's one restart was spent (and rolled back): the sweep does not try it again every minute. (`restarted` is the daemon step's own
-                # budget and a turn-on's restart counts there; this one is the restore's, so a no-reload daemon is restarted once to turn on and once to restore.)
-                entry.update(restarted=True, restore_restarted=True)
             _put(record, key, entry)
         return {"ok": False, "mode": "", "lines": lines}
     return _daemon_phase(server, record, entry, lines, fresh=fresh)
@@ -1738,7 +1793,8 @@ def _daemon_phase(server: dict, record: dict, entry: dict, lines: list[str], *, 
     wrote the file back: a reload Kea refuses may fall back to the restart at once (the documented behavior of Turn off and the expiry), once."""
     key = _key_of(server)
     tries = int(entry.get("reload_tries") or 0)
-    restarted = bool(entry.get("restarted"))
+    # (Q286) the RESTORE's one restart. A turn-on's restart (`restarted`) is not it: a daemon with no `config-reload` is restarted once to turn on and once to restore
+    restarted = bool(entry.get("restore_restarted"))
     reload_now = _reload_support(server)
     can_reload = entry.get("pending") != "restart" and reload_now == "yes"
     if can_reload and tries < RELOAD_TRIES:
@@ -1752,9 +1808,10 @@ def _daemon_phase(server: dict, record: dict, entry: dict, lines: list[str], *, 
         )
     elif not restarted:
         step = _daemon_step(server, use_reload=False, allow_restart=True)
-        entry["restarted"] = (
-            True  # one restart per entry, whether or not it worked: a failing unit is not restarted every minute either
-        )
+        if step.get("left_stopped") is None and not step.get("not_restarted"):
+            _restart_was_sent(
+                entry
+            )  # one restart per entry, whether or not it worked: a failing unit is not restarted every minute either
     else:
         entry["pending"] = None
         _put(record, key, entry)
@@ -1764,8 +1821,12 @@ def _daemon_phase(server: dict, record: dict, entry: dict, lines: list[str], *, 
         done = _finish_left_stopped(record, key, entry, step["left_stopped"], by_jen=True)
         done["lines"] = lines + done["lines"]
         return done
+    if step.get("not_restarted"):
+        return _keep_not_restarted(record, key, entry, lines, step)
+    entry.pop("not_restarted", None)
+    entry.pop("outside_unit", None)
     if step["mode"] == "restart":
-        entry["restarted"] = True
+        _restart_was_sent(entry)
     state = observe(server, entry, wait_s=OBSERVE_AFTER_RESTART_S if step["mode"] == "restart" else 0.0)
     why = (
         [f"{_unreachable_note(server)}, so Kea was restarted to take the restore (DEBUG 55 has to come off)."]
@@ -1779,6 +1840,24 @@ def _daemon_phase(server: dict, record: dict, entry: dict, lines: list[str], *, 
         error=step["lines"][-1][:300],
     )
     _put(record, key, entry)
+    return {"ok": False, "mode": "", "lines": lines + step["lines"]}
+
+
+def _restart_was_sent(entry: dict) -> None:
+    """The entry's one restore restart is spent, and what an earlier try said about restarting nothing no longer holds."""
+    entry.update(restarted=True, restore_restarted=True)
+    entry.pop("not_restarted", None)
+    entry.pop("outside_unit", None)
+
+
+def _keep_not_restarted(record: dict, key: str, entry: dict, lines: list[str], step: dict) -> dict:
+    """(Q286, JN, KD) Nothing was restarted and nothing is proved: the file is restored, the entry is kept with the sentence (Health shows it) and the restart stays
+    unspent. The sweep asks the unit again every minute; a question is all it costs."""
+    entry.pop("error", None)
+    entry.update(not_restarted=step["not_restarted"], outside_unit=bool(step.get("outside_unit")))
+    entry["pending"] = entry.get("pending") or "reload"
+    if not _put(record, key, entry):
+        logger.warning("investigation_logging: the entry for %s could not be stored", entry.get("name"))
     return {"ok": False, "mode": "", "lines": lines + step["lines"]}
 
 

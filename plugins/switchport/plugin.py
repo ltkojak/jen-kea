@@ -442,7 +442,8 @@ def normalize_switch_host(host, ipv6_on=False):
     host = (host or "").strip()
     if ":" in host:
         addr = ipv6_host(host)
-        if not ipv6_on or addr is None or addr.is_link_local:
+        # 1.2.1 - an IPv4-mapped address is an IPv4 address whose text differs between releases of Python: not stored
+        if not ipv6_on or addr is None or addr.is_link_local or addr.ipv4_mapped is not None:
             return None
         return str(addr)
     return host if valid_switch_host(host) else None

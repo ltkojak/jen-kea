@@ -9,7 +9,7 @@ own module, and it returns the same structure where the meaning is the same (`st
 
 (Q284) What the caller may see is the engine's own business: `explain6` takes `visible` (None for every subnet, else the ids of the
 IPv6 subnets the caller may see), and nothing of a subnet outside it is read into a result: no reservation, no pool, no count, no id,
-no prefix. A sibling outside it is "a subnet of this shared network you cannot see". And an answer is definite only where the rule
+no prefix. A sibling outside it is "a subnet you cannot see". And an answer is definite only where the rule
 behind it was measured: a held lease is kept only while the address is still the client's to keep, a free count leaves out what Kea
 will not hand out, and where Kea's choice was not checked (two reservations in different places, two classes setting one option, the
 pool among several) the result says what Jen did not check.
@@ -54,7 +54,7 @@ from jen.services import dhcp_options as _opts
 from jen.services import kea_classes as _classes
 from jen.services import kea_config_view as _view
 from jen.services import pools6 as _pools6
-from jen.services.dhcp_explain import DROP_SENTENCE, _and, _or, reservation_flags
+from jen.services.dhcp_explain import DROP_SENTENCE, HIDDEN_SIBLING, _and, _or, reservation_flags
 from jen.services.reltime import plural as _plural
 
 CANNOT_EVALUATE = "Jen cannot evaluate this test"
@@ -80,7 +80,6 @@ _RELAY_OPTION_INPUT = {18: "interface_id", 79: "client_mac"}
 STATUS_NO_ADDRS = "NoAddrsAvail"
 STATUS_NO_PREFIX = "NoPrefixAvail"
 #: (Q284, E1) the only words a result has for a subnet the caller may not see
-HIDDEN_SIBLING = "a subnet of this shared network you cannot see"
 #: (Q285, IE) said whenever the selected subnet honors global reservations and the caller is limited to some subnets, whether or not
 #: one exists for the client: RBAC-008 keeps kea-dhcp6's global reservations for an account with every subnet
 GLOBALS_HIDDEN = "this subnet honors kea-dhcp6's global reservations, which your account does not read"
@@ -755,6 +754,15 @@ def _relay_addresses(container) -> set:
 
 
 def select_subnet6(cfg: dict, client: dict, members: dict, kea_said=None, visible=None) -> dict:
+    """`_select_subnet6`, and `missed` (Q286, KQ): True when a subnet was looked for (a relay's link-address or interface-id, or an interface)
+    and none the caller may see is reached by it."""
+    seen = {"looked": False, "reached": False}
+    picked = _select_subnet6(cfg, client, members, kea_said, visible, seen)
+    picked["missed"] = seen["looked"] and not seen["reached"]
+    return picked
+
+
+def _select_subnet6(cfg: dict, client: dict, members: dict, kea_said, visible, seen: dict) -> dict:
     """Which subnet kea-dhcp6 selects for the client's packet. `kea_said`: Kea's own class list for the client, when Jen has it.
     `visible`: the subnets the caller may see; a subnet outside it that Kea passes over leaves no line here.
 
@@ -787,6 +795,7 @@ def select_subnet6(cfg: dict, client: dict, members: dict, kea_said=None, visibl
         if not _shown(subnet.get("id"), visible):
             undecided = undecided or both is None
             return both
+        seen["reached"] = True
         label = f"subnet {subnet.get('id')} ({subnet.get('subnet')})"
         if both is True:
             considered.append(f"{label}: {how}")
@@ -853,6 +862,9 @@ def select_subnet6(cfg: dict, client: dict, members: dict, kea_said=None, visibl
         body = (nearest.get("options") or {}).get(18, (nearest.get("options") or {}).get("18"))
         interface_id = bytes.fromhex(hex_body(body)) if hex_body(body) else None
 
+    seen["looked"] = (
+        bool(str(client.get("interface") or "").strip()) if not chain else link is not None or interface_id is not None
+    )
     if chain and link is None and interface_id is not None:
         # (Q284, D10) a lightweight relay (RFC 6221): measured, 3.0.5 selected by the interface the packet arrived on and 3.2.1 and
         # 3.3.4 by the interface-id. The engine is not told the version, so it does not say.
@@ -1467,6 +1479,11 @@ def _pool_rows(subnet: dict, kind: str, members: dict, pool_used, judge=None, bo
                     "the reservations of this subnet could not all be read, and a reserved address is not handed out",
                 )
         free = max(0, size - used - declined - reserved) if size is not None and used is not None else None
+        doubtful = False
+        if free is not None and book is not None and flags is not None and not out_of_pool:
+            why = _reservation_doubt(book, flags, subnet, pool, kind, taken, used, declined, size, free)
+            if why:
+                free, unsure, doubtful = None, why, True
         rows.append(
             {
                 "subnet_id": subnet.get("id"),
@@ -1482,10 +1499,51 @@ def _pool_rows(subnet: dict, kind: str, members: dict, pool_used, judge=None, bo
                 "reserved": reserved,
                 "free": free,
                 "unsure": unsure,
+                "doubtful": doubtful,
                 "dict": pool,
             }
         )
     return rows
+
+
+def _reservation_doubt(book, flags, subnet, pool, kind, taken, used, declined, size, free) -> str:
+    """(Q286, KP) "" or why this pool's count of free addresses or prefixes cannot be relied on. Two cases real kea-dhcp6 answered otherwise
+    than the count (measured, h17 and h25): the pool is full only because of another client's GLOBAL reservation, which Kea handed out all
+    the same; and a prefix reserved at a length other than the pool's delegated length, which takes delegated prefixes the count did not see."""
+    theirs_global = theirs_subnet = 0
+    covered: set = set()
+    length = _whole(pool.get("delegated-len")) if kind == "pd" else None
+    for row in book["rows"]:
+        in_subnet = row["subnet_id"] == _whole(subnet.get("id")) and flags["in_subnet"]
+        if not (in_subnet or (row["subnet_id"] == 0 and flags["global"])):
+            continue
+        for value in row["addresses" if kind == "na" else "prefixes"]:
+            net = _net(value)
+            if net is None:
+                continue
+            if _in_pool(value, kind, pool):
+                if in_subnet:
+                    theirs_subnet += 1
+                else:
+                    theirs_global += 1
+            elif kind == "pd" and length and net.prefixlen != length:
+                first, last = int(net.network_address), int(net.broadcast_address)
+                for a, b, dl in _pools6.pd_ranges([pool]):
+                    low, high = max(first, a), min(last, b)
+                    if dl == length and low <= high:
+                        step = 1 << (128 - length)
+                        covered.update(range(low // step, min(high // step + 1, low // step + 65536)))
+    if covered and free <= len(covered):
+        return (
+            "a prefix reserved for another client at a different length lies inside this pool, and Jen cannot tell which delegated "
+            "prefixes it takes"
+        )
+    if free == 0 and theirs_global and size - used - declined - theirs_subnet > 0:
+        return (
+            "what is left of this pool is reserved for other clients by global reservations, and kea-dhcp6 has been seen to hand such "
+            "an address out"
+        )
+    return ""
 
 
 def _taken_text(p: dict) -> str:
@@ -1709,10 +1767,14 @@ def _ia_answer(kind, wanted, res, leases, candidates, members, pool_used, holder
     maybe = [p for p in rows if p["eligible"] is None and p["free"] != 0]
     full = [p for p in rows if p["eligible"] is True and p["free"] == 0]
     lead = f"the current lease is not kept: {gone}; " if gone and "IAID" not in gone else (f"{gone}; " if gone else "")
+    doubted = [p for p in sure + maybe if p.get("doubtful")]
     for p in sure + maybe:
         if p["unsure"]:
             cannot.append(f"{CANNOT_TELL} whether {pool_noun} {p['pool']} has room: {p['unsure']}.")
-    if sure and len(sure) + len(maybe) == 1:
+    if doubted and len(doubted) == len(sure) + len(maybe):
+        # (Q286, KP) no pool has room that Jen can stand behind: no answer is named
+        out.update(verdict="undecided", how=lead + f"undecided: {doubted[0]['unsure']}")
+    elif sure and len(sure) + len(maybe) == 1:
         pool = sure[0]
         own = pool["subnet_id"] == candidates[0].get("id")
         free = f" ({pool['free']:,} free)" if pool["free"] is not None else ""
@@ -2025,6 +2087,9 @@ def explain6(
         return {"ok": False, "error": f"subnet {subnet_id} is not in kea-dhcp6's configuration", "steps": steps}
     if picked["state"] == "selected" and not _shown(picked["subnet"].get("id"), visible):
         return {"ok": False, "error": NO_VISIBLE_SUBNET, "steps": steps}
+    if visible is not None and picked["missed"]:
+        # (Q286, KQ) what was typed reaches no subnet the caller may see: one sentence, whether it leads into a hidden subnet or nowhere
+        return {"ok": False, "error": NO_VISIBLE_SUBNET, "steps": steps}
     by_log = False
     if (
         given is None
@@ -2036,9 +2101,22 @@ def explain6(
         logged = _view.subnet6_by_id(cfg, selected_by_kea["subnet_id"])
         if logged is not None and _shown(selected_by_kea["subnet_id"], visible):
             given, by_log = logged, True
+    starts_at = ""
     if picked["state"] == "selected":
         subnet, network_name = picked["subnet"], picked["network"]
-        if given is not None and given[0].get("id") != subnet.get("id"):
+        if (
+            given is not None
+            and given[0].get("id") != subnet.get("id")
+            and picked["network"]
+            and given[1] == picked["network"]
+        ):
+            # (Q286, KO) Kea starts at another subnet of the SAME shared network and still gives an address from this one
+            starts_at = (
+                f" Kea starts at subnet {subnet.get('id')} ({subnet.get('subnet')}) of the same shared network and can give an address "
+                "from any subnet of it."
+            )
+            subnet, network_name = given
+        elif given is not None and given[0].get("id") != subnet.get("id"):
             mismatch = (
                 f"Kea would select subnet {subnet.get('id')} ({subnet.get('subnet')}) for this client, not subnet "
                 f"{given[0].get('id')} ({given[0].get('subnet')})"
@@ -2150,7 +2228,11 @@ def explain6(
     if mismatch:
         detail = f"Subnet {subnet.get('id')} ({subnet.get('subnet')}) would NOT be selected: {mismatch}. Everything below assumes it was."
     elif picked["state"] == "selected":
-        detail = picked["detail"]
+        detail = (
+            f"Subnet {subnet.get('id')} ({subnet.get('subnet')}), {chosen_how}.{starts_at}"
+            if starts_at
+            else picked["detail"]
+        )
     else:
         detail = f"Subnet {subnet.get('id')} ({subnet.get('subnet')}), {chosen_how}. {picked['detail']}"
     if network_name and not mismatch:
@@ -2240,6 +2322,34 @@ def explain6(
             x for x in (doubt, f"{HIDDEN_SIBLING} may hold a reservation for this client, and it was not read") if x
         )
         known, ignored = None, None
+    early_classes: set = set()
+    if cfg.get("early-global-reservations-lookup") and not flags["global"]:
+        # (Q286, KP) measured: Kea then looks the GLOBAL reservations up before it selects, so one makes the client KNOWN and assigns its
+        # classes (DROP among them) though this subnet does not use global reservations. Jen did not rebuild that path: it says it cannot
+        # tell. A caller with some subnets only is not shown the global reservations (RBAC-008), so it gets these words for every client.
+        early = None
+        if visible is None:
+            early = match_reservation(cfg, client, [], {**flags, "in_subnet": False, "global": True}, reservations)
+        if early is None or early["matches"] or early["maybe"]:
+            doubt = "; ".join(
+                x
+                for x in (
+                    doubt,
+                    "early-global-reservations-lookup is on while this subnet does not use global reservations, so "
+                    + (
+                        "a global reservation, which is not shown to you"
+                        if early is None
+                        else "a global reservation of this client"
+                    )
+                    + " may still make it KNOWN and assign it classes, and Jen did not rebuild that",
+                )
+                if x
+            )
+            if not found["matches"]:
+                known, ignored = None, None
+            early_classes = {
+                c for m in (early["matches"] + early["maybe"] if early else []) for c in m.get("classes") or []
+            }
     cannot.extend(found["cannot_tell"])
     enabled = enabled_identifiers(cfg)
     flag_line = f"reservations-in-subnet={flags['in_subnet']}, reservations-global={flags['global']}"
@@ -2336,7 +2446,7 @@ def explain6(
         [set(m.get("classes") or []) for m in found["matches"]] if doubt else [set((res or {}).get("classes") or [])]
     )
     sure_classes = set.intersection(*possible) if possible else set()
-    maybe_classes = set.union(*possible) - sure_classes if possible else set()
+    maybe_classes = (set.union(*possible) - sure_classes if possible else set()) | (early_classes - sure_classes)
     for name in sure_classes:
         members[name] = True
     for name in maybe_classes:
@@ -2549,19 +2659,20 @@ def explain6(
         levels.append((f"class:{c.get('name')}", _opts._opts(c)))
     if network:
         levels.append((f"shared-network:{network_name}", _opts._opts(network)))
-    lease_subnet = options_subnet = subnet
-    for answer in (na, pd):
+
+    def _lies_in(answer):
+        """The subnet (of this shared network) the answer's address or prefix is in: the selected one where nothing says otherwise."""
         home = homes[answer["kind"]]
-        lies_in = home["subnet_id"] if home else None
+        found_id = home["subnet_id"] if home else None
         if (
-            lies_in is None
+            found_id is None
             and answer["kind"] == "na"
             and answer["verdict"] in ("lease", "reserved")
             and answer.get("value")
         ):
             # an address outside every pool: the subnet whose prefix holds it
             address = _addr(str(answer["value"]))
-            lies_in = next(
+            found_id = next(
                 (
                     s.get("id")
                     for s in [subnet] + siblings
@@ -2569,20 +2680,28 @@ def explain6(
                 ),
                 None,
             )
-        if lies_in is not None and lies_in != subnet.get("id"):
-            lease_subnet = next((s for s in siblings if s.get("id") == lies_in), subnet)
-            # measured (f04, f05): the LIFETIMES are those of the subnet the address lies in. The subnet's own OPTIONS are that
-            # subnet's for a reserved address or one newly taken from its pool, and the SELECTED subnet's for a lease the client keeps.
-            if answer["verdict"] == "lease":
-                options_subnet = subnet
-            else:
-                options_subnet = lease_subnet
-            break
+        return next((s for s in siblings if s.get("id") == found_id), subnet)
+
+    where = {answer["kind"]: _lies_in(answer) for answer in (na, pd)}
+    valued = [answer for answer in (na, pd) if answer["verdict"] in ("lease", "reserved", "pool")]
+    first_answer = valued[0] if valued else (na if na["verdict"] != "not-asked" else pd)
+    # measured (f04, f05): the LIFETIMES are those of the subnet the address lies in, each of the address and the prefix its own (Q286, KP).
+    # The subnet's own OPTIONS are that subnet's for a reserved address or one newly taken from its pool, and the SELECTED subnet's for a
+    # lease the client keeps.
+    lease_subnet = where[first_answer["kind"]]
+    options_subnet = subnet if first_answer["verdict"] == "lease" else lease_subnet
+    split_subnets = (
+        len(valued) == 2
+        and where["na"] is not where["pd"]
+        and not all(a["verdict"] == "lease" for a in valued)
+        and _opts._opts(where["na"]) != _opts._opts(where["pd"])
+    )
     levels.append(("subnet", _opts._opts(options_subnet)))
-    if homes["pd"]:
-        levels.append(("prefix pool", _opts._opts(homes["pd"]["dict"])))
-    if homes["na"]:
-        levels.append(("pool", _opts._opts(homes["na"]["dict"])))
+    for answer, level in ((pd, "prefix pool"), (na, "pool")):
+        home = homes[answer["kind"]]
+        # (Q286, KP) measured: a lease KEPT in a sibling gets the selected subnet's options, not that sibling's pool's
+        if home and not (answer["verdict"] == "lease" and home["subnet_id"] != subnet.get("id")):
+            levels.append((level, _opts._opts(home["dict"])))
     if res and res.get("options"):
         levels.append(("reservation", [o for o in res["options"] if isinstance(o, dict)]))
     options = merge_options(levels)
@@ -2618,6 +2737,11 @@ def explain6(
         for p in answer["among"]
     )
     options_uncertain = ""
+    if split_subnets and len(spread) <= 1:
+        options_uncertain = (
+            "the address and the prefix come from different subnets of the shared network with different options, and Jen did not "
+            "check whose options Kea sends"
+        )
     if len(spread) > 1:
         options_uncertain = (
             f"the options and lifetimes shown are those of subnet {lease_subnet.get('id')}; where Kea gives the lease from "
@@ -2693,6 +2817,11 @@ def explain6(
     for found_life, key in ((valid, "valid-lifetime"), (preferred, "preferred-lifetime")):
         if found_life.get("uncertain"):
             cannot.append(f"{CANNOT_TELL} the {key} for sure: {found_life['uncertain']}.")
+    if len(valued) == 2 and where["pd"] is not where["na"]:
+        other_valid = lifetime(cfg, network, where["pd"], matched_dicts, "valid-lifetime")
+        other_preferred = lifetime(cfg, network, where["pd"], matched_dicts, "preferred-lifetime")
+        if (other_valid["value"], other_preferred["value"]) != (valid["value"], preferred["value"]):
+            pd["lifetime"], pd["preferred"] = other_valid["value"], other_preferred["value"]
 
     def _bounds(found):
         parts = [f"{k} {found[k]}" for k in ("min", "max") if found[k] is not None]

@@ -689,7 +689,7 @@ class TestDisarm:
             "signalled": True,
             "detail": "",
             "helper_version": 7,
-            "helper_build": 26,
+            "helper_build": 27,
         }
         assert host.config() == _config(at_debug=False, marker=False)
         assert host.signals and host.signals[0][0] == 4242
@@ -875,7 +875,7 @@ class TestSelfRestore:
             "restored": [],
             "failed": [],
             "helper_version": 7,
-            "helper_build": 26,
+            "helper_build": 27,
         }
 
     def test_a_state_file_the_helper_did_not_write_is_reported_and_never_acted_on(self, host):
@@ -934,7 +934,7 @@ class TestTheContract:
     def test_the_ops_are_registered_and_the_build_is_18(self, helper):
         for name in ("investigation-arm", "investigation-disarm", "investigation-status", "investigation-timer"):
             assert name in helper._OPS
-        assert helper.HELPER_BUILD == 26 and helper.HELPER_VERSION == 7
+        assert helper.HELPER_BUILD == 27 and helper.HELPER_VERSION == 7
 
     def test_there_is_still_no_sudoers_change(self):
         # (Q213) Jen's own box has no sudoers file at all now; the timer still runs the helper as root without sudo
@@ -3013,7 +3013,7 @@ class TestTwoDaemonsOnOneHost:
             assert host.config() == RESTORED[service] and state["restored_at"] and state["evidence"] == "config-get", (
                 service
             )
-            assert state["verified_by_build"] == 26 and host.signals == [(host.main_pid, pair.helper._SIGHUP)]
+            assert state["verified_by_build"] == 27 and host.signals == [(host.main_pid, pair.helper._SIGHUP)]
 
     @EACH_WAY
     def test_a_restore_that_fails_for_one_is_not_the_failure_of_the_next(self, pair, first, second):
@@ -3204,7 +3204,7 @@ class TestARecordBelongsToTheDaemonItsFileNameSays:
             "ok": False,
             "error": "not-allowed",
             "helper_version": 7,
-            "helper_build": 26,
+            "helper_build": 27,
         }
         assert (
             pair.op("investigation-disarm", {"service": "dhcp6", "path": str(pair.h4.conf)})["error"] == "not-allowed"
@@ -3249,7 +3249,7 @@ class TestBuild24AddsNoOpNoUnitAndNoDaemonNameOutsideItsTables:
         )
 
     def test_there_are_eighteen_ops_and_two_state_files(self, helper):
-        assert len(helper._OPS) == 18 and helper.HELPER_BUILD == 26
+        assert len(helper._OPS) == 18 and helper.HELPER_BUILD == 27
         assert (
             sorted(helper._INV_SECTIONS) == sorted(helper._INV_LOGGERS) == sorted(helper._INV_IDS) == ["dhcp4", "dhcp6"]
         )
@@ -3668,7 +3668,7 @@ class TestADaemonThatIsNotRunningIsLeftStopped:
         assert self._started(host) == [] and host.signals == [] and host.asks == 0
         state = host.state()
         assert (state["how"], state["evidence"], state["unit_state"]) == ("nothing", "not-running", unit_state)
-        assert state["restored_at"] and state["signalled"] is False and state["verified_by_build"] == 26
+        assert state["restored_at"] and state["signalled"] is False and state["verified_by_build"] == 27
         assert state.get("restarts", 0) == 0, "the one restart was not spent"
         status = host.op("investigation-status", {"service": host.service})
         assert status["ok"] is True and status["armed"] is False
@@ -3703,10 +3703,10 @@ class TestADaemonThatIsNotRunningIsLeftStopped:
         host.stray_pids = [777]
         out = host.tick()
         assert out["restored"] == [] and self._started(host) == []
-        assert [c[1][:1] for c in host.restarts()] == [["try-restart"]]
+        assert host.restarts() == [], "(build 27) a try-restart could do nothing, so none is issued"
         assert "is not running and was not started" in out["failed"][0]["error"]
         state = host.state()
-        assert state["restored_at"] is None and "unit_state" not in state and state["restarts"] == 1
+        assert state["restored_at"] is None and "unit_state" not in state and state.get("restarts", 0) == 0
         assert host.config() == _config(at_debug=False, marker=False), "the file is restored all the same"
 
     @pytest.mark.parametrize("unit_state", ["activating", "deactivating", "reloading", "unknown", ""])
@@ -3724,7 +3724,7 @@ class TestADaemonThatIsNotRunningIsLeftStopped:
         monkeypatch.setattr(host.helper, "_daemon_pids", lambda service: None)
         out = host.tick()
         # (build 26) "could not look" is still never "no process": nothing is claimed - and nothing is started either
-        assert out["restored"] == [] and self._started(host) == [] and len(host.restarts()) == 1
+        assert out["restored"] == [] and self._started(host) == [] and host.restarts() == []
         assert "is not running and was not started" in out["failed"][0]["error"] and host.state()["restored_at"] is None
 
     def test_a_unit_with_a_main_process_is_never_called_stopped_whatever_is_active_says(self, host):
@@ -3985,3 +3985,63 @@ class TestBuild26NeverStartsAUnitThatDoesNotRun:
         monkeypatch.setattr(helper, "_run_bin", lambda name, args, **kw: gone)
         assert helper._unit_state("kea-dhcp4-server") == "unknown" and helper._unit_main_pid("kea-dhcp4-server") == 0
         assert helper._resolve_unit("dhcp4") is None
+
+
+@only_kea_dhcp4
+class TestBuild27ADaemonBesideItsUnitAndARestartThatIsNotSpent:
+    """Build 27 (Q286; the pass on build 26, KD). A process of the daemon beside a stopped unit is found by its pid file and its control socket too, costs the record nothing, and a
+    `try-restart` the unit stopped under is not the record's one restart. KD."""
+
+    def _due(self, host):
+        host.write_config(_config())
+        host.arm(-1)
+        host.reload_mode = "silent"
+
+    def test_kd__a_hand_run_daemon_does_not_spend_the_one_restart__and_the_record_closes_later(self, host):
+        self._due(host)
+        host.unit_states, host.main_pid, host.stray_pids = ["inactive"], 0, [777]
+        for _tick in range(3):
+            out = host.tick()
+            assert out["restored"] == [] and host.restarts() == [] and host.state().get("restarts", 0) == 0, out
+        host.stray_pids = []  # the hand-run process is stopped
+        assert host.tick()["restored"] == [{"service": host.service, "how": "nothing"}]
+
+    def test_kd__a_unit_stopped_under_the_try_restart_gives_the_restart_back(self, host, monkeypatch):
+        self._due(host)
+        real = host._run_bin
+
+        def stopped_first(name, args, **kw):
+            if list(args[:1]) == ["try-restart"]:
+                host.unit_states, host.main_pid = ["inactive"], 0
+            return real(name, args, **kw)
+
+        monkeypatch.setattr(host.helper, "_run_bin", stopped_first)
+        out = host.tick()
+        assert out["restored"] == [{"service": host.service, "how": "nothing"}] and out["failed"] == []
+        assert host.state()["restarts"] == 0 and host.state()["evidence"] == "not-running"
+
+    @pytest.mark.parametrize("by", ["pidfile", "socket"])
+    def test_kd__the_pid_file_and_the_control_socket_each_say_somebody_runs_it(self, host, monkeypatch, by):
+        self._due(host)
+        host.unit_states, host.main_pid = ["inactive"], 0
+        if by == "pidfile":
+            monkeypatch.setattr(host.helper, "_pidfile_process", lambda service: True)
+        else:
+            monkeypatch.setattr(host.helper, "_socket_held", lambda service, config: True)
+        out = host.tick()
+        assert out["restored"] == [] and host.state()["restored_at"] is None, out
+
+    def test_kd__a_pid_file_counts_only_when_the_pid_runs_that_binary(self, helper, monkeypatch, tmp_path):
+        run, proc = tmp_path / "run", tmp_path / "proc"
+        run.mkdir()
+        (proc / "812").mkdir(parents=True)
+        (proc / "812" / "cmdline").write_bytes(b"/usr/sbin/kea-dhcp4\0-c\0/etc/kea/kea-dhcp4.conf\0")
+        monkeypatch.setattr(helper, "_PID_DIRS", (str(run), str(tmp_path / "absent")))
+        monkeypatch.setattr(helper, "_PROC_DIR", str(proc))
+        assert not helper._pidfile_process("dhcp4")
+        (run / "kea-dhcp4.kea-dhcp4.pid").write_text("812\n", encoding="ascii")
+        assert helper._pidfile_process("dhcp4") and not helper._pidfile_process("dhcp6")
+        (proc / "812" / "cmdline").write_bytes(b"/usr/bin/vim\0")
+        assert not helper._pidfile_process("dhcp4"), "a reused pid is somebody else's"
+        (run / "kea-dhcp4.kea-dhcp4.pid").write_text("999\n", encoding="ascii")
+        assert not helper._pidfile_process("dhcp4"), "a killed daemon leaves its file"

@@ -214,6 +214,7 @@ class TestEveryReaderOfKeasLogGoesThroughTheRule:
     #: functions that use a header regex on a single string or on lines already judged by their caller, with why
     REVIEWED = {
         ("jen/services/kea_log_trace.py", "not_keas_own"): "the rule itself",
+        ("jen/services/kea_log_inputs.py", "_header"): "judges one line its caller has passed through own_lines",
         (
             "jen/services/kea_log_trace.py",
             "count_after",

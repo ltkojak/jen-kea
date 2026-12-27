@@ -97,6 +97,12 @@
             <div class="form-hint" id="f-dns-hint">Optional &nbsp;·&nbsp; Comma-separated &nbsp;·&nbsp; DHCPv6 carries no default-gateway option; that comes from Router Advertisement.</div>
         </div>
 
+        <div class="form-group">
+            <label for="f-interface">Interface</label>
+            <input type="text" name="interface" id="f-interface" placeholder="optional, e.g. eth1" maxlength="32" class="u-72126d" aria-describedby="f-interface-hint">
+            <div class="form-hint" id="f-interface-hint">Optional. kea-dhcp6 picks a subnet for a client that is not behind a relay by its interface: set it if this Kea host is on the clients' own link.</div>
+        </div>
+
         <div class="form-row">
             <div class="form-group">
                 <label for="f-network">Shared Network</label>
@@ -174,6 +180,7 @@ function showConfirm() {
             '<div><span class="u-5872de">Prefix:</span> <span class="u-dc2e42">' + escapeHtml(cidr) + '</span></div>' +
             (pool ? '<div><span class="u-5872de">Pool:</span> <span class="u-dc2e42">' + escapeHtml(pool) + '</span></div>' : '') +
             (pd ? '<div><span class="u-5872de">Delegation pool:</span> <span class="u-dc2e42">' + escapeHtml(pd) + '/' + escapeHtml(document.getElementById('f-pd_prefix_len').value) + ' to /' + escapeHtml(document.getElementById('f-pd_delegated_len').value) + '</span></div>' : '') +
+            (document.getElementById('f-interface').value.trim() ? '<div><span class="u-5872de">Interface:</span> <span class="u-dc2e42">' + escapeHtml(document.getElementById('f-interface').value.trim()) + '</span></div>' : '') +
             (net ? '<div><span class="u-5872de">Shared network:</span> <span class="u-dc2e42">' + escapeHtml(net) + '</span></div>' : '');
         okBtn.disabled = false;
     }

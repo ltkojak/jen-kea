@@ -41,6 +41,7 @@ from __future__ import annotations
 import copy
 import ipaddress
 import re
+from bisect import bisect_left, insort
 from dataclasses import dataclass, field
 
 import defusedxml.ElementTree as _ET
@@ -109,6 +110,105 @@ class Plan:
     # pool references (PXE classes carrying their own options, say):
     # upserted by to_kea() when selections["classes"] is not False.
     global_classes: list[Policy] = field(default_factory=list)
+
+
+# ── text an option holds ─────────────────────────────────────────────────────
+
+
+class HexValue(str):
+    """(Q286 JS) An option value that is BYTES, not text: the string is their hex. An importer makes one for a quoted string with escapes that is not
+    plain ASCII; the mappers write it as a `csv-format` false entry. `lossy` is the text with what is not UTF-8 replaced, for a hostname or a label."""
+
+    lossy: str = ""
+
+    def __new__(cls, hex_text: str, lossy: str = ""):
+        made = super().__new__(cls, hex_text)
+        made.lossy = lossy
+        return made
+
+
+def text_bytes(value: str) -> bytes | None:
+    """(Q286 JS, JZ) The bytes `value` must be written as in hex, or None when it can be written as text. kea-dhcp4 and kea-dhcp6 (3.0.5, 3.2.1, 3.3.4)
+    read a `\\uXXXX` of their configuration only up to U+00FF: a character above that in an option's text is a configuration they refuse."""
+    if isinstance(value, HexValue):
+        return bytes.fromhex(value)
+    if any(ord(char) > 0xFF for char in value):
+        return value.encode("utf-8", errors="replace")
+    return None
+
+
+# ── unique names (Q286 JY) ───────────────────────────────────────────────────
+
+
+def unique_name(base: str, taken) -> str:
+    """`base` cut to a class name's 64 characters, or with `_2`, `_3`, ... (inside the 64) until it is not in `taken`."""
+    name, number = base[:64], 2
+    while name in taken:
+        suffix = f"_{number}"
+        name = base[: 64 - len(suffix)] + suffix
+        number += 1
+    return name
+
+
+def safe_names(sources, is_valid, sanitize) -> dict[str, str]:
+    """(Q286 JY) `{name in the file: name in Kea}`, no two of them one: a name Kea takes as it is keeps it, and then, in the file's order,
+    every other gets its sanitized form, numbered where that is taken."""
+    out: dict[str, str] = {}
+    taken: set[str] = set()
+    for source in sources:
+        if source not in out and is_valid(source):
+            out[source] = source
+            taken.add(source)
+    for source in sources:
+        if source not in out:
+            out[source] = unique_name(sanitize(source), taken)
+            taken.add(out[source])
+    return out
+
+
+# ── which network holds an address (Q286 JZ) ─────────────────────────────────
+
+
+class NetIndex:
+    """Networks of one family, each with an item, asked which one added FIRST holds an address or overlaps a network, without reading them
+    all: a file of thousands of subnets and tens of thousands of hosts held a worker for minutes."""
+
+    def __init__(self, max_prefixlen: int = 128):
+        self.bits = max_prefixlen
+        self.by_length: dict[int, dict[int, tuple]] = {}
+        self.starts: list[tuple[int, int]] = []  # (first address, order)
+        self.items: list[tuple] = []  # order -> (network, item)
+
+    def add(self, net, item) -> None:
+        order, start = len(self.items), int(net.network_address)
+        self.items.append((net, item))
+        self.by_length.setdefault(net.prefixlen, {}).setdefault(start, (order, item))
+        insort(self.starts, (start, order))
+
+    def _holding(self, address: int, longest: int) -> list[tuple]:
+        found = []
+        for length, table in self.by_length.items():
+            if length <= longest:
+                shift = self.bits - length
+                hit = table.get(address >> shift << shift)
+                if hit is not None:
+                    found.append(hit)
+        return found
+
+    def holding(self, address: int, longest: int | None = None):
+        """The first-added item whose network holds `address` (and is no longer than /`longest`), or None."""
+        found = self._holding(address, self.bits if longest is None else longest)
+        return min(found, key=lambda hit: hit[0])[1] if found else None
+
+    def overlapping(self, net):
+        """`(network, item)` of the first-added network that overlaps `net`, or None. Two networks overlap only when one holds the other."""
+        start, end = int(net.network_address), int(net.broadcast_address)
+        orders = [order for order, _item in self._holding(start, net.prefixlen)]
+        at = bisect_left(self.starts, (start, -1))
+        while at < len(self.starts) and self.starts[at][0] <= end:
+            orders.append(self.starts[at][1])
+            at += 1
+        return self.items[min(orders)] if orders else None
 
 
 # ── XML helpers (namespace-agnostic, attribute-name tolerant) ───────────────
@@ -180,7 +280,7 @@ def _int_field(elem, name: str, default: int = 0) -> int:
 
 # ── lease duration ───────────────────────────────────────────────────────────
 
-_DURATION_RE = re.compile(r"^(?:(\d+)\.)?(\d{1,2}):(\d{2}):(\d{2})$")
+_DURATION_RE = re.compile(r"^(?:(\d+)\.)?(\d{1,2}):(\d{2}):(\d{2})(?:\.\d+)?$")
 
 
 def _parse_duration(text: str | None, context: str) -> tuple[int, list[str]]:
@@ -315,6 +415,13 @@ def _options_to_kea(raw_options: dict[int, str], context: str) -> tuple[list[dic
         if opt_type is None:
             warnings.append(f"{context}: skipped option {code} (not in Jen's catalog)")
             continue
+        held = text_bytes(raw)
+        if held is not None:
+            entry, note = hex_entry(opt_type, held, code, _opts.V4_OPTIONS[code]["name"], "v4", context)
+            warnings.append(note)
+            if entry:
+                entries.append(entry)
+            continue
         if opt_type == "classless-routes":
             data, decode_warnings = _decode_classless_routes_hex(raw, context)
             warnings.extend(decode_warnings)
@@ -336,6 +443,19 @@ def _options_to_kea(raw_options: dict[int, str], context: str) -> tuple[list[dic
             }
         )
     return entries, timers, warnings
+
+
+def hex_entry(opt_type, held: bytes, code: int, name: str, family: str, context: str) -> tuple[dict | None, str]:
+    """(Q286 JS, JZ) The `option-data` entry for an option whose value can only be written as bytes (`text_bytes`), and the line that says
+    what was done. Only a text option takes raw bytes: any other kind is left out."""
+    label = f"{context}: option {code} ({name})"
+    if opt_type != "string":
+        return None, f"{label} not imported - its value holds bytes that are not text Jen can write"
+    limit = _opts.OPTION_BYTES_MAX
+    if len(held) > limit:
+        return None, f"{label} not imported - This option is too long: {limit} bytes at most."
+    entry = {"name": name, "code": code, "space": _opts.SPACE[family], "csv-format": False, "data": held.hex()}
+    return entry, f"{label} holds characters Kea's configuration cannot take as text - written as its bytes (hex)"
 
 
 # ── reservations ─────────────────────────────────────────────────────────────
@@ -457,6 +577,22 @@ def _parse_policies(elem, context: str) -> tuple[list[Policy], list[str]]:
 # ── scopes ───────────────────────────────────────────────────────────────────
 
 
+def skipped_scope_parts(elem, context: str) -> list[str]:
+    """(Q286 JZ) The line for what a scope of the export holds and no importer carries: its leases, and its stateless client inventory."""
+    lines = []
+    leases = sum(len(_children(box, "Lease")) for box in _children(elem, "Leases"))
+    if leases:
+        lines.append(
+            f"{context}: {_plural(leases, 'lease')} in the export not imported (Kea starts its own lease database)"
+        )
+    store = _child(elem, "StatelessStore")
+    if store is not None and _bool_field(store, "Enabled", False):
+        lines.append(
+            f"{context}: the scope's stateless client inventory is enabled in Windows - not imported (Kea keeps none)"
+        )
+    return lines
+
+
 def _parse_scope(elem) -> tuple[Scope | None, list[str]]:
     scope_id = _field(elem, "ScopeId")
     name = _field(elem, "Name") or scope_id
@@ -495,6 +631,8 @@ def _parse_scope(elem) -> tuple[Scope | None, list[str]]:
 
     policies, policy_warnings = _parse_policies(_child(elem, "Policies"), context)
     warnings.extend(policy_warnings)
+
+    warnings.extend(skipped_scope_parts(elem, context))
 
     scope = Scope(
         scope_id=scope_id,
@@ -776,13 +914,16 @@ class MappedScope:
     warnings: list[str] = field(default_factory=list)
 
 
-def scope_to_subnet(scope: Scope, jen_id: int) -> MappedScope:
+def scope_to_subnet(scope: Scope, jen_id: int, taken: dict | None = None) -> MappedScope:
     """Map one Scope onto a subnet4 block plus whatever classes its
     policies produce. A policy with IPRanges that fit cleanly inside one
     of the scope's own pool segments gets its own carved-out pool,
     guarded by its class; anything else (no IPRanges, or a range that
     doesn't fit a single segment) guards the whole subnet instead, with
-    a warning in the latter case."""
+    a warning in the latter case. (Q286 JY) `taken` is `{class name: the
+    class without it}` of the classes this import has written so far: a
+    second, DIFFERENT class of one name is renamed (Kea keeps one per
+    name, so the last one's test would guard both pools) and said."""
     context = f"scope {scope.name}"
     warnings: list[str] = []
 
@@ -800,6 +941,8 @@ def scope_to_subnet(scope: Scope, jen_id: int) -> MappedScope:
         warnings.extend(class_warnings)
         if class_dict is None:
             continue
+        if taken is not None:
+            warnings.extend(_name_class(class_dict, taken, context))
         classes.append(class_dict)
 
         carved = None
@@ -872,7 +1015,54 @@ def scope_to_subnet(scope: Scope, jen_id: int) -> MappedScope:
     )
 
 
+def _name_class(class_dict: dict, taken: dict, context: str) -> list[str]:
+    """Give `class_dict` a name no DIFFERENT class of this import has (`_2`, `_3`, ...), record it in `taken`, and say a rename."""
+    name = class_dict["name"]
+    body = {key: value for key, value in class_dict.items() if key != "name"}
+    new, number = name, 2
+    while new in taken and taken[new] != body:
+        suffix = f"_{number}"
+        new, number = name[: 64 - len(suffix)] + suffix, number + 1
+    taken[new] = body
+    if new == name:
+        return []
+    class_dict["name"] = new
+    return [f"{context}: a second, different class named {name!r} - this one is imported as {new!r}"]
+
+
+def class_option_notes(classes: list[tuple], subnets: list[tuple], other: str, what: str = "class") -> list[str]:
+    """(Q286 JY) Kea sends a client the subnet's value of an option before its class's; `other` (dhcpd, Windows) sent the class's. One line for
+    every class and option code a subnet sets differently. `classes`: `(name, option-data, subnet labels it applies in, or None for all)`;
+    `subnets`: `(label, option-data)`."""
+    held: dict = {}  # code -> [(label, data)]
+    for label, data in subnets:
+        for entry in data or []:
+            held.setdefault(entry.get("code"), []).append((label, entry))
+    lines = []
+    for name, data, only in classes:
+        for entry in data or []:
+            lose = [
+                label
+                for label, theirs in held.get(entry.get("code"), [])
+                if (only is None or label in only)
+                and (theirs.get("data"), theirs.get("csv-format")) != (entry.get("data"), entry.get("csv-format"))
+            ]
+            if not lose:
+                continue
+            where = ", ".join(lose[:5]) + (f" and {len(lose) - 5} more" if len(lose) > 5 else "")
+            lines.append(
+                f"{what} {name!r} and {where} set option {entry.get('code')} ({entry.get('name')}) differently: Kea sends a client "
+                f"of that class the subnet's value, {other} sent the class's"
+            )
+    return lines
+
+
 # ── top-level mapping ────────────────────────────────────────────────────────
+
+
+#: (Q286) the oldest Kea Jen supports: it reads the new attachment names (`client-classes`), and kea-dhcp4 3.3 refuses the old ones. An importer
+#: cannot ask the daemon which it runs; a configuration that already uses the old names keeps them (`kea_classes.attachment_keys`).
+OLDEST_KEA = (3, 0, 0)
 
 
 def to_kea(plan: Plan, existing_dhcp4_cfg: dict | None, subnet_names: dict, selections: dict):
@@ -897,12 +1087,21 @@ def to_kea(plan: Plan, existing_dhcp4_cfg: dict | None, subnet_names: dict, sele
     `selections` is {"scopes": {scope_id: bool}, "server_options": bool}.
     """
     cfg = copy.deepcopy(existing_dhcp4_cfg) if existing_dhcp4_cfg else {}
+    with _edit.editing_in_place(cfg):  # (Q286 JZ) our own copy: no copy per subnet
+        return _to_kea(plan, cfg, subnet_names, selections)
+
+
+def _to_kea(plan: Plan, cfg: dict, subnet_names: dict, selections: dict):
     cfg.setdefault("Dhcp4", {})
     report: list[str] = list(plan.warnings)
     reservations: list[dict] = []
     subnets_to_declare: dict[int, dict] = {}
 
     existing_cidrs = {s.get("subnet") for s, _sn in _view.iter_subnet4(cfg["Dhcp4"])}
+    file_cidrs: set[str] = set()  # (Q286 JZ) what this import added: a clash with one of these is not a clash with Kea
+    taken: dict = {}  # (Q286 JY) class name -> the class this import wrote under it
+    with_options: list[tuple] = []  # (class name, option-data, subnet labels it applies in or None)
+    added: list[tuple] = []  # (label, option-data)
 
     scope_selections = selections.get("scopes", {})
     included_scopes = [s for s in plan.scopes if scope_selections.get(s.scope_id, s.state.lower() == "active")]
@@ -925,7 +1124,9 @@ def to_kea(plan: Plan, existing_dhcp4_cfg: dict | None, subnet_names: dict, sele
             class_dict, class_warnings = policy_to_class(policy, "global")
             report.extend(class_warnings)
             if class_dict is not None:
+                report.extend(_name_class(class_dict, taken, "global"))
                 cfg, _code = _edit.upsert_class4(cfg, class_dict)
+                with_options.append((class_dict["name"], class_dict.get("option-data"), None))
 
     # Which scope_ids share a superscope with at least one OTHER included
     # scope — a superscope containing only one included member isn't
@@ -955,16 +1156,23 @@ def to_kea(plan: Plan, existing_dhcp4_cfg: dict | None, subnet_names: dict, sele
             report.append(f"scope {scope.name}: name {friendly_name!r} adjusted to {sanitized_name!r} for storage")
         friendly_name = sanitized_name
 
-        mapped = scope_to_subnet(scope, jen_id)
+        before = dict(taken)
+        mapped = scope_to_subnet(scope, jen_id, taken)
         report.extend(mapped.warnings)
 
         if mapped.subnet["subnet"] in existing_cidrs:
-            report.append(f"scope {scope.name}: CIDR {mapped.subnet['subnet']} already exists in Kea — skipped")
+            taken = before
+            where = (
+                "is declared twice in the file" if mapped.subnet["subnet"] in file_cidrs else "already exists in Kea"
+            )
+            report.append(f"scope {scope.name}: CIDR {mapped.subnet['subnet']} {where} — skipped")
             continue
         existing_cidrs.add(mapped.subnet["subnet"])
+        file_cidrs.add(mapped.subnet["subnet"])
 
         cfg, code = _edit.add_subnet4(cfg, mapped.subnet, shared_network=network_for_scope.get(scope.scope_id))
         if code != "ok":
+            taken = before
             report.append(f"scope {scope.name}: could not add subnet {jen_id} ({code}) — skipped")
             continue
 
@@ -972,16 +1180,24 @@ def to_kea(plan: Plan, existing_dhcp4_cfg: dict | None, subnet_names: dict, sele
             cfg, _code = _edit.upsert_class4(cfg, class_dict)
 
         for class_name in mapped.subnet_guards:
-            cfg, code = _edit.attach_class4(cfg, class_name, "subnet", jen_id, mode="guard")
+            cfg, code = _edit.attach_class4(cfg, class_name, "subnet", jen_id, mode="guard", version=OLDEST_KEA)
             if code != "ok":
                 report.append(f"scope {scope.name}: could not attach class {class_name!r} to the subnet ({code})")
 
         for pool_str, class_name in mapped.pool_guards:
-            cfg, code = _edit.attach_class4(cfg, class_name, "pool", (jen_id, pool_str), mode="guard")
+            cfg, code = _edit.attach_class4(
+                cfg, class_name, "pool", (jen_id, pool_str), mode="guard", version=OLDEST_KEA
+            )
             if code != "ok":
                 report.append(f"scope {scope.name}: could not attach class {class_name!r} to its pool ({code})")
 
         subnets_to_declare[jen_id] = {"name": friendly_name, "cidr": mapped.subnet["subnet"]}
+        label = f"subnet {jen_id}"
+        added.append((label, mapped.subnet["option-data"]))
+        for class_dict in mapped.classes:
+            # a Windows policy belongs to its scope; a dhcpd class is a client's in every subnet
+            scoped = {label} if plan.source == "windows" else None
+            with_options.append((class_dict["name"], class_dict.get("option-data"), scoped))
 
         for res in scope.reservations:
             # v5.28.0 (Q24, F5) — a reservation's own option overrides,
@@ -1000,6 +1216,16 @@ def to_kea(plan: Plan, existing_dhcp4_cfg: dict | None, subnet_names: dict, sele
             f"{_plural(len(mapped.subnet['pools']), 'pool')}, {_plural(len(mapped.classes), 'class', 'classes')}, "
             f"{_plural(len(scope.reservations), 'reservation')}"
         )
+
+    seen_classes: set[str] = set()
+    unique = []
+    for row in with_options:  # one dhcpd class guarding several pools is one class
+        if row[2] is None and row[0] in seen_classes:
+            continue
+        seen_classes.add(row[0])
+        unique.append(row)
+    other, what = ("Windows", "policy class") if plan.source == "windows" else ("dhcpd", "class")
+    report.extend(class_option_notes(unique, added, other, what))
 
     # v5.28.0 (Q24, F6) — option 81 is dropped independently by every
     # scope/reservation/server _options_to_kea() call that sees it;

@@ -544,13 +544,14 @@ class TestToKea:
         cfg, _res, _declared, _report = w.to_kea(plan, None, self.SUBNET_NAMES, self.ALL_SELECTED)
         lan = next(s for net in cfg["Dhcp4"]["shared-networks"] for s in net["subnet4"] if s["id"] == 10)
         voip_pool = next(p for p in lan["pools"] if p["pool"] == "10.0.1.200 - 10.0.1.219")
-        assert voip_pool.get("client-class") == "VoIP_Phones"
+        assert voip_pool.get("client-classes") == ["VoIP_Phones"]
 
     def test_policy_without_ip_ranges_guards_the_whole_subnet(self):
         plan = self._plan()
         cfg, _res, _declared, _report = w.to_kea(plan, None, self.SUBNET_NAMES, self.ALL_SELECTED)
         lan = next(s for net in cfg["Dhcp4"]["shared-networks"] for s in net["subnet4"] if s["id"] == 10)
-        assert lan.get("client-class") == "Guest_Devices"
+        # (Q286) both policies guard the subnet: `client-classes` is a list. The old single `client-class` kept the last one and dropped the other
+        assert lan.get("client-classes") == ["Printer_OUI", "Guest_Devices"]
 
     def test_disabled_policy_never_becomes_a_class(self):
         plan = self._plan()

@@ -682,6 +682,9 @@ S10_ALLOWED = {
     ("jen/services/kea_changeset.py", "_with_attention", "Exception", "return False"): (
         "the transaction is reported as NOT done: `record_attention`, `resolve_attention`, `acknowledge_recovery` and the clears turn it into their own False/0/None, which the rotation and the routes act on (refuse, audit, say so); `record_outcome`'s only caller drops it by design - a rollback note that cannot be stored is logged and the route's own flash is all there is - and an unreadable note is refused, never read as empty and written over (Q189)"
     ),
+    ("jen/services/kea_changeset.py", "_owed_of", "ValueError", "return []"): (
+        "(Q286, KA) the list of subnets Jen's own [subnets] still owes: a damaged value means nothing is written into the list, which is what every release did before; no write, refusal or check of Kea reads it"
+    ),
     ("jen/services/kea_changeset.py", "record_outcome", "Exception", "return False"): (
         "best-effort telemetry: the change set's own result is never changed by it, and False says the outcome was NOT recorded - nothing reads the False as 'nothing to record'"
     ),
@@ -1677,6 +1680,9 @@ S16_SCOPERS = (
 S16_MAPS = ("SUBNET_MAP", "SUBNET6_MAP")
 
 S16_REVIEWED = {
+    ("jen/services/kea_changeset.py", "_write_owed_list"): (
+        "(Q286, KA) the map is read for its shape only: Jen's own list is written whole, with the one owed subnet added, after a settlement an admin ran; nothing is shown to anybody, and the settle route is a superadmin's"
+    ),
     ("jen/routes/dashboard.py", "prometheus_metrics"): (
         "a scrape endpoint has no user: it is authorized by the metrics token or the open flag and emits every subnet by design; who may HOLD the token or set the flag is the scope (Q204 AT1 d: the metrics card and "
         "`save_metrics_settings` need `all_subnets`), pinned by tests/test_authz_matrix.py::TestTheBranchesRun"

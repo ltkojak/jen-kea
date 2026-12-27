@@ -257,6 +257,13 @@ for res in reservations4():  # every IPv4 reservation Kea would use
   `can_access_subnet` to what a page shows, as with your own stored rows.
 - **Filter in Python** what you filtered in SQL: a hardware-address reservation is `res["ident_type"] == 0`, one with an
   address is `res["ip"]`. `reservations4()` includes a reservation kept in Kea's configuration file, on every install.
+- **A reservation with no subnet is shown only to an account with every subnet (7.4.0-beta.5).** `reservations4(scope=None)` and
+  `reservations6(scope=None)`: inside a request of an account or API key that does not have every subnet, a global reservation
+  comes with no name and no identifier and `withheld: True`, so a plugin can still say the address is reserved without saying
+  for whom. A job with no request reads everything; pass `scope=EVERY_SUBNET` to say so, or `scope=SOME_SUBNETS` to read for a
+  limited audience (both are names of `jen.plugin_api`).
+- **`loaded_plugins()` (7.4.0-beta.5)** is `{id: version}` of the plugins this process loaded. Where two copies of one plugin
+  are installed, the one with the higher version runs.
 - These five are IPv4 (the IPv6 reads are the next section). A plugin that uses them sets `requires_jen` to `7.3.0`; `PLUGIN_API_VERSION` stays 3.
 
 ### Kea's IPv6 leases and reservations — `leases6()`, `leases6_of_subnet()`, `leases6_of_duid()`, `reservations6()` (7.4.0-beta.2)

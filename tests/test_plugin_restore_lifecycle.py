@@ -38,7 +38,7 @@ PLUGIN_TABLES_BY_PLUGIN = {
     "dns-sync": ["ds_targets", "ds_records"],
     "ipam": ["ipam_subnets", "ipam_static_entries", "ipam_assignment_history", "ipam_conflict_state"],
     "network-discovery": ["nd_scan_jobs", "nd_scan_results", "nd_known_hosts", "nd_settings"],
-    "presence": ["pr_tracked", "pr_state", "pr_sinks"],
+    "presence": ["pr_tracked", "pr_state", "pr_sinks", "pr_held"],
     "switchport": ["sp_switches", "sp_ports", "sp_mac_ports"],
     "watchdog": ["wd_targets", "wd_state", "wd_checks"],
     "wol": ["wol_hosts"],
@@ -111,6 +111,7 @@ def _seed_all_20_tables(db):
         cur.execute(
             "INSERT INTO pr_sinks (id, name, kind, url) VALUES (9001, 'zz-sink', 'http', 'http://example/hook')"
         )
+        cur.execute("INSERT INTO pr_held (mac, held_at) VALUES ('de:ad:be:ef:00:03', UTC_TIMESTAMP())")
 
         cur.execute("INSERT INTO sp_switches (id, name, host) VALUES (9001, 'zz-switch', '10.0.0.10')")
         cur.execute("INSERT INTO sp_ports (switch_id, ifindex, ifname) VALUES (9001, 1, 'Gi0/1')")

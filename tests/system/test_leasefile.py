@@ -310,6 +310,9 @@ def test_31_kea_stopped_the_pages_say_unavailable_there_is_no_alert_storm_and_no
     finally:
         st.dexec(st.KEA_A, "/usr/local/bin/keactl", "start", check=False)
         st.wait_for(lambda: st.kea_answers("kea-a"), timeout=60, what="kea-a back")
+    # the way back has the same ten seconds as the way in: a failed reading of Kea's reservations is kept that long (`host_set.CONFIG_TTL`), and the
+    # alert loop may have taken one just before the daemon was started again
+    time.sleep(12)
     page = web.get("/leases")
     assert page.status_code == 200 and f"{NET}.121" in page.text and "did not answer" not in page.text, (
         "INVARIANT: with Kea back the page shows its leases again"

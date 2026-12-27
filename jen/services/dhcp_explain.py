@@ -58,6 +58,8 @@ from jen.services.reltime import plural as _plural
 
 #: (Q284, FG 3) what Kea does with a packet of a client in its own class DROP, in the words both families' pages use
 DROP_SENTENCE = "Kea drops the packet and answers nothing"
+#: (Q285, E1; Q286, KQ, KX) what a subnet of a shared network outside the caller's is called, on both families' pages: nothing else about it is read
+HIDDEN_SIBLING = "a subnet you cannot see"
 
 # ── Expression grammar ────────────────────────────────────────────────────────
 
@@ -418,6 +420,23 @@ def match_reservation(
 # ── The decision ─────────────────────────────────────────────────────────────
 
 
+def _relay_reaches(container: dict | None, giaddr: str) -> str:
+    """Does this subnet (or shared network) take a packet relayed by `giaddr`: "relay" (listed under its `relay`), "inside" (the address
+    lies in its prefix) or "" (neither)."""
+    container = container or {}
+    relay = container.get("relay") or {}
+    listed = []
+    if isinstance(relay, dict):
+        listed = relay.get("ip-addresses") or ([relay["ip-address"]] if relay.get("ip-address") else [])
+    if giaddr in listed:
+        return "relay"
+    try:
+        inside = ipaddress.IPv4Address(giaddr) in ipaddress.IPv4Network(container.get("subnet"), strict=False)
+    except (ValueError, TypeError):
+        inside = False
+    return "inside" if inside else ""
+
+
 def _pools(subnet: dict) -> list[dict]:
     return [p for p in subnet.get("pools") or [] if isinstance(p, dict)]
 
@@ -444,16 +463,25 @@ def _merge_options(levels: list[tuple[str, list[dict]]]) -> list[dict]:
             key = _opts.entry_key(o)
             code, name = _opts._display(o)
             prev = winners.get(key)
+            # (Q282, C3) a text option is shown as the text Kea sends, as the Options page shows it. (Q283, E6) a text held as bytes
+            # (`csv-format` false hex, how a hosts database holds one with a comma or a backslash) as that text. (Q286, JV) a text held in a
+            # hosts DATABASE is not unescaped by Kea and is cut at its first comma
+            held = o.get("data", "")
+            if not _opts.is_text_entry(o):
+                data = held if _opts.hex_text(o) is None else _opts.hex_text(o)
+            elif o.get("database"):
+                data = _opts.database_text(held)
+            else:
+                data = _opts.text_from_kea(held)
             winners[key] = {
                 "code": code,
                 "name": name,
-                # (Q282, C3) a text option is shown as the text Kea sends, as the Options page shows it
-                # (Q283, E6) and a text held as bytes (`csv-format` false hex, how a hosts database holds one with a comma or a backslash) as that text
-                "data": _opts.text_from_kea(o.get("data", ""))
-                if _opts.is_text_entry(o)
-                else (o.get("data", "") if _opts.hex_text(o) is None else _opts.hex_text(o)),
+                "data": data,
                 "source": source,
                 "overridden": (prev["overridden"] + [prev["source"]]) if prev else [],
+                "note": "as Kea sends a hosts database's text: not unescaped, and only up to the first comma"
+                if o.get("database") and _opts.database_differs(o)
+                else "",
             }
 
     def _sort(kv):
@@ -482,6 +510,7 @@ def explain(
     pool_used=None,
     holder_of=None,
     lease_subnet_name: str | None = None,
+    visible=None,
 ) -> dict:
     """The decision path for `client` if it asked in `subnet_id`.
     `client`: {mac, client_id?, vendor_class?, user_class?, hostname?,
@@ -497,7 +526,11 @@ def explain(
     DIFFERENT client, or None. Both callables are read-only lookups; one that raises is treated as "unknown".
 
     Q248 (V20): `lease_subnet_name` is the name of the subnet the current lease is in, given by the caller ONLY for a subnet the
-    signed-in account may see. Step 1 names it when the subnet evaluated is not the lease's; without it that half is not said."""
+    signed-in account may see. Step 1 names it when the subnet evaluated is not the lease's; without it that half is not said.
+
+    Q286 (KQ): `visible` is None for a caller who may see every subnet, else the ids of the subnets it may see. A sibling of the shared
+    network outside it is not read at all (not its guard, id, prefix, relay addresses or reservations) and the answer says only that there is
+    one; the subnet asked about is the caller's own to have checked."""
     steps: list[dict] = []
     found = _view.subnet4_by_id(dhcp4_cfg, subnet_id)
     if found is None:
@@ -509,6 +542,11 @@ def explain(
     candidates = [s for s, name in _view.iter_subnet4(dhcp4_cfg) if name == sn_name] if sn_name else [subnet]
     # The operator's / lease's subnet first, then its siblings in config order.
     candidates = [subnet] + [s for s in candidates if s is not subnet]
+    in_network = len(candidates)
+    if visible is not None:
+        allowed = {_whole(v) for v in visible}
+        candidates = [subnet] + [s for s in candidates[1:] if _whole(s.get("id")) in allowed]
+    hidden = in_network - len(candidates)
     subnet_element = f"subnet {subnet.get('id')} ({subnet.get('subnet')})"
 
     # 1. subnet selection
@@ -524,35 +562,47 @@ def explain(
     giaddr = str(client.get("giaddr") or "").strip()
     relay_note = ""
     relay_mismatch = False
+    relay_unsure = False
     if giaddr:
         try:
-            g = ipaddress.IPv4Address(giaddr)
-            relay_ips = []
-            r = subnet.get("relay") or {}
-            if isinstance(r, dict):
-                relay_ips = r.get("ip-addresses") or ([r["ip-address"]] if r.get("ip-address") else [])
-            if giaddr in relay_ips:
+            ipaddress.IPv4Address(giaddr)
+            if _relay_reaches(subnet, giaddr) == "relay":
                 relay_note = f"giaddr {giaddr} is listed in this subnet's relay addresses"
-            elif g in ipaddress.IPv4Network(subnet.get("subnet"), strict=False):
+            elif _relay_reaches(subnet, giaddr):
                 relay_note = f"giaddr {giaddr} lies inside {subnet.get('subnet')}"
+            elif sn_name and (_relay_reaches(sn, giaddr) or any(_relay_reaches(s, giaddr) for s in candidates[1:])):
+                # (Q286, KO) Kea picks the SHARED NETWORK by the relay and can still give an address from this subnet of it: not "not selected"
+                relay_note = (
+                    f"giaddr {giaddr} reaches the shared network {sn_name!r} of this subnet, and Kea can give an address from any "
+                    "subnet of it"
+                )
+            elif hidden:
+                # (Q286, KQ) a sibling the caller cannot see is not read, so what it lists or holds is not known: neither "selected" nor "not"
+                relay_unsure = True
+                relay_note = (
+                    f"giaddr {giaddr} is neither a relay address of nor inside {subnet.get('subnet')}; Jen cannot tell whether it "
+                    f"reaches {HIDDEN_SIBLING} in the same shared network"
+                )
             else:
                 relay_mismatch = True
                 relay_note = f"giaddr {giaddr} is neither a relay address of nor inside {subnet.get('subnet')} — Kea would NOT select this subnet for a relayed request"
         except ValueError:
             relay_note = f"giaddr {giaddr!r} is not an IPv4 address"
+    with_what = []
+    if sn_name:
+        if len(candidates) > 1 or not hidden:
+            with_what.append(_plural(len(candidates) - 1, "sibling subnet"))
+        if hidden:
+            with_what.append(HIDDEN_SIBLING)
     subnet_step = {
         "stage": "subnet",
-        "verdict": "NOT selected" if relay_mismatch else "selected",
+        "verdict": "NOT selected" if relay_mismatch else ("assumed" if relay_unsure else "selected"),
         "detail": (
             f"Subnet {subnet.get('id')} ({subnet.get('subnet')}) would NOT be selected: {relay_note}. "
             "Everything below assumes it was."
             if relay_mismatch
             else f"Subnet {subnet.get('id')} ({subnet.get('subnet')}) — {how}"
-            + (
-                f", in shared network {sn_name!r} with {_plural(len(candidates) - 1, 'sibling subnet')}"
-                if sn_name
-                else ""
-            )
+            + (f", in shared network {sn_name!r} with {' and '.join(with_what)}" if sn_name else "")
             + ". Kea picks the subnet from the receiving interface or the relay's giaddr; Jen can't see the interface."
         ),
         "evidence": [relay_note] if relay_note else [],
@@ -573,7 +623,7 @@ def explain(
             {
                 "stage": "reservation",
                 "verdict": "matched",
-                "detail": f"{res['scope']} reservation by {res.get('identifier_type')} → {res.get('ip') or 'no fixed address'}"
+                "detail": f"{res['scope']} reservation by {identifier_type_name(res.get('identifier_type'))} → {res.get('ip') or 'no fixed address'}"
                 + (f", hostname {res.get('hostname')!r}" if res.get("hostname") else "")
                 + f" ({res.get('source', 'host database')}). The client is KNOWN.",
                 "evidence": [f"reservations-in-subnet={flags['in_subnet']}, reservations-global={flags['global']}"],
@@ -605,7 +655,13 @@ def explain(
                 "verdict": "none",
                 "detail": "No reservation for this client's MAC or client id in this subnet"
                 + (" or globally" if flags["global"] else " (global reservations are not enabled here)")
-                + ". The client is UNKNOWN.",
+                + ". The client is UNKNOWN."
+                + (
+                    f" {HIDDEN_SIBLING[0].upper()}{HIDDEN_SIBLING[1:]} in this shared network was not read, and a reservation there "
+                    "would make the client KNOWN."
+                    if hidden
+                    else ""
+                ),
                 "evidence": [f"reservations-in-subnet={flags['in_subnet']}, reservations-global={flags['global']}"],
             }
         )
@@ -740,6 +796,8 @@ def explain(
             {"id": s.get("id"), "subnet": s.get("subnet"), "eligible": _and(sn_state, st), "guards": guards}
         )
     selected = next((s for s in subnet_states if s["eligible"] is True), None)
+    # (Q286, KQ) the subnet asked about keeps the client out (or may), and a sibling the caller cannot see was not read: Kea may go on to it
+    beyond_hidden = bool(hidden) and subnet_states[0]["eligible"] is not True
     steps.append(
         {
             "stage": "subnet-guards",
@@ -753,7 +811,12 @@ def explain(
             "detail": (
                 f"Subnet {selected['id']} is the first eligible subnet."
                 if selected
-                else "No candidate subnet's guard classes are satisfied — Kea would give this client NO address here."
+                else (
+                    f"No subnet you can see lets this client in; Kea may go on to {HIDDEN_SIBLING} in this shared network, so Jen "
+                    "cannot tell."
+                    if beyond_hidden
+                    else "No candidate subnet's guard classes are satisfied — Kea would give this client NO address here."
+                )
             )
             + (f" Shared-network guard: {', '.join(sn_guards)}." if sn_guards else ""),
             "evidence": [
@@ -765,10 +828,11 @@ def explain(
                     + ("eligible" if s["eligible"] else ("undecided" if s["eligible"] is None else "blocked"))
                 )
                 for s in subnet_states
-            ],
+            ]
+            + ([f"{HIDDEN_SIBLING}: not read"] if hidden else []),
         }
     )
-    if not selected and not any(s["eligible"] is None for s in subnet_states):
+    if not selected and not beyond_hidden and not any(s["eligible"] is None for s in subnet_states):
         steps[-1]["why_not"] = [
             {
                 "text": f"subnet {s['id']} ({s['subnet']}): guard class {', '.join(s['guards'] or sn_guards)} not satisfied",
@@ -856,6 +920,13 @@ def explain(
         pools_verdict = "undecided"
     else:
         answer_how = "no eligible pool — Kea would NAK / not offer an address"
+    if beyond_hidden:
+        # (Q286, KQ) what the guard of the subnet asked about leaves open is not answered from it: the same words for every hidden sibling
+        answer_ip, pools_verdict, why_not = None, "undecided", []
+        answer_how = (
+            f"undecided: the class guard of this subnet may keep the client out, and Kea may go on to {HIDDEN_SIBLING} in this "
+            "shared network"
+        )
     if members.get("DROP") is True:
         # (Q284, FG 3) Kea's own class DROP: the packet is dropped, whatever the reservation, the lease and the pools say
         answer_ip, pools_verdict = None, "dropped"
@@ -914,7 +985,12 @@ def explain(
         pool_dict = next((p for p in _pools(chosen) if p.get("pool") == option_pool["pool"]), None)
         levels.append(("pool", _opts._opts(pool_dict) if pool_dict else []))
     if res and res.get("options"):
-        levels.append(("reservation", [o for o in res["options"] if isinstance(o, dict)]))
+        # (Q286, JV) a text the hosts DATABASE holds is read by the database's rule; one of Kea's configuration file (the row says
+        # "config file", or the options of a `load_reservations4` row are `FileOptions`) by the file's
+        stored = res.get("source") == "host database" and not getattr(res["options"], "from_file", False)
+        levels.append(
+            ("reservation", [{**o, "database": True} if stored else o for o in res["options"] if isinstance(o, dict)])
+        )
     options = _merge_options(levels)
     lifetime, lifetime_from = _lifetime(dhcp4_cfg, sn, chosen, matched_class_dicts)
     steps.append(
@@ -925,6 +1001,7 @@ def explain(
             "evidence": [
                 f"{o['name']} ({o['code']}) = {o['data']} — from {o['source']}"
                 + (f" (overrides {', '.join(o['overridden'])})" if o["overridden"] else "")
+                + (f" ({o['note']})" if o["note"] else "")
                 for o in options
             ],
         }
@@ -944,6 +1021,7 @@ def explain(
             "cidr": chosen.get("subnet"),
             "shared_network": sn_name,
             "candidates": subnet_states,
+            "hidden_siblings": bool(hidden),
         },
         "reservation": res,
         "classes": class_rows,

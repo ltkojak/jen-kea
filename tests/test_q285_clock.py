@@ -2,7 +2,8 @@
 
 Q284's `future_limit` left out every line later than Jen's clock plus the REMEMBERED offset plus five minutes: with a host one hour ahead and a busy
 log, 0 of 131 refusals were counted and no alert was sent. Now a line up to AHEAD_BAND_S beyond the limit is a real event (its time clamped to now),
-held by a mark of its own, and only a line beyond that is left out. The ordinary watermark still never passes `future_limit` (row FF of Q283).
+and only a line beyond that is left out. The ordinary watermark still never passes `future_limit` (row FF of Q283); the lines of the band are remembered
+by identity (Q286, JL) where beta.4 kept a second watermark for them, which counted them twice.
 
 The first class is pure (`py -m pytest --noconftest tests/test_q285_clock.py -k Pure`); the rest need the database.
 """
@@ -28,25 +29,6 @@ class TestPureTheBandAndTheBound:
             "an assumed offset's limit is inside the band"
         )
         assert cp.ahead_limit(now, -18000) == now - timedelta(hours=5) + timedelta(seconds=300 + cp.AHEAD_BAND_S)
-
-    def test_two_passes_merge_into_one_reading(self):
-        t1, t2 = datetime(2026, 10, 4, 11, 0), datetime(2026, 10, 4, 12, 0)
-        key, other = ("nak", "aa", "", 1), ("nak", "bb", "", 1)
-        first = (
-            {key: {"new": 2, "first_ts": t1, "last_ts": t1, "detail": "old", "subnet_id": 1}},
-            {("nak", "aa", 1): 2},
-        )
-        second = (
-            {
-                key: {"new": 3, "first_ts": t2, "last_ts": t2, "detail": "new", "subnet_id": 1},
-                other: {"new": 1, "first_ts": t2, "last_ts": t2, "detail": "x", "subnet_id": 1},
-            },
-            {("nak", "aa", 1): 3, ("nak", "bb", 1): 1},
-        )
-        groups, recent = cp.merge_collected(first, second)
-        assert groups[key] == {"new": 5, "first_ts": t1, "last_ts": t2, "detail": "new", "subnet_id": 1}
-        assert groups[other]["new"] == 1 and recent == {("nak", "aa", 1): 5, ("nak", "bb", 1): 1}
-        assert first[0][key]["new"] == 2, "the first pass's own groups are not written to"
 
     def test_an_offset_no_time_zone_has_is_not_a_measurement(self):
         """HH: two forged allocation lines once set the remembered offset to minus 61 days, after which sixteen real refusals gave no event."""
@@ -80,7 +62,7 @@ class TestAHostWhoseClockIsAhead:
             "the time is clamped to now: when is not known, that it happened is"
         )
         assert cp._wm_get(1) <= cp.future_limit(NOW, 0.0), "the ordinary watermark still never passes the limit"
-        assert cp._wm_get(1, ahead=True) == datetime(2026, 10, 4, 13, 0, 29, 100000)
+        assert sum(cp._ahead_get(1).values()) == 20
         again = cp.sweep(NOW + timedelta(minutes=5), servers=[v4t.SERVER_A])
         assert again["events"] == 0 and v4t.rows(db)[0]["count"] == 20, (
             "the same lines, read again, are the same events"
@@ -113,7 +95,7 @@ class TestAHostWhoseClockIsAhead:
             "one ordinary refusal; a line of 2999 and one seventeen hours ahead (05:00 the next day) are no clock"
         )
         assert cp.future_notes() == [{"name": "kea-a", "daemon": "kea-dhcp4", "count": 2}]
-        assert cp._wm_get(1, ahead=True) is None
+        assert cp._ahead_get(1) == {}
 
     def test_the_note_is_not_shown_for_a_log_the_sweep_no_longer_reads(self, db, stack4, monkeypatch):
         """(Q285, HB, IA) Only the sweep writes the mark. With IPv6 switched off kea-dhcp6's stayed on the Problems page for good, and so did
@@ -138,7 +120,7 @@ class TestAHostWhoseClockIsAhead:
         assert cp.future_notes() == [], "a server with no SSH has no log Jen reads"
 
     def test_a_line_in_the_band_never_hides_an_ordinary_one(self, db, stack4):
-        """The defect Q284 closed stays closed: one line dated ahead moves the mark of the lines that are ahead, and nothing else."""
+        """The defect Q284 closed stays closed: one line dated ahead moves no mark."""
         logs, _ = stack4
         v4t.prime(logs)
         cp._clock_set(1, 0.0)
@@ -148,9 +130,7 @@ class TestAHostWhoseClockIsAhead:
         assert cp.sweep(NOW + timedelta(minutes=5), servers=[v4t.SERVER_A])["events"] == 20
 
     def test_the_mark_is_a_servers_own_and_goes_with_it(self):
-        assert {"client_problems_wma:", "client_problems_wma6:"} <= set(cp._SERVER_KEY_PREFIXES)
-        assert (
-            cp._wm_key(3, False, True) == "client_problems_wma:3"
-            and cp._wm_key(3, True, True) == "client_problems_wma6:3"
-        )
+        keys = {"client_problems_ahead:", "client_problems_ahead6:", "client_problems_wma:", "client_problems_wma6:"}
+        assert keys <= set(cp._SERVER_KEY_PREFIXES)
+        assert cp._ahead_key(3) == "client_problems_ahead:3" and cp._ahead_key(3, True) == "client_problems_ahead6:3"
         assert cp._wm_key(3) == "client_problems_wm:3" and cp._wm_key(3, True) == "client_problems_wm6:3"

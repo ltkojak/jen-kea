@@ -78,7 +78,7 @@
 .ip-31b9be{font-size:9px;color:var(--text-muted);border:1px solid var(--border);border-radius:3px;padding:0 4px;margin-left:6px;vertical-align:middle}
 .ip-37e8cf{font-size:24px;font-weight:700;color:var(--primary)}
 .ip-41d7d7{padding:0}
-.ip-426a01{font-size:12px;color:var(--warning)}
+.ip-426a01{font-size:12px;color:var(--warning-ink,var(--warning))}
 .ip-426a21{font-size:24px;font-weight:700;color:var(--success)}
 .ip-459b08{font-size:12px;color:var(--text-muted);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ip-45df24{color:var(--primary);font-family:monospace}
@@ -303,7 +303,8 @@
             {% endif %}
         </td>
         {# v1.8.6 (BI12): the name is an .ip-clip - one line, cut at the column's width, whole in its title #}
-        {% set shown_name = entry.hostname if entry.status == 'infrastructure' else (entry.label or entry.hostname) %}
+        {# v1.10.1 (JA): `withheld` - the address is taken by a reservation whose holder this account may not see #}
+        {% set shown_name = entry.hostname if (entry.status == 'infrastructure' or entry.get('withheld')) else (entry.label or entry.hostname) %}
         <td class="ip-5e0faa" data-m="secondary">{% if shown_name %}<span class="ip-clip" title="{{ shown_name }}">{{ shown_name }}</span>{% else %}—{% endif %}</td>
         {% if not unmanaged %}
         <td class="ip-865c33" data-m="hide">
@@ -325,7 +326,7 @@
                 <button class="btn btn-sm btn-secondary ipam-edit-btn" title="Edit" aria-label="Edit"
                         data-entry='{{ entry|tojson }}'>{{ icon("pencil") }}</button>
                 {% endif %}
-                {%- set who = entry.mac if (entry.mac and not entry.mac.startswith('id:')) else (entry.ip if entry.status in ('dynamic', 'reserved', 'static', 'planned', 'conflict') else '') %}
+                {%- set who = entry.mac if (entry.mac and not entry.mac.startswith('id:')) else (entry.ip if (entry.status in ('dynamic', 'reserved', 'static', 'planned', 'conflict') and not entry.get('withheld')) else '') %}
                 {{ investigate_link(who, "icon") }}
 
                 {% if not unmanaged %}
@@ -340,7 +341,7 @@
                    class="btn btn-sm btn-secondary ip-dd269a" title="View Lease" aria-label="View Lease">
                     {{ icon("link") }}
                 </a>
-                {% elif entry.status == 'reserved' %}
+                {% elif entry.status == 'reserved' and not entry.get('withheld') %}
                 <a href="/reservations?search={{ entry.ip }}"
                    class="btn btn-sm btn-secondary ip-dd269a" title="View Reservation" aria-label="View Reservation">
                     {{ icon("link") }}

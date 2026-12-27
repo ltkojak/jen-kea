@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Waiting Imports{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>{{ icon("clipboard-list", "ico-lg") }} Waiting Imports</h1>
+    <p>Imports whose subnets are written and whose reservations are not. They are kept for 30 minutes; a restart of Jen forgets them.</p>
+</div>
+
+{% for plan in plans %}
+<div class="card u-49f14f">
+    <div class="card-header"><h3>{{ plan.src.label }}: {{ plan.reservations|plural('reservation') }} waiting</h3></div>
+    <p>Subnets written to {{ plan.servers }}.{% if plan.restart_failed %} Kea did not restart on them: fix that on the server first.{% endif %} About {{ plan.minutes|plural('minute') }} left.</p>
+    <form method="post" action="{{ url_for(plan.src.retry_endpoint, source=plan.src.key) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="plan_id" value="{{ plan.id }}">
+        <button type="submit" class="btn btn-primary">Add the reservations now</button>
+    </form>
+</div>
+{% else %}
+<div class="alert alert-info">{{ icon("info") }} No import is waiting. An import that is done, or expired, is not listed here.</div>
+{% endfor %}
+<a href="{{ url_for('subnets.subnets') }}" class="btn btn-secondary">← Back to Subnets</a>
+{% endblock %}

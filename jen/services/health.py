@@ -374,6 +374,19 @@ def _kea6_ha_state(ctx) -> Check | None:
     states = [(s["server"], s.get("ha6_state")) for s in ctx["server_status"]]
     reported = [st for _srv, st in states if st]
     if not reported:
+        # (Q286, KK) with every kea-dhcp6 of a pair down nothing names a state: the stored record still says it was a member, for as long as it does
+        from jen.services import alerts
+
+        recorded = alerts.ha6_members_recorded() if len(states) > 1 else []
+        was = [
+            f"kea-dhcp6 on {_server_name(s['server'])}"
+            for s in ctx["server_status"]
+            # Kea's own word that it runs no HA hook (`ha6_member` False) ends it
+            if s["server"].get("id") in recorded and s.get("ha6_member") is not False
+        ]
+        if was:
+            c.status, c.detail = "warn", f"no server names a kea-dhcp6 HA state now; {', '.join(was)} was an HA member"
+            return c
         c.status, c.detail = "skip", "kea-dhcp6 is not an HA member"
         return c
     if any(st == "terminated" for st in reported):
@@ -610,11 +623,18 @@ def _debug_logging_left_on(ctx) -> Check:
         return c
     orphaned = [e for e in entries if e["removed"]]
     damaged = [e for e in entries if e["marker_invalid"] and not e["removed"]]
-    stuck = [e for e in entries if e["stuck"] and not e["removed"] and not e["marker_invalid"]]
+    # (Q286, KD) a daemon running outside its unit is said in amber: Jen restarted nothing, and only a person can finish it
+    outside = [e for e in entries if e["outside_unit"] and not e["removed"] and not e["marker_invalid"]]
+    stuck = [
+        e for e in entries if e["stuck"] and not e["removed"] and not e["marker_invalid"] and not e["outside_unit"]
+    ]
     overdue = [
         e
         for e in entries
-        if not e["removed"] and not e["marker_invalid"] and (e["overdue"] or (e["error"] and e["remaining_s"] == 0))
+        if not e["removed"]
+        and not e["marker_invalid"]
+        and not e["outside_unit"]
+        and (e["overdue"] or (e["error"] and e["remaining_s"] == 0))
     ]
     # v5.68.0-beta.30 (Q167): what the Kea HOST reports - an unresolved session Jen does not recognize (never overwritten), a restore it could not confirm from Kea's own log after
     # ten attempts, and a restoration timer that has stayed down for three sweeps (the first two only warn: Jen asks the helper to start it again every sweep)
@@ -634,7 +654,7 @@ def _debug_logging_left_on(ctx) -> Check:
             f"investigation logging may still be on on {e['name']} (removed from Jen) - restore it by hand: {__inv.by_hand(e)}"
             for e in orphaned
         ]
-        parts += [__inv.hand_text(e) + (f" ({e['error'][:160]})" if e["error"] else "") for e in stuck]
+        parts += [__inv.hand_text(e) + (f" ({e['error'][:160]})" if e["error"] else "") for e in stuck + outside]
         parts += [
             f"{e['name']}: DEBUG logging should have ended at {e['until']} and has not been put back"
             + (f" ({e['error'][:160]})" if e["error"] else "")
@@ -668,12 +688,14 @@ def _debug_logging_left_on(ctx) -> Check:
         return c
     unconfirmed = [e for e in entries if e["daemon"] in ("unknown", "other") and not e["not_loaded"]]
     not_loaded = [e for e in entries if e["not_loaded"]]
-    c.status = "warn" if (unconfirmed or not_loaded) else "ok"
+    c.status = "warn" if (unconfirmed or not_loaded or outside) else "ok"
     hosted = [e for e in entries if (e["host_error"] or e["timer_down"]) and not e["removed"]]
     if hosted:
         c.status = "warn"
     c.detail = "; ".join(
-        f"{e['name']}: on until {e['until']}"
+        __inv.hand_text(e)
+        if e["outside_unit"]
+        else f"{e['name']}: on until {e['until']}"
         # v5.68.0-beta.29 (Q165): the guarantee is the host's, and what the host last said went wrong is shown beside the entry
         + (
             " - the Kea host puts the logger back by itself then (within two minutes), whatever happens to Jen"
@@ -1071,11 +1093,20 @@ def _direct_socket_recovery(ctx) -> Check:
     )
     try:
         incidents = kea_changeset.recovery_incidents(strict=True)
+        unsettled = kea_changeset.unsettled_changes(strict=True)  # (Q286, KV) what the Servers banner shows too
     except ValueError:
         c.status, c.detail = (
             "skip",
             "the note of unproved direct-socket recoveries could not be read, so Jen cannot say whether one is waiting",
         )
+        return c
+    if unsettled:
+        c.status = "fail"
+        c.detail = "; ".join(
+            f"a configuration change ({i.get('service')}) could not be proved or put back on {', '.join(i.get('needs_hands') or []) or 'a server'}"
+            for i in unsettled[:4]
+        )
+        c.fix_hint = "See the banner on Servers."
         return c
     if not incidents:
         c.status, c.detail = "ok", "no direct-socket change is waiting to be proved"

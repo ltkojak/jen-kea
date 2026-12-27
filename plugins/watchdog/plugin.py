@@ -10,7 +10,7 @@ Probing (v1.0.0)
 ─────────────────
 `ping` targets use `ping -c 1 -W 1 <ip>` as list-args — Ubuntu's
 /usr/bin/ping carries cap_net_raw, so this works unprivileged the same
-way Network Discovery's neighbour-table read does. `tcp:<port>[,<port>]`
+way Network Discovery's neighbor-table read does. `tcp:<port>[,<port>]`
 targets try each port in order with a 2s connect timeout; any one
 succeeding counts as up. Every due target is probed through one
 module-level 8-thread pool, one run at a time (a lock, like Discovery's

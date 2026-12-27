@@ -658,3 +658,46 @@ from jen import config as _config  # noqa: E402
 
 # (v5.69.0-beta.11, Q180 U5: registered on the DESTINATION view - every endpoint a credential is sent to - not on `identity_view`, which is the investigation guard's)
 _config.register_destination_guard(identity_change_needs_superadmin)
+
+
+# (Q286 JB) A deleted subnet's id leaves the grants. The id comes back (Add proposes the highest id plus one, and a person can type any), and an account or
+# key whose stored list still held it was given the NEW subnet. NULL is never written: NULL `subnet_access` is every subnet.
+_GRANT_STATEMENTS = {
+    ("users", "v4"): (
+        "SELECT id, subnet_access AS grants FROM users WHERE subnet_access IS NOT NULL FOR UPDATE",
+        "UPDATE users SET subnet_access=%s, token_version=token_version+1 WHERE id=%s",
+    ),
+    ("users", "v6"): (
+        "SELECT id, subnet6_access AS grants FROM users WHERE subnet6_access IS NOT NULL FOR UPDATE",
+        "UPDATE users SET subnet6_access=%s, token_version=token_version+1 WHERE id=%s",
+    ),
+    ("api_keys", "v4"): (
+        "SELECT id, subnet_access AS grants FROM api_keys WHERE subnet_access IS NOT NULL FOR UPDATE",
+        "UPDATE api_keys SET subnet_access=%s WHERE id=%s",
+    ),
+    ("api_keys", "v6"): (
+        "SELECT id, subnet6_access AS grants FROM api_keys WHERE subnet6_access IS NOT NULL FOR UPDATE",
+        "UPDATE api_keys SET subnet6_access=%s WHERE id=%s",
+    ),
+}
+
+
+def drop_subnet_from_grants(cur, family: str, subnet_id: int) -> int:
+    """Take `subnet_id` of one family ("v4" or "v6"; the two numberings are never read as each other) out of the stored subnet lists of users and API
+    keys, on the caller's cursor, so the caller's transaction decides. Returns how many rows changed. A stored value that cannot be read grants nothing
+    (`read_subnet_scope`) and is left as it is."""
+    import json
+
+    from jen.models.user import read_subnet_scope
+
+    changed = 0
+    for table in ("users", "api_keys"):
+        select, update = _GRANT_STATEMENTS[(table, family)]
+        cur.execute(select)
+        for row in cur.fetchall():
+            ids = read_subnet_scope(row["grants"]) or []
+            if subnet_id not in ids:
+                continue
+            cur.execute(update, (json.dumps([i for i in ids if i != subnet_id]), row["id"]))
+            changed += 1
+    return changed

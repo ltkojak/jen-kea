@@ -1,5 +1,31 @@
 # IPAM Lite Plugin — Changelog
 
+## [1.10.1] - 2026-12-26
+
+Fixes from the pass on Jen 7.4.0-beta.4, which tried IPAM Lite against real Kea daemons and in a browser. There is no migration, `plugin_api` stays 3 and `requires_jen` is 7.4.0. Update Jen first, to 7.4.0-beta.5: that release is the one that keeps the holder of a global reservation from accounts that may not see it.
+
+### Who sees a global reservation
+
+A global Kea reservation belongs to no subnet, and who holds it is for an account that sees every subnet. IPAM showed its name, DUID or MAC and address to an account or API key limited to some subnets, on the prefix page, its CSV export, `GET /api/v1/plugins/ipam/prefix/<id>` and the IPv4 subnet page. Jen now leaves the holder out of what it hands such a caller, and IPAM shows the address as **Reserved (not shown)**: it still counts as taken, with no name, DUID, MAC or link, and the refusal to mark it static or planned reads the same whatever client is typed. A lease on the same address is the subnet's own and is still shown. An IPv6 conflict alert that a channel limited to a subnet receives carries no hostname, MAC or DUID of a global reservation's holder.
+
+### A client is not in conflict with itself
+
+A reservation by DUID, the ordinary IPv6 one, carries no MAC, so an entry that named the client by MAC was read as another client's: an alert, a row marked Conflict, and a save refused. The reservation is now joined with the lease of the same DUID on the address, and the MAC inside a DUID-LL or DUID-LLT counts when it matches. Where one side has only a MAC and the other only a DUID and nothing ties them, there is no conflict and the save is allowed. A different client's address is still a conflict.
+
+### Older copies of other plugins
+
+A copy of DNS Sync before 1.3.3, Host Watchdog before 1.3.2 or Network Discovery before 1.5.0 reads IPAM's IPv6 entries as entries of the IPv4 subnet with the same number. While one of them is running, adding or editing an IPv6 entry and importing into a prefix are refused with a sentence that names the plugin and the version it needs. Deleting an entry is still possible.
+
+### Smaller fixes
+
+- The IPv6 entry form keeps what was typed when a save is refused, including for an address outside the prefix.
+- The IPv6 CSV preview names every row it skips and why.
+- Saving an empty note on an address that has no entry says that nothing changed, not that it was cleared.
+- The search looks only in the caller's subnets before it takes its newest matches, and a text with a colon or a hyphen is matched as written (only whole bytes of hex are looked for inside a DUID).
+- An IPv4-mapped IPv6 address (inside `::ffff:0:0/96`) is refused at every write: it is written differently by different Python releases.
+- On a phone the address of a prefix row comes before its buttons and "Recent changes" no longer widens the page; the word Static is readable in the light theme.
+- On a Jen 7.4.0 beta that does not yet have the names the IPv6 pages need, the IPv6 section is absent where 1.10.0 answered 500. The version check compares X.Y.Z and cannot require a particular beta.
+
 ## [1.10.0] - 2026-12-25
 
 IPv6, as a prefix view. With IPv6 on in Jen, IPAM Lite shows each IPv6 subnet as a prefix: its address pools, its prefix-delegation pools and a list of what is known in it. It never draws an IPv6 subnet as a grid and never walks one: a /64 holds 2^64 addresses, and every size on the page is arithmetic. With IPv6 off in Jen, IPAM Lite is what 1.9.0 was: no IPv6 section, no IPv6 link, and every IPv6 address of the plugin answers 404, as Jen's own IPv6 pages do. The plugin needs Jen 7.4.0 (`requires_jen`), whose plugin API has the IPv6 names it uses; `plugin_api` stays 3. There are thirteen migrations, 17 to 29. Update Jen first, to the 7.4.0 release this version is bundled with: the version check cannot tell an earlier 7.4.0 beta, which does not have those names, from a later one.

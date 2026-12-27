@@ -36,6 +36,9 @@ an offset it measures from the lease database (the newest allocation lines of th
 quarter hour), remembers per server, and assumes zero for a server that has shown it nothing yet - the Problems page says which. The
 alert window is judged against NOW, never against the newest line, and the first sweep on a server sets its watermark and records what
 it reads but never alerts: a backlog is not news. The watermark stays in the log's own clock.
+(Q286, JL, JM) A host whose clock is ahead writes lines later than Jen's clock allows (`future_limit`): those within AHEAD_BAND_S are counted, never move
+the watermark, and are remembered by identity until the watermark passes them or they leave the tail, so each is counted once; a first read that holds
+nothing dated before the limit writes a mark that hides nothing, so the next read is not a first one.
 
 DELIVERED vs ATTEMPTED. `alerted_at` is set only when a channel actually took the alert; `alert_attempted_at` (migration 31) records
 every try, and a failing alert is retried once per 30 minutes until it lands.
@@ -59,6 +62,7 @@ kea-dhcp4's: a kea-dhcp6 that logs to stdout (the packaged configuration) is not
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import threading
@@ -131,11 +135,17 @@ FUTURE_TOLERANCE_S = 300
 #: offset is not measured yet writes honest lines that far ahead of UTC
 MAX_ZONE_S = 14 * 3600
 #: (Q285, HG) A line dated later than `future_limit` and no later than this much beyond the MEASURED limit is a host whose clock is ahead, or whose zone
-#: stepped (spring) before the offset was measured again: a real event, counted with its time clamped to now and held by a mark of its own
-#: (`client_problems_wma:<id>`), so the ordinary watermark never passes `future_limit`. Later than that is no clock: left out and counted, as before.
+#: stepped (spring) before the offset was measured again: a real event, counted with its time clamped to now. Later than that is no clock: left out and
+#: counted, as before.
+#: (Q286, JL and JM) There is ONE watermark per log, and a line of this band never moves it (one line dated ahead must not hide the honest ones after it).
+#: A band line is remembered instead by its identity (`event_identity`, `client_problems_ahead:<id>`, `ahead6`), so that it is counted once whichever side
+#: of `future_limit` it is met on: the sweep drops an identity once the watermark has passed its time or the line has left the tail.
 AHEAD_BAND_S = MAX_ZONE_S + 3600
 #: (Q285, HH) an offset no time zone has (UTC-12 .. UTC+14) is not a measurement: two forged allocation lines once set it to minus 61 days
 MIN_OFFSET_S, MAX_OFFSET_S = -12 * 3600, 14 * 3600
+#: (Q286, JM) the watermark of a log whose first read held nothing dated before `future_limit` (a host that is ahead): it hides nothing and ends the
+#: "first read", which never alerts
+NOTHING_BEFORE = datetime(1970, 1, 1)
 #: (Q257) how long `note_read` waits for a running sweep before it writes its read anyway
 NOTE_READ_WAIT_S = 20
 
@@ -175,6 +185,8 @@ def collect(
     subnet_of=None,
     client_of=None,
     not_after: datetime | None = None,
+    mark_until: datetime | None = None,
+    counted: dict | None = None,
 ):
     """Pure: what a sweep adds from one server's `problem_events`. Returns `(groups, recent, new_watermark)`. The client of an event is its `mac`;
     `client_of(event)` names it otherwise (Q283: the kea-dhcp6 pass passes the event's DUID, and "mac" below then reads "DUID"):
@@ -196,14 +208,20 @@ def collect(
     already seen: the log's resolution is a millisecond and a sweep reads a finished file.
 
     (Q284, T2) `not_after` (the log's own clock, `future_limit`) bounds both: an event dated later is no event here - not counted, not grouped,
-    never the watermark - and a watermark handed in that is later is read as none. One line dated 2999 used to end the inbox for that log for good."""
+    never the watermark - and a watermark handed in that is later is read as none. One line dated 2999 used to end the inbox for that log for good.
+
+    (Q286, JL) `mark_until`: an event dated later is counted and never moves the watermark (a clock that is ahead). `counted` is `{event_identity: n}`,
+    the events already counted that the watermark does not cover: that many of each identity are not counted again (they are still in `recent`), and
+    they never move the watermark either, not even once `mark_until` has passed them: a line that was ahead would carry the mark to the edge of the bound,
+    and the honest lines a corrected clock writes next would fall behind it."""
     if not_after is not None:
         events = [e for e in events if e["ts"] <= not_after]
         if watermark is not None and watermark > not_after:
             watermark = None
     if not events:
         return {}, {}, watermark
-    newest = max(e["ts"] for e in events)
+    skip = dict(counted or {})
+    newest = None
 
     def when(e):
         return e.get("uts", e["ts"])
@@ -219,6 +237,13 @@ def collect(
             recent[key] = recent.get(key, 0) + 1
         if watermark is not None and e["ts"] <= watermark:
             continue
+        if skip:
+            identity = event_identity(e)
+            if skip.get(identity):
+                skip[identity] -= 1
+                continue
+        if (mark_until is None or e["ts"] <= mark_until) and (newest is None or e["ts"] > newest):
+            newest = e["ts"]
         subnet = where(e)
         g = groups.setdefault(
             (e["kind"], who(e), e["ip"], subnet),
@@ -228,7 +253,7 @@ def collect(
         g["first_ts"] = min(g["first_ts"], when(e))
         if when(e) >= g["last_ts"]:
             g["last_ts"], g["detail"] = when(e), e["detail"]
-    new_watermark = newest if (watermark is None or newest > watermark) else watermark
+    new_watermark = newest if newest is not None and (watermark is None or newest > watermark) else watermark
     return groups, recent, new_watermark
 
 
@@ -244,23 +269,22 @@ def ahead_limit(now: datetime, offset_s: float) -> datetime:
     return now + timedelta(seconds=offset_s + FUTURE_TOLERANCE_S + AHEAD_BAND_S)
 
 
-def merge_collected(first: tuple, second: tuple) -> tuple[dict, dict]:
-    """Pure (Q285, HG): the groups and the recent counts of two `collect` passes over DISJOINT events (the ordinary lines and the lines of a clock that is
-    ahead) as one."""
-    groups = {k: dict(g) for k, g in first[0].items()}
-    for k, g in second[0].items():
-        mine = groups.get(k)
-        if mine is None:
-            groups[k] = dict(g)
-            continue
-        mine["new"] += g["new"]
-        mine["first_ts"] = min(mine["first_ts"], g["first_ts"])
-        if g["last_ts"] >= mine["last_ts"]:
-            mine["last_ts"], mine["detail"] = g["last_ts"], g["detail"]
-    recent = dict(first[1])
-    for k, n in second[1].items():
-        recent[k] = recent.get(k, 0) + n
-    return groups, recent
+def event_identity(event: dict) -> str:
+    """Pure (Q286, JL): what makes two readings of one log line the same event: its own time, kind, client and transaction (the address and the subnet may
+    be filled in by a later line of the same packet; an event with no transaction is told apart by its address too)."""
+    who = event.get("duid") if event.get("duid") is not None else event.get("mac")
+    tid = event.get("tid") or ""
+    parts = (event["ts"].isoformat(), event["kind"], who or "", tid, "" if tid else event.get("ip") or "")
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
+
+
+def identity_counts(events: list[dict]) -> dict:
+    """Pure (Q286): `{event_identity: how many of `events` have it}` - two identical lines are two events, as they were under the watermark alone."""
+    out: dict = {}
+    for event in events:
+        key = event_identity(event)
+        out[key] = out.get(key, 0) + 1
+    return out
 
 
 def shift_events(events: list[dict], offset_s: float, now: datetime) -> list[dict]:
@@ -357,12 +381,17 @@ def from_held(rows: list[dict]) -> list[dict]:
     return out
 
 
+def _spelled6(address: str) -> str:
+    """Pure (Q286, KM): the text a DHCPv6 row keeps of an address or `address/length` (`kea_log_trace6.canon6`); what is neither is left as it is."""
+    return _klt6.norm_addr(address) or address
+
+
 def from_declined6(rows: list[dict], now: datetime) -> list[dict]:
     """Pure (Q283): IPv6 lease rows of the door (`kea_store/lease6.py`) -> problem entries for the ones in state 1 that have not ended. Kea clears the
     declining client, so the entry is about the ADDRESS alone: its `duid` is ''."""
     out = []
     for r in rows:
-        ip = (r.get("address") or "").strip()
+        ip = _spelled6((r.get("address") or "").strip())
         if r.get("state") != 1 or not ip:
             continue
         if r.get("expire") is not None and r["expire"] <= now:
@@ -395,7 +424,9 @@ def from_held6(reservations: list[dict], leases: list[dict]) -> list[dict]:
             holder = (lease.get("duid_hex") or "").lower() if lease else ""
             if lease is None or holder == duid:
                 continue
-            ip = entry["address"] + (f"/{entry['prefix_len']}" if is_prefix and entry.get("prefix_len") else "")
+            ip = _spelled6(
+                entry["address"] + (f"/{entry['prefix_len']}" if is_prefix and entry.get("prefix_len") else "")
+            )
             out.append(
                 {
                     "kind": "reservation-held",
@@ -483,17 +514,16 @@ def server_name(server_id) -> str:
 # ── Impure: the settings-table watermark and the two databases ─────────────────────────────────────────────────────────────
 
 
-def _wm_key(server_id, v6: bool = False, ahead: bool = False) -> str:
-    """(Q283) kea-dhcp6's log has a watermark of its own: it is another file with another newest line. (Q285, HG) `ahead`: the mark of the lines of a
-    clock that is ahead (`client_problems_wma:<id>`, `wma6`), which the ordinary watermark never covers."""
-    return f"client_problems_wm{'a' if ahead else ''}{'6' if v6 else ''}:{server_id}"
+def _wm_key(server_id, v6: bool = False) -> str:
+    """(Q283) kea-dhcp6's log has a watermark of its own: it is another file with another newest line."""
+    return f"client_problems_wm{'6' if v6 else ''}:{server_id}"
 
 
-def _wm_get(server_id, v6: bool = False, ahead: bool = False) -> datetime | None:
+def _wm_get(server_id, v6: bool = False, key: str | None = None) -> datetime | None:
     from jen.models import db as __db
 
     with __db.jen_db() as db, db.cursor() as cur:
-        cur.execute("SELECT setting_value FROM settings WHERE setting_key=%s", (_wm_key(server_id, v6, ahead),))
+        cur.execute("SELECT setting_value FROM settings WHERE setting_key=%s", (key or _wm_key(server_id, v6),))
         row = cur.fetchone()
     if not row or not row.get("setting_value"):
         return None
@@ -503,12 +533,36 @@ def _wm_get(server_id, v6: bool = False, ahead: bool = False) -> datetime | None
         return None
 
 
-def _wm_set_on(cur, server_id, value: datetime, v6: bool = False, ahead: bool = False) -> None:
+def _wm_set_on(cur, server_id, value: datetime, v6: bool = False) -> None:
     """The watermark, written on the CALLER's cursor so it is part of the caller's transaction (the sweep's, Q172)."""
     cur.execute(
         "INSERT INTO settings (setting_key, setting_value) VALUES (%s, %s) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)",
-        (_wm_key(server_id, v6, ahead), value.isoformat()),
+        (_wm_key(server_id, v6), value.isoformat()),
     )
+
+
+def _ahead_key(server_id, v6: bool = False) -> str:
+    """(Q286, JL) the identities of the lines of a clock that is ahead that were counted and the watermark does not cover, `identity:count,...`."""
+    return f"client_problems_ahead{'6' if v6 else ''}:{server_id}"
+
+
+def _old_ahead_key(server_id, v6: bool = False) -> str:
+    """The mark beta.4 kept for those lines; read once, to count none of them again, then removed."""
+    return f"client_problems_wma{'6' if v6 else ''}:{server_id}"
+
+
+def _ahead_get(server_id, v6: bool = False) -> dict:
+    from jen.models import db as __db
+
+    with __db.jen_db() as db, db.cursor() as cur:
+        cur.execute("SELECT setting_value FROM settings WHERE setting_key=%s", (_ahead_key(server_id, v6),))
+        row = cur.fetchone()
+    out: dict = {}
+    for item in str((row or {}).get("setting_value") or "").split(","):
+        identity, _, count = item.partition(":")
+        if identity and is_whole(count):
+            out[identity] = int(count)
+    return out
 
 
 def _wm_set(server_id, value: datetime) -> None:
@@ -559,8 +613,10 @@ def _cap_new_keys(
 
 _SERVER_KEY_PREFIXES = (
     "client_problems_wm:",
-    "client_problems_wma:",  # (Q285, HG) the mark of the lines of a clock that is ahead, kea-dhcp4's log
-    "client_problems_wma6:",  # ...and kea-dhcp6's
+    "client_problems_wma:",  # (Q285) beta.4's mark of the lines of a clock that is ahead: removed with the server, converted by the sweep
+    "client_problems_wma6:",
+    "client_problems_ahead:",  # (Q286, JL) the counted lines of a clock that is ahead, kea-dhcp4's log
+    "client_problems_ahead6:",  # ...and kea-dhcp6's
     "client_problems_wm6:",  # (Q283) kea-dhcp6's log: removed with a removed server, and started afresh with a replaced host, as the rest
     "client_problems_read:",
     "client_problems_err:",
@@ -982,7 +1038,7 @@ def _lease6_expiries(ips: list[str], cache: dict | None = None) -> dict:
     wanted = set()
     for ip in ips[:MAX_CLOCK_LEASES]:
         try:
-            wanted.add(ipaddress.IPv6Address(ip).compressed)
+            wanted.add(_klt6.canon6(ipaddress.IPv6Address(ip)))
         except ValueError:
             continue
     if not wanted:
@@ -990,7 +1046,7 @@ def _lease6_expiries(ips: list[str], cache: dict | None = None) -> dict:
     out = {}
     for r in _all_leases6(cache):
         try:
-            address = ipaddress.IPv6Address((r.get("address") or "").strip()).compressed
+            address = _klt6.canon6(ipaddress.IPv6Address((r.get("address") or "").strip()))
         except ValueError:
             continue
         if address in wanted and isinstance(r.get("expire"), datetime):
@@ -1283,27 +1339,19 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
                 offset_s, clock_src = server_clock6(sid, lines, leases6) if v6 else server_clock(sid, lines)
                 # (Q284, T2) nothing dated later than this, in the log's own clock, is an event or a watermark; a stored watermark that is later is read as none
                 limit = future_limit(now, offset_s, clock_src == "assumed")
-                # (Q285, HG) a line later than `limit` and within AHEAD_BAND_S is a clock that is ahead: counted below, held by its own mark; only a line
-                # later than `top` is left out
+                # (Q285, HG) a line later than `limit` and within AHEAD_BAND_S is a clock that is ahead: counted below; only a line later than `top` is left out
                 top = max(limit, ahead_limit(now, offset_s))
-                wma = _wm_get(sid, v6, ahead=True)
-                if wma is not None and wma > top:
-                    wma = None
-                if wm is not None and wma is not None and wm < wma <= limit:
-                    # the clock is no longer ahead of its mark (the offset was measured again, or time passed): what the mark covered was counted
-                    wm = wma
                 future = (_klt6.count_after6 if v6 else _klt.count_after)(lines, top)
-                if wm is not None and wm > limit:
+                if wm is not None and wm > top:
                     logger.warning(
                         f"client_problems: the watermark of server {server.get('name')!r}{' (kea-dhcp6)' if v6 else ''} was in the future ({wm.isoformat()}); "
                         "the log is read afresh"
                     )
                     wm = None
-                # the events' OWN times, in UTC; anything older than a day is history the inbox would resolve at once
+                # the events' OWN times, in UTC; anything older than a day is history the inbox would resolve at once. A line that is ahead is dated NOW by
+                # `shift_events`: when the event happened is not known, that it happened is
                 read = _klt6.problem_events6(lines) if v6 else _klt.problem_events(lines)
-                everything = shift_events([e for e in read if e["ts"] <= limit], offset_s, now)
-                # their times are clamped to now by `shift_events`: when the event happened is not known, that it happened is
-                ahead = shift_events([e for e in read if limit < e["ts"] <= top], offset_s, now)
+                everything = shift_events([e for e in read if e["ts"] <= top], offset_s, now)
                 events = [e for e in everything if e["uts"] >= now - RESOLVE_AFTER]
                 subnets: dict = {}
 
@@ -1313,35 +1361,38 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
                         subnets[k] = event_subnet6(*k) if v6 else event_subnet(*k)
                     return subnets[k]
 
+                remembered = _ahead_get(sid, v6)
+                counted = dict(remembered)
+                old_ahead = _wm_get(sid, key=_old_ahead_key(sid, v6))
+                if old_ahead is not None and old_ahead <= top:
+                    # (Q286) an upgrade from beta.4: the lines up to its mark were counted
+                    for identity, n in identity_counts([e for e in events if e["ts"] <= old_ahead]).items():
+                        counted[identity] = max(counted.get(identity, 0), n)
                 groups, recent, new_wm = collect(
                     events,
                     wm,
                     now=now,
                     subnet_of=subnet_of,
                     client_of=(lambda e: e["duid"]) if v6 else None,
-                    not_after=limit,
+                    not_after=top,
+                    mark_until=limit,
+                    counted=counted,
                 )
-                new_wma = None
-                if ahead:
-                    late = collect(
-                        ahead,
-                        wma,
-                        now=now,
-                        subnet_of=subnet_of,
-                        client_of=(lambda e: e["duid"]) if v6 else None,
-                        not_after=top,
-                    )
-                    groups, recent = merge_collected((groups, recent), late)
-                    new_wma = late[2]
                 if wm is None:
                     # the first read sets the watermark from EVERYTHING it saw (old events and ordinary lines too), so the sweep after it
-                    # is a normal one and its alerts are not suppressed for want of a mark
-                    seen = [e["ts"] for e in everything]
+                    # is a normal one and its alerts are not suppressed for want of a mark. (Q286, JM) A host that is ahead may have nothing
+                    # dated before `limit`: the mark is written all the same, or every sweep is a first one and none ever alerts
+                    seen = [e["ts"] for e in everything if e["ts"] <= limit]
                     newest_line = _klt6.newest_ts6(lines, limit) if v6 else _klt.newest_ts(lines, limit)
                     if newest_line is not None:
                         seen.append(newest_line)
                     if seen:
                         new_wm = max([*seen, *([new_wm] if new_wm is not None else [])])
+                    elif (_klt6.newest_ts6(lines, top) if v6 else _klt.newest_ts(lines, top)) is not None:
+                        new_wm = new_wm or NOTHING_BEFORE
+                # the counted lines the new mark does not cover, while they are still in the tail
+                ahead_now = identity_counts([e for e in events if new_wm is None or e["ts"] > new_wm])
+                ahead_text = ",".join(f"{identity}:{n}" for identity, n in ahead_now.items())
                 first_sweep = wm is None  # a server's first read sets the watermark and records; a backlog is not news
                 alerts_due = []
                 with __db.jen_db() as db, db.cursor() as cur:
@@ -1442,8 +1493,10 @@ def sweep(now: datetime | None = None, servers: list[dict] | None = None) -> dic
                         )
                     if new_wm is not None:
                         _wm_set_on(cur, sid, new_wm, v6)
-                    if new_wma is not None and new_wma != wma:
-                        _wm_set_on(cur, sid, new_wma, v6, ahead=True)
+                    if ahead_now != remembered:
+                        _mark_set_on(cur, _ahead_key(sid, v6), ahead_text)
+                    if old_ahead is not None:
+                        _mark_set_on(cur, _old_ahead_key(sid, v6), "")
                     # (Q284, T2) what this read left out, for the Problems page to say once; no row when it left out nothing
                     _mark_set_on(cur, f"client_problems_future{'6' if v6 else ''}:{sid}", str(future) if future else "")
                     if v6:

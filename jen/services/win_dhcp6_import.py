@@ -164,6 +164,7 @@ def _scope(elem, key: str) -> tuple[Scope6 | None, list[str], bool]:
     if str(net.network_address) != address:
         warnings.append(f"scope {name}: {address} is not the address of a /64 - using {net}")
     context = f"scope {name} ({net})"
+    warnings.extend(_win.skipped_scope_parts(elem, context))
 
     scope = Scope6(key=key, prefix=str(net), name=name, active=_win._field(elem, "State", "Active").lower() == "active")
     if not scope.active:

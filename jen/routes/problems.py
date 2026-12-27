@@ -95,8 +95,14 @@ def _investigate_answers(whos: list[str], accessible_ids) -> dict[str, bool]:
         finally:
             _investigate_worker.release()
 
-    worker = threading.Thread(target=work, name="problems-investigate", daemon=True)
-    worker.start()
+    try:
+        worker = threading.Thread(target=work, name="problems-investigate", daemon=True)
+        worker.start()
+    except Exception as e:
+        # (Q286, KR) no thread, so nothing will run `work` and release the slot: without this no row is judged again until Jen restarts
+        _investigate_worker.release()
+        logger.warning(f"problems: could not start the lookup of the rows' clients: {type(e).__name__}")
+        return {}
     worker.join(INVESTIGATE_BUDGET_S)
     stop.set()
     return dict(out)

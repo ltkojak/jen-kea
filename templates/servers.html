@@ -8,6 +8,13 @@
     <p>{% if single_server %}Single server deployment{% else %}Multi-server / HA deployment — {{ statuses|length }} servers configured{% endif %}</p>
 </div>
 
+{% if waiting_imports() %}
+{# (Q286, JU) a plan of this account whose subnets are written and whose reservations still wait #}
+<div class="alert alert-warning u-3bceda">
+    {{ icon("triangle-alert") }} An import's reservations are still waiting. <a href="{{ url_for('subnets.import_waiting') }}">Add them</a>.
+</div>
+{% endif %}
+
 {% if changeset_attention and changeset_attention.unrecognized %}
 {# v5.69.0-beta.21 (Q190, AF3): an entry in the recovery record that Jen does not recognize is KEPT - a clean change never clears it and nothing is written over it - and said, to everyone; a superadmin sets the record aside #}
 <div class="alert alert-warning u-3bceda">
@@ -36,19 +43,31 @@
 
 {% if changeset_attention and changeset_attention.incidents %}
 {# v5.65.10 (Q99): every unresolved incident is listed; a later rolled-back never replaces a failed rollback #}
-<div class="alert alert-warning u-3bceda">
+{# (Q286, KV) a configuration digest is one long word: without this the incident lines made a 390 px page 520 px wide #}
+<style>.incident-note { overflow-wrap: anywhere; min-width: 0; } .incident-note ul { margin: 6px 0 0 18px; font-size: 12px; }</style>
+<div class="alert alert-warning u-3bceda incident-note">
     {% for ca in changeset_attention.incidents %}
     {% if not loop.first %}<hr>{% endif %}
     <div>
     {{ icon("siren") }}
     {% if ca.kind == "attention" %}
     {# v5.69.0-beta.18 (Q187): a direct-socket recovery Jen could not PROVE - shown until a later operation on this server probes the endpoint, or a superadmin acknowledges it #}
-    {% if ca.category == 'rotation-pending' %}
+    {% if ca.category == 'config-restart-failed' %}
+    {# (Q286, KY) the banner names the daemon, and its button restarts THAT daemon #}
+    <strong>kea-{{ ca.service }} on {{ ca.server_name or ("server " ~ ca.server_id) }} did not restart on a configuration Jen wrote.</strong>
+    {% elif ca.category == 'rotation-pending' %}
     <strong>A CA rotation's bookkeeping for {{ ca.server_name or ("server " ~ ca.server_id) }} is unfinished.</strong>
     {% else %}
     <strong>A direct-socket recovery on {{ ca.server_name or ("server " ~ ca.server_id) }} is not proved.</strong>
     {% endif %}
     {{ ca.detail }}
+    {% if ca.category == 'config-restart-failed' and current_user.role in ('admin', 'superadmin') and (ca.service == 'dhcp4' or (ca.service == 'dhcp6' and ipv6_enabled)) %}
+    <form method="POST" action="/servers/restart/{{ ca.server_id }}" class="u-8a77e5" data-confirm="Restart kea-{{ ca.service }} on {{ ca.server_name or ("server " ~ ca.server_id) }}? DHCP will be briefly unavailable.">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="service" value="{{ ca.service }}">
+        <button type="submit" class="btn btn-sm btn-secondary">Restart kea-{{ ca.service }}</button>
+    </form>
+    {% endif %}
     {# Q202 (AR7): a rotation note is Jen's own bookkeeping, finished from Jen's files - never acknowledged, so no button #}
     {% if current_user.role == 'superadmin' and ca.category is defined and ca.category != 'rotation-pending' %}
     <form method="POST" action="{{ url_for('servers.acknowledge_recovery_incident') }}" class="u-8a77e5">
@@ -59,6 +78,12 @@
         <button type="submit" class="btn btn-sm btn-secondary">Acknowledge</button>
     </form>
     {% endif %}
+    {% elif ca.status == "rollback_failed" and ca.not_proved %}
+    {# (Q286, KU) one sentence for one incident: the banner says of a change Kea never proved what the flash said, never "could not be rolled back", and it goes when the change is settled #}
+    <strong>A configuration change is not proved on {{ ca.unproved|join(", ") }}.</strong>
+    The change was sent and Kea's answer did not prove it, so the daemon may run it and its file does not hold it. Settle it now on that server's Write mode card says what the daemon runs.
+    {% set others = (ca.needs_hands or [])|reject("in", ca.unproved)|list %}
+    {% if others %}{{ others|join(", ") }} may be on the wrong config or stopped: check the config on the host, restore the last good one from Config history, and restart Kea there by hand.{% endif %}
     {% elif ca.status == "rollback_failed" %}
     <strong>A configuration change could not be rolled back cleanly.</strong>
     {% if ca.needs_hands %}{{ ca.needs_hands|join(", ") }} may be on the wrong config or stopped: check the config on the host, restore the last good one from Config history, and restart Kea there by hand.{% else %}Check each server's config and that Kea is running.{% endif %}
@@ -68,7 +93,7 @@
     {% endif %}
     <div class="u-bd72d7">{% if ca.kind != 'attention' or current_user.role in ('admin', 'superadmin') %}{{ ca.summary }} &middot; {% endif %}{{ ca.at }}</div>
     {# the raw helper/SSH detail tails name hosts, ports and paths: admins only (v5.65.8, Q97 g) #}
-    {% if ca.lines and current_user.role in ('admin', 'superadmin') %}<ul style="margin:6px 0 0 18px;font-size:12px;">{% for l in ca.lines %}<li>{{ l }}</li>{% endfor %}</ul>{% endif %}
+    {% if ca.lines and current_user.role in ('admin', 'superadmin') %}<ul>{% for l in ca.lines %}<li>{{ l }}</li>{% endfor %}</ul>{% endif %}
     </div>
     {% endfor %}
     {# the route refuses everyone below admin, so the button is not offered to them (v5.65.10, Q99 g) #}
@@ -146,6 +171,11 @@
 </div>
 {% endif %}
 
+{% if ha_ungrouped %}
+<div class="alert alert-warning u-3bceda">
+    {{ icon("siren") }} Jen reads these servers as one group and writes every one of them: more than one HA relationship, or an HA pair beside a server with other subnets, is not supported.
+</div>
+{% endif %}
 {% if ha6_degraded %}
 <div class="alert alert-warning u-3bceda">
     {{ icon("siren") }} <strong>This kea-dhcp6 HA pair currently has no working backup.</strong>

@@ -15,11 +15,21 @@ non-superadmin test here asserts the real redirect+flash, not a 403.
 
 import io
 
+import pytest
+
+from tests._import_plan import carrying_plan
 from tests.conftest import restricted_client as _restricted_client
 
 _FIXTURE_PATH = "tests/fixtures/windows-dhcp-export.xml"
 _REAL_FIXTURE_PATH = "tests/fixtures/windows-dhcp-export-real.xml"
 _BILLION_LAUGHS_PATH = "tests/fixtures/billion-laughs.xml"
+
+
+@pytest.fixture(autouse=True)
+def _forms_carry_their_plan(request, monkeypatch):
+    """(Q286) a step's post carries the plan id, as the page's hidden field does."""
+    if "logged_in_client" in request.fixturenames:
+        carrying_plan(request.getfixturevalue("logged_in_client"), monkeypatch)
 
 
 def _fixture_bytes():
@@ -473,7 +483,7 @@ class TestWinDhcpImportWizard:
 
         r2 = logged_in_client.post("/subnets/import-windows/apply", follow_redirects=True)
         assert r2.status_code == 200
-        assert b"already been applied" in r2.data
+        assert b"already written" in r2.data and b"Waiting Imports" in r2.data
         assert fake.ops().count("apply-config") == first_apply_calls
 
 
@@ -610,10 +620,10 @@ class TestTheImportNamesItsWriteTarget:
 
         target = {"id": 2, "name": "Kea B"}
         assert (
-            subnets._import_apply_confirm(target, "file", 3)
+            subnets._import_apply_confirm([target], "file", 3)
             == "Apply this import to Kea B, restart it, and add 3 reservations? This is a live change."
         )
-        api_text = subnets._import_apply_confirm(target, "api", 1)
+        api_text = subnets._import_apply_confirm([target], "api", 1)
         assert (
             api_text
             == "Apply this import to Kea B live over its API (no restart), and add 1 reservation? This is a live change."

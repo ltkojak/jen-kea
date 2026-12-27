@@ -79,6 +79,15 @@ def kea6_is_up(server: dict = None) -> bool:
 _AGENT_HAS_NO_DHCP6 = "forwarding socket is not configured for the server type dhcp6"
 
 
+def kea6_up_state(server: dict = None) -> bool | None:
+    """(Q286, JC) `kea6_is_up`, with None where there is no kea-dhcp6 to be up or down: Jen has no address for it, or a Control Agent says
+    it forwards to none. One `version-get`, and nothing remembered."""
+    reply = kea6_command("version-get", server=server)
+    if reply.get("no_address") or _AGENT_HAS_NO_DHCP6 in str(reply.get("text") or "").lower():
+        return None
+    return reply.get("result") == 0
+
+
 def probe_kea6_health(server: dict = None) -> dict:
     """(Q278) THE probe of ONE server's kea-dhcp6: one `version-get`, remembered. Returns
     `{"configured", "up", "version", "text", "at"}` and writes the entry `cached_kea6_health` reads.
@@ -140,7 +149,7 @@ def cached_kea6_health(server: dict = None, max_age: float = None) -> dict:
 
     limit = _kea._HEALTH_MAX_AGE_S if max_age is None else max_age
     entry = _kea._HEALTH_CACHE.get(("dhcp6", _kea._health_key(server)))
-    if not entry or (time.time() - entry["at"]) > limit:
+    if not entry or not 0 <= time.time() - entry["at"] <= limit:
         return {"configured": None, "up": None, "version": None, "text": "", "checked_at": None}
     return {
         "configured": entry["configured"],

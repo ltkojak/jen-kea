@@ -77,9 +77,10 @@ def _answers_for_the_file(call, name, function, parent, top="jen") -> bool:
     """(Q279, CM-3) The call passes `complete=True` or `whole=True` literally: a partial reading raises. A call that does not is judged by `REVIEWED`.
 
     (Q279) Under `plugins/` the only `reservations6` a plugin can reach is `jen.plugin_api.reservations6` (a plugin imports nothing else of Jen:
-    `tests/test_plugin_api.py`), which takes NO argument and is itself a counted site that passes `whole=True`. So a plugin's call passes exactly
-    when it has no argument at all; one that passes any (the door's own signature needs `scope=`) is judged as a call of the door."""
-    if top == "plugins" and name == "reservations6" and not call.args and not call.keywords:
+    `tests/test_plugin_api.py`), which is itself a counted site that passes `whole=True`. So a plugin's call passes exactly when it has no
+    argument, or (Q286, JA) only `scope=`: the job that answers nobody names its scope, which narrows nothing about the file's part. One that
+    passes anything else is judged as a call of the door."""
+    if top == "plugins" and name == "reservations6" and not call.args and all(k.arg == "scope" for k in call.keywords):
         return True
     return any(keyword.arg in STRICT and _is_true(keyword.value) for keyword in call.keywords)
 
@@ -164,7 +165,9 @@ class TestEveryReaderOfIpv6ReservationsAnswersForTheFile:
     def test_a_plugins_call_passes_only_with_no_argument(self):
         bare = ast.parse("def f():\n    return reservations6()\n")
         door = ast.parse("def f():\n    return store.reservations6(scope=s)\n")
-        for tree, plugin, core in ((bare, True, False), (door, False, False)):
+        other = ast.parse("def f():\n    return reservations6(scope=s, whole=False)\n")
+        # (Q286, JA) `scope=` alone is a plugin's call of `plugin_api.reservations6(scope)`, which passes `whole=True` itself
+        for tree, plugin, core in ((bare, True, False), (door, True, False), (other, False, False)):
             ((call, name, function, parent),) = list(_calls(tree))
             assert _answers_for_the_file(call, name, function, parent, "plugins") is plugin
             assert _answers_for_the_file(call, name, function, parent, "jen") is core

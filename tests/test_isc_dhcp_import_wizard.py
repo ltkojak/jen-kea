@@ -11,11 +11,21 @@ faked the way tests/test_win_dhcp_import_wizard.py does.
 import io
 import re
 
+import pytest
+
+from tests._import_plan import carrying_plan
 from tests.conftest import restricted_client as _restricted_client
 
 _CONF_PATH = "tests/fixtures/dhcpd.conf"
 _LEASES_PATH = "tests/fixtures/dhcpd.leases"
 _SUBNETS = ["10.0.1.0", "10.0.2.0", "10.0.3.0", "10.0.4.0", "10.0.5.0", "192.168.99.0"]
+
+
+@pytest.fixture(autouse=True)
+def _forms_carry_their_plan(request, monkeypatch):
+    """(Q286) a step's post carries the plan id, as the page's hidden field does."""
+    if "logged_in_client" in request.fixturenames:
+        carrying_plan(request.getfixturevalue("logged_in_client"), monkeypatch)
 
 
 def _bytes(path):
@@ -109,7 +119,7 @@ class TestIscDhcpImportWizard:
     ):
         self._wire(monkeypatch)
         r = self._upload(logged_in_client)
-        assert r.status_code == 302 and r.headers["Location"].endswith("/subnets/import-isc/review")
+        assert r.status_code == 302 and r.headers["Location"].split("?plan=")[0].endswith("/subnets/import-isc/review")
         r2 = logged_in_client.get("/subnets/import-isc/review")
         body = r2.data.decode()
         assert r2.status_code == 200
@@ -178,7 +188,7 @@ class TestIscDhcpImportWizard:
         applied = fake.payload_for("apply-config")["config"]["Dhcp4"]
         office = next(s for s in applied["subnet4"] if s["subnet"] == "10.0.1.0/24")
         assert office["id"] == 50 and office["next-server"] == "10.0.0.5"
-        guards = {p["pool"]: p.get("client-class") for p in office["pools"]}
+        guards = {p["pool"]: (p.get("client-classes") or [None])[0] for p in office["pools"]}
         assert guards["10.0.1.210 - 10.0.1.219"] == "voip-phones"
         assert guards["10.0.1.220 - 10.0.1.229"] == "not_printers"
         classes = {c["name"] for c in applied["client-classes"]}

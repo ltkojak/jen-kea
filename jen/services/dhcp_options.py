@@ -471,6 +471,20 @@ def _is_text_code(o: dict, family="v4") -> bool:
     )
 
 
+def database_text(data) -> str:
+    """(Q286, JV) What Kea sends for a TEXT option value held in its hosts DATABASE: nothing is unescaped and the value is cut at its first
+    comma (measured: `pass/q283/e6/FACTS.md` - `a,b` went out as `a`, `a\\,b` as `a\\`, a doubled backslash stayed doubled)."""
+    return str(data if data is not None else "").split(",")[0]
+
+
+def database_differs(o: dict, family="v4") -> bool:
+    """(Q286, JV) Is `o` a text option of a hosts database that Kea does not send as it reads: a text held plainly with a comma or a backslash."""
+    if not is_text_entry(o, family):
+        return False
+    data = str(o.get("data") or "")
+    return "," in data or "\\" in data
+
+
 def database_form(entries, family="v4") -> list:
     """(Q283, E6) The option-data entries of a reservation as Kea's hosts DATABASE takes them, from the entries the configuration FILE takes (a text escaped, as
     `normalize` writes it). Kea keeps the `data` of a database host as written and reads it back split on every comma with NO unescape (the wire cells of

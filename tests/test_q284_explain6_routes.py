@@ -31,7 +31,7 @@ from tests.test_q283_explain6_routes import (  # noqa: F401 - world6 is a fixtur
 
 RESERVED_HIDDEN = "00030001aabbccddee55"  # a client whose one trace is a reservation in subnet 8
 NOBODY = "00030001aabbccddee56"
-HIDDEN_SENTENCE = "a subnet of this shared network you cannot see"
+HIDDEN_SENTENCE = "a subnet you cannot see"
 
 
 def visible_text(body):

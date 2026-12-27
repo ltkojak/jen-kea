@@ -290,7 +290,7 @@ class TestPrometheusMetricsV6:
         monkeypatch.setattr(
             extensions, "SUBNET6_MAP", {1: {"name": "V6LAN", "cidr": "2001:db8::/64", "paired_subnet4_id": None}}
         )
-        monkeypatch.setattr(kea6_module, "kea6_is_up", lambda *a, **kw: True)
+        monkeypatch.setattr(kea6_module, "kea6_up_state", lambda *a, **kw: True)
         try:
             with db.cursor() as cur:
                 cur.execute("DELETE FROM lease6")

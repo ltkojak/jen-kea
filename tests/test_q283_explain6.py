@@ -619,6 +619,7 @@ class TestTheEngineIsPure:
             "jen.services.kea_config_view",
             "jen.services.pools6",
             "jen.services.dhcp_explain.DROP_SENTENCE",
+            "jen.services.dhcp_explain.HIDDEN_SIBLING",
             "jen.services.dhcp_explain._and",
             "jen.services.dhcp_explain._or",
             "jen.services.dhcp_explain.reservation_flags",

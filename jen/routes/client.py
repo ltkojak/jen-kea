@@ -22,6 +22,7 @@ never pays for seven tabs' worth of work when the caller looked at one.
 import hashlib
 import logging
 import re
+from dataclasses import replace
 from urllib.parse import urlencode
 
 from flask import Blueprint, flash, render_template, request
@@ -358,6 +359,14 @@ def client_page():
             # `subject.candidates`; and a denial is the same "no client matched"
             # answer as not-found, so the page is not an existence oracle.
             if not view.candidates and not current_user.all_subnets and not __subject.names_a_subnet(view):
+                if subject.kind in ("ipv4", "ipv6"):
+                    # (Q286, KN) the page under "no client matched" reads `subject`: the holder of an address the caller may not see
+                    # must leave no sentence of its own there (a store that could not be read, asked only because there is a holder)
+                    subject = replace(
+                        subject,
+                        reservations_unread="",
+                        leases6_not_read="" if subject.kind == "ipv4" else subject.leases6_not_read,
+                    )
                 view = None
         if view is None and subject.leases6_not_read:
             # (Q277, BY6) kea-dhcp6 could not be read: that is not "no client matched"

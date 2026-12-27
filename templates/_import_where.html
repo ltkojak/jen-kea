@@ -1,0 +1,7 @@
+{# (Q286 JH) where an import goes, for the four upload pages. `what` is the config named ("config" or "kea-dhcp6 config"), `daemon` what is restarted. #}
+{% if waiting_count %}
+<div class="alert alert-warning">{{ icon("triangle-alert") }} An earlier import of yours has its subnets written and its reservations still waiting. <a href="{{ url_for('subnets.import_waiting') }}">Add them on the waiting imports page</a>.</div>
+{% endif %}
+<div class="alert alert-info">
+    {{ icon("info") }} {% if intro %}{{ intro }} {% endif %}{% if import_target_count > 1 %}Apply writes this import to <strong>{{ import_target_name }}</strong>, every server that takes changes: each one's {{ what }} is tested first, and if one of them cannot take it, nothing is written to any.{% else %}This only ever touches the {{ what }} of <strong>{{ import_target_name }}</strong>{% if import_target_named %}, the first server that takes changes{% endif %}{% if import_target_transport == 'api' %} (live over its API, no restart){% elif import_target_transport == 'file' %} (its file is rewritten and {{ daemon }} is restarted){% endif %}. If you run an HA pair, sync the change to the partner the way you already do.{% endif %}
+</div>

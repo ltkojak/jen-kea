@@ -47,7 +47,7 @@
         {% if skipped %}
         <div class="ip-91a870">
             <div class="ip-a20aaa">{{ skipped }}</div>
-            <div class="ip-749148">Skipped (outside {{ subnet.cidr }})</div>
+            <div class="ip-749148">{% if family6 %}Skipped{% else %}Skipped (outside {{ subnet.cidr }}){% endif %}</div>
         </div>
         {% endif %}
         <div class="ip-0c69bd">
@@ -56,6 +56,18 @@
         </div>
     </div>
 </div>
+
+{% if skipped_rows %}
+<div class="card ip-87c136" data-ipam-note="skipped-rows">
+    <div class="ip-5e0faa">Not imported, by line of the file:</div>
+    <ul class="ip-865c33">
+        {% for line, raw, why in skipped_rows[:200] %}
+        <li>Line {{ line }} (<span class="mono">{{ raw or 'empty' }}</span>): {{ why }}</li>
+        {% endfor %}
+        {% if skipped_rows|length > 200 %}<li>and {{ skipped_rows|length - 200 }} more</li>{% endif %}
+    </ul>
+</div>
+{% endif %}
 
 <div class="card ip-41d7d7">
 <div class="table-wrap ip-a3f952">

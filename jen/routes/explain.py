@@ -24,14 +24,17 @@ from flask_login import current_user, login_required
 
 import jen.services.auth as __auth
 from jen.services import client_subject as __subject
+from jen.services import dhcp_options as __opts
 from jen.services import explain_context as __ctx
 from jen.services import kea6 as __kea6
+from jen.services import kea_store as __store
 from jen.services.access import (
     accessible_subnet6_map,
     diagnostic_surface,
     get_accessible_subnet_map,
     session_subnets,
     subnet6_visible,
+    superadmin_required,
 )
 from jen.services.dhcp_explain import INPUT_LABELS
 from jen.services.dhcp_explain6 import INPUT_LABELS as INPUT_LABELS6
@@ -496,3 +499,40 @@ def _result_context(built, log_view, result, subnet_id) -> dict:
         "input_labels": INPUT_LABELS,
         "form_fields": FIELDS[1:],
     }
+
+
+@bp.route("/tools/explain/reservation-text")
+@login_required
+@superadmin_required
+def reservation_text():
+    """(Q286, JV) The IPv4 reservations of Kea's hosts database whose text option holds a comma or a backslash: Kea sends such a value from a
+    database unescaped and cut at the first comma, so it is not what it reads. A superadmin's list: every subnet's and the global ones.
+    Reads only; IPv6 reservations of a database carry no options in Jen."""
+    rows, problem = [], ""
+    try:
+        for row in __store.database_reservation_rows():
+            for option in row.get("options") or []:
+                stored = option.get("formatted_value")
+                entry = {"code": option.get("code"), "data": stored}
+                if stored is None or not __opts.database_differs(entry):
+                    continue
+                rows.append(
+                    {
+                        "subnet_id": row.get("subnet_id"),
+                        "ip": row.get("ip") if row.get("ipv4_address") else "",
+                        "hostname": row.get("hostname") or "",
+                        "mac": ":".join(
+                            (row.get("mac_hex") or "").lower()[i : i + 2]
+                            for i in range(0, len(row.get("mac_hex") or ""), 2)
+                        ),
+                        "code": option.get("code"),
+                        "stored": str(stored),
+                        "sent": __opts.database_text(stored),
+                    }
+                )
+    except __store.SAID_WHY as e:
+        problem = e.sentence
+    except Exception as e:
+        logger.error("reservation-text list: %s: %s", type(e).__name__, e)
+        problem = "Kea's reservations could not be read - check the logs."
+    return render_template("explain_reservation_text.html", rows=rows, problem=problem)

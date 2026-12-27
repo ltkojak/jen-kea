@@ -453,7 +453,7 @@ class TestWhatThePageAndTheDocumentsSayKeaDhcp6Writes:
         guide = (ROOT / "docs" / "admin-guide.md").read_text(encoding="utf-8")
         # the two sentences about a kea-dhcp6 log that is not there are lane X's of this Q (docs/troubleshooting.md, docs/admin-guide.md); what the
         # sweep does is the test above. Here: the guide says where kea-dhcp6's clock comes from and what happens to a line from the future
-        # (Q285, HG) such a line never becomes the ORDINARY watermark; within fifteen hours of the limit it is an event under a mark of its own
+        # (Q285, HG) such a line never becomes the ORDINARY watermark; within fifteen hours of the limit it is an event, remembered by identity (Q286, JL)
         assert "client_problems_future6:<server id>" in guide and "never becomes the ordinary watermark" in guide
-        assert "client_problems_wma:<server id>" in guide and "client_problems_wma6:<server id>" in guide
+        assert "client_problems_ahead:<server id>" in guide and "client_problems_ahead6:<server id>" in guide
         assert "client_problems_clock6:<server id>" in guide

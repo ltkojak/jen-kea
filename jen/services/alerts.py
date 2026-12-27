@@ -2161,6 +2161,10 @@ def check_kea6_servers_in_the_loop() -> None:
     """(Q278) One probe of every server's kea-dhcp6 and its alert, while IPv6 is on; nothing is asked and nothing is written while it is off. A fault
     here never stops the kea-dhcp4 checks beside it."""
     if not _ipv6_on():
+        from jen.services import kea_ha as _ha
+
+        # (Q286, KK) nothing is asked while IPv6 is off: what was remembered of kea-dhcp6 is gone
+        _ha.forget_looks(service="dhcp6")
         return
     from jen.services import kea6
 
@@ -2202,7 +2206,7 @@ def check_ha6_in_the_loop(srv, probe) -> str:
             told = _ha.look(srv, state, "dhcp6")
         elif args is None:
             # (Q285, IJ) Kea's own "no such command" is a daemon with no HA hook: nothing to remember. Any other answer with no state is a look that learned nothing
-            if isinstance(reply, dict) and not reply.get("transport") and reply.get("result") == 2:
+            if _no_ha_hook(reply):
                 _ha.forget_look(srv, "dhcp6")
             else:
                 _ha.miss_look(srv, "dhcp6")
@@ -2216,7 +2220,7 @@ def check_ha6_in_the_loop(srv, probe) -> str:
             )
         else:
             # Kea's own "no such command" (result 2, no `transport`): the HA hook is not loaded in kea-dhcp6; any other answer is no answer
-            no_hook = isinstance(reply, dict) and not reply.get("transport") and reply.get("result") == 2
+            no_hook = _no_ha_hook(reply)
             _kea.remember_ha6(srv, state=None, partner=None, member=False if no_hook else None)
         if not state:
             return "no-state"
@@ -2230,6 +2234,11 @@ def check_ha6_in_the_loop(srv, probe) -> str:
         return "failed"
 
 
+def _no_ha_hook(reply) -> bool:
+    """Is `reply` Kea's own "no such command" (result 2, and no `transport`: it is not Jen's word for an answer it did not get): the daemon runs no HA hook."""
+    return isinstance(reply, dict) and not reply.get("transport") and reply.get("result") == 2
+
+
 def check_ha4_in_the_loop(srv, srv_up) -> str:
     """(Q284) kea-dhcp4's HA state of ONE server, as `check_alerts` asks it on every pass (it was written inline there): one heartbeat of a server that
     answered `version-get`, where there is more than one server, and `kea_ha.look` for what this look says. An answer with no state is no state: nothing is
@@ -2241,11 +2250,14 @@ def check_ha4_in_the_loop(srv, srv_up) -> str:
         _ha.forget_look(srv)
         return "asked-not"
     # (Q240, AY8) an answer with no `state` used to be the state "": announced as a change to nothing, stored, and announced back
-    ha_state = heartbeat_state(srv, __kea_command("ha-heartbeat", server=srv))
+    reply = __kea_command("ha-heartbeat", server=srv)
+    ha_state = heartbeat_state(srv, reply)
     if not ha_state:
-        _ha.miss_look(
-            srv
-        )  # (Q285, IJ) a heartbeat that named no state is a look that learned nothing: what was remembered is kept for three such looks
+        if _no_ha_hook(reply):
+            _ha.forget_look(srv)  # (Q286, KK) the HA hook is gone: nothing to remember, as kea-dhcp6 forgets it
+        else:
+            # (Q285, IJ) a heartbeat that named no state is a look that learned nothing: what was remembered is kept for three such looks
+            _ha.miss_look(srv)
         return "no-state"
     try:
         # (Q283, F2) a steady state beside a partner that does not answer is announced as `<state> (partner unavailable)`: one `status-get`, asked only for a steady state
@@ -2482,17 +2494,23 @@ def clear_orphan_ha_states() -> int:
     )
 
 
-def ha6_members_seen() -> bool:
-    """(Q282) Has the alert loop recorded an HA state for the kea-dhcp6 of a server that is configured now (IPv6 on, a kea-dhcp6 address)? The Servers page and the
-    maintenance page say "kea-dhcp6's HA state is shown here" only then. It reads Jen's own record and asks no daemon; a record that cannot be read is "no"."""
+def ha6_members_recorded() -> list:
+    """(Q286, KK) The ids of the configured servers whose kea-dhcp6 has an HA state on record (IPv6 on, a kea-dhcp6 address). It reads Jen's own record and
+    asks no daemon; a record that cannot be read is none."""
     keys = _ha6_live_keys()
     if not keys:
-        return False
+        return []
     try:
         known = _ha_known()
     except Exception:
-        return False
-    return any(k in known for k in keys)
+        return []
+    return [s["id"] for s in extensions.KEA_SERVERS or [] if f"{s['id']}:dhcp6" in keys and f"{s['id']}:dhcp6" in known]
+
+
+def ha6_members_seen() -> bool:
+    """(Q282) Has the alert loop recorded an HA state for the kea-dhcp6 of a server that is configured now (IPv6 on, a kea-dhcp6 address)? The Servers page and the
+    maintenance page say "kea-dhcp6's HA state is shown here" only then. It reads Jen's own record and asks no daemon; a record that cannot be read is "no"."""
+    return bool(ha6_members_recorded())
 
 
 def check_ha_state_alert(srv, new_state, service="dhcp4") -> str:
@@ -2765,6 +2783,9 @@ def check_alerts():
                 "kea_down", [key for srv in extensions.KEA_SERVERS or [] for key in (srv["id"], f"{srv['id']}:dhcp6")]
             )
             clear_orphan_ha_states()
+            from jen.services import kea_ha as _ha
+
+            _ha.forget_looks(keep={srv["id"] for srv in extensions.KEA_SERVERS or []})
 
             kea_up = any(last_kea_status.values()) if last_kea_status else True
 

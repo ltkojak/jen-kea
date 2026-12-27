@@ -217,6 +217,12 @@ def build_timeline(mac: str = "", ip: str = "", limit: int = 300, accessible_v4_
         authorized = __subject.authorize(subject, rule="per_object", accessible_ids=accessible_v4_ids)
         device, lease, reservation = authorized.device, authorized.lease, authorized.reservation
         subnet_id = subnet_id_for(device, lease, reservation)
+        if supplied_ip and not subject_is_mac and lease is None:
+            # (Q286, KN) a typed ADDRESS the caller may not see (its lease is in a hidden subnet) is answered as one nobody holds: the holder found
+            # for it, its device and reservation, and the rows matched by the address, are not the caller's to be told of
+            device = reservation = None
+            subnet_id, ctx_mac, mac_hex, reservations_unread = None, "", "", ""
+            rows = []
         if not supplied_ip:  # the IP was derived from an object that may now be hidden
             ip = (lease["ip"] if lease else "") or ((device or {}).get("last_ip") or "")
 

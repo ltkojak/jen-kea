@@ -2,7 +2,7 @@
 
 Answers the one question [Jen](https://github.com/ltkojak/jen-kea)'s own Client Investigation can't: which switch port is this MAC on? Polls managed switches' MAC address tables over SNMP every 10 minutes, resolves the port's name and alias, auto-detects uplinks so a trunk port never looks like where a device "lives", and alerts when a known MAC's port changes.
 
-> **IPv6.** A switch's management address may be an IPv6 address while IPv6 is on in Jen (Settings, Kea). It belongs to the IPv4 subnet its IPv6 subnet is paired with; a switch whose IPv6 subnet has no pair is for accounts that can see every subnet. With IPv6 off the plugin is what 1.1.7 was: IPv4 addresses and hostnames only. Devices are identified by MAC, whichever address family they use.
+> **IPv6.** A switch's management address may be an IPv6 address while IPv6 is on in Jen (Settings, Kea). It belongs to the IPv4 subnet its IPv6 subnet is paired with; a switch whose IPv6 subnet has no pair is for accounts that can see every subnet. An IPv4-mapped address (`::ffff:10.0.0.1`) is refused (since 1.2.1): type the IPv4 address. With IPv6 off the plugin is what 1.1.7 was: IPv4 addresses and hostnames only. Devices are identified by MAC, whichever address family they use.
 
 ## Requirements
 

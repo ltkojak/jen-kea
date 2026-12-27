@@ -273,7 +273,7 @@ JEN_HELPER_SHIPPED_VERSION = 7  # v7 (v5.66.0-beta.2, Q104): PATH hardening + pr
 # A helper below v7 never reports a build at all (record_helper_status's "build" stays
 # whatever it last was, usually None) — comparisons that matter fall back to version alone
 # in that case; see install_helper()'s already-check and helper_version_label() below.
-JEN_HELPER_SHIPPED_BUILD = 26  # build 26 (Q285, 7.4.0-beta.4): try-restart, never restart; a masked or removed unit with no process is not running; `until` asked again under the lock. build 25 (Q284, 7.4.0-beta.4): the tick works each record under its own guard, most overdue first, and leaves a busy lock or the one restart until its other records are done; the restore's `-t` and restart have a timeout; a daemon that is not running is left stopped (evidence `not-running`); the timer unit has `AccuracySec=1s`; no op added and every other op as it was. Build 24 (Q283): the investigation-logging ops and `--self-restore` take `dhcp6` as well as `dhcp4` (kea-dhcp6 has its own state file and logger; one timer restores both); every other op is as it was. Build 23 (Q282, 7.4.0-beta.3): `config-loaded` asks the control socket of the SERVICE's own section (`Dhcp6` for kea-dhcp6) and takes a credential file from that service's unit account, so the proof of kea-dhcp6's file can rest on the daemon's own load time; every other op is as it was. Build 22 (Q219, beta.5): `config-loaded` - the file's size and mtime and the host's `now` from one clock, and the daemon's own `status-get` (pid, uptime, reload) on its control socket: the proof that a file is one the daemon has loaded. Build 21 (Q217, beta.3): the basename and state-file walls are `fullmatch`, so a trailing newline is refused. Build 20 (Q212, beta.2): the tick's re-verify reopens only the session whose marker it finds (a NEW session's marker is not a stray). Build 19 (Q212): `config-write-check`, `allow-config-write` and `deny-config-write` (who may write the daemon's own file), a backup that is never group-writable, and a timer tick that keeps verifying after a restore; build 18: v5.69.0-beta.1 (Q170): the walls (credentials, sockets, symlinks, descriptors, the bounded restore lock, the completion validator) around what the helper does as root; build 17: v5.68.0-beta.31 (Q168): a restore is recorded only on the daemon's own answer (config-get on its control socket), Kea's completion id read across rotation, or a NEW active process - a reload-start line is never evidence, an unreadable state file is never "no session"; build 16: v5.68.0-beta.30 (Q167): a restore is recorded only when Kea's own log shows the reload (build 16 also never overwrites an unresolved host record, reports its timer, exits 1 on a failed restore); build 15 (v5.68.0-beta.29, Q165): the Kea host owns the restore of investigation logging (investigation-arm / -disarm / -status, --self-restore, a systemd timer); build 14 (v5.68.0-beta.16, Q151): one identity resolver, a new config root:daemon-gid 0640 (never 0644), no swallowed chown, install-tls as a set commit; build 13 (Q150): every file the helper writes is private from its first byte, the lock is taken for every op, a daemon-owned binary needs u+x, and remove-config exists; build 12 (Q149): the unit is resolved BEFORE the binary is trusted, so a root-owned binary under User=_kea is validated as _kea (never root); build 11 (Q148): the validation copy is 0600 and the unit's own identity (Group=, SupplementaryGroups=) runs -t
+JEN_HELPER_SHIPPED_BUILD = 27  # build 27 (Q286, 7.4.0-beta.5): the `service` op takes `try-restart` and waits for a slow stop; a daemon run by hand beside a stopped unit is `outside_unit`; a restart that would do nothing is not spent. Build 26 (Q285, 7.4.0-beta.4): try-restart, never restart; a masked or removed unit with no process is not running; `until` asked again under the lock. build 25 (Q284, 7.4.0-beta.4): the tick works each record under its own guard, most overdue first, and leaves a busy lock or the one restart until its other records are done; the restore's `-t` and restart have a timeout; a daemon that is not running is left stopped (evidence `not-running`); the timer unit has `AccuracySec=1s`; no op added and every other op as it was. Build 24 (Q283): the investigation-logging ops and `--self-restore` take `dhcp6` as well as `dhcp4` (kea-dhcp6 has its own state file and logger; one timer restores both); every other op is as it was. Build 23 (Q282, 7.4.0-beta.3): `config-loaded` asks the control socket of the SERVICE's own section (`Dhcp6` for kea-dhcp6) and takes a credential file from that service's unit account, so the proof of kea-dhcp6's file can rest on the daemon's own load time; every other op is as it was. Build 22 (Q219, beta.5): `config-loaded` - the file's size and mtime and the host's `now` from one clock, and the daemon's own `status-get` (pid, uptime, reload) on its control socket: the proof that a file is one the daemon has loaded. Build 21 (Q217, beta.3): the basename and state-file walls are `fullmatch`, so a trailing newline is refused. Build 20 (Q212, beta.2): the tick's re-verify reopens only the session whose marker it finds (a NEW session's marker is not a stray). Build 19 (Q212): `config-write-check`, `allow-config-write` and `deny-config-write` (who may write the daemon's own file), a backup that is never group-writable, and a timer tick that keeps verifying after a restore; build 18: v5.69.0-beta.1 (Q170): the walls (credentials, sockets, symlinks, descriptors, the bounded restore lock, the completion validator) around what the helper does as root; build 17: v5.68.0-beta.31 (Q168): a restore is recorded only on the daemon's own answer (config-get on its control socket), Kea's completion id read across rotation, or a NEW active process - a reload-start line is never evidence, an unreadable state file is never "no session"; build 16: v5.68.0-beta.30 (Q167): a restore is recorded only when Kea's own log shows the reload (build 16 also never overwrites an unresolved host record, reports its timer, exits 1 on a failed restore); build 15 (v5.68.0-beta.29, Q165): the Kea host owns the restore of investigation logging (investigation-arm / -disarm / -status, --self-restore, a systemd timer); build 14 (v5.68.0-beta.16, Q151): one identity resolver, a new config root:daemon-gid 0640 (never 0644), no swallowed chown, install-tls as a set commit; build 13 (Q150): every file the helper writes is private from its first byte, the lock is taken for every op, a daemon-owned binary needs u+x, and remove-config exists; build 12 (Q149): the unit is resolved BEFORE the binary is trusted, so a root-owned binary under User=_kea is validated as _kea (never root); build 11 (Q148): the validation copy is 0600 and the unit's own identity (Group=, SupplementaryGroups=) runs -t
 # v5.66.0 (Q103) — the version whose "Update helper" click needs no legacy grant at all: at
 # or above this, install_helper() takes the signed path (helper_signature() + the `update`
 # op) instead of the pre-5.11.0 sudo-python3 engine. A host below this still gets one last
@@ -1528,16 +1528,28 @@ def _hold_the_restart(server: dict, service: str, result: dict) -> dict:
     return result
 
 
+#: the two actions that stop and start a daemon: paced (`_wait_for_a_start`) and held (`_hold_the_restart`)
+RESTART_ACTIONS = ("restart", "try-restart")
+#: (Q286) the states of a unit that a restart may act on: it runs. Every other word, and no answer, is "do not restart"
+UNIT_RUNS_STATES = ("active", "reloading")
+#: (Q286) what a `try-restart` that did nothing leaves: a unit nobody runs, or one a person is stopping
+UNIT_NOT_STARTED_STATES = ("inactive", "deactivating")
+
+
 def service_action(server: dict, service: str, action: str) -> dict:
-    """action ∈ restart | enable | disable | status. A restart is paced (`_wait_for_a_start`); `waited` in the answer is the seconds it waited, when it did.
+    """action ∈ restart | try-restart | enable | disable | status.
+
+    (Q286) `try-restart` restarts a daemon that runs and starts nothing: it is the restart of investigation logging's restore. A unit found not running by it answers
+    `not_started` with the unit's `state`; a `status` or `try-restart` answer carries `outside_unit` when the unit does not run and a process of the daemon does (helper
+    build 27). A restart is paced (`_wait_for_a_start`); `waited` in the answer is the seconds it waited, when it did.
 
     v5.69.0-beta.19 (Q188, AD6): a transport exception (paramiko's `socket.timeout`, `EOFError`, `SSHException`, a reset socket) is a FAILED ANSWER, not an exception - the routes call this unwrapped, and
     the first step of a compensation is one: an escape abandoned the compensation, dropped every flash and left the working socket gone. The class stays in the detail, is logged, and `transport` is
     set so a caller that must tell a refusal from a lost channel can."""
-    waited = _wait_for_a_start(server, service) if action == "restart" else 0.0
+    waited = _wait_for_a_start(server, service) if action in RESTART_ACTIONS else 0.0
     try:
         result = _service_action(server, service, action)
-        if action == "restart" and result.get("ok"):
+        if action in RESTART_ACTIONS and result.get("ok") and not result.get("not_started"):
             result = _hold_the_restart(server, service, result)
         if waited:
             result["waited"] = waited
@@ -1553,14 +1565,23 @@ def _service_action(server: dict, service: str, action: str) -> dict:
     try:
         resp = helper_call(server, "service", {"service": service, "action": action})
         _record_from_resp(server.get("id"), resp)
+        if action == "try-restart" and resp.get("error") == "not-allowed" and service != "d2":
+            resp, refused = _restart_on_an_older_helper(server, service)
+            if refused is not None:
+                return refused
         if resp.get("ok"):
-            return {
+            answer = {
                 "ok": True,
                 "code": "ok",
                 "unit": resp.get("unit", ""),
                 "state": resp.get("state", ""),
                 "via": "helper",
             }
+            if resp.get("outside_unit"):
+                answer["outside_unit"] = True
+            if action == "try-restart" and answer["state"] in UNIT_NOT_STARTED_STATES:
+                answer["not_started"] = True
+            return answer
         err = resp.get("error")
         if service == "d2" and err == "not-allowed":
             return {"ok": False, "code": "error", "detail": _D2_NEEDS_HELPER, "via": "helper"}
@@ -1593,6 +1614,8 @@ def _service_action(server: dict, service: str, action: str) -> dict:
         # status — `cmd1 || cmd2` exits 0 iff at least one of the two
         # systemctl attempts succeeded.
         fam = _SERVICE_UNIT_FAM.get(service, service)
+        if action == "try-restart":
+            return _legacy_try_restart(server, fam)
         # (Q270) a status stays `systemctl status`, whose exit is 0 only for an active unit: the legacy grant an operator wrote may
         # name that command and no other, and a refused `is-active` would read as "Kea did not stay running" after every restart
         act = "enable --now" if action == "enable" else "disable --now" if action == "disable" else action
@@ -1608,6 +1631,46 @@ def _service_action(server: dict, service: str, action: str) -> dict:
         )
     except HelperError as e:
         return {"ok": False, "code": "error", "detail": str(e), "via": "helper"}
+
+
+def _restart_on_an_older_helper(server: dict, service: str) -> tuple[dict, dict | None]:
+    """(Q286) A helper before build 27 has no `try-restart`. The unit's state is asked here, after any pacing wait and immediately before the restart, and only a unit that
+    runs is restarted. Returns (the restart's reply, None), or ({}, the answer of `_service_action`) when nothing was restarted. A person's stop between the two calls is
+    the race this leaves open; only `try-restart` closes it."""
+    seen = helper_call(server, "service", {"service": service, "action": "status"})
+    state = str(seen.get("state") or "") if seen.get("ok") else ""
+    if state in UNIT_RUNS_STATES:
+        return helper_call(server, "service", {"service": service, "action": "restart"}), None
+    if seen.get("ok") and state in ("inactive", "failed"):
+        return {}, {
+            "ok": True,
+            "code": "ok",
+            "unit": seen.get("unit", ""),
+            "state": state,
+            "via": "helper",
+            "not_started": True,
+        }
+    said = state or seen.get("error") or "no answer"
+    return {}, {
+        "ok": False,
+        "code": "error",
+        "detail": f"the unit is not known to be running ({said}), so it was not restarted",
+        "via": "helper",
+    }
+
+
+def _legacy_try_restart(server: dict, fam: str) -> dict:
+    """(Q286) `systemctl try-restart` on a host with no helper. The legacy sudoers line Jen documents grants it for kea-dhcp6 (`systemctl *`) and not for kea-dhcp4
+    (`systemctl restart` alone): there sudo refuses it and nothing is restarted. Both unit names are asked (try-restart does nothing to the one that does not run)."""
+    out, err, rc = _legacy_ssh(
+        server,
+        f"sudo systemctl try-restart kea-{fam}-server 2>/dev/null; a=$?; "
+        f"sudo systemctl try-restart isc-kea-{fam}-server 2>/dev/null; b=$?; [ $a -eq 0 ] || [ $b -eq 0 ]",
+    )
+    if rc == 0:
+        return {"ok": True, "code": "ok", "unit": "", "state": "", "via": "legacy"}
+    detail = err or out or "the legacy sudoers line does not allow systemctl try-restart of this unit"
+    return _legacy_suffix({"ok": False, "code": "error", "detail": detail, "via": "legacy"})
 
 
 def install_tls(server: dict, service: str, files: dict) -> dict:

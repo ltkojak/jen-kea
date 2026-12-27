@@ -598,7 +598,7 @@ class TestTheWrappersAroundTheHelperOps:
             kea_host.INVESTIGATION_MIN_HELPER_BUILD == 18
         )  # the investigation ops arrived at 18 and still need only 18
         assert (
-            kea_host.JEN_HELPER_SHIPPED_BUILD == 26 and kea_host.CONFIG_WRITE_MIN_HELPER_BUILD == 19
+            kea_host.JEN_HELPER_SHIPPED_BUILD == 27 and kea_host.CONFIG_WRITE_MIN_HELPER_BUILD == 19
         )  # builds 20 and 21 changed the tick and a wall, not the ops: the ops still need only 19; build 24 (Q283) is the one that lets them take kea-dhcp6, build 25 (Q284) changed the tick and what is done about a stopped daemon
 
 
@@ -1176,7 +1176,7 @@ class TestEveryBranchThatWritesTheFileRecordsTheDaemon:
         api_world.install_probes(monkeypatch)
         recorded = []
         monkeypatch.setattr(inv, "_record_daemon_after_reload", lambda server: recorded.append(server.get("id")))
-        monkeypatch.setattr(inv._host, "service_action", lambda server, svc, action: {"ok": True})
+        monkeypatch.setattr(inv._host, "service_action", lambda server, svc, action: {"ok": True, "state": "active"})
         monkeypatch.setattr(inv._kea, "kea_command", lambda command, *a, **kw: {"result": 1, "text": "refused"})
         server = world.servers[0]
         assert inv._daemon_step(server, use_reload=True, allow_restart=True)["mode"] == "restart"

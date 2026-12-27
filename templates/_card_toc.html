@@ -52,6 +52,14 @@ document.addEventListener('DOMContentLoaded', function() {
     var toc = {{ toc | map(attribute=0) | list | tojson }};
     var target = window.location.hash.slice(1);
     var openId = toc.indexOf(target) !== -1 ? target : toc[0];
+    // (Q286, KV) a link to something INSIDE a card (the Servers page's Write mode badge: #config-card-N) opens the card that holds it
+    var inside = target ? document.getElementById(target) : null;
+    if (inside && toc.indexOf(target) === -1) {
+        openId = toc.filter(function(anchor) {
+            var card = document.getElementById(anchor);
+            return card && card.contains(inside);
+        })[0] || openId;
+    }
     toc.forEach(function(anchor) {
         var card = document.getElementById(anchor);
         if (!card) return;

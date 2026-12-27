@@ -484,25 +484,22 @@ class TestEntries:
     )
     def test_an_address_that_is_not_inside_the_prefix_is_refused(self, pclient, db, v6, typed, said):
         _caller(pclient, db, "superadmin")
-        assert _save(pclient, ip=typed).status_code == 302
-        assert said in _flashes(pclient)
+        # (Q286, KV) a refusal draws the page with the form in it, so the sentence is on the page
+        assert said in _save(pclient, ip=typed).data.decode()
         assert _entries(db) == {} and _entries(db, S6_THEIRS) == {}
 
     def test_a_garbled_duid_or_mac_is_refused(self, pclient, db, v6):
         _caller(pclient, db, "superadmin")
-        _save(pclient, ip=f"{P_MINE}::70", duid="zz:zz")
-        assert "Invalid DUID" in _flashes(pclient)
-        _save(pclient, ip=f"{P_MINE}::70", mac="not-a-mac")
-        assert "Invalid MAC" in _flashes(pclient)
+        assert b"Invalid DUID" in _save(pclient, ip=f"{P_MINE}::70", duid="zz:zz").data
+        assert b"Invalid MAC" in _save(pclient, ip=f"{P_MINE}::70", mac="not-a-mac").data
         assert _entries(db) == {}
 
     def test_an_address_kea_reserves_is_designated_only_for_the_client_of_the_reservation(self, pclient, db, v6):
         reserved = f"{P_MINE}::50"
         _caller(pclient, db, "superadmin")
-        _save(pclient, ip=reserved)
-        assert "is a Kea reservation" in _flashes(pclient) and _entries(db) == {}
-        _save(pclient, ip=reserved, duid="00:03:00:01:52:54:00:28:50:a1")  # another client's DUID
-        assert "is a Kea reservation" in _flashes(pclient) and _entries(db) == {}
+        assert b"is a Kea reservation" in _save(pclient, ip=reserved).data and _entries(db) == {}
+        other = _save(pclient, ip=reserved, duid="00:03:00:01:52:54:00:28:50:a1")  # another client's DUID
+        assert b"is a Kea reservation" in other.data and _entries(db) == {}
         _save(pclient, ip=reserved, duid="00:03:00:01:52:54:00:28:50:B2")  # the reservation's own
         assert _entries(db)[reserved]["duid"] == DUID_TV
         text = pclient.get(f"/network/ipam/prefix/{S6_MINE}").data.decode()

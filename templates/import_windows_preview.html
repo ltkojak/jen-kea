@@ -4,6 +4,7 @@
 <div class="page-header">
     <h1>{{ icon(src.icon, "ico-lg") }} Preview Import</h1>
     <p>This is exactly what would be applied to {{ import_target_name }}. Nothing has been written yet.</p>
+    {% if import_target_count > 1 %}<p class="form-hint">Each server gets the same subnets and reservations, added to its own configuration. The diff below is the first server's.</p>{% endif %}
 </div>
 
 <div class="card u-87c136">
@@ -18,15 +19,29 @@
     </p>
 </div>
 
+{% if blocked or notes %}
+<div class="card u-d32792">
+    <div class="card-header"><span class="card-title">{{ icon("triangle-alert") }} Before you apply</span></div>
+    <ul class="u-dd2c5a">
+        {% if blocked %}<li class="u-497726">{{ blocked }}</li>{% endif %}
+        {% for note in notes %}<li>{{ note }}</li>{% endfor %}
+    </ul>
+</div>
+{% endif %}
+
 <div class="card u-87c136">
     <div class="card-header"><h3>kea-{{ src.service }} -t result</h3></div>
+    {% for test_result in test_results %}
+    {% set prefix = test_result.name ~ ': ' if test_results|length > 1 else '' %}
     {% if test_result.ok %}
-    <div class="u-5a4529">{{ icon("circle-check") }} Kea accepted this config.</div>
+    <div class="u-5a4529">{{ icon("circle-check") }} {{ prefix }}Kea accepted this config.</div>
     {% elif test_result.ok is none %}
-    <div class="u-5872de">{{ icon("info") }} {{ test_result.detail }}</div>
+    <div class="u-5872de">{{ icon("info") }} {{ prefix }}{{ test_result.detail }}</div>
     {% else %}
-    <div class="u-497726">{{ icon("circle-x") }} Kea rejected this config: {{ test_result.detail }}</div>
+    <div class="u-497726">{{ icon("circle-x") }} {{ prefix }}Kea rejected this config: {{ test_result.detail }}</div>
     {% endif %}
+    {% endfor %}
+    {% for line in refusals %}<div class="u-497726">{{ icon("circle-x") }} {{ line }}</div>{% endfor %}
 </div>
 
 <div class="card u-49f14f">
@@ -41,13 +56,14 @@
 <form method="POST" action="{{ url_for(src.apply_endpoint, source=src.key) }}"
       data-confirm="{{ import_apply_confirm }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="plan_id" value="{{ plan_id }}">
     <div class="u-3efc98">
-        {% if test_result.ok %}
+        {% if apply_ok %}
         <button type="submit" class="btn btn-danger">{{ icon("zap") }} Confirm &amp; Apply</button>
         {% else %}
-        <button type="submit" class="btn btn-danger" disabled title="Kea did not accept this config.">{{ icon("zap") }} Confirm &amp; Apply</button>
+        <button type="submit" class="btn btn-danger" disabled title="{{ 'This import cannot be applied: see above.' if blocked else 'Kea did not accept this config.' }}">{{ icon("zap") }} Confirm &amp; Apply</button>
         {% endif %}
-        <a href="{{ url_for(src.review_endpoint, source=src.key) }}" class="btn btn-secondary">← Back to Review</a>
+        <a href="{{ url_for(src.review_endpoint, source=src.key, plan=plan_id) }}" class="btn btn-secondary">← Back to Review</a>
     </div>
 </form>
 {% endblock %}

@@ -21,6 +21,7 @@ import pytest
 from jen import extensions
 from jen.services import win_dhcp6_import
 from tests._author_world import A, World
+from tests._import_plan import carrying_plan
 from tests.conftest import restricted_client as _restricted_client
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -43,6 +44,13 @@ POSTS = (
     "/subnets/import-isc6/apply-reservations",
     "/subnets/import-windows6/apply-reservations",
 )
+
+
+@pytest.fixture(autouse=True)
+def _forms_carry_their_plan(request, monkeypatch):
+    """(Q286) a step's post carries the plan id, as the page's hidden field does."""
+    if "logged_in_client" in request.fixturenames:
+        carrying_plan(request.getfixturevalue("logged_in_client"), monkeypatch)
 
 
 def _base():
@@ -213,7 +221,7 @@ class TestDhcpd6Conf:
 
     def test_upload_then_review(self, logged_in_client, world, db):
         r = _upload_isc(logged_in_client)
-        assert r.status_code == 302 and r.headers["Location"].endswith("/subnets/import-isc6/review")
+        assert r.status_code == 302 and r.headers["Location"].split("?plan=")[0].endswith("/subnets/import-isc6/review")
         body = logged_in_client.get("/subnets/import-isc6/review").data.decode()
         assert "2001:db8:0:1::/64" in body and "2001:db8:0:2::/64" in body
         # the next free ids of the IPv6 numbering: kea-dhcp6 and [subnets6] hold 5
@@ -352,7 +360,7 @@ class TestOneFamilyNeverReadsTheOthersPlan:
             data={"conf_file": (io.BytesIO((ROOT / "tests/fixtures/dhcpd.conf").read_bytes()), "dhcpd.conf")},
             content_type="multipart/form-data",
         )
-        assert r.status_code == 302 and r.headers["Location"].endswith("/subnets/import-isc/review")
+        assert r.status_code == 302 and r.headers["Location"].split("?plan=")[0].endswith("/subnets/import-isc/review")
         r = logged_in_client.get("/subnets/import-isc6/review", follow_redirects=True)
         assert b"Upload the dhcpd6.conf again." in r.data
         r = logged_in_client.post("/subnets/import-isc6/preview", data={}, follow_redirects=True)
@@ -370,7 +378,9 @@ class TestWindowsExport:
 
     def test_the_review_says_it_too_and_unticks_the_inactive_scope(self, logged_in_client, world):
         r = _upload_windows(logged_in_client)
-        assert r.status_code == 302 and r.headers["Location"].endswith("/subnets/import-windows6/review")
+        assert r.status_code == 302 and r.headers["Location"].split("?plan=")[0].endswith(
+            "/subnets/import-windows6/review"
+        )
         body = logged_in_client.get("/subnets/import-windows6/review").data.decode()
         assert "has not yet been checked against an export of a real server with IPv6 scopes" in body
         assert "Head office" in body and "Decommissioned lab" in body

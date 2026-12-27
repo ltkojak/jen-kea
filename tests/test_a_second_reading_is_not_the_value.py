@@ -325,7 +325,9 @@ class TestARestoreThatRaisedIsNotKnown:
             "still_new_ids=[d.key for d in revert_failed if d.key not in file_unknown and d.key not in api_unknown],"
             in src
         )
-        assert "not_known_ids=[d.key for d in revert_failed if d.key in file_unknown or d.key in api_unknown]," in src
+        # (Q286, KW) a target whose lost write answer could not be read back (`unread`) is not known either: it stands before the restores that raised
+        assert "not_known_ids=[d.key for d in unread]" in src
+        assert "+ [d.key for d in revert_failed if d.key in file_unknown or d.key in api_unknown]," in src
 
     def _consume(self, monkeypatch, **lists):
         from jen.routes.settings import infrastructure as infra

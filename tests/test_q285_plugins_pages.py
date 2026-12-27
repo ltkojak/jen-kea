@@ -553,6 +553,85 @@ class TestPresencePass:
         assert _one(db, "SELECT online FROM pr_state WHERE mac=%s", (mac(L_A),)) == {"online": 0}
 
 
+class TestQ286KeTheExpiryThatWasHeldBack:
+    """KE: an IPv4 lease that ends while an IPv6 lease runs is not published offline (1.4.0), and nothing looked again -
+    there is no `lease.expired` for kea-dhcp6, so a device this host cannot see stayed online. 1.4.1 stores the hold and
+    looks again on every pass. The IPv4 half of the host says nothing here (`host`): the device is on another VLAN."""
+
+    def _online(self, db):
+        return _one(db, "SELECT online FROM pr_state WHERE mac=%s", (mac(L_A),))["online"]
+
+    def _held(self, db):
+        return _one(db, "SELECT held_at FROM pr_held WHERE mac=%s", (mac(L_A),))
+
+    def _expire(self, db, host):
+        module = sys.modules["jen_plugin_presence"]
+        _exec(db, "DELETE FROM pr_held WHERE mac=%s", (mac(L_A),))
+        _track(db, L_A, SUBNET_A, "q286-ke", online=True, family="ipv4")
+        host.neigh = ""
+        module._on_lease_event({"kind": "lease.expired", "mac": mac(L_A)})
+        return module
+
+    def test_ke_the_hold_is_stored_and_the_device_goes_offline_when_the_ipv6_lease_is_gone(self, net, db, host):
+        """KE."""
+        module = self._expire(db, host)
+        assert self._online(db) == 1 and self._held(db) is not None, "held, and stored: a restart keeps it"
+        module._neighbor_tick()
+        assert self._online(db) == 1 and self._held(db) is not None, "the IPv6 lease still runs"
+        _exec(db, "DELETE FROM lease6 WHERE hostname='q285-lease-a'")
+        module._neighbor_tick()
+        assert self._online(db) == 0 and self._held(db) is None
+        audit = _one(
+            db,
+            "SELECT details FROM audit_log WHERE action='PRESENCE_TRANSITION' AND entity=%s ORDER BY id DESC",
+            (mac(L_A),),
+        )
+        assert audit["details"] == "offline"
+
+    def test_ke_unreadable_ipv6_leases_keep_the_hold(self, net, db, host, monkeypatch):
+        """KE."""
+        module = self._expire(db, host)
+
+        def away(*_a, **_kw):
+            raise StoreUnavailable("kea-dhcp6 did not answer")
+
+        monkeypatch.setattr(kea_store, "lease6_page", away)
+        module._neighbor_tick()
+        assert self._online(db) == 1 and self._held(db) is not None
+
+    def test_ke_an_ipv4_lease_that_is_back_ends_the_hold(self, net, db, host):
+        """KE."""
+        module = self._expire(db, host)
+        module._on_lease_event({"kind": "lease.new", "mac": mac(L_A)})
+        assert self._held(db) is None and self._online(db) == 1
+        _exec(db, "DELETE FROM lease6 WHERE hostname='q285-lease-a'")
+        module._neighbor_tick()
+        assert self._online(db) == 1
+
+    def test_ke_the_control_with_ipv6_off_is_1_3_1(self, net, db, host):
+        """KE control: the same event with IPv6 off publishes offline at once and writes nothing about a hold."""
+        _set_ipv6(False)
+        self._expire(db, host)
+        assert self._online(db) == 0 and self._held(db) is None
+
+    def test_ke_migration_5_survives_being_interrupted_before_it_is_recorded(self, plugin_app, db):
+        """KE: the one statement is guarded by IF NOT EXISTS - a run that made the table and died before recording it
+        is run again."""
+        manifest = json.loads((ROOT / "plugins" / "presence" / "manifest.json").read_text(encoding="utf-8"))
+        five = manifest["db_migrations"][4]
+        assert five["sql"].startswith("CREATE TABLE IF NOT EXISTS pr_held ")
+        fake = dict(manifest, id="q286-presence-five", db_migrations=[five])
+        conn = _connect()
+        try:
+            _exec(conn, five["sql"])
+            ok, message, applied = run_plugin_migrations(fake)
+            assert ok and applied == 1, message
+        finally:
+            _exec(conn, "DELETE FROM plugin_schema_migrations WHERE plugin_id='q286-presence-five'")
+            _exec(conn, "DELETE FROM plugin_tables WHERE plugin_id='q286-presence-five'")
+            conn.close()
+
+
 class TestPresenceMigrationFour:
     """The REAL runner (`jen.services.plugins.run_plugin_migrations`) on a `pr_state` made the way 1.3.1 made it, holding rows."""
 
@@ -561,9 +640,9 @@ class TestPresenceMigrationFour:
 
     def test_the_manifest_adds_one_plain_alter_as_migration_4(self):
         manifest = self._manifest()
-        assert [m["version"] for m in manifest["db_migrations"]] == [1, 2, 3, 4]
-        assert manifest["db_migrations"][-1]["sql"] == "ALTER TABLE pr_state ADD COLUMN seen_family VARCHAR(12) NULL"
-        assert manifest["requires_jen"] == "7.4.0" and manifest["version"] == "1.4.0"
+        assert [m["version"] for m in manifest["db_migrations"]] == [1, 2, 3, 4, 5]
+        assert manifest["db_migrations"][3]["sql"] == "ALTER TABLE pr_state ADD COLUMN seen_family VARCHAR(12) NULL"
+        assert manifest["requires_jen"] == "7.4.0" and manifest["version"] == "1.4.1"
 
     def _aside(self, conn):
         for table in ("pr_tracked", "pr_state", "pr_sinks"):
@@ -603,7 +682,7 @@ class TestPresenceMigrationFour:
                 "INSERT INTO pr_state (mac, online, misses) VALUES ('aa:bb:cc:85:00:51', 1, 0), ('aa:bb:cc:85:00:52', 0, 2)",
             )
 
-            after = dict(manifest, id=fake_id)
+            after = dict(manifest, id=fake_id, db_migrations=manifest["db_migrations"][:4])
             ok, message, applied = run_plugin_migrations(after)
             assert ok and applied == 1, (message, applied)
             assert self._columns(conn)[-1] == "seen_family"
@@ -640,6 +719,7 @@ class TestPresenceMigrationFour:
         try:
             broken = json.loads(json.dumps(manifest))
             broken["id"] = fake_id
+            del broken["db_migrations"][4:]
             broken["db_migrations"][-1]["sql"] = (
                 "ALTER TABLE pr_state_that_is_not_there ADD COLUMN seen_family VARCHAR(12) NULL"
             )
@@ -647,7 +727,9 @@ class TestPresenceMigrationFour:
             assert not ok and applied == 3, (ok, message, applied)
             assert "seen_family" not in self._columns(conn)
             _exec(conn, "INSERT INTO pr_state (mac, online, misses) VALUES ('aa:bb:cc:85:00:53', 1, 0)")
-            ok, message, applied = run_plugin_migrations(dict(manifest, id=fake_id))
+            ok, message, applied = run_plugin_migrations(
+                dict(manifest, id=fake_id, db_migrations=manifest["db_migrations"][:4])
+            )
             assert ok and applied == 1, (message, applied)
             assert "seen_family" in self._columns(conn)
             assert _one(conn, "SELECT COUNT(*) AS n FROM pr_state")["n"] == 1

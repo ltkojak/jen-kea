@@ -733,7 +733,9 @@ class TestARouteShowsOnlyTheStoresOwnSentence:
         # (Q278) linking and unlinking a DUID say it when the IPv6 leases that prove the caller may act could not be read: three in devices
         # (Q280) deleting an IPv6 subnet says it when the leases or reservations that decide whether it may go could not be counted: four in subnets
         # (Q285) the import of an IPv6 dhcpd.conf asks the store where kea-dhcp6 keeps reservations, as the Windows import does: five in subnets
-        assert counts == {"leases": 9, "subnets": 5, "devices": 3, "search": 3, "dashboard": 1}
+        # (Q286, JH) both importers' finish steps and the preview ask through ONE `_reservations_go_to`, so the two handlers of the imports are one:
+        # four in subnets
+        assert counts == {"leases": 9, "subnets": 4, "devices": 3, "search": 3, "dashboard": 1}
 
 
 class TestAnUpgradeKeepsKeaDb:

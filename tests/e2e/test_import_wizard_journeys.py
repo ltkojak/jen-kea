@@ -41,7 +41,7 @@ class TestWindowsImportWizard:
         page.goto(f"{base_url}/subnets/import-windows")
         page.set_input_files('input[name="xml_file"]', str(FIXTURES_DIR / "windows-dhcp-export.xml"))
         page.get_by_role("button", name="Upload & Review").click()
-        page.wait_for_url("**/subnets/import-windows/review", timeout=10000)
+        page.wait_for_url("**/subnets/import-windows/review?plan=*", timeout=10000)
 
         page.get_by_role("button", name="Preview Changes").click()
         page.wait_for_url("**/subnets/import-windows/preview", timeout=10000)
@@ -54,5 +54,5 @@ class TestIscImportWizard:
         page.goto(f"{base_url}/subnets/import-isc")
         page.set_input_files('input[name="conf_file"]', str(FIXTURES_DIR / "dhcpd.conf"))
         page.get_by_role("button", name="Upload & Review").click()
-        page.wait_for_url("**/subnets/import-isc/review", timeout=10000)
+        page.wait_for_url("**/subnets/import-isc/review?plan=*", timeout=10000)
         assert "10.0.1.0" in page.content()

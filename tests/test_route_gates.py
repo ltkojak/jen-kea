@@ -67,8 +67,11 @@ def _restarts_a_kea_daemon(node) -> bool:
         if isinstance(call, ast.Call):
             f = call.func
             name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
+            # (Q286) `try-restart` restarts a running daemon too; investigation logging's restore names it by its module constant
             if name == "service_action" and any(
-                isinstance(a, ast.Constant) and a.value == "restart" for a in call.args
+                (isinstance(a, ast.Constant) and a.value in ("restart", "try-restart"))
+                or (isinstance(a, ast.Name) and a.id == "RESTORE_RESTART")
+                for a in call.args
             ):
                 return True
     return False

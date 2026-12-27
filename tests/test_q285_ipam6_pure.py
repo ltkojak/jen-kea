@@ -316,6 +316,24 @@ class TestWhatASubnetHolds:
             and reservations["2001:db8:285:a::60"]["duid"] == ""
         )
 
+    def test_ja_a_withheld_global_reservation_takes_its_address_and_holds_nothing(self, ipam):
+        """Q286 JA: what `jen.plugin_api` gives a caller without every subnet - the address counts, nobody is named."""
+        hidden = dict(self.RESERVATIONS[1], hostname="", ident_hex="", ident_type=0, withheld=True)
+        _leases, reservations = ipam._kea6_sets(5, NET, [], [hidden])
+        assert reservations == {
+            "2001:db8:285:a::60": {
+                "hostname": "",
+                "duid": "",
+                "mac": "",
+                "lease_type": "",
+                "prefix": False,
+                "withheld": True,
+                "global": True,
+            }
+        }
+        rows = ipam._prefix_rows({}, reservations, {}, {"pools": [], "pd_pools": []})
+        assert [(r["status"], r["hostname"], r["who"]) for r in rows] == [("reserved", ipam.NOT_SHOWN, "")]
+
     def test_a_subnet_id_is_this_familys_numbering_only(self, ipam):
         """Subnet 6 here is an IPv6 subnet id; nothing is taken from subnet 5's rows for it."""
         leases, reservations = ipam._kea6_sets(
@@ -370,6 +388,38 @@ class TestWhatAConflictIs:
         assert ipam._designation_blocker6(ip, "available", nobody, leased, reserved, None) == ""
         assert ipam._designation_blocker6("2001:db8:285:a::51", "static", nobody, leased, reserved, None) == ""
         assert ipam._designation_blocker6(ip, "static", nobody, leased, reserved, _entry(status="planned")) == ""
+
+
+class TestOneClientTwoNames:
+    """Q286 KZ."""
+
+    MAC = "52:54:00:00:00:b2"
+    IP = "2001:db8:285:a::50"
+
+    def test_kz_a_mac_against_a_duid_is_not_known_and_not_a_conflict(self, ipam):
+        reserved = _holder(duid="0004" + "a" * 32)
+        assert ipam._same_client6(_entry(mac=self.MAC), reserved) is None
+        assert ipam._conflict6(_entry(mac=self.MAC), None, reserved) == ""
+        assert ipam._designation_blocker6(self.IP, "static", _entry(mac=self.MAC), {}, {self.IP: reserved}, None) == ""
+
+    def test_kz_the_mac_inside_a_duid_is_the_same_client(self, ipam):
+        assert ipam._same_client6(_entry(mac=self.MAC), _holder(duid=DUID_B)) is True
+        assert ipam._same_client6(_entry(mac="52:54:00:00:00:c9"), _holder(duid=DUID_B)) is None
+
+    def test_kz_the_lease_ties_the_reservations_duid_to_a_mac(self, ipam):
+        duid = "0004" + "a" * 32
+        reserved, leased = _holder(duid=duid), _holder(duid=duid, mac=self.MAC)
+        assert ipam._conflict6(_entry(mac=self.MAC), leased, reserved) == ""
+        assert ipam._conflict6(_entry(mac="52:54:00:00:00:c9"), leased, reserved) == "reservation"
+        blocked = ipam._designation_blocker6(
+            self.IP, "static", _entry(mac="52:54:00:00:00:c9"), {self.IP: leased}, {self.IP: reserved}, None
+        )
+        assert "is a Kea reservation" in blocked
+
+    def test_kz_control_another_duid_or_another_mac_is_another_client(self, ipam):
+        assert ipam._same_client6(_entry(duid=DUID_A), _holder(duid=DUID_B)) is False
+        assert ipam._same_client6(_entry(mac=self.MAC), _holder(mac="52:54:00:00:00:c9")) is False
+        assert ipam._same_client6(_entry(mac=self.MAC), _holder()) is False
 
 
 class TestTheList:
@@ -646,7 +696,7 @@ class TestTheManifest:
     def test_thirteen_new_statements_in_order(self):
         assert [m["version"] for m in MANIFEST["db_migrations"]] == list(range(1, 30))
         assert len(self.NEW) == 13
-        assert MANIFEST["version"] == "1.10.0" and MANIFEST["requires_jen"] == "7.4.0" and MANIFEST["plugin_api"] == 3
+        assert MANIFEST["version"] == "1.10.1" and MANIFEST["requires_jen"] == "7.4.0" and MANIFEST["plugin_api"] == 3
 
     def test_each_is_one_plain_statement_the_runner_can_run_again(self):
         """No `IF [NOT] EXISTS` on an ALTER (MySQL 8 has none): the runner's reading of 1060, 1061 and 1091 is the guard."""
@@ -683,8 +733,8 @@ class TestTheManifest:
         entry = next(
             e for e in json.loads((ROOT / "plugins" / "registry.json").read_text(encoding="utf-8")) if e["id"] == "ipam"
         )
-        assert entry["version"] == "1.10.0" and entry["requires_jen"] == "7.4.0"
-        assert entry["db_migrations"] == MANIFEST["db_migrations"] and entry["download_url"].endswith("/raw/v1.10.0")
+        assert entry["version"] == "1.10.1" and entry["requires_jen"] == "7.4.0"
+        assert entry["db_migrations"] == MANIFEST["db_migrations"] and entry["download_url"].endswith("/raw/v1.10.1")
 
 
 class TestTheTemplates:

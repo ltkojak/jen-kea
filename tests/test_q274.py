@@ -344,8 +344,12 @@ class TestAServerThatIsNotAnHaPartnerNeverStandsIn:
                 assert extensions._active_server_cache["first_runs_ha"] is False
                 said["heartbeat"] = _heartbeat("waiting")
                 _next_round()
-                assert kea.get_active_kea_server() is servers[0]
+                # (Q286, JW) believed, and still `waiting`: the partner in `partner-down` serves and holds the leases, so it is the one read
+                assert kea.get_active_kea_server() is servers[1]
                 assert extensions._active_server_cache["first_runs_ha"] is True
+                said["heartbeat"] = _heartbeat("hot-standby")
+                _next_round()
+                assert kea.get_active_kea_server() is servers[0]
             _next_round()
             assert kea.get_active_kea_server() is servers[1], "True again: the partner stands in for the stopped first"
 

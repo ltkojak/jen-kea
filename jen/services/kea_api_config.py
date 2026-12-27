@@ -868,6 +868,29 @@ def hash(server: dict, service: str = "dhcp4", timeout=None) -> str | None:
     return _digest(reply) if _ok(reply) else None
 
 
+#: (Q286, JO; the pass on Q285) How often a READ of the change path is asked before its silence is believed. A read changes nothing, so one lost reply must not end a change `unverified`: in a
+#: pair that rolled the first server back and left the second running the change, two configurations. Each attempt waits the command's own timeout.
+READ_ATTEMPTS = 3
+
+
+def _get_again(server: dict, service: str) -> tuple[dict | None, str | None, str]:
+    """`_get`, asked up to `READ_ATTEMPTS` times while it brings nothing back. For the change path only (`apply` and the settlement): a page that reads a daemon that is down asks once."""
+    for _ in range(READ_ATTEMPTS):
+        cfg, digest, why = _get(server, service)
+        if cfg is not None:
+            break
+    return cfg, digest, why
+
+
+def _hash_again(server: dict, service: str) -> str | None:
+    """`hash`, asked up to `READ_ATTEMPTS` times while it brings nothing back (Q286, JO)."""
+    for _ in range(READ_ATTEMPTS):
+        seen = hash(server, service)
+        if seen is not None:
+            break
+    return seen
+
+
 def _capture(server: dict, service: str, cfg: dict, digest: str) -> None:
     """The file path's own capture rule, for `kea` rows (Q212, BB1 e): no `kea` row yet -> a baseline; a digest unlike the latest `kea` row's -> `external` (a hand `config-set` on the daemon
     shows in Config history the way a hand edit of the file does). A `raw` row is never compared with a `kea` digest, and a PENDING row is not a baseline."""
@@ -985,6 +1008,10 @@ def file_proof(server: dict, service: str = "dhcp4", *, planned_sha: str | None 
         return _proof(True, "no-file")
     host = server.get("name") or server.get("ssh_host") or "the host"
     file_cfg, sha, times = _host.read_config_proof(server, service, capture=capture)
+    if (
+        file_cfg is None
+    ):  # (Q286, JO) a read changes nothing: one lost SSH answer at step (6) must not end a change whose set has landed
+        file_cfg, sha, times = _host.read_config_proof(server, service, capture=capture)
     if file_cfg is None:
         return _proof(
             False,
@@ -1029,7 +1056,7 @@ def file_proof(server: dict, service: str = "dhcp4", *, planned_sha: str | None 
         and pending_row is None
         and not pending_unreadable
     ):
-        live, _digest, _why = _get(server, service)
+        live, _digest, _why = _get_again(server, service)  # (Q286, JO) a proof that ends a change asks its read again
         if live is not None and file_in_daemon(file_cfg, live, service):
             return _proof(True, "loaded", **facts)
 
@@ -1310,7 +1337,9 @@ def _classify_pending(server: dict, service: str, cfg: dict, digest: str, notes:
         return
     at = str(row.get("created_at") or "an earlier time")
     if _row_age_seconds(row) < PENDING_SETTLE_SECONDS:
-        notes.append(f"a change of {at} is in progress; it is not settled until it has had {PENDING_SETTLE_SECONDS} s")
+        notes.append(
+            f"a change of {at} is in progress; it is not settled until it has had {PENDING_SETTLE_SECONDS} s ({_young_words(row)})"
+        )
     elif row.get("sha256") and digest == row["sha256"]:
         # (Q283, lane S) a read cannot say "never reached the daemon": the digest is the same when the set was refused and left no lease manager. The settlement asks Kea with a set
         notes.append(
@@ -1406,7 +1435,7 @@ PAIR_SETTLE_STEP = 0.5
 PAIR_SENTENCE = (
     "{first} was sent its configuration a moment ago and has not returned to its HA state; settle this one when it has"
 )
-_LAST_SETTLEMENT_SET: dict = {}  # service -> (the server dict, the monotonic time); on `tests/test_cache_resets.py`'s list
+_LAST_SETTLEMENT_SET: dict = {}  # service -> {server id: (the server dict, the monotonic time)}; on `tests/test_cache_resets.py`'s list
 
 
 def _pair_clock() -> float:
@@ -1422,18 +1451,20 @@ def _pair_sleep(seconds: float) -> None:
 
 
 def _settlement_sent(server: dict, service: str, reply: dict) -> None:
-    """A settlement's `config-set` went out to `server` (answered or not: a set whose answer was lost may have arrived): the next settlement of another server waits for this one (`_pair_waits`)."""
+    """A settlement's `config-set` went out to `server` (answered or not: a set whose answer was lost may have arrived): the next settlement of another server waits for this one (`_pair_waits`).
+    Each server is remembered on its own (Q286, KB): a server in no pair takes no pair member's place, so the pair's second member still waits for the first."""
     if reply.get("sent") is not False:
-        _LAST_SETTLEMENT_SET[service] = (server, _pair_clock())
+        _LAST_SETTLEMENT_SET.setdefault(service, {})[server.get("id")] = (server, _pair_clock())
 
 
 def _pair_waits(server: dict, service: str) -> str:
-    """`""` when no settlement's set went to ANOTHER server of this daemon kind inside the window, or that server is back in an HA state it rests in (or is no HA member); else the sentence."""
-    last = _LAST_SETTLEMENT_SET.get(service)
-    if not last:
-        return ""
-    first, at = last
-    if first.get("id") == server.get("id") or _pair_clock() - at > PAIR_WINDOW_SECONDS:
+    """`""` when no settlement's set went to ANOTHER server of this daemon kind inside the window, or each such server is back in an HA state it rests in (or is no HA member); else the sentence."""
+    sent = _LAST_SETTLEMENT_SET.get(service, {})
+    now = _pair_clock()
+    others = [
+        (sid, one, at) for sid, (one, at) in sent.items() if sid != server.get("id") and now - at <= PAIR_WINDOW_SECONDS
+    ]
+    if not others:
         return ""
     from jen.services import kea_changeset as _cs  # lazy: the change set imports this module
 
@@ -1442,22 +1473,22 @@ def _pair_waits(server: dict, service: str) -> str:
     # then died, in an installation with no HA at all. No answer from this server is not that answer: the wait stands.
     mine = _cmd(server, service, "ha-heartbeat", timeout=3)
     if _answered(mine) and not _kea.ha_text(_kea.ha_arguments(mine) or {}, "state", ""):
-        _LAST_SETTLEMENT_SET.pop(service, None)
         return ""
     deadline = _pair_clock() + PAIR_SETTLE_SECONDS
-    while True:
-        reply = _cmd(first, service, "ha-heartbeat", timeout=3)
-        args = _kea.ha_arguments(reply)
-        if args is not None:
-            state = _kea.ha_text(args, "state", "")
-            if not state or state in _cs.HA_RESTING_STATES:
-                break
-        elif _answered(reply):
-            break  # Kea answered and has no HA command (or refused it): not a member of a pair
-        if _pair_clock() >= deadline:
-            return PAIR_SENTENCE.format(first=_daemon_on(first, service))
-        _pair_sleep(PAIR_SETTLE_STEP)
-    _LAST_SETTLEMENT_SET.pop(service, None)
+    for sid, first, _at in others:
+        while True:
+            reply = _cmd(first, service, "ha-heartbeat", timeout=3)
+            args = _kea.ha_arguments(reply)
+            if args is not None:
+                state = _kea.ha_text(args, "state", "")
+                if not state or state in _cs.HA_RESTING_STATES:
+                    break
+            elif _answered(reply):
+                break  # Kea answered and has no HA command (or refused it): not a member of a pair
+            if _pair_clock() >= deadline:
+                return PAIR_SENTENCE.format(first=_daemon_on(first, service))
+            _pair_sleep(PAIR_SETTLE_STEP)
+        sent.pop(sid, None)
     return ""
 
 
@@ -1471,6 +1502,17 @@ def _set_refused_or_silent(server: dict, service: str, reply: dict, what: str) -
     if LEASE_CLEANUP_TEXT in said.lower():
         said = f"{said} {LEASE_CLEANUP_SENTENCE}"
     return f"{_daemon_on(server, service)} refused {what} ({said})"
+
+
+def _settled(server: dict, service: str, cfg: dict | None) -> None:
+    """(Q286, KU, KA) A settlement ended a pending change on `server` (`cfg`: what the daemon runs when it was finished, None when it was removed). The change set clears the notice of the
+    change Kea never proved, and writes Jen's own list where that was owed. Best effort: it never changes what the settlement says."""
+    try:
+        from jen.services import kea_changeset as _cs  # lazy: the change set imports this module
+
+        _cs.settled(server, service, cfg)
+    except Exception as e:
+        logger.warning("kea_api_config: the note of a settled change could not be updated: %s", type(e).__name__)
 
 
 def _reconcile_pending(
@@ -1525,7 +1567,9 @@ def _reconcile_pending(
         )
         return cfg, digest, bool(done)
     if candidate is not None and _row_age_seconds(row) < PENDING_SETTLE_SECONDS:
-        _say(f"a change of {at} is in progress; it is not settled until it has had {PENDING_SETTLE_SECONDS} s")
+        _say(
+            f"a change of {at} is in progress; it is not settled until it has had {PENDING_SETTLE_SECONDS} s ({_young_words(row)})"
+        )
         return cfg, digest, False
     if shows_before:
         # (Q283, lane S) "never reached the daemon" is not something a digest can say: after a refusal of kind (b) the daemon shows this digest and has no lease manager. Kea is asked
@@ -1544,6 +1588,8 @@ def _reconcile_pending(
             )
             return cfg, digest, False
         done = _rev.discard(row["id"])
+        if done:
+            _settled(server, service, None)
         damaged = "" if candidate is not None else " (its record was damaged)"
         _say(
             f"a change of {at} is not in the daemon{damaged}: {_daemon_on(server, service)} accepted its own configuration again, and the record was removed"
@@ -1579,7 +1625,7 @@ def _reconcile_pending(
         answered = _digest(
             reply
         )  # (Q224, AJ19) as `apply` step (5): a set that answers no digest is proved by CONTENT at the verify below
-        h1 = answered or hash(server, service)
+        h1 = answered or _hash_again(server, service)
         if not h1:
             _say(
                 f"a change of {at} is live, but {_daemon_on(server, service)} returned no digest for it; its file was not written and the record stays"
@@ -1601,7 +1647,7 @@ def _reconcile_pending(
         if wrote.get("code") == "unloaded-edit":
             _say(f"a change of {at} is live and its file write waits: {wrote.get('detail')}")
             return cfg, h1, False
-        again, digest2, _ = _get(server, service)
+        again, digest2, _ = _get_again(server, service)
         if (
             wrote.get("ok")
             and again is not None
@@ -1615,6 +1661,7 @@ def _reconcile_pending(
                     f"a change of {at} is live and its file was written, but its record could not be finished - try again (the daemon runs {h1})"
                 )
                 return again, h1, False
+            _settled(server, service, again)
             _say(
                 f"a change of {at} was finished now"
                 + (
@@ -1727,7 +1774,9 @@ def _set_until_answered(server: dict, service: str, document: dict, expect_hash:
     reply: dict = {}
     for attempt in range(SET_ATTEMPTS):
         if attempt:
-            seen = hash(server, service)
+            seen = _hash_again(
+                server, service
+            )  # (Q286, JO) two lost messages in a row (the set and this question) split a pair too
             if seen is None or not (expect_hash and seen == expect_hash or seen in also):
                 return dict(
                     reply, stopped="unread" if seen is None else "changed", seen_hash=seen, expect_hash=expect_hash
@@ -1743,7 +1792,7 @@ def _set_if_unchanged(server: dict, service: str, document: dict, digest: str) -
     carries `digest`: both in one step), and between that read and this set stand the settlement's guards. So the digest is asked again immediately before the set: unchanged -> the set goes out
     through `_set_until_answered` with that digest (S1's rule for a second attempt); changed, or no answer -> nothing is sent at all, and the reply says `stopped` as S1's does, with `sent` False.
     What is left open is one request wide: Kea has no compare-and-set, so a change that lands between this `config-hash-get` and the `config-set` behind it is still written over."""
-    seen = hash(server, service)
+    seen = _hash_again(server, service)
     if seen is None or seen != digest:
         return {
             "result": 1,
@@ -1766,14 +1815,38 @@ def _ask_where_the_change_shows(server: dict, service: str, document: dict, repl
     cannot be read, or does not answer this set either: `reply` comes back as it was and the change ends `unverified` as before. Nothing is ever sent over a document that is not the change."""
     if _answered(reply) or reply.get("stopped") != "changed":
         return reply
-    got, digest, _why = _get(server, service)
+    got, digest, _why = _get_again(server, service)
     if got is None or not digest:
         return reply
     if _is_the_change(server, service, got, document) is not True:
         return dict(reply, shown=False)
     again = _set_if_unchanged(server, service, got, digest)
+    if _answered(again):
+        return again
+    # (Q286, KC; the pass on Q285) `again`'s own `stopped` is kept: a proving set that was never SENT (somebody's set, a restart, or the daemon's death came first) is not one that
+    # "was not answered", and the daemon that ran the change a moment ago may run anything now. Sent and held back before a second attempt is a third thing.
+    if again.get("sent") is False:
+        return dict(reply, proof="unsent", proof_stopped=again.get("stopped"))
+    if again.get("stopped"):
+        return dict(reply, proof="held", proof_stopped=again.get("stopped"))
     # the set that would have proved it got no answer either: the line must not say the daemon does not show the change, for Jen has just read that it does (the cells of the pass, 3 lost replies)
-    return again if _answered(again) else dict(reply, shown=True)
+    return dict(reply, shown=True)
+
+
+#: (Q286, KC) what a line says while a record is too young to be settled or restored over
+WAIT_SENTENCE = (
+    "Jen keeps the record {seconds} s before it can be settled or restored over, because a slow Kea may still be applying the set: "
+    "wait that long first."
+)
+
+
+def _wait_sentence() -> str:
+    return WAIT_SENTENCE.format(seconds=PENDING_SETTLE_SECONDS)
+
+
+def _young_words(row: dict) -> str:
+    """For a row still inside `PENDING_SETTLE_SECONDS`: how long is left."""
+    return f"try again in {max(1, -int(-(PENDING_SETTLE_SECONDS - _row_age_seconds(row)) // 1))} s"
 
 
 def _stopped_sentence(server: dict, service: str, reply: dict) -> str:
@@ -1797,10 +1870,10 @@ def _undo(server: dict, service: str, before_cfg: dict | None, before_hash: str)
     if before_cfg is None:
         return False
     # (Q284, S1) the digest the daemon shows before the undo's first attempt is the one a second attempt is held to; the digest the undo is going back to is no change to write over either
-    reply = _set_until_answered(server, service, before_cfg, hash(server, service), also=(before_hash,))
+    reply = _set_until_answered(server, service, before_cfg, _hash_again(server, service), also=(before_hash,))
     if not _ok(reply):
         return False
-    got, digest, _why = _get(server, service)
+    got, digest, _why = _get_again(server, service)
     return got is not None and (digest == before_hash or _canonical(got, service) == _canonical(before_cfg, service))
 
 
@@ -1828,7 +1901,7 @@ def _after_a_set_failure(
             return _result(
                 False, "set-failed", f"{said}. Kea refused the change; Jen applied the previous configuration again."
             )
-        now = hash(server, service)
+        now = _hash_again(server, service)
         stopped = (
             f"{_name(server)} refused the change and the previous configuration could not be applied again; the daemon may have stopped serving - "
             "restart Kea on that host (a restart reloads its file, which this change never touched)"
@@ -1838,7 +1911,7 @@ def _after_a_set_failure(
         if now is None:
             return _unproved("noanswer", stopped)
         return _unproved("unverified", stopped, before_hash=expect_hash, after_hash=now)
-    now = hash(server, service)
+    now = _hash_again(server, service)
     if now == expect_hash:
         return _result(False, "set-failed", said)
     if now is None:
@@ -1866,40 +1939,55 @@ def _after_a_set_without_an_answer(server: dict, service: str, expect_hash: str,
     (Q285) Every result of this function says `unanswered`: the change set names such a target NOT PROVED (`kea_changeset._not_proved_line`). A target Kea REFUSED, or one nothing was sent to,
     is not marked and keeps the by-hand line."""
     if reply and reply.get("stopped"):
-        if reply.get("shown") is True:
+        shown = reply.get("shown")
+        kept = "The record of the change stays; Settle it now on the server's Write mode card asks Kea what it runs, and restoring the revision you want from Config history puts it in place"
+        if reply.get("proof"):
+            why = (
+                "its configuration changed"
+                if reply.get("proof_stopped") == "changed"
+                else "its digest could not be read"
+            )
             what = (
-                "Jen then read the daemon and it runs this change and nothing else; the set that would have proved it was not answered either. The record of the change stays; "
+                f"Jen then read the daemon running this change, but {why} before the set that would have proved it "
+                + ("was sent" if reply["proof"] == "unsent" else "could be sent again")
+                + ", so that set was "
+                + ("never sent" if reply["proof"] == "unsent" else "not answered and not sent again")
+                + f" and what the daemon runs now is not known. {kept}"
+            )
+        elif shown is True:
+            what = (
+                "Jen then read the daemon and it runs this change and nothing else; the set that would have proved it was sent and not answered either. The record of the change stays; "
                 "Settle it now on the server's Write mode card finishes it"
             )
-        elif reply.get("shown") is False:
+        elif shown is False:
             what = (
                 "Jen then read the daemon and it does not run this change and nothing else: Kea may have refused it and kept part of it, or something else changed the daemon. "
                 "The record of the change stays, and Settle it now will not finish it: restore the revision you want from Config history, which puts it in place"
             )
+        elif reply.get("stopped") == "unread":
+            what = f"Jen does not know what the daemon runs now, so nothing more was sent. {kept}"
         else:
-            what = (
-                "The daemon could not be read afterward. The record of the change stays; Settle it now on the server's Write mode card asks Kea, and restoring the revision you want "
-                "from Config history puts it in place"
-            )
+            what = f"The daemon could not be read afterward. {kept}"
         return _unproved(
             "unverified",
-            f"{_stopped_sentence(server, service, reply)}. {what}",
+            f"{_stopped_sentence(server, service, reply)}. {what}. {_wait_sentence()}",
             before_hash=expect_hash,
             after_hash=reply.get("seen_hash"),
             unanswered=True,
+            shown=True if shown is True and not reply.get("proof") else (False if shown is False else None),
         )
-    got, digest, why = _get(server, service)
+    got, digest, why = _get_again(server, service)
     if got is None:
         return _unproved(
             "noanswer",
-            f"{_name(server)} did not answer the change or the question that followed it ({why}); the daemon may or may not carry it",
+            f"{_name(server)} did not answer the change or the question that followed it ({why}); the daemon may or may not carry it. {_wait_sentence()}",
             unanswered=True,
         )
     return _unproved(
         "noanswer",
         f"{_name(server)} did not answer config-set ({SET_ATTEMPTS} attempts) and now answers with digest {digest} (before the change: {expect_hash}); "
         "a digest cannot say whether the change was applied, refused or left the daemon not serving - check that Kea on that host answers clients, "
-        "and restart it there if it does not (a restart reloads its file, which this change never touched)",
+        f"and restart it there if it does not (a restart reloads its file, which this change never touched). {_wait_sentence()}",
         before_hash=expect_hash,
         after_hash=digest,
         unanswered=True,
@@ -1972,7 +2060,7 @@ def apply(
         return _result(False, "guard", gated)
 
     if before_cfg is None:
-        before_cfg, before_digest, why = _get(server, service)
+        before_cfg, before_digest, why = _get_again(server, service)
         if before_cfg is None:
             return _result(False, "noanswer", f"the running configuration of {_name(server)} could not be read ({why})")
         expect_hash = expect_hash or before_digest
@@ -1999,9 +2087,12 @@ def apply(
         # over a stale one (the daemon runs neither state, the change never reached it, the body is damaged) the restore IS the way out, as it has always been, and supersedes it
         stale = _stale_pending(server, service)
         if stale == "live":
+            waiting = ""
+            if superseded is not None and _row_age_seconds(superseded) < PENDING_SETTLE_SECONDS:
+                waiting = f" (it is not {PENDING_SETTLE_SECONDS} s old yet: {_young_words(superseded)})"  # (Q286, KC)
             return _unproved(
                 "unverified",
-                f"settle the unresolved change on {_name(server)} first - Settle it now on its Write mode card",
+                f"settle the unresolved change on {_name(server)} first - Settle it now on its Write mode card{waiting}",
             )
         if stale == "unprovable":
             return _unproved(
@@ -2052,7 +2143,7 @@ def apply(
         file_now, row_sha = _host.read_config_versioned(server, service, capture=True)
         why_not = f"the file on {_name(server)} could not be read"
         if file_now is not None and row_sha:
-            live_now, _digest_now, why_now = _get(server, service)
+            live_now, _digest_now, why_now = _get_again(server, service)
             if live_now is None:
                 why_not = f"the running configuration of {_name(server)} could not be read ({why_now})"
             elif mirrors(file_now, live_now, service):
@@ -2119,7 +2210,7 @@ def apply(
             _rev.finish(superseded["id"], source=PENDING, sha256=superseded.get("sha256") or "")
         return outcome
 
-    now = hash(server, service)  # (4)
+    now = _hash_again(server, service)  # (4)
     if now is None:
         return _drop_pending(
             _result(False, "noanswer", f"{_name(server)} did not answer the digest question; nothing was sent")
@@ -2143,7 +2234,7 @@ def apply(
         answered = _digest(
             reply
         )  # (Q224, AJ19) a set that answers no digest is proved by CONTENT at (7), as a set with no answer is: a digest read in a second call is a different instant
-        h1 = answered or hash(server, service)
+        h1 = answered or _hash_again(server, service)
         if not h1:
             return _unproved(
                 "unverified", f"{_name(server)} accepted the change but returned no digest; it may be live"
@@ -2198,7 +2289,9 @@ def apply(
             )
         unwritten = "the file may not carry this change"
 
-    got, digest, why = _get(server, service)  # (7)
+    got, digest, why = _get_again(
+        server, service
+    )  # (7) (Q286, JO) a read: one lost reply of it must not end the change `unverified`
     if got is None or digest != h1 or (not answered and not _carries(_section(got, service), _section(cfg, service))):
         if not why:
             # (Q225, AK4) the sentence names the check that fired: a set that answered no digest is proved by content, and "its digest is X, not the X the set returned" was the digest

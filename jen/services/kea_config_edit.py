@@ -30,6 +30,8 @@ silent no-op on edit). Adds create/delete shared network and move-subnet.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import copy
 import ipaddress
 import re
@@ -37,6 +39,49 @@ import re
 from jen.services import dhcp_options as _opts_catalog
 from jen.services import kea_classes as _classes
 from jen.services import kea_config_view as _view
+
+
+class _InPlace:
+    """(Q286 JZ) One document its owner is building: the mutators change it where it is, and the subnet ids in it are kept here."""
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.ids = {}  # dhcp key -> {subnet id}, built at the first add
+
+
+_IN_PLACE: contextvars.ContextVar = contextvars.ContextVar("kea_config_edit_in_place", default=None)
+
+
+@contextlib.contextmanager
+def editing_in_place(cfg):
+    """(Q286 JZ) For a caller that OWNS `cfg` (an importer's private copy) and makes many changes to it: inside this block the subnet, class and
+    option mutators change `cfg` itself and return it, where each of them otherwise returns a changed copy. A copy per subnet made an import of
+    thousands of subnets quadratic. The document that results is the same one. Inside the block, subnets are added to `cfg` only by these mutators."""
+    token = _IN_PLACE.set(_InPlace(cfg))
+    try:
+        yield cfg
+    finally:
+        _IN_PLACE.reset(token)
+
+
+def _working_copy(cfg):
+    held = _IN_PLACE.get()
+    return cfg if held is not None and held.cfg is cfg else copy.deepcopy(cfg)
+
+
+def _has_subnet_id(cfg, dhcp_key, subnet_key, subnet_id) -> bool:
+    held = _IN_PLACE.get()
+    if held is None or held.cfg is not cfg:
+        return any(s.get("id") == subnet_id for s in _iter_subnets(cfg, dhcp_key, subnet_key))
+    if dhcp_key not in held.ids:
+        held.ids[dhcp_key] = {s.get("id") for s in _iter_subnets(cfg, dhcp_key, subnet_key)}
+    return subnet_id in held.ids[dhcp_key]
+
+
+def _note_subnet_id(cfg, dhcp_key, subnet_id) -> None:
+    held = _IN_PLACE.get()
+    if held is not None and held.cfg is cfg and dhcp_key in held.ids:
+        held.ids[dhcp_key].add(subnet_id)
 
 
 def _iter_subnets(cfg, dhcp_key, subnet_key):
@@ -175,24 +220,72 @@ _FAM4 = ("Dhcp4", "subnet4")
 _FAM6 = ("Dhcp6", "subnet6")
 
 
-def _add_subnet(cfg, fam, block, shared_network):
+class Code(str):
+    """(Q286, KA) A mutator's code that also says what it made or would have made, for the change set. It is the plain string to everyone who compares it.
+    `added`: the block an "ok" added. `wanted`: on "exists" / "idexists", the configuration with the object under that name or id replaced by the one asked for - equal to what a server
+    already runs exactly when that server holds the very object asked for."""
+
+    added = None
+    wanted = None
+
+
+def _code(text, **facts):
+    code = Code(text)
+    for name, value in facts.items():
+        setattr(code, name, value)
+    return code
+
+
+def _wanted_subnet(cfg, fam, block, shared_network):
+    """`cfg` with the subnet of `block`'s id replaced by `block` at the place asked for (the named shared network, or the top level), or None when that network is not there."""
     dhcp_key, subnet_key = fam
     cfg = copy.deepcopy(cfg)
+    section = cfg.get(dhcp_key) or {}
+    target = section
+    if shared_network:
+        target = next(
+            (
+                n
+                for n in section.get("shared-networks") or []
+                if isinstance(n, dict) and n.get("name") == shared_network
+            ),
+            None,
+        )
+        if target is None:
+            return None
+    for holder in (section, *(n for n in section.get("shared-networks") or [] if isinstance(n, dict))):
+        subnets = holder.get(subnet_key)
+        for i, subnet in enumerate(subnets if isinstance(subnets, list) else []):
+            if subnet.get("id") == block.get("id"):
+                if holder is target:
+                    subnets[i] = copy.deepcopy(block)
+                    return cfg
+                del subnets[i]
+                target.setdefault(subnet_key, []).append(copy.deepcopy(block))
+                return cfg
+    return None
+
+
+def _add_subnet(cfg, fam, block, shared_network):
+    dhcp_key, subnet_key = fam
+    cfg = _working_copy(cfg)
     block = copy.deepcopy(
         block
     )  # the caller keeps its own object (Q174): editing it afterward must not edit the returned config
     new_id = block.get("id")
     section = cfg.setdefault(dhcp_key, {})
-    if any(s.get("id") == new_id for s in _iter_subnets(cfg, dhcp_key, subnet_key)):
-        return cfg, "idexists"
+    if _has_subnet_id(cfg, dhcp_key, subnet_key, new_id):
+        return cfg, _code("idexists", wanted=_wanted_subnet(cfg, fam, block, shared_network))
     if shared_network:
         for sn in section.get("shared-networks") or []:
             if isinstance(sn, dict) and sn.get("name") == shared_network:
                 sn.setdefault(subnet_key, []).append(block)
-                return cfg, "ok"
+                _note_subnet_id(cfg, dhcp_key, new_id)
+                return cfg, _code("ok", added=copy.deepcopy(block))
         return cfg, "nonetwork"
     section.setdefault(subnet_key, []).append(block)
-    return cfg, "ok"
+    _note_subnet_id(cfg, dhcp_key, new_id)
+    return cfg, _code("ok", added=copy.deepcopy(block))
 
 
 def add_subnet4(cfg, block, shared_network=None):
@@ -274,13 +367,16 @@ def _shared_networks4(cfg):
 
 def _create_shared_network(cfg, fam, name, interface):
     dhcp_key, subnet_key = fam
-    cfg = copy.deepcopy(cfg)
+    cfg = _working_copy(cfg)
     nets = cfg.setdefault(dhcp_key, {}).setdefault("shared-networks", [])
-    if any(isinstance(n, dict) and n.get("name") == name for n in nets):
-        return cfg, "exists"
     block = {"name": name, subnet_key: []}
     if interface:
         block["interface"] = interface
+    for i, existing in enumerate(nets):
+        if isinstance(existing, dict) and existing.get("name") == name:
+            wanted = copy.deepcopy(cfg)
+            wanted[dhcp_key]["shared-networks"][i] = block
+            return cfg, _code("exists", wanted=wanted)
     nets.append(block)
     return cfg, "ok"
 
@@ -536,7 +632,7 @@ def set_option4(cfg, level, key, code, name, data, csv_format=True):
     Returns (new_cfg, "ok"|"notfound"|"managed") — "managed" for codes 3
     (routers) / 6 (domain-name-servers) at subnet level, which the Edit
     Subnet form owns."""
-    cfg = copy.deepcopy(cfg)
+    cfg = _working_copy(cfg)
     if level == "subnet" and code in _opts_catalog.MANAGED_AT_SUBNET:
         return cfg, "managed"
     container, status = _container_for_level4(cfg, level, key)
@@ -577,7 +673,7 @@ def set_option6(cfg, level, key, code, name, data, csv_format=True):
     (`always-send`, `never-send`, `user-context`, `client-classes`) and only these five are written. An entry in another
     option space, and any entry that is not a dict, is never matched and is kept as it was. Returns
     (new_cfg, "ok"|"notfound"|"managed"): "managed" for code 23 (dns-servers) at subnet level, the Edit page's field."""
-    cfg = copy.deepcopy(cfg)
+    cfg = _working_copy(cfg)
     if level == "subnet" and code in _opts_catalog.MANAGED_AT_SUBNET6:
         return cfg, "managed"
     container, status = _container_for_level(cfg, _FAM6, level, key)
@@ -630,7 +726,7 @@ def _family_name(fam):
 
 
 def _upsert_class(cfg, fam, class_dict, position=None):
-    cfg = copy.deepcopy(cfg)
+    cfg = _working_copy(cfg)
     class_dict = copy.deepcopy(class_dict)  # not aliased into the returned config (Q174)
     classes = _classes_of(cfg, fam)
     name = class_dict.get("name")
@@ -744,7 +840,7 @@ def _attach_class6(cfg, section, container, name, mode, attach):
 
 
 def _attach_class(cfg, fam, name, scope_level, scope_key, mode, attach, version):
-    cfg = copy.deepcopy(cfg)
+    cfg = _working_copy(cfg)
     section = cfg.get(fam[0])
     if not isinstance(section, dict):
         return cfg, "notfound"
@@ -814,7 +910,7 @@ def attach_class_pd_pool6(cfg, name, subnet_id, pd_pool, mode="guard", attach=Tr
     as an address the way `set_pd_pools6` compares it. Beside `attach_class6` because that one never takes a prefix-delegation pool as a scope (the pages keep such an
     attachment as it is); the importers are the caller, for a `pool6` of a dhcpd6.conf that holds a `prefix6` and an `allow members of`. Same codes and the same
     write as `attach_class6`: "ok", "notfound" (no such subnet or no such pool in it), "noclass" (an attach of a name the document does not define)."""
-    cfg = copy.deepcopy(cfg)
+    cfg = _working_copy(cfg)
     section = cfg.get("Dhcp6")
     if not isinstance(section, dict):
         return cfg, "notfound"
@@ -1664,6 +1760,24 @@ def _is_reservation_of(reservation, id_name, identifier_hex) -> bool:
     )
 
 
+def _identities(reservation) -> list:
+    """(Q286 JZ) Every `(identifier name, hex)` a reservation carries: what `_is_reservation_of` matches."""
+    if not isinstance(reservation, dict):
+        return []
+    return [(n, reservation_identifier_hex(reservation.get(n))) for n in RESERVATION_IDENTIFIERS if n in reservation]
+
+
+def _holders(cfg, dhcp_key, subnet_key) -> dict:
+    """(Q286 JZ) `{subnet id: the dict whose reservations list it is}`, the first of an id as the walk finds it; 0 is the section itself."""
+    section = cfg.get(dhcp_key) if isinstance(cfg, dict) else None
+    if not isinstance(section, dict):
+        return {}
+    found = {0: section}
+    for subnet in _iter_subnets(cfg, dhcp_key, subnet_key):
+        found.setdefault(subnet.get("id"), subnet)
+    return found
+
+
 def _reservation_identity(reservation):
     for name in RESERVATION_IDENTIFIERS:
         if isinstance(reservation, dict) and name in reservation:
@@ -1683,8 +1797,10 @@ def add_reservations4(cfg, items):
     cfg = copy.deepcopy(cfg)
     section = cfg.get("Dhcp4") if isinstance(cfg, dict) else None
     addresses_are_unique = not (isinstance(section, dict) and section.get("ip-reservations-unique") is False)
+    holders = _holders(cfg, "Dhcp4", "subnet4")
+    seen: dict = {}  # subnet id -> (identities, addresses) its list holds
     for subnet_id, reservation in items:
-        holder = _reservation_holder4(cfg, subnet_id)
+        holder = holders.get(subnet_id)
         if holder is None:
             return cfg, "nosubnet"
         id_name, hexed = _reservation_identity(reservation)
@@ -1695,14 +1811,20 @@ def add_reservations4(cfg, items):
             existing = []
             holder["reservations"] = existing
         address = reservation.get("ip-address")
-        for held in existing:
-            if _is_reservation_of(held, id_name, hexed):
-                return cfg, "exists"
-            if addresses_are_unique and address and isinstance(held, dict) and held.get("ip-address") == address:
-                return cfg, "exists"
+        if subnet_id not in seen:
+            seen[subnet_id] = (
+                {i for held in existing for i in _identities(held)},
+                {held.get("ip-address") for held in existing if isinstance(held, dict) and held.get("ip-address")},
+            )
+        clients, taken = seen[subnet_id]
+        if (id_name, hexed.upper()) in clients or (addresses_are_unique and address and address in taken):
+            return cfg, "exists"
         added = copy.deepcopy(reservation)
         added.pop("subnet-id", None)
         existing.append(added)
+        clients.update(_identities(added))
+        if added.get("ip-address"):
+            taken.add(added["ip-address"])
     return cfg, "ok"
 
 
@@ -1793,8 +1915,10 @@ def add_reservations6(cfg, items):
     cfg = copy.deepcopy(cfg)
     section = cfg.get("Dhcp6") if isinstance(cfg, dict) else None
     addresses_are_unique = not (isinstance(section, dict) and section.get("ip-reservations-unique") is False)
+    holders = _holders(cfg, "Dhcp6", "subnet6")
+    seen: dict = {}  # subnet id -> (identities, addresses) its list holds
     for subnet_id, reservation in items:
-        holder = _reservation_holder6(cfg, subnet_id)
+        holder = holders.get(subnet_id)
         if holder is None:
             return cfg, "nosubnet"
         id_name, hexed = _reservation_identity(reservation)
@@ -1805,14 +1929,19 @@ def add_reservations6(cfg, items):
             existing = []
             holder["reservations"] = existing
         wanted = _reserved6(reservation)
-        for held in existing:
-            if _is_reservation_of(held, id_name, hexed):
-                return cfg, "exists"
-            if addresses_are_unique and wanted & _reserved6(held):
-                return cfg, "exists"
+        if subnet_id not in seen:
+            seen[subnet_id] = (
+                {i for held in existing for i in _identities(held)},
+                {a for held in existing for a in _reserved6(held)},
+            )
+        clients, taken = seen[subnet_id]
+        if (id_name, hexed.upper()) in clients or (addresses_are_unique and wanted & taken):
+            return cfg, "exists"
         added = copy.deepcopy(reservation)
         added.pop("subnet-id", None)
         existing.append(added)
+        clients.update(_identities(added))
+        taken |= _reserved6(added)
     return cfg, "ok"
 
 

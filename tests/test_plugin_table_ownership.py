@@ -49,6 +49,7 @@ ALL_20_PLUGIN_TABLES = {
     "nd_settings",
     "pr_tracked",
     "pr_state",
+    "pr_held",
     "pr_sinks",
     "sp_switches",
     "sp_ports",

@@ -27,6 +27,8 @@
         <div>
             <div class="u-b5d358">{{ v6.answer.lifetime }} s / {{ v6.answer.preferred }} s</div>
             <div class="u-865c33">valid-lifetime from {{ v6.answer.lifetime_from }}, preferred-lifetime from {{ v6.answer.preferred_from }}</div>
+            {# (Q286, KP) the address and the prefix can lie in two subnets, each with lifetimes of its own #}
+            {% if v6.answer.pd.lifetime is defined and v6.answer.pd.lifetime is not none %}<div class="u-865c33" id="explain6-prefix-lifetime">These are the address's; the prefix has {{ v6.answer.pd.lifetime }} s / {{ v6.answer.pd.preferred }} s.</div>{% endif %}
         </div>
         <div>
             <div class="u-b5d358">{{ v6.options|length }}</div>

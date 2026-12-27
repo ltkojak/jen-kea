@@ -22,6 +22,7 @@ from __future__ import annotations
 import copy
 import ipaddress
 import re
+from bisect import bisect_right, insort
 from dataclasses import dataclass, field
 
 from jen.services import auth as _auth
@@ -29,6 +30,7 @@ from jen.services import dhcp_options as _opts
 from jen.services import kea_classes as _classes
 from jen.services import kea_config_edit as _edit
 from jen.services import kea_config_view as _view
+from jen.services import win_dhcp_import as _win
 from jen.services.reltime import plural as _plural
 from jen.services.win_dhcp_import import _sanitize_class_name, _sanitize_subnet_name
 
@@ -95,6 +97,7 @@ class Scope6:
     rebind: int | None = None
     reservations: list[Reservation6] = field(default_factory=list)
     network: str | None = None
+    refusal: str = ""  # (Q286 JR) why kea-dhcp6 refuses this subnet as the file has it; "" when it does not
 
 
 @dataclass
@@ -185,6 +188,13 @@ def options_to_kea6(raw_options: dict[int, str], context: str) -> tuple[list[dic
             warnings.append(f"{context}: option {code} is not in Jen's IPv6 option table - not imported")
             continue
         opt_type = info["type"]
+        held = _win.text_bytes(raw)  # (Q286 JS, JZ) a value only bytes can say
+        if held is not None:
+            entry, note = _win.hex_entry(opt_type, held, code, info["name"], "v6", context)
+            warnings.append(note)
+            if entry:
+                entries.append(entry)
+            continue
         error = _opts.validate(opt_type, raw) or _opts.length_error(opt_type, raw, "v6")
         if error:
             warnings.append(f"{context}: option {code} ({info['name']}) not imported - {error}")
@@ -246,6 +256,31 @@ def _lifetime(value) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and 0 < value <= LIFETIME_MAX else None
 
 
+def _overlaps(ranges: list[tuple[int, int]], low: int, high: int) -> bool:
+    """Does [low, high] meet one of `ranges`, which are sorted and meet none of each other? (Q286 JZ: not by reading them all.)"""
+    at = bisect_right(ranges, (high, 1 << 129))
+    return bool(at) and ranges[at - 1][1] >= low
+
+
+def pool_clash(subnet: dict) -> tuple[str, str] | None:
+    """(Q286 JR) `(address pool, delegated-prefix pool)` of one subnet6 block that share an address, or None. kea-dhcp6 (3.0.5, 3.2.1,
+    3.3.4) refuses a subnet where they do, however small the part they share; across two subnets it takes it."""
+    ranges = []
+    for pool in subnet.get("pools") or []:
+        bounds = _opts.pool_range(pool.get("pool"))
+        if bounds is not None:
+            ranges.append((int(bounds[0]), int(bounds[1]), pool.get("pool")))
+    ranges.sort()
+    spans = [(low, high) for low, high, _text in ranges]
+    for pd in subnet.get("pd-pools") or []:
+        net = ipaddress.IPv6Network(f"{pd['prefix']}/{pd['prefix-len']}", strict=False)
+        low, high = int(net.network_address), int(net.broadcast_address)
+        if _overlaps(spans, low, high):
+            text = next(t for a, b, t in ranges if a <= high and b >= low)
+            return text, str(net)
+    return None
+
+
 def scope_to_subnet6(scope: Scope6, jen_id: int) -> MappedScope6:
     """One `Scope6` as the block `add_subnet6` takes. Its lifetimes are written only in an order Kea takes (preferred no longer than
     valid, valid no longer than the maximum, renew before rebind before valid); one that does not fit is left to Kea's default and
@@ -257,17 +292,23 @@ def scope_to_subnet6(scope: Scope6, jen_id: int) -> MappedScope6:
 
     pools: list[dict] = []
     pool_guards: list[tuple[str, str]] = []
-    seen: list[tuple[int, int, str]] = []
+    seen: list[tuple[int, int]] = []  # sorted: none meets another
     for pool in scope.pools:
         bounds = _opts.pool_range(pool.pool)
         if bounds is None:
             warnings.append(f"{context}: pool {pool.pool} is not an address pool Kea takes - not imported")
             continue
         low, high = int(bounds[0]), int(bounds[1])
-        if any(low <= other_high and other_low <= high for other_low, other_high, _text in seen):
+        if _overlaps(seen, low, high):
             warnings.append(f"{context}: pool {pool.pool} overlaps a pool of this subnet - not imported")
             continue
-        seen.append((low, high, pool.pool))
+        insort(seen, (low, high))
+        if high - low + 1 >= 1 << 64:  # (Q286 JY)
+            warnings.append(
+                f"{context}: pool {pool.pool} is a whole /64 or more: Kea hands out its lowest addresses first (::1, often the "
+                'router\'s or the server\'s own), where the other server chose scattered ones. "allocator": "random" on the subnet in '
+                "kea-dhcp6's configuration chooses scattered ones too; Jen does not set it."
+            )
         pools.append({"pool": pool.pool})
         if pool.guard:
             pool_guards.append((pool.pool, pool.guard))
@@ -276,7 +317,7 @@ def scope_to_subnet6(scope: Scope6, jen_id: int) -> MappedScope6:
 
     pd_pools: list[dict] = []
     pd_guards: list[tuple[tuple[str, int, int], str]] = []
-    pd_seen: list[ipaddress.IPv6Network] = []
+    pd_seen: list[tuple[int, int]] = []
     for pd in scope.pd_pools:
         try:
             pd_net = ipaddress.IPv6Network(f"{pd.prefix}/{pd.prefix_len}", strict=True)
@@ -290,10 +331,11 @@ def scope_to_subnet6(scope: Scope6, jen_id: int) -> MappedScope6:
                 f"{context}: prefix pool {pd_net} cannot delegate /{pd.delegated_len} prefixes - not imported"
             )
             continue
-        if any(pd_net.overlaps(other) for other in pd_seen):
+        low, high = int(pd_net.network_address), int(pd_net.broadcast_address)
+        if _overlaps(pd_seen, low, high):
             warnings.append(f"{context}: prefix pool {pd_net} overlaps a prefix pool of this subnet - not imported")
             continue
-        pd_seen.append(pd_net)
+        insort(pd_seen, (low, high))
         pd_pools.append(
             {"prefix": str(pd_net.network_address), "prefix-len": pd.prefix_len, "delegated-len": pd.delegated_len}
         )
@@ -374,21 +416,28 @@ def to_kea6(plan: Plan6, existing_dhcp6_cfg: dict | None, subnet_names: dict, se
       * subnets_to_declare: `{subnet id: {"name", "cidr"}}`, the new entries of `[subnets6]`.
       * report: every warning in the order met, and one summary line per subnet.
 
-    `subnet_names` is `{Scope6.key: {"id", "name"}}`; `selections` is `{"scopes": {key: bool}, "server_options": bool,
+    `subnet_names` is `{Scope6.key: {"id", "name", "interface"}}` (`interface` optional: the subnet's own, written as given); `selections` is `{"scopes": {key: bool}, "server_options": bool,
     "classes": bool}`.
     """
     cfg = copy.deepcopy(existing_dhcp6_cfg) if existing_dhcp6_cfg else {}
+    with _edit.editing_in_place(cfg):  # (Q286 JZ) our own copy: no copy per subnet
+        return _to_kea6(plan, cfg, subnet_names, selections)
+
+
+def _to_kea6(plan, cfg: dict, subnet_names: dict, selections: dict):
     section = cfg.setdefault("Dhcp6", {})
     report: list[str] = list(plan.warnings)
     reservations: list[dict] = []
     subnets_to_declare: dict[int, dict] = {}
 
-    existing_nets: list[ipaddress.IPv6Network] = []
+    existing_nets = _win.NetIndex()  # Kea's subnets, then (Q286 JZ) the file's as they are added; the item says which
     for held, _network in _view.iter_subnet6(section):
         try:
-            existing_nets.append(ipaddress.IPv6Network(str(held.get("subnet")), strict=False))
+            net = ipaddress.IPv6Network(str(held.get("subnet")), strict=False)
         except ValueError:
             continue
+        existing_nets.add(net, False)
+    added: list[tuple] = []  # (label, option-data) of the subnets written
 
     scope_selections = selections.get("scopes", {})
     included = [s for s in plan.scopes if scope_selections.get(s.key, s.active)]
@@ -473,21 +522,36 @@ def to_kea6(plan: Plan6, existing_dhcp6_cfg: dict | None, subnet_names: dict, se
 
         mapped = scope_to_subnet6(scope, jen_id)
         net = ipaddress.IPv6Network(mapped.subnet["subnet"])
-        clash = next((other for other in existing_nets if net.overlaps(other)), None)
-        if clash is not None:
-            report.append(
-                f"subnet {scope.name}: {net} already exists in Kea - skipped"
-                if clash == net
-                else f"subnet {scope.name}: {net} overlaps {clash}, which Kea already has - skipped"
-            )
+        found = existing_nets.overlapping(net)
+        if found is not None:
+            clash, of_the_file = found
+            if of_the_file:
+                report.append(f"subnet {scope.name}: {net} overlaps {clash}, another subnet of the file - skipped")
+            else:
+                report.append(
+                    f"subnet {scope.name}: {net} already exists in Kea - skipped"
+                    if clash == net
+                    else f"subnet {scope.name}: {net} overlaps {clash}, which Kea already has - skipped"
+                )
             continue
         report.extend(mapped.warnings)
+        interface = str(names.get("interface") or "").strip()
+        if interface:
+            mapped.subnet["interface"] = interface
 
         cfg, code = _edit.add_subnet6(cfg, mapped.subnet, shared_network=network_for.get(scope.key))
         if code != "ok":
             report.append(f"subnet {scope.name}: could not add subnet {jen_id} ({code}) - skipped")
             continue
-        existing_nets.append(net)
+        existing_nets.add(net, True)
+        added.append((f"subnet {jen_id}", mapped.subnet.get("option-data")))
+        if scope.refusal:
+            report.append(scope.refusal)
+        if not interface:  # (Q286 JQ)
+            report.append(
+                f"subnet {scope.name} ({mapped.subnet['subnet']}): no interface is set. kea-dhcp6 picks a subnet for a client that is "
+                "not behind a relay by its interface: set it if this Kea host is on the clients' own link."
+            )
 
         guarded = 0
         for pool_text, class_name in mapped.pool_guards:
@@ -536,6 +600,13 @@ def to_kea6(plan: Plan6, existing_dhcp6_cfg: dict | None, subnet_names: dict, se
             f"{_plural(guarded, 'guarded pool')}, {_plural(kept, 'reservation')}"
         )
 
+    with_options = [  # (Q286 JY) every class of the candidate that this import wrote or attached and that carries options
+        (name, defined_now.get("option-data"), None)
+        for name in sorted(usable)
+        for defined_now in [next(c for c in cfg["Dhcp6"].get("client-classes") or [] if c.get("name") == name)]
+        if name not in defined
+    ]
+    report.extend(_win.class_option_notes(with_options, added, "dhcpd" if plan.source == "isc6" else "Windows"))
     return cfg, reservations, subnets_to_declare, report
 
 

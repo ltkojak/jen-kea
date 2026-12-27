@@ -15,6 +15,9 @@
 # says whether it runs) - the SAME helper code path, driven by a sleep instead of systemd. The period is 60 s on a real host; here it is 5 s (JEN_TIMER_INTERVAL; `sudo` strips the
 # environment, so the default lives in this file) to keep the scenario short. The loop belongs to the host: it does not know that Jen exists.
 TIMER=jen-kea-investigation.timer
+# (Q286, row KH) scenario 46 only: while this file names a live decoy process, kea-dhcp4's MainPID is that process, so the helper's SIGHUP reaches the decoy
+# and not the daemon - a reload that does not take - and the restore's one `systemctl try-restart` is the only way left. A restart drops it.
+DECOY=/run/jen-decoy-mainpid
 TIMER_PID=/run/jen-kea-investigation.timer.pid
 timer_running() { [ -f "$TIMER_PID" ] && kill -0 "$(cat "$TIMER_PID")" 2>/dev/null; }
 timer_start() {
@@ -92,7 +95,7 @@ case "$1" in
     ;;
   show)
     # `show -p MainPID --value <unit>` (the self-restore sends the daemon SIGHUP): the live kea-dhcp4 process, or 0
-    if [ "$3" = "MainPID" ]; then daemon_pid; exit 0; fi
+    if [ "$3" = "MainPID" ]; then if [ -f "$DECOY" ]; then cat "$DECOY"; else daemon_pid; fi; exit 0; fi
     # `show -p User --value <unit>` (the helper asks for the daemon's account; v5.68.0-beta.6, Q141): this node's daemon is
     # started by keactl, not by a unit, so there is no User= to report - an empty answer, as a unit with none would give
     if [ "$3" = "User" ]; then exit 0; fi
@@ -120,6 +123,7 @@ case "$1" in
   try-restart)
     # (Q285, helper build 26) systemd's try-restart: restart the unit only if it runs; a stopped unit stays stopped and the answer is 0
     if ! /usr/local/bin/keactl running; then exit 0; fi
+    rm -f "$DECOY"
     /usr/local/bin/keactl restart || {
       echo "Job for kea-dhcp4-server.service failed. See 'journalctl -xe' for details." >&2
       exit 1

@@ -36,10 +36,7 @@
     </form>
 </div>
 
-<div class="alert alert-info">
-    {{ icon("info") }} This only ever touches the kea-dhcp6 config of <strong>{{ import_target_name }}</strong>{% if import_target_named %}, the first server that takes changes{% endif %}{% if import_target_transport == 'api' %} (live over its API, no restart){% elif import_target_transport == 'file' %} (its file is rewritten and kea-dhcp6 is restarted){% endif %}.
-    If you run an HA pair, sync the change to the partner the way you already do.
-</div>
+{% with what='kea-dhcp6 config', daemon='kea-dhcp6' %}{% include '_import_where.html' %}{% endwith %}
 
 <div class="alert alert-info">
     {{ icon("info") }} What maps: each scope (a /64) with its preferred and valid lifetimes and its T1 and T2, its pool as the

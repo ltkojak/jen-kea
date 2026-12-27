@@ -839,9 +839,8 @@ class TestAControlAgentThatDidNotAnswer:
         daemon.list_unreachable = True
         out = inv.sweep(now=NOW + timedelta(minutes=6))
         assert out["restored"] == ["kea-a"] and daemon.file == original and not inv.active()
-        assert any(c.startswith("apply(restart=True)") for c in daemon.calls), (
-            "DEBUG 55 must come off: the restart is the fallback here"
-        )
+        assert "restart:dhcp4" in daemon.calls, "DEBUG 55 must come off: the restart is the fallback here"
+        assert daemon.verbs == ["try-restart"], "(Q286) and it is a try-restart"
         assert daemon.loaded == original, "the running daemon took the restore"
 
     def test_a_restore_that_finds_nothing_to_write_but_a_daemon_still_at_debug_restarts_when_the_api_is_down(
@@ -939,7 +938,8 @@ class TestTurningOnNeverRestartsKea:
         import inspect
 
         source = inspect.getsource(inv)
-        assert source.count("allow_restart=False") == 1 and source.count("allow_restart=True") == 1
+        # (Q286) two forbid it: turn-on's daemon step, and the restore's write (its restart is never part of the change set: `_restore_restart`'s)
+        assert source.count("allow_restart=False") == 2 and source.count("allow_restart=True") == 2
         assert "def _daemon_step(" in source and "allow_restart: bool," in source
 
 

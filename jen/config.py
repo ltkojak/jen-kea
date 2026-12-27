@@ -139,12 +139,33 @@ def invalid_subnet_name_reason(name: str) -> str | None:
     return None
 
 
+_MAPPED_V4 = ipaddress.ip_network("::ffff:0:0/96")
+
+
+def invalid_subnet6_cidr_reason(cidr: str) -> str | None:
+    """(Q286, KM) None if an IPv6 subnet of `cidr` may be stored, else a short reason. A subnet inside `::ffff:0:0/96` is the space of IPv4-mapped
+    addresses, which no network uses and whose text Python spells two ways, so what Jen keeps about it would stop matching after a Python patch upgrade."""
+    try:
+        net = ipaddress.ip_network(str(cidr).strip(), strict=False)
+    except ValueError:
+        return f"{cidr} is not a network"  # the reader of the section would drop the entry
+    if net.version == 6 and net.subnet_of(_MAPPED_V4):
+        return "An IPv6 subnet inside ::ffff:0:0/96 (IPv4-mapped addresses) is not supported"
+    return None
+
+
 def subnets6_into(parser, subnet_dict: dict) -> None:
     """Rewrite `[subnets6]` in `parser` from `subnet_dict` (v5.69.0-beta.11, Q180: the ONE definition - `write_subnets6` and the setup wizard's `enable_v6`, which writes it in the same
-    `mutate` as `[kea6]`, both call it). A new or changed name is validated first and a bad one raises ValueError before anything is changed in `parser`."""
+    `mutate` as `[kea6]`, both call it). A new or changed name, and a new or
+    changed CIDR (Q286, KM: `invalid_subnet6_cidr_reason`), is validated first and a bad one raises ValueError before anything is changed in `parser`."""
     stored = AppConfig.derive_subnet_map(parser, "subnets6")
     raw_section = dict(parser.items("subnets6")) if parser.has_section("subnets6") else {}
     reconciled = _reconcile_subnet_names(subnet_dict, stored, raw_section)
+    for sid, info in subnet_dict.items():
+        if sid not in stored or stored[sid]["cidr"] != info["cidr"]:
+            reason = invalid_subnet6_cidr_reason(info["cidr"])
+            if reason:
+                raise ValueError(f"subnet {sid}: {reason}")
     if parser.has_section("subnets6"):
         parser.remove_section("subnets6")
     parser.add_section("subnets6")

@@ -1088,12 +1088,16 @@ def prometheus_metrics():
                 lines.append(f"jen_subnet6_pool_size{{{label}}} {capacity}")
                 lines.append(f"jen_subnet6_pool_used{{{label}}} {pool_use[subnet_id][f'{kind}_used']}")
 
-        lines.append("# HELP jen_kea6_up Whether kea-dhcp6 is reachable")
-        lines.append("# TYPE jen_kea6_up gauge")
+        # (Q286, JC) no sample when there is no kea-dhcp6 to ask about (no address for it, or a Control Agent that forwards to none) or when
+        # asking raised: a 0 would say a daemon that does not exist, or one nobody asked, is down
         try:
-            lines.append(f"jen_kea6_up {1 if __kea6.kea6_is_up() else 0}")
+            up = __kea6.kea6_up_state()
         except Exception:
-            lines.append("jen_kea6_up 0")
+            up = None
+        if up is not None:
+            lines.append("# HELP jen_kea6_up Whether kea-dhcp6 is reachable")
+            lines.append("# TYPE jen_kea6_up gauge")
+            lines.append(f"jen_kea6_up {1 if up else 0}")
 
         # (Q278) kea-dhcp6 of EACH server that has an address for it, from what the alert loop last learned (a scrape asks no server): a
         # server whose state is not known yet, or that has no kea-dhcp6 address, has no sample

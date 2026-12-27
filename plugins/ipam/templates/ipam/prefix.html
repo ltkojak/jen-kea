@@ -24,7 +24,7 @@
 .ip6-tag{font-size:10px;font-weight:600;border:1px solid var(--border);border-radius:3px;padding:1px 5px;margin-left:6px;vertical-align:middle;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
 .ip6-st-dynamic{color:var(--primary)}
 .ip6-st-reserved{color:var(--success)}
-.ip6-st-static{color:var(--warning)}
+.ip6-st-static{color:var(--warning-ink,var(--warning))}
 .ip6-st-planned{color:#8b5cf6}
 .ip6-st-conflict{color:var(--danger);font-weight:600}
 .ip6-st-infrastructure,.ip6-st-note{color:var(--text-muted)}
@@ -38,6 +38,8 @@
 .ip6-empty{text-align:center;color:var(--text-muted);padding:24px}
 .ip6-history{width:100%;font-size:12px}
 .ip6-summary{cursor:pointer;font-weight:600;font-size:13px}
+/* v1.10.1 (KV) - on a phone a row is a card: the address comes first, its buttons last (Jen's rowlist has no place for them) */
+@media screen and (max-width:768px){ #ipam6-table.rowlist tbody td[data-m="actions"]{order:6;flex-basis:100%}}
 </style>
 
 {% if kea_unavailable %}
@@ -105,7 +107,7 @@
         <div class="ip6-form">
             <div class="form-group">
                 <label for="ip6-ip">IPv6 address</label>
-                <input type="text" id="ip6-ip" name="ip" class="mono" value="{{ edit_ip or '' }}" {% if edit_ip %}readonly{% endif %} required autocomplete="off" placeholder="inside {{ subnet.cidr }}">
+                <input type="text" id="ip6-ip" name="ip" class="mono" value="{{ edit_ip or typed_ip }}" {% if edit_ip %}readonly{% endif %} required autocomplete="off" placeholder="inside {{ subnet.cidr }}">
             </div>
             <div class="form-group">
                 <label for="ip6-status">Status</label>
@@ -268,6 +270,7 @@
 {% if recent_history %}
 <details class="card">
     <summary class="ip6-summary">{{ icon("clock") }} Recent changes ({{ recent_history|length }})</summary>
+    <div class="table-wrap">
     <table class="ip6-history">
         <thead><tr><th>When (UTC)</th><th>Address</th><th>Action</th><th>Label</th><th>Owner</th><th>By</th></tr></thead>
         <tbody>
@@ -276,6 +279,7 @@
         {% endfor %}
         </tbody>
     </table>
+    </div>
 </details>
 {% endif %}
 

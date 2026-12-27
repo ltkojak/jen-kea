@@ -46,3 +46,29 @@ that is not persisted, was given to `kea-dhcp6 -t` of three releases on the same
 
 `tests/kea_compat/test_q285_import6.py` asks the same of the running daemons of the Kea compatibility workflow
 (`config-test` on the daemon's own configuration).
+
+## ISC's own sample (Q286, row JR)
+
+`isc-dhcpd-dhcpv6.conf` IS the sample ISC DHCP ships as `doc/examples/dhcpd-dhcpv6.conf` (the file Red Hat and Fedora package as
+`dhcpd6.conf.example`), unchanged; ISC DHCP is distributed under the Mozilla Public License 2.0. The three files above were written
+from it with its overlapping pair changed, so none of them could show what JR found. It is here as ISC wrote it, and
+`dhcpd -6 -t` (4.4.3-P1) takes it.
+
+Its first subnet's `range6` lies inside its `prefix6` range. The candidate Jen makes of it, and each overlap shape, given to
+`kea-dhcp6 -t` on 2026-12-26, the same three releases:
+
+| Candidate | 3.0.5 | 3.2.1 | 3.3.4 |
+|---|---|---|---|
+| the sample, every subnet ticked | refused (a pool of type IA_PD overlaps) | refused | refused |
+| the sample, its first subnet unticked | accepted | accepted | accepted |
+| address pool inside the delegated prefix, prefix inside the pool, partial overlap | refused | refused | refused |
+| pool that ends where the prefix begins, pools apart | accepted | accepted | accepted |
+| a delegated prefix over ANOTHER subnet's pool, prefix or delegated prefix | accepted | accepted | accepted |
+
+So Jen compares the address pools of a subnet with its delegated-prefix pools (`dhcp6_import.pool_clash`) and names that subnet.
+
+The same day: a candidate from a `dhcpd6.conf` with escaped DUID, class matches, option texts and renamed classes, with and without
+`"allocator": "random"`, was accepted by `kea-dhcp6 -t` of all three; a `dhcpd.conf` whose class matches became hex comparisons
+was accepted by `kea-dhcp4 -t` of all three (3.3.4 with the guard written as `client-classes`, see below); `dhcpd -t` takes both
+source files. A character above U+00FF in an option's text is refused by all three ("Unsupported unicode escape") and the hex of
+the same bytes is accepted.

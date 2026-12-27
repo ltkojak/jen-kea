@@ -402,6 +402,35 @@ CONFIGURE_ENV = (
 )
 
 
+def _save_behind(holder, etc) -> float:
+    """The seconds Jen's own writer waited for the lock `holder` holds. Q286, row LC: the holder used to hold for two seconds from the moment it said
+    `locked`, so the child's interpreter start and import came out of the two seconds and a loaded machine measured 0.91 s against a limit of 1.0 s.
+    Now the child says `ready` once it has imported, the holder is told to start its two seconds only then, and the wait measured is the lock's."""
+    script = (
+        "import sys, time\n"
+        f"sys.path.insert(0, {str(ROOT)!r})\n"
+        "from jen import extensions\n"
+        f"extensions.CONFIG_FILE = {str(etc / 'jen.config')!r}\n"
+        "from jen.config import AppConfig\n"
+        "writer = AppConfig()\n"
+        "print('ready', flush=True)\n"
+        "t = time.monotonic()\n"
+        "writer.write_value('settings', 'saved', '1', reload=False)\n"
+        "print(round(time.monotonic() - t, 2))\n"
+    )
+    child = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        assert child.stdout.readline().strip() == "ready"
+        holder.stdin.write("go\n")
+        holder.stdin.flush()
+        out, err = child.communicate(timeout=90)
+    finally:
+        if child.poll() is None:
+            child.kill()
+    assert child.returncode == 0, err
+    return float(out.strip())
+
+
 class TestConfigureHoldsTheLockAndMergesIntoTheLiveFile:
     def _live(self, tmp_path):
         etc = tmp_path / "etc"
@@ -499,33 +528,21 @@ class TestConfigureHoldsTheLockAndMergesIntoTheLiveFile:
                     CONFIG_DIR="{etc}"; CONFIG_FILE="{etc}/jen.config"; CONFIG_LOCK_FILE="{etc}/jen.config.lock"; JEN_USER="$(id -un)"
                     _config_lock_acquire
                     echo locked
+                    read -r -t 90 _go
                     sleep 2
                     _config_lock_release
                     echo released
                     """
                 ),
             ],
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
         )
         assert holder.stdout.readline().strip() == "locked"
-        script = (
-            "import sys, time\n"
-            f"sys.path.insert(0, {str(ROOT)!r})\n"
-            "from jen import extensions\n"
-            f"extensions.CONFIG_FILE = {str(etc / 'jen.config')!r}\n"
-            "from jen.config import AppConfig\n"
-            "t = time.monotonic()\n"
-            "AppConfig().write_value('settings', 'saved', '1', reload=False)\n"
-            "print(round(time.monotonic() - t, 2))\n"
-        )
-        started = time.monotonic()
-        out = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60)
-        holder.wait(10)
-        assert out.returncode == 0, out.stderr
-        assert float(out.stdout.strip()) >= 1.0 and time.monotonic() - started >= 1.0, (
-            "the save did not wait for the installer"
-        )
+        waited = _save_behind(holder, etc)
+        holder.wait(30)
+        assert waited >= 1.0, "the save did not wait for the installer"
         assert "saved = 1" in (etc / "jen.config").read_text()
         assert "issuer = https://idp.example" in (etc / "jen.config").read_text(), (
             "and it was applied to the file as it is"
@@ -583,7 +600,9 @@ class TestTheInstallerLocksTheSameInodeThroughTheOneOpen:
         etc = tmp_path / "etc"
         etc.mkdir(exist_ok=True)
         script = self.SCRIPT.format(lib=_lib(tmp_path), etc=etc, body=body)
-        return subprocess.Popen(["bash", "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        return subprocess.Popen(
+            ["bash", "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        )
 
     def test_an_existing_loose_lock_is_normalized_in_place_and_held_on_that_inode(self, tmp_path):
         import fcntl
@@ -621,24 +640,15 @@ class TestTheInstallerLocksTheSameInodeThroughTheOneOpen:
         etc = tmp_path / "etc"
         etc.mkdir()
         (etc / "jen.config").write_text("[a]\nb = 1\n")
-        proc = self._run(tmp_path, "_config_lock_acquire; echo locked; sleep 2; _config_lock_release")
+        proc = self._run(
+            tmp_path, "_config_lock_acquire; echo locked; read -r -t 90 _go; sleep 2; _config_lock_release"
+        )
         try:
             assert proc.stdout.readline().strip() == "locked"
-            script = (
-                "import sys, time\n"
-                f"sys.path.insert(0, {str(ROOT)!r})\n"
-                "from jen import extensions\n"
-                f"extensions.CONFIG_FILE = {str(etc / 'jen.config')!r}\n"
-                "from jen.config import AppConfig\n"
-                "t = time.monotonic()\n"
-                "AppConfig().write_value('settings', 'saved', '1', reload=False)\n"
-                "print(round(time.monotonic() - t, 2))\n"
-            )
-            out = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60)
-            assert out.returncode == 0, out.stderr
-            assert float(out.stdout.strip()) >= 1.0, "the save did not wait for the installer's lock"
+            assert _save_behind(proc, etc) >= 1.0, "the save did not wait for the installer's lock"
         finally:
-            proc.wait(15)
+            proc.stdin.close()  # a holder still waiting for the word reads end of file and goes on
+            proc.wait(30)
 
     def test_the_holder_goes_with_the_installer_when_it_is_killed(self, tmp_path):
         import fcntl

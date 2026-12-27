@@ -637,7 +637,7 @@ class TestNothingOfASubnetTheCallerCannotSeeEntersAResult:
         # the same words for a client with no reservation anywhere: nothing of the hidden subnet is told
         nobody = ask(_campus(), {"duid": OTHER.replace("02", "7f")}, subnet_id=7, visible={7})
         assert next(s for s in nobody["steps"] if s["stage"] == "reservation")["detail"] == step["detail"]
-        assert "a subnet of this shared network you cannot see" in text
+        assert "a subnet you cannot see" in text
         assert result["subnet"]["candidates"] == [{"id": 7, "subnet": "2001:db8:7::/64"}]
         assert result["subnet"]["hidden_siblings"] is True
 
@@ -704,7 +704,7 @@ class TestNothingOfASubnetTheCallerCannotSeeEntersAResult:
         result = ask(_campus(), subnet_id=7, visible={7}, pool_used=used)
         answer = result["answer"]["na"]
         assert answer["verdict"] == "undecided" and answer["status"] is None
-        assert "a subnet of this shared network you cannot see" in answer["how"]
+        assert "a subnet you cannot see" in answer["how"]
         assert set(asked) == {7}, "no count of a hidden subnet's pool is even asked for"
         assert [p["subnet_id"] for p in result["pools"]] == [7]
 

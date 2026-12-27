@@ -7,11 +7,11 @@ Probes chosen hosts on a schedule and alerts when one stops answering, and again
 ## Requirements
 
 - [Jen](https://github.com/ltkojak/jen-kea) v7.4.0 or later (1.3.0 reads Kea's IPv6 reservations through Jen)
-- `ping` on the Jen host for ICMP targets — Ubuntu's `/usr/bin/ping` (package `iputils-ping`) carries `cap_net_raw`, so a single unprivileged `ping -c 1` works the same way Network Discovery's neighbour-table read does; Settings → Plugins offers an **Install** button on a systemd host (through Jen's root-run plugin service)
+- `ping` on the Jen host for ICMP targets — Ubuntu's `/usr/bin/ping` (package `iputils-ping`) carries `cap_net_raw`, so a single unprivileged `ping -c 1` works the same way Network Discovery's neighbor-table read does; Settings → Plugins offers an **Install** button on a systemd host (through Jen's root-run plugin service)
 
 ## Why ping works unprivileged
 
-Jen runs as an unprivileged service user. Sending a raw ICMP echo request normally needs `CAP_NET_RAW` — but Ubuntu's own `/usr/bin/ping` binary already carries that capability (`getcap /usr/bin/ping`), so running it as a *subprocess* (`ping -c 1 -W 1 <ip>`) needs no privilege from Jen itself, the same trick Network Discovery relies on for its own neighbour-table read. A `tcp:<port>` target skips ping entirely and does a plain TCP connect, which never needs any capability.
+Jen runs as an unprivileged service user. Sending a raw ICMP echo request normally needs `CAP_NET_RAW` — but Ubuntu's own `/usr/bin/ping` binary already carries that capability (`getcap /usr/bin/ping`), so running it as a *subprocess* (`ping -c 1 -W 1 <ip>`) needs no privilege from Jen itself, the same trick Network Discovery relies on for its own neighbor-table read. A `tcp:<port>` target skips ping entirely and does a plain TCP connect, which never needs any capability.
 
 ## Features
 

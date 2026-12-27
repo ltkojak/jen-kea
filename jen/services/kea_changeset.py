@@ -55,6 +55,7 @@ never calls `flash()`.
 """
 
 import contextlib
+import copy
 import logging
 import os
 import threading
@@ -67,6 +68,7 @@ from jen.services import kea_api_config as _api
 from jen.services import kea_host as _host
 from jen.services.kea_authoring import conf_path_for as _conf_path_for
 from jen.services.reltime import plural as _plural
+from jen.services.text import whole
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +128,14 @@ class ChangeSetResult:
     # (Q230, AP3) the ids of the FILE targets whose restore raised: nothing read the file back, so whether it carries the new or the previous config is not known. Q229 took them out
     # of `still_new_ids` (they are not known to be new) and a reader that DECIDES on that list then read them as "the previous config is back". A decision asks both lists
     not_known_ids: list = field(default_factory=list)
+    # (Q286, KU) the targets whose own write was sent and not proved (NOT PROVED), and that line: the Servers banner says what the flash says, and the notice goes when they are settled
+    unproved: list = field(default_factory=list)
+    unproved_ids: list = field(default_factory=list)
+    not_proved_line: str = ""
+    # (Q286, KW) names of the File targets of whose file it is not known what it holds: that notice is never cleared by a later change
+    file_unknown: list = field(default_factory=list)
+    # (Q286, KA) the subnet this change adds (the mutator's `Code.added`), for Jen's own list when the change is finished later
+    added: dict | None = None
 
 
 # The statuses after which the change did NOT happen (or is half-applied): callers must not write
@@ -319,7 +329,7 @@ def _by_hand_for(targets) -> str:
     return " ".join(parts)
 
 
-def _not_proved_line(targets) -> str:
+def _not_proved_line(targets, *, shown=None, put_back: bool = False) -> str:
     """(Q285; the pass on Q284, HY A1) The line for a target whose own write was sent and got no answer (the result says `unanswered`). It read "ROLLBACK FAILED ... config-set the previous revision ... or restart Kea"
     for an api target: no rollback of THAT server was tried, the change may be live there, and the line sent the operator to undo it by hand beside a card that offers to settle it. An
     api target is named for what it is, with the one action that asks Kea; a file target keeps the by-hand sentence."""
@@ -327,10 +337,22 @@ def _not_proved_line(targets) -> str:
     apis = [t.name for t in targets if t.transport == "api"]
     parts = []
     if apis:
+        # (Q286, KC) where Jen read that the daemon runs the change, no restore is named; with nothing put back (one server, or the first one) no sentence speaks of those servers
+        way = (
+            "Settle it now on the server's Write mode card finishes it there."
+            if shown is True
+            else "Where the daemon runs the change, Settle it now on the server's Write mode card finishes it there. "
+            "Where it does not, restore the revision you want from Config history."
+        )
+        again = (
+            " Until then they differ, because the servers this change set put back do not have it: make the change again afterward "
+            "(if a server refuses it, restore the revision before this change from that server's Config history, then make it again)."
+            if put_back
+            else ""
+        )
         parts.append(
             f"🛑 NOT PROVED — {', '.join(apis)}: the change was sent and Kea's answer did not prove it, so the daemon may run it and its file does not hold it. "
-            "Its own line above says what Jen read there. Where the daemon runs the change, Settle it now on the server's Write mode card finishes it there, and the servers this "
-            "change set put back do not have it: make the change again afterward. Where it does not, restore the revision you want from Config history."
+            f"Its own line above says what Jen read there. {way}{again}"
         )
     if files:
         parts.append("🛑 ROLLBACK FAILED — " + _by_hand_for(files))
@@ -369,6 +391,23 @@ def _failure_line(name: str, res: dict, daemon_label: str) -> str:
             f"original config preserved. Error: {res.get('detail')}"
         )
     return f"❌ {name}: {res.get('detail', code)}"
+
+
+def _file_state(t: Target, service: str, helper_only: bool = False) -> tuple[str, str | None]:
+    """(Q286, KW; the pass on Q285) The answer to a write of this File target's config was lost (the result says `raised`): the file is read back, because the write may have landed.
+    `("new"|"old"|"both"|"unknown", sha)` - it holds the config this change wrote, the one it had (or is absent, as it was), the two are the same, or neither / it could not be read."""
+    errors: list = []
+    try:
+        cfg, sha = _host.read_config_versioned(
+            t.server, service, errors=errors, capture=False, **({"helper_only": True} if helper_only else {})
+        )
+    except Exception as e:
+        logger.warning("kea_changeset: the read-back of a lost write raised %s", type(e).__name__)
+        return "unknown", None
+    if cfg is None:
+        return ("old", None) if t.before_cfg is None and not errors else ("unknown", None)
+    new, old = cfg == t.after_cfg, t.before_cfg is not None and cfg == t.before_cfg
+    return ("both" if new and old else "new" if new else "old" if old else "unknown"), sha
 
 
 def _restore_target(t: Target, service: str, summary: str, helper_only: bool = False) -> dict:
@@ -526,6 +565,7 @@ def _run_change_unlocked(
 
     targets: list[Target] = []
     last_code = "ok"
+    added = None
 
     # ── Phase 1: plan ────────────────────────────────────────────────
     for server, kind in planned:
@@ -604,6 +644,13 @@ def _run_change_unlocked(
                     return ChangeSetResult("aborted", "notfound-conf", lines)
 
             after_cfg, code = candidate_for(server, cfg) if candidate_for else mutate_fn(cfg)
+            # (Q286, KA; the pass on Q285) "make the change again" after a split pair: a server that already holds EXACTLY the object asked for (its document, Kea's written-out defaults
+            # aside) is done there - it is written again as it is, like any other target. A DIFFERENT object under that id or name is refused below as before
+            wanted = getattr(code, "wanted", None)
+            if wanted is not None and _api._is_the_change(server, service, cfg, wanted) is True:
+                after_cfg, code = copy.deepcopy(cfg), "ok"
+                lines.append(("success", f"ℹ️ {name}: it already has exactly this; it is written again as it is"))
+            added = getattr(code, "added", None) or added
             last_code = code
             if code == "ok":
                 # before_sha doubles as "the sha this target's write is
@@ -715,6 +762,23 @@ def _run_change_unlocked(
         else:
             lines.append(("error", _failure_line(t.name, res, daemon_label)))
 
+        # (Q286, KW) the answer to this File target's write was lost: what its file holds is read, never assumed. A write that landed is rolled back with the others; a file that
+        # cannot be read is a stored notice. "was never changed" is said only when the read says so.
+        landed = write_not_known = False
+        if t.transport != "api" and res.get("raised"):
+            state, sha = _file_state(t, service, helper_only)
+            if state in ("new", "both"):
+                landed, t.applied_sha = True, sha
+                committed.append(t)
+                lines.append(
+                    (
+                        "error",
+                        f"↩️ {t.name}: the answer to the write was lost, and its file holds the change, so it is put back",
+                    )
+                )
+            elif state == "unknown":
+                write_not_known = True
+
         revert_failed: list[Target] = []  # the revert call itself failed: still on the NEW config
         api_refused: set = set()  # (Q224, AJ9) an api target whose rollback was refused before anything was sent: daemon AND file keep the new config, no row
         api_unknown: set = set()  # (Q227, AM14) an api target whose rollback RAISED: it reported neither what was sent nor what stood, so neither is claimed
@@ -775,7 +839,7 @@ def _run_change_unlocked(
         unproved = (
             [t] if res.get("needs_hands") else []
         )  # Q212: an api write whose outcome the daemon's own answer could not prove may carry the change
-        if revert_failed or restart_stuck or unproved:
+        if revert_failed or restart_stuck or unproved or write_not_known:
             # v5.28.1 (Q26, A1) — name all three groups correctly.
             # `revert_failed` holds targets whose REVERT call itself
             # failed, meaning THEY still carry the new config — the
@@ -797,7 +861,14 @@ def _run_change_unlocked(
                 ]
                 api_not_known = [d.name for d in revert_failed if d.key in api_unknown]
                 rolled_back = [d.name for d in committed if d.key not in failed_keys]
-                untouched = f"{t.name} was never changed" if not unproved else f"{t.name} may carry the change (below)"
+                if write_not_known:
+                    untouched = f"which config {t.name}'s file holds is not known (below)"
+                elif landed:
+                    untouched = f"{t.name}'s file holds the change its write made" if t.key in failed_keys else ""
+                else:
+                    untouched = (
+                        f"{t.name} was never changed" if not unproved else f"{t.name} may carry the change (below)"
+                    )
                 parts = []
                 if still_new:
                     parts.append(
@@ -814,23 +885,29 @@ def _run_change_unlocked(
                 lines.append(
                     (
                         "error",
-                        f"🛑 ROLLBACK FAILED — {'; '.join(parts)}; {', '.join(rolled_back) or '(none)'} were rolled back to the old config; "
-                        f"{untouched}. Fix by hand: Servers → Config history → restore.",
+                        f"🛑 ROLLBACK FAILED — {'; '.join(parts)}; {', '.join(rolled_back) or '(none)'} were rolled back to the old config"
+                        f"{'; ' + untouched if untouched else ''}. Fix by hand: Servers → Config history → restore.",
                     )
                 )
             if restart_stuck:
                 lines.append(("error", "🛑 ROLLBACK FAILED — " + _by_hand_for(restart_stuck)))
+            not_proved_line = ""
             if unproved:
                 # (Q285) NOT PROVED is for a set nobody answered (`unanswered`); a target Kea refused, or one nothing was sent to, keeps the by-hand line
+                if res.get("unanswered"):
+                    not_proved_line = _not_proved_line(unproved, shown=res.get("shown"), put_back=bool(committed))
+                lines.append(("error", not_proved_line or "🛑 ROLLBACK FAILED — " + _by_hand_for(unproved)))
+            unread = [t] if write_not_known else []
+            if unread:
+                conf = os.path.basename(_conf_path_for(t.server, service))
                 lines.append(
                     (
                         "error",
-                        _not_proved_line(unproved)
-                        if res.get("unanswered")
-                        else "🛑 ROLLBACK FAILED — " + _by_hand_for(unproved),
+                        f"🛑 NOT KNOWN for {t.name}: the answer to the write of {conf} was lost and the file could not be read back, so it may carry the change. "
+                        "Check that file on the host before Kea restarts there (Servers → Config history shows the file as it is now).",
                     )
                 )
-            needs = revert_failed + restart_stuck + unproved
+            needs = revert_failed + restart_stuck + unproved + unread
             return ChangeSetResult(
                 "rollback_failed",
                 res.get("code", "error"),
@@ -840,7 +917,13 @@ def _run_change_unlocked(
                 # (Q229, AO26) the definition Q228 gave the line above: a file target whose restore RAISED is not known, so it is not named as still carrying the new config
                 # (Q234, AQ16) an api target whose rollback raised is not known either: the line above says so, and the list said "still new"
                 still_new_ids=[d.key for d in revert_failed if d.key not in file_unknown and d.key not in api_unknown],
-                not_known_ids=[d.key for d in revert_failed if d.key in file_unknown or d.key in api_unknown],
+                not_known_ids=[d.key for d in unread]
+                + [d.key for d in revert_failed if d.key in file_unknown or d.key in api_unknown],
+                unproved=[d.name for d in unproved] if not_proved_line else [],
+                unproved_ids=[d.key for d in unproved] if not_proved_line else [],
+                not_proved_line=not_proved_line,
+                file_unknown=[d.name for d in unread] + [d.name for d in revert_failed if d.key in file_unknown],
+                added=added,
             )
 
         if committed:
@@ -962,7 +1045,9 @@ def _run_change_unlocked(
             _declared(t.server, **_api._for(service)) == "api" and restart
         ):  # a FILE write onto a server whose transport is api: record what its daemon runs now, so the next API write is not read as external
             _safe(_api.record_daemon_after_file_change, t.server, service, summary)
-    return ChangeSetResult("ok", "ok", lines, covered=[t.name for t in targets], covered_ids=[t.key for t in targets])
+    return ChangeSetResult(
+        "ok", "ok", lines, covered=[t.name for t in targets], covered_ids=[t.key for t in targets], added=added
+    )
 
 
 def _put_everything_back(targets, service, summary, daemon_label, lines, *, restart, helper_only=False) -> list[Target]:
@@ -1032,7 +1117,15 @@ class MalformedNote(ValueError):
 
 
 _OUTCOME_STATUSES = ("rolled_back", "rollback_failed")
-_OUTCOME_OPTIONAL_LISTS = ("needs_hands", "needs_hands_ids", "lines", "failed_restart")
+_OUTCOME_OPTIONAL_LISTS = (
+    "needs_hands",
+    "needs_hands_ids",
+    "lines",
+    "failed_restart",
+    "unproved",
+    "unproved_ids",
+    "file_unknown",
+)
 
 
 def _is_server_id(value) -> bool:
@@ -1138,6 +1231,8 @@ def _incident_cleared(incident: dict, result: ChangeSetResult, service: str) -> 
         return False  # Q187: an unproved recovery is cleared by a verified recovery of THAT server and service, or acknowledged - never by an unrelated change
     if incident.get("status") != "rollback_failed":
         return True
+    if incident.get("file_unknown"):
+        return False  # (Q286, KW) a later change reads that file and writes it again, lost change and all: only a person who has looked at it ends this notice
     if incident.get("service") != service:
         return False
     needs_ids = incident.get("needs_hands_ids")
@@ -1201,6 +1296,14 @@ def record_outcome(result: ChangeSetResult, service: str, summary: str) -> bool:
                 "needs_hands_ids": list(result.needs_hands_ids),
                 "lines": [text for kind, text in result.lines if kind == "error"][-6:],
             }
+            if result.not_proved_line:
+                incident.update(
+                    not_proved=result.not_proved_line,
+                    unproved=list(result.unproved),
+                    unproved_ids=list(result.unproved_ids),
+                )
+            if result.file_unknown:
+                incident["file_unknown"] = list(result.file_unknown)
 
             def add(incidents):
                 # the same trouble again (same kind, service and servers) refreshes its incident, it does not pile up
@@ -1425,6 +1528,22 @@ def recovery_incidents(strict: bool = False) -> list[dict]:
     return [i for i in (note or {}).get("incidents", []) if i.get("kind") == ATTENTION_KIND]
 
 
+def unsettled_changes(strict: bool = False) -> list[dict]:
+    """(Q286, KV) The change-set incidents that left a server in doubt (`rollback_failed`, NOT PROVED included), for Health - which said "nothing is waiting" beside a banner that said
+    otherwise. Same reading and same `strict` meaning as `recovery_incidents`."""
+    if strict:
+        from jen.models import user as _user
+
+        try:
+            raw = _user.get_global_setting(ATTENTION_KEY, "", strict=True)
+        except Exception as e:
+            raise ValueError(f"the incident note could not be read ({type(e).__name__})") from e
+        incidents = _incidents_of(raw, strict=True)
+    else:
+        incidents = (attention() or {}).get("incidents", [])
+    return [i for i in incidents if i.get("kind") != ATTENTION_KIND and i.get("status") == "rollback_failed"]
+
+
 def acknowledge_recovery(server_id=None, service: str | None = None, category: str | None = None) -> int | None:
     """A superadmin's acknowledgment (Q187): clears the recovery incidents matching the filters (None = any) and returns how many. None means the note could not be written - the incidents are
     still shown, and the caller says so. The old `rolled_back` / `rollback_failed` incidents are not touched. Q202 (AR7): nor is a `rotation-pending` note - it is Jen's own bookkeeping of what a rotation owes
@@ -1556,12 +1675,165 @@ def set_aside_unreadable_note() -> tuple[str, str, int]:
     return ("done" if cleared[0] else "changed"), key, len(value)
 
 
+# ── what a settlement ends (Q286, KU and KA) ────────────────────────────────
+
+
+def settled(server: dict, service: str, cfg: dict | None) -> None:
+    """A pending change of `server` was settled: finished (`cfg`, what the daemon runs) or removed (`cfg` None). The notice of the change Kea never proved goes (KU: one incident, and it is over
+    when the change is settled), and Jen's own list is written where a settlement owes it (KA). Never raises."""
+    sid = server.get("id")
+
+    def clear(incidents):
+        left, changed = [], False
+        for i in incidents:
+            ids = i.get("unproved_ids") or []
+            if i.get("kind") == ATTENTION_KIND or i.get("service") != service or sid not in ids:
+                left.append(i)
+                continue
+            changed = True
+            name = dict(zip(ids, i.get("unproved") or [], strict=False)).get(sid)
+            rest = dict(
+                i,
+                unproved_ids=[x for x in ids if x != sid],
+                unproved=[x for x in i.get("unproved") or [] if x != name],
+                needs_hands_ids=[x for x in i.get("needs_hands_ids") or [] if x != sid],
+                needs_hands=[x for x in i.get("needs_hands") or [] if x != name],
+            )
+            if not rest["unproved_ids"]:
+                rest.pop("not_proved", None)
+                rest["lines"] = [x for x in rest.get("lines") or [] if not x.startswith("🛑 NOT PROVED")]
+            if rest["needs_hands_ids"]:
+                left.append(rest)
+        return left if changed else None
+
+    try:
+        _with_attention(clear)
+        if cfg is not None:
+            resolve_attention(sid, service, categories=("config-api-unverified",))
+        _write_owed_list(server, service, cfg)
+    except Exception as e:
+        logger.warning("kea_changeset: a settled change could not be noted: %s", type(e).__name__)
+
+
+#: Jen's own list (`[subnets]`, `[subnets6]`) entries a change that was not proved still owes: one JSON list in the settings table
+OWED_KEY = "jen_list_owed"
+_FAMILY = {"dhcp4": 4, "dhcp6": 6}
+
+
+def _form_value(name: str) -> str:
+    """The posted value of `name` in the request that made this change ("" outside a request): Jen's own name and pairing of a subnet are no part of what Kea is sent."""
+    from flask import has_request_context, request
+
+    return str(request.form.get(name, "")).strip() if has_request_context() else ""
+
+
+def _owed_of(raw) -> list:
+    import json
+
+    try:
+        data = json.loads(raw) if raw else []
+    except ValueError:
+        return []
+    return [e for e in data if isinstance(e, dict)] if isinstance(data, list) else []
+
+
+def _change_owed(fn) -> None:
+    import json
+
+    from jen.models import user as _user
+
+    def mutate(raw):
+        new = fn(_owed_of(raw))
+        return None if new is None else (json.dumps(new) if new else "")
+
+    _user.update_global_setting(OWED_KEY, mutate)
+
+
+def owed_here(family: int, subnet_id: int) -> bool:
+    """Does Jen's own list still owe this subnet (a change that added it was not proved)? For the add forms: such an id is not "in use" by somebody else."""
+    from jen.models import user as _user
+
+    return any(
+        e.get("family") == family and e.get("id") == subnet_id for e in _owed_of(_user.get_global_setting(OWED_KEY, ""))
+    )
+
+
+def _note_owed(result: ChangeSetResult, service: str) -> None:
+    """After a change set: a subnet added by a change that was not proved is remembered with the name the form gave it; one that stood is forgotten. Best effort."""
+    block, family = result.added, _FAMILY.get(service)
+    if not isinstance(block, dict) or family is None:
+        return
+
+    def change(entries):
+        rest = [e for e in entries if not (e.get("family") == family and e.get("id") == block.get("id"))]
+        name = _form_value("name")
+        if result.status == "rollback_failed" and name:
+            paired = _form_value("paired_v4_id")
+            rest.append(
+                {
+                    "family": family,
+                    "id": block.get("id"),
+                    "cidr": block.get("subnet"),
+                    "name": name,
+                    "paired": whole(paired),
+                }
+            )
+        elif result.status != "ok":
+            return None
+        return rest if rest != entries else None
+
+    try:
+        _change_owed(change)
+    except Exception as e:
+        logger.warning("kea_changeset: the owed list entry could not be kept: %s", type(e).__name__)
+
+
+def _write_owed_list(server: dict, service: str, cfg: dict | None) -> None:
+    """(Q286, KA) With ONE write target, a subnet a settled change added is written into Jen's own list: the daemon holds it, so "Subnet not found" was for good. With two or more the other
+    servers may lack it, and making the change again writes the list."""
+    family = _FAMILY.get(service)
+    targets = [s for s in extensions.KEA_SERVERS or [] if _transport(s, service) != "off"]
+    if cfg is None or family is None or len(targets) != 1:
+        return
+    section = cfg.get(f"Dhcp{family}") or {}
+    held = {
+        s.get("id"): s.get("subnet")
+        for holder in (section, *(section.get("shared-networks") or []))
+        for s in holder.get(f"subnet{family}") or []
+    }
+    done: list = []
+
+    def change(entries):
+        rest = []
+        for e in entries:
+            if e.get("family") == family and held.get(e.get("id")) == e.get("cidr"):
+                done.append(e)
+            else:
+                rest.append(e)
+        return rest if done else None
+
+    _change_owed(change)
+    if not done:
+        return
+    import jen.config as _config
+
+    for e in done:
+        sid, name, cidr = e.get("id"), e.get("name"), e.get("cidr")
+        if family == 4:
+            _config.write_subnets_config({**extensions.SUBNET_MAP, sid: {"name": name, "cidr": cidr}})
+        else:
+            _config.write_subnets6_config(
+                _config.subnets6_with(dict(extensions.SUBNET6_MAP), sid, name, cidr, e.get("paired"))
+            )
+
+
 def apply_change(service: str, mutate_fn, summary: str, **kwargs) -> ChangeSetResult:
     """`_run_change` (documented above) plus `record_outcome`, so every caller's
     rolled-back / failed-rollback result reaches the Servers page without each route
     remembering to."""
     result = _run_change(service, mutate_fn, summary, **kwargs)
     record_outcome(result, service, summary)
+    _note_owed(result, service)  # (Q286, KA)
     return result
 
 

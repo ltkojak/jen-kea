@@ -1509,6 +1509,23 @@ jobs:
           expect_eq "$(sha_of /usr/local/sbin/jen-update-root.py)" "$(sha_of "$RUNNER_TEMP/jen/jen-update-root.py")" "the installed updater"
           echo "stable baseline: v$(jen_version), subnet config present, its own updater installed"
 
+      # (Q286, KH) the upgrade starts with IPAM rows: IPAM Lite of the stable release enabled the way the Plugins page enables a bundled plugin (its marker),
+      # the service restarted so the stable plugin makes its own tables, and one row in each table an operator fills. HEAD's migrations add `family`
+      # to them, and the step after the upgrade holds every row to IPv4
+      - name: Give the stable install IPAM rows
+        run: |
+          source .github/scripts/ci-lib.sh
+          sudo -u "$(stat -c %U /var/lib/jen/plugins-enabled)" touch /var/lib/jen/plugins-enabled/ipam
+          sudo systemctl restart jen
+          for _ in $(seq 1 60); do curl -sf "$JEN_URL/api/v1/health" > /dev/null && break; sleep 1; done
+          mysql -h 127.0.0.1 -u jen -pjen_pw jen -e "
+            INSERT INTO ipam_static_entries (ip, subnet_kind, subnet_id, label, mac, entry_status)
+              VALUES ('10.99.0.50', 'kea', 1, 'upgrade-row', 'aa:bb:cc:00:00:50', 'static');
+            INSERT INTO ipam_assignment_history (ip, subnet_kind, subnet_id, label, action, acted_by)
+              VALUES ('10.99.0.50', 'kea', 1, 'upgrade-row', 'add', 'admin');
+            INSERT INTO ipam_subnets (name, cidr) VALUES ('upgrade-unmanaged', '10.98.0.0/24');"
+          expect_eq "$(mysql -h 127.0.0.1 -u jen -pjen_pw jen -N -e 'SELECT COUNT(*) FROM ipam_static_entries')" "1" "IPAM entries before the upgrade"
+
       # ── via installer ────────────────────────────────────────────────────
       - name: Upgrade with HEAD's install.sh
         if: matrix.via == 'installer'
@@ -1616,6 +1633,18 @@ jobs:
           systemctl is-active --quiet jen-update.path
           systemctl is-active --quiet jen-plugin-install.path
           echo "hop 2: HEAD's own updater went v${HEAD_VERSION} -> v${NEXT_VERSION}; the rendered unit and both controls are right"
+
+      - name: Assert the IPAM rows survived the upgrade as IPv4
+        run: |
+          source .github/scripts/ci-lib.sh
+          q() { mysql -h 127.0.0.1 -u jen -pjen_pw jen -N -e "$1"; }
+          expect_eq "$(q "SELECT CONCAT_WS(' ', ip, subnet_id, family, label, mac, entry_status) FROM ipam_static_entries")" \
+            "10.99.0.50 1 4 upgrade-row aa:bb:cc:00:00:50 static" "the IPAM entry after the upgrade"
+          expect_eq "$(q "SELECT CONCAT_WS(' ', ip, family, action) FROM ipam_assignment_history")" "10.99.0.50 4 add" "the IPAM history after the upgrade"
+          expect_eq "$(q "SELECT CONCAT_WS(' ', name, cidr) FROM ipam_subnets")" "upgrade-unmanaged 10.98.0.0/24" "the unmanaged subnet after the upgrade"
+          cookie="$RUNNER_TEMP/cookies-ipam.txt"
+          jen_login "$cookie" "$ADMIN_PASSWORD"
+          expect_eq "$(curl -s -o /dev/null -w '%{http_code}' -b "$cookie" "$JEN_URL/network/ipam/")" "200" "the IPAM page after the upgrade"
 
       - name: Kea log on failure
         if: failure()
