@@ -2620,7 +2620,14 @@ sends the command the IPv4 probe sends, to the address already configured for ke
 As of the process work following the v4.4.10 audit series:
 
 - **`tests.yml`** (reusable workflow) runs on every push and PR via
-  `ci.yml`, and gates every tagged release via `release.yml`:
+  `ci.yml`, and gates every tagged release via `release.yml`. A tag is
+  pushed only after CI is green on its commit, so since Q287 the release
+  run first asks GitHub for a completed, successful run of `ci.yml`
+  started by a push to this repository for exactly the commit the tag
+  resolves to (job `already-tested`): with one, the tests are not run a
+  second time; with none, or with no answer, they run in the release
+  run as before. The commit tested is still the commit archived, signed
+  and published. What the workflow runs:
   - `pytest` against a real MariaDB service container — the full test
     suite, not a subset.
   - `bandit` (static security analysis) against `jen/` and `plugins/`,

@@ -93,7 +93,9 @@ class TestTagResolvedOnceToOneSHA:
     def test_test_job_needs_resolve_and_uses_its_sha(self):
         text = _text()
         test_job_block = text[text.index("\n  test:") : text.index("\n  release:")]
-        assert "needs: resolve" in test_job_block
+        # Q287: it also needs `already-tested`, and is skipped when that job found a green CI run of the same commit
+        # (tests/test_ci_shards.py::TestTheReleaseTakesAGreenRunOfTheSameCommitOnly).
+        assert "needs: [resolve, already-tested]" in test_job_block
         assert "with:" in test_job_block
         assert "ref: ${{ needs.resolve.outputs.sha }}" in test_job_block
 
@@ -101,7 +103,7 @@ class TestTagResolvedOnceToOneSHA:
         text = _text()
         release_start = text.index("\n  release:")
         release_header = text[release_start : text.index("steps:", release_start)]
-        assert "needs: [resolve, test]" in release_header
+        assert "needs: [resolve, already-tested, test]" in release_header
 
     def test_release_job_checkout_uses_the_resolved_sha(self):
         text = _text()

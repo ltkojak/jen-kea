@@ -50,8 +50,43 @@ jobs:
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "Resolved $TAG -> $SHA"
 
-  test:
+  already-tested:
+    # Q287 - a tag is pushed only after CI is green on its commit (CLAUDE.md rule 3), and this workflow
+    # then ran the same tests on the same commit a second time: about two and a half hours in which
+    # nothing new could be learned. This job asks GitHub one question: is there a COMPLETED, SUCCESSFUL
+    # run of the CI workflow (`ci.yml`, which calls the same tests.yml), started by a push to this
+    # repository, for EXACTLY the commit `resolve` pinned? If there is, the `test` job below is skipped
+    # and the release is built from that commit. If there is not, or the question cannot be answered,
+    # the answer is empty and the tests run here as they always did. The invariant is unchanged: the
+    # commit tested is the commit archived, signed and published. A run of a pull request is never
+    # taken (its workflow files are the pull request's), and neither is a run of another commit.
     needs: resolve
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - name: Look for a green CI run of exactly this commit
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          run="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${SHA}&event=push&status=success&per_page=20" \
+            --jq '[.workflow_runs[] | select(.head_sha == env.SHA and .event == "push" and .status == "completed" and .conclusion == "success" and .path == ".github/workflows/ci.yml" and .head_repository.full_name == env.GITHUB_REPOSITORY)][0].id // empty')" || run=""
+          if [[ "$run" =~ ^[0-9]+$ ]]; then
+            echo "CI run $run is green on $SHA: the tests are not run a second time."
+            echo "https://github.com/${GITHUB_REPOSITORY}/actions/runs/$run"
+          else
+            run=""
+            echo "No green CI run of $SHA was found: the tests run in this workflow."
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: [resolve, already-tested]
+    if: needs.already-tested.outputs.run == ''
     uses: ./.github/workflows/tests.yml
     permissions:
       contents: read
@@ -63,7 +98,12 @@ jobs:
       JEN_DOCS_FORBIDDEN: ${{ secrets.JEN_DOCS_FORBIDDEN }}
 
   release:
-    needs: [resolve, test]
+    needs: [resolve, already-tested, test]
+    # Q287 - the tests passed here, or they were skipped BECAUSE a green CI run of this commit was found.
+    # A `test` job that failed or was stopped never reaches this job, and neither does a skipped one
+    # with no run to stand for it. `always()` only keeps GitHub from skipping this job because `test`
+    # was skipped; every result it depends on is named in the condition.
+    if: ${{ always() && needs.resolve.result == 'success' && needs.already-tested.result == 'success' && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.already-tested.outputs.run != '')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

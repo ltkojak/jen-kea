@@ -40,10 +40,13 @@ env:
   # (CLAUDE.md "Release channels", step 4); tests/test_workflow_hygiene.py
   # checks its shape and that it is never newer than the tree.
   JEN_STABLE_VERSION: '7.3.0'
+  # Q287: the unit suite runs as this many parts on each leg (`tools/ci_shard.py`). The `pytest` job's
+  # `part:` list is 0 .. this number less one; tests/test_ci_shards.py refuses a list that is not.
+  PYTEST_PARTS: '4'
 
 jobs:
   pytest:
-    name: pytest (py${{ matrix.python-version }} · ${{ matrix.db-image }})
+    name: pytest (py${{ matrix.leg.python-version }} · ${{ matrix.leg.db-image }} · part ${{ matrix.part }})
     runs-on: ubuntu-latest
 
     # README claims Python 3.10+ / Ubuntu 22.04 (which ships 3.10). With
@@ -52,10 +55,16 @@ jobs:
     # Jen also claims MySQL *or* MariaDB support; the third leg exercises
     # MySQL 8 (only MariaDB was tested through v5.7.x). The MariaDB image
     # honors the MYSQL_* env vars too, so one block covers both.
+    #
+    # Q287: each leg runs the suite as PYTEST_PARTS parts, every part a job of its own with its own
+    # database (`tools/ci_shard.py` says which files a part runs: whole files, balanced by their number
+    # of tests). A leg took about two hours as one job; it ends when its slowest part does. Every test
+    # still runs once on every leg: the job `pytest-parts` below compares what pytest collects.
     strategy:
       fail-fast: false
       matrix:
-        include:
+        part: [0, 1, 2, 3]
+        leg:
           - python-version: '3.10'
             db-image: mariadb:10.11
             db-ping: mariadb-admin ping -h 127.0.0.1 -u root -pci_root_pw
@@ -74,7 +83,7 @@ jobs:
 
     services:
       database:
-        image: ${{ matrix.db-image }}
+        image: ${{ matrix.leg.db-image }}
         env:
           MYSQL_ROOT_PASSWORD: ci_root_pw
           MYSQL_DATABASE: jen_test
@@ -83,7 +92,7 @@ jobs:
         ports:
           - 3306:3306
         options: >-
-          --health-cmd="${{ matrix.db-ping }}"
+          --health-cmd="${{ matrix.leg.db-ping }}"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=10
@@ -97,7 +106,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: ${{ matrix.leg.python-version }}
 
       - name: Install dependencies
         # Runtime pins come from requirements.txt (the single source of
@@ -131,20 +140,71 @@ jobs:
           JEN_DB_USER: jen
           JEN_DB_PASS: ci_jen_pw
         run: |
-          python3 -m pytest tests/ -v
+          mapfile -t files < <(python3 tools/ci_shard.py "${{ matrix.part }}" "$PYTEST_PARTS")
+          echo "part ${{ matrix.part }} of $PYTEST_PARTS: ${#files[@]} files and directories"
+          test "${#files[@]}" -gt 0
+          python3 -m pytest "${files[@]}" -v
+
+  # Q287 - the parts of the `pytest` job, together, are the whole suite: the node ids pytest collects
+  # for `tests/` are the node ids it collects for the parts, each once. A collection needs no database.
+  # tests/test_ci_shards.py holds the same property of the file lists; this is pytest's own answer.
+  pytest-parts:
+    name: pytest parts are the whole suite
+    runs-on: ubuntu-latest
+
+    env:
+      JEN_ROOT: ${{ github.workspace }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        # The same single source of truth as the pytest job above.
+        run: pip install -q -r requirements.txt pytest pyyaml
+
+      - name: Every test is in exactly one part
+        run: |
+          out="$RUNNER_TEMP/parts"
+          mkdir -p "$out"
+          python3 -m pytest tests/ --collect-only -q -q -p no:cacheprovider > "$out/whole.raw"
+          # A parameter's text is dropped from each id before the comparison (one test of the suite is
+          # parametrized by the time of the collection, so its id differs between two collections); the
+          # line stays, so a parametrized test still counts once for each of its cases.
+          grep '::' "$out/whole.raw" | sed 's/\[.*\]$//' | sort > "$out/whole.txt"
+          : > "$out/parts.unsorted"
+          last=$((PYTEST_PARTS - 1))
+          for part in $(seq 0 "$last"); do
+            mapfile -t files < <(python3 tools/ci_shard.py "$part" "$PYTEST_PARTS")
+            test "${#files[@]}" -gt 0
+            python3 -m pytest "${files[@]}" --collect-only -q -q -p no:cacheprovider > "$out/part$part.raw"
+            grep '::' "$out/part$part.raw" | sed 's/\[.*\]$//' >> "$out/parts.unsorted"
+            echo "part $part: ${#files[@]} files and directories, $(grep -c '::' "$out/part$part.raw") tests"
+          done
+          sort "$out/parts.unsorted" > "$out/parts.txt"
+          echo "pytest tests/ collects $(wc -l < "$out/whole.txt") tests; the $PYTEST_PARTS parts collect $(wc -l < "$out/parts.txt")"
+          test "$(wc -l < "$out/whole.txt")" -gt 30000
+          diff "$out/whole.txt" "$out/parts.txt"
 
   # v5.39.0 (Q40) — a small Playwright suite driving a real Chromium
   # against a real create_app() (werkzeug, ephemeral port, background
   # thread) and a real MariaDB, plus a fake Kea Control Agent
   # (tests/e2e/_fake_kea_server.py). Matrix-free (one Python, one DB) —
   # this suite exercises browser JS and page wiring, not database
-  # portability, which the matrix above already covers. Runs after
-  # `pytest` so a broken unit suite fails fast without waiting on
-  # Chromium; gates releases the same way every job in this workflow
-  # does (release.yml calls this whole workflow via workflow_call).
+  # portability, which the matrix above already covers. Q287: it starts
+  # with the unit suite and no longer after it (it waited two hours for
+  # twenty minutes of its own); gates releases the same way every job in
+  # this workflow does (release.yml calls this whole workflow, or takes
+  # the green CI run of the same commit: see release.yml `already-tested`).
   e2e:
     name: e2e (Playwright)
-    needs: pytest
     runs-on: ubuntu-latest
 
     env:

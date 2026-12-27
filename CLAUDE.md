@@ -48,7 +48,11 @@ JEN_ROOT=$(pwd) python3 run.py
 
 CI (`.github/workflows/ci.yml` → `tests.yml`) runs pytest against a real MariaDB
 service container, bandit diffed against the baseline, and pip-audit — on every push/PR
-and as a gate on every tagged release (`release.yml`).
+and as a gate on every tagged release (`release.yml`). Since Q287 each leg of the unit suite runs as
+`PYTEST_PARTS` parts (`tools/ci_shard.py`: whole files, every test in exactly one part, held by
+`tests/test_ci_shards.py` and the job `pytest-parts`), and `release.yml` takes a green CI run of EXACTLY
+the tag's commit (job `already-tested`) instead of running the tests a second time; with no such run it
+runs them itself.
 
 ### Test environment notes
 

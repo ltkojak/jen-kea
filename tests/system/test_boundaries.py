@@ -5489,14 +5489,13 @@ def test_43_a_kea_dhcp6_ha_pair_is_shown_on_servers_health_and_the_rest_list_and
     kea-dhcp6 stopped on the primary, the survivor (the standby) reads `partner-down` from its own daemon, the Servers page shows it (and the banner for a kea-dhcp6 pair with no working backup), Health
     says `warn` and names `kea-dhcp6 on kea-b`, the REST list says `partner-down`, and the webhook channel receives two `ha_failover` messages about `kea-b (kea-dhcp6)`, first from
     `hot-standby` to `hot-standby (partner unavailable)` (told while the standby still waits, `S43_MAX_RESPONSE_DELAY` long), then from that to `partner-down`, none naming any other state and NONE about kea-a's kea-dhcp6, which is stopped; (Q284, H5) the list is read AGAIN after the pages have been waited for and thirty seconds more, and is
-    still that list: no repeat and no recovery that did not happen follows the first `partner-down` (`tests/system/s43_alerts.py`, tried against the product's own texts in `tests/test_q284_ha.py`); the scenario prints which of one
-    or two it saw; the kea-dhcp4 pair never
+    still that list: no repeat and no recovery that did not happen follows the first `partner-down` (`tests/system/s43_alerts.py`, tried against the product's own texts in `tests/test_q284_ha.py`); the kea-dhcp4 pair never
     moved (its states by the daemons' own `status-get`, its two records in the HA record unchanged, and no alert of its own); (c) with kea-dhcp6 started again the survivor returns to `hot-standby`, the
     return is told to the channel the same way, and every page says `hot-standby` again; (Q284, H5) over the whole scenario the survivor's alerts are its failover and then one walk back to `hot-standby`, and kea-a's are one walk from
     `hot-standby` back to it through Kea's own states (`s43_alerts.returned`): never the state between again, never a state Kea's way back does not pass.
     STAND-INS: no systemd in a container (`keactl6` and `keactl` stop and start the daemons); a webhook receiver on the Jen container's loopback, the one of scenario 36 (it answers 200 and keeps nothing, so
-    an alert is delivered; what was sent is read from Jen's `alert_log`); no DHCP client, so no unacked clients are ever counted (FACTS G: with `max-unacked-clients` 0 both survivors reach `partner-down` in
-    4 to 6 s). The two pairs, the HA hook, the daemons' states, the alert loop, the pages and the REST list are real. Every scenario but this one runs kea-dhcp6 with no HA hook; this one writes the hook
+    an alert is delivered; what was sent is read from Jen's `alert_log`); no DHCP client, so no unacked clients are ever counted (FACTS G: with `max-unacked-clients` 0 a survivor reaches `partner-down` once
+    `S43_MAX_RESPONSE_DELAY` has passed; 4 to 6 s with the short delay the scenario used before Q286). The two pairs, the HA hook, the daemons' states, the alert loop, the pages and the REST list are real. Every scenario but this one runs kea-dhcp6 with no HA hook; this one writes the hook
     into both documents itself and puts the plain documents back afterward. The scenario gives kea-b a kea-dhcp6 address for itself (`[kea_server_2] api6_url`) and puts the file back.
     NOT ASSERTED: how many alerts the RETURN sends: the restarted primary passes `waiting` and `ready` before `hot-standby`, and the loop may read one of them, which is one more `ha_failover` about kea-a's kea-dhcp6."""
     ips = {"kea-a": st.container_ip(st.KEA_A), "kea-b": st.container_ip(st.KEA_B)}
@@ -6073,8 +6072,12 @@ def test_45_the_kea_host_puts_kea_dhcp6s_investigation_logging_back_at_the_deadl
             f"the premise: kea-dhcp4 on kea-a answers its own config-get (a logger nobody read equals itself): {logger4}"
         )
         _s44_on(web)
-        st.dexec(st.KEA_A, "python3", "-", input=S45_PAST)
+        # Q287: Jen is stopped BEFORE the deadline is moved into the past (`docker stop` returns when the container has
+        # ended). In the earlier order the stand-in timer could restore within its 5 s while Jen still ran, and Jen's
+        # sweep, reading a deadline that was still ahead on its own record, armed the host again: the scenario then
+        # waited for a restore of a session with a new deadline (run 52055437806, pass row LF).
         st.run(["docker", "stop", st.JEN])
+        st.dexec(st.KEA_A, "python3", "-", input=S45_PAST)
 
         def restored():
             logger, state = _s45_logger(), _s44_state()
