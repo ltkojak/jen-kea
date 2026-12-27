@@ -1515,7 +1515,7 @@ jobs:
       - name: Give the stable install IPAM rows
         run: |
           source .github/scripts/ci-lib.sh
-          sudo -u "$(stat -c %U /var/lib/jen/plugins-enabled)" touch /var/lib/jen/plugins-enabled/ipam
+          sudo -u "$(sudo stat -c %U /var/lib/jen/plugins-enabled)" touch /var/lib/jen/plugins-enabled/ipam
           sudo systemctl restart jen
           for _ in $(seq 1 60); do curl -sf "$JEN_URL/api/v1/health" > /dev/null && break; sleep 1; done
           mysql -h 127.0.0.1 -u jen -pjen_pw jen -e "
