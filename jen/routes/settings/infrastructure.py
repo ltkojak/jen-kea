@@ -343,6 +343,11 @@ def _config_card(server: dict, service: str, full: bool, helper: dict) -> dict:
         }
     else:
         row2 = {"state": "ok", "text": "Passed", "holds": False, "button": __words.CHECK_AGAIN, "sentence": ""}
+    # (Q288, MU 10) a card blocked on the check itself (stale, of another Kea, older than a week, a refused write) does not say "Passed" and send the reader to step 3: step 2 holds, with the
+    # gate's own sentence
+    gate = __api.probe_gate(server, **_for) if transport == "api" and not row2["holds"] else ""
+    if gate and gate in (__api.check_again(server, **_for), __api.refusal_sentence(server, **_for)):
+        row2 = {"state": "warn", "text": gate, "holds": True, "button": __words.CHECK_AGAIN, "sentence": gate}
     for row in (row1, row2):
         row.setdefault("button", "")
         row.setdefault("sentence", "")

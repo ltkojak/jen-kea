@@ -162,12 +162,12 @@ class TestTheHostnameSearchKeepsAnIpv6RowForNobodyRestricted:
         assert HEADING not in page and _colon(MAC_B) not in page.lower() and _colon(MAC_A) in page.lower()
 
     @pytest.mark.parametrize("role", ["admin", "viewer"])
-    def test_a_global_reservation_of_the_same_name_is_everyones(self, client, db, shared_name, role):
-        """As on v7.2.0-beta.8: subnet 0 belongs to no subnet an account can be scoped out of."""
+    def test_a_global_reservation_of_the_same_name_is_not_a_limited_accounts(self, client, db, shared_name, role):
+        """(Q288, MX) subnet 0 belongs to no subnet a limited account can see: its holder is nobody to that account."""
         shared_name(0)
         _as(client, db, role, [1], f"q251b_glb_{role}")
         page = _search(client)
-        assert HEADING in page and _colon(MAC_A) in page.lower() and _colon(MAC_B) in page.lower()
+        assert HEADING not in page and _colon(MAC_A) in page.lower() and _colon(MAC_B) not in page.lower()
 
     @pytest.mark.parametrize("subnet", [2, 0])
     @pytest.mark.parametrize("who", ["superadmin", "admin"])
@@ -219,6 +219,10 @@ class TestViewReservationOpensAPageThatShowsIt:
         if who != "superadmin":
             _as(client, db, "admin", None if who == "admin_every" else [1], f"q251b_{who}")
         tr = _lease_row(c.get("/leases").get_data(as_text=True))
+        if who == "admin_one":
+            # (Q288, MX) a limited account is shown no global reservation, so it is offered no page to show one
+            assert "View reservation" not in tr and "Create reservation" not in tr
+            return
         href, tail = _view_item(tr)
         assert tail == "(global)"
         assert href == "/client?q=" + _colon(MAC_A).upper().replace(":", "%3A"), (

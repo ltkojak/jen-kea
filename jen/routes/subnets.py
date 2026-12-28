@@ -5,10 +5,14 @@ Subnet view and editing routes.
 """
 
 import copy
+import functools
+import hashlib
 import ipaddress
+import json
 import logging
 import os
 import re
+import threading
 import time
 import uuid
 
@@ -22,6 +26,7 @@ import jen.services.auth as __auth
 import jen.services.capabilities as __caps
 import jen.services.dhcp6_import as __d6
 import jen.services.dhcp_options as __opts
+import jen.services.import_compare as __compare
 import jen.services.ipv6_cards as __cards
 import jen.services.isc_dhcp6_import as __isc6
 import jen.services.isc_dhcp_import as __isc
@@ -51,7 +56,6 @@ from jen.services.access import admin_required as _admin_required
 from jen.services.access import assert_subnet_access as _assert_subnet_access
 from jen.services.access import recent_auth_required as _recent_auth_required
 from jen.services.access import superadmin_required as _superadmin_required
-from jen.services.config_revisions import RevisionStoreUnreadable
 from jen.services.forms import flash_field
 from jen.services.reltime import plural as _plural
 from jen.services.text import is_whole, lifetime_error
@@ -434,6 +438,24 @@ def _overlap_message(network, new_cidr, user=None):
     return None
 
 
+def _keeps_typed(family: str, add_endpoint: str):
+    """(Q288, MU 5) A refused Add subnet goes back to its form with what was typed: the values are held in the session for the one next visit."""
+
+    def wrap(view):
+        @functools.wraps(view)
+        def run(*args, **kwargs):
+            response = view(*args, **kwargs)
+            if getattr(response, "location", None) == url_for(add_endpoint):
+                session[f"add_kept_{family}"] = {
+                    name: value[:200] for name, value in request.form.items() if name != "csrf_token" and value
+                }
+            return response
+
+        return run
+
+    return wrap
+
+
 @bp.route("/subnets/add")
 @login_required
 @_admin_required
@@ -454,12 +476,18 @@ def add_subnet():
             shared_networks = [n["name"] for n in __view.shared_networks4(_r["arguments"].get("Dhcp4", {}))]
     except Exception:
         pass
-    return render_template("add_subnet.html", suggested_id=suggested_id, shared_networks=shared_networks)
+    return render_template(
+        "add_subnet.html",
+        suggested_id=suggested_id,
+        shared_networks=shared_networks,
+        kept=session.pop("add_kept_v4", {}),
+    )
 
 
 @bp.route("/subnets/add", methods=["POST"])
 @login_required
 @_admin_required
+@_keeps_typed("v4", "subnets.add_subnet")
 def add_subnet_post():
     import ipaddress
 
@@ -665,12 +693,15 @@ def delete_subnet(subnet_id):
         return redirect(url_for("subnets.subnets"))
 
     # Remove from Jen's own subnet map now that Kea no longer has it
+    from jen.services import access as _access
+
     new_map = dict(extensions.SUBNET_MAP)
     new_map.pop(subnet_id, None)
     try:
-        # (Q286 JB) the grants and Jen's own list in one transaction: a list that cannot be saved leaves the grants as they were
+        # (Q286 JB; Q288 LL) the grants, the alert channel scopes and Jen's own list in one transaction: a list that cannot be saved leaves them
+        # as they were. The v6 pairing is a config write of its own, made first (`access.forget_subnet4`).
         with __db.jen_db() as db, db.cursor() as cur:
-            dropped = drop_subnet_from_grants(cur, "v4", subnet_id)
+            forgotten = _access.forget_subnet4(cur, subnet_id)
             __config.write_subnets_config(new_map)
     except ValueError as e:
         # v5.67.0-beta.7 (Q119, item g) — Kea already dropped the subnet
@@ -686,7 +717,9 @@ def delete_subnet(subnet_id):
         )
         return redirect(url_for("subnets.subnets"))
 
-    __user.audit("DELETE_SUBNET", str(subnet_id), f"name={subnet_name}{_grants_note(dropped)}")
+    for style, text in _access.forgotten_messages(forgotten, subnet_id):
+        flash(text, style)
+    __user.audit("DELETE_SUBNET", str(subnet_id), f"name={subnet_name}{_access.forgotten_note(forgotten, subnet_id)}")
     return redirect(url_for("subnets.subnets"))
 
 
@@ -709,7 +742,17 @@ def edit_subnet(subnet_id):
         subnet=extensions.SUBNET_MAP[subnet_id],
         kea=kea_data,
         subnet_map=current_user.filter_subnet_map(extensions.SUBNET_MAP),
+        has_note=_subnet_has_note(subnet_id),
     )
+
+
+def _subnet_has_note(subnet_id) -> bool:
+    """(Q288, LL) Whether Jen holds a note for the IPv4 subnet, which deleting the subnet removes with it: the delete's confirmation says so. A row
+    that holds only a badge color is no note. A read that fails raises: it is never answered "no note"."""
+    with __db.jen_db() as db, db.cursor() as cur:
+        cur.execute("SELECT notes FROM subnet_notes WHERE subnet_id=%s", (subnet_id,))
+        row = cur.fetchone()
+    return bool((row or {}).get("notes"))
 
 
 def _parse_and_validate_subnet_edit_form(form):
@@ -2636,12 +2679,14 @@ def add_subnet6():
         shared_networks=[n["name"] for n in layout["networks"]],
         layout_error=layout["error"],
         subnets4=current_user.filter_subnet_map(extensions.SUBNET_MAP),
+        kept=session.pop("add_kept_v6", {}),
     )
 
 
 @bp.route("/subnets/add6", methods=["POST"])
 @login_required
 @_admin_required
+@_keeps_typed("v6", "subnets.add_subnet6")
 def add_subnet6_post():
     import ipaddress
 
@@ -3070,6 +3115,7 @@ def _diff_rows(diff_lines):
 
 _WIN_IMPORT_PLANS: dict[str, dict] = {}
 _WIN_IMPORT_TTL_SECONDS = 30 * 60
+_WIN_IMPORT_PLANS_PER_ACCOUNT = 5  # (Q288, LO) each holds the parsed file and one candidate per server
 _WIN_IMPORT_MAX_BYTES = 5 * 1024 * 1024
 
 # (Q286 JH, JT, JU) The states of a plan. A plan has an id, which the pages carry; it belongs to the account that uploaded it; and once its
@@ -3192,7 +3238,37 @@ def _get_import_plan(family="v4", plan_id=None):
     return token, entry
 
 
+def _renew(token, entry) -> None:
+    """(Q288, LO) A step on a plan starts its thirty minutes again, and a plan that ran out while its own step ran is the step's plan still."""
+    entry["expires"] = time.time() + _WIN_IMPORT_TTL_SECONDS
+    _WIN_IMPORT_PLANS[token] = entry
+
+
+def _too_many_waiting():
+    """(Q288, LO) The redirect that refuses a new upload when the account's waiting imports fill its allowance, else None. A waiting plan holds
+    reservations nobody has written yet, so it is never discarded to make room."""
+    _prune_win_import_plans()
+    waiting = [
+        e for e in _WIN_IMPORT_PLANS.values() if e.get("owner") == current_user.id and e.get("state") in _PLAN_WAITING
+    ]
+    if len(waiting) < _WIN_IMPORT_PLANS_PER_ACCOUNT:
+        return None
+    flash(
+        f"{len(waiting)} of your imports are still waiting. Add their reservations or discard one before you upload another.",
+        "error",
+    )
+    return redirect(url_for("subnets.import_waiting"))
+
+
 def _store_import_plan(plan, source, extra=None):
+    # (Q288, LO) room is made from this account's oldest uploads that wrote nothing
+    mine = [t for t, e in _WIN_IMPORT_PLANS.items() if e.get("owner") == current_user.id]
+    for old in mine:
+        if len(mine) < _WIN_IMPORT_PLANS_PER_ACCOUNT:
+            break
+        if _WIN_IMPORT_PLANS[old].get("state") not in _PLAN_WAITING:
+            _WIN_IMPORT_PLANS.pop(old)
+            mine = [t for t in mine if t != old]
     token = uuid.uuid4().hex
     entry = {
         "id": token,
@@ -3244,7 +3320,10 @@ def _import_target_name(target) -> str:
 
 
 def _names_of(targets) -> str:
-    names = [_import_target_name(t) for t in targets]
+    return _join_names([_import_target_name(t) for t in targets])
+
+
+def _join_names(names) -> str:
     if len(names) < 2:
         return names[0] if names else _import_target_name(None)
     return f"{', '.join(names[:-1])} and {names[-1]}"
@@ -3337,6 +3416,9 @@ def import_windows():
     _prune_win_import_plans()
     if request.method == "GET":
         return render_template("import_windows.html", **_upload_page_context("dhcp4"))
+    full = _too_many_waiting()
+    if full is not None:
+        return full
 
     file = request.files.get("xml_file")
     if not file or not file.filename:
@@ -3378,6 +3460,9 @@ def import_isc():
     _prune_win_import_plans()
     if request.method == "GET":
         return render_template("import_isc.html", src=_IMPORT_SOURCES["isc"], **_upload_page_context("dhcp4"))
+    full = _too_many_waiting()
+    if full is not None:
+        return full
 
     file = request.files.get("conf_file")
     if not file or not file.filename:
@@ -3519,7 +3604,10 @@ def _scope_prefix(scope, family) -> str:
 
 def _refused_ids(plan, family, service, subnet_names, selections, reads) -> str:
     """(Q286 KV) "" or the sentence for an id a ticked subnet asks for that the daemon already gives to ANOTHER prefix. It was found one page late,
-    by the mapper, with Confirm left enabled. A subnet whose prefix the daemon already has is skipped whatever its id, so it is not asked about."""
+    by the mapper, with Confirm left enabled. A subnet whose prefix the daemon already has is skipped whatever its id, so it is not asked about.
+
+    (Q288, MG) And for IPv4 an id Jen's `[subnets]` gives to another prefix while the daemon lacks it: the import wrote over Jen's entry (the IPv6 ids
+    are refused by the route before the hosts are read). Jen's entry for the SAME prefix is not refused: `_still_to_declare` leaves it as it is."""
     for server, cfg, _sha in reads:
         taken = _taken_ids(cfg, service)
         prefixes = set(taken.values())
@@ -3528,12 +3616,22 @@ def _refused_ids(plan, family, service, subnet_names, selections, reads) -> str:
             if not selections["scopes"].get(key):
                 continue
             chosen = (subnet_names.get(key) or {}).get("id")
-            if chosen not in taken or _scope_prefix(scope, family) in prefixes:
+            listed = extensions.SUBNET_MAP.get(chosen) if family == "v4" else None
+            if chosen not in taken and not listed:
                 continue
-            return (
-                f"Subnet ID {chosen} is already used by {_import_target_name(server)}'s kea-{service} for {taken[chosen]}. "
-                "Choose another ID. Nothing was written."
-            )
+            prefix = _scope_prefix(scope, family)
+            if prefix in prefixes:
+                continue
+            if chosen in taken:
+                return (
+                    f"Subnet ID {chosen} is already used by {_import_target_name(server)}'s kea-{service} for {taken[chosen]}. "
+                    "Choose another ID. Nothing was written."
+                )
+            if listed.get("cidr") != prefix:
+                return (
+                    f"Subnet ID {chosen} is already {listed.get('cidr')} in Jen's subnet list, which "
+                    f"{_import_target_name(server)}'s kea-{service} does not have. Choose another ID. Nothing was written."
+                )
     return ""
 
 
@@ -3574,10 +3672,67 @@ def _dropped_options_note(reservations) -> str:
     )
 
 
+def _item(res) -> tuple:
+    """`(subnet id, reservation)` as `add_reservations4`/`6` takes one."""
+    return res["subnet-id"], {k: v for k, v in res.items() if k != "subnet-id"}
+
+
+def _who(res) -> str:
+    """One reservation of the file, named: its host name, its identifier and what it reserves."""
+    name = res.get("hostname") or "a host with no name"
+    identifier = res.get("hw-address") or res.get("duid") or res.get("client-id") or ""
+    held = (
+        [res.get("ip-address")]
+        if res.get("ip-address")
+        else (res.get("ip-addresses") or []) + (res.get("prefixes") or [])
+    )
+    return f"{name} ({identifier}, {', '.join(str(a) for a in held) or 'no address'})"
+
+
+def _partners(res, earlier) -> list:
+    """The earlier reservations of the file that `res` cannot stand beside: one client, or one address, in one subnet."""
+    held = {res.get("ip-address"), *(res.get("ip-addresses") or []), *(res.get("prefixes") or [])} - {None}
+    found = []
+    for other in earlier:
+        if other.get("subnet-id") != res.get("subnet-id"):
+            continue
+        theirs = {other.get("ip-address"), *(other.get("ip-addresses") or []), *(other.get("prefixes") or [])}
+        same_client = any(
+            res.get(k) and str(res.get(k)).lower() == str(other.get(k)).lower()
+            for k in ("hw-address", "duid", "client-id")
+        )
+        if held & theirs or same_client:
+            found.append(other)
+    return found
+
+
+def _clashes(cfg, service, reservations, limit: int = 5) -> list:
+    """(Q288, LK) The reservations of the file that cannot be added to `cfg`, each named with what it collides with. Found by halving, so a file of
+    thousands stays cheap."""
+    rest = list(reservations)
+    out: list[str] = []
+    while rest and len(out) < limit:
+        if _add_to_config(cfg, service, rest)[1] == "ok":
+            break
+        low, high = 1, len(rest)  # the shortest beginning of `rest` that is refused
+        while low < high:
+            middle = (low + high) // 2
+            if _add_to_config(cfg, service, rest[:middle])[1] == "ok":
+                low = middle + 1
+            else:
+                high = middle
+        bad = rest.pop(low - 1)
+        partners = _partners(bad, rest[: low - 1])
+        against = _who(partners[0]) if partners else "a reservation that is already in the configuration"
+        out.append(f"{_who(bad)} collides with {against} in subnet {bad.get('subnet-id')}")
+    return out
+
+
 def _build_candidates(src, plan, targets, subnet_names, selections, reads):
     """One candidate per server the import goes to, mapped from THAT server's own configuration. Returns
-    `(candidates, reservations, declare, report, where, blocked)`: `candidates` is `{server id: config}`, `blocked` is "" or the true sentence why Jen
-    will not write any of them (the servers would not take the same import, or the reservations cannot be placed)."""
+    `(candidates, reservations, declare, reports, where, blocked, notes)`: `candidates` is `{server id: config}`, `reports` is `[(server name,
+    its lines)]`, `blocked` is "" or the true sentence why Jen will not write any of them (the servers would not end with the same import, or the
+    reservations cannot be placed), `where` is "config" only when the reservations are in the candidates (two or more servers)."""
     family, service = src["family"], src["service"]
     mapper = __d6.to_kea6 if family == "v6" else __win.to_kea
     results = []
@@ -3586,39 +3741,110 @@ def _build_candidates(src, plan, targets, subnet_names, selections, reads):
         if src["key"] == "isc":
             # to_kea's summary lines say "scope" (the Windows word); a dhcpd.conf has subnets
             report = [("subnet " + line[len("scope ") :]) if line.startswith("scope ") else line for line in report]
+        # (Q288, LJ) what the import changes of what the server has is said of that server
+        report = list(report) + [
+            f"{__compare.label(key, service)} that {_import_target_name(server)} has now is replaced by the one in the {src['file']}"
+            for key in __compare.replaced(cfg, new_cfg, service)
+        ]
         results.append((server, new_cfg, reservations, declare, report))
 
-    first_server, _cfg, reservations, declare, report = results[0]
+    first_server, _cfg, reservations, declare, _report = results[0]
     candidates = {server.get("id"): new_cfg for server, new_cfg, *_rest in results}
-    where, blocked = None, ""
-    for server, _new_cfg, other_res, other_declare, other_report in results[1:]:
-        if other_res == reservations and other_declare == declare:
-            continue
-        here = [line for line in other_report if line not in report] or ["nothing of its own"]
-        there = [line for line in report if line not in other_report] or ["nothing of its own"]
-        blocked = (
-            f"{_import_target_name(first_server)} and {_import_target_name(server)} would not take the same import. "
-            f"On {_import_target_name(server)}: {'; '.join(here)}. On {_import_target_name(first_server)}: {'; '.join(there)}. "
-            "Jen writes an import to every server it changes, so nothing will be written. Make the two configurations agree, then preview again."
-        )
-        break
-    if not blocked and reservations and len(targets) > 1:
+    reports = [(_import_target_name(server), report) for server, _c, _r, _d, report in results]
+    where, blocked, notes = None, "", []
+    if len(results) > 1:
+        blocked = _servers_differ(src, plan, subnet_names, selections, reads, results)
+    if not blocked and reservations:
         where, why = _reservations_go_to(family)
         if where is None:
-            blocked = f"Jen cannot tell where kea-{service} keeps reservations, so nothing will be written: {why}"
+            if len(targets) > 1:
+                blocked = f"Jen cannot tell where kea-{service} keeps reservations, so nothing will be written: {why}"
+            else:
+                notes.append(
+                    f"Jen cannot tell where kea-{service} keeps reservations, so it could not check the file's reservations: {why}"
+                )
         elif where == "config":
+            # (Q288, LK) checked for ONE server too, before anything is written
             for server, new_cfg, *_rest in results:
                 added, code = _add_to_config(new_cfg, service, reservations)
                 if code != "ok":
                     from jen.services.kea_store import host_writes
 
+                    collisions = "; ".join(_clashes(new_cfg, service, reservations))
                     blocked = (
-                        f"{_import_target_name(server)}: {host_writes.CONFIG_CODES.get(code, code)}. Jen writes the subnets and the reservations "
-                        "together to every server it changes, so nothing will be written."
+                        f"{_import_target_name(server)}: {host_writes.CONFIG_CODES.get(code, code)}{': ' + collisions if collisions else ''}. "
+                        + (
+                            "Jen writes the subnets and the reservations together to every server it changes, so nothing will be written."
+                            if len(targets) > 1
+                            else f"The subnets would be written and these reservations could not be added, so nothing will be written. "
+                            f"Take one of them out of the {src['file']} and upload it again, or leave its {src['thing']} unticked."
+                        )
                     )
                     break
-                candidates[server.get("id")] = added
-    return candidates, reservations, declare, report, where, blocked
+                if len(targets) > 1:
+                    candidates[server.get("id")] = added
+        if len(targets) <= 1:
+            where = None
+    return candidates, reservations, declare, reports, where, blocked, notes
+
+
+def _servers_differ(src, plan, subnet_names, selections, reads, results) -> str:
+    """(Q288, LJ) "" when every server would end with the same import, else the sentence that names the servers and what differs between them."""
+    family, service = src["family"], src["service"]
+    mapper = __d6.to_kea6 if family == "v6" else __win.to_kea
+    names = [_import_target_name(server) for server, *_rest in results]
+    kinds = [__changeset._transport(server, service) == "api" for server, *_rest in results]
+    writes_out = [None] * len(results)
+    if any(kinds) and not all(kinds):
+        for at, (server, *_rest) in enumerate(results):
+            if kinds[at]:
+                writes_out[at] = __api.defaults_for(server, service)[0]
+    reference = mapper(plan, {}, subnet_names, selections)[0]
+    found = __compare.differences(
+        [cfg for _server, cfg, _sha in reads], [r[1] for r in results], reference, service, writes_out
+    )
+    first = results[0]
+    same_rest = all(r[2] == first[2] and r[3] == first[3] for r in results[1:])
+    if not found and same_rest:
+        return ""
+    parts = []
+    if found:
+        parts.append(f"They would end different in {__compare.describe(found, names, service)}.")
+    for name, report in [(names[at], results[at][4]) for at in range(len(results))]:
+        others = [set(r[4]) for at, r in enumerate(results) if names[at] != name]
+        own = [line for line in report if any(line not in other for other in others)]
+        if own:
+            parts.append(f"On {name}: {'; '.join(own[:6])}{'; ...' if len(own) > 6 else ''}.")
+    if not same_rest and not found:
+        parts.append(
+            "They would not be given the same reservations and subnets: "
+            + "; ".join(f"{names[at]}: {len(r[2])} reservations, {len(r[3])} subnets" for at, r in enumerate(results))
+            + "."
+        )
+    return (
+        f"{_names_of([server for server, *_rest in results])} would not take the same import. {' '.join(parts)} "
+        "Jen writes an import to every server it changes, so nothing will be written. Make the configurations agree, then preview again."
+    )
+
+
+def _merged_report(reports) -> list:
+    """(Q288, LJ) Every server's lines: what all of them say once, and after it what only some of them say, each with its server's name."""
+    first = reports[0][1]
+    common = [line for line in first if all(line in other for _name, other in reports[1:])]
+    out = list(common)
+    for name, lines in reports:
+        out.extend(f"{name}: {line}" for line in lines if line not in common)
+    return out
+
+
+def _preview_digest(candidates, reservations, declare) -> str:
+    """(Q288, LN) What a preview showed, as one hash: the Confirm button carries it, and Apply writes only the plan that still has it."""
+    held = [
+        sorted((str(sid), cfg) for sid, cfg in candidates.items()),
+        reservations,
+        sorted((str(sid), info) for sid, info in declare.items()),
+    ]
+    return hashlib.sha256(json.dumps(held, sort_keys=True, default=str).encode()).hexdigest()
 
 
 @bp.route("/subnets/import-windows/preview", methods=["POST"], defaults={"source": "windows"})
@@ -3640,7 +3866,9 @@ def import_windows_preview(source):
         return _to_waiting(entry, src)
     plan = entry["plan"]
     review_url = _review_url(src, entry)
+    _renew(token, entry)  # (Q288, LO) the thirty minutes count from the last step, not from the upload
     entry["form"] = request.form.to_dict()  # (Q286 KV) a refused form is shown again with what was in it
+    entry["refused"] = None
 
     subnet_names, selections = (
         _read_review_form6(plan, request.form) if family == "v6" else _read_review_form(plan, request.form)
@@ -3657,12 +3885,16 @@ def import_windows_preview(source):
         return redirect(review_url)
     if family == "v6":
         bad_iface = [
-            v["interface"]
+            k
             for k, v in subnet_names.items()
             if selections["scopes"].get(k) and v.get("interface") and not _valid_interface(v["interface"])
         ]
         if bad_iface:
-            flash(f"Invalid interface name: {bad_iface[0]}", "error")
+            row = next(scope for scope in plan.scopes if scope.key == bad_iface[0])
+            entry["refused"] = (
+                f"iface_{bad_iface[0]}"  # (Q288, MU 1) the review page puts the cursor in the field it refused
+            )
+            flash(f"Invalid interface name: {subnet_names[bad_iface[0]]['interface']} ({row.prefix})", "error")
             return redirect(review_url)
         # the IPv6 numbering is its own: an id Jen's `[subnets6]` already holds, or one Kea does not take, is refused here (kea-dhcp6's own ids are met below)
         refused = sorted(i for i in chosen_ids if i in extensions.SUBNET6_MAP or not 0 < i < 4294967295)
@@ -3695,7 +3927,7 @@ def import_windows_preview(source):
         flash(refused, "error")
         return redirect(review_url)
 
-    candidates, reservations, declare, report, where, blocked = _build_candidates(
+    candidates, reservations, declare, reports, where, blocked, notes = _build_candidates(
         src, plan, targets, subnet_names, selections, reads
     )
     test_results = []
@@ -3713,12 +3945,12 @@ def import_windows_preview(source):
     entry["reservations_in"] = where
     entry["reservation_rows"] = reservations
     entry["subnets_to_declare"] = declare
-    entry["report"] = report
+    entry["report"] = _merged_report(reports)
+    entry["previewed"] = _preview_digest(candidates, reservations, declare)  # (Q288, LN) what this page shows
     entry["preview_ok"] = not blocked and all(r["ok"] for r in test_results)
     # v5.28.1 (Q26, B1) — set alongside preview_ok regardless of its value; apply() still checks preview_ok separately for a failed test.
     entry["state"] = _PLAN_PREVIEWED
 
-    notes = []
     if family == "v6" and reservations and _reservations_go_to(family)[0] == "database":
         note = _dropped_options_note(reservations)
         if note:
@@ -3726,20 +3958,27 @@ def import_windows_preview(source):
 
     from jen.services import config_revisions as _rev
 
-    first_cfg = reads[0][1]
-    config_diff = _rev.diff(
-        _rev.canonical(first_cfg), _rev.canonical(candidates[targets[0].get("id")]), "current", "after import"
-    )
+    # (Q288, LJ) every server's own lines and changes; the ones that are the same are shown once, under every name they belong to
+    lines_by: dict = {}
+    for name, lines in reports:
+        lines_by.setdefault(tuple(lines), []).append(name)
+    diffs_by: dict = {}
+    for server, cfg, _sha in reads:
+        diff = tuple(
+            _rev.diff(_rev.canonical(cfg), _rev.canonical(candidates[server.get("id")]), "current", "after import")
+        )
+        diffs_by.setdefault(diff, []).append(_import_target_name(server))
     kinds = {t["transport"] for t in entry["targets"]}
     return render_template(
         "import_windows_preview.html",
-        report=report,
+        report_groups=[(_join_names(names), list(lines)) for lines, names in lines_by.items()],
+        diff_groups=[(_join_names(names), _diff_rows(diff)) for diff, names in diffs_by.items()],
+        previewed=entry["previewed"],
         notes=notes,
         refusals=_refusals(plan, selections),
         blocked=blocked,
         test_results=test_results,
         apply_ok=not blocked and all(r["ok"] is True for r in test_results),
-        diff_rows=_diff_rows(config_diff),
         reservation_count=len(reservations),
         subnet_count=len(declare),
         src=src,
@@ -3798,12 +4037,14 @@ def _finish_windows_import(token, entry, *, written=False):
     report.extend(f"Reservation {e}" for e in errors)
 
     complete = not pending
-    if subnets_to_declare:
+    declare = _still_to_declare(entry, extensions.SUBNET_MAP)
+    if declare:
         new_map = dict(extensions.SUBNET_MAP)
-        new_map.update(subnets_to_declare)
+        new_map.update(declare)
         try:
             __config.write_subnets_config(new_map)
-            report.append(f"{_plural(len(subnets_to_declare), 'subnet')} registered with Jen.")
+            entry["declared_written"] = True
+            report.append(f"{_plural(len(declare), 'subnet')} registered with Jen.")
         except ValueError as e:
             # v5.67.0-beta.7 (Q119, item g) — Kea already has the real
             # subnets/reservations by this point (win_dhcp_import's own
@@ -3869,13 +4110,15 @@ def _finish_import6(token, entry, *, written=False):
     report.extend(f"Reservation {e}" for e in errors)
 
     complete = not pending
-    if subnets_to_declare:
+    declare = _still_to_declare(entry, extensions.SUBNET6_MAP)
+    if declare:
         new_map = dict(extensions.SUBNET6_MAP)
-        for subnet_id, info in subnets_to_declare.items():
+        for subnet_id, info in declare.items():
             new_map = __config.subnets6_with(new_map, subnet_id, info["name"], info["cidr"], None)
         try:
             __config.write_subnets6_config(new_map)
-            report.append(f"{_plural(len(subnets_to_declare), 'IPv6 subnet')} registered with Jen.")
+            entry["declared_written"] = True
+            report.append(f"{_plural(len(declare), 'IPv6 subnet')} registered with Jen.")
         except ValueError as e:
             report.append(f"Subnets were added to Kea, but Jen's own record could not be saved: {e}")
             complete = False
@@ -3887,6 +4130,18 @@ def _finish_import6(token, entry, *, written=False):
         f"{_plural(len(subnets_to_declare), 'subnet')}, {_plural(added, 'reservation')}",
     )
     return report, complete
+
+
+def _still_to_declare(entry, held: dict) -> dict:
+    """(Q288, LO) The subnets of this import that Jen's own list still has to get: all of them once, never again on a later retry, and never over
+    an entry a person has since made for the same subnet (its name, its IPv6 pairing)."""
+    if entry.get("declared_written"):
+        return {}
+    return {
+        sid: info
+        for sid, info in entry["subnets_to_declare"].items()
+        if (held.get(sid) or {}).get("cidr") != info.get("cidr")
+    }
 
 
 def _result_report(entry) -> list:
@@ -3906,7 +4161,8 @@ def _close_import(token, entry, pending) -> None:
     entry["reservation_rows"] = pending
     entry["report"] = []
     entry["state"] = _PLAN_SUBNETS_WRITTEN
-    entry["expires"] = time.time() + _WIN_IMPORT_TTL_SECONDS
+    entry["candidates"] = None
+    _renew(token, entry)
 
 
 def _result_page(src, entry, report, *, complete, restart_failed=False):
@@ -3942,7 +4198,8 @@ def import_waiting():
             "src": _import_src(entry),
             "servers": _names_of(entry.get("targets") or []),
             "reservations": len(entry.get("reservation_rows") or []),
-            "restart_failed": entry["state"] == _PLAN_RESTART_FAILED,
+            "rows": _waiting_rows(entry),
+            "restart_failed": _daemon_still_down(entry),
             "minutes": max(1, int((entry["expires"] - now) // 60)),
         }
         for entry in _waiting_plans()
@@ -3950,32 +4207,100 @@ def import_waiting():
     return render_template("import_waiting.html", plans=plans)
 
 
-def _apply_to_several(src, entry, targets, token):
-    """(Q286 JH) Two or more servers: ONE change set (the usual preflight, commit, restart and rollback), each server's candidate built from its own file."""
-    family, service = src["family"], src["service"]
+@bp.route("/subnets/import-waiting/discard", methods=["POST"])
+@login_required
+@_superadmin_required
+def import_waiting_discard():
+    """(Q288, LO) Forget one waiting import. Nothing on a Kea server changes: its subnets stay, its reservations are not added."""
+    wanted = request.form.get("plan_id", "")
+    entry = next((e for e in _waiting_plans() if e["id"] == wanted), None)
+    if entry is None:
+        flash("That import is not waiting any more.", "error")
+        return redirect(url_for("subnets.import_waiting"))
+    src = _import_src(entry)
+    count = len(entry.get("reservation_rows") or [])
+    _drop_import_plan(wanted)
+    __user.audit(src["audit"], "discard", f"{_plural(count, 'reservation')} not added")
+    flash(
+        f"Discarded. {_plural(count, 'reservation')} of that {src['label']} import will not be added; its subnets stay.",
+        "success",
+    )
+    return redirect(url_for("subnets.import_waiting"))
+
+
+def _waiting_rows(entry) -> list:
+    """(Q288, MK) The reservations that wait, as a person would add them by hand."""
+    rows = []
+    for res in entry.get("reservation_rows") or []:
+        held = (
+            [res.get("ip-address")]
+            if res.get("ip-address")
+            else (res.get("ip-addresses") or []) + (res.get("prefixes") or [])
+        )
+        rows.append(
+            {
+                "address": ", ".join(str(a) for a in held),
+                "identifier": res.get("hw-address") or res.get("duid") or "",
+                "hostname": res.get("hostname") or "",
+                "subnet": res.get("subnet-id"),
+                "options": len(res.get("option-data") or []),
+            }
+        )
+    return rows
+
+
+def _daemon_still_down(entry) -> bool:
+    """(Q288, MU 7) Whether the daemon these subnets were written for still has not restarted on them: Jen's own note says so until a restart from
+    Jen works. Where the note could not be stored, or cannot be read, the plan's own memory of the failed restart is what there is."""
+    if not entry.get("restart_failed"):
+        return False
+    if not entry.get("restart_noted"):
+        return True
+    service = _import_src(entry)["service"]
+    ids = {str(t.get("id")) for t in entry.get("targets") or []}
+    try:
+        incidents = __changeset.recovery_incidents(strict=True)
+    except ValueError:
+        return True
+    return any(
+        i.get("category") == "config-restart-failed" and i.get("service") == service and str(i.get("server_id")) in ids
+        for i in incidents
+    )
+
+
+def _one_at_a_time(token, entry):
+    """(Q288, LO) The lock of one plan: a second Apply or Retry of it while one runs is told so, not run beside it."""
+    lock = entry.setdefault("running", threading.Lock())
+    if lock.acquire(blocking=False):
+        return lock
+    flash("This import is being written now. Wait for it to finish, then look at the waiting imports page.", "error")
+    return None
+
+
+def _write_candidates(src, entry, targets, *, restart):
+    """(Q286 JH; Q288 MQ) One change set for one server or several (preflight, commit, read-back of a lost answer, restart and rollback): each
+    server's candidate built from its own file."""
     candidates, shas = entry["candidates"], entry["shas"]
-    result = __changeset.apply_change(
-        service,
+    return __changeset.apply_change(
+        src["service"],
         None,
         f"{src['label']} import",
         servers=targets,
         candidate_for=lambda server, _cfg: (copy.deepcopy(candidates[server.get("id")]), "ok"),
         expected_sha_for=lambda server: shas[server.get("id")],
         conflict_phrase=_conflict_flash,
+        restart=restart,
     )
-    if result.status != "ok":
-        for style, text in result.lines:
-            flash(text, style)
+
+
+def _not_applied(src, entry, result):
+    for style, text in result.lines:
+        flash(text, style)
+    if result.status == "rollback_failed":
+        flash("Jen recorded nothing of this import. Read the lines above: a server may still hold part of it.", "error")
+    else:
         flash("The import was not applied: nothing of it is recorded in Jen.", "error")
-        return redirect(_review_url(src, entry))
-    entry["report"] = list(entry["report"]) + [text for _style, text in result.lines]
-    for server in targets:
-        __changeset.resolve_attention(
-            server.get("id"), service, categories=("config-api-unverified", "config-restart-failed")
-        )
-    finish = _finish_import6 if family == "v6" else _finish_windows_import
-    report, complete = finish(token, entry, written=entry.get("reservations_in") == "config")
-    return _result_page(src, entry, report, complete=complete)
+    return redirect(_review_url(src, entry))
 
 
 @bp.route("/subnets/import-windows/apply", methods=["POST"], defaults={"source": "windows"})
@@ -4012,161 +4337,133 @@ def import_windows_apply(source):
     if not entry.get("preview_ok"):
         flash("Preview the import — with a passing config test — before applying it.", "error")
         return redirect(review_url)
-
-    # (Q286 JT) the servers confirmed at preview, by id, write mode and address: never "whichever is first now"
-    refusal = _targets_refusal(entry, service)
-    if refusal:
-        flash(f"{refusal} Preview it again.", "error")
-        return redirect(review_url)
-    targets = _import_write_targets(service)
-
-    reads = {}
-    for server in targets:
-        cfg, sha = __host.read_via_transport(server, service)
-        if cfg is None:
-            flash(f"Could not read the Kea configuration of {_import_target_name(server)}.", "error")
-            return redirect(review_url)
-        if sha != entry["shas"].get(server.get("id")):
-            flash(
-                f"The Kea config on {_import_target_name(server)} changed since you previewed this import — preview it again.",
-                "error",
-            )
-            return redirect(review_url)
-        reads[server.get("id")] = cfg
-
-    if len(targets) > 1:
-        return _apply_to_several(src, entry, targets, token)
-
-    primary = targets[0]
-    kind = __changeset._transport(primary, service)
-    candidate = entry["candidates"][primary.get("id")]
-    preview_sha = entry["shas"][primary.get("id")]
-    live_cfg = reads[primary.get("id")]
-
-    if kind == "api":
-        # Q212 (BB7 b): over the daemon's own API - compare, set, write, verify, no restart - under the change lock, straight to the reservations step
-        try:
-            with __changeset.change_lock():
-                apply_result = __api.apply(
-                    primary,
-                    service,
-                    candidate,
-                    preview_sha,
-                    f"{src['label']} import",
-                    before_cfg=live_cfg,
-                )
-        except __changeset.ChangeBusy:
-            flash(__changeset.BUSY_SENTENCE.capitalize() + ".", "error")
-            return redirect(review_url)
-        except RevisionStoreUnreadable:  # (Q219 BI2 c, AD9) a store that cannot be asked is a sentence, never a 500
-            flash(f"The import was not applied: {__api.unreadable_sentence(primary)}", "error")
-            return redirect(review_url)
-        if apply_result["code"] == "conflict":
-            flash(_conflict_flash(_import_target_name(primary)), "error")
-            return redirect(review_url)
-        if apply_result["code"] != "ok":
-            noted = True
-            if apply_result.get("needs_hands"):
-                noted = __changeset.record_attention(
-                    primary.get("id"),
-                    service,
-                    f"{src['label']} import",
-                    "config-api-unverified",
-                    server_name=primary.get("name", ""),
-                )
-            flash(
-                (
-                    f"The import was not applied: {apply_result.get('detail', apply_result['code'])}"
-                    if apply_result.get("code") == "unreadable"
-                    else f"Kea rejected the imported config: {apply_result.get('detail', apply_result['code'])}"
-                )
-                + ("" if noted else " Jen could not record that the daemon is unproved; check it on the daemon."),
-                "error",
-            )
-            return redirect(review_url)
-        entry["report"].append(f"{_import_target_name(primary)} took the change live; no restart.")
-        __changeset.resolve_attention(
-            primary.get("id"), service, categories=("config-api-unverified", "config-restart-failed")
-        )
-        report, complete = finish(token, entry)
-        return _result_page(src, entry, report, complete=complete)
-
-    apply_result = __host.apply_config(
-        primary,
-        service,
-        candidate,
-        expect_sha256=preview_sha,
-        summary=f"{src['label']} import",
-    )
-    if apply_result["code"] == "conflict":
-        flash(_conflict_flash(_import_target_name(primary)), "error")
-        return redirect(review_url)
-    if apply_result["code"] != "ok":
-        flash(f"Kea rejected the imported config: {apply_result.get('detail', apply_result['code'])}", "error")
-        return redirect(review_url)
-
-    restart = __host.service_action(primary, service, "restart")
-    if restart.get("waited"):
-        flash(__host.waited_sentence(_import_target_name(primary), f"kea-{service}", restart["waited"]), "warning")
-    if not restart["ok"]:
-        # Config is live on disk but Kea hasn't picked it up — don't add
-        # reservations against a server that may still be serving the OLD
-        # subnets, and keep the plan around so the operator can retry
-        # once Kea is actually restarted.
-        # v5.28.1 (Q26, B1/B2) — an explicit state (so a second Apply is
-        # refused and the retry route can require it), the sha of what
-        # actually went live (so the retry can detect a further change
-        # before adding reservations against it), and a fresh 30-minute
-        # window measured from THIS moment, not from the original
-        # upload. Re-importing the export is NOT a recovery path for a
-        # missed window: to_kea() skips a scope whose CIDR already
-        # exists in Kea before it ever reaches that scope's reservation
-        # loop, so a second import would add none of them back.
-        # Q203 (second pass G2): and a durable fact, like a restore's - the plan state above lives in this session's cache, the Servers page and Health read Jen's own note
-        # Q204 AT7: and the answer is read - the restore says so when the store refused ("Jen could not record that the daemon is unproved"), and so does the import, in the flash and in the report
-        stored = __changeset.record_attention(
-            primary.get("id"),
-            service,
-            f"{src['label']} import",
-            "config-restart-failed",
-            server_name=primary.get("name", ""),
-        )
-        not_recorded = "" if stored else " Jen could not record that the daemon is unproved; check it on the host."
-        entry["state"] = _PLAN_RESTART_FAILED
-        entry["applied_sha"] = apply_result.get("sha256")
-        entry["expires"] = time.time() + _WIN_IMPORT_TTL_SECONDS
-        report = _result_report(entry)
-        report.append(f"Config applied, but Kea did not restart cleanly: {restart['detail']}{not_recorded}")
-        report.append(
-            f"You have 30 minutes to add the reservations. Re-importing the {src['file']} after that is "
-            "not a recovery path — the subnet's CIDR would already exist in Kea, so its reservations "
-            "would be skipped too. Add them by hand if you miss the window."
-        )
+    # (Q288, LN) the button belongs to the preview its page showed: a second tab's preview of the same upload replaces the plan, not that page
+    if request.form.get("previewed", "") != entry.get("previewed"):
         flash(
-            "The config was applied but Kea did not restart cleanly. Fix that on the server, then come back "
-            "to the waiting imports page to add the reservations within 30 minutes." + not_recorded,
+            "This upload was previewed again after the page you confirmed, so that page no longer shows what would be written. "
+            "Nothing was written. Preview it again.",
             "error",
         )
-        return _result_page(src, entry, report, complete=False, restart_failed=True)
-    entry["report"].append(f"Kea restarted on {_import_target_name(primary)}.")
-    __changeset.resolve_attention(primary.get("id"), service, categories=("config-restart-failed",))
+        return redirect(review_url)
 
-    report, complete = finish(token, entry)
-    return _result_page(src, entry, report, complete=complete)
+    lock = _one_at_a_time(token, entry)
+    if lock is None:
+        return redirect(url_for("subnets.import_waiting"))
+    try:
+        _renew(token, entry)
+        # (Q286 JT) the servers confirmed at preview, by id, write mode and address: never "whichever is first now"
+        refusal = _targets_refusal(entry, service)
+        if refusal:
+            flash(f"{refusal} Preview it again.", "error")
+            return redirect(review_url)
+        targets = _import_write_targets(service)
+
+        for server in targets:
+            cfg, sha = __host.read_via_transport(server, service)
+            if cfg is None:
+                flash(f"Could not read the Kea configuration of {_import_target_name(server)}.", "error")
+                return redirect(review_url)
+            if sha != entry["shas"].get(server.get("id")):
+                flash(
+                    f"The Kea config on {_import_target_name(server)} changed since you previewed this import — preview it again.",
+                    "error",
+                )
+                return redirect(review_url)
+
+        if len(targets) > 1:
+            result = _write_candidates(src, entry, targets, restart=True)
+            if result.status != "ok":
+                return _not_applied(src, entry, result)
+            entry["report"] = list(entry["report"]) + [text for _style, text in result.lines]
+            for server in targets:
+                __changeset.resolve_attention(
+                    server.get("id"), service, categories=("config-api-unverified", "config-restart-failed")
+                )
+            report, complete = finish(token, entry, written=entry.get("reservations_in") == "config")
+            return _result_page(src, entry, report, complete=complete)
+
+        primary = targets[0]
+        kind = __changeset._transport(primary, service)
+        # one server: the change set writes it (and reads it back when the answer is lost), and this route restarts it, so that a restart that
+        # fails leaves the written subnets with their reservations waiting instead of putting the file back
+        result = _write_candidates(src, entry, targets, restart=False)
+        if result.status != "ok":
+            return _not_applied(src, entry, result)
+
+        if kind == "api":
+            entry["report"].extend(text for _style, text in result.lines)
+            __changeset.resolve_attention(
+                primary.get("id"), service, categories=("config-api-unverified", "config-restart-failed")
+            )
+            report, complete = finish(token, entry)
+            return _result_page(src, entry, report, complete=complete)
+
+        restart = __host.service_action(primary, service, "restart")
+        if restart.get("waited"):
+            flash(__host.waited_sentence(_import_target_name(primary), f"kea-{service}", restart["waited"]), "warning")
+        if not restart["ok"]:
+            # Config is live on disk but Kea hasn't picked it up — don't add
+            # reservations against a server that may still be serving the OLD
+            # subnets, and keep the plan around so the operator can retry
+            # once Kea is actually restarted.
+            # v5.28.1 (Q26, B1/B2) — an explicit state (so a second Apply is
+            # refused and the retry route can require it) and a fresh 30-minute
+            # window measured from THIS moment, not from the original
+            # upload. Re-importing the export is NOT a recovery path for a
+            # missed window: to_kea() skips a scope whose CIDR already
+            # exists in Kea before it ever reaches that scope's reservation
+            # loop, so a second import would add none of them back.
+            # Q203 (second pass G2): and a durable fact, like a restore's - the plan state above lives in this session's cache, the Servers page and Health read Jen's own note
+            # Q204 AT7: and the answer is read - the restore says so when the store refused ("Jen could not record that the daemon is unproved"), and so does the import, in the flash and in the report
+            stored = __changeset.record_attention(
+                primary.get("id"),
+                service,
+                f"{src['label']} import",
+                "config-restart-failed",
+                server_name=primary.get("name", ""),
+            )
+            not_recorded = "" if stored else " Jen could not record that the daemon is unproved; check it on the host."
+            entry["state"] = _PLAN_RESTART_FAILED
+            entry["restart_failed"], entry["restart_noted"] = True, bool(stored)
+            entry["candidates"] = None
+            _renew(token, entry)
+            report = _result_report(entry)
+            report.append(f"Config applied, but Kea did not restart cleanly: {restart['detail']}{not_recorded}")
+            report.append(
+                f"You have 30 minutes to add the reservations. Re-importing the {src['file']} after that is "
+                "not a recovery path — the subnet's CIDR would already exist in Kea, so its reservations "
+                "would be skipped too. Add them by hand if you miss the window."
+            )
+            flash(
+                "The config was applied but Kea did not restart cleanly. Fix that on the server, then come back "
+                "to the waiting imports page to add the reservations within 30 minutes." + not_recorded,
+                "error",
+            )
+            return _result_page(src, entry, report, complete=False, restart_failed=True)
+        entry["report"].append(f"Kea restarted on {_import_target_name(primary)}.")
+        __changeset.resolve_attention(primary.get("id"), service, categories=("config-restart-failed",))
+
+        report, complete = finish(token, entry)
+        return _result_page(src, entry, report, complete=complete)
+    finally:
+        lock.release()
 
 
-def _missing_subnets(entry, service) -> str:
-    """ "" when every server still holds every subnet the waiting reservations go into, else the sentence that says which server lacks what."""
+def _missing_subnets(entry, service, asked=None) -> str:
+    """ "" when every server still holds every subnet the waiting reservations go into, else the sentence that says which server lacks what.
+    `asked`, a set of server ids, narrows the question to those servers."""
     declared = entry.get("declared") or entry.get("subnets_to_declare") or {}
     for server in _import_write_targets(service):
+        if asked is not None and str(server.get("id")) not in asked:
+            continue
         cfg, _sha = __host.read_via_transport(server, service)
         if cfg is None:
-            return f"Could not read the Kea configuration of {_import_target_name(server)}."
+            return f"Could not read the Kea configuration of {_import_target_name(server)}. No reservation was added."
         held = _taken_ids(cfg, service)
         for sid, info in declared.items():
             if held.get(sid) != str(info.get("cidr")):
                 return (
-                    f"{_import_target_name(server)} has no subnet {sid} ({info.get('cidr')}), so the reservations were not added. "
+                    f"{_import_target_name(server)} has no subnet {sid} ({info.get('cidr')}), so no reservation was added. "
                     "Put it back (Servers → Config history), or add the reservations by hand."
                 )
     return ""
@@ -4179,19 +4476,13 @@ def _missing_subnets(entry, service) -> str:
 @login_required
 @_superadmin_required
 def import_windows_apply_reservations(source):
-    """v5.28.0 (Q24, C4) — the retry path after apply's restart failed:
-    the config is already live, this just finishes the reservation-add +
-    Jen SUBNET_MAP write + audit that apply deferred.
+    """v5.28.0 (Q24, C4) — the retry path after apply's restart failed, and the reservations a finished apply could not write: the subnets are
+    already written, this finishes the reservation-add, Jen's subnet list and the audit that apply deferred.
 
-    v5.28.1 (Q26, B1) — refuses outright unless apply() actually left the
-    plan in the one state this route exists for, and re-reads the live
-    config before touching anything: the whole point of deferring is
-    that Kea's daemon never restarted onto the new config, so someone
-    could have hand-edited or otherwise changed the file again in the
-    meantime — adding reservations against a config that isn't the one
-    that was just applied would be worse than not adding them yet.
-
-    (Q285) The retry step of either family: the URL's source picks the daemon. (Q286) Also the reservations a finished apply could not write."""
+    (Q285) The retry step of either family: the URL's source picks the daemon. (Q288, MK) What has to be true is that the subnets are THERE, on
+    every server a change goes to - not that the files or the list of servers are as they were: the page that waits asks its operator to fix the
+    server, and a fixed file is a changed one. Where the reservations go to a hosts database, the servers asked are those the preview confirmed that a
+    change still goes to: a server added since then is not given them by this step."""
     family = _import_family(source)
     token, entry = _get_import_plan(family, request.form.get("plan_id", ""))
     src = _import_src(entry, source)
@@ -4204,40 +4495,26 @@ def import_windows_apply_reservations(source):
         return redirect(_review_url(src, entry))
     waiting_url = url_for("subnets.import_waiting")
 
-    refusal = _targets_refusal(entry, service)
-    if refusal:
-        flash(refusal, "error")
+    lock = _one_at_a_time(token, entry)
+    if lock is None:
         return redirect(waiting_url)
-
-    if entry["state"] == _PLAN_RESTART_FAILED:
-        primary = _import_write_targets(service)[0]
-        if not primary.get("ssh_host"):
-            flash(
-                f"{_import_target_name(primary)} needs an SSH host before you can add reservations (this step is file-only).",
-                "error",
-            )
-            return redirect(
-                waiting_url
-            )  # (the retry exists for a failed RESTART: an import applied over the API has none, so this step is file-only)
-        live_cfg, live_sha = __host.read_config_versioned(primary, service)
-        if live_cfg is None:
-            flash(f"Could not read the kea-{service}.conf of {_import_target_name(primary)}.", "error")
+    try:
+        _renew(token, entry)
+        if not _import_write_targets(service):
+            flash(f"{_NO_DHCP6_TARGET if service == 'dhcp6' else NO_IMPORT_TARGET} No reservation was added.", "error")
             return redirect(waiting_url)
-        if live_sha != entry.get("applied_sha"):
-            flash(
-                f"The Kea config on {_import_target_name(primary)} changed since the import was applied — check "
-                "Servers → Config history before adding reservations.",
-                "error",
-            )
-            return redirect(waiting_url)
-    else:
-        missing = _missing_subnets(entry, service)
+        where, _why = _reservations_go_to(
+            family
+        )  # where it cannot be told, the finish says why and keeps every reservation waiting
+        asked = {str(t.get("id")) for t in entry.get("targets") or []} if where == "database" else None
+        missing = _missing_subnets(entry, service, asked) if where else ""
         if missing:
             flash(missing, "error")
             return redirect(waiting_url)
-
-    report, complete = (_finish_import6 if family == "v6" else _finish_windows_import)(token, entry)
-    return _result_page(src, entry, report, complete=complete)
+        report, complete = (_finish_import6 if family == "v6" else _finish_windows_import)(token, entry)
+        return _result_page(src, entry, report, complete=complete)
+    finally:
+        lock.release()
 
 
 # ── the import wizard for kea-dhcp6 (Q285, 7.4.0) ────────────────────────────
@@ -4281,6 +4558,9 @@ def import_isc6():
     src = _IMPORT_SOURCES["isc6"]
     if request.method == "GET":
         return _import6_upload_page("import_isc6.html", src)
+    full = _too_many_waiting()
+    if full is not None:
+        return full
     data, refused = _import6_file("conf_file", "subnets.import_isc6", "a dhcpd6.conf")
     if refused is not None:
         return refused
@@ -4310,6 +4590,9 @@ def import_windows6():
     src = _IMPORT_SOURCES["windows6"]
     if request.method == "GET":
         return _import6_upload_page("import_windows6.html", src)
+    full = _too_many_waiting()
+    if full is not None:
+        return full
     data, refused = _import6_file("xml_file", "subnets.import_windows6", "a DHCP export")
     if refused is not None:
         return refused
@@ -4402,5 +4685,6 @@ def import6_review(source):
         src=src,
         plan_id=token,
         kept=entry.get("form"),
+        refused=entry.get("refused"),
         class_names=[c.name for c in plan.classes],
     )

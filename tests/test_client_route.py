@@ -374,9 +374,8 @@ class TestAlertLine:
 
 
 class TestAGlobalReservationOnlyClientIsFindable:
-    """v5.65.8 (Q97 f): a reservation with no subnet is kept for every caller, so a client known ONLY by one
-    must be findable by a subnet-restricted user - by MAC and by hostname. The view gate used to ask for a
-    subnet, found subnet 0 named none, and hid the view."""
+    """v5.65.8 (Q97 f) kept a reservation with no subnet for every caller; Q288 (MX, the maintainer's decision) gives its holder only to an account with every
+    subnet. A client known ONLY by one is still findable by such an account (the view gate asks for more than a subnet id), and a limited one gets nothing of it."""
 
     G_MAC, G_HEX, G_HOST = "aa:bb:cc:dd:ef:20", "AABBCCDDEF20", "q97-global-only"
 
@@ -397,7 +396,7 @@ class TestAGlobalReservationOnlyClientIsFindable:
         db.commit()
 
     @pytest.mark.parametrize("by", ["mac", "hostname"])
-    def test_a_restricted_viewer_finds_it(self, client, db, by):
+    def test_a_restricted_viewer_gets_nothing_of_it(self, client, db, by):
         from tests.conftest import restricted_client
 
         self._seed(db)
@@ -406,7 +405,19 @@ class TestAGlobalReservationOnlyClientIsFindable:
             q = self.G_MAC if by == "mac" else self.G_HOST
             r = client.get(f"/client?q={q}")
             assert r.status_code == 200
-            assert self.G_MAC in r.get_data(as_text=True), "the client known only by a global reservation is shown"
+            body = r.get_data(as_text=True)
+            assert "10.45.9.20" not in body
+            assert (self.G_HOST if by == "mac" else self.G_MAC) not in body, "neither the holder's name nor its MAC"
+        finally:
+            self._clean(db)
+
+    @pytest.mark.parametrize("by", ["mac", "hostname"])
+    def test_an_account_with_every_subnet_finds_it(self, logged_in_client, db, by):
+        self._seed(db)
+        try:
+            r = logged_in_client.get(f"/client?q={self.G_MAC if by == 'mac' else self.G_HOST}")
+            body = r.get_data(as_text=True)
+            assert r.status_code == 200 and self.G_MAC in body and "10.45.9.20" in body
         finally:
             self._clean(db)
 

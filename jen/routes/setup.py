@@ -502,7 +502,10 @@ def setup_found():
         subnets[sid] = {"name": name, "cidr": info["cidr"]}
     remove_ids = {sid for sid in found["orphaned_subnets"] if request.form.get(f"remove_{sid}", "") == "1"}
     if subnets or remove_ids:
-        merged, error = __setup.save_subnets(subnets, remove_ids)
+        told: list = []
+        merged, error = __setup.save_subnets(subnets, remove_ids, told)
+        for style, text in told:
+            flash(text, style)
         if error:
             flash(f"Subnets not saved: {error}.", "error")
             return render_template(

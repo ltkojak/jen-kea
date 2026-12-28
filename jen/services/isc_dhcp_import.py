@@ -236,6 +236,8 @@ _ISC_ALIASES = {
     "netbios-node-type": 46,
     "netbios-scope": 47,
 }
+#: (Q288, MB) kea-dhcp4 refuses a `boot-file-name` of 128 bytes ("boot file length must not exceed 127", 3.0.5, 3.2.1, 3.3.4)
+_BOOT_FILE_MAX = 127
 _OPTION_NAME_RE = re.compile(r"^option-(\d{1,3})$")
 _DECIMAL_LIST_RE = re.compile(r"^\d{1,3}(\s*,\s*\d{1,3})*$")
 
@@ -525,6 +527,17 @@ class _ClassDef:
     referenced: bool = False
 
 
+def _holds(body: list, kw: str) -> bool:
+    """Is there a `kw` statement anywhere inside `body` (without recursion: a file's nesting depth is not bounded)."""
+    todo = list(body or [])
+    while todo:
+        st = todo.pop()
+        if st.kw == kw:
+            return True
+        todo.extend(st.body or [])
+    return False
+
+
 @dataclass
 class _Ctx:
     """What a nested block inherits: options and timers from an enclosing
@@ -540,6 +553,9 @@ class _Ctx:
     # already apply to it through the subnet)
     group_options: dict[int, str] = field(default_factory=dict)
     in_group: bool = False
+    # (Q288, MB) `next-server` and `filename` set directly in an enclosing group {}: a host of it carries them
+    group_next_server: str = ""
+    group_boot_file: str = ""
 
     def child(self) -> _Ctx:
         return _Ctx(
@@ -550,6 +566,8 @@ class _Ctx:
             self.use_host_decl_names,
             dict(self.group_options),
             self.in_group,
+            self.group_next_server,
+            self.group_boot_file,
         )
 
 
@@ -668,6 +686,48 @@ class _Interp:
                 )
         return self.guard_names[key]
 
+    # -- next-server, filename, and what a group cannot give its hosts (Q288, MB)
+    def next_server_of(self, st: Stmt, where: str) -> str:
+        """The address of a `next-server`, or "" with a line."""
+        words = st.words()
+        if len(words) > 1 and _auth.valid_ip(words[1]):
+            return words[1]
+        self.warn(f"{where}: next-server needs an IPv4 address - skipped")
+        return ""
+
+    def reservation_boot_file(self, value: str, where: str) -> str:
+        """A `filename` as a reservation holds it, or "" with a line: kea-dhcp4 refuses more than 127 bytes."""
+        if value and (not value.isascii() or len(value) > _BOOT_FILE_MAX):
+            self.warn(
+                f"{where}: filename not imported for the reservation - Jen writes a boot file name of at most "
+                f"{_BOOT_FILE_MAX} ASCII characters there"
+            )
+            return ""
+        return value
+
+    def group_hosts(self, st: Stmt, ctx: _Ctx) -> None:
+        """A group's own `next-server` / `filename` for the hosts in `ctx`."""
+        words = st.words()
+        line = f"line {st.line}"
+        if st.kw == "next-server":
+            ctx.group_next_server = self.next_server_of(st, line) or ctx.group_next_server
+        else:
+            ctx.group_boot_file = self.reservation_boot_file(words[1] if len(words) > 1 else "", line)
+
+    def group_leftovers(self, st: Stmt) -> None:
+        """A line for what a group {} set that nothing it holds takes."""
+        hosts, subnets = _holds(st.body, "host"), _holds(st.body, "subnet")
+        for own in st.body:
+            if own.kw == "default-lease-time" and hosts:
+                self.warn(
+                    f"line {own.line}: the group's default-lease-time is not imported for its hosts - a Kea reservation "
+                    "has no lease time"
+                )
+            elif own.kw == "default-lease-time" and not subnets:
+                self.warn(f"line {own.line}: the group's default-lease-time goes to nothing - it holds no subnet")
+            elif own.kw in ("next-server", "filename") and not hosts and not subnets:
+                self.warn(f"line {own.line}: the group's {own.kw} goes to nothing - it holds no subnet and no host")
+
     # -- walking -------------------------------------------------------------
     def walk(self, stmts: list[Stmt], ctx: _Ctx, network: str | None, level: str) -> None:
         for st in settings_first(stmts):
@@ -717,11 +777,13 @@ class _Interp:
                     continue
                 self.note_once(
                     "group",
-                    f"line {line}: group blocks are flattened — their options and timers are applied to what they contain",
+                    f"line {line}: group blocks are flattened - their options go to what they contain, next-server and "
+                    "filename to their subnets and hosts, and default-lease-time to their subnets",
                 )
                 gctx = ctx.child()
                 gctx.in_group = True
                 self.walk(st.body, gctx, network, "group")
+                self.group_leftovers(st)
             elif kw == "include":
                 self.warn(
                     f"line {line}: include {words[1] if len(words) > 1 else ''!r} is not followed — upload one merged file, or import the included file separately"
@@ -744,8 +806,12 @@ class _Interp:
                 ctx.next_server = words[1] if len(words) > 1 and _auth.valid_ip(words[1]) else ctx.next_server
                 if len(words) > 1 and not _auth.valid_ip(words[1]):
                     self.warn(f"line {line}: next-server {words[1]!r} is not an IPv4 address — skipped")
+                elif ctx.in_group:
+                    self.group_hosts(st, ctx)
             elif kw == "filename":
                 ctx.boot_file = words[1] if len(words) > 1 else ""
+                if ctx.in_group:
+                    self.group_hosts(st, ctx)
             elif kw == "use-host-decl-names":
                 ctx.use_host_decl_names = len(words) > 1 and words[1].lower() in ("on", "true")
             elif kw in ("range", "pool"):
@@ -830,6 +896,8 @@ class _Interp:
             return
         sctx = ctx.child()
         sctx.in_group = False
+        # (Q288, MB) a group AROUND a subnet gives it its next-server and filename through the subnet's own; only a group inside gives them to a host
+        sctx.group_next_server = sctx.group_boot_file = ""
         context = f"subnet {cidr}"
         ranges: list[tuple[int, int, int]] = []  # (start, end, line)
         pools: list[dict] = []
@@ -904,9 +972,10 @@ class _Interp:
                 if sub.body:
                     self.note_once(
                         "group",
-                        f"line {sub.line}: group blocks are flattened — their options and timers are applied to what they contain",
+                        f"line {sub.line}: group blocks are flattened - their options, next-server and filename go to "
+                        "the hosts they contain",
                     )
-                    # a group inside a subnet: hosts and options only
+                    # a group inside a subnet: hosts, options, next-server and filename only
                     gctx = sctx.child()
                     gctx.in_group = True
                     for g in settings_first(sub.body):
@@ -914,6 +983,8 @@ class _Interp:
                             self.handle_host(g, gctx, hosts_here)
                         elif g.kw == "option":
                             self.handle_option(g, gctx, context)
+                        elif g.kw in ("next-server", "filename"):
+                            self.group_hosts(g, gctx)
                         else:
                             self.warn(f"{context} (line {g.line}): `{g.kw}` inside a group inside a subnet — ignored")
             elif kw in _DDNS_DIRECTIVES:
@@ -1081,6 +1152,7 @@ class _Interp:
         ip: str | None = None
         hostname = ""
         options: dict[int, str] = dict(ctx.group_options)
+        next_server, boot_file = ctx.group_next_server, ctx.group_boot_file
         blocked = False
         has_client_id = False
         for h in st.body:
@@ -1116,8 +1188,10 @@ class _Interp:
                     options[code] = raw
             elif kw in ("deny", "ignore") and len(hw) > 1 and hw[1].lower() == "booting":
                 blocked = True
-            elif kw in ("filename", "next-server"):
-                self.warn(f"{label}: per-host `{kw}` is not imported — set it on the subnet or a class")
+            elif kw == "next-server":
+                next_server = self.next_server_of(h, label) or next_server
+            elif kw == "filename":
+                boot_file = self.reservation_boot_file(hw[1] if len(hw) > 1 else "", label)
             elif kw in _DDNS_DIRECTIVES:
                 self.note_once(
                     "ddns",
@@ -1157,7 +1231,9 @@ class _Interp:
             else:
                 self.warn(f"{label}: hostname {hostname!r} failed validation — imported without it")
                 hostname = ""
-        res = Reservation(mac=mac, ip=ip, hostname=hostname, options=options)
+        res = Reservation(
+            mac=mac, ip=ip, hostname=hostname, options=options, next_server=next_server, boot_file=boot_file
+        )
         if into is not None:
             into.append(res)
         else:

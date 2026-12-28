@@ -70,7 +70,12 @@ _HELPER_STATUS_KEY = "kea_helper_status"
 
 # stderr fragments that mean "the helper isn't callable here" rather than
 # "the helper ran and failed".
-_MISSING_RE = re.compile(r"password is required|command not found|no such file", re.IGNORECASE)
+# (Q288) Ubuntu 26.04's sudo is sudo-rs, with sentences of its own: "interactive authentication is required" where sudo says "a password is required", and
+# "I'm sorry USER. I'm afraid I can't do that" where no rule of the user names the command.
+_MISSING_RE = re.compile(
+    r"password is required|authentication is required|afraid I can't do that|command not found|no such file",
+    re.IGNORECASE,
+)
 
 
 _SHELL_REFUSAL_RE = re.compile(r"^\s*-?(sudo|bash|sh|dash|zsh|ksh)\b[^:\n]*:")
@@ -78,9 +83,10 @@ _SHELL_REFUSAL_RE = re.compile(r"^\s*-?(sudo|bash|sh|dash|zsh|ksh)\b[^:\n]*:")
 
 def _looks_missing(err: str) -> bool:
     """Does `err` say the helper is not callable here? Only a line sudo or the shell WROTE counts ("sudo: a password is required", "bash: line 1: ...: No such file or directory",
-    "sudo: ...: command not found"), among the first few lines (sudo prints "unable to resolve host" first on a box that cannot resolve its own name). The whole text used to be
+    "sudo: ...: command not found"). The refusal is not always first: sudo prints "unable to resolve host" before it on a box that cannot resolve its own name, and sudo-rs
+    prints three lines for every line of a sudoers file it does not read (Q288). The whole text used to be
     searched, so a helper that RAN and failed with a traceback naming a missing file flipped the host to "legacy" status until the next contact (v5.69.0-beta.5, Q174)."""
-    for line in (err or "").strip().splitlines()[:5]:
+    for line in (err or "").strip().splitlines()[:40]:
         if _SHELL_REFUSAL_RE.match(line) and _MISSING_RE.search(line):
             return True
     return False
@@ -1524,6 +1530,9 @@ def _hold_the_restart(server: dict, service: str, result: dict) -> dict:
             "detail": f"{label} did not stay running after the restart (systemd says: {state or 'unknown'})",
             "via": result.get("via", "helper"),
             "not_held": True,
+            # (Q288, LW) what systemd said: `inactive` after an accepted restart is a person's stop, and `outside_unit` says a process of the daemon runs all the same
+            "state": state,
+            "outside_unit": bool(seen.get("outside_unit")),
         }
     return result
 
@@ -1561,9 +1570,18 @@ def service_action(server: dict, service: str, action: str) -> dict:
         return {"ok": False, "code": "error", "detail": type(e).__name__, "via": "helper", "transport": True}
 
 
+#: (Q288, MF) the helper waits up to 60 s for a stop-and-start (`_RESTART_TIMEOUT_S`, jen-kea-helper) and then says systemd goes on with the job; Jen's read must
+#: still be open for that sentence to arrive. A question is answered in seconds and keeps the ordinary 60 s.
+SERVICE_WAIT_S = 75
+
+
+def _service_timeout(action: str) -> int:
+    return 60 if action == "status" else SERVICE_WAIT_S
+
+
 def _service_action(server: dict, service: str, action: str) -> dict:
     try:
-        resp = helper_call(server, "service", {"service": service, "action": action})
+        resp = helper_call(server, "service", {"service": service, "action": action}, timeout=_service_timeout(action))
         _record_from_resp(server.get("id"), resp)
         if action == "try-restart" and resp.get("error") == "not-allowed" and service != "d2":
             resp, refused = _restart_on_an_older_helper(server, service)
@@ -1623,6 +1641,7 @@ def _service_action(server: dict, service: str, action: str) -> dict:
             server,
             f"sudo systemctl {act} kea-{fam}-server 2>/dev/null || "
             f"sudo systemctl {act} isc-kea-{fam}-server 2>/dev/null",
+            timeout=_service_timeout(action),
         )
         if rc == 0:
             return {"ok": True, "code": "ok", "unit": "", "state": "", "via": "legacy"}
@@ -1640,7 +1659,7 @@ def _restart_on_an_older_helper(server: dict, service: str) -> tuple[dict, dict 
     seen = helper_call(server, "service", {"service": service, "action": "status"})
     state = str(seen.get("state") or "") if seen.get("ok") else ""
     if state in UNIT_RUNS_STATES:
-        return helper_call(server, "service", {"service": service, "action": "restart"}), None
+        return helper_call(server, "service", {"service": service, "action": "restart"}, timeout=SERVICE_WAIT_S), None
     if seen.get("ok") and state in ("inactive", "failed"):
         return {}, {
             "ok": True,
@@ -1666,6 +1685,7 @@ def _legacy_try_restart(server: dict, fam: str) -> dict:
         server,
         f"sudo systemctl try-restart kea-{fam}-server 2>/dev/null; a=$?; "
         f"sudo systemctl try-restart isc-kea-{fam}-server 2>/dev/null; b=$?; [ $a -eq 0 ] || [ $b -eq 0 ]",
+        timeout=SERVICE_WAIT_S,
     )
     if rc == 0:
         return {"ok": True, "code": "ok", "unit": "", "state": "", "via": "legacy"}

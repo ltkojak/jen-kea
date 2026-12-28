@@ -69,6 +69,17 @@ _QUIET6 = frozenset({"dhcpv6-lease-file-name", "dhcpv6-pid-file-name", "dhcpv6-s
 #: the two DHCPv4 option names `dhcpd -6` reads as T1 and T2 (the sample ISC ships sets both: "T1, the delay before Renew")
 _TIMER_OPTIONS = {"dhcp-renewal-time": "renew", "dhcp-rebinding-time": "rebind"}
 
+#: (Q288, MB) the lifetimes a group may set, which a Kea reservation cannot hold
+_LIFETIMES = ("default-lease-time", "preferred-lifetime", "max-lease-time")
+
+
+def _timer_statement(st) -> str:
+    """`option dhcp-renewal-time` (or rebinding) as written, else ""."""
+    words = st.words()
+    if st.kw == "option" and len(words) > 1 and words[1].lower() in _TIMER_OPTIONS:
+        return f"option {words[1]}"
+    return ""
+
 
 def option_statement6(toks: list[_isc.Tok], context: str) -> tuple[tuple[int, str] | None, str | None]:
     """The tokens after `option` -> ((code, raw text), None) or (None, the note)."""
@@ -251,6 +262,20 @@ class _Interp6:
             self.warn(f"line {line}: {what} needs a number - ignored")
             return None
 
+    def group_leftovers(self, st: _isc.Stmt) -> None:
+        """(Q288, MB; IMPORT6-003) A line for a lifetime or a timer a group {} set that nothing it holds takes: a Kea reservation has none."""
+        hosts, subnets = _isc._holds(st.body, "host"), _isc._holds(st.body, "subnet6")
+        for own in st.body:
+            what = own.kw if own.kw in _LIFETIMES else _timer_statement(own)
+            if not what:
+                continue
+            if hosts:
+                self.warn(
+                    f"line {own.line}: the group's {what} is not imported for its hosts - a Kea reservation has no lifetime"
+                )
+            elif not subnets:
+                self.warn(f"line {own.line}: the group's {what} goes to nothing - it holds no subnet6")
+
     # -- what every level shares ----------------------------------------------
     def common(self, st: _isc.Stmt, ctx: _Ctx6, level: str) -> bool:
         """A statement that means the same at every level. True when it was one."""
@@ -356,11 +381,13 @@ class _Interp6:
                     continue
                 self.note_once(
                     "group",
-                    f"line {line}: group blocks are flattened - their options and lifetimes go to what they contain",
+                    f"line {line}: group blocks are flattened - their options go to what they contain, their lifetimes to "
+                    "their subnets",
                 )
                 inner = ctx.child()
                 inner.in_group = True
                 self.walk(st.body, inner, network, "group")
+                self.group_leftovers(st)
             elif kw in ("range6", "prefix6", "pool6"):
                 self.warn(f"line {line}: `{kw}` outside a subnet6 - ignored")
             elif kw in ("range", "pool"):
@@ -514,18 +541,19 @@ class _Interp6:
                     if sub.body:
                         self.note_once(
                             "group",
-                            f"line {sub.line}: group blocks are flattened - their options and lifetimes go to what they contain",
+                            f"line {sub.line}: group blocks are flattened - their options go to the hosts they contain",
                         )
                         inner = bctx.child()
                         inner.in_group = True
                         for g in _isc.settings_first(sub.body):
                             if g.kw == "host":
                                 self.handle_host(g, inner, scope)
-                            elif g.kw == "option":
+                            elif g.kw == "option" and not _timer_statement(g):
                                 self.common(g, inner, context)
                             else:
                                 self.warn(
-                                    f"{context} (line {g.line}): `{g.kw}` inside a group inside a subnet6 - ignored"
+                                    f"{context} (line {g.line}): `{_timer_statement(g) or g.kw}` inside a group inside a "
+                                    "subnet6 - ignored"
                                 )
                 elif kw == "class":
                     self.warn(f"{context} (line {sub.line}): a class declared inside a subnet6 is global in Kea")

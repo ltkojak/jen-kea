@@ -1,0 +1,6593 @@
+{
+ "_about": "(Q288, MR) What real kea-dhcp4 and kea-dhcp6 (3.0.5, 3.2.1, 3.3.4) answered to config-get (`got`) after config-set of a document with its lists written out of order (`sent`), recorded in a private network namespace on a unix control socket. No secret in them.",
+ "dhcp4 3.0": {
+  "got": {
+   "allocator": "iterative",
+   "authoritative": false,
+   "boot-file-name": "",
+   "cache-threshold": 0.25,
+   "calculate-tee-times": false,
+   "client-classes": [
+    {
+     "boot-file-name": "",
+     "name": "zz-class",
+     "next-server": "0.0.0.0",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "4",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 15,
+       "csv-format": true,
+       "data": "b.example.com",
+       "name": "domain-name",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 6,
+       "csv-format": true,
+       "data": "10.0.0.3",
+       "name": "domain-name-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "3",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "option-def": [],
+     "server-hostname": "",
+     "test": "option[60].exists"
+    },
+    {
+     "boot-file-name": "",
+     "name": "aa-class",
+     "next-server": "0.0.0.0",
+     "option-data": [],
+     "option-def": [],
+     "server-hostname": "",
+     "test": "option[61].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea4.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "ddns-conflict-resolution-mode": "check-with-dhcid",
+   "ddns-generated-prefix": "myhost",
+   "ddns-override-client-update": false,
+   "ddns-override-no-update": false,
+   "ddns-qualifying-suffix": "",
+   "ddns-replace-client-name": "never",
+   "ddns-send-updates": true,
+   "ddns-update-on-renew": false,
+   "decline-probation-period": 86400,
+   "dhcp-ddns": {
+    "enable-updates": false,
+    "max-queue-size": 1024,
+    "ncr-format": "JSON",
+    "ncr-protocol": "UDP",
+    "sender-ip": "0.0.0.0",
+    "sender-port": 0,
+    "server-ip": "127.0.0.1",
+    "server-port": 53001
+   },
+   "dhcp-queue-control": {
+    "capacity": 64,
+    "enable-queue": false,
+    "queue-type": "kea-ring4"
+   },
+   "dhcp4o6-port": 0,
+   "early-global-reservations-lookup": false,
+   "echo-client-id": true,
+   "expired-leases-processing": {
+    "flush-reclaimed-timer-wait-time": 25,
+    "hold-reclaimed-time": 3600,
+    "max-reclaim-leases": 100,
+    "max-reclaim-time": 250,
+    "reclaim-timer-wait-time": 10,
+    "unwarned-reclaim-cycles": 5
+   },
+   "hooks-libraries": [
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_stat_cmds.so"
+    },
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_lease_cmds.so"
+    }
+   ],
+   "host-reservation-identifiers": [
+    "flex-id",
+    "hw-address",
+    "duid",
+    "circuit-id",
+    "client-id"
+   ],
+   "hostname-char-replacement": "",
+   "hostname-char-set": "[^A-Za-z0-9.-]",
+   "interfaces-config": {
+    "dhcp-socket-type": "udp",
+    "interfaces": [
+     "aa0",
+     "zz0"
+    ],
+    "re-detect": true
+   },
+   "ip-reservations-unique": true,
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "debuglevel": 0,
+     "name": "kea-dhcp4.dhcp4",
+     "output-options": [
+      {
+       "flush": true,
+       "output": "stdout",
+       "pattern": ""
+      },
+      {
+       "flush": true,
+       "output": "stderr",
+       "pattern": ""
+      }
+     ],
+     "severity": "INFO"
+    },
+    {
+     "debuglevel": 0,
+     "name": "kea-dhcp4",
+     "output-options": [
+      {
+       "flush": true,
+       "output": "stdout",
+       "pattern": ""
+      }
+     ],
+     "severity": "WARN"
+    }
+   ],
+   "match-client-id": true,
+   "multi-threading": {
+    "enable-multi-threading": true,
+    "packet-queue-size": 64,
+    "thread-pool-size": 0
+   },
+   "next-server": "0.0.0.0",
+   "option-data": [
+    {
+     "always-send": false,
+     "code": 1,
+     "csv-format": true,
+     "data": "2",
+     "name": "aa-opt",
+     "never-send": false,
+     "space": "aaspace"
+    },
+    {
+     "always-send": false,
+     "code": 42,
+     "csv-format": true,
+     "data": "10.0.0.5",
+     "name": "ntp-servers",
+     "never-send": false,
+     "space": "dhcp4"
+    },
+    {
+     "always-send": false,
+     "code": 6,
+     "csv-format": true,
+     "data": "10.0.0.2",
+     "name": "domain-name-servers",
+     "never-send": false,
+     "space": "dhcp4"
+    },
+    {
+     "always-send": false,
+     "code": 15,
+     "csv-format": true,
+     "data": "example.com",
+     "name": "domain-name",
+     "never-send": false,
+     "space": "dhcp4"
+    },
+    {
+     "always-send": false,
+     "code": 3,
+     "csv-format": true,
+     "data": "10.0.0.1",
+     "name": "routers",
+     "never-send": false,
+     "space": "dhcp4"
+    },
+    {
+     "always-send": false,
+     "code": 2,
+     "csv-format": true,
+     "data": "1",
+     "name": "zz-opt",
+     "never-send": false,
+     "space": "zzspace"
+    }
+   ],
+   "option-def": [
+    {
+     "array": false,
+     "code": 1,
+     "encapsulate": "",
+     "name": "aa-opt",
+     "record-types": "",
+     "space": "aaspace",
+     "type": "uint8"
+    },
+    {
+     "array": false,
+     "code": 252,
+     "encapsulate": "",
+     "name": "bb-opt",
+     "record-types": "",
+     "space": "dhcp4",
+     "type": "string"
+    },
+    {
+     "array": false,
+     "code": 250,
+     "encapsulate": "",
+     "name": "cc-opt",
+     "record-types": "",
+     "space": "dhcp4",
+     "type": "string"
+    },
+    {
+     "array": false,
+     "code": 2,
+     "encapsulate": "",
+     "name": "zz-opt",
+     "record-types": "",
+     "space": "zzspace",
+     "type": "uint8"
+    }
+   ],
+   "parked-packet-limit": 256,
+   "reservations": [
+    {
+     "boot-file-name": "",
+     "client-classes": [],
+     "hostname": "g1",
+     "hw-address": "0a:00:00:00:00:01",
+     "next-server": "0.0.0.0",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "4",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 15,
+       "csv-format": true,
+       "data": "b.example.com",
+       "name": "domain-name",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 6,
+       "csv-format": true,
+       "data": "10.0.0.3",
+       "name": "domain-name-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "3",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "server-hostname": ""
+    },
+    {
+     "boot-file-name": "",
+     "client-classes": [],
+     "hostname": "g9",
+     "hw-address": "0a:00:00:00:00:09",
+     "next-server": "0.0.0.0",
+     "option-data": [],
+     "server-hostname": ""
+    }
+   ],
+   "reservations-global": true,
+   "reservations-in-subnet": true,
+   "reservations-lookup-first": false,
+   "reservations-out-of-pool": false,
+   "sanity-checks": {
+    "extended-info-checks": "fix",
+    "lease-checks": "warn"
+   },
+   "server-hostname": "",
+   "server-tag": "",
+   "shared-networks": [
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "aa-net",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "4",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 15,
+       "csv-format": true,
+       "data": "b.example.com",
+       "name": "domain-name",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 6,
+       "csv-format": true,
+       "data": "10.0.0.3",
+       "name": "domain-name-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "3",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet4": [
+      {
+       "4o6-interface": "",
+       "4o6-interface-id": "",
+       "4o6-subnet": "",
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": false,
+       "id": 31,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "10.31.0.0/24",
+       "t1-percent": 0.5,
+       "t2-percent": 0.875,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "zz-net",
+     "option-data": [],
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet4": [
+      {
+       "4o6-interface": "",
+       "4o6-interface-id": "",
+       "4o6-subnet": "",
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": false,
+       "id": 20,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "10.20.0.0/24",
+       "t1-percent": 0.5,
+       "t2-percent": 0.875,
+       "valid-lifetime": 7200
+      },
+      {
+       "4o6-interface": "",
+       "4o6-interface-id": "",
+       "4o6-subnet": "",
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": false,
+       "id": 30,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "10.30.0.0/24",
+       "t1-percent": 0.5,
+       "t2-percent": 0.875,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    }
+   ],
+   "stash-agent-options": false,
+   "statistic-default-sample-age": 0,
+   "statistic-default-sample-count": 20,
+   "store-extended-info": false,
+   "subnet4": [
+    {
+     "4o6-interface": "",
+     "4o6-interface-id": "",
+     "4o6-subnet": "",
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "id": 4,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [],
+     "pools": [],
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [],
+     "store-extended-info": false,
+     "subnet": "10.4.0.0/24",
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    },
+    {
+     "4o6-interface": "",
+     "4o6-interface-id": "",
+     "4o6-subnet": "",
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "client-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "evaluate-additional-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "id": 9,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "2",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 42,
+       "csv-format": true,
+       "data": "10.0.0.5",
+       "name": "ntp-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 6,
+       "csv-format": true,
+       "data": "10.0.0.2",
+       "name": "domain-name-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 15,
+       "csv-format": true,
+       "data": "example.com",
+       "name": "domain-name",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 3,
+       "csv-format": true,
+       "data": "10.0.0.1",
+       "name": "routers",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "1",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "pools": [
+      {
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 1,
+         "csv-format": true,
+         "data": "4",
+         "name": "aa-opt",
+         "never-send": false,
+         "space": "aaspace"
+        },
+        {
+         "always-send": false,
+         "code": 15,
+         "csv-format": true,
+         "data": "b.example.com",
+         "name": "domain-name",
+         "never-send": false,
+         "space": "dhcp4"
+        },
+        {
+         "always-send": false,
+         "code": 6,
+         "csv-format": true,
+         "data": "10.0.0.3",
+         "name": "domain-name-servers",
+         "never-send": false,
+         "space": "dhcp4"
+        },
+        {
+         "always-send": false,
+         "code": 2,
+         "csv-format": true,
+         "data": "3",
+         "name": "zz-opt",
+         "never-send": false,
+         "space": "zzspace"
+        }
+       ],
+       "pool": "10.9.0.110-10.9.0.120"
+      },
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "option-data": [],
+       "pool": "10.9.0.170-10.9.0.180"
+      }
+     ],
+     "relay": {
+      "ip-addresses": [
+       "10.9.0.9",
+       "10.9.0.2"
+      ]
+     },
+     "reservations": [
+      {
+       "boot-file-name": "",
+       "client-classes": [],
+       "hostname": "",
+       "hw-address": "0b:00:00:00:00:01",
+       "ip-address": "10.9.0.1",
+       "next-server": "0.0.0.0",
+       "option-data": [],
+       "server-hostname": ""
+      },
+      {
+       "boot-file-name": "",
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "hostname": "",
+       "hw-address": "0b:00:00:00:00:09",
+       "ip-address": "10.9.0.9",
+       "next-server": "0.0.0.0",
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 1,
+         "csv-format": true,
+         "data": "4",
+         "name": "aa-opt",
+         "never-send": false,
+         "space": "aaspace"
+        },
+        {
+         "always-send": false,
+         "code": 15,
+         "csv-format": true,
+         "data": "b.example.com",
+         "name": "domain-name",
+         "never-send": false,
+         "space": "dhcp4"
+        },
+        {
+         "always-send": false,
+         "code": 6,
+         "csv-format": true,
+         "data": "10.0.0.3",
+         "name": "domain-name-servers",
+         "never-send": false,
+         "space": "dhcp4"
+        },
+        {
+         "always-send": false,
+         "code": 2,
+         "csv-format": true,
+         "data": "3",
+         "name": "zz-opt",
+         "never-send": false,
+         "space": "zzspace"
+        }
+       ],
+       "server-hostname": ""
+      }
+     ],
+     "store-extended-info": false,
+     "subnet": "10.9.0.0/24",
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    }
+   ],
+   "t1-percent": 0.5,
+   "t2-percent": 0.875,
+   "valid-lifetime": 7200
+  },
+  "sent": {
+   "client-classes": [
+    {
+     "name": "zz-class",
+     "option-data": [
+      {
+       "data": "3",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "4",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 15,
+       "data": "b.example.com"
+      },
+      {
+       "code": 6,
+       "data": "10.0.0.3"
+      }
+     ],
+     "test": "option[60].exists"
+    },
+    {
+     "name": "aa-class",
+     "test": "option[61].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea4.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "dhcp-ddns": {
+    "enable-updates": false
+   },
+   "hooks-libraries": [
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_stat_cmds.so"
+    },
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_lease_cmds.so"
+    }
+   ],
+   "host-reservation-identifiers": [
+    "flex-id",
+    "hw-address",
+    "duid",
+    "circuit-id",
+    "client-id"
+   ],
+   "interfaces-config": {
+    "dhcp-socket-type": "udp",
+    "interfaces": [
+     "zz0",
+     "aa0"
+    ]
+   },
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "name": "kea-dhcp4.dhcp4",
+     "output-options": [
+      {
+       "output": "stdout"
+      },
+      {
+       "output": "stderr"
+      }
+     ],
+     "severity": "INFO"
+    },
+    {
+     "name": "kea-dhcp4",
+     "output-options": [
+      {
+       "output": "stdout"
+      }
+     ],
+     "severity": "WARN"
+    }
+   ],
+   "option-data": [
+    {
+     "code": 42,
+     "data": "10.0.0.5"
+    },
+    {
+     "code": 6,
+     "data": "10.0.0.2"
+    },
+    {
+     "code": 15,
+     "data": "example.com"
+    },
+    {
+     "data": "1",
+     "name": "zz-opt",
+     "space": "zzspace"
+    },
+    {
+     "data": "2",
+     "name": "aa-opt",
+     "space": "aaspace"
+    },
+    {
+     "code": 3,
+     "data": "10.0.0.1"
+    }
+   ],
+   "option-def": [
+    {
+     "code": 2,
+     "name": "zz-opt",
+     "space": "zzspace",
+     "type": "uint8"
+    },
+    {
+     "code": 1,
+     "name": "aa-opt",
+     "space": "aaspace",
+     "type": "uint8"
+    },
+    {
+     "code": 252,
+     "name": "bb-opt",
+     "space": "dhcp4",
+     "type": "string"
+    },
+    {
+     "code": 250,
+     "name": "cc-opt",
+     "space": "dhcp4",
+     "type": "string"
+    }
+   ],
+   "reservations": [
+    {
+     "hostname": "g9",
+     "hw-address": "0a:00:00:00:00:09"
+    },
+    {
+     "hostname": "g1",
+     "hw-address": "0a:00:00:00:00:01",
+     "option-data": [
+      {
+       "data": "3",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "4",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 15,
+       "data": "b.example.com"
+      },
+      {
+       "code": 6,
+       "data": "10.0.0.3"
+      }
+     ]
+    }
+   ],
+   "reservations-global": true,
+   "shared-networks": [
+    {
+     "name": "zz-net",
+     "subnet4": [
+      {
+       "id": 30,
+       "subnet": "10.30.0.0/24"
+      },
+      {
+       "id": 20,
+       "subnet": "10.20.0.0/24"
+      }
+     ]
+    },
+    {
+     "name": "aa-net",
+     "option-data": [
+      {
+       "data": "3",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "4",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 15,
+       "data": "b.example.com"
+      },
+      {
+       "code": 6,
+       "data": "10.0.0.3"
+      }
+     ],
+     "subnet4": [
+      {
+       "id": 31,
+       "subnet": "10.31.0.0/24"
+      }
+     ]
+    }
+   ],
+   "subnet4": [
+    {
+     "client-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "evaluate-additional-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "id": 9,
+     "option-data": [
+      {
+       "code": 42,
+       "data": "10.0.0.5"
+      },
+      {
+       "code": 6,
+       "data": "10.0.0.2"
+      },
+      {
+       "code": 15,
+       "data": "example.com"
+      },
+      {
+       "data": "1",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "2",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 3,
+       "data": "10.0.0.1"
+      }
+     ],
+     "pools": [
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "pool": "10.9.0.170-10.9.0.180"
+      },
+      {
+       "option-data": [
+        {
+         "data": "3",
+         "name": "zz-opt",
+         "space": "zzspace"
+        },
+        {
+         "data": "4",
+         "name": "aa-opt",
+         "space": "aaspace"
+        },
+        {
+         "code": 15,
+         "data": "b.example.com"
+        },
+        {
+         "code": 6,
+         "data": "10.0.0.3"
+        }
+       ],
+       "pool": "10.9.0.110-10.9.0.120"
+      }
+     ],
+     "relay": {
+      "ip-addresses": [
+       "10.9.0.9",
+       "10.9.0.2"
+      ]
+     },
+     "reservations": [
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "hw-address": "0b:00:00:00:00:09",
+       "ip-address": "10.9.0.9",
+       "option-data": [
+        {
+         "data": "3",
+         "name": "zz-opt",
+         "space": "zzspace"
+        },
+        {
+         "data": "4",
+         "name": "aa-opt",
+         "space": "aaspace"
+        },
+        {
+         "code": 15,
+         "data": "b.example.com"
+        },
+        {
+         "code": 6,
+         "data": "10.0.0.3"
+        }
+       ]
+      },
+      {
+       "hw-address": "0b:00:00:00:00:01",
+       "ip-address": "10.9.0.1"
+      }
+     ],
+     "subnet": "10.9.0.0/24"
+    },
+    {
+     "id": 4,
+     "subnet": "10.4.0.0/24"
+    }
+   ]
+  }
+ },
+ "dhcp4 3.2": {
+  "got": {
+   "allocator": "iterative",
+   "authoritative": false,
+   "boot-file-name": "",
+   "cache-threshold": 0.25,
+   "calculate-tee-times": false,
+   "client-classes": [
+    {
+     "boot-file-name": "",
+     "name": "zz-class",
+     "next-server": "0.0.0.0",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "4",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 15,
+       "csv-format": true,
+       "data": "b.example.com",
+       "name": "domain-name",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 6,
+       "csv-format": true,
+       "data": "10.0.0.3",
+       "name": "domain-name-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "3",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "option-def": [],
+     "server-hostname": "",
+     "test": "option[60].exists"
+    },
+    {
+     "boot-file-name": "",
+     "name": "aa-class",
+     "next-server": "0.0.0.0",
+     "option-data": [],
+     "option-def": [],
+     "server-hostname": "",
+     "test": "option[61].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea4.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "ddns-conflict-resolution-mode": "check-with-dhcid",
+   "ddns-generated-prefix": "myhost",
+   "ddns-override-client-update": false,
+   "ddns-override-no-update": false,
+   "ddns-qualifying-suffix": "",
+   "ddns-replace-client-name": "never",
+   "ddns-send-updates": true,
+   "ddns-update-on-renew": false,
+   "decline-probation-period": 86400,
+   "dhcp-ddns": {
+    "enable-updates": false,
+    "max-queue-size": 1024,
+    "ncr-format": "JSON",
+    "ncr-protocol": "UDP",
+    "sender-ip": "0.0.0.0",
+    "sender-port": 0,
+    "server-ip": "127.0.0.1",
+    "server-port": 53001
+   },
+   "dhcp-queue-control": {
+    "capacity": 64,
+    "enable-queue": false,
+    "queue-type": "kea-ring4"
+   },
+   "dhcp4o6-port": 0,
+   "early-global-reservations-lookup": false,
+   "echo-client-id": true,
+   "expired-leases-processing": {
+    "flush-reclaimed-timer-wait-time": 25,
+    "hold-reclaimed-time": 3600,
+    "max-reclaim-leases": 100,
+    "max-reclaim-time": 250,
+    "reclaim-timer-wait-time": 10,
+    "unwarned-reclaim-cycles": 5
+   },
+   "hooks-libraries": [
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_stat_cmds.so"
+    },
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_lease_cmds.so"
+    }
+   ],
+   "host-reservation-identifiers": [
+    "flex-id",
+    "hw-address",
+    "duid",
+    "circuit-id",
+    "client-id"
+   ],
+   "hostname-char-replacement": "",
+   "hostname-char-set": "[^A-Za-z0-9.-]",
+   "interfaces-config": {
+    "dhcp-socket-type": "udp",
+    "interfaces": [
+     "aa0",
+     "zz0"
+    ],
+    "re-detect": true
+   },
+   "ip-reservations-unique": true,
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "debuglevel": 0,
+     "name": "kea-dhcp4.dhcp4",
+     "output-options": [
+      {
+       "flush": true,
+       "output": "stdout",
+       "pattern": ""
+      },
+      {
+       "flush": true,
+       "output": "stderr",
+       "pattern": ""
+      }
+     ],
+     "severity": "INFO"
+    },
+    {
+     "debuglevel": 0,
+     "name": "kea-dhcp4",
+     "output-options": [
+      {
+       "flush": true,
+       "output": "stdout",
+       "pattern": ""
+      }
+     ],
+     "severity": "WARN"
+    }
+   ],
+   "match-client-id": true,
+   "multi-threading": {
+    "enable-multi-threading": true,
+    "packet-queue-size": 64,
+    "thread-pool-size": 0
+   },
+   "next-server": "0.0.0.0",
+   "option-data": [
+    {
+     "always-send": false,
+     "code": 1,
+     "csv-format": true,
+     "data": "2",
+     "name": "aa-opt",
+     "never-send": false,
+     "space": "aaspace"
+    },
+    {
+     "always-send": false,
+     "code": 42,
+     "csv-format": true,
+     "data": "10.0.0.5",
+     "name": "ntp-servers",
+     "never-send": false,
+     "space": "dhcp4"
+    },
+    {
+     "always-send": false,
+     "code": 6,
+     "csv-format": true,
+     "data": "10.0.0.2",
+     "name": "domain-name-servers",
+     "never-send": false,
+     "space": "dhcp4"
+    },
+    {
+     "always-send": false,
+     "code": 15,
+     "csv-format": true,
+     "data": "example.com",
+     "name": "domain-name",
+     "never-send": false,
+     "space": "dhcp4"
+    },
+    {
+     "always-send": false,
+     "code": 3,
+     "csv-format": true,
+     "data": "10.0.0.1",
+     "name": "routers",
+     "never-send": false,
+     "space": "dhcp4"
+    },
+    {
+     "always-send": false,
+     "code": 2,
+     "csv-format": true,
+     "data": "1",
+     "name": "zz-opt",
+     "never-send": false,
+     "space": "zzspace"
+    }
+   ],
+   "option-def": [
+    {
+     "array": false,
+     "code": 1,
+     "encapsulate": "",
+     "name": "aa-opt",
+     "record-types": "",
+     "space": "aaspace",
+     "type": "uint8"
+    },
+    {
+     "array": false,
+     "code": 252,
+     "encapsulate": "",
+     "name": "bb-opt",
+     "record-types": "",
+     "space": "dhcp4",
+     "type": "string"
+    },
+    {
+     "array": false,
+     "code": 250,
+     "encapsulate": "",
+     "name": "cc-opt",
+     "record-types": "",
+     "space": "dhcp4",
+     "type": "string"
+    },
+    {
+     "array": false,
+     "code": 2,
+     "encapsulate": "",
+     "name": "zz-opt",
+     "record-types": "",
+     "space": "zzspace",
+     "type": "uint8"
+    }
+   ],
+   "parked-packet-limit": 256,
+   "reservations": [
+    {
+     "boot-file-name": "",
+     "client-classes": [],
+     "hostname": "g1",
+     "hw-address": "0a:00:00:00:00:01",
+     "next-server": "0.0.0.0",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "4",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 15,
+       "csv-format": true,
+       "data": "b.example.com",
+       "name": "domain-name",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 6,
+       "csv-format": true,
+       "data": "10.0.0.3",
+       "name": "domain-name-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "3",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "server-hostname": ""
+    },
+    {
+     "boot-file-name": "",
+     "client-classes": [],
+     "hostname": "g9",
+     "hw-address": "0a:00:00:00:00:09",
+     "next-server": "0.0.0.0",
+     "option-data": [],
+     "server-hostname": ""
+    }
+   ],
+   "reservations-global": true,
+   "reservations-in-subnet": true,
+   "reservations-lookup-first": false,
+   "reservations-out-of-pool": false,
+   "sanity-checks": {
+    "extended-info-checks": "fix",
+    "lease-checks": "warn"
+   },
+   "server-hostname": "",
+   "server-tag": "",
+   "shared-networks": [
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "aa-net",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "4",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 15,
+       "csv-format": true,
+       "data": "b.example.com",
+       "name": "domain-name",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 6,
+       "csv-format": true,
+       "data": "10.0.0.3",
+       "name": "domain-name-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "3",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet4": [
+      {
+       "4o6-interface": "",
+       "4o6-interface-id": "",
+       "4o6-subnet": "",
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": false,
+       "id": 31,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "10.31.0.0/24",
+       "t1-percent": 0.5,
+       "t2-percent": 0.875,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "zz-net",
+     "option-data": [],
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet4": [
+      {
+       "4o6-interface": "",
+       "4o6-interface-id": "",
+       "4o6-subnet": "",
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": false,
+       "id": 20,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "10.20.0.0/24",
+       "t1-percent": 0.5,
+       "t2-percent": 0.875,
+       "valid-lifetime": 7200
+      },
+      {
+       "4o6-interface": "",
+       "4o6-interface-id": "",
+       "4o6-subnet": "",
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": false,
+       "id": 30,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "10.30.0.0/24",
+       "t1-percent": 0.5,
+       "t2-percent": 0.875,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    }
+   ],
+   "stash-agent-options": false,
+   "statistic-default-sample-age": 0,
+   "statistic-default-sample-count": 20,
+   "store-extended-info": false,
+   "subnet4": [
+    {
+     "4o6-interface": "",
+     "4o6-interface-id": "",
+     "4o6-subnet": "",
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "id": 4,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [],
+     "pools": [],
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [],
+     "store-extended-info": false,
+     "subnet": "10.4.0.0/24",
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    },
+    {
+     "4o6-interface": "",
+     "4o6-interface-id": "",
+     "4o6-subnet": "",
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "client-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "evaluate-additional-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "id": 9,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "2",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 42,
+       "csv-format": true,
+       "data": "10.0.0.5",
+       "name": "ntp-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 6,
+       "csv-format": true,
+       "data": "10.0.0.2",
+       "name": "domain-name-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 15,
+       "csv-format": true,
+       "data": "example.com",
+       "name": "domain-name",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 3,
+       "csv-format": true,
+       "data": "10.0.0.1",
+       "name": "routers",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "1",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "pools": [
+      {
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 1,
+         "csv-format": true,
+         "data": "4",
+         "name": "aa-opt",
+         "never-send": false,
+         "space": "aaspace"
+        },
+        {
+         "always-send": false,
+         "code": 15,
+         "csv-format": true,
+         "data": "b.example.com",
+         "name": "domain-name",
+         "never-send": false,
+         "space": "dhcp4"
+        },
+        {
+         "always-send": false,
+         "code": 6,
+         "csv-format": true,
+         "data": "10.0.0.3",
+         "name": "domain-name-servers",
+         "never-send": false,
+         "space": "dhcp4"
+        },
+        {
+         "always-send": false,
+         "code": 2,
+         "csv-format": true,
+         "data": "3",
+         "name": "zz-opt",
+         "never-send": false,
+         "space": "zzspace"
+        }
+       ],
+       "pool": "10.9.0.110-10.9.0.120"
+      },
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "option-data": [],
+       "pool": "10.9.0.170-10.9.0.180"
+      }
+     ],
+     "relay": {
+      "ip-addresses": [
+       "10.9.0.9",
+       "10.9.0.2"
+      ]
+     },
+     "reservations": [
+      {
+       "boot-file-name": "",
+       "client-classes": [],
+       "hostname": "",
+       "hw-address": "0b:00:00:00:00:01",
+       "ip-address": "10.9.0.1",
+       "next-server": "0.0.0.0",
+       "option-data": [],
+       "server-hostname": ""
+      },
+      {
+       "boot-file-name": "",
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "hostname": "",
+       "hw-address": "0b:00:00:00:00:09",
+       "ip-address": "10.9.0.9",
+       "next-server": "0.0.0.0",
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 1,
+         "csv-format": true,
+         "data": "4",
+         "name": "aa-opt",
+         "never-send": false,
+         "space": "aaspace"
+        },
+        {
+         "always-send": false,
+         "code": 15,
+         "csv-format": true,
+         "data": "b.example.com",
+         "name": "domain-name",
+         "never-send": false,
+         "space": "dhcp4"
+        },
+        {
+         "always-send": false,
+         "code": 6,
+         "csv-format": true,
+         "data": "10.0.0.3",
+         "name": "domain-name-servers",
+         "never-send": false,
+         "space": "dhcp4"
+        },
+        {
+         "always-send": false,
+         "code": 2,
+         "csv-format": true,
+         "data": "3",
+         "name": "zz-opt",
+         "never-send": false,
+         "space": "zzspace"
+        }
+       ],
+       "server-hostname": ""
+      }
+     ],
+     "store-extended-info": false,
+     "subnet": "10.9.0.0/24",
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    }
+   ],
+   "t1-percent": 0.5,
+   "t2-percent": 0.875,
+   "valid-lifetime": 7200
+  },
+  "sent": {
+   "client-classes": [
+    {
+     "name": "zz-class",
+     "option-data": [
+      {
+       "data": "3",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "4",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 15,
+       "data": "b.example.com"
+      },
+      {
+       "code": 6,
+       "data": "10.0.0.3"
+      }
+     ],
+     "test": "option[60].exists"
+    },
+    {
+     "name": "aa-class",
+     "test": "option[61].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea4.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "dhcp-ddns": {
+    "enable-updates": false
+   },
+   "hooks-libraries": [
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_stat_cmds.so"
+    },
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_lease_cmds.so"
+    }
+   ],
+   "host-reservation-identifiers": [
+    "flex-id",
+    "hw-address",
+    "duid",
+    "circuit-id",
+    "client-id"
+   ],
+   "interfaces-config": {
+    "dhcp-socket-type": "udp",
+    "interfaces": [
+     "zz0",
+     "aa0"
+    ]
+   },
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "name": "kea-dhcp4.dhcp4",
+     "output-options": [
+      {
+       "output": "stdout"
+      },
+      {
+       "output": "stderr"
+      }
+     ],
+     "severity": "INFO"
+    },
+    {
+     "name": "kea-dhcp4",
+     "output-options": [
+      {
+       "output": "stdout"
+      }
+     ],
+     "severity": "WARN"
+    }
+   ],
+   "option-data": [
+    {
+     "code": 42,
+     "data": "10.0.0.5"
+    },
+    {
+     "code": 6,
+     "data": "10.0.0.2"
+    },
+    {
+     "code": 15,
+     "data": "example.com"
+    },
+    {
+     "data": "1",
+     "name": "zz-opt",
+     "space": "zzspace"
+    },
+    {
+     "data": "2",
+     "name": "aa-opt",
+     "space": "aaspace"
+    },
+    {
+     "code": 3,
+     "data": "10.0.0.1"
+    }
+   ],
+   "option-def": [
+    {
+     "code": 2,
+     "name": "zz-opt",
+     "space": "zzspace",
+     "type": "uint8"
+    },
+    {
+     "code": 1,
+     "name": "aa-opt",
+     "space": "aaspace",
+     "type": "uint8"
+    },
+    {
+     "code": 252,
+     "name": "bb-opt",
+     "space": "dhcp4",
+     "type": "string"
+    },
+    {
+     "code": 250,
+     "name": "cc-opt",
+     "space": "dhcp4",
+     "type": "string"
+    }
+   ],
+   "reservations": [
+    {
+     "hostname": "g9",
+     "hw-address": "0a:00:00:00:00:09"
+    },
+    {
+     "hostname": "g1",
+     "hw-address": "0a:00:00:00:00:01",
+     "option-data": [
+      {
+       "data": "3",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "4",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 15,
+       "data": "b.example.com"
+      },
+      {
+       "code": 6,
+       "data": "10.0.0.3"
+      }
+     ]
+    }
+   ],
+   "reservations-global": true,
+   "shared-networks": [
+    {
+     "name": "zz-net",
+     "subnet4": [
+      {
+       "id": 30,
+       "subnet": "10.30.0.0/24"
+      },
+      {
+       "id": 20,
+       "subnet": "10.20.0.0/24"
+      }
+     ]
+    },
+    {
+     "name": "aa-net",
+     "option-data": [
+      {
+       "data": "3",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "4",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 15,
+       "data": "b.example.com"
+      },
+      {
+       "code": 6,
+       "data": "10.0.0.3"
+      }
+     ],
+     "subnet4": [
+      {
+       "id": 31,
+       "subnet": "10.31.0.0/24"
+      }
+     ]
+    }
+   ],
+   "subnet4": [
+    {
+     "client-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "evaluate-additional-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "id": 9,
+     "option-data": [
+      {
+       "code": 42,
+       "data": "10.0.0.5"
+      },
+      {
+       "code": 6,
+       "data": "10.0.0.2"
+      },
+      {
+       "code": 15,
+       "data": "example.com"
+      },
+      {
+       "data": "1",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "2",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 3,
+       "data": "10.0.0.1"
+      }
+     ],
+     "pools": [
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "pool": "10.9.0.170-10.9.0.180"
+      },
+      {
+       "option-data": [
+        {
+         "data": "3",
+         "name": "zz-opt",
+         "space": "zzspace"
+        },
+        {
+         "data": "4",
+         "name": "aa-opt",
+         "space": "aaspace"
+        },
+        {
+         "code": 15,
+         "data": "b.example.com"
+        },
+        {
+         "code": 6,
+         "data": "10.0.0.3"
+        }
+       ],
+       "pool": "10.9.0.110-10.9.0.120"
+      }
+     ],
+     "relay": {
+      "ip-addresses": [
+       "10.9.0.9",
+       "10.9.0.2"
+      ]
+     },
+     "reservations": [
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "hw-address": "0b:00:00:00:00:09",
+       "ip-address": "10.9.0.9",
+       "option-data": [
+        {
+         "data": "3",
+         "name": "zz-opt",
+         "space": "zzspace"
+        },
+        {
+         "data": "4",
+         "name": "aa-opt",
+         "space": "aaspace"
+        },
+        {
+         "code": 15,
+         "data": "b.example.com"
+        },
+        {
+         "code": 6,
+         "data": "10.0.0.3"
+        }
+       ]
+      },
+      {
+       "hw-address": "0b:00:00:00:00:01",
+       "ip-address": "10.9.0.1"
+      }
+     ],
+     "subnet": "10.9.0.0/24"
+    },
+    {
+     "id": 4,
+     "subnet": "10.4.0.0/24"
+    }
+   ]
+  }
+ },
+ "dhcp4 3.3": {
+  "got": {
+   "allocator": "iterative",
+   "authoritative": false,
+   "boot-file-name": "",
+   "cache-threshold": 0.25,
+   "calculate-tee-times": false,
+   "client-classes": [
+    {
+     "boot-file-name": "",
+     "name": "zz-class",
+     "next-server": "0.0.0.0",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "4",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 15,
+       "csv-format": true,
+       "data": "b.example.com",
+       "name": "domain-name",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 6,
+       "csv-format": true,
+       "data": "10.0.0.3",
+       "name": "domain-name-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "3",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "option-def": [],
+     "server-hostname": "",
+     "test": "option[60].exists"
+    },
+    {
+     "boot-file-name": "",
+     "name": "aa-class",
+     "next-server": "0.0.0.0",
+     "option-data": [],
+     "option-def": [],
+     "server-hostname": "",
+     "test": "option[61].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea4.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "ddns-conflict-resolution-mode": "check-with-dhcid",
+   "ddns-generated-prefix": "myhost",
+   "ddns-override-client-update": false,
+   "ddns-override-no-update": false,
+   "ddns-qualifying-suffix": "",
+   "ddns-replace-client-name": "never",
+   "ddns-send-updates": true,
+   "ddns-update-on-renew": false,
+   "decline-probation-period": 86400,
+   "dhcp-ddns": {
+    "enable-updates": false,
+    "max-queue-size": 1024,
+    "ncr-format": "JSON",
+    "ncr-protocol": "UDP",
+    "sender-ip": "0.0.0.0",
+    "sender-port": 0,
+    "server-ip": "127.0.0.1",
+    "server-port": 53001
+   },
+   "dhcp-queue-control": {
+    "capacity": 64,
+    "enable-queue": false,
+    "queue-type": "kea-ring4"
+   },
+   "dhcp4o6-port": 0,
+   "early-global-reservations-lookup": false,
+   "echo-client-id": true,
+   "expired-leases-processing": {
+    "flush-reclaimed-timer-wait-time": 25,
+    "hold-reclaimed-time": 3600,
+    "max-reclaim-leases": 100,
+    "max-reclaim-time": 250,
+    "reclaim-timer-wait-time": 10,
+    "unwarned-reclaim-cycles": 5
+   },
+   "hooks-libraries": [
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_stat_cmds.so"
+    },
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_lease_cmds.so"
+    }
+   ],
+   "host-reservation-identifiers": [
+    "flex-id",
+    "hw-address",
+    "duid",
+    "circuit-id",
+    "client-id"
+   ],
+   "hostname-char-replacement": "",
+   "hostname-char-set": "[^A-Za-z0-9.-]",
+   "interfaces-config": {
+    "dhcp-socket-type": "udp",
+    "interfaces": [
+     "aa0",
+     "zz0"
+    ],
+    "re-detect": true
+   },
+   "ip-reservations-unique": true,
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "debuglevel": 0,
+     "name": "kea-dhcp4.dhcp4",
+     "output-options": [
+      {
+       "flush": true,
+       "output": "stdout",
+       "pattern": ""
+      },
+      {
+       "flush": true,
+       "output": "stderr",
+       "pattern": ""
+      }
+     ],
+     "severity": "INFO"
+    },
+    {
+     "debuglevel": 0,
+     "name": "kea-dhcp4",
+     "output-options": [
+      {
+       "flush": true,
+       "output": "stdout",
+       "pattern": ""
+      }
+     ],
+     "severity": "WARN"
+    }
+   ],
+   "match-client-id": true,
+   "multi-threading": {
+    "enable-multi-threading": true,
+    "packet-queue-size": 64,
+    "thread-pool-size": 0
+   },
+   "next-server": "0.0.0.0",
+   "option-data": [
+    {
+     "always-send": false,
+     "code": 1,
+     "csv-format": true,
+     "data": "2",
+     "name": "aa-opt",
+     "never-send": false,
+     "space": "aaspace"
+    },
+    {
+     "always-send": false,
+     "code": 42,
+     "csv-format": true,
+     "data": "10.0.0.5",
+     "name": "ntp-servers",
+     "never-send": false,
+     "space": "dhcp4"
+    },
+    {
+     "always-send": false,
+     "code": 6,
+     "csv-format": true,
+     "data": "10.0.0.2",
+     "name": "domain-name-servers",
+     "never-send": false,
+     "space": "dhcp4"
+    },
+    {
+     "always-send": false,
+     "code": 15,
+     "csv-format": true,
+     "data": "example.com",
+     "name": "domain-name",
+     "never-send": false,
+     "space": "dhcp4"
+    },
+    {
+     "always-send": false,
+     "code": 3,
+     "csv-format": true,
+     "data": "10.0.0.1",
+     "name": "routers",
+     "never-send": false,
+     "space": "dhcp4"
+    },
+    {
+     "always-send": false,
+     "code": 2,
+     "csv-format": true,
+     "data": "1",
+     "name": "zz-opt",
+     "never-send": false,
+     "space": "zzspace"
+    }
+   ],
+   "option-def": [
+    {
+     "array": false,
+     "code": 1,
+     "encapsulate": "",
+     "name": "aa-opt",
+     "record-types": "",
+     "space": "aaspace",
+     "type": "uint8"
+    },
+    {
+     "array": false,
+     "code": 252,
+     "encapsulate": "",
+     "name": "bb-opt",
+     "record-types": "",
+     "space": "dhcp4",
+     "type": "string"
+    },
+    {
+     "array": false,
+     "code": 250,
+     "encapsulate": "",
+     "name": "cc-opt",
+     "record-types": "",
+     "space": "dhcp4",
+     "type": "string"
+    },
+    {
+     "array": false,
+     "code": 2,
+     "encapsulate": "",
+     "name": "zz-opt",
+     "record-types": "",
+     "space": "zzspace",
+     "type": "uint8"
+    }
+   ],
+   "parked-packet-limit": 256,
+   "reservations": [
+    {
+     "boot-file-name": "",
+     "client-classes": [],
+     "hostname": "g1",
+     "hw-address": "0a:00:00:00:00:01",
+     "next-server": "0.0.0.0",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "4",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 15,
+       "csv-format": true,
+       "data": "b.example.com",
+       "name": "domain-name",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 6,
+       "csv-format": true,
+       "data": "10.0.0.3",
+       "name": "domain-name-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "3",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "server-hostname": ""
+    },
+    {
+     "boot-file-name": "",
+     "client-classes": [],
+     "hostname": "g9",
+     "hw-address": "0a:00:00:00:00:09",
+     "next-server": "0.0.0.0",
+     "option-data": [],
+     "server-hostname": ""
+    }
+   ],
+   "reservations-global": true,
+   "reservations-in-subnet": true,
+   "reservations-lookup-first": false,
+   "reservations-out-of-pool": false,
+   "sanity-checks": {
+    "extended-info-checks": "fix",
+    "lease-checks": "warn"
+   },
+   "server-hostname": "",
+   "server-tag": "",
+   "shared-networks": [
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "aa-net",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "4",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 15,
+       "csv-format": true,
+       "data": "b.example.com",
+       "name": "domain-name",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 6,
+       "csv-format": true,
+       "data": "10.0.0.3",
+       "name": "domain-name-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "3",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet4": [
+      {
+       "4o6-interface": "",
+       "4o6-interface-id": "",
+       "4o6-subnet": "",
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": false,
+       "id": 31,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "10.31.0.0/24",
+       "t1-percent": 0.5,
+       "t2-percent": 0.875,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "zz-net",
+     "option-data": [],
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet4": [
+      {
+       "4o6-interface": "",
+       "4o6-interface-id": "",
+       "4o6-subnet": "",
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": false,
+       "id": 20,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "10.20.0.0/24",
+       "t1-percent": 0.5,
+       "t2-percent": 0.875,
+       "valid-lifetime": 7200
+      },
+      {
+       "4o6-interface": "",
+       "4o6-interface-id": "",
+       "4o6-subnet": "",
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": false,
+       "id": 30,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "10.30.0.0/24",
+       "t1-percent": 0.5,
+       "t2-percent": 0.875,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    }
+   ],
+   "stash-agent-options": false,
+   "statistic-default-sample-age": 0,
+   "statistic-default-sample-count": 20,
+   "store-extended-info": false,
+   "subnet4": [
+    {
+     "4o6-interface": "",
+     "4o6-interface-id": "",
+     "4o6-subnet": "",
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "id": 4,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [],
+     "pools": [],
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [],
+     "store-extended-info": false,
+     "subnet": "10.4.0.0/24",
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    },
+    {
+     "4o6-interface": "",
+     "4o6-interface-id": "",
+     "4o6-subnet": "",
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "client-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "evaluate-additional-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "id": 9,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "2",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 42,
+       "csv-format": true,
+       "data": "10.0.0.5",
+       "name": "ntp-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 6,
+       "csv-format": true,
+       "data": "10.0.0.2",
+       "name": "domain-name-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 15,
+       "csv-format": true,
+       "data": "example.com",
+       "name": "domain-name",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 3,
+       "csv-format": true,
+       "data": "10.0.0.1",
+       "name": "routers",
+       "never-send": false,
+       "space": "dhcp4"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "1",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "pools": [
+      {
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 1,
+         "csv-format": true,
+         "data": "4",
+         "name": "aa-opt",
+         "never-send": false,
+         "space": "aaspace"
+        },
+        {
+         "always-send": false,
+         "code": 15,
+         "csv-format": true,
+         "data": "b.example.com",
+         "name": "domain-name",
+         "never-send": false,
+         "space": "dhcp4"
+        },
+        {
+         "always-send": false,
+         "code": 6,
+         "csv-format": true,
+         "data": "10.0.0.3",
+         "name": "domain-name-servers",
+         "never-send": false,
+         "space": "dhcp4"
+        },
+        {
+         "always-send": false,
+         "code": 2,
+         "csv-format": true,
+         "data": "3",
+         "name": "zz-opt",
+         "never-send": false,
+         "space": "zzspace"
+        }
+       ],
+       "pool": "10.9.0.110-10.9.0.120"
+      },
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "option-data": [],
+       "pool": "10.9.0.170-10.9.0.180"
+      }
+     ],
+     "relay": {
+      "ip-addresses": [
+       "10.9.0.9",
+       "10.9.0.2"
+      ]
+     },
+     "reservations": [
+      {
+       "boot-file-name": "",
+       "client-classes": [],
+       "hostname": "",
+       "hw-address": "0b:00:00:00:00:01",
+       "ip-address": "10.9.0.1",
+       "next-server": "0.0.0.0",
+       "option-data": [],
+       "server-hostname": ""
+      },
+      {
+       "boot-file-name": "",
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "hostname": "",
+       "hw-address": "0b:00:00:00:00:09",
+       "ip-address": "10.9.0.9",
+       "next-server": "0.0.0.0",
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 1,
+         "csv-format": true,
+         "data": "4",
+         "name": "aa-opt",
+         "never-send": false,
+         "space": "aaspace"
+        },
+        {
+         "always-send": false,
+         "code": 15,
+         "csv-format": true,
+         "data": "b.example.com",
+         "name": "domain-name",
+         "never-send": false,
+         "space": "dhcp4"
+        },
+        {
+         "always-send": false,
+         "code": 6,
+         "csv-format": true,
+         "data": "10.0.0.3",
+         "name": "domain-name-servers",
+         "never-send": false,
+         "space": "dhcp4"
+        },
+        {
+         "always-send": false,
+         "code": 2,
+         "csv-format": true,
+         "data": "3",
+         "name": "zz-opt",
+         "never-send": false,
+         "space": "zzspace"
+        }
+       ],
+       "server-hostname": ""
+      }
+     ],
+     "store-extended-info": false,
+     "subnet": "10.9.0.0/24",
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    }
+   ],
+   "t1-percent": 0.5,
+   "t2-percent": 0.875,
+   "valid-lifetime": 7200
+  },
+  "sent": {
+   "client-classes": [
+    {
+     "name": "zz-class",
+     "option-data": [
+      {
+       "data": "3",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "4",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 15,
+       "data": "b.example.com"
+      },
+      {
+       "code": 6,
+       "data": "10.0.0.3"
+      }
+     ],
+     "test": "option[60].exists"
+    },
+    {
+     "name": "aa-class",
+     "test": "option[61].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea4.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "dhcp-ddns": {
+    "enable-updates": false
+   },
+   "hooks-libraries": [
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_stat_cmds.so"
+    },
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_lease_cmds.so"
+    }
+   ],
+   "host-reservation-identifiers": [
+    "flex-id",
+    "hw-address",
+    "duid",
+    "circuit-id",
+    "client-id"
+   ],
+   "interfaces-config": {
+    "dhcp-socket-type": "udp",
+    "interfaces": [
+     "zz0",
+     "aa0"
+    ]
+   },
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "name": "kea-dhcp4.dhcp4",
+     "output-options": [
+      {
+       "output": "stdout"
+      },
+      {
+       "output": "stderr"
+      }
+     ],
+     "severity": "INFO"
+    },
+    {
+     "name": "kea-dhcp4",
+     "output-options": [
+      {
+       "output": "stdout"
+      }
+     ],
+     "severity": "WARN"
+    }
+   ],
+   "option-data": [
+    {
+     "code": 42,
+     "data": "10.0.0.5"
+    },
+    {
+     "code": 6,
+     "data": "10.0.0.2"
+    },
+    {
+     "code": 15,
+     "data": "example.com"
+    },
+    {
+     "data": "1",
+     "name": "zz-opt",
+     "space": "zzspace"
+    },
+    {
+     "data": "2",
+     "name": "aa-opt",
+     "space": "aaspace"
+    },
+    {
+     "code": 3,
+     "data": "10.0.0.1"
+    }
+   ],
+   "option-def": [
+    {
+     "code": 2,
+     "name": "zz-opt",
+     "space": "zzspace",
+     "type": "uint8"
+    },
+    {
+     "code": 1,
+     "name": "aa-opt",
+     "space": "aaspace",
+     "type": "uint8"
+    },
+    {
+     "code": 252,
+     "name": "bb-opt",
+     "space": "dhcp4",
+     "type": "string"
+    },
+    {
+     "code": 250,
+     "name": "cc-opt",
+     "space": "dhcp4",
+     "type": "string"
+    }
+   ],
+   "reservations": [
+    {
+     "hostname": "g9",
+     "hw-address": "0a:00:00:00:00:09"
+    },
+    {
+     "hostname": "g1",
+     "hw-address": "0a:00:00:00:00:01",
+     "option-data": [
+      {
+       "data": "3",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "4",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 15,
+       "data": "b.example.com"
+      },
+      {
+       "code": 6,
+       "data": "10.0.0.3"
+      }
+     ]
+    }
+   ],
+   "reservations-global": true,
+   "shared-networks": [
+    {
+     "name": "zz-net",
+     "subnet4": [
+      {
+       "id": 30,
+       "subnet": "10.30.0.0/24"
+      },
+      {
+       "id": 20,
+       "subnet": "10.20.0.0/24"
+      }
+     ]
+    },
+    {
+     "name": "aa-net",
+     "option-data": [
+      {
+       "data": "3",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "4",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 15,
+       "data": "b.example.com"
+      },
+      {
+       "code": 6,
+       "data": "10.0.0.3"
+      }
+     ],
+     "subnet4": [
+      {
+       "id": 31,
+       "subnet": "10.31.0.0/24"
+      }
+     ]
+    }
+   ],
+   "subnet4": [
+    {
+     "client-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "evaluate-additional-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "id": 9,
+     "option-data": [
+      {
+       "code": 42,
+       "data": "10.0.0.5"
+      },
+      {
+       "code": 6,
+       "data": "10.0.0.2"
+      },
+      {
+       "code": 15,
+       "data": "example.com"
+      },
+      {
+       "data": "1",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "2",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 3,
+       "data": "10.0.0.1"
+      }
+     ],
+     "pools": [
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "pool": "10.9.0.170-10.9.0.180"
+      },
+      {
+       "option-data": [
+        {
+         "data": "3",
+         "name": "zz-opt",
+         "space": "zzspace"
+        },
+        {
+         "data": "4",
+         "name": "aa-opt",
+         "space": "aaspace"
+        },
+        {
+         "code": 15,
+         "data": "b.example.com"
+        },
+        {
+         "code": 6,
+         "data": "10.0.0.3"
+        }
+       ],
+       "pool": "10.9.0.110-10.9.0.120"
+      }
+     ],
+     "relay": {
+      "ip-addresses": [
+       "10.9.0.9",
+       "10.9.0.2"
+      ]
+     },
+     "reservations": [
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "hw-address": "0b:00:00:00:00:09",
+       "ip-address": "10.9.0.9",
+       "option-data": [
+        {
+         "data": "3",
+         "name": "zz-opt",
+         "space": "zzspace"
+        },
+        {
+         "data": "4",
+         "name": "aa-opt",
+         "space": "aaspace"
+        },
+        {
+         "code": 15,
+         "data": "b.example.com"
+        },
+        {
+         "code": 6,
+         "data": "10.0.0.3"
+        }
+       ]
+      },
+      {
+       "hw-address": "0b:00:00:00:00:01",
+       "ip-address": "10.9.0.1"
+      }
+     ],
+     "subnet": "10.9.0.0/24"
+    },
+    {
+     "id": 4,
+     "subnet": "10.4.0.0/24"
+    }
+   ]
+  }
+ },
+ "dhcp6 3.0": {
+  "got": {
+   "allocator": "iterative",
+   "cache-threshold": 0.25,
+   "calculate-tee-times": true,
+   "client-classes": [
+    {
+     "name": "zz-class",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "4",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 24,
+       "csv-format": true,
+       "data": "b.example.com",
+       "name": "domain-search",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::54",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "3",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "test": "option[16].exists"
+    },
+    {
+     "name": "aa-class",
+     "option-data": [],
+     "test": "option[17].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea6.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "ddns-conflict-resolution-mode": "check-with-dhcid",
+   "ddns-generated-prefix": "myhost",
+   "ddns-override-client-update": false,
+   "ddns-override-no-update": false,
+   "ddns-qualifying-suffix": "",
+   "ddns-replace-client-name": "never",
+   "ddns-send-updates": true,
+   "ddns-update-on-renew": false,
+   "decline-probation-period": 86400,
+   "dhcp-ddns": {
+    "enable-updates": false,
+    "max-queue-size": 1024,
+    "ncr-format": "JSON",
+    "ncr-protocol": "UDP",
+    "sender-ip": "0.0.0.0",
+    "sender-port": 0,
+    "server-ip": "127.0.0.1",
+    "server-port": 53001
+   },
+   "dhcp-queue-control": {
+    "capacity": 64,
+    "enable-queue": false,
+    "queue-type": "kea-ring6"
+   },
+   "dhcp4o6-port": 0,
+   "early-global-reservations-lookup": false,
+   "expired-leases-processing": {
+    "flush-reclaimed-timer-wait-time": 25,
+    "hold-reclaimed-time": 3600,
+    "max-reclaim-leases": 100,
+    "max-reclaim-time": 250,
+    "reclaim-timer-wait-time": 10,
+    "unwarned-reclaim-cycles": 5
+   },
+   "hooks-libraries": [
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_stat_cmds.so"
+    },
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_lease_cmds.so"
+    }
+   ],
+   "host-reservation-identifiers": [
+    "flex-id",
+    "hw-address",
+    "duid"
+   ],
+   "hostname-char-replacement": "",
+   "hostname-char-set": "[^A-Za-z0-9.-]",
+   "interfaces-config": {
+    "interfaces": [
+     "aa0",
+     "zz0"
+    ],
+    "re-detect": true
+   },
+   "ip-reservations-unique": true,
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "debuglevel": 0,
+     "name": "kea-dhcp6.dhcp6",
+     "output-options": [
+      {
+       "flush": true,
+       "output": "stdout",
+       "pattern": ""
+      },
+      {
+       "flush": true,
+       "output": "stderr",
+       "pattern": ""
+      }
+     ],
+     "severity": "INFO"
+    },
+    {
+     "debuglevel": 0,
+     "name": "kea-dhcp6",
+     "output-options": [
+      {
+       "flush": true,
+       "output": "stdout",
+       "pattern": ""
+      }
+     ],
+     "severity": "WARN"
+    }
+   ],
+   "mac-sources": [
+    "ipv6-link-local",
+    "duid",
+    "client-link-addr-option"
+   ],
+   "multi-threading": {
+    "enable-multi-threading": true,
+    "packet-queue-size": 64,
+    "thread-pool-size": 0
+   },
+   "option-data": [
+    {
+     "always-send": false,
+     "code": 1,
+     "csv-format": true,
+     "data": "2",
+     "name": "aa-opt",
+     "never-send": false,
+     "space": "aaspace"
+    },
+    {
+     "always-send": false,
+     "code": 32,
+     "csv-format": true,
+     "data": "600",
+     "name": "information-refresh-time",
+     "never-send": false,
+     "space": "dhcp6"
+    },
+    {
+     "always-send": false,
+     "code": 23,
+     "csv-format": true,
+     "data": "2001:db8::53",
+     "name": "dns-servers",
+     "never-send": false,
+     "space": "dhcp6"
+    },
+    {
+     "always-send": false,
+     "code": 24,
+     "csv-format": true,
+     "data": "example.com",
+     "name": "domain-search",
+     "never-send": false,
+     "space": "dhcp6"
+    },
+    {
+     "always-send": false,
+     "code": 7,
+     "csv-format": true,
+     "data": "10",
+     "name": "preference",
+     "never-send": false,
+     "space": "dhcp6"
+    },
+    {
+     "always-send": false,
+     "code": 2,
+     "csv-format": true,
+     "data": "1",
+     "name": "zz-opt",
+     "never-send": false,
+     "space": "zzspace"
+    }
+   ],
+   "option-def": [
+    {
+     "array": false,
+     "code": 1,
+     "encapsulate": "",
+     "name": "aa-opt",
+     "record-types": "",
+     "space": "aaspace",
+     "type": "uint8"
+    },
+    {
+     "array": false,
+     "code": 252,
+     "encapsulate": "",
+     "name": "bb-opt",
+     "record-types": "",
+     "space": "dhcp6",
+     "type": "string"
+    },
+    {
+     "array": false,
+     "code": 250,
+     "encapsulate": "",
+     "name": "cc-opt",
+     "record-types": "",
+     "space": "dhcp6",
+     "type": "string"
+    },
+    {
+     "array": false,
+     "code": 2,
+     "encapsulate": "",
+     "name": "zz-opt",
+     "record-types": "",
+     "space": "zzspace",
+     "type": "uint8"
+    }
+   ],
+   "parked-packet-limit": 256,
+   "pd-allocator": "iterative",
+   "relay-supplied-options": [
+    "65",
+    "110"
+   ],
+   "reservations": [
+    {
+     "client-classes": [],
+     "duid": "00:03:00:01:0a:00:00:00:00:01",
+     "hostname": "g1",
+     "ip-addresses": [],
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "4",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 24,
+       "csv-format": true,
+       "data": "b.example.com",
+       "name": "domain-search",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::54",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "3",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "prefixes": []
+    },
+    {
+     "client-classes": [],
+     "duid": "00:03:00:01:0a:00:00:00:00:09",
+     "hostname": "g9",
+     "ip-addresses": [],
+     "option-data": [],
+     "prefixes": []
+    }
+   ],
+   "reservations-global": true,
+   "reservations-in-subnet": true,
+   "reservations-lookup-first": false,
+   "reservations-out-of-pool": false,
+   "sanity-checks": {
+    "extended-info-checks": "fix",
+    "lease-checks": "warn"
+   },
+   "server-id": {
+    "enterprise-id": 0,
+    "htype": 1,
+    "identifier": "02AA00000002",
+    "persist": false,
+    "time": 0,
+    "type": "LL"
+   },
+   "server-tag": "",
+   "shared-networks": [
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "aa-net",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "4",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 24,
+       "csv-format": true,
+       "data": "b.example.com",
+       "name": "domain-search",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::54",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "3",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "pd-allocator": "iterative",
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 31,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:31::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "zz-net",
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 20,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:20::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 7200
+      },
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 30,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:30::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    }
+   ],
+   "statistic-default-sample-age": 0,
+   "statistic-default-sample-count": 20,
+   "store-extended-info": false,
+   "subnet6": [
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "id": 4,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "pd-pools": [],
+     "pools": [],
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [],
+     "store-extended-info": false,
+     "subnet": "2001:db8:4::/64",
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "client-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "evaluate-additional-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "id": 9,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "2",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 32,
+       "csv-format": true,
+       "data": "600",
+       "name": "information-refresh-time",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::53",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 24,
+       "csv-format": true,
+       "data": "example.com",
+       "name": "domain-search",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 7,
+       "csv-format": true,
+       "data": "10",
+       "name": "preference",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "1",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "pd-allocator": "iterative",
+     "pd-pools": [
+      {
+       "delegated-len": 56,
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 1,
+         "csv-format": true,
+         "data": "4",
+         "name": "aa-opt",
+         "never-send": false,
+         "space": "aaspace"
+        },
+        {
+         "always-send": false,
+         "code": 24,
+         "csv-format": true,
+         "data": "b.example.com",
+         "name": "domain-search",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 23,
+         "csv-format": true,
+         "data": "2001:db8::54",
+         "name": "dns-servers",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 2,
+         "csv-format": true,
+         "data": "3",
+         "name": "zz-opt",
+         "never-send": false,
+         "space": "zzspace"
+        }
+       ],
+       "prefix": "2001:db8:9100::",
+       "prefix-len": 48
+      },
+      {
+       "delegated-len": 56,
+       "option-data": [],
+       "prefix": "2001:db8:9900::",
+       "prefix-len": 48
+      }
+     ],
+     "pools": [
+      {
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 1,
+         "csv-format": true,
+         "data": "4",
+         "name": "aa-opt",
+         "never-send": false,
+         "space": "aaspace"
+        },
+        {
+         "always-send": false,
+         "code": 24,
+         "csv-format": true,
+         "data": "b.example.com",
+         "name": "domain-search",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 23,
+         "csv-format": true,
+         "data": "2001:db8::54",
+         "name": "dns-servers",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 2,
+         "csv-format": true,
+         "data": "3",
+         "name": "zz-opt",
+         "never-send": false,
+         "space": "zzspace"
+        }
+       ],
+       "pool": "2001:db8:9::110-2001:db8:9::120"
+      },
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "option-data": [],
+       "pool": "2001:db8:9::170-2001:db8:9::180"
+      }
+     ],
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": [
+       "2001:db8:9::9",
+       "2001:db8:9::2"
+      ]
+     },
+     "reservations": [
+      {
+       "client-classes": [],
+       "duid": "00:03:00:01:0b:00:00:00:00:01",
+       "hostname": "",
+       "ip-addresses": [
+        "2001:db8:9::10"
+       ],
+       "option-data": [],
+       "prefixes": []
+      },
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "duid": "00:03:00:01:0b:00:00:00:00:09",
+       "hostname": "",
+       "ip-addresses": [
+        "2001:db8:9::30",
+        "2001:db8:9::20"
+       ],
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 1,
+         "csv-format": true,
+         "data": "4",
+         "name": "aa-opt",
+         "never-send": false,
+         "space": "aaspace"
+        },
+        {
+         "always-send": false,
+         "code": 24,
+         "csv-format": true,
+         "data": "b.example.com",
+         "name": "domain-search",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 23,
+         "csv-format": true,
+         "data": "2001:db8::54",
+         "name": "dns-servers",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 2,
+         "csv-format": true,
+         "data": "3",
+         "name": "zz-opt",
+         "never-send": false,
+         "space": "zzspace"
+        }
+       ],
+       "prefixes": [
+        "2001:db8:9999::/56",
+        "2001:db8:9111::/56"
+       ]
+      }
+     ],
+     "store-extended-info": false,
+     "subnet": "2001:db8:9::/64",
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    }
+   ],
+   "t1-percent": 0.5,
+   "t2-percent": 0.8,
+   "valid-lifetime": 7200
+  },
+  "sent": {
+   "client-classes": [
+    {
+     "name": "zz-class",
+     "option-data": [
+      {
+       "data": "3",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "4",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 24,
+       "data": "b.example.com"
+      },
+      {
+       "code": 23,
+       "data": "2001:db8::54"
+      }
+     ],
+     "test": "option[16].exists"
+    },
+    {
+     "name": "aa-class",
+     "test": "option[17].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea6.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "dhcp-ddns": {
+    "enable-updates": false
+   },
+   "hooks-libraries": [
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_stat_cmds.so"
+    },
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_lease_cmds.so"
+    }
+   ],
+   "host-reservation-identifiers": [
+    "flex-id",
+    "hw-address",
+    "duid"
+   ],
+   "interfaces-config": {
+    "interfaces": [
+     "zz0",
+     "aa0"
+    ]
+   },
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "name": "kea-dhcp6.dhcp6",
+     "output-options": [
+      {
+       "output": "stdout"
+      },
+      {
+       "output": "stderr"
+      }
+     ],
+     "severity": "INFO"
+    },
+    {
+     "name": "kea-dhcp6",
+     "output-options": [
+      {
+       "output": "stdout"
+      }
+     ],
+     "severity": "WARN"
+    }
+   ],
+   "mac-sources": [
+    "ipv6-link-local",
+    "duid",
+    "client-link-addr-option"
+   ],
+   "option-data": [
+    {
+     "code": 32,
+     "data": "600"
+    },
+    {
+     "code": 23,
+     "data": "2001:db8::53"
+    },
+    {
+     "code": 24,
+     "data": "example.com"
+    },
+    {
+     "data": "1",
+     "name": "zz-opt",
+     "space": "zzspace"
+    },
+    {
+     "data": "2",
+     "name": "aa-opt",
+     "space": "aaspace"
+    },
+    {
+     "code": 7,
+     "data": "10"
+    }
+   ],
+   "option-def": [
+    {
+     "code": 2,
+     "name": "zz-opt",
+     "space": "zzspace",
+     "type": "uint8"
+    },
+    {
+     "code": 1,
+     "name": "aa-opt",
+     "space": "aaspace",
+     "type": "uint8"
+    },
+    {
+     "code": 252,
+     "name": "bb-opt",
+     "space": "dhcp6",
+     "type": "string"
+    },
+    {
+     "code": 250,
+     "name": "cc-opt",
+     "space": "dhcp6",
+     "type": "string"
+    }
+   ],
+   "relay-supplied-options": [
+    "110",
+    "65"
+   ],
+   "reservations": [
+    {
+     "duid": "00:03:00:01:0a:00:00:00:00:09",
+     "hostname": "g9"
+    },
+    {
+     "duid": "00:03:00:01:0a:00:00:00:00:01",
+     "hostname": "g1",
+     "option-data": [
+      {
+       "data": "3",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "4",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 24,
+       "data": "b.example.com"
+      },
+      {
+       "code": 23,
+       "data": "2001:db8::54"
+      }
+     ]
+    }
+   ],
+   "reservations-global": true,
+   "server-id": {
+    "htype": 1,
+    "identifier": "02aa00000002",
+    "persist": false,
+    "type": "LL"
+   },
+   "shared-networks": [
+    {
+     "name": "zz-net",
+     "subnet6": [
+      {
+       "id": 30,
+       "subnet": "2001:db8:30::/64"
+      },
+      {
+       "id": 20,
+       "subnet": "2001:db8:20::/64"
+      }
+     ]
+    },
+    {
+     "name": "aa-net",
+     "option-data": [
+      {
+       "data": "3",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "4",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 24,
+       "data": "b.example.com"
+      },
+      {
+       "code": 23,
+       "data": "2001:db8::54"
+      }
+     ],
+     "subnet6": [
+      {
+       "id": 31,
+       "subnet": "2001:db8:31::/64"
+      }
+     ]
+    }
+   ],
+   "subnet6": [
+    {
+     "client-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "evaluate-additional-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "id": 9,
+     "option-data": [
+      {
+       "code": 32,
+       "data": "600"
+      },
+      {
+       "code": 23,
+       "data": "2001:db8::53"
+      },
+      {
+       "code": 24,
+       "data": "example.com"
+      },
+      {
+       "data": "1",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "2",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 7,
+       "data": "10"
+      }
+     ],
+     "pd-pools": [
+      {
+       "delegated-len": 56,
+       "prefix": "2001:db8:9900::",
+       "prefix-len": 48
+      },
+      {
+       "delegated-len": 56,
+       "option-data": [
+        {
+         "data": "3",
+         "name": "zz-opt",
+         "space": "zzspace"
+        },
+        {
+         "data": "4",
+         "name": "aa-opt",
+         "space": "aaspace"
+        },
+        {
+         "code": 24,
+         "data": "b.example.com"
+        },
+        {
+         "code": 23,
+         "data": "2001:db8::54"
+        }
+       ],
+       "prefix": "2001:db8:9100::",
+       "prefix-len": 48
+      }
+     ],
+     "pools": [
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "pool": "2001:db8:9::170-2001:db8:9::180"
+      },
+      {
+       "option-data": [
+        {
+         "data": "3",
+         "name": "zz-opt",
+         "space": "zzspace"
+        },
+        {
+         "data": "4",
+         "name": "aa-opt",
+         "space": "aaspace"
+        },
+        {
+         "code": 24,
+         "data": "b.example.com"
+        },
+        {
+         "code": 23,
+         "data": "2001:db8::54"
+        }
+       ],
+       "pool": "2001:db8:9::110-2001:db8:9::120"
+      }
+     ],
+     "relay": {
+      "ip-addresses": [
+       "2001:db8:9::9",
+       "2001:db8:9::2"
+      ]
+     },
+     "reservations": [
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "duid": "00:03:00:01:0b:00:00:00:00:09",
+       "ip-addresses": [
+        "2001:db8:9::30",
+        "2001:db8:9::20"
+       ],
+       "option-data": [
+        {
+         "data": "3",
+         "name": "zz-opt",
+         "space": "zzspace"
+        },
+        {
+         "data": "4",
+         "name": "aa-opt",
+         "space": "aaspace"
+        },
+        {
+         "code": 24,
+         "data": "b.example.com"
+        },
+        {
+         "code": 23,
+         "data": "2001:db8::54"
+        }
+       ],
+       "prefixes": [
+        "2001:db8:9999::/56",
+        "2001:db8:9111::/56"
+       ]
+      },
+      {
+       "duid": "00:03:00:01:0b:00:00:00:00:01",
+       "ip-addresses": [
+        "2001:db8:9::10"
+       ]
+      }
+     ],
+     "subnet": "2001:db8:9::/64"
+    },
+    {
+     "id": 4,
+     "subnet": "2001:db8:4::/64"
+    }
+   ]
+  }
+ },
+ "dhcp6 3.2": {
+  "got": {
+   "allocator": "iterative",
+   "allow-address-registration": true,
+   "cache-threshold": 0.25,
+   "calculate-tee-times": true,
+   "client-classes": [
+    {
+     "name": "zz-class",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "4",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 24,
+       "csv-format": true,
+       "data": "b.example.com",
+       "name": "domain-search",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::54",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "3",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "test": "option[16].exists"
+    },
+    {
+     "name": "aa-class",
+     "option-data": [],
+     "test": "option[17].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea6.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "ddns-conflict-resolution-mode": "check-with-dhcid",
+   "ddns-generated-prefix": "myhost",
+   "ddns-override-client-update": false,
+   "ddns-override-no-update": false,
+   "ddns-qualifying-suffix": "",
+   "ddns-replace-client-name": "never",
+   "ddns-send-updates": true,
+   "ddns-update-on-renew": false,
+   "decline-probation-period": 86400,
+   "dhcp-ddns": {
+    "enable-updates": false,
+    "max-queue-size": 1024,
+    "ncr-format": "JSON",
+    "ncr-protocol": "UDP",
+    "sender-ip": "0.0.0.0",
+    "sender-port": 0,
+    "server-ip": "127.0.0.1",
+    "server-port": 53001
+   },
+   "dhcp-queue-control": {
+    "capacity": 64,
+    "enable-queue": false,
+    "queue-type": "kea-ring6"
+   },
+   "dhcp4o6-port": 0,
+   "early-global-reservations-lookup": false,
+   "expired-leases-processing": {
+    "flush-reclaimed-timer-wait-time": 25,
+    "hold-reclaimed-time": 3600,
+    "max-reclaim-leases": 100,
+    "max-reclaim-time": 250,
+    "reclaim-timer-wait-time": 10,
+    "unwarned-reclaim-cycles": 5
+   },
+   "hooks-libraries": [
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_stat_cmds.so"
+    },
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_lease_cmds.so"
+    }
+   ],
+   "host-reservation-identifiers": [
+    "flex-id",
+    "hw-address",
+    "duid"
+   ],
+   "hostname-char-replacement": "",
+   "hostname-char-set": "[^A-Za-z0-9.-]",
+   "interfaces-config": {
+    "interfaces": [
+     "aa0",
+     "zz0"
+    ],
+    "re-detect": true
+   },
+   "ip-reservations-unique": true,
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "debuglevel": 0,
+     "name": "kea-dhcp6.dhcp6",
+     "output-options": [
+      {
+       "flush": true,
+       "output": "stdout",
+       "pattern": ""
+      },
+      {
+       "flush": true,
+       "output": "stderr",
+       "pattern": ""
+      }
+     ],
+     "severity": "INFO"
+    },
+    {
+     "debuglevel": 0,
+     "name": "kea-dhcp6",
+     "output-options": [
+      {
+       "flush": true,
+       "output": "stdout",
+       "pattern": ""
+      }
+     ],
+     "severity": "WARN"
+    }
+   ],
+   "mac-sources": [
+    "ipv6-link-local",
+    "duid",
+    "client-link-addr-option"
+   ],
+   "multi-threading": {
+    "enable-multi-threading": true,
+    "packet-queue-size": 64,
+    "thread-pool-size": 0
+   },
+   "option-data": [
+    {
+     "always-send": false,
+     "code": 1,
+     "csv-format": true,
+     "data": "2",
+     "name": "aa-opt",
+     "never-send": false,
+     "space": "aaspace"
+    },
+    {
+     "always-send": false,
+     "code": 32,
+     "csv-format": true,
+     "data": "600",
+     "name": "information-refresh-time",
+     "never-send": false,
+     "space": "dhcp6"
+    },
+    {
+     "always-send": false,
+     "code": 23,
+     "csv-format": true,
+     "data": "2001:db8::53",
+     "name": "dns-servers",
+     "never-send": false,
+     "space": "dhcp6"
+    },
+    {
+     "always-send": false,
+     "code": 24,
+     "csv-format": true,
+     "data": "example.com",
+     "name": "domain-search",
+     "never-send": false,
+     "space": "dhcp6"
+    },
+    {
+     "always-send": false,
+     "code": 7,
+     "csv-format": true,
+     "data": "10",
+     "name": "preference",
+     "never-send": false,
+     "space": "dhcp6"
+    },
+    {
+     "always-send": false,
+     "code": 2,
+     "csv-format": true,
+     "data": "1",
+     "name": "zz-opt",
+     "never-send": false,
+     "space": "zzspace"
+    }
+   ],
+   "option-def": [
+    {
+     "array": false,
+     "code": 1,
+     "encapsulate": "",
+     "name": "aa-opt",
+     "record-types": "",
+     "space": "aaspace",
+     "type": "uint8"
+    },
+    {
+     "array": false,
+     "code": 252,
+     "encapsulate": "",
+     "name": "bb-opt",
+     "record-types": "",
+     "space": "dhcp6",
+     "type": "string"
+    },
+    {
+     "array": false,
+     "code": 250,
+     "encapsulate": "",
+     "name": "cc-opt",
+     "record-types": "",
+     "space": "dhcp6",
+     "type": "string"
+    },
+    {
+     "array": false,
+     "code": 2,
+     "encapsulate": "",
+     "name": "zz-opt",
+     "record-types": "",
+     "space": "zzspace",
+     "type": "uint8"
+    }
+   ],
+   "parked-packet-limit": 256,
+   "pd-allocator": "iterative",
+   "relay-supplied-options": [
+    "65",
+    "110"
+   ],
+   "reservations": [
+    {
+     "client-classes": [],
+     "duid": "00:03:00:01:0a:00:00:00:00:01",
+     "hostname": "g1",
+     "ip-addresses": [],
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "4",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 24,
+       "csv-format": true,
+       "data": "b.example.com",
+       "name": "domain-search",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::54",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "3",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "prefixes": []
+    },
+    {
+     "client-classes": [],
+     "duid": "00:03:00:01:0a:00:00:00:00:09",
+     "hostname": "g9",
+     "ip-addresses": [],
+     "option-data": [],
+     "prefixes": []
+    }
+   ],
+   "reservations-global": true,
+   "reservations-in-subnet": true,
+   "reservations-lookup-first": false,
+   "reservations-out-of-pool": false,
+   "sanity-checks": {
+    "extended-info-checks": "fix",
+    "lease-checks": "warn"
+   },
+   "server-id": {
+    "enterprise-id": 0,
+    "htype": 1,
+    "identifier": "02AA00000002",
+    "persist": false,
+    "time": 0,
+    "type": "LL"
+   },
+   "server-tag": "",
+   "shared-networks": [
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "aa-net",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "4",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 24,
+       "csv-format": true,
+       "data": "b.example.com",
+       "name": "domain-search",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::54",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "3",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "pd-allocator": "iterative",
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 31,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:31::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "zz-net",
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 20,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:20::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 7200
+      },
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 30,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:30::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    }
+   ],
+   "statistic-default-sample-age": 0,
+   "statistic-default-sample-count": 20,
+   "store-extended-info": false,
+   "subnet6": [
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "id": 4,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "pd-pools": [],
+     "pools": [],
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [],
+     "store-extended-info": false,
+     "subnet": "2001:db8:4::/64",
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "client-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "evaluate-additional-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "id": 9,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "2",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 32,
+       "csv-format": true,
+       "data": "600",
+       "name": "information-refresh-time",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::53",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 24,
+       "csv-format": true,
+       "data": "example.com",
+       "name": "domain-search",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 7,
+       "csv-format": true,
+       "data": "10",
+       "name": "preference",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "1",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "pd-allocator": "iterative",
+     "pd-pools": [
+      {
+       "delegated-len": 56,
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 1,
+         "csv-format": true,
+         "data": "4",
+         "name": "aa-opt",
+         "never-send": false,
+         "space": "aaspace"
+        },
+        {
+         "always-send": false,
+         "code": 24,
+         "csv-format": true,
+         "data": "b.example.com",
+         "name": "domain-search",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 23,
+         "csv-format": true,
+         "data": "2001:db8::54",
+         "name": "dns-servers",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 2,
+         "csv-format": true,
+         "data": "3",
+         "name": "zz-opt",
+         "never-send": false,
+         "space": "zzspace"
+        }
+       ],
+       "prefix": "2001:db8:9100::",
+       "prefix-len": 48
+      },
+      {
+       "delegated-len": 56,
+       "option-data": [],
+       "prefix": "2001:db8:9900::",
+       "prefix-len": 48
+      }
+     ],
+     "pools": [
+      {
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 1,
+         "csv-format": true,
+         "data": "4",
+         "name": "aa-opt",
+         "never-send": false,
+         "space": "aaspace"
+        },
+        {
+         "always-send": false,
+         "code": 24,
+         "csv-format": true,
+         "data": "b.example.com",
+         "name": "domain-search",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 23,
+         "csv-format": true,
+         "data": "2001:db8::54",
+         "name": "dns-servers",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 2,
+         "csv-format": true,
+         "data": "3",
+         "name": "zz-opt",
+         "never-send": false,
+         "space": "zzspace"
+        }
+       ],
+       "pool": "2001:db8:9::110-2001:db8:9::120"
+      },
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "option-data": [],
+       "pool": "2001:db8:9::170-2001:db8:9::180"
+      }
+     ],
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": [
+       "2001:db8:9::9",
+       "2001:db8:9::2"
+      ]
+     },
+     "reservations": [
+      {
+       "client-classes": [],
+       "duid": "00:03:00:01:0b:00:00:00:00:01",
+       "hostname": "",
+       "ip-addresses": [
+        "2001:db8:9::10"
+       ],
+       "option-data": [],
+       "prefixes": []
+      },
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "duid": "00:03:00:01:0b:00:00:00:00:09",
+       "hostname": "",
+       "ip-addresses": [
+        "2001:db8:9::30",
+        "2001:db8:9::20"
+       ],
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 1,
+         "csv-format": true,
+         "data": "4",
+         "name": "aa-opt",
+         "never-send": false,
+         "space": "aaspace"
+        },
+        {
+         "always-send": false,
+         "code": 24,
+         "csv-format": true,
+         "data": "b.example.com",
+         "name": "domain-search",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 23,
+         "csv-format": true,
+         "data": "2001:db8::54",
+         "name": "dns-servers",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 2,
+         "csv-format": true,
+         "data": "3",
+         "name": "zz-opt",
+         "never-send": false,
+         "space": "zzspace"
+        }
+       ],
+       "prefixes": [
+        "2001:db8:9999::/56",
+        "2001:db8:9111::/56"
+       ]
+      }
+     ],
+     "store-extended-info": false,
+     "subnet": "2001:db8:9::/64",
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    }
+   ],
+   "t1-percent": 0.5,
+   "t2-percent": 0.8,
+   "valid-lifetime": 7200
+  },
+  "sent": {
+   "client-classes": [
+    {
+     "name": "zz-class",
+     "option-data": [
+      {
+       "data": "3",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "4",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 24,
+       "data": "b.example.com"
+      },
+      {
+       "code": 23,
+       "data": "2001:db8::54"
+      }
+     ],
+     "test": "option[16].exists"
+    },
+    {
+     "name": "aa-class",
+     "test": "option[17].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea6.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "dhcp-ddns": {
+    "enable-updates": false
+   },
+   "hooks-libraries": [
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_stat_cmds.so"
+    },
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_lease_cmds.so"
+    }
+   ],
+   "host-reservation-identifiers": [
+    "flex-id",
+    "hw-address",
+    "duid"
+   ],
+   "interfaces-config": {
+    "interfaces": [
+     "zz0",
+     "aa0"
+    ]
+   },
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "name": "kea-dhcp6.dhcp6",
+     "output-options": [
+      {
+       "output": "stdout"
+      },
+      {
+       "output": "stderr"
+      }
+     ],
+     "severity": "INFO"
+    },
+    {
+     "name": "kea-dhcp6",
+     "output-options": [
+      {
+       "output": "stdout"
+      }
+     ],
+     "severity": "WARN"
+    }
+   ],
+   "mac-sources": [
+    "ipv6-link-local",
+    "duid",
+    "client-link-addr-option"
+   ],
+   "option-data": [
+    {
+     "code": 32,
+     "data": "600"
+    },
+    {
+     "code": 23,
+     "data": "2001:db8::53"
+    },
+    {
+     "code": 24,
+     "data": "example.com"
+    },
+    {
+     "data": "1",
+     "name": "zz-opt",
+     "space": "zzspace"
+    },
+    {
+     "data": "2",
+     "name": "aa-opt",
+     "space": "aaspace"
+    },
+    {
+     "code": 7,
+     "data": "10"
+    }
+   ],
+   "option-def": [
+    {
+     "code": 2,
+     "name": "zz-opt",
+     "space": "zzspace",
+     "type": "uint8"
+    },
+    {
+     "code": 1,
+     "name": "aa-opt",
+     "space": "aaspace",
+     "type": "uint8"
+    },
+    {
+     "code": 252,
+     "name": "bb-opt",
+     "space": "dhcp6",
+     "type": "string"
+    },
+    {
+     "code": 250,
+     "name": "cc-opt",
+     "space": "dhcp6",
+     "type": "string"
+    }
+   ],
+   "relay-supplied-options": [
+    "110",
+    "65"
+   ],
+   "reservations": [
+    {
+     "duid": "00:03:00:01:0a:00:00:00:00:09",
+     "hostname": "g9"
+    },
+    {
+     "duid": "00:03:00:01:0a:00:00:00:00:01",
+     "hostname": "g1",
+     "option-data": [
+      {
+       "data": "3",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "4",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 24,
+       "data": "b.example.com"
+      },
+      {
+       "code": 23,
+       "data": "2001:db8::54"
+      }
+     ]
+    }
+   ],
+   "reservations-global": true,
+   "server-id": {
+    "htype": 1,
+    "identifier": "02aa00000002",
+    "persist": false,
+    "type": "LL"
+   },
+   "shared-networks": [
+    {
+     "name": "zz-net",
+     "subnet6": [
+      {
+       "id": 30,
+       "subnet": "2001:db8:30::/64"
+      },
+      {
+       "id": 20,
+       "subnet": "2001:db8:20::/64"
+      }
+     ]
+    },
+    {
+     "name": "aa-net",
+     "option-data": [
+      {
+       "data": "3",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "4",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 24,
+       "data": "b.example.com"
+      },
+      {
+       "code": 23,
+       "data": "2001:db8::54"
+      }
+     ],
+     "subnet6": [
+      {
+       "id": 31,
+       "subnet": "2001:db8:31::/64"
+      }
+     ]
+    }
+   ],
+   "subnet6": [
+    {
+     "client-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "evaluate-additional-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "id": 9,
+     "option-data": [
+      {
+       "code": 32,
+       "data": "600"
+      },
+      {
+       "code": 23,
+       "data": "2001:db8::53"
+      },
+      {
+       "code": 24,
+       "data": "example.com"
+      },
+      {
+       "data": "1",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "2",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 7,
+       "data": "10"
+      }
+     ],
+     "pd-pools": [
+      {
+       "delegated-len": 56,
+       "prefix": "2001:db8:9900::",
+       "prefix-len": 48
+      },
+      {
+       "delegated-len": 56,
+       "option-data": [
+        {
+         "data": "3",
+         "name": "zz-opt",
+         "space": "zzspace"
+        },
+        {
+         "data": "4",
+         "name": "aa-opt",
+         "space": "aaspace"
+        },
+        {
+         "code": 24,
+         "data": "b.example.com"
+        },
+        {
+         "code": 23,
+         "data": "2001:db8::54"
+        }
+       ],
+       "prefix": "2001:db8:9100::",
+       "prefix-len": 48
+      }
+     ],
+     "pools": [
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "pool": "2001:db8:9::170-2001:db8:9::180"
+      },
+      {
+       "option-data": [
+        {
+         "data": "3",
+         "name": "zz-opt",
+         "space": "zzspace"
+        },
+        {
+         "data": "4",
+         "name": "aa-opt",
+         "space": "aaspace"
+        },
+        {
+         "code": 24,
+         "data": "b.example.com"
+        },
+        {
+         "code": 23,
+         "data": "2001:db8::54"
+        }
+       ],
+       "pool": "2001:db8:9::110-2001:db8:9::120"
+      }
+     ],
+     "relay": {
+      "ip-addresses": [
+       "2001:db8:9::9",
+       "2001:db8:9::2"
+      ]
+     },
+     "reservations": [
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "duid": "00:03:00:01:0b:00:00:00:00:09",
+       "ip-addresses": [
+        "2001:db8:9::30",
+        "2001:db8:9::20"
+       ],
+       "option-data": [
+        {
+         "data": "3",
+         "name": "zz-opt",
+         "space": "zzspace"
+        },
+        {
+         "data": "4",
+         "name": "aa-opt",
+         "space": "aaspace"
+        },
+        {
+         "code": 24,
+         "data": "b.example.com"
+        },
+        {
+         "code": 23,
+         "data": "2001:db8::54"
+        }
+       ],
+       "prefixes": [
+        "2001:db8:9999::/56",
+        "2001:db8:9111::/56"
+       ]
+      },
+      {
+       "duid": "00:03:00:01:0b:00:00:00:00:01",
+       "ip-addresses": [
+        "2001:db8:9::10"
+       ]
+      }
+     ],
+     "subnet": "2001:db8:9::/64"
+    },
+    {
+     "id": 4,
+     "subnet": "2001:db8:4::/64"
+    }
+   ]
+  }
+ },
+ "dhcp6 3.3": {
+  "got": {
+   "allocator": "iterative",
+   "allow-address-registration": true,
+   "cache-threshold": 0.25,
+   "calculate-tee-times": true,
+   "client-classes": [
+    {
+     "name": "zz-class",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "4",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 24,
+       "csv-format": true,
+       "data": "b.example.com",
+       "name": "domain-search",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::54",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "3",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "test": "option[16].exists"
+    },
+    {
+     "name": "aa-class",
+     "option-data": [],
+     "test": "option[17].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea6.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "ddns-conflict-resolution-mode": "check-with-dhcid",
+   "ddns-generated-prefix": "myhost",
+   "ddns-override-client-update": false,
+   "ddns-override-no-update": false,
+   "ddns-qualifying-suffix": "",
+   "ddns-replace-client-name": "never",
+   "ddns-send-updates": true,
+   "ddns-update-on-renew": false,
+   "decline-probation-period": 86400,
+   "dhcp-ddns": {
+    "enable-updates": false,
+    "max-queue-size": 1024,
+    "ncr-format": "JSON",
+    "ncr-protocol": "UDP",
+    "sender-ip": "0.0.0.0",
+    "sender-port": 0,
+    "server-ip": "127.0.0.1",
+    "server-port": 53001
+   },
+   "dhcp-queue-control": {
+    "capacity": 64,
+    "enable-queue": false,
+    "queue-type": "kea-ring6"
+   },
+   "dhcp4o6-port": 0,
+   "early-global-reservations-lookup": false,
+   "expired-leases-processing": {
+    "flush-reclaimed-timer-wait-time": 25,
+    "hold-reclaimed-time": 3600,
+    "max-reclaim-leases": 100,
+    "max-reclaim-time": 250,
+    "reclaim-timer-wait-time": 10,
+    "unwarned-reclaim-cycles": 5
+   },
+   "hooks-libraries": [
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_stat_cmds.so"
+    },
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_lease_cmds.so"
+    }
+   ],
+   "host-reservation-identifiers": [
+    "flex-id",
+    "hw-address",
+    "duid"
+   ],
+   "hostname-char-replacement": "",
+   "hostname-char-set": "[^A-Za-z0-9.-]",
+   "interfaces-config": {
+    "interfaces": [
+     "aa0",
+     "zz0"
+    ],
+    "re-detect": true
+   },
+   "ip-reservations-unique": true,
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "debuglevel": 0,
+     "name": "kea-dhcp6.dhcp6",
+     "output-options": [
+      {
+       "flush": true,
+       "output": "stdout",
+       "pattern": ""
+      },
+      {
+       "flush": true,
+       "output": "stderr",
+       "pattern": ""
+      }
+     ],
+     "severity": "INFO"
+    },
+    {
+     "debuglevel": 0,
+     "name": "kea-dhcp6",
+     "output-options": [
+      {
+       "flush": true,
+       "output": "stdout",
+       "pattern": ""
+      }
+     ],
+     "severity": "WARN"
+    }
+   ],
+   "mac-sources": [
+    "ipv6-link-local",
+    "duid",
+    "client-link-addr-option"
+   ],
+   "multi-threading": {
+    "enable-multi-threading": true,
+    "packet-queue-size": 64,
+    "thread-pool-size": 0
+   },
+   "option-data": [
+    {
+     "always-send": false,
+     "code": 1,
+     "csv-format": true,
+     "data": "2",
+     "name": "aa-opt",
+     "never-send": false,
+     "space": "aaspace"
+    },
+    {
+     "always-send": false,
+     "code": 32,
+     "csv-format": true,
+     "data": "600",
+     "name": "information-refresh-time",
+     "never-send": false,
+     "space": "dhcp6"
+    },
+    {
+     "always-send": false,
+     "code": 23,
+     "csv-format": true,
+     "data": "2001:db8::53",
+     "name": "dns-servers",
+     "never-send": false,
+     "space": "dhcp6"
+    },
+    {
+     "always-send": false,
+     "code": 24,
+     "csv-format": true,
+     "data": "example.com",
+     "name": "domain-search",
+     "never-send": false,
+     "space": "dhcp6"
+    },
+    {
+     "always-send": false,
+     "code": 7,
+     "csv-format": true,
+     "data": "10",
+     "name": "preference",
+     "never-send": false,
+     "space": "dhcp6"
+    },
+    {
+     "always-send": false,
+     "code": 2,
+     "csv-format": true,
+     "data": "1",
+     "name": "zz-opt",
+     "never-send": false,
+     "space": "zzspace"
+    }
+   ],
+   "option-def": [
+    {
+     "array": false,
+     "code": 1,
+     "encapsulate": "",
+     "name": "aa-opt",
+     "record-types": "",
+     "space": "aaspace",
+     "type": "uint8"
+    },
+    {
+     "array": false,
+     "code": 252,
+     "encapsulate": "",
+     "name": "bb-opt",
+     "record-types": "",
+     "space": "dhcp6",
+     "type": "string"
+    },
+    {
+     "array": false,
+     "code": 250,
+     "encapsulate": "",
+     "name": "cc-opt",
+     "record-types": "",
+     "space": "dhcp6",
+     "type": "string"
+    },
+    {
+     "array": false,
+     "code": 2,
+     "encapsulate": "",
+     "name": "zz-opt",
+     "record-types": "",
+     "space": "zzspace",
+     "type": "uint8"
+    }
+   ],
+   "parked-packet-limit": 256,
+   "pd-allocator": "iterative",
+   "relay-supplied-options": [
+    "65",
+    "110"
+   ],
+   "reservations": [
+    {
+     "client-classes": [],
+     "duid": "00:03:00:01:0a:00:00:00:00:01",
+     "hostname": "g1",
+     "ip-addresses": [],
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "4",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 24,
+       "csv-format": true,
+       "data": "b.example.com",
+       "name": "domain-search",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::54",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "3",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "prefixes": []
+    },
+    {
+     "client-classes": [],
+     "duid": "00:03:00:01:0a:00:00:00:00:09",
+     "hostname": "g9",
+     "ip-addresses": [],
+     "option-data": [],
+     "prefixes": []
+    }
+   ],
+   "reservations-global": true,
+   "reservations-in-subnet": true,
+   "reservations-lookup-first": false,
+   "reservations-out-of-pool": false,
+   "sanity-checks": {
+    "extended-info-checks": "fix",
+    "lease-checks": "warn"
+   },
+   "server-id": {
+    "enterprise-id": 0,
+    "htype": 1,
+    "identifier": "02AA00000002",
+    "persist": false,
+    "time": 0,
+    "type": "LL"
+   },
+   "server-tag": "",
+   "shared-networks": [
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "aa-net",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "4",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 24,
+       "csv-format": true,
+       "data": "b.example.com",
+       "name": "domain-search",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::54",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "3",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "pd-allocator": "iterative",
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 31,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:31::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "zz-net",
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 20,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:20::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 7200
+      },
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 30,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:30::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    }
+   ],
+   "statistic-default-sample-age": 0,
+   "statistic-default-sample-count": 20,
+   "store-extended-info": false,
+   "subnet6": [
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "id": 4,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "pd-pools": [],
+     "pools": [],
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [],
+     "store-extended-info": false,
+     "subnet": "2001:db8:4::/64",
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "client-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "evaluate-additional-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "id": 9,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 1,
+       "csv-format": true,
+       "data": "2",
+       "name": "aa-opt",
+       "never-send": false,
+       "space": "aaspace"
+      },
+      {
+       "always-send": false,
+       "code": 32,
+       "csv-format": true,
+       "data": "600",
+       "name": "information-refresh-time",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::53",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 24,
+       "csv-format": true,
+       "data": "example.com",
+       "name": "domain-search",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 7,
+       "csv-format": true,
+       "data": "10",
+       "name": "preference",
+       "never-send": false,
+       "space": "dhcp6"
+      },
+      {
+       "always-send": false,
+       "code": 2,
+       "csv-format": true,
+       "data": "1",
+       "name": "zz-opt",
+       "never-send": false,
+       "space": "zzspace"
+      }
+     ],
+     "pd-allocator": "iterative",
+     "pd-pools": [
+      {
+       "delegated-len": 56,
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 1,
+         "csv-format": true,
+         "data": "4",
+         "name": "aa-opt",
+         "never-send": false,
+         "space": "aaspace"
+        },
+        {
+         "always-send": false,
+         "code": 24,
+         "csv-format": true,
+         "data": "b.example.com",
+         "name": "domain-search",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 23,
+         "csv-format": true,
+         "data": "2001:db8::54",
+         "name": "dns-servers",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 2,
+         "csv-format": true,
+         "data": "3",
+         "name": "zz-opt",
+         "never-send": false,
+         "space": "zzspace"
+        }
+       ],
+       "prefix": "2001:db8:9100::",
+       "prefix-len": 48
+      },
+      {
+       "delegated-len": 56,
+       "option-data": [],
+       "prefix": "2001:db8:9900::",
+       "prefix-len": 48
+      }
+     ],
+     "pools": [
+      {
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 1,
+         "csv-format": true,
+         "data": "4",
+         "name": "aa-opt",
+         "never-send": false,
+         "space": "aaspace"
+        },
+        {
+         "always-send": false,
+         "code": 24,
+         "csv-format": true,
+         "data": "b.example.com",
+         "name": "domain-search",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 23,
+         "csv-format": true,
+         "data": "2001:db8::54",
+         "name": "dns-servers",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 2,
+         "csv-format": true,
+         "data": "3",
+         "name": "zz-opt",
+         "never-send": false,
+         "space": "zzspace"
+        }
+       ],
+       "pool": "2001:db8:9::110-2001:db8:9::120"
+      },
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "option-data": [],
+       "pool": "2001:db8:9::170-2001:db8:9::180"
+      }
+     ],
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": [
+       "2001:db8:9::9",
+       "2001:db8:9::2"
+      ]
+     },
+     "reservations": [
+      {
+       "client-classes": [],
+       "duid": "00:03:00:01:0b:00:00:00:00:01",
+       "hostname": "",
+       "ip-addresses": [
+        "2001:db8:9::10"
+       ],
+       "option-data": [],
+       "prefixes": []
+      },
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "duid": "00:03:00:01:0b:00:00:00:00:09",
+       "hostname": "",
+       "ip-addresses": [
+        "2001:db8:9::30",
+        "2001:db8:9::20"
+       ],
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 1,
+         "csv-format": true,
+         "data": "4",
+         "name": "aa-opt",
+         "never-send": false,
+         "space": "aaspace"
+        },
+        {
+         "always-send": false,
+         "code": 24,
+         "csv-format": true,
+         "data": "b.example.com",
+         "name": "domain-search",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 23,
+         "csv-format": true,
+         "data": "2001:db8::54",
+         "name": "dns-servers",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 2,
+         "csv-format": true,
+         "data": "3",
+         "name": "zz-opt",
+         "never-send": false,
+         "space": "zzspace"
+        }
+       ],
+       "prefixes": [
+        "2001:db8:9999::/56",
+        "2001:db8:9111::/56"
+       ]
+      }
+     ],
+     "store-extended-info": false,
+     "subnet": "2001:db8:9::/64",
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    }
+   ],
+   "t1-percent": 0.5,
+   "t2-percent": 0.8,
+   "valid-lifetime": 7200
+  },
+  "sent": {
+   "client-classes": [
+    {
+     "name": "zz-class",
+     "option-data": [
+      {
+       "data": "3",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "4",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 24,
+       "data": "b.example.com"
+      },
+      {
+       "code": 23,
+       "data": "2001:db8::54"
+      }
+     ],
+     "test": "option[16].exists"
+    },
+    {
+     "name": "aa-class",
+     "test": "option[17].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea6.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "dhcp-ddns": {
+    "enable-updates": false
+   },
+   "hooks-libraries": [
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_stat_cmds.so"
+    },
+    {
+     "library": "/usr/lib/x86_64-linux-gnu/kea/hooks/libdhcp_lease_cmds.so"
+    }
+   ],
+   "host-reservation-identifiers": [
+    "flex-id",
+    "hw-address",
+    "duid"
+   ],
+   "interfaces-config": {
+    "interfaces": [
+     "zz0",
+     "aa0"
+    ]
+   },
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "name": "kea-dhcp6.dhcp6",
+     "output-options": [
+      {
+       "output": "stdout"
+      },
+      {
+       "output": "stderr"
+      }
+     ],
+     "severity": "INFO"
+    },
+    {
+     "name": "kea-dhcp6",
+     "output-options": [
+      {
+       "output": "stdout"
+      }
+     ],
+     "severity": "WARN"
+    }
+   ],
+   "mac-sources": [
+    "ipv6-link-local",
+    "duid",
+    "client-link-addr-option"
+   ],
+   "option-data": [
+    {
+     "code": 32,
+     "data": "600"
+    },
+    {
+     "code": 23,
+     "data": "2001:db8::53"
+    },
+    {
+     "code": 24,
+     "data": "example.com"
+    },
+    {
+     "data": "1",
+     "name": "zz-opt",
+     "space": "zzspace"
+    },
+    {
+     "data": "2",
+     "name": "aa-opt",
+     "space": "aaspace"
+    },
+    {
+     "code": 7,
+     "data": "10"
+    }
+   ],
+   "option-def": [
+    {
+     "code": 2,
+     "name": "zz-opt",
+     "space": "zzspace",
+     "type": "uint8"
+    },
+    {
+     "code": 1,
+     "name": "aa-opt",
+     "space": "aaspace",
+     "type": "uint8"
+    },
+    {
+     "code": 252,
+     "name": "bb-opt",
+     "space": "dhcp6",
+     "type": "string"
+    },
+    {
+     "code": 250,
+     "name": "cc-opt",
+     "space": "dhcp6",
+     "type": "string"
+    }
+   ],
+   "relay-supplied-options": [
+    "110",
+    "65"
+   ],
+   "reservations": [
+    {
+     "duid": "00:03:00:01:0a:00:00:00:00:09",
+     "hostname": "g9"
+    },
+    {
+     "duid": "00:03:00:01:0a:00:00:00:00:01",
+     "hostname": "g1",
+     "option-data": [
+      {
+       "data": "3",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "4",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 24,
+       "data": "b.example.com"
+      },
+      {
+       "code": 23,
+       "data": "2001:db8::54"
+      }
+     ]
+    }
+   ],
+   "reservations-global": true,
+   "server-id": {
+    "htype": 1,
+    "identifier": "02aa00000002",
+    "persist": false,
+    "type": "LL"
+   },
+   "shared-networks": [
+    {
+     "name": "zz-net",
+     "subnet6": [
+      {
+       "id": 30,
+       "subnet": "2001:db8:30::/64"
+      },
+      {
+       "id": 20,
+       "subnet": "2001:db8:20::/64"
+      }
+     ]
+    },
+    {
+     "name": "aa-net",
+     "option-data": [
+      {
+       "data": "3",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "4",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 24,
+       "data": "b.example.com"
+      },
+      {
+       "code": 23,
+       "data": "2001:db8::54"
+      }
+     ],
+     "subnet6": [
+      {
+       "id": 31,
+       "subnet": "2001:db8:31::/64"
+      }
+     ]
+    }
+   ],
+   "subnet6": [
+    {
+     "client-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "evaluate-additional-classes": [
+      "zz-class",
+      "aa-class"
+     ],
+     "id": 9,
+     "option-data": [
+      {
+       "code": 32,
+       "data": "600"
+      },
+      {
+       "code": 23,
+       "data": "2001:db8::53"
+      },
+      {
+       "code": 24,
+       "data": "example.com"
+      },
+      {
+       "data": "1",
+       "name": "zz-opt",
+       "space": "zzspace"
+      },
+      {
+       "data": "2",
+       "name": "aa-opt",
+       "space": "aaspace"
+      },
+      {
+       "code": 7,
+       "data": "10"
+      }
+     ],
+     "pd-pools": [
+      {
+       "delegated-len": 56,
+       "prefix": "2001:db8:9900::",
+       "prefix-len": 48
+      },
+      {
+       "delegated-len": 56,
+       "option-data": [
+        {
+         "data": "3",
+         "name": "zz-opt",
+         "space": "zzspace"
+        },
+        {
+         "data": "4",
+         "name": "aa-opt",
+         "space": "aaspace"
+        },
+        {
+         "code": 24,
+         "data": "b.example.com"
+        },
+        {
+         "code": 23,
+         "data": "2001:db8::54"
+        }
+       ],
+       "prefix": "2001:db8:9100::",
+       "prefix-len": 48
+      }
+     ],
+     "pools": [
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "pool": "2001:db8:9::170-2001:db8:9::180"
+      },
+      {
+       "option-data": [
+        {
+         "data": "3",
+         "name": "zz-opt",
+         "space": "zzspace"
+        },
+        {
+         "data": "4",
+         "name": "aa-opt",
+         "space": "aaspace"
+        },
+        {
+         "code": 24,
+         "data": "b.example.com"
+        },
+        {
+         "code": 23,
+         "data": "2001:db8::54"
+        }
+       ],
+       "pool": "2001:db8:9::110-2001:db8:9::120"
+      }
+     ],
+     "relay": {
+      "ip-addresses": [
+       "2001:db8:9::9",
+       "2001:db8:9::2"
+      ]
+     },
+     "reservations": [
+      {
+       "client-classes": [
+        "zz-class",
+        "aa-class"
+       ],
+       "duid": "00:03:00:01:0b:00:00:00:00:09",
+       "ip-addresses": [
+        "2001:db8:9::30",
+        "2001:db8:9::20"
+       ],
+       "option-data": [
+        {
+         "data": "3",
+         "name": "zz-opt",
+         "space": "zzspace"
+        },
+        {
+         "data": "4",
+         "name": "aa-opt",
+         "space": "aaspace"
+        },
+        {
+         "code": 24,
+         "data": "b.example.com"
+        },
+        {
+         "code": 23,
+         "data": "2001:db8::54"
+        }
+       ],
+       "prefixes": [
+        "2001:db8:9999::/56",
+        "2001:db8:9111::/56"
+       ]
+      },
+      {
+       "duid": "00:03:00:01:0b:00:00:00:00:01",
+       "ip-addresses": [
+        "2001:db8:9::10"
+       ]
+      }
+     ],
+     "subnet": "2001:db8:9::/64"
+    },
+    {
+     "id": 4,
+     "subnet": "2001:db8:4::/64"
+    }
+   ]
+  }
+ }
+}

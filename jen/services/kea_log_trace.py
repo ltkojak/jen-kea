@@ -575,6 +575,9 @@ def problem_events(lines: list[str]) -> list[dict]:
         if kind == "nak" and event["tid"]:
             seen = naks.get((mac, event["tid"]))
             if seen is not None:
+                seen.setdefault("also", []).append(
+                    ts
+                )  # (Q288, MC) the event begins here when its first line has left the tail
                 if ip and not seen["ip"]:
                     seen["ip"] = ip
                 if event["subnet_id"] is not None and seen.get("subnet_id") is None:

@@ -170,9 +170,12 @@ def live_server(fake_kea):
     _ensure_kea_schema()
 
     from jen.config import app_config
-    from jen.models.db import reset_pools
+    from jen.models.db import init_jen_db, reset_pools
 
     reset_pools()
+    # (Q288) the tables come BEFORE the first config write below: in a run that also collects the unit tests the identity guard is
+    # already registered, and it refuses a change to where a Kea is reached while Jen's settings cannot be read (no `settings` table yet).
+    init_jen_db()
 
     # v5.57.1 (Q74), widened v5.60.1 (Q89) — EVERY bundled plugin enabled
     # for this whole suite (not just test_mobile.py) so their pages, nav
@@ -225,9 +228,6 @@ def live_server(fake_kea):
     # whole point of this suite is exercising the real page, CSRF token
     # included.
 
-    from jen.models.db import init_jen_db
-
-    init_jen_db()
     _seed_users()
     if DATASET == "demo":
         from jen.models.db import jen_db

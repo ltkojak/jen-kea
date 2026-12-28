@@ -611,7 +611,10 @@ class TestTheRestoreRouteIsHeldToItsSiblingsGate:
         assert any(i.get("category") == "config-restart-failed" for i in banner["incidents"])
         # derived: Health's "direct-socket changes are proved" row carries it as a stopped daemon (fail, not warn)
         row = health._direct_socket_recovery({})
-        assert row.status == "fail" and "config-restart-failed" in row.detail, (row.status, row.detail)
+        assert row.status == "fail" and "Kea did not restart on a configuration Jen wrote" in row.detail, (
+            row.status,
+            row.detail,
+        )
         # a second failed restore refreshes the same incident, it does not stack
         logged_in_client.post(f"/servers/{_HSID}/config-history/{rid}/restore", follow_redirects=True)
         assert len([i for i in kea_changeset.recovery_incidents() if i.get("category") == "config-restart-failed"]) == 1

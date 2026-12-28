@@ -1091,8 +1091,20 @@ class TestTheModuleIsTheOneSender:
     def test_the_vector_is_reached_only_through_the_walk_that_names_a_path(self):
         # (Q284, S3) `_is_the_change` asks the vector too, and it only NARROWS what a settlement may finish: with no vector the answer is "Jen cannot tell", and nothing is written on the
         # vector's word that Kea's answer to a `config-set` did not allow first
-        assert self._callers("defaults_for") == ["kea_api_config:_is_the_change", "kea_api_config:compare"]
+        # (Q288, LJ) `_servers_differ` asks it too, for an import into a server read over the API beside one read from its file: `import_compare` leaves out a key only the API server has when
+        # `is_default` says Kea wrote it out by itself (its path in the vector AND its value a default), so that what Kea writes into its own reply is no difference between the two
+        assert self._callers("defaults_for") == [
+            "kea_api_config:_is_the_change",
+            "kea_api_config:compare",
+            "subnets:_servers_differ",
+        ]
         assert self._callers("load_vector") == ["kea_api_config:defaults_for"]
+        # (Q288, LJ) and the one test of "is this a default" has one definition: the reverse walk and the import's comparison of two servers
+        assert self._callers("is_default") == [
+            "import_compare:_same",
+            "kea_api_config:_lacks",
+            "kea_api_config:is_default",
+        ]
 
     def test_the_module_has_no_ssh_import_and_posts_only_through_kea_command(self):
         tree = ast.parse((ROOT / "jen/services/kea_api_config.py").read_text(encoding="utf-8"))
@@ -1112,6 +1124,7 @@ class TestTheModuleIsTheOneSender:
             "jen.services.secret_keys.is_secret_key",  # the ONE definition of a secret key name: the compare prints a path, never a value under one (LEAK-001)
             "jen.services.secret_keys.without_credentials",  # (Q221, AE12; Q241, AZ2) the ONE definition of a value as a page may show it: a leaf the compare prints carries no password, no query value and nothing after a `#`; a pure module
             "jen.services.config_revisions",
+            "jen.services.dhcp_options",  # (Q288, join j2) what Kea does not report back (`unreported`); a pure module that opens nothing
             "jen.services.kea",
             "jen.services.kea_config_edit",  # (Q269, BR4) the ONE reading of a reservation's identifier as bytes; a pure module that opens nothing
             "jen.services.kea_host",
@@ -1577,7 +1590,7 @@ class TestQ216TheRegister:
         # the file omits Kea's written-out defaults AT their default values, as a file Jen authored does (Q217: the reverse compare is real now, so "the defaults" are the shipped vector's; Q218 D1:
         # a scalar is a default only at the value the daemon wrote out)
         file_cfg = {
-            "Dhcp4": {k: v for k, v in fake.running.items() if not api._is_default(k, v, shipped, (fake.running,))}
+            "Dhcp4": {k: v for k, v in fake.running.items() if not api.is_default(k, v, shipped, (fake.running,))}
         }
         monkeypatch.setattr(host, "read_config_versioned", lambda *a, **k: (copy.deepcopy(file_cfg), "r" * 64))
         server = {**server, "ssh_host": "10.0.0.7", "config_transport": "api"}
@@ -1679,7 +1692,7 @@ class TestTheHostsDeadlineIsRespected:
 
 def _expands(section):
     """What Kea does to what it is given (docs/ARCHITECTURE.md 3.17, row 08): defaults written into every subnet. (Q284, S3) And into the section, as Kea does: a subnet's `t1-percent` and
-    `allocator` are the section's own, which is how the reverse walk (`_is_default`) knows them for defaults - the stand-in wrote them into the subnets alone, which no Kea does."""
+    `allocator` are the section's own, which is how the reverse walk (`is_default`) knows them for defaults - the stand-in wrote them into the subnets alone, which no Kea does."""
     out = copy.deepcopy(section)
     out.setdefault("t1-percent", 0.5)
     out.setdefault("allocator", "iterative")
@@ -2321,8 +2334,8 @@ class TestTheRecordIsAPreconditionOfTheSendAndOfOk:
 
 
 class TestAStoreThatRaisesAtStepThreeIsUnreadable:
-    """Q219 BI2 c (AD9): the pending record's write RAISING is the same refusal as one that answers None - `unreadable`, nothing sent - never an exception out of `apply`, and the two routes that call `apply` directly (the restore
-    and the import) answer the sentence, not a 500."""
+    """Q219 BI2 c (AD9): the pending record's write RAISING is the same refusal as one that answers None - `unreadable`, nothing sent - never an exception out of `apply`, and the one route that calls `apply` directly (the
+    restore) answers the sentence, not a 500. (Q288, MQ) The import goes through the change set, which answers a raise as a line of its own."""
 
     def test_a_store_that_raises_at_step_three_is_the_same_refusal(self, fake, server, store, monkeypatch):
         """Q219 BI2 c (AD9): `record` RAISING is `unreadable` with nothing sent, never an exception out of `apply`."""
@@ -2337,10 +2350,44 @@ class TestAStoreThatRaisesAtStepThreeIsUnreadable:
         assert not out["ok"] and out["code"] == "unreadable" and "nothing was sent" in out["detail"]
         assert not any(c in fake.commands for c in ("config-set", "config-write"))
 
-    def test_the_two_routes_that_call_apply_directly_catch_the_unreadable_store(self):
-        for rel in ("jen/routes/servers.py", "jen/routes/subnets.py"):
-            source = (ROOT / rel).read_text(encoding="utf-8")
-            assert "RevisionStoreUnreadable" in source and "unreadable_sentence(" in source, rel
+    def test_the_callers_of_apply_outside_the_module_answer_an_unreadable_store(self):
+        """Over the whole of `jen/` and `plugins/`: the restore calls `apply` itself and catches the store's error; the change set hands `apply` to `_safe`, which answers any raise. A third
+        caller fails here until it says which of the two it is."""
+        callers: dict[str, list] = {}
+        for base in ("jen", "plugins"):
+            for path in sorted((ROOT / base).rglob("*.py")):
+                tree = ast.parse(path.read_text(encoding="utf-8"))
+                wrapped = {
+                    id(node.args[0])
+                    for node in ast.walk(tree)
+                    if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "_safe" and node.args
+                }
+                for node in ast.walk(tree):
+                    if (
+                        isinstance(node, ast.Attribute)
+                        and node.attr == "apply"
+                        and isinstance(node.value, ast.Name)
+                        and node.value.id in ("__api", "_api", "api", "kea_api_config")
+                    ):
+                        callers.setdefault(path.relative_to(ROOT).as_posix(), []).append(id(node) in wrapped)
+        assert callers == {"jen/routes/servers.py": [False], "jen/services/kea_changeset.py": [True]}
+        source = (ROOT / "jen/routes/servers.py").read_text(encoding="utf-8")
+        assert "RevisionStoreUnreadable" in source and "unreadable_sentence(" in source
+
+    def test_the_change_set_answers_a_store_that_cannot_be_read(self, fake, server, store, monkeypatch):
+        """(Q288, MQ) The import's path: the change set says which server's record cannot be read, and nothing is sent."""
+        from jen.services import kea_changeset
+
+        def boom(*a, **k):
+            raise api._rev.RevisionStoreUnreadable("the database went away")
+
+        monkeypatch.setattr(api._rev, "pending", boom)
+        fake.commands.clear()
+        out = kea_changeset.apply_change(
+            "dhcp4", None, "an import", servers=[server], candidate_for=lambda s, c: (_candidate(c), "ok")
+        )
+        assert out.status == "aborted" and out.last_code == "unreadable", out.lines
+        assert not any(c in fake.commands for c in ("config-set", "config-write"))
 
 
 class TestARestoreOverALivePendingChangeIsRefused:
@@ -2629,12 +2676,12 @@ VECTOR_MODES = ["shipped", "absent", "everything-is-a-default"]
 
 @pytest.fixture(params=VECTOR_MODES)
 def vector_mode(request, monkeypatch):
-    """Q219: every world below runs three times - with the shipped vector, with NO vector (`load_vector` answers nothing) and with `_is_default` answering True for everything (beta.4's worst case): the
+    """Q219: every world below runs three times - with the shipped vector, with NO vector (`load_vector` answers nothing) and with `is_default` answering True for everything (beta.4's worst case): the
     verdicts and the write counts are the same in all three, because the vector decides nothing. (Only the PATH in a sentence may differ.)"""
     if request.param == "absent":
         monkeypatch.setattr(api, "load_vector", lambda version, directory=None: (None, ""))
     elif request.param == "everything-is-a-default":
-        monkeypatch.setattr(api, "_is_default", lambda *a, **k: True)
+        monkeypatch.setattr(api, "is_default", lambda *a, **k: True)
     return request.param
 
 

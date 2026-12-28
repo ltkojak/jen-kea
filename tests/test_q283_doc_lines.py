@@ -11,7 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 class TestTheUpgradePageSaysWhatToDoWithAnEscapeTypedByHand:
     def test_the_line_is_in_the_paragraph_of_the_escaped_commas(self):
-        text = (ROOT / "docs" / "upgrading.md").read_text(encoding="utf-8")
+        text = (ROOT / "docs" / "release-history" / "upgrading-7.3.0-to-7.4.0.md").read_text(encoding="utf-8")
         paragraph = next(
             p for p in text.split("\n\n") if p.startswith("**A text option is written with its commas escaped.**")
         )

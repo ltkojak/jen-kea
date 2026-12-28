@@ -888,6 +888,21 @@ def _select_subnet6(cfg: dict, client: dict, members: dict, kea_said, visible, s
                 if str(_inherited(s, networks.get(name), "interface-id") or "").encode() == interface_id
                 and _inherited(s, networks.get(name), "interface-id")
             ]
+            if visible is not None and not any(_shown(s.get("id"), visible) for s, _, _ in matching):
+                # (Q288, MT) an interface-id that no subnet the caller sees has: whether a hidden one has it is what a guess would read (the answer from the
+                # link-address when nobody has it, "no subnet you can see" when a hidden one does), so it is "cannot tell" either way, and nothing past it
+                # is read. `reached` keeps `select_subnet6` from replacing this answer with the one for a packet that leads nowhere.
+                seen["reached"] = True
+                return {
+                    "subnet": None,
+                    "network": None,
+                    "rule": "",
+                    "state": "unknown",
+                    "cannot": True,
+                    "detail": f"{CANNOT_TELL} which subnet Kea selects: no subnet you can see has the interface-id the relay sent, and "
+                    "Jen does not say whether one you cannot see has it.",
+                    "considered": considered,
+                }
             found = first(
                 matching,
                 "interface-id",

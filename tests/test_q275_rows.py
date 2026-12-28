@@ -20,12 +20,12 @@ def _read(*parts):
 
 class TestThe732NotesAboutPillowAreCorrected:
     def test_the_upgrading_page_says_an_updated_install_has_no_pillow(self):
-        text = _read("docs", "upgrading.md")
+        text = _read("docs", "release-history", "upgrading-7.3.0-to-7.4.0.md")
         assert "An install that is updated has no Pillow either: each release gets a new virtualenv." in text
         assert "there is nothing to uninstall" in text
 
     def test_the_upgrading_page_no_longer_tells_anyone_to_uninstall_it(self):
-        text = _read("docs", "upgrading.md")
+        text = _read("docs", "release-history", "upgrading-7.3.0-to-7.4.0.md")
         assert "removes it if you want it gone" not in text
         assert "keeps the copy it has" not in text
 

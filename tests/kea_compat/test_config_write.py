@@ -799,7 +799,7 @@ def _inherited_scalar_paths(value, path="", chain=(), out=None):
 def _agreed_scalars(observed, inherited=frozenset()):
     """`scalars` for the vector (Q218 D1, Q219 BI1 g): the value the daemon wrote out for a path, kept only when every recording that saw the path saw the SAME value AND the path is not an inherited one
     in ANY recording (`_inherited_scalar_paths`) - a value that depends on the configuration (a subnet's `valid-lifetime` is the global one) is contextual, and the product judges it by the scope above
-    it instead (`kea_api_config._is_default`). Returns `(scalars, contextual_paths)`: the vector itself carries no inherited value."""
+    it instead (`kea_api_config.is_default`). Returns `(scalars, contextual_paths)`: the vector itself carries no inherited value."""
     scalars, contextual = {}, []
     for path in sorted(observed):
         values = observed[path]
@@ -883,6 +883,16 @@ def _rich_candidate(authored):
             ],
         }
     ]
+    # (Q288, MA) the BARE forms, so what Kea writes into an object that said nothing is recorded too: an option definition, global reservations (one bare, one with an option), a client class with no
+    # option, a subnet with no pool at the top and in a shared network, and a shared network with no option
+    rich["option-def"] = [{"name": "compat-opt", "code": 250, "space": "dhcp4", "type": "string"}]
+    rich["reservations"] = [
+        {"hw-address": "aa:bb:cc:dd:ee:98"},
+        {"hw-address": "aa:bb:cc:dd:ee:99", "option-data": [{"name": "domain-name-servers", "data": "10.98.0.57"}]},
+    ]
+    rich["client-classes"].append({"name": "compat-bare", "test": "option[61].exists"})
+    rich["subnet4"].append({"id": 96, "subnet": "10.96.0.0/24"})
+    rich["shared-networks"].append({"name": "compat-bare-net", "subnet4": [{"id": 99, "subnet": "10.94.0.0/24"}]})
     return rich
 
 

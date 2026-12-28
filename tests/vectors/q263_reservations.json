@@ -4236,9 +4236,7 @@
   "none": {
    "a west name, east only": [],
    "by duid": [],
-   "east only": [
-    "aa:71:00:00:00:12"
-   ],
+   "east only": [],
    "everyone": [
     "aa:71:00:00:00:12"
    ]

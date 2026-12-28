@@ -1,23 +1,40 @@
 {% extends "base.html" %}
+{% from '_investigate.html' import investigate_link %}
 {% block title %}Waiting Imports{% endblock %}
 {% block content %}
 <div class="page-header">
     <h1>{{ icon("clipboard-list", "ico-lg") }} Waiting Imports</h1>
-    <p>Imports whose subnets are written and whose reservations are not. They are kept for 30 minutes; a restart of Jen forgets them.</p>
+    <p>Imports whose subnets are written and whose reservations are not. Each is kept for 30 minutes from its last step; a restart of Jen forgets them.</p>
 </div>
 
 {% for plan in plans %}
 <div class="card u-49f14f">
     <div class="card-header"><h3>{{ plan.src.label }}: {{ plan.reservations|plural('reservation') }} waiting</h3></div>
     <p>Subnets written to {{ plan.servers }}.{% if plan.restart_failed %} Kea did not restart on them: fix that on the server first.{% endif %} About {{ plan.minutes|plural('minute') }} left.</p>
-    <form method="post" action="{{ url_for(plan.src.retry_endpoint, source=plan.src.key) }}">
+    <div class="u-e40f75">
+    <table>
+        <thead><tr><th>Address or prefix</th><th>MAC or DUID</th><th>Host name</th><th>Subnet</th><th>Options of its own</th></tr></thead>
+        <tbody>
+            {% for row in plan.rows %}
+            <tr><td>{{ row.address }}</td><td>{{ row.identifier }} {{ investigate_link(row.identifier, "icon") }}</td><td>{{ row.hostname }}</td><td>{{ row.subnet }}</td><td>{{ row.options or 'none' }}</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    <form method="post" action="{{ url_for(plan.src.retry_endpoint, source=plan.src.key) }}" class="u-cccfa4">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="plan_id" value="{{ plan.id }}">
         <button type="submit" class="btn btn-primary">Add the reservations now</button>
     </form>
+    <form method="post" action="{{ url_for('subnets.import_waiting_discard') }}" class="u-cccfa4"
+          data-confirm="Discard this import? Its subnets stay on the Kea servers. Its {{ plan.reservations|plural('reservation') }} will not be added." data-confirm-label="Discard">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="plan_id" value="{{ plan.id }}">
+        <button type="submit" class="btn btn-secondary">Discard</button>
+    </form>
 </div>
 {% else %}
-<div class="alert alert-info">{{ icon("info") }} No import is waiting. An import that is done, or expired, is not listed here.</div>
+<div class="alert alert-info">{{ icon("info") }} No import is waiting. An import that is done, discarded, or expired is not listed here.</div>
 {% endfor %}
 <a href="{{ url_for('subnets.subnets') }}" class="btn btn-secondary">← Back to Subnets</a>
 {% endblock %}

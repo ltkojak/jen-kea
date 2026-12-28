@@ -147,7 +147,9 @@ def _build_ctx(ctx: dict | None) -> dict:
     # (Q281) while IPv6 is on, kea-dhcp6's own config is read ONCE beside dhcp4's (the active server's, as dhcp4's is); with IPv6 off nothing is read and the key is absent.
     # A caller that asks no kea-dhcp6 (`probe_kea6` False, the dashboard's Needs attention data) is not made to wait for one: the key stays absent and its checks keep their IPv4 answer.
     if "dhcp6_config" not in ctx and ctx.get("probe_kea6", True) and _ipv6_on():
-        ctx["dhcp6_config"] = _fetch_dhcp6_config(ctx["active_server"])
+        # (Q288, LS) from the server kea-dhcp6 says is serving, which need not be kea-dhcp4's
+        ctx["active_server6"] = __kea.get_active_kea6_server()
+        ctx["dhcp6_config"] = _fetch_dhcp6_config(ctx["active_server6"])
     return ctx
 
 
@@ -268,13 +270,20 @@ def _capabilities(ctx) -> Check:
         c.status, c.detail = "skip", "no server status available"
         return c
     active_id = (ctx.get("active_server") or {}).get("id")
+    active6_id = (ctx.get("active_server6") or ctx.get("active_server") or {}).get("id")
     parts = []
     for s in statuses:
         is_active = active_id is not None and (s.get("server") or {}).get("id") == active_id
         caps = __caps.from_status(
             s,
             dhcp4_cfg=ctx.get("dhcp4_config") if is_active else None,
-            **({"dhcp6_cfg": ctx["dhcp6_config"]} if is_active and isinstance(ctx.get("dhcp6_config"), dict) else {}),
+            **(
+                {"dhcp6_cfg": ctx["dhcp6_config"]}
+                if active6_id is not None
+                and (s.get("server") or {}).get("id") == active6_id
+                and isinstance(ctx.get("dhcp6_config"), dict)
+                else {}
+            ),
         )
         rows = caps.as_rows()
         on = [label for _n, label, is_on in rows if is_on]
@@ -416,6 +425,35 @@ def _kea6_ha_state(ctx) -> Check | None:
         c.status, c.detail = "warn", no_backup
         return c
     c.status, c.detail = "ok", f"{', '.join(sorted(set(reported)))}"
+    return c
+
+
+def _kea_grouping(ctx) -> Check:
+    """(Q288, LT) `kea_ha.unsupported_grouping` for Health, which said nothing while the Servers page did: asked of each server's kea-dhcp4 and, where the
+    status rows say kea-dhcp6 is an HA member, of kea-dhcp6 (`config-get` of each). Skipped with one server or with no HA member."""
+    from jen.services import kea_ha
+
+    c = Check("kea_grouping", "Servers are one HA group", "kea", fix_url="/servers")
+    servers = list(extensions.KEA_SERVERS)
+    if len(servers) < 2:
+        c.status, c.detail = "skip", "one Kea server"
+        return c
+    statuses = ctx.get("server_status") or []
+    services = []
+    if any(s.get("ha_state") for s in statuses):
+        services.append("dhcp4")
+    if any(s.get("ha6_member") for s in statuses):
+        services.append("dhcp6")
+    if not services:
+        c.status, c.detail = "skip", "no server is an HA member"
+        return c
+    up = {s["server"].get("id") for s in statuses if s.get("up")}
+    for service in services:
+        maps = [kea_ha.config_map(server, service) for server in servers if server.get("id") in up]
+        if kea_ha.unsupported_grouping(maps):
+            c.status, c.detail = "warn", kea_ha.UNGROUPED_SENTENCE
+            return c
+    c.status, c.detail = "ok", "one group"
     return c
 
 
@@ -1079,6 +1117,24 @@ def _config_doctor(ctx) -> Check:
     return c
 
 
+# (Q288, MU 7) a recovery note's category in words, for the row below: the code a note is stored under says nothing to the person reading Health
+_RECOVERY_WORDS = {
+    "remote-unknown": "Jen could not read the daemon's control sockets and could not put them back",
+    "restored-restart-unverified": "the config file was put back and the daemon was not restarted on it",
+    "restart-failed": "the previous config is back and the daemon did not restart on it",
+    "tls-not-restored": "the control socket's certificate could not be put back",
+    "tls-local-stale": "Jen's copy of the certificate may not be the one on the host",
+    "restored-endpoint-unreachable": "after the put-back the endpoint did not answer as the right daemon",
+    "probe-pending": "the new control socket has not answered yet",
+    "aborted": "the recovery could not be applied",
+    "tls-superseded": "it may still run a certificate from a CA Jen has replaced",
+    "record-forgotten": "Jen's record of its certificate was forgotten",
+    "config-api-unverified": "a configuration written over its API was not confirmed",
+    "config-restart-failed": "Kea did not restart on a configuration Jen wrote, so it may be stopped",
+    "rotation-pending": "a CA rotation has not finished recording it",
+}
+
+
 def _direct_socket_recovery(ctx) -> Check:
     """v5.69.0-beta.18 (Q187, AC3): a direct-socket operation that failed and whose recovery Jen could not PROVE (REMOTE-001) stays here, as it does on the Servers page, until a later
     operation on that server probes the endpoint or a superadmin acknowledges it. Read from Jen's own settings; the Kea host is not asked."""
@@ -1121,7 +1177,8 @@ def _direct_socket_recovery(ctx) -> Check:
     }  # the daemon may be stopped, or still carry the failed change
     c.status = "fail" if any(i.get("category") in stopped for i in incidents) else "warn"
     c.detail = "; ".join(
-        f"{i.get('server_name') or 'server ' + str(i.get('server_id'))} ({i.get('service')}): {i.get('category')}"
+        f"{i.get('server_name') or 'server ' + str(i.get('server_id'))} ({i.get('service')}): "
+        f"{_RECOVERY_WORDS.get(i.get('category'), 'a change to it could not be proved')}"
         for i in incidents[:4]
     ) + (f" - and {len(incidents) - 4} more" if len(incidents) > 4 else "")
     return c
@@ -2623,6 +2680,7 @@ _CHECKS = [
     _kea_ha_state,
     _kea_pair,
     _kea6_ha_state,
+    _kea_grouping,
     _kea_hooks,
     _kea_store,
     _kea_time_sync,
@@ -2672,6 +2730,7 @@ _CHECK_META = {
     "kea_ha_state": ("HA state healthy", "kea"),
     "kea_pair": ("Kea pair", "kea"),
     "kea6_ha_state": ("kea-dhcp6 HA state healthy", "kea"),
+    "kea_grouping": ("Servers are one HA group", "kea"),
     "kea_hooks": ("Kea hooks loaded", "kea"),
     "kea_store": ("Where Kea keeps its data", "kea"),
     "kea_time_sync": ("Kea clock in sync", "kea"),

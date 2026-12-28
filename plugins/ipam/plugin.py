@@ -1040,6 +1040,16 @@ class _ImportTooLarge(Exception):
     """Raised by _read_csv_rows() when the upload exceeds _IMPORT_MAX_BYTES."""
 
 
+#: the line of the file a CSV row starts on, kept in the row. Not a `str`, so it can never be a column's name.
+_LINE = ("line",)
+
+
+def _numbered_rows(rows):
+    """Pure: (line of the file, row) for rows `_read_csv_rows` read; a row built without a line is numbered by its place."""
+    for place, row in enumerate(rows, 2):
+        yield row.get(_LINE, place), row
+
+
 def _read_csv_rows(file_storage):
     # v1.5.2 — read at most _IMPORT_MAX_BYTES + 1 bytes rather than the
     # whole upload: enough to tell "too large" apart from "exactly at the
@@ -1049,7 +1059,15 @@ def _read_csv_rows(file_storage):
         raise _ImportTooLarge("That CSV is larger than 2 MB — split it.")
     text = raw.decode("utf-8-sig", errors="replace")
     reader = csv.DictReader(io.StringIO(text))
-    rows = list(reader)
+    rows = []
+    for row in reader:
+        # v1.10.2 (MM) - the line of the FILE the row starts on. `line_num` is the line it ends on and a quoted value may hold
+        # line breaks, and a blank line is no row: counting records called line 4 line 3.
+        cells = []
+        for value in row.values():
+            cells.extend(value if isinstance(value, list) else [value])
+        row[_LINE] = reader.line_num - sum(cell.count("\n") for cell in cells if cell)
+        rows.append(row)
     return rows, (reader.fieldnames or [])
 
 
@@ -1105,7 +1123,7 @@ def _parse_import_rows(rows, fieldnames, fmt, family=4, skips=None):
         notes_col = _find_header(fieldnames, ["notes"])
         hostname_col = _find_header(fieldnames, ["hostname"])
         mac_col = _find_header(fieldnames, ["mac"])
-        for line, r in enumerate(rows, 2):
+        for line, r in _numbered_rows(rows):
             if _left_out(r):
                 _skip_left_out(line, r.get(ip_col), r)
                 continue
@@ -1144,7 +1162,7 @@ def _parse_import_rows(rows, fieldnames, fmt, family=4, skips=None):
         desc_col = _find_header(fieldnames, ["description"])
         comments_col = _find_header(fieldnames, ["comments"])
         tenant_col = _find_header(fieldnames, ["tenant"])
-        for line, r in enumerate(rows, 2):
+        for line, r in _numbered_rows(rows):
             ip = extract(r.get(ip_col))
             if not ip:
                 _skip(line, r.get(ip_col), f"not an IPv{family} address")
@@ -1187,7 +1205,7 @@ def _parse_import_rows(rows, fieldnames, fmt, family=4, skips=None):
         hostname_col = _find_header(fieldnames, _GENERIC_HEADER_ALIASES["hostname"])
         mac_col = _find_header(fieldnames, _GENERIC_HEADER_ALIASES["mac"])
         status_col = _find_header(fieldnames, _GENERIC_HEADER_ALIASES["status"])
-        for line, r in enumerate(rows, 2):
+        for line, r in _numbered_rows(rows):
             if _left_out(r):
                 _skip_left_out(line, r.get(ip_col), r)
                 continue
@@ -2706,7 +2724,9 @@ def _duid_mac(duid):
 def _same_client6(entry, holder):
     """Pure: is the client an IPAM entry names the one that holds the address? True when the entry's DUID or its MAC is the
     holder's (the MAC inside the holder's DUID counts), False when the entry names a client and the holder is not it, None when the
-    entry names nobody or it cannot be told: one side has only a MAC and the other only a DUID."""
+    entry names nobody or it cannot be told: one side has only a MAC and the other only a DUID. A holder MAC that is only the one
+    inside its own DUID counts as no MAC (1.10.2): a client has ONE DUID, often made from its first interface, and uses it on
+    every interface, so another MAC may be the same client."""
     entry_duid = (entry.get("duid") or "").lower()
     entry_mac = (entry.get("mac") or "").lower()
     if not entry_duid and not entry_mac:
@@ -2715,8 +2735,13 @@ def _same_client6(entry, holder):
     holder_mac = holder.get("mac") or ""
     if entry_duid and holder_duid and entry_duid == holder_duid:
         return True
-    if entry_mac and entry_mac in (holder_mac, _duid_mac(holder_duid)):
+    inside = _duid_mac(holder_duid)
+    if entry_mac and entry_mac in (holder_mac, inside):
         return True
+    # v1.10.2 (ML) - Kea's `mac-sources: any` stores for a lease the MAC that is INSIDE the DUID: the DUID again, not a second
+    # fact about the client. A MAC of another source (the frame, the link-local address) is one, and still tells two apart.
+    if holder_mac == inside:
+        holder_mac = ""
     if (entry_duid and holder_duid) or (entry_mac and holder_mac):
         return False
     if (entry_mac and holder_duid) or (entry_duid and holder_mac):
@@ -2771,6 +2796,21 @@ def _conflict6(entry, lease, reservation):
     return ""
 
 
+def _entry_can_carry(holder):
+    """Pure: what an entry can carry to be recognized as `holder`: "DUID or MAC", "DUID", "MAC" or "" (a reservation by flex-id
+    has neither). The MAC inside a DUID-LL or DUID-LLT counts, as it does in `_same_client6`."""
+    duid = holder.get("duid") or ""
+    mac = holder.get("mac") or _duid_mac(duid)
+    return " or ".join(word for word, value in (("DUID", duid), ("MAC", mac)) if value)
+
+
+def _refusal6(sentence, whose, holder):
+    """Pure: a refusal, with the advice that an entry of the holder's client passes ONLY where an entry can carry something of
+    it (1.10.2, MM): nobody is told to type a DUID or a MAC the holder does not have."""
+    words = _entry_can_carry(holder)
+    return f"{sentence} An entry that carries the {whose}'s own {words} can be." if words else sentence
+
+
 def _designation_blocker6(ip, status, new_entry, leases, reservations, existing):
     """Pure: why `ip` cannot be newly marked static or planned, or "". The IPv4 rule (`_designation_blocker`) with one more way
     through: an entry that names the client which holds the address (its reservation's or its lease's DUID or MAC) may be
@@ -2789,14 +2829,14 @@ def _designation_blocker6(ip, status, new_entry, leases, reservations, existing)
         # v1.10.1 (KZ) - a MAC against a DUID cannot be told apart, and is not refused; another client's lease on it still is
         other_lease = lease is not None and _lease_is_against(new_entry, lease, reservation)
         if not _names_a_client(new_entry) or same is False or (same is None and other_lease):
-            return (
-                f"{ip} is a Kea reservation, so it cannot also be marked {status}. "
-                "An entry that carries the reservation's own DUID or MAC can be."
+            return _refusal6(
+                f"{ip} is a Kea reservation, so it cannot also be marked {status}.", "reservation", reservation
             )
     if reservation is None and lease is not None and _same_client6(new_entry, lease) is not True:
-        return (
-            f"{ip} is held by a DHCP lease right now, so it cannot be marked {status} until the lease ends. "
-            "An entry that carries the lease's own DUID or MAC can be."
+        return _refusal6(
+            f"{ip} is held by a DHCP lease right now, so it cannot be marked {status} until the lease ends.",
+            "lease",
+            lease,
         )
     return ""
 
@@ -3327,7 +3367,7 @@ def import6_preview(subnet_id):
         )
         return redirect(detail_url)
 
-    preview_rows = {}
+    preview_rows, kept_at = {}, {}
     for row in parsed:
         ip = _canon6(row["ip"])
         fields, error = _entry6_fields(row)
@@ -3343,7 +3383,11 @@ def import6_preview(subnet_id):
         if why:
             skips.append((row.get("line", 0), row["ip"], why))
             continue
-        # two spellings of one address in a file are one row: the later one, as a second save would be
+        # two spellings of one address in a file are one row: the later one, as a second save would be. The earlier one is
+        # named with the rows that are not imported (1.10.2, MM).
+        if ip in kept_at:
+            skips.append((kept_at[ip], ip, f"the same address as line {row.get('line', 0)}, which is the one imported"))
+        kept_at[ip] = row.get("line", 0)
         preview_rows[ip] = dict(fields, ip=ip, status=row["status"], in_subnet=True)
     importable = list(preview_rows.values())
     if not importable:

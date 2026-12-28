@@ -106,6 +106,12 @@ def _drive(db, logs, calls, ahead, *, v6=False, per_min=0, every=1, minutes=120,
     return written, events, _stored(db), len(calls["alerts"])
 
 
+def _autumn_measured_at_45(m):
+    if m == 45:
+        cp._clock_set(1, -18000.0)
+    return timedelta(hours=-4 if m < 30 else -5)
+
+
 def _steady(minutes):
     return lambda m: timedelta(minutes=minutes)
 
@@ -136,6 +142,8 @@ class TestAHostAheadCountsEachRefusalOnce:
             ("corrected", lambda m: timedelta(minutes=60 if m < 30 else 0), 0.0),
             ("drift", lambda m: timedelta(seconds=300 + m), 0.0),
             ("spring", lambda m: timedelta(hours=-5 if m < 30 else -4), -18000.0),
+            # (Q288, LY) the step back: the offset is measured again at +45, as the sweep would from a lease; until then nothing was counted
+            ("autumn", _autumn_measured_at_45, -14400.0),
         ],
     )
     def test_JL_a_clock_that_changes(self, db, stack4, name, ahead, offset):

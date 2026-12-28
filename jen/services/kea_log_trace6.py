@@ -800,6 +800,9 @@ def problem_events6(lines: list[str]) -> list[dict]:
         if kind == "refused" and tid:
             seen = refusals.get((duid, tid))
             if seen is not None and 0 <= (ts - seen["ts"]).total_seconds() < PACKET_GAP_SECONDS:
+                seen.setdefault("also", []).append(
+                    ts
+                )  # (Q288, MC) the event begins here when its first line has left the tail
                 if ip and not seen["ip"]:
                     seen["ip"] = ip
                 if subnet_id is not None and seen["subnet_id"] is None:

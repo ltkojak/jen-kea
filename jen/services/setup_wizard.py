@@ -513,7 +513,7 @@ def _ipv6_enabled() -> bool:
     return get_global_setting("ipv6_enabled", "false") == "true"
 
 
-def save_subnets(renamed: dict, remove_ids: set = frozenset()) -> tuple[dict, str | None]:
+def save_subnets(renamed: dict, remove_ids: set = frozenset(), told: list | None = None) -> tuple[dict, str | None]:
     """Merge `renamed` (the Found step's own proposed/edited subnets,
     `{sid: {"name", "cidr"}}`) into Jen's FULL existing subnet map —
     never a bare replace (v5.67.0-beta.5, Q117, item h: the old
@@ -523,18 +523,33 @@ def save_subnets(renamed: dict, remove_ids: set = frozenset()) -> tuple[dict, st
     orphaned ones discover() reported — omission never removes
     anything. Returns (final_map, error): error is None on success,
     else the first bad name's reason from the choke point
-    (AppConfig.write_subnets) — nothing is written on a bad name."""
+    (AppConfig.write_subnets) — nothing is written on a bad name.
+
+    (Q288, LL) An id removed here leaves Jen exactly as one deleted on the Subnets page does, so it is taken out of the same stores
+    (`access.forget_subnet4`) in the same transaction; `told`, when given, receives the (category, text) messages the operator is owed."""
     from jen import extensions
     from jen.config import app_config
+    from jen.models.db import jen_db
+    from jen.services import access
 
     merged = dict(extensions.SUBNET_MAP)
     merged.update(renamed)
-    for sid in remove_ids:
+    gone = sorted(sid for sid in remove_ids if sid in merged)
+    for sid in gone:
         merged.pop(sid, None)
+    said = []
     try:
-        app_config.write_subnets(merged)
+        if gone:
+            with jen_db() as db, db.cursor() as cur:
+                for sid in gone:
+                    said += access.forgotten_messages(access.forget_subnet4(cur, sid), sid)
+                app_config.write_subnets(merged)
+        else:
+            app_config.write_subnets(merged)
     except ValueError as e:
         return merged, str(e)
+    if told is not None:
+        told += said
     return merged, None
 
 

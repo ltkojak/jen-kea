@@ -58,6 +58,12 @@ JEN_VERSION = None  # injected by app factory
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
+def _utc_now() -> datetime:
+    """Now, naive and in UTC: what a lease's `expires` is (every session of Jen's is UTC). `datetime.now()` is the box's local time, and off UTC it read
+    an expired lease as current or a current one as ended (Q288)."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 # _api_auth()/_api_key_subnet_ids() moved to jen/services/api_auth.py
 # (v5.57.0, Q73) so api_key_required() — the plugin-API v3 decorator for
 # routes under /api/v1/plugins/<plugin_id>/… — can reuse the exact same
@@ -449,7 +455,7 @@ def api_v1_lease_by_mac(mac):
             return api_error("No lease found for this MAC address.", 404)
         mf = ":".join(row["mac_hex"][i : i + 2] for i in range(0, 12, 2)).lower() if row["mac_hex"] else ""
         si = extensions.SUBNET_MAP.get(row["subnet_id"], {})
-        active = row["state"] == 0 and row["expires"] and row["expires"] > datetime.now()
+        active = row["state"] == 0 and row["expires"] and row["expires"] > _utc_now()
         return api_ok(
             {
                 "ip": row["ip"],
@@ -575,7 +581,7 @@ def api_v1_device_by_mac(mac):
             "online": False,
             "current_lease": None,
         }
-        if lease and lease["state"] == 0 and lease["expires"] and lease["expires"] > datetime.now():
+        if lease and lease["state"] == 0 and lease["expires"] and lease["expires"] > _utc_now():
             result["online"] = True
             result["current_lease"] = {
                 "ip": lease["ip"],

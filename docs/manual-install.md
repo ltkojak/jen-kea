@@ -7,7 +7,7 @@ interactively, or scripted end to end with `--answers <file>` (see
 for the cases neither covers — a distro `install.sh` doesn't recognize,
 an air-gapped host, or just wanting to know exactly what lands where.
 
-Targets Ubuntu 22.04 / 24.04 + Python 3.10+ + Kea 3.0+, with MySQL/MariaDB
+Targets Ubuntu 22.04 / 24.04 / 26.04 + Python 3.10+ + Kea 3.0+, with MySQL/MariaDB
 for Jen's own database (Kea's own database is optional: a lease file, MySQL or
 PostgreSQL). Adjust package names for other distros.
 

@@ -72,10 +72,10 @@ class TestASubnetInsideANetworkHasASubnetsDefaults:
     def test_a_key_the_vector_lists_for_a_top_level_subnet_is_a_default_inside_a_network(self):
         vector = _vector(**{ALWAYS: False})
         assert api._vector_path("shared-networks[].subnet6[].option-data[].always-send", vector) == ALWAYS
-        assert api._is_default(INSIDE, False, vector, ({},))
+        assert api.is_default(INSIDE, False, vector, ({},))
 
     def test_only_at_the_value_kea_writes_out(self):
-        assert not api._is_default(INSIDE, True, _vector(**{ALWAYS: False}), ({},))
+        assert not api.is_default(INSIDE, True, _vector(**{ALWAYS: False}), ({},))
 
     def test_a_path_the_vector_lists_itself_is_read_as_it_was(self):
         own = "shared-networks[].subnet4[].option-data[].always-send"
@@ -86,7 +86,7 @@ class TestASubnetInsideANetworkHasASubnetsDefaults:
         vector = _vector(**{ALWAYS: False})
         assert api._vector_path("shared-networks[].option-data[].always-send", vector) is None
         assert api._vector_path("client-classes[].option-data[].always-send", vector) is None
-        assert not api._is_default("shared-networks[0].option-data[0].always-send", False, vector, ({},))
+        assert not api.is_default("shared-networks[0].option-data[0].always-send", False, vector, ({},))
 
     @pytest.mark.parametrize("version", ["3.0", "3.2", "3.3"])
     def test_the_shipped_kea_dhcp6_vectors_answer_for_a_subnet_inside_a_network(self, version):

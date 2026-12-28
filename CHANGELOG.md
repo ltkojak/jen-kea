@@ -2,6 +2,121 @@
 
 *Detailed per-series notes for the 3.x line live in [docs/release-history/](docs/release-history/).*
 
+## [7.4.1] - 2026-12-28
+
+*A PATCH to 7.4.0 on the **stable** channel (both channels are offered it). It adds support for Ubuntu 26.04, fixes a fault that could write only part of a save, and takes the open rows of the executing pass on 7.4.0-beta.5, the code 7.4.0 promoted. It adds no migration, no configuration setting, no helper build and no sudoers line. Three bundled plugins are released with it. Nothing needs a step.*
+
+### What an operator does or notices on the upgrade
+
+- **Ubuntu 26.04, Python 3.14 and MariaDB 11.8 are supported,** beside 22.04 and 24.04. Jen's own certificates for mail, webhooks, DDNS providers or single sign-on may need a new CA certificate on 26.04. See "Ubuntu 26.04" below.
+- **A save that used to be written in part now fails whole and reports an error.** See "The database" below.
+- **An import into two or more servers is now refused when the servers would not end the same.** Before, it could succeed and leave them different.
+- **A limited account no longer learns who holds a global reservation** from Explain, the Investigation page, search or the Timeline.
+- **Deleting an IPv4 subnet now removes more than the subnet.** Its note and its client problems are deleted. See "Subnets and limited accounts".
+- **Health has a new row, "Servers are one HA group".** With one Kea server it is skipped.
+- **No helper update.** The Kea host helper is still build 27.
+
+### Ubuntu 26.04, Python 3.14 and MariaDB 11.8
+
+- **The installer accepts Ubuntu 26.04.** CI runs the unit suite on Python 3.14 with MariaDB 11.8, and runs the installer and the upgrade from 7.4.0 on 26.04.
+- **MariaDB 11.6.2 and later.** These releases switch `innodb_snapshot_isolation` on by default. With it, two writers of one row could collide with "Record has changed since last read". Jen's database sessions now switch it off, so they behave as on every earlier MariaDB. MySQL and older MariaDB ignore the statement.
+- **A Kea certificate chain is judged the same on every Python.** Python 3.13 and later add two checks to the default certificate test. Jen does not apply them to Kea's API, so a private CA that worked keeps working.
+- **A private CA used for anything else needs `keyUsage` on 26.04.** Email (STARTTLS), webhooks, DDNS providers and single sign-on keep Python's own checks. A CA made with a plain `openssl req -x509` has no `keyUsage` and is refused there. The troubleshooting guide says how to make the CA certificate again from the same key and name. Docker installs are not affected.
+- **A Kea host on 26.04 runs sudo-rs,** which words its refusals in its own way. A host without the helper was read as an error there. It is now read as a host without the helper, so the legacy path answers.
+
+### The database
+
+- **A lost connection or a deadlock could leave only the last part of a save written, with no error.** The connection pool ran the failed statement again on a new connection, so the statements before it were lost and the last one was kept. This was in every release that used the pool, 7.3.2 and 7.4.0 included, on every supported database. The statement is now never run again: the save fails whole, with an error. A save of one statement that was retried without a word before now gives the error too. A connection that died while idle is still replaced before use.
+- **The REST API judged a lease by the box's local clock.** On a Jen box whose clock is not set to UTC, `active` for a lease and `online` for a device could be wrong by the difference. West of UTC, an expired lease showed as current. Both are judged in UTC now.
+
+### Imports
+
+- **An import leaves every server with the same import, or writes nothing.** With two or more servers that take changes, Preview compared only the reservations and the new subnets. Two servers whose files already differed in a client class or a global option got "Import Complete" and ended different, and only the first server's lines were shown. Preview now compares the client classes, global options, option definitions, shared networks, subnets and reservations that the file brings or the import changes. It names each server and what differs, and writes nothing until they agree. The preview shows every server's lines and changes. A difference in something the file does not bring and the import does not change is not compared.
+- **A file that reserved one address or one MAC twice could write the subnets and then no reservation at all.** A `dhcpd.conf` or a Windows export now leaves the second one out and names it. With one server too, reservations kept in Kea's configuration file are checked before anything is written.
+- **A client class of the same name is kept as it is in Kea,** where the import replaced it. A pool whose class cannot be written is now imported unguarded and named. Behind `deny members of` or two `allow members of` lines, that case had made a configuration kea-dhcp4 refused.
+- **An import does not write over a subnet Jen lists.** An IPv4 subnet ID that Jen's own list gives to another prefix, and that Kea does not have, is now refused at Preview.
+- **A server option your file writes by name is no longer added a second time** by the import.
+- **A host's `next-server` and `filename`,** its own or its group's, now reach its reservation. They were dropped. Lifetimes and timers that a reservation or a class cannot hold are now named.
+- **Options 43 and 150 can be written.** Jen wrote both in a form kea-dhcp4 refuses. They are now written as bytes, by the Options page and by the import. For option 43, Jen also adds an option definition of type `binary` when the configuration has none. Without one, kea-dhcp4 sends the bytes only where they read as sub-options, and otherwise sends an empty option. A configuration that uses 43 for sub-options gets no definition.
+- **Confirm writes what you previewed.** One upload previewed in two tabs let the first tab's button write what the second showed. That is refused now, as is a second Apply or retry of one import while one runs.
+- **A waiting import can be finished.** Adding the reservations of an import whose restart failed was refused for good once you had mended the file, or once a write mode or the server list had changed. It now asks only whether the imported subnets are there. The waiting page lists what waits and can discard it. The thirty minutes start again at every step. A subnet name you changed while it waited stays. An account holds at most five imports at a time.
+- **With one server, a lost answer during an import is read back,** as with every other change.
+- **Smaller:** a refused Add subnet keeps what you typed. The IPv6 review table fits the screen and puts you in the field it refused. Edit subnet no longer says a blank Interface is left unchanged. The Interface hints say the name is written to every server. The waiting page keeps saying that Kea did not restart, and Health names a pending incident in words. A disabled button looks disabled.
+
+### Subnets and limited accounts
+
+- **A global reservation is shown to accounts with every subnet only, on the IPv4 pages too.** Explain, the Investigation page, global search and the Timeline showed a limited viewer, admin or API key the name and address a global reservation holds, for the exact MAC or host name. The plugins and the IPv6 pages already withheld it. Explain now says that a global reservation it does not read may change the result. This was so in 7.3.2 as well.
+- **A deleted IPv4 subnet's ID no longer carries anything to the next subnet that gets it.** An IPv6 subnet stayed paired with the ID, so an account given the new subnet saw the old IPv6 one. An alert channel limited to the old subnet got the new one's alerts. Devices and events of the old subnet were listed under the new one. The delete now unpairs the IPv6 subnet, takes the ID out of every channel's scope, leaves devices and events with no subnet, and deletes the subnet's DHCPv4 client problems and its note. All of this happens only after Kea has taken the delete. The confirmation says so when the subnet has a note. A device or event with no subnet is shown to accounts with every subnet only.
+- **The single sign-on subnet map is yours and is not rewritten.** The delete names the groups that still list the ID. Their members get it again at their next sign-on until you change the map. The setup wizard's removal of a subnet does the same as the delete.
+- **A limited account can no longer test whether an interface-id is in use** in an IPv6 subnet it cannot see.
+- **The page of reservation text options** calls an identifier by its type, links only a MAC address, no longer lists a vendor option as the boot file name, and can be read on a phone.
+
+### Changes to Kea over its API, and settlement
+
+- **One lost reply no longer splits a pair because Kea lists things in its own order.** Before Jen calls a change done, it compares what it sent with what the daemon says it runs. Kea does not keep the order of shared networks, address pools, delegated-prefix pools and option lists, and Jen compared them by position. After one lost reply, a change that added a pool below an existing one, or a network whose name sorts first, was called "not this change" and could not be settled. Jen now matches those lists by what each entry names.
+- **The same was true of defaults Kea writes out.** A reservation with an option of its own, and client classes, networks and subnets with no pool, get defaults that Jen did not have on record. They are recorded from real kea-dhcp4 and kea-dhcp6 3.0.5, 3.2.1 and 3.3.4.
+- **A value Kea does not report over its API is no longer replaced with nothing.** An option that holds sub-options, such as 43, 82 or 122, and is written as bytes with no definition, reads back empty from Kea. A Live API change, a write of the file from the daemon, or a switch of a server to Live API could then empty it, as in 7.4.0. Jen now refuses, and says which option and where. For option 43, saving it again on the Options page adds the definition that lets Kea report it. The Options and Subnets pages say when a value is not reported. A file that an earlier release already wrote over the API has lost those bytes, so enter them again. A custom option written as bytes also no longer reads as a change that was not made, where Kea answers it in capitals and without its name.
+- **A change that was not proved is now said to be that, and settling it ends the notice.** A change Kea accepted and then did not confirm was reported as a failed rollback, with steps to undo it. The notice stayed after **Settle it now** had finished the change. It now reads NOT PROVED, and settling it, or the next change of that daemon that ends well, ends the notice and Health's row. Finishing it says which server a change set had put back.
+- **A restore from Config history reads the file back when the answer to its write is lost,** as a change set does. Jen also waits and asks once more before it says a file is unchanged.
+- **Smaller:** a server nothing was sent to is not listed as needing hands. A line no longer says both that a file is unknown and that it holds the change. A blocked Live API card says so at the step that blocks it. The not-proved banner links the Write mode card it means.
+
+### HA, Health and the Problems clock
+
+- **With IPv6 on, kea-dhcp6 has its own choice of server.** The IPv6 pages and routes followed kea-dhcp4's choice. Restarting only kea-dhcp6 on one server gave a 503 or a short list on the IPv6 lease pages. The IPv6 lease and reservation reads, the DDNS pages, Health and Doctor now follow the server whose kea-dhcp6 says it is serving, as the alert loop last read it.
+- **"More than one HA group" is said of two groups only.** It was drawn over one pair with a backup only one side lists, with mixed URL spellings or with the HA hook listed twice. It is now asked of kea-dhcp6 too, and Health has a row for it.
+- **A takeover between two requests no longer sends a false recovery.** The Servers page says when no kea-dhcp6 of a pair answers. It no longer says Jen writes only the first server, and it no longer counts down to partner-down where `max-unacked-clients` is 0.
+- **A Kea host whose clock steps back no longer stops counting DHCP refusals** until the log passes the old mark, once Jen has measured the new offset from a lease. This happens in autumn, or when the host's time zone is set. It was so in 7.3.2 too.
+- **A line dated far ahead before the first measurement does not become Jen's place in the log.** A forged line could hide the honest lines after it.
+
+### Investigation logging
+
+- **Jen no longer arms the Kea host again over a file that no longer carries its marker.** That happened when a second Jen on the same Kea had extended and turned off the session, or somebody had put the file back by hand. The page then said logging was on while the daemon was at its own level. The session now ends, and the audit log says it was ended outside this Jen.
+- **A daemon you stop just after Jen restarted it is shown as left stopped,** not as a failed restart. Where Jen cannot prove a restore, the message says when **Forget** will take the session.
+- **Where a process of the daemon runs while its unit is stopped, Jen no longer tells you to stop it.** It says how to find out whose it is.
+- **When Jen cannot record a session after arming the host, it disarms the host,** so Turn on is not refused until the deadline.
+- **The banner and the Servers page say what Jen knows of a session that is not finished.** Jen waits 75 seconds for a slow restart, longer than the helper's own 60.
+
+### Plugins
+
+- **IPAM Lite 1.10.2.** A laptop or phone whose DUID was made from its other network interface was reported in conflict with itself as soon as it took its reserved address, and alerted. It no longer is. The cost: on a reserved address whose lease carries only that DUID's MAC, an entry with another device's MAC is not noticed now either. Write the DUID in the entry. A refusal asks only for what an entry can carry. The IPv6 CSV preview counts the lines of your file and names a second spelling of one address that it drops. "Static" and "Planned" can be read in the light theme.
+- **Presence 1.4.2.** Switching IPv6 off while a device's expiry was held left the device "home" for good. It is now judged once on IPv4.
+- **Network Discovery 1.5.2.** The link to the IPv6 view can be read in the light theme.
+- **The plugin loader.** On an empty database with plugins already enabled, Jen's own tables are now created before the plugins record their migrations. An installed plugin copy that this version cannot run no longer hides the bundled copy it can. A broken installed copy of a bundled plugin can be removed from the Plugins page.
+
+### Tests and CI
+
+CI has a fourth unit leg, Python 3.14 with MariaDB 11.8, and runs the install and upgrade jobs on Ubuntu 26.04 too. The upgrade jobs start from 7.4.0. The tests' own database connections now run in UTC, as Jen's do.
+
+### Not proved
+
+A real Kea from ISC's Ubuntu 26.04 packages was not installed. The in-app updater was not run end to end on 26.04. arm64 was not run. The settlement and lost-answer changes were tested against stand-ins and recorded replies, and only the ordering and defaults changes against real daemons. The HA changes were tested against scripted Kea replies. The system scenario with two real hot-standby pairs passed on this code; it stops kea-dhcp6 on the primary and reads the Servers page, Health and the REST list, and it does not ask the IPv6 lease pages which server they read.
+
+### Known limits
+
+- A session of investigation logging stays open over a stopped unit while a second daemon of the same program runs on the Kea host. Start the unit, or use **Forget** an hour after the deadline.
+- A hidden subnet's relay address that lies inside a visible prefix still tells a limited account that much.
+- The Reserved mark on Leases, Devices and the dashboard still counts a global reservation for a limited account. It names no holder.
+- A new subnet with a deleted one's ID still shows the old lease history chart, and the plugins' stored rows for that ID, a Network Discovery schedule for one.
+- The IPv6 subnet configuration the Subnets page shows is still read from the first configured server.
+- Two HA pairs with the same peer names, different URLs and the same subnets are not reported as two groups.
+- A clock step on a host whose offset Jen has never measured is not detected, and neither is a step that falls during the upgrade itself.
+- "Unchanged" after a lost File over SSH write does not see a write that starts on the host later than the second read.
+- A change finished by switching a server's transport, or by a File write of the same daemon, does not say which server a change set had put back.
+- Removing option 43 leaves the definition Jen added.
+- A Windows export's option 43 with several values is still skipped with a warning.
+- A vendor option with code 6 or 67 in a hosts database is still read as the DNS or boot file option outside the reservation text page.
+- IPAM Lite still reads a reservation by flex-id as another client's.
+- Presence: a device seen only as an IPv6 neighbor, with no lease, on a subnet the Jen host is not on, stays online after IPv6 is switched off.
+- Network Discovery's yellow warning text and IPAM Lite's address map cells are still hard to read in the light theme.
+- A change that 7.4.0 left waiting to be settled is finished without the check for values Kea does not report. Settle such a change before the upgrade, or look at option 43 in the file afterward.
+- A file that holds two option 43 entries as bytes with no definition cannot be mended one entry at a time over the API. Use File over SSH for it.
+- An import's Preview can pass and its Apply then be refused for a value Kea does not report. Nothing is written.
+- The comparison of the servers of an import reads a few things by how they are spelled: a server id in capitals, an option written by name on one server and by code on the next, the order of `interfaces`, of `relay-supplied-options` and of reservations, and several IPv6 pools written uncompressed on one side. Such servers are refused as different and nothing is written. Address pools are compared as ranges.
+- The DHCPv6 Options page can still write one of options 45, 56, 66, 94, 95 or 96 as bytes on a File over SSH server. A later Live API change of that server, or its switch to Live API, is then refused.
+- The HA maintenance check before a restart does not ask whether the servers are one HA group. The Servers page and Health do.
+- The setup wizard's removal of a subnet deletes the subnet's note without asking first.
+- On a Kea host on Ubuntu 26.04 without the helper, sudo-rs does not read two lines of the documented legacy sudoers grant, so restarting kea-dhcp6 and reading the log through that grant do not work. Install the helper.
+
 ## [7.4.0] - 2026-12-28
 
 *Stable. Everything below shipped beta-first between 2026-12-17 and 2026-12-26.*

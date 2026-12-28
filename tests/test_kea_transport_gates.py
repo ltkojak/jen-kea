@@ -40,10 +40,6 @@ REVIEWED = {
     ): "the only `ssh_host` read is the name fallback `server.get('name') or server.get('ssh_host')`, not a gate",
     ("jen/routes/subnets.py", "edit_subnet6_preview"): "the same name fallback",
     ("jen/routes/subnets.py", "dhcp_class_preview"): "the same name fallback in the failure line",
-    (
-        "jen/routes/subnets.py",
-        "import_windows_apply_reservations",
-    ): "the reservation retry exists for a failed RESTART; an import applied over the API has none, so this step is file-only",
 }
 
 # the gates that MOVED to the transport: they may not test the SSH flag any more
@@ -121,7 +117,6 @@ class TestRoutesAskTheTransportNotTheFlag:
                     if name in ("read_config", "read_config_versioned"):
                         direct.append(key)
         allowed = {
-            ("jen/routes/subnets.py", "import_windows_apply_reservations"),  # the file-only retry
             ("jen/routes/settings/authoring.py", "_author_kea_config_for"),  # authoring's own read (a first file)
             (
                 "jen/routes/settings/authoring.py",

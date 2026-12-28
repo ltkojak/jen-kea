@@ -257,7 +257,7 @@ Jen queries `ha-heartbeat` on all configured servers every 10 seconds (cached) a
 Yes — enable the **HA failover / state change** alert type on any alert channel. Jen fires this alert any time a server's HA state changes.
 
 ### I added a second server but forgot to set HA mode — what happens?
-Jen will show a warning on the Servers page and will always use the first Kea server for config and subnet editing. Set HA mode in **Settings → Kea → Kea servers & high availability** to enable automatic active node routing.
+Jen will show a warning on the Servers page. It reads the configuration from one server (the first, unless the servers run HA) and writes a change to every server it can write. Set HA mode in **Settings → Kea → Kea servers & high availability** to enable automatic active node routing.
 
 ---
 

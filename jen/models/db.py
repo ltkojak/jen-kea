@@ -79,6 +79,24 @@ def _pool_recently_failed(name: str) -> bool:
 # west of UTC the health freshness check, the once-a-day backup guard and the capacity day all compared two different clocks.
 SESSION_TIME_ZONE_INIT = "SET time_zone = '+00:00'"
 
+# (Q288, E4) MariaDB 11.6.2 and later run with `innodb_snapshot_isolation` ON: a transaction that has read anything and then writes or locks a row another
+# connection has changed or added since is refused with error 1020, "Record has changed since last read". Jen's transactions read and then write as every
+# MariaDB before it, and MySQL, let them (two requests with one API key, a page's request beside the scheduler), so Jen's own sessions switch it off. It is
+# part of the ONE statement every connection runs, in a comment only a MariaDB of that version or later executes: MySQL (which has no such variable) and
+# MariaDB 10.6 to 11.5 (where it is off unless someone turned it on) read a comment. The server's own setting is not touched.
+SESSION_SNAPSHOT_INIT = "/*M!110602 , innodb_snapshot_isolation = OFF */"
+SESSION_INIT = f"{SESSION_TIME_ZONE_INIT} {SESSION_SNAPSHOT_INIT}"
+
+
+def _never_run_a_statement_again(error: BaseException) -> bool:
+    """(Q288) `isfatal` for every pool: DBUtils never runs a failed statement a second time. Its default answer to a database error was to run the SAME
+    statement again, on the same connection and then on a new one, unless `begin()` had been called - which Jen never does, its transactions being the
+    implicit ones of a connection with autocommit off. A deadlock, a 1020 or a connection lost in the middle of a `with jen_db()` block had already
+    rolled the transaction back, so the statement that ran again was committed ALONE, the ones before it were gone, and the caller was told all had
+    worked. The error now reaches the caller, as it does on a direct connection. A connection that has gone away while it sat in the pool is still
+    replaced when it is taken out (`ping=1`)."""
+    return False
+
 
 def _ssl_kwargs(ca_path: str) -> dict:
     """v4.4.5 — opt-in TLS for MySQL/MariaDB connections. Empty ca_path
@@ -105,6 +123,7 @@ def _make_jen_pool():
         maxconnections=_POOL_MAX,
         blocking=True,  # wait for a connection rather than raise
         ping=1,  # ping before use to detect stale connections
+        isfatal=_never_run_a_statement_again,
         host=extensions.JEN_DB_HOST,
         user=extensions.JEN_DB_USER,
         password=extensions.JEN_DB_PASS,
@@ -112,7 +131,7 @@ def _make_jen_pool():
         cursorclass=pymysql.cursors.DictCursor,
         connect_timeout=10,
         charset="utf8mb4",
-        init_command=SESSION_TIME_ZONE_INIT,
+        init_command=SESSION_INIT,
         **_ssl_kwargs(extensions.JEN_DB_SSL_CA),
     )
 
@@ -128,6 +147,7 @@ def _make_kea_pool():
         maxconnections=_POOL_MAX,
         blocking=True,
         ping=1,
+        isfatal=_never_run_a_statement_again,
         host=extensions.KEA_DB_HOST,
         port=extensions.KEA_DB_PORT,
         user=extensions.KEA_DB_USER,
@@ -136,7 +156,7 @@ def _make_kea_pool():
         cursorclass=pymysql.cursors.DictCursor,
         connect_timeout=10,
         charset="utf8mb4",
-        init_command=SESSION_TIME_ZONE_INIT,
+        init_command=SESSION_INIT,
         **_ssl_kwargs(extensions.KEA_DB_SSL_CA),
     )
 
@@ -174,7 +194,7 @@ def get_jen_db() -> pymysql.connections.Connection:
                 cursorclass=pymysql.cursors.DictCursor,
                 connect_timeout=10,
                 charset="utf8mb4",
-                init_command=SESSION_TIME_ZONE_INIT,
+                init_command=SESSION_INIT,
                 **_ssl_kwargs(extensions.JEN_DB_SSL_CA),
             )
     return _jen_pool.connection()
@@ -216,7 +236,7 @@ def get_kea_db() -> pymysql.connections.Connection:
                 cursorclass=pymysql.cursors.DictCursor,
                 connect_timeout=10,
                 charset="utf8mb4",
-                init_command=SESSION_TIME_ZONE_INIT,
+                init_command=SESSION_INIT,
                 **_ssl_kwargs(extensions.KEA_DB_SSL_CA),
             )
     return _kea_pool.connection()
@@ -261,6 +281,7 @@ def _make_kea6_pool():
         maxconnections=_POOL_MAX,
         blocking=True,
         ping=1,
+        isfatal=_never_run_a_statement_again,
         host=extensions.KEA6_DB_HOST,
         port=extensions.KEA6_DB_PORT,
         user=extensions.KEA6_DB_USER,
@@ -269,7 +290,7 @@ def _make_kea6_pool():
         cursorclass=pymysql.cursors.DictCursor,
         connect_timeout=10,
         charset="utf8mb4",
-        init_command=SESSION_TIME_ZONE_INIT,
+        init_command=SESSION_INIT,
         **_ssl_kwargs(extensions.KEA6_DB_SSL_CA),
     )
 
@@ -322,7 +343,7 @@ def get_kea6_db() -> pymysql.connections.Connection:
                 cursorclass=pymysql.cursors.DictCursor,
                 connect_timeout=10,
                 charset="utf8mb4",
-                init_command=SESSION_TIME_ZONE_INIT,
+                init_command=SESSION_INIT,
                 **_ssl_kwargs(extensions.KEA6_DB_SSL_CA),
             )
     return _kea6_pool.connection()

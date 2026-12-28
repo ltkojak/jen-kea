@@ -81,9 +81,17 @@
     {% elif ca.status == "rollback_failed" and ca.not_proved %}
     {# (Q286, KU) one sentence for one incident: the banner says of a change Kea never proved what the flash said, never "could not be rolled back", and it goes when the change is settled #}
     <strong>A configuration change is not proved on {{ ca.unproved|join(", ") }}.</strong>
-    The change was sent and Kea's answer did not prove it, so the daemon may run it and its file does not hold it. Settle it now on that server's Write mode card says what the daemon runs.
+    The change was sent and is not proved, so the daemon may or may not run it, and its file may or may not hold it.
+    {# (Q288, MU 10) the card is named by the daemon and linked: a server with both has two #}
+    Settle it now on the kea-{{ ca.service }} Write mode card of
+    {% for sid in ca.unproved_ids %}{% if current_user.role in ('admin', 'superadmin') %}<a href="{{ url_for('settings.settings_kea') }}#config-card-{{ sid }}{% if ca.service == 'dhcp6' %}-dhcp6{% endif %}">{{ ca.unproved[loop.index0] }}</a>{% else %}{{ ca.unproved[loop.index0] }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}
+    says what the daemon runs.
     {% set others = (ca.needs_hands or [])|reject("in", ca.unproved)|list %}
     {% if others %}{{ others|join(", ") }} may be on the wrong config or stopped: check the config on the host, restore the last good one from Config history, and restart Kea there by hand.{% endif %}
+    {% elif ca.status == "rollback_failed" and ca.file_unknown and ca.file_unknown == ca.needs_hands %}
+    {# (Q288, MQ) a write whose answer was lost, over a file that could not be read: nothing was rolled back or failed to be #}
+    <strong>Jen does not know what the configuration file on {{ ca.file_unknown|join(", ") }} holds.</strong>
+    Check that file on the host before Kea restarts there.
     {% elif ca.status == "rollback_failed" %}
     <strong>A configuration change could not be rolled back cleanly.</strong>
     {% if ca.needs_hands %}{{ ca.needs_hands|join(", ") }} may be on the wrong config or stopped: check the config on the host, restore the last good one from Config history, and restart Kea there by hand.{% else %}Check each server's config and that Kea is running.{% endif %}
@@ -160,7 +168,7 @@
 <div class="alert alert-warning u-3bceda">
     {% for o in investigation_hand %}
     <div>
-    {{ icon("siren") }} <strong>Kea on {{ o.name }} is not back at its original log level.</strong>
+    {{ icon("siren") }} <strong>{% if o.not_restarted %}The restore of {{ o.name }}'s log level is not proved.{% else %}Kea on {{ o.name }} is not back at its original log level.{% endif %}</strong>
     {{ o.text }}.
     <form method="POST" action="/servers/investigation-logging/forget/{{ o.server_id }}" class="u-8a77e5">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if o.service == "dhcp6" %}<input type="hidden" name="service" value="dhcp6">{% endif %}
@@ -174,6 +182,12 @@
 {% if ha_ungrouped %}
 <div class="alert alert-warning u-3bceda">
     {{ icon("siren") }} Jen reads these servers as one group and writes every one of them: more than one HA relationship, or an HA pair beside a server with other subnets, is not supported.
+</div>
+{% endif %}
+{% if ha6_gone %}
+<div class="alert alert-warning u-3bceda">
+    {{ icon("siren") }} <strong>No kea-dhcp6 that Jen can reach is answering clients.</strong>
+    {{ ha6_gone|join(', ') }} ran kea-dhcp6 HA when Jen last read it.
 </div>
 {% endif %}
 {% if ha6_degraded %}
@@ -207,7 +221,7 @@
 {% elif not single_server and not ha_mode %}
 <div class="alert alert-warning">
     {{ icon("triangle-alert") }} <strong>HA mode not configured.</strong>
-    Multiple servers are defined but HA mode is not set — Jen will always use the first Kea server for config and subnet editing.
+    Multiple servers are defined but HA mode is not set. Jen reads the configuration from one of them (the first, unless the servers run HA) and writes a change to every server it can write.
     {% if current_user.role in ('admin', 'superadmin') %}<a href="/settings/kea#kea-servers" style="color:var(--warning-ink);text-decoration:underline;margin-left:8px;">Configure HA →</a>{% endif %}
 </div>
 {% endif %}
@@ -362,7 +376,9 @@
             <tr><td class="stat-label">Unacked</td>
                 <td>
                     {{ s.ha_status.remote.unacked_clients if s.ha_status.remote.unacked_clients is not none else '—' }} unacked
-                    {% if s.ha_status.remote.unacked_clients_left is not none %}
+                    {% if s.ha_config and s.ha_config.max_unacked_clients == 0 %}
+                    <span class="badge badge-dynamic u-391ef1">not counted: max-unacked-clients is 0</span>
+                    {% elif s.ha_status.remote.unacked_clients_left is not none %}
                     <span class="badge {% if s.ha_status.remote.unacked_clients_left <= 2 %}badge-danger{% else %}badge-dynamic{% endif %}" style="margin-left:6px;">
                         {{ s.ha_status.remote.unacked_clients_left }} left{% if s.ha_status.remote.unacked_clients_left <= 2 %} — partner-down imminent{% endif %}
                     </span>

@@ -349,7 +349,10 @@ class TestWinDhcpImportWizard:
             ]
             assert len(mine) == 1 and mine[0]["service"] == "dhcp4" and "import" in mine[0]["summary"], mine
             row = health._direct_socket_recovery({})
-            assert row.status == "fail" and "config-restart-failed" in row.detail, (row.status, row.detail)
+            assert row.status == "fail" and "Kea did not restart on a configuration Jen wrote" in row.detail, (
+                row.status,
+                row.detail,
+            )
             # a restart that works (the Servers button) ends it
             monkeypatch.setattr(
                 "jen.services.kea_host.service_action", lambda srv, svc, act: {"ok": True, "detail": ""}
@@ -387,7 +390,7 @@ class TestWinDhcpImportWizard:
             plan = list(subnets_mod._WIN_IMPORT_PLANS.values())[
                 -1
             ]  # (the registry is module-level and outlives the test: this import is the newest)
-            assert plan["state"] == "config_applied_restart_failed" and plan["applied_sha"]
+            assert plan["state"] == "config_applied_restart_failed" and plan["reservation_rows"]
         finally:
             kea_changeset.acknowledge_recovery()
 
@@ -446,23 +449,21 @@ class TestWinDhcpImportWizard:
         assert self._reservation_calls == []
         assert self._written == {}
 
-    def test_apply_reservations_refused_when_config_changed_since_apply(self, logged_in_client, monkeypatch, mock_kea):
-        """v5.28.1 (Q26, B1) — after a restart failure, the retry route
-        re-reads the live config before adding anything: if it moved
-        again in the meantime, adding reservations against it would be
-        guessing, not confirming."""
+    def test_apply_reservations_refused_when_the_subnets_are_gone(self, logged_in_client, monkeypatch, mock_kea):
+        """v5.28.1 (Q26, B1), and since Q288 (MK) what the retry asks: are the subnets still there? A server whose
+        configuration lost them after the apply gets no reservation, and the sentence says so."""
         fake = self._wire(monkeypatch)
         fake.responses["service"] = {"ok": False, "error": "systemctl failed", "detail": "unit not found"}
         self._upload(logged_in_client)
         logged_in_client.post("/subnets/import-windows/preview", data=self._review_form())
         logged_in_client.post("/subnets/import-windows/apply", follow_redirects=True)
 
-        # Something changed the primary's config again after the apply.
+        # Something removed the imported subnet from the primary's config after the apply.
         fake.configs[(1, "dhcp4")] = {"Dhcp4": {**self._EMPTY_DHCP4["Dhcp4"], "valid-lifetime": 12345}}
 
         r = logged_in_client.post("/subnets/import-windows/apply-reservations", follow_redirects=True)
         assert r.status_code == 200
-        assert b"changed since the import was applied" in r.data
+        assert b"no reservation was added" in r.data
         assert self._reservation_calls == []
         assert self._written == {}
 

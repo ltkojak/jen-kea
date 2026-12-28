@@ -155,12 +155,19 @@ def valid_plugin_id(plugin_id: str) -> bool:
 # ── Self-heal a stray writable copy of a bundled plugin (v5.58.3, Q88) ────────
 
 
-def _read_manifest_version(plugin_dir: str) -> str | None:
+def _read_manifest(plugin_dir: str) -> dict:
+    """The copy's manifest, or {} when there is none to read: missing, not JSON, or JSON that is not an object (`[]`, `null` - v7.4.1, Q288 MM 5:
+    reading one of those used to raise, so the copy could not be removed on the Plugins page)."""
     try:
         with open(os.path.join(plugin_dir, "manifest.json"), encoding="utf-8") as f:
-            return json.load(f).get("version")
+            manifest = json.load(f)
     except (OSError, ValueError):
-        return None
+        return {}
+    return manifest if isinstance(manifest, dict) else {}
+
+
+def _read_manifest_version(plugin_dir: str) -> str | None:
+    return _read_manifest(plugin_dir).get("version")
 
 
 def _plugin_tree_files(root: str) -> dict:
@@ -247,14 +254,32 @@ def heal_stray_writable_plugin_copies() -> None:
 # ── Two copies of one plugin id (v7.4.0-beta.5, Q286 JX) ───────────────────
 
 
-def _supersedes(version, incumbent) -> bool:
-    """Does a copy at `version` replace one already chosen at `incumbent`? The HIGHER version wins and, on a tie, the
-    copy looked at later does: the callers look at the bundled tree, then the root-owned one, then the writable one,
-    so an installed copy keeps winning a tie and only a NEWER bundled copy takes over from it. An unparsable version
-    sorts lowest (jen/version.py::parse_version)."""
+def _runnable(manifest: dict) -> bool:
+    """Can this Jen run the copy (its `requires_jen` and `plugin_api`)? A manifest whose values cannot be read is not runnable."""
+    try:
+        return jen_version_meets(manifest.get("requires_jen", "0.0.0")) and plugin_api_ok(manifest)
+    except Exception:
+        return False
+
+
+def _supersedes(manifest: dict, incumbent: dict) -> bool:
+    """Does the copy with `manifest` replace the one already chosen? A copy this Jen can run beats one it cannot (v7.4.1, Q288 MM 4: a newer
+    installed copy left behind by a rollback of Jen hid the bundled copy, and neither ran); between two that are alike in that, the HIGHER version
+    wins and, on a tie, the copy looked at later does: the callers look at the bundled tree, then the root-owned one, then the writable one, so an
+    installed copy keeps winning a tie and only a NEWER bundled copy takes over from it. An unparsable version sorts lowest
+    (jen/version.py::parse_version)."""
     from jen.version import parse_version
 
-    return parse_version(version) >= parse_version(incumbent)
+    def rank(m):
+        return _runnable(m), parse_version(m.get("version"))
+
+    return rank(manifest) >= rank(incumbent)
+
+
+def _version_is_higher(version, than) -> bool:
+    from jen.version import parse_version
+
+    return parse_version(version) > parse_version(than)
 
 
 # ── Versioning helper ─────────────────────────────────────────────────────────
@@ -340,9 +365,14 @@ def discover_plugins() -> list[dict]:
     page before an upgrade kept running over the newer bundled one, and an
     older reader of another plugin's table read it wrongly.
 
+    A copy this Jen cannot run (`requires_jen`, `plugin_api`) never replaces one it can run (v7.4.1, Q288).
+
     Returns manifest dicts with added 'path' / 'enabled' / 'version_ok' /
-    'bundled' / 'root_owned' keys, and 'installed_older' (the version of an
-    installed copy the bundled one outranks, else "").
+    'bundled' / 'root_owned' keys, 'installed_older' (the version of an
+    installed copy the bundled one outranks, else ""), 'installed_unrunnable'
+    (the version of a NEWER installed copy this Jen cannot run, with what it
+    needs in 'installed_needs', else "") and 'installed_unreadable' (True when
+    an installed copy of a bundled plugin has no manifest object to read).
     """
     by_id: dict[str, dict] = {}
     bases = (
@@ -370,6 +400,11 @@ def discover_plugins() -> list[dict]:
             try:
                 with open(manifest_path) as f:
                     manifest = json.load(f)
+                if not isinstance(manifest, dict):
+                    logger.warning(f"Plugin directory '{name}': its manifest.json is not a JSON object: ignored")
+                    if name in by_id and by_id[name]["bundled"]:
+                        by_id[name]["installed_unreadable"] = True
+                    continue
                 if manifest.get("id") != name:
                     # a directory is the plugin it is named for: one whose manifest claims another id (a hand-copied tree) would shadow that plugin's own - v5.69.0-beta.5, Q174
                     logger.warning(
@@ -377,15 +412,26 @@ def discover_plugins() -> list[dict]:
                     )
                     continue
                 current = by_id.get(name)
-                if current is not None and not _supersedes(manifest.get("version"), current.get("version")):
+                if current is not None and not _supersedes(manifest, current):
                     # only the bundled copy is ever scanned first, so an outranked copy that leaves a bundled one in place is an installed one
-                    if current["bundled"] and (
-                        not current["installed_older"]
-                        or _supersedes(manifest.get("version"), current["installed_older"])
-                    ):
-                        current["installed_older"] = str(manifest.get("version") or "?")
+                    if current["bundled"]:
+                        if _version_is_higher(manifest.get("version"), current.get("version")):
+                            # not older: outranked because this Jen cannot run it
+                            current["installed_unrunnable"] = str(manifest.get("version") or "?")
+                            current["installed_needs"] = (
+                                f"Jen {manifest.get('requires_jen')}"
+                                if not jen_version_meets(manifest.get("requires_jen", "0.0.0"))
+                                else f"plugin API v{manifest.get('plugin_api')}"
+                            )
+                        elif not current["installed_older"] or not _version_is_higher(
+                            current["installed_older"], manifest.get("version")
+                        ):
+                            current["installed_older"] = str(manifest.get("version") or "?")
                     continue
                 manifest["installed_older"] = ""
+                manifest["installed_unrunnable"] = ""
+                manifest["installed_needs"] = ""
+                manifest["installed_unreadable"] = False
                 manifest["path"] = path
                 manifest["bundled"] = bundled
                 manifest["root_owned"] = root_owned
@@ -602,7 +648,7 @@ def _plugin_dir(plugin_id: str) -> str | None:
     a tie to the installed copy), so the tables `_manifest_for_owned_tables`
     derives are the running code's. A directory with no readable manifest
     counts only when no copy has one."""
-    found, chosen, chosen_version = None, None, None
+    found, chosen, chosen_manifest = None, None, None
     for base in (extensions.PLUGIN_DIR_BUNDLED, extensions.PLUGIN_DIR_ROOT, extensions.PLUGIN_DIR):
         path = os.path.join(base, plugin_id)
         if not os.path.isdir(path):
@@ -615,19 +661,20 @@ def _plugin_dir(plugin_id: str) -> str | None:
                 continue
         except (OSError, ValueError, AttributeError):
             continue
-        version = manifest.get("version")
-        if chosen is None or _supersedes(version, chosen_version):
-            chosen, chosen_version = path, version
+        if chosen is None or _supersedes(manifest, chosen_manifest):
+            chosen, chosen_manifest = path, manifest
     return chosen or found
 
 
-def _outranked_by_bundled(plugin_id: str, version) -> str:
-    """The bundled copy's version when it is higher than `version` (so an installed copy at `version` is not the one
-    that runs), else ""."""
+def _outranked_by_bundled(plugin_id: str, installed: dict) -> str:
+    """The bundled copy's version when it is the one that runs over an installed copy with the manifest `installed` ({} for one that cannot be
+    read), else ""."""
     if plugin_id not in shipped_plugin_ids():
         return ""
-    bundled = _read_manifest_version(os.path.join(extensions.PLUGIN_DIR_BUNDLED, plugin_id))
-    return str(bundled) if bundled and not _supersedes(version, bundled) else ""
+    bundled = _read_manifest(os.path.join(extensions.PLUGIN_DIR_BUNDLED, plugin_id))
+    if not bundled.get("version") or _supersedes(installed, bundled):
+        return ""
+    return str(bundled["version"])
 
 
 def _is_enabled(plugin_id: str) -> bool:
@@ -937,6 +984,10 @@ def _apply_plugin_result(plugin_id: str, action: str, ok: bool, raw_detail: str)
         set_global_setting(f"plugin_migrated_ok:{plugin_id}", version)
         enable_plugin(plugin_id)
         set_global_setting("restart_pending", "true")
+        if manifest.get("installed_unrunnable"):  # Q288 MM 4: newer than the bundled copy, and this Jen cannot run it
+            newer, needs = manifest["installed_unrunnable"], manifest["installed_needs"]
+            detail = f"installed v{newer}, but it needs {needs}; the built-in v{version} is the one that runs"
+            return detail, "PLUGIN_INSTALL", f"root-owned install completed v{newer}; built-in v{version} runs"
         if manifest.get("installed_older"):  # Q286 JX: what was just installed is older than the bundled copy
             older = manifest["installed_older"]
             detail = f"installed v{older}, but the built-in v{version} is newer and is the one that runs"
@@ -1215,12 +1266,14 @@ def install_plugin(plugin_id: str, registry_entry: dict) -> tuple[bool, str]:
             f"Plugin '{plugin_id}' v{manifest.get('version')} installed"
             + (f" ({mig_count} migration(s) applied)" if mig_count else "")
         )
-        newer = _outranked_by_bundled(plugin_id, manifest.get("version"))
+        newer = _outranked_by_bundled(plugin_id, manifest)
         if newer:
-            return True, (
-                f"Plugin '{manifest['name']}' v{manifest.get('version')} installed, but the built-in v{newer} is "
-                "newer and is the one that runs."
+            why = (
+                f"but this Jen cannot run it; the built-in v{newer} is the one that runs."
+                if _version_is_higher(manifest.get("version"), newer)
+                else f"but the built-in v{newer} is newer and is the one that runs."
             )
+            return True, f"Plugin '{manifest['name']}' v{manifest.get('version')} installed, {why}"
         return True, f"Plugin '{manifest['name']}' v{manifest.get('version')} installed. Restart Jen to activate."
 
     except Exception as e:
@@ -1267,11 +1320,14 @@ def uninstall_plugin(plugin_id: str) -> tuple[bool, str]:
         return False, "Plugin not found."
     try:
         # Q286 JX: an installed copy the bundled one outranks was never loaded, so removing it unloads nothing
-        newer = _outranked_by_bundled(plugin_id, _read_manifest_version(path))
+        installed = _read_manifest(path)
+        newer = _outranked_by_bundled(plugin_id, installed)
         shutil.rmtree(path)
         if newer:
-            logger.info(f"Removed the older installed copy of plugin '{plugin_id}'")
-            return True, f"The older installed copy of '{plugin_id}' was removed; the built-in v{newer} keeps running."
+            # "older" only when it is: an unreadable one, or a newer one this Jen cannot run, is just "the installed copy"
+            older = "older " if installed.get("version") and not _version_is_higher(installed["version"], newer) else ""
+            logger.info(f"Removed the {older}installed copy of plugin '{plugin_id}'")
+            return True, f"The {older}installed copy of '{plugin_id}' was removed; the built-in v{newer} keeps running."
         _loaded_plugins.pop(plugin_id, None)
         _load_failed.pop(plugin_id, None)
         if _plugin_dir(plugin_id) is None:  # no shipped or root-owned copy left either

@@ -127,7 +127,8 @@ class TestKHSurvivors:
         assert result.status == "rollback_failed"
         after = second.commands[second.commands.index("config-set") :]
         assert after.count("config-set") == 1 and "config-get" not in after, after
-        assert "Jen does not know what the daemon runs now, so nothing more was sent" in text_of(result)
+        assert "Jen does not know what the daemon runs now." in text_of(result)
+        assert text_of(result).count("nothing more was sent") == 1, text_of(result)  # (Q288, MU 10)
 
     def test_c18_the_not_proved_report_keeps_the_file_targets(self):
         """Survivor C18 (row KH): `files = []` left a File target that failed to roll back out of the NOT PROVED report. Control: that mutation fails the first assertion."""

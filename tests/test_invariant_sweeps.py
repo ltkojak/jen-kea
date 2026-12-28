@@ -852,6 +852,9 @@ S10_ALLOWED = {
     ("jen/services/kea_api_config.py", "pending_note", "_rev.RevisionStoreUnreadable", 'return ""'): (
         "the card's note is a display above a button; the gate (`record_unreadable`, `pending_block`) refuses on a store that cannot be read and sends nothing (Q216 AA11)"
     ),
+    ("jen/services/kea_api_config.py", "_settled", "Exception", 'return ""'): (
+        "the empty string is the sentence about servers a change set put back, not a state: when `kea_changeset.settled` could not run, the notice it would have ended is still stored and shown (Q288)"
+    ),
     ("jen/services/kea_api_config.py", "stored_probe", "(TypeError, ValueError)", "return None"): (
         "no readable stored probe means `probe_gate` answers 'run readiness check first' and the card shows the same: an unreadable result is never consent - fail closed (Q212, Q216)"
     ),
@@ -1683,6 +1686,10 @@ S16_REVIEWED = {
     ("jen/services/kea_changeset.py", "_write_owed_list"): (
         "(Q286, KA) the map is read for its shape only: Jen's own list is written whole, with the one owed subnet added, after a settlement an admin ran; nothing is shown to anybody, and the settle route is a superadmin's"
     ),
+    ("jen/services/access.py", "forget_subnet4"): (
+        "(Q288, LL) the map is read to find the IPv6 entries paired with an IPv4 subnet being deleted and is written back whole; no name, CIDR or count of it is shown, and the two callers "
+        "(`delete_subnet`, which checked the account's access to the deleted id, and the setup wizard's remove, a superadmin's) name only the ids of the pair (shape a)"
+    ),
     ("jen/routes/dashboard.py", "prometheus_metrics"): (
         "a scrape endpoint has no user: it is authorized by the metrics token or the open flag and emits every subnet by design; who may HOLD the token or set the flag is the scope (Q204 AT1 d: the metrics card and "
         "`save_metrics_settings` need `all_subnets`), pinned by tests/test_authz_matrix.py::TestTheBranchesRun"
@@ -1717,6 +1724,10 @@ S16_REVIEWED = {
     ("jen/routes/subnets.py", "import_windows_preview"): (
         "(Q285) the import wizard's preview, a superadmin's route: for an IPv6 import it asks whether a chosen id is already in `[subnets6]` "
         "and refuses it; no subnet's name or prefix is shown from the map (shape b)"
+    ),
+    ("jen/routes/subnets.py", "_refused_ids"): (
+        "(Q288, MG) the refusals of the import's preview, a superadmin's route: the map is asked whether Jen's list already gives a chosen id to "
+        "a prefix that is not the file's, and the refusal names that entry's CIDR to the superadmin (shape b)"
     ),
     ("jen/routes/subnets.py", "_class_scope_rows"): (
         "the 'Applies to' checklist of the class editor, a whole-config surface: its one caller `dhcp_class_edit_page` returns before it unless `_classes_check_access()` (`all_subnets`) holds (shape b)"

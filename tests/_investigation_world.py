@@ -157,6 +157,9 @@ class FakeKea:
         self.hand_run = False  # (Q286, KD) a process of the daemon that is not the unit's runs while the unit is stopped (helper build 27's `outside_unit`)
         self.verbs = []  # the verbs sent to the unit, as sent ("restart", "try-restart"): `calls` says "restart:<svc>" for both
         self.started = []  # who started this daemon while its operator had it stopped or was stopping it ("host", "jen"): the walk's I23
+        self.stops_under_restart = (
+            False  # (Q288, LW) the operator stops the daemon inside the seconds Jen watches its own restart
+        )
         self.tick_before_arm = False  # Q216 BF1: the host's timer fires BETWEEN Jen's file write and its arm (the walk's fault `tick_between_write_and_arm`)
 
     def digest(self):
@@ -280,6 +283,16 @@ class FakeKea:
             if not self.restart_ignored:
                 self.loaded = copy.deepcopy(self.file)
             self.list_unreachable = False  # the restarted daemon answers on its control socket again
+        if self.restart_ok and self.stops_under_restart and _from_a_restore():
+            # (Q288, LW) systemd accepted the restart and the operator stopped the daemon before the hold check: the answer `kea_host._hold_the_restart` gives
+            self.stops_under_restart = False
+            self.stop_daemon()
+            return {
+                "ok": False,
+                "detail": "did not stay running after the restart",
+                "not_held": True,
+                "state": "inactive",
+            }
         return {"ok": self.restart_ok, "detail": "" if self.restart_ok else "unit failed"}
 
     def _unit_reply(self):
@@ -773,5 +786,5 @@ def legacy_entries(world, monkeypatch):
     (v5.68.0-beta.29, Q165). That path is still the one for an entry made before build 15, and the fallback when the host cannot restore; the tests of its state
     machine run under this fixture, and the host's own restore has its own classes (TestTheKeaHostOwnsTheRestore)."""
     monkeypatch.setattr(inv, "_arm_host", lambda server, entry, until: (True, [], False, None))
-    monkeypatch.setattr(inv, "_host_phase", lambda known, record, now: set())
+    monkeypatch.setattr(inv, "_host_phase", lambda known, record, now, *_ended: set())
     return world

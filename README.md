@@ -48,7 +48,7 @@ Open `http://localhost:5050`, log in as `admin`, and `/setup` walks you through 
 
 ### Install natively
 
-For a bare-metal or VM install, onto an existing Ubuntu 22.04/24.04 box:
+For a bare-metal or VM install, onto an existing Ubuntu 22.04, 24.04 or 26.04 box:
 
 ```bash
 tar xzf jen-vX.Y.Z.tar.gz   # the latest release, see the badge above
@@ -192,9 +192,9 @@ tested here, it isn't claimed.
 | | Tested |
 |---|---|
 | **Kea** | 3.0.5 (LTS) and 3.2.1 (stable) — real `kea-dhcp4` and `kea-dhcp6` images, weekly; 3.3.4 (dev, informational only) |
-| **Operating system** | Ubuntu 22.04, Ubuntu 24.04 |
-| **Database** | MariaDB 10.11, MariaDB 11.4, MySQL 8.0 |
-| **Python** | 3.10, 3.12 |
+| **Operating system** | Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
+| **Database** | MariaDB 10.11, MariaDB 11.4, MariaDB 11.8, MySQL 8.0 |
+| **Python** | 3.10, 3.12, 3.14 |
 
 Kea versions below 3.0 are not supported. Kea 3.2+ removed the Control
 Agent — Jen talks to each daemon's own control socket instead (Settings

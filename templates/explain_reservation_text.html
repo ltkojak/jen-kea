@@ -15,18 +15,19 @@
 {% else %}
 <div class="card">
     <div class="table-wrap">
-    <table>
-        <thead><tr><th>Subnet</th><th>Address</th><th>MAC</th><th>Hostname</th><th>Option</th><th>Stored</th><th>Kea sends</th></tr></thead>
+    <table class="rowlist">
+        <thead><tr><th>Subnet</th><th>Address</th><th>Identifier</th><th>Hostname</th><th>Option</th><th>Stored</th><th>Kea sends</th></tr></thead>
         <tbody>
             {% for r in rows %}
+            {# (Q288, LP, MU 2) the identifier with its type; only a hardware address opens a client's page. On a phone each row is two lines, with the column's word before a bare value. #}
             <tr>
-                <td>{{ r.subnet_id if r.subnet_id else "global" }}</td>
-                <td>{{ copy_cell(r.ip) }}</td>
-                <td>{{ copy_cell(r.mac) }} {% if r.mac %}{{ investigate_link(r.mac) }}{% endif %}</td>
-                <td>{{ r.hostname }}</td>
-                <td>{{ r.code }}</td>
-                <td class="mono">{{ r.stored }}</td>
-                <td class="mono">{{ r.sent }}</td>
+                <td data-m="secondary"><span class="phone-only">subnet </span>{{ r.subnet_id if r.subnet_id else "global" }}</td>
+                <td data-m="primary">{{ copy_cell(r.ip) }}</td>
+                <td data-m="secondary"><span class="u-c05d28">{% if r.identifier_type %}{{ r.identifier_type }} {% endif %}{{ copy_cell(r.identifier) }} {% if r.mac %}{{ investigate_link(r.mac, "icon") }}{% endif %}</span></td>
+                <td data-m="secondary"><span class="u-c05d28">{{ r.hostname }}</span></td>
+                <td data-m="secondary"><span class="phone-only">option </span>{{ r.code }}</td>
+                <td data-m="secondary" class="mono"><span class="u-c05d28"><span class="phone-only">stored </span>{{ r.stored }}</span></td>
+                <td data-m="secondary" class="mono"><span class="u-c05d28"><span class="phone-only">sends </span>{{ r.sent }}</span></td>
             </tr>
             {% endfor %}
         </tbody>

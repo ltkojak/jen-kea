@@ -642,7 +642,7 @@ class TestPresenceMigrationFour:
         manifest = self._manifest()
         assert [m["version"] for m in manifest["db_migrations"]] == [1, 2, 3, 4, 5]
         assert manifest["db_migrations"][3]["sql"] == "ALTER TABLE pr_state ADD COLUMN seen_family VARCHAR(12) NULL"
-        assert manifest["requires_jen"] == "7.4.0" and manifest["version"] == "1.4.1"
+        assert manifest["requires_jen"] == "7.4.0" and manifest["version"] == "1.4.2"
 
     def _aside(self, conn):
         for table in ("pr_tracked", "pr_state", "pr_sinks"):

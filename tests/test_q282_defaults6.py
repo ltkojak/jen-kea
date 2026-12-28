@@ -36,10 +36,11 @@ def shipped(minor):
 class TestTheVectorsAreKeptPerService:
     """`kea_defaults_*` is kea-dhcp4's and its loading is what it was; `kea_defaults6_*` is kea-dhcp6's. A service never reads the other's files."""
 
+    # (Q288, MA) the dhcp4 files gained the paths a reservation, a client class, a shared network and a subnet with no pool have (additions only, recorded on real kea-dhcp4)
     DHCP4_SHA256 = {
-        "kea_defaults_3.0.json": "28f4be79ce86055c90836dc266492a83d9c37297a20d9a2e38b2c3c6a840393b",
-        "kea_defaults_3.2.json": "bb6ec7bb3ba92b41721333554f9b5f763c811fbac8e575ece1dfbb717f7291c9",
-        "kea_defaults_3.3.json": "7c9abe819d65a421143730790f9861fa5c39bc0e6a926890026fa439369c2e64",
+        "kea_defaults_3.0.json": "97628d4d405be3c718377e159772d09f6047989dd3d6babd5cd40f727963018c",
+        "kea_defaults_3.2.json": "bd07d125fb589b1f1737e05ce1a837fe4de6890ece15161f16fb27a4c170c9b9",
+        "kea_defaults_3.3.json": "5c59212b5af4302b2113fa9c4522f936ce2b9bf10c063754d11fa2bd786a7b24",
     }
 
     def test_the_dhcp4_files_are_the_files_they_were(self):

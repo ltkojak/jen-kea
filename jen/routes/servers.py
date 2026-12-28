@@ -293,6 +293,7 @@ def servers():
     # a single-server install never has an HA hook to report.
     compare_rows = []
     dhcp4_maps: list = []
+    dhcp6_maps: list = []
     if not single_server:
         for s in statuses:
             if s["up"]:
@@ -311,6 +312,14 @@ def servers():
                 s["ha_status"] = None
                 s["ha_config"] = None
                 s["ha6_status"] = None
+            # (Q288, LT) the grouping question is asked of kea-dhcp6 too, of every server that answered the loop's last question a moment ago
+            if (
+                s["up"]
+                and s.get("ha6_asked")
+                and s.get("ha6_member") is not None
+                and any(o.get("ha6_member") for o in statuses)
+            ):
+                dhcp6_maps.append(__ha.config_map(s["server"], "dhcp6"))
             # (Q283, F2) the page asks the one definition of what it has just read, so a badge is never green beside a partner that does not answer
             # (Q284, FI) a `status-get` nobody answered is not "the partner answers": `reading` then says what the alert loop last learned
             # (Q284, GC) and the sentence beside the badge says who is answered, from the server's own `scopes`
@@ -383,8 +392,21 @@ def servers():
         reported6 = {_said(s["ha6_state"], s.get("ha6_partner_unreachable")) for s in statuses if s.get("ha6_state")}
         ha6_degraded_reason = f"reported state: {', '.join(sorted(reported6))}"
 
+    # (Q288, MU 8) with every kea-dhcp6 of a pair down nothing names a state and `ha6_degraded` has no member to speak of: the page said nothing of
+    # kea-dhcp6 while Health did. Said from Jen's own record of the pair and the probes of the loop; asks no daemon
+    ha6_gone: list = []
+    if not single_server and __kea6.is_ipv6_enabled() and not any(s.get("ha6_member") for s in statuses):
+        members = [s for s in statuses if s.get("ha6_member") is not False]
+        if members and all(__kea6.cached_kea6_health(s["server"])["up"] is False for s in members):
+            from jen.services import alerts
+
+            recorded = alerts.ha6_members_recorded()
+            ha6_gone = [s["server"]["name"] for s in members if s["server"].get("id") in recorded]
+
     # (Q286, JK) servers of more than one HA relationship, or a pair beside a server with other subnets, are read as one group: said, not supported
-    ha_ungrouped = not single_server and __ha.unsupported_grouping(dhcp4_maps)
+    ha_ungrouped = not single_server and (
+        __ha.unsupported_grouping(dhcp4_maps) or __ha.unsupported_grouping(dhcp6_maps)
+    )
 
     return render_template(
         "servers.html",
@@ -423,6 +445,7 @@ def servers():
         ),
         ha6_degraded=ha6_degraded,
         ha6_degraded_reason=ha6_degraded_reason,
+        ha6_gone=ha6_gone,
         ha6_shown=any(s.get("ha6_state") for s in statuses),
         subnet_map=current_user.filter_subnet_map(extensions.SUBNET_MAP),
         history_allowed=history_allowed,
@@ -441,11 +464,11 @@ def servers():
         ],
         investigation_record=__inv.record_banner(),
         # fixup 4 (F1/F3/F5): an entry whose config file is restored and whose running Kea is at neither level, or that Jen has stopped trying to move, is
-        # for a PERSON - with the Forget button, which looks before it lets go
+        # for a PERSON - with the Forget button, which looks before it lets go. (Q288, MF) A step that restarted nothing and proved nothing is a person's too
         investigation_hand=[
             {**e, "text": __inv.hand_text(e)}
             for e in __inv.active()
-            if e.get("needs_hand") and not e.get("removed") and not e.get("marker_invalid")
+            if (e.get("needs_hand") or e.get("not_restarted")) and not e.get("removed") and not e.get("marker_invalid")
         ],
         packet_health_sparklines={
             s["server"]["id"]: s["packet_health"]["sparkline"] for s in statuses if s["packet_health"]
@@ -1265,7 +1288,13 @@ def _restore_over_api(server, server_id, rev_id, service, cfg, back):
             flash(f"Restore failed on {name}: {detail}", "error")
         if res.get("needs_hands"):
             stored = __changeset.record_attention(
-                server_id, service, f"restore of revision #{rev_id}", "config-api-unverified", server_name=name
+                server_id,
+                service,
+                f"restore of revision #{rev_id}",
+                "config-api-unverified",
+                server_name=name,
+                # (Q288, MD 2) nothing of this restore reached the file: a settlement that finds the daemon without it ends the notice
+                file_untouched=bool(res.get("file_untouched") or res.get("sent") is False),
             )
             if not stored:
                 flash("Jen could not record that the daemon is unproved; check it on the host.", "warning")
@@ -1280,6 +1309,39 @@ def _restore_over_api(server, server_id, rev_id, service, cfg, back):
     )
     __user.audit("RESTORE_KEA_CONFIG", name, f"service={service} revision={rev_id} transport=api")
     return back
+
+
+def _restore_answer_lost(server, server_id, rev_id, service, cfg, before_cfg, expect, tls_paths) -> bool:
+    """(Q288, MQ; the pass on Q286) The answer to a restore's write over SSH was lost: the file is read back with the change set's own question (`kea_changeset._file_state`), never assumed.
+    True when the file holds the revision, so the restore goes on to its restart. Otherwise it says what Jen read, and a file it cannot speak for leaves a notice on Servers and in Health."""
+    name = server["name"]
+    target = __changeset.Target(server, name, before_cfg, expect, after_cfg=cfg, tls_paths=tls_paths)
+    state, sha = __changeset._file_state(target, service)
+    if state in ("new", "both"):
+        flash(f"The answer to the write on {name} was lost, and its file holds revision #{rev_id}.", "warning")
+        raw = sha if sha and not sha.startswith("canonical:") else None
+        __host._record_revision_after_apply(server, service, cfg, raw, f"restore of #{rev_id}", "restore")
+        return True
+    if state == "old":
+        flash(
+            f"Restore failed on {name}: the answer to the write was lost, and its file was read back unchanged.",
+            "error",
+        )
+        return False
+    line = f"NOT KNOWN for {name}: the answer to the write of revision #{rev_id} was lost and " + (
+        "its file, as read afterward, is neither that revision nor what it had before. "
+        if state == "neither"
+        else "its file could not be read back, so it may carry that revision. "
+    )
+    line += "Check that file on the host before Kea restarts there."
+    flash(line, "error")
+    result = __changeset.ChangeSetResult(
+        "rollback_failed", "error", [("error", line)], needs_hands=[name], needs_hands_ids=[server_id]
+    )
+    result.file_unknown = [name]
+    if not __changeset.record_outcome(result, service, f"restore of revision #{rev_id}"):
+        flash("Jen could not record that the file is not known; check it on the host.", "warning")
+    return False
 
 
 @bp.route("/servers/<int:server_id>/config-history/<int:rev_id>/restore", methods=["POST"])
@@ -1340,10 +1402,13 @@ def config_history_restore(server_id, rev_id):
             # before the write instead of skipping the guard outright — the same
             # short-window pattern the add/delete routes already use.
             if latest and latest.get("hash_kind") == "raw":
-                expect = latest["sha256"]
+                # (Q288, MQ) the file is this revision's, or the write is refused as a conflict: what it had, for a lost answer
+                expect, before_cfg = latest["sha256"], json.loads(latest["config"])
             else:
-                _live_cfg, expect = __host.read_config_versioned(server, service)
-            res = __host.apply_config(
+                before_cfg, expect = __host.read_config_versioned(server, service)
+            # (Q288, MQ) a raised write is a result, as in a change set: the file is asked what it holds
+            res = __changeset._safe(
+                __host.apply_config,
                 server,
                 service,
                 cfg,
@@ -1352,6 +1417,11 @@ def config_history_restore(server_id, rev_id):
                 source="restore",
                 tls_paths=tls_paths,
             )
+            if res.get("raised"):
+                landed = _restore_answer_lost(server, server_id, rev_id, service, cfg, before_cfg, expect, tls_paths)
+                if not landed:
+                    return back
+                res = {"ok": True}
             if res.get("code") == "conflict":
                 flash(
                     f"The Kea config on {server['name']} changed since this page loaded — restore was NOT applied. "

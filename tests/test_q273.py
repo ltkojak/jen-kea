@@ -185,6 +185,21 @@ class TestTheKeaClientFollowsNoRedirect:
         ]
         assert posts == [("_post", "http.post(url, timeout=timeout, allow_redirects=False, **kwargs)")], posts
 
+    def test_what_that_function_sends_with_refuses_a_redirect_both_ways(self):
+        """(Q288, E5) `http` there is `kea.py`'s own sender: `requests`' `post`, and for a verified https address a session's, whose context is Jen's."""
+        tree = ast.parse((ROOT / "jen" / "services" / "kea.py").read_text(encoding="utf-8"))
+        sent = sorted(
+            ast.unparse(call)
+            for function in ast.walk(tree)
+            if isinstance(function, ast.FunctionDef) and function.name == "post"
+            for call in ast.walk(function)
+            if _is_requests_call(call, {"requests", "session"})
+        )
+        assert sent == [
+            "requests.post(url, timeout=timeout, allow_redirects=False, **kwargs)",
+            "session.post(url, timeout=timeout, allow_redirects=False, **kwargs)",
+        ], sent
+
 
 # ── BU20: the DDNS page's lookup ────────────────────────────────────────────────────────────────────
 
@@ -372,6 +387,14 @@ FOLLOWS_A_REDIRECT = {
     ): "GitHub's public API for the release list: no credential is sent",
 }
 
+#: A `requests.Session` in the product tree, with why it cannot follow one.
+SESSIONS = {
+    ("jen/services/kea.py", "post"): (
+        "(Q288, E5) made for one POST so that its adapter can give the connection Jen's TLS context; that one call says allow_redirects=False "
+        "(`test_what_that_function_sends_with_refuses_a_redirect_both_ways`)"
+    ),
+}
+
 #: Every `urlopen` and `build_opener` of the product tree, with what it does about a redirect.
 URLLIB_SITES = {
     ("jen/services/kea_host.py", "_fetch_helper_signature"): (
@@ -408,7 +431,7 @@ class TestEveryOutboundRequestOfTheTree:
     until someone has written down what it does about a redirect."""
 
     def test_a_requests_call_says_no_redirect_or_is_on_the_reviewed_list(self):
-        found, bad = set(), []
+        found, bad, sessions = set(), [], set()
         for path in _product_files():
             tree = ast.parse(path.read_text(encoding="utf-8"))
             aliases = _requests_aliases(tree)
@@ -422,6 +445,10 @@ class TestEveryOutboundRequestOfTheTree:
                     isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in aliases
                 )
                 if is_alias and node.attr == "Session":
+                    where = (path.relative_to(ROOT).as_posix(), inside[node])
+                    if where in SESSIONS:
+                        sessions.add(where)
+                        continue
                     bad.append(
                         f"{path.relative_to(ROOT).as_posix()}: a requests.Session follows redirects on every call"
                     )
@@ -441,6 +468,7 @@ class TestEveryOutboundRequestOfTheTree:
                     )
         assert not bad, "\n".join(bad)
         assert found == set(FOLLOWS_A_REDIRECT), f"reviewed entries nothing uses: {set(FOLLOWS_A_REDIRECT) - found}"
+        assert sessions == set(SESSIONS), f"reviewed sessions nothing uses: {set(SESSIONS) - sessions}"
 
     def test_every_urlopen_and_opener_is_on_the_reviewed_list(self):
         found = set()

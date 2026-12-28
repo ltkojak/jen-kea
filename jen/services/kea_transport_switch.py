@@ -128,6 +128,11 @@ def _to_api(
                 facts = _api.probe(server, service)
     discarded_an_edit = False
     if wrote_a_file:
+        lost = _api.unreported_guard(
+            service, live, live
+        )  # (Q288) `config-write` would put the daemon's "" over the file's bytes
+        if lost:
+            return _refuse(f"{name}: {lost.rstrip('.')}; nothing was switched")
         wrote = _api.write_file(server, service, discard=discard)
         discarded_an_edit = bool(
             wrote.get("discarded")
@@ -277,6 +282,11 @@ def _to_file(server: dict, current: str, consents: set, actor: str, service: str
         blocked = _write_guard(server, name, live, service)
         if blocked:
             return _refuse(blocked)
+        lost = _api.unreported_guard(
+            service, live, live
+        )  # (Q288) the file holds the bytes; the write would replace them with ""
+        if lost:
+            return _refuse(f"{name}: {lost.rstrip('.')}; nothing was changed")
         called_for.add("discard_file_edit")
         wrote = _api.write_file(
             server, service, discard=True

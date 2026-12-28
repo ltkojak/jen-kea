@@ -2526,6 +2526,9 @@ class TestACredentialIsReadFromADescriptorOfEtcKeaWithOneLink:
     @posix
     def test_a_file_with_two_links_is_refused(self, helper, cred, monkeypatch):
         (cred / "u").write_text("jen\n")
+        # (Q288) the mode is set, never inherited: under a umask of 0002 the file is group-writable, which the helper refuses on its own, so the two refusals
+        # below said nothing of the link count and the read after the unlink failed
+        os.chmod(cred / "u", 0o644)
         os.link(cred / "u", cred / "u2")
         import types
 

@@ -17,8 +17,13 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from jen.models.db import SESSION_INIT  # (the path above first)
+
 
 # ── Test DB config ────────────────────────────────────────────────────────────
+# (Q288) Every connection made from TEST_DB (the `db` fixture, the seeds, the e2e helpers) runs as Jen's own do (`jen.models.db.SESSION_INIT`): in UTC, so a
+# seeded time and Jen's reading of it are one clock on a database server in any zone, and without `innodb_snapshot_isolation`, so that a fixture that read and
+# then cleans up is not refused with error 1020 on MariaDB 11.6 and later.
 def _get_test_db_config():
     cfg = configparser.ConfigParser()
     cfg_path = os.environ.get("JEN_CONFIG", "/etc/jen/jen.config")
@@ -29,12 +34,14 @@ def _get_test_db_config():
             "user": cfg.get("jen_db", "user"),
             "password": cfg.get("jen_db", "password"),
             "database": "jen_test",
+            "init_command": SESSION_INIT,
         }
     return {
         "host": os.environ.get("JEN_DB_HOST", "localhost"),
         "user": os.environ.get("JEN_DB_USER", "jen"),
         "password": os.environ.get("JEN_DB_PASS", ""),
         "database": "jen_test",
+        "init_command": SESSION_INIT,
     }
 
 
@@ -512,6 +519,17 @@ def _pool_depth_is_watched():
         with open(out, "w", encoding="utf-8") as fh:
             for site, count in sorted(_JEN_POOL_NESTINGS.items()):
                 fh.write(f"{count}\t{site}\n")
+
+
+@pytest.fixture(autouse=True)
+def _reset_import_plans():
+    """(Q288, LO) The waiting imports are held in the routes module and an account holds at most five: one test's plans never refuse the next
+    test's upload."""
+    from jen.routes import subnets
+
+    subnets._WIN_IMPORT_PLANS.clear()
+    yield
+    subnets._WIN_IMPORT_PLANS.clear()
 
 
 @pytest.fixture(autouse=True)

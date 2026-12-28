@@ -617,6 +617,7 @@ def _(ctx):
 
 @capture("the clients of a reserved hostname (row 50)", who="none")
 def _(ctx):
+    # (Q288, MX) "east only" changed on purpose: the name is a GLOBAL reservation's, which a limited account no longer finds
     from jen.services import client_subject
 
     return {

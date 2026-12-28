@@ -221,12 +221,42 @@ def pki(tmp_path_factory):
     from tests import _tls_worlds as tls
 
     root = tmp_path_factory.mktemp("q229-pki")
-    ca = tls.other_ca()
+    # (Q288) the mail server's context is Python's default, which from 3.13 wants a CA with keyUsage and a subject key identifier
+    ca = _full_ca()
     cert, key = tls.issued_pair(ca, client=False, cn="localhost", sans=[x509.DNSName("localhost")])
     (root / "ca.pem").write_bytes(kea_tls._cert_pem(ca[0]))
     (root / "server.pem").write_bytes(cert)
     (root / "server.key").write_bytes(key)
+    bare = tls.other_ca()
+    cert, key = tls.issued_pair(bare, client=False, cn="localhost", sans=[x509.DNSName("localhost")])
+    (root / "bare-ca.pem").write_bytes(kea_tls._cert_pem(bare[0]))
+    (root / "bare-server.pem").write_bytes(cert)
+    (root / "bare-server.key").write_bytes(key)
     return root
+
+
+def _full_ca():
+    """A CA that is not Jen's, with the extensions RFC 5280 requires of one."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+
+    from tests import _tls_worlds as tls
+
+    base, key = tls.other_ca()
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(base.subject)
+        .issuer_name(base.subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(base.not_valid_before_utc)
+        .not_valid_after(base.not_valid_after_utc)
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .add_extension(x509.KeyUsage(True, False, False, False, False, True, True, False, False), critical=True)
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
+        .sign(key, hashes.SHA256())
+    )
+    return cert, key
 
 
 @pytest.fixture
@@ -268,6 +298,17 @@ class TestStartTlsVerifiesBeforeThePasswordIsSent:
         monkeypatch.setenv("SSL_CERT_FILE", str(pki / "ca.pem"))
         assert alerts._send_email_channel("hello", "kea_down", _email(smtp)) is True
         assert smtp.seen.index("STARTTLS") < smtp.seen.index("AUTH") < smtp.seen.index("DELIVERED")
+
+    def test_a_trusted_ca_without_key_usage_is_judged_as_the_python_that_runs_judges_it(self, smtp, pki, monkeypatch):
+        # (Q288, row E5) not a Kea context, so it keeps Python's default: 3.13+ refuses such a CA, earlier releases accept it
+        monkeypatch.setenv("SSL_CERT_FILE", str(pki / "bare-ca.pem"))
+        smtp.cert, smtp.key = str(pki / "bare-server.pem"), str(pki / "bare-server.key")
+        if ssl.create_default_context().verify_flags & getattr(ssl, "VERIFY_X509_STRICT", 0):
+            with pytest.raises(ssl.SSLCertVerificationError):
+                alerts._send_email_channel("hello", "kea_down", _email(smtp))
+            assert "AUTH" not in smtp.seen and "DELIVERED" not in smtp.seen, smtp.seen
+        else:
+            assert alerts._send_email_channel("hello", "kea_down", _email(smtp)) is True
 
     def test_a_trusted_certificate_for_another_name_is_refused(self, smtp, pki, monkeypatch):
         # the certificate is for `localhost`; the channel dials the same server by its address

@@ -328,20 +328,21 @@ class TestAReservationListIsComparedByIdentifier:
         assert kea_api_config.file_in_daemon(FILE, running, "dhcp4", defaults) is False
         assert "reservations[4].next-server" in kea_api_config.difference_text(FILE, running, "dhcp4", defaults)
 
-    def test_a_list_that_is_not_a_reservation_list_is_still_by_position(self):
-        """Nothing else Kea lists is re-sorted by it: pools, subnets and option data are compared in the file's order, as before."""
+    def test_a_list_that_kea_keeps_in_order_is_still_by_position(self):
+        """Nothing Kea keeps in the order it was sent is re-sorted: a relay's addresses are compared in the file's order. (Until Q288 this used a subnet's pools, which Kea reports
+        by address: row MR of the pass on Q286, `test_q288_c_order.py`.)"""
         file_cfg = {
             "Dhcp4": {
                 "subnet4": [
                     {
                         "id": 1,
                         "subnet": "10.0.0.0/24",
-                        "pools": [{"pool": "10.0.0.10-10.0.0.20"}, {"pool": "10.0.0.30-10.0.0.40"}],
+                        "relay": {"ip-addresses": ["10.0.0.1", "10.0.0.2"]},
                     }
                 ]
             }
         }
-        live = _changed(file_cfg, lambda d: d["subnet4"][0]["pools"].reverse())
+        live = _changed(file_cfg, lambda d: d["subnet4"][0]["relay"]["ip-addresses"].reverse())
         assert kea_api_config.file_in_daemon(file_cfg, live, "dhcp4") is False
 
     def test_a_user_context_is_never_reordered_or_respelled(self):

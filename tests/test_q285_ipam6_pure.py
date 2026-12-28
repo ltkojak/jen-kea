@@ -696,7 +696,7 @@ class TestTheManifest:
     def test_thirteen_new_statements_in_order(self):
         assert [m["version"] for m in MANIFEST["db_migrations"]] == list(range(1, 30))
         assert len(self.NEW) == 13
-        assert MANIFEST["version"] == "1.10.1" and MANIFEST["requires_jen"] == "7.4.0" and MANIFEST["plugin_api"] == 3
+        assert MANIFEST["version"] == "1.10.2" and MANIFEST["requires_jen"] == "7.4.0" and MANIFEST["plugin_api"] == 3
 
     def test_each_is_one_plain_statement_the_runner_can_run_again(self):
         """No `IF [NOT] EXISTS` on an ALTER (MySQL 8 has none): the runner's reading of 1060, 1061 and 1091 is the guard."""
@@ -733,8 +733,8 @@ class TestTheManifest:
         entry = next(
             e for e in json.loads((ROOT / "plugins" / "registry.json").read_text(encoding="utf-8")) if e["id"] == "ipam"
         )
-        assert entry["version"] == "1.10.1" and entry["requires_jen"] == "7.4.0"
-        assert entry["db_migrations"] == MANIFEST["db_migrations"] and entry["download_url"].endswith("/raw/v1.10.1")
+        assert entry["version"] == "1.10.2" and entry["requires_jen"] == "7.4.0"
+        assert entry["db_migrations"] == MANIFEST["db_migrations"] and entry["download_url"].endswith("/raw/v1.10.2")
 
 
 class TestTheTemplates:

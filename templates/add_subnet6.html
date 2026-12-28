@@ -15,25 +15,25 @@
         <div class="form-row">
             <div class="form-group">
                 <label for="f-id">Subnet ID</label>
-                <input type="number" name="subnet_id" id="f-id" value="{{ suggested_id }}" min="1" class="u-72126d" aria-describedby="f-id-hint">
+                <input type="number" name="subnet_id" id="f-id" value="{{ kept.get('subnet_id', suggested_id) }}" min="1" class="u-72126d" aria-describedby="f-id-hint">
                 <div class="form-hint" id="f-id-hint">Next available: <code class="u-f045bb">{{ suggested_id }}</code> &nbsp;·&nbsp; Must be unique across the IPv6 subnets in Kea. IPv6 subnet IDs are a separate numbering from IPv4.</div>
             </div>
             <div class="form-group">
                 <label for="f-name">Friendly Name</label>
-                <input type="text" name="name" id="f-name" placeholder="e.g. Guest WiFi" maxlength="50" aria-describedby="f-name-hint">
+                <input type="text" name="name" id="f-name" value="{{ kept.get('name', '') }}" placeholder="e.g. Guest WiFi" maxlength="50" aria-describedby="f-name-hint">
                 <div class="form-hint" id="f-name-hint">Shown throughout Jen instead of the raw subnet ID</div>
             </div>
         </div>
 
         <div class="form-group">
             <label for="f-cidr">Prefix</label>
-            <input type="text" name="cidr" id="f-cidr" placeholder="e.g. 2001:db8:80::/64" class="u-72126d" aria-describedby="f-cidr-hint">
+            <input type="text" name="cidr" id="f-cidr" value="{{ kept.get('cidr', '') }}" placeholder="e.g. 2001:db8:80::/64" class="u-72126d" aria-describedby="f-cidr-hint">
             <div class="form-hint" id="f-cidr-hint">The full IPv6 network for this subnet, as a network address with its length</div>
         </div>
 
         <div class="form-group">
             <label for="f-pool">Address Pool</label>
-            <input type="text" name="pool" id="f-pool" placeholder="e.g. 2001:db8:80::100-2001:db8:80::1ff or 2001:db8:80::/112" class="u-72126d" aria-describedby="f-pool-hint">
+            <input type="text" name="pool" id="f-pool" value="{{ kept.get('pool', '') }}" placeholder="e.g. 2001:db8:80::100-2001:db8:80::1ff or 2001:db8:80::/112" class="u-72126d" aria-describedby="f-pool-hint">
             <div class="form-hint" id="f-pool-hint">Optional &nbsp;·&nbsp; Must fall within the prefix above &nbsp;·&nbsp; A range or a prefix. A subnet with no pool hands out only reservations and delegated prefixes.</div>
         </div>
 
@@ -42,25 +42,25 @@
             <div class="form-row">
                 <div class="form-group">
                     <label for="f-pd_prefix">Prefix</label>
-                    <input type="text" name="pd_prefix" id="f-pd_prefix" placeholder="e.g. 2001:db8:8000::" class="u-72126d">
+                    <input type="text" name="pd_prefix" id="f-pd_prefix" value="{{ kept.get('pd_prefix', '') }}" placeholder="e.g. 2001:db8:8000::" class="u-72126d">
                 </div>
                 <div class="form-group">
                     <label for="f-pd_prefix_len">Prefix length</label>
-                    <input type="number" name="pd_prefix_len" id="f-pd_prefix_len" placeholder="e.g. 48" min="1" max="128">
+                    <input type="number" name="pd_prefix_len" id="f-pd_prefix_len" value="{{ kept.get('pd_prefix_len', '') }}" placeholder="e.g. 48" min="1" max="128">
                 </div>
                 <div class="form-group">
                     <label for="f-pd_delegated_len">Delegated length</label>
-                    <input type="number" name="pd_delegated_len" id="f-pd_delegated_len" placeholder="e.g. 56" min="1" max="128">
+                    <input type="number" name="pd_delegated_len" id="f-pd_delegated_len" value="{{ kept.get('pd_delegated_len', '') }}" placeholder="e.g. 56" min="1" max="128">
                 </div>
             </div>
             <div class="form-row">
                 <div class="form-group">
                     <label for="f-pd_excluded_prefix">Excluded prefix</label>
-                    <input type="text" name="pd_excluded_prefix" id="f-pd_excluded_prefix" placeholder="optional" class="u-72126d">
+                    <input type="text" name="pd_excluded_prefix" id="f-pd_excluded_prefix" value="{{ kept.get('pd_excluded_prefix', '') }}" placeholder="optional" class="u-72126d">
                 </div>
                 <div class="form-group">
                     <label for="f-pd_excluded_len">Excluded prefix length</label>
-                    <input type="number" name="pd_excluded_len" id="f-pd_excluded_len" placeholder="optional" min="1" max="128">
+                    <input type="number" name="pd_excluded_len" id="f-pd_excluded_len" value="{{ kept.get('pd_excluded_len', '') }}" placeholder="optional" min="1" max="128">
                 </div>
             </div>
             <div class="form-hint">Each client is delegated a prefix of the delegated length out of the pool. The pool need not lie inside the subnet prefix. An excluded prefix lies inside the first delegated prefix of the pool (the prefix and the delegated length) and is longer than the delegated length.</div>
@@ -69,38 +69,38 @@
         <div class="form-row">
             <div class="form-group">
                 <label for="f-preferred">Preferred Lifetime (seconds)</label>
-                <input type="number" name="preferred_lifetime" id="f-preferred" placeholder="e.g. 3600" min="1" aria-describedby="f-preferred-hint">
+                <input type="number" name="preferred_lifetime" id="f-preferred" value="{{ kept.get('preferred_lifetime', '') }}" placeholder="e.g. 3600" min="1" aria-describedby="f-preferred-hint">
                 <div class="form-hint" id="f-preferred-hint">Optional</div>
             </div>
             <div class="form-group">
                 <label for="f-lifetime">Valid Lifetime (seconds)</label>
-                <input type="number" name="valid_lifetime" id="f-lifetime" placeholder="e.g. 7200" min="1" aria-describedby="f-lifetime-hint">
+                <input type="number" name="valid_lifetime" id="f-lifetime" value="{{ kept.get('valid_lifetime', '') }}" placeholder="e.g. 7200" min="1" aria-describedby="f-lifetime-hint">
                 <div class="form-hint" id="f-lifetime-hint">Optional &nbsp;·&nbsp; Must be at least the Preferred Lifetime</div>
             </div>
         </div>
         <div class="form-row">
             <div class="form-group">
                 <label for="f-renew">Renew Timer / T1 (seconds)</label>
-                <input type="number" name="renew_timer" id="f-renew" placeholder="e.g. 1000" min="0" aria-describedby="f-renew-hint">
+                <input type="number" name="renew_timer" id="f-renew" value="{{ kept.get('renew_timer', '') }}" placeholder="e.g. 1000" min="0" aria-describedby="f-renew-hint">
                 <div class="form-hint" id="f-renew-hint">Optional</div>
             </div>
             <div class="form-group">
                 <label for="f-rebind">Rebind Timer / T2 (seconds)</label>
-                <input type="number" name="rebind_timer" id="f-rebind" placeholder="e.g. 2000" min="0" aria-describedby="f-rebind-hint">
+                <input type="number" name="rebind_timer" id="f-rebind" value="{{ kept.get('rebind_timer', '') }}" placeholder="e.g. 2000" min="0" aria-describedby="f-rebind-hint">
                 <div class="form-hint" id="f-rebind-hint">Optional</div>
             </div>
         </div>
 
         <div class="form-group">
             <label for="f-dns">DNS Servers</label>
-            <input type="text" name="dns_servers" id="f-dns" placeholder="e.g. 2001:4860:4860::8888,2001:4860:4860::8844" class="u-72126d" aria-describedby="f-dns-hint">
+            <input type="text" name="dns_servers" id="f-dns" value="{{ kept.get('dns_servers', '') }}" placeholder="e.g. 2001:4860:4860::8888,2001:4860:4860::8844" class="u-72126d" aria-describedby="f-dns-hint">
             <div class="form-hint" id="f-dns-hint">Optional &nbsp;·&nbsp; Comma-separated &nbsp;·&nbsp; DHCPv6 carries no default-gateway option; that comes from Router Advertisement.</div>
         </div>
 
         <div class="form-group">
             <label for="f-interface">Interface</label>
-            <input type="text" name="interface" id="f-interface" placeholder="optional, e.g. eth1" maxlength="32" class="u-72126d" aria-describedby="f-interface-hint">
-            <div class="form-hint" id="f-interface-hint">Optional. kea-dhcp6 picks a subnet for a client that is not behind a relay by its interface: set it if this Kea host is on the clients' own link.</div>
+            <input type="text" name="interface" id="f-interface" value="{{ kept.get('interface', '') }}" placeholder="optional, e.g. eth1" maxlength="32" class="u-72126d" aria-describedby="f-interface-hint">
+            <div class="form-hint" id="f-interface-hint">Optional. kea-dhcp6 picks a subnet for a client that is not behind a relay by its interface: set it if this Kea host is on the clients' own link. A name you give here is written to every Kea server; leave it empty when the hosts name their network cards differently.</div>
         </div>
 
         <div class="form-row">
@@ -108,7 +108,7 @@
                 <label for="f-network">Shared Network</label>
                 <select name="shared_network" id="f-network" aria-describedby="f-network-hint">
                     <option value="">— none (top-level subnet) —</option>
-                    {% for n in shared_networks %}<option value="{{ n }}">{{ n }}</option>{% endfor %}
+                    {% for n in shared_networks %}<option value="{{ n }}"{% if kept.get('shared_network') == n %} selected{% endif %}>{{ n }}</option>{% endfor %}
                 </select>
                 <div class="form-hint" id="f-network-hint">Optional. Subnets in one shared network share pool space and client classification.</div>
             </div>
@@ -116,7 +116,7 @@
                 <label for="f-paired">Paired IPv4 subnet</label>
                 <select name="paired_v4_id" id="f-paired" aria-describedby="f-paired-hint">
                     <option value="">— none —</option>
-                    {% for sid, info in subnets4.items() %}<option value="{{ sid }}">{{ info.name }} ({{ info.cidr }})</option>{% endfor %}
+                    {% for sid, info in subnets4.items() %}<option value="{{ sid }}"{% if kept.get('paired_v4_id') == sid|string %} selected{% endif %}>{{ info.name }} ({{ info.cidr }})</option>{% endfor %}
                 </select>
                 <div class="form-hint" id="f-paired-hint">Optional. A paired subnet shows beside its IPv4 subnet, and an account that may see the IPv4 subnet may see this one.</div>
             </div>

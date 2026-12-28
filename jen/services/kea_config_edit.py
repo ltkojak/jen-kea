@@ -641,10 +641,14 @@ def set_option4(cfg, level, key, code, name, data, csv_format=True):
     opts = container.setdefault("option-data", [])
     idx = _match_option_index(opts, code, name)
     entry = {"name": name, "code": code, "space": "dhcp4", "csv-format": bool(csv_format), "data": data}
+    # (Q288, LM) options 43 and 150 are written as bytes where the configuration has no definition that reads them as text
+    entry = _opts_catalog.kea_form(entry, (cfg.get("Dhcp4") or {}).get("option-def"))
     if idx >= 0:
         opts[idx] = entry
     else:
         opts.append(entry)
+    if code == 43 and entry.get("csv-format") is False:
+        _opts_catalog.add_definition43(cfg["Dhcp4"])
     return cfg, "ok"
 
 

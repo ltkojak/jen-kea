@@ -14,6 +14,32 @@ from jen import extensions
 from jen.config import AppConfig
 
 
+def _globals() -> dict:
+    """Every config global of `jen.extensions` (its upper-case names)."""
+    return {name: getattr(extensions, name) for name in vars(extensions) if name.isupper()}
+
+
+@pytest.fixture(autouse=True)
+def _put_back_every_global():
+    """`AppConfig.apply()` writes the module globals of `jen.extensions` itself (by design), so a test that calls it changes them for every test that
+    runs after it. (Q288) Every one of them is put back: a list of names missed `KEA_DB_NAME`, and `kea` for a database name failed 23 tests of
+    later files when they ran without the files between."""
+    held = _globals()
+    yield
+    for name, value in held.items():
+        setattr(extensions, name, value)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _the_file_leaves_the_globals_as_it_found_them(app):
+    """(Q288) The control of the fixture above: whatever a test of this file changes is back when the file ends. `app` first: building it applies
+    the configuration, once a run, and that is not a change a test of this file made."""
+    held = _globals()
+    yield
+    left = sorted(name for name, value in _globals().items() if name in held and value != held[name])
+    assert not left, f"tests/{__name__.split('.')[-1]}.py left these config globals changed: {left}"
+
+
 class TestDeriveSubnet6Map:
     def test_missing_subnets6_section_is_silent(self):
         """Unlike a missing [subnets], a missing [subnets6] must NOT log a
@@ -80,47 +106,6 @@ class TestDeriveSubnet6Map:
 
 
 class TestKea6ConfigFallback:
-    @pytest.fixture(autouse=True)
-    def _restore_extensions_after(self):
-        """AppConfig.apply() writes directly to jen.extensions module
-        globals (by design — see jen/config.py), not through monkeypatch,
-        so calling it in a test permanently mutates real global state
-        unless explicitly restored. Snapshot everything this class's
-        tests touch and put it back after each test so later tests (e.g.
-        anything hitting the real pooled kea_db/kea6_db connections) don't
-        inherit fake hosts like 'db4' left over from apply() calls here.
-        """
-        keys = [
-            "KEA_API_URL",
-            "KEA_API_USER",
-            "KEA_API_PASS",
-            "KEA_CONNECTION_MODE",
-            "KEA_API_CA",
-            "KEA_API_TLS_VERIFY",
-            "KEA_API_CLIENT_CERT",
-            "KEA_API_CLIENT_KEY",
-            "KEA_DB_HOST",
-            "KEA_DB_USER",
-            "KEA_DB_PASS",
-            "KEA6_API_URL",
-            "KEA6_API_USER",
-            "KEA6_API_PASS",
-            "KEA6_DB_HOST",
-            "KEA6_DB_USER",
-            "KEA6_DB_PASS",
-            "KEA6_DB_NAME",
-            "SUBNET_MAP",
-            "SUBNET6_MAP",
-            "KEA_SERVERS",
-            "JEN_DB_HOST",
-            "JEN_DB_USER",
-            "JEN_DB_PASS",
-        ]
-        snapshot = {k: getattr(extensions, k, None) for k in keys}
-        yield
-        for k, v in snapshot.items():
-            setattr(extensions, k, v)
-
     def _base_cfg(self, extra: str = "", kea_extra: str = "") -> configparser.ConfigParser:
         cfg = configparser.ConfigParser(interpolation=None)
         cfg.read_string(
@@ -323,28 +308,6 @@ class TestZeroBehaviorChange:
             "[jen_db]\nhost=h\nuser=u\npassword=p\n"
             "[subnets]\n1 = LAN, 192.168.1.0/24\n"
         )
-        # AppConfig.apply() writes directly to extensions globals (by
-        # design), so snapshot/restore everything it touches rather than
-        # letting this test permanently repoint KEA_DB_HOST etc. to fake
-        # values for every test that runs after it.
-        keys = [
-            "KEA_API_URL",
-            "KEA_API_USER",
-            "KEA_API_PASS",
-            "KEA_DB_HOST",
-            "KEA_DB_USER",
-            "KEA_DB_PASS",
-            "KEA6_DB_HOST",
-            "KEA6_DB_USER",
-            "KEA6_DB_PASS",
-            "SUBNET_MAP",
-            "SUBNET6_MAP",
-            "JEN_DB_HOST",
-            "JEN_DB_USER",
-            "JEN_DB_PASS",
-        ]
-        for k in keys:
-            monkeypatch.setattr(extensions, k, getattr(extensions, k, None), raising=False)
         app_config = AppConfig()
         app_config.apply(cfg)
         assert extensions.SUBNET6_MAP == {}

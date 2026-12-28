@@ -1,5 +1,25 @@
 # IPAM Lite Plugin — Changelog
 
+## [1.10.2] - 2026-12-28
+
+Fixes from the pass on Jen 7.4.0-beta.5. There is no migration, `plugin_api` stays 3 and `requires_jen` is 7.4.0.
+
+### A client with two network interfaces is no longer in conflict with itself
+
+A client has one DUID, often made from its first interface, and uses it on every interface, and Kea by default (`mac-sources: any`) records for an IPv6 lease the MAC inside that DUID. So a laptop whose address is reserved by its DUID, with an IPAM entry "planned" by its Wi-Fi MAC, was saved while the address was only reserved and turned into a **Conflict** with an alert on the day the laptop took its lease: the lease's MAC was the Ethernet one from inside the DUID. A MAC that is only the one inside the holder's DUID now counts as no MAC, so it cannot be told whether the two are one client, and on a reserved address that means no conflict, no alert and a save that is allowed. A MAC Kea learned some other way, or another DUID, is still another client. It also means that a different device's MAC in the entry, on an address reserved for a client whose lease carries only the DUID's MAC, is not noticed: write the DUID in the entry to have it checked. A lease on an address that nobody reserves is unchanged: an entry must carry that lease's DUID or MAC.
+
+### A refusal asks only for what an entry can carry
+
+The refusal to mark a reserved or leased address said "An entry that carries the reservation's own DUID or MAC can be." also where the holder has no MAC (a lease whose DUID holds none) or neither (a reservation by flex-id). The advice now names what the holder has, and is left out when it has neither. What is refused is unchanged.
+
+### The IPv6 CSV preview counts the lines of your file
+
+A row after a quoted note with a line break, or after a blank line, was reported under the number of the record and not the line. It is now the line the row starts on. When two rows spell one address two ways, the earlier one was dropped without being listed; it is now listed with the line that replaces it.
+
+### Readable in the light theme
+
+"Static" on the overview measured 2.4:1 and "Planned" about 4.2:1. Both, and the "unmanaged" badge and the subnet page's static and planned counts, now use the theme's own ink colors for text.
+
 ## [1.10.1] - 2026-12-26
 
 Fixes from the pass on Jen 7.4.0-beta.4, which tried IPAM Lite against real Kea daemons and in a browser. There is no migration, `plugin_api` stays 3 and `requires_jen` is 7.4.0. Update Jen first, to 7.4.0-beta.5: that release is the one that keeps the holder of a global reservation from accounts that may not see it.

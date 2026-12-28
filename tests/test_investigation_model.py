@@ -230,6 +230,10 @@ class Walk:
     UNIT_SHARE = float(os.environ.get("JEN_MODEL_UNIT_SHARE", "0.03"))
     EXTEND_SHARE = float(os.environ.get("JEN_MODEL_EXTEND_SHARE", "0.05"))  # 0 takes the extension out of every walk
 
+    #: Q288 (LF, LW): how often something happens to a session without this Jen - a second Jen on the same Kea extends it and turns it off, a person puts the Kea back by
+    #: hand (with or without removing the host's record), or the operator stops the daemon inside Jen's watch of its own restart. Its own random source. 0 takes it out.
+    OTHER_SHARE = float(os.environ.get("JEN_MODEL_OTHER_SHARE", "0.04"))
+
     #: Q214: how often the step is followed by `op_turn_on_of_an_api_server` - logging turned on for a server whose transport is the API, with the fault `hand_set`. Its own random source.
     API_ON_SHARE = float(os.environ.get("JEN_MODEL_API_ON_SHARE", "0.05"))  # 0 takes it out of every walk
 
@@ -262,6 +266,10 @@ class Walk:
         self.api_on_rng = random.Random(f"api-on-{seed}")  # Q214: and for turning logging on over an API server
         self.log_rng = random.Random(f"log-output-{seed}")  # Q249: and for the Kea logging card's change
         self.v6_rng = random.Random(f"v6-{seed}")  # Q283: and for everything that is kea-dhcp6's
+        self.other_rng = random.Random(f"other-{seed}")  # Q288: and for what happens to a session without this Jen
+        self.i24_breach: str | None = (
+            None  # (Q288) the sweep armed a host over a file with no marker: noted by the wire, failed by `_invariants`
+        )
         self.svc = "dhcp4"  # the daemon the step's operation is about
         self._pool = HOSTS  # the daemons a fault is drawn over (HOSTS6 while a fault of kea-dhcp6's is being drawn)
         self.i1_open6 = (
@@ -654,7 +662,10 @@ class Walk:
                 fake
             ).host_tick()  # ONE timer: the tick that fires for this daemon's record is the tick of the host's other record too
             self.say(f"  host timer on {fake.host} fired BETWEEN the file write and the arm: {result}")
+        bare = not self._turning_on and not has_marker(fake.file)
         reply = fake.investigation_arm(server, until, restore, jen, log_path)
+        if bare and reply.get("ok"):
+            self.i24_breach = f"the host at {fake.host} was armed for {until} outside a turn-on while its file carries no investigation marker"
         self._heard(fake, reply.get("existing"))
         if reply.get("ok") and self._turning_on and not reply.get("idempotent"):
             self._armed_by_this_turn_on = (fake.host, until)
@@ -866,6 +877,7 @@ class Walk:
             self._faults6()
             self._operator()
             self._unit_faults()
+            self._outside_jen()
             self.op = self.rng.choices(names, weights)[0]
             if self.jen_dead_from is not None and n >= self.jen_dead_from:
                 self.op = "idle"  # Jen is not running: no sweep, no page, no scheduler job - the clock moves and the hosts' timers fire
@@ -952,6 +964,55 @@ class Walk:
                     (self.step_no + rng.randint(1, 10), lambda f=fake: setattr(f, "status_unanswered", False), text)
                 )
                 self.say(f"FAULT {text}")
+
+    def _outside_jen(self):
+        """(Q288) What happens to a session without this Jen (`OTHER_SHARE`)."""
+        rng = self.other_rng
+        if not self.OTHER_SHARE:
+            return
+        hosts = [h for h in sorted(self.physical) if self.V6_SHARE or not h.endswith(V6)]
+        if rng.random() < self.OTHER_SHARE:
+            held = [h for h in hosts if has_marker(self.physical[h].file)]
+            if held:
+                fake = self.physical[rng.choice(held)]
+                if rng.random() < 0.5:
+                    self.op_other_jen_turns_off(fake)
+                else:
+                    self.op_put_back_by_hand(fake, record_removed=rng.random() < 0.5)
+        if rng.random() < self.OTHER_SHARE:
+            fake = self.physical[rng.choice(hosts)]
+            fake.stops_under_restart = True
+            self.say(f"the operator will stop the daemon at {fake.host} just after its next restart by a restore")
+
+    def op_other_jen_turns_off(self, fake):
+        """(Q288, LF) A second Jen on this Kea adopts the session, extends it (the host takes the later deadline) and turns it off: the host restores the file, and
+        keeps a restored record under a deadline this Jen never set. Nothing happens when the host cannot do all of it."""
+        st = fake.helper_state
+        if st is None or st["restored_at"] or fake.host_down or fake.state_bad or fake.build < fake.MIN_BUILD:
+            return
+        before = (copy.deepcopy(st), copy.deepcopy(fake.file), copy.deepcopy(fake.loaded))
+        until = (inv._edit._parse_until(st["until"]) + timedelta(minutes=30)).isoformat(timespec="seconds")
+        theirs = {"server_id": "9", "name": "kea-second-jen"}
+        if not fake.investigation_arm({"id": 9}, until, st["restore"], theirs).get("ok"):
+            return
+        cfg, code = ed.set_investigation_logging(fake.file, until, fake.service)
+        if code == "ok":
+            fake.file = cfg
+        if not fake.investigation_disarm({"id": 9}).get("ok"):
+            fake.helper_state, fake.file, fake.loaded = before
+            return
+        self.armed.pop(fake.host, None)
+        self.say(f"a SECOND Jen extends the session at {fake.host} to {until} and turns it off")
+
+    def op_put_back_by_hand(self, fake, *, record_removed):
+        """(Q288, LF) A person puts the Kea back (the file, and the daemon unless it is stopped), and may remove the host's record with the `sudo rm` the guide prints."""
+        fake.file = copy.deepcopy(self.original[fake.host])
+        if not fake.stopped:
+            fake.loaded = copy.deepcopy(self.original[fake.host])
+        if record_removed:
+            fake.helper_state = None
+        self.armed.pop(fake.host, None)
+        self.say(f"a PERSON puts the Kea at {fake.host} back by hand (host record removed: {record_removed})")
 
     def op_begin_stop(self, fake, steps):
         fake.stopping = True
@@ -1562,6 +1623,8 @@ class Walk:
             and not summary["errors"]
         ):
             self.i1_open = False  # a full scan with a healthy database and every Kea answering has had its chance to take responsibility
+        if self.start_kind == "ok" and not self.db_fail_budget and not wrote_badly:
+            self._i24_after_a_full_scan()
 
     def op_job(self):
         summary = self._automatic(inv.run_sweep_job)
@@ -2229,9 +2292,32 @@ class Walk:
             self.say(f"  > record: {self._seen_kind} -> {kind}")
             self._seen_kind = kind
 
+    def _i24_after_a_full_scan(self):
+        """I24 (Q288, LF), the second half - after a full scan that could write its record, no live entry says its server's file carries DEBUG while the file carries no
+        marker (an entry that says why it could not be finished is excused)."""
+        kind, entries = self.raw_state()
+        if kind != "ok":
+            return
+        hosts_of = {str(s.get("id")): s.get("ssh_host") for s in self.world.servers}
+        for key, e in entries.items():
+            if e.get("removed") or e.get("marker_invalid") or e.get("error") or e.get("file", "debug") != "debug":
+                continue
+            host = entry_dkey(e)
+            fake = self.physical.get(host)
+            if fake is None or hosts_of.get(key_sid(key)) != e.get("ssh_host") or has_marker(fake.file):
+                continue
+            self.fail(
+                "I24",
+                f"after a full scan the entry {key} still says the file at {host} carries investigation DEBUG; it carries no marker",
+            )
+
     def _invariants(self):
         kind, entries = self.raw_state()
         self._narrate(kind, entries)
+        # I24 (Q288, LF) - the sweep never arms a Kea host over a file that carries no investigation marker
+        if self.i24_breach is not None:
+            breach, self.i24_breach = self.i24_breach, None
+            self.fail("I24", breach)
         # I18 - Kea is never handed a file it does not take (Q283: `"loggers": []` is a syntax error to kea-dhcp4 and to kea-dhcp6)
         if self.kea_refused:
             self.fail(
@@ -2623,6 +2709,7 @@ class TestTheWalk:
         "active": "op:views",
         "by_server": "op:views",
         "hand_text": "op:views",
+        "banner_text": "through active(), which puts its sentence on every row (op:views, and the banner of every page)",
         "daemon_logger": "through observe, which every turn_on, turn_off and sweep calls",
         "observe": "through turn_on / turn_off / sweep",
         "observe_from": "through the damaged-record recovery (sweep while damaged)",
@@ -2824,9 +2911,11 @@ class TestTheApiWriteCannotLandOverTheHostsRestore:
         assert outcomes.get("ok", 0) >= 20, outcomes
         assert outcomes.get("guard", 0) + outcomes.get("investigation-on", 0) >= 5, outcomes
 
-    @pytest.mark.parametrize("seed", range(60))
+    @pytest.mark.parametrize("seed", range(120))
     def test_i10_is_red_without_the_deadline_defenses(self, seed, walk_world, monkeypatch):
-        """The mutation check: no restore window and a host that does not keep verifying - an API write landing over the host's restore leaves DEBUG 55 past the deadline."""
+        """The mutation check: no restore window and a host that does not keep verifying - an API write landing over the host's restore leaves DEBUG 55 past the deadline.
+
+        120 seeds since Q288: two in them go red (seeds 80 and 109); over 400 seeds, 6 of 340 past the sixtieth did."""
         monkeypatch.setattr(
             Walk, "UNIT_SHARE", 0.0
         )  # (Q286) see `_mutated`: the floor is over walks without the unit faults
@@ -2838,6 +2927,9 @@ class TestTheApiWriteCannotLandOverTheHostsRestore:
             Walk, "STOP_SHARE", 0.0
         )  # (Q284) the count below is of the walks drawn before the operator stopped daemons: one landing in sixty
         monkeypatch.setattr(Walk, "API_WRITE_SHARE", 0.5)
+        monkeypatch.setattr(
+            Walk, "OTHER_SHARE", 0.0
+        )  # (Q288) likewise: one fault is measured, not what happens to a session without this Jen
         monkeypatch.setattr(
             Walk, "EXTEND_SHARE", 0.0
         )  # (Q217) this check measures ONE fault; an extended session lives past the deadline the fault needs, so the extension is taken out of THESE walks (its own check follows the class below)
@@ -2852,7 +2944,7 @@ class TestTheApiWriteCannotLandOverTheHostsRestore:
 
     def test_without_the_defenses_the_deadline_invariant_goes_red_at_least_once(self):
         print(
-            f"MODEL API MUTATION: {len(TestTheApiWriteCannotLandOverTheHostsRestore.RED)} of 60 seeds red: {TestTheApiWriteCannotLandOverTheHostsRestore.RED}"
+            f"MODEL API MUTATION: {len(TestTheApiWriteCannotLandOverTheHostsRestore.RED)} of 120 seeds red: {TestTheApiWriteCannotLandOverTheHostsRestore.RED}"
         )
         assert TestTheApiWriteCannotLandOverTheHostsRestore.RED, (
             "the walk never found the API write landing over the restore - its fault does not bite"
@@ -3976,6 +4068,28 @@ class TestWhatTheWalkFound:
         assert stored["1"]["contradiction"] is True, "the entry is still there, still a contradiction"
         assert at_debug(kea.loaded), "and the real Kea is still at DEBUG"
 
+    @pytest.mark.parametrize("record_removed", [False, True])
+    def test_q288_lf__a_session_ended_outside_jen_is_never_armed_again__i24(self, world, record_removed):
+        """I24. The pass on 7.4.0-beta.5 (reader H, H1; the branch is in 7.3.2 too): a second Jen on one Kea extended the session and turned it off, or a person
+        put the Kea back and removed the host's record. The host then said "no session that is this one", the deadline was still ahead, and the sweep ARMED THE HOST AGAIN over a
+        file with no marker: the page said logging was on and Health was green over a daemon at its own level."""
+        kea = world.daemons[1]
+        original = copy.deepcopy(kea.file)
+        assert inv.turn_on(world.servers[0], 15)["ok"]
+        if record_removed:
+            kea.file, kea.loaded, kea.helper_state = copy.deepcopy(original), copy.deepcopy(original), None
+        else:
+            later = (inv._edit._parse_until(kea.helper_state["until"]) + timedelta(minutes=30)).isoformat(
+                timespec="seconds"
+            )
+            assert kea.investigation_arm({"id": 9}, later, kea.helper_state["restore"], {"server_id": "9"})["ok"]
+            kea.file, code = ed.set_investigation_logging(kea.file, later, "dhcp4")
+            assert code == "ok" and kea.investigation_disarm({"id": 9})["ok"] and not has_marker(kea.file)
+        before = len(kea.calls)
+        inv.sweep(now=NOW + timedelta(minutes=1))
+        assert "host:arm" not in kea.calls[before:], kea.calls[before:]
+        assert _stored_servers(world) == {} and not has_marker(kea.file) and kea.loaded == original
+
 
 class TestTheDaemonsAnswerIsTheEvidence:
     """I11 (v5.68.0-beta.31, Q168): a host record marked restored is about a daemon that is not at DEBUG 55. The first test is the beta.30 defect put back, so the invariant is shown to be
@@ -4240,9 +4354,12 @@ class TestADaemonItsOperatorStoppedIsLeftStopped:
         server = inv._for_daemon(world.servers[0], service)
         out = inv.turn_off(world.servers[0], actor="alice", service=service)
         assert not out["ok"] and kea.verbs == [] and kea.started == [], out
-        assert "runs outside its unit" in out["lines"][-1] and inv._record()["servers"]
+        assert "runs on the Kea host all the same" in out["lines"][-1] and inv._record()["servers"]
         check = health._debug_logging_left_on({})
-        assert check.status == "warn" and "runs outside its unit" in check.detail, (check.status, check.detail)
+        assert check.status == "warn" and "runs on the Kea host all the same" in check.detail, (
+            check.status,
+            check.detail,
+        )
         later = NOW + timedelta(minutes=45)
         monkeypatch.setattr(inv, "_now", lambda: later)
         inv.sweep(now=later)

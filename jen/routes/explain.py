@@ -392,7 +392,11 @@ def explain_page():
         if __subject.unread_of(loaded):
             # (Q269, BR17) the decision below is made without them: the page says so, and never reads "no reservation" into it
             say(f"Reservations could not be read: {__subject.unread_of(loaded)}")
-        reservations = [r for r in loaded if r["subnet_id"] == 0 or r["subnet_id"] in subnet_map]
+        # (Q288, MX) a GLOBAL reservation (subnet 0) belongs to no subnet, so no list of subnets covers it: it names a client to an account that has EVERY
+        # subnet only. To any other account a MAC held by one reads exactly as a MAC nobody holds.
+        reservations = [
+            r for r in loaded if (r["subnet_id"] == 0 and current_user.all_subnets) or r["subnet_id"] in subnet_map
+        ]
         if is_whole(raw_subnet):
             subnet_id = int(raw_subnet)
             chosen_how = "chosen"
@@ -513,18 +517,25 @@ def reservation_text():
         for row in __store.database_reservation_rows():
             for option in row.get("options") or []:
                 stored = option.get("formatted_value")
-                entry = {"code": option.get("code"), "data": stored}
+                # (Q288, LP) the option's space, so a vendor's code is not read as the DHCPv4 option of the same number
+                entry = {"code": option.get("code"), "space": option.get("space"), "data": stored}
                 if stored is None or not __opts.database_differs(entry):
                     continue
+                # (Q288, LP) a reservation is identified by one of Kea's five types; only a hardware address is a MAC
+                number = row.get("id_type")
+                kind = ""
+                if isinstance(number, int) and 0 <= number < len(__store.IDENTIFIER_TYPES):
+                    kind = __store.IDENTIFIER_TYPES[number]
+                hexed = (row.get("mac_hex") or "").lower()
+                identifier = ":".join(hexed[i : i + 2] for i in range(0, len(hexed), 2))
                 rows.append(
                     {
                         "subnet_id": row.get("subnet_id"),
                         "ip": row.get("ip") if row.get("ipv4_address") else "",
                         "hostname": row.get("hostname") or "",
-                        "mac": ":".join(
-                            (row.get("mac_hex") or "").lower()[i : i + 2]
-                            for i in range(0, len(row.get("mac_hex") or ""), 2)
-                        ),
+                        "identifier": identifier,
+                        "identifier_type": kind,
+                        "mac": identifier if kind == "hw-address" else "",
                         "code": option.get("code"),
                         "stored": str(stored),
                         "sent": __opts.database_text(stored),

@@ -4,24 +4,8 @@
   "minimal": {
    "control-sockets": [
     {
-     "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+     "socket-name": "/q288c/run/kea6.sock",
      "socket-type": "unix"
-    },
-    {
-     "authentication": {
-      "clients": [
-       {
-        "password-file": "q282t-api.pw",
-        "user-file": "q282t-api.user"
-       }
-      ],
-      "directory": "/etc/kea",
-      "realm": "q282t",
-      "type": "basic"
-     },
-     "socket-address": "127.0.0.1",
-     "socket-port": 8061,
-     "socket-type": "http"
     }
    ],
    "interfaces-config": {
@@ -61,24 +45,8 @@
    ],
    "control-sockets": [
     {
-     "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+     "socket-name": "/q288c/run/kea6.sock",
      "socket-type": "unix"
-    },
-    {
-     "authentication": {
-      "clients": [
-       {
-        "password-file": "q282t-api.pw",
-        "user-file": "q282t-api.user"
-       }
-      ],
-      "directory": "/etc/kea",
-      "realm": "q282t",
-      "type": "basic"
-     },
-     "socket-address": "127.0.0.1",
-     "socket-port": 8061,
-     "socket-type": "http"
     }
    ],
    "ddns-qualifying-suffix": "example.org",
@@ -134,6 +102,20 @@
     }
    ],
    "preferred-lifetime": 3000,
+   "reservations": [
+    {
+     "duid": "00:03:00:01:aa:bb:cc:dd:ee:98"
+    },
+    {
+     "duid": "00:03:00:01:aa:bb:cc:dd:ee:99",
+     "option-data": [
+      {
+       "code": 23,
+       "data": "2001:db8::55"
+      }
+     ]
+    }
+   ],
    "server-id": {
     "htype": 1,
     "identifier": "02aa00000002",
@@ -175,6 +157,15 @@
         }
        ],
        "subnet": "2001:db8:100::/64"
+      }
+     ]
+    },
+    {
+     "name": "q288-bare",
+     "subnet6": [
+      {
+       "id": 102,
+       "subnet": "2001:db8:102::/64"
       }
      ]
     }
@@ -234,6 +225,16 @@
        "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
        "ip-addresses": [
         "2001:db8:95::10"
+       ],
+       "option-data": [
+        {
+         "code": 23,
+         "data": "2001:db8::54"
+        },
+        {
+         "data": "r.example.com",
+         "name": "domain-search"
+        }
        ]
       },
       {
@@ -241,6 +242,10 @@
        "ip-addresses": [
         "2001:db8:95::20"
        ]
+      },
+      {
+       "duid": "00:03:00:01:aa:bb:cc:dd:ee:97",
+       "hostname": "q288-bare"
       }
      ],
      "subnet": "2001:db8:95::/64",
@@ -273,6 +278,17 @@
       }
      ],
      "subnet": "2001:db8:99::/64"
+    },
+    {
+     "id": 101,
+     "pd-pools": [
+      {
+       "delegated-len": 56,
+       "prefix": "2001:db8:a100::",
+       "prefix-len": 48
+      }
+     ],
+     "subnet": "2001:db8:101::/64"
     }
    ],
    "valid-lifetime": 4000
@@ -314,24 +330,8 @@
    ],
    "control-sockets": [
     {
-     "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+     "socket-name": "/q288c/run/kea6.sock",
      "socket-type": "unix"
-    },
-    {
-     "authentication": {
-      "clients": [
-       {
-        "password-file": "q282t-api.pw",
-        "user-file": "q282t-api.user"
-       }
-      ],
-      "directory": "/etc/kea",
-      "realm": "q282t",
-      "type": "basic"
-     },
-     "socket-address": "127.0.0.1",
-     "socket-port": 8061,
-     "socket-type": "http"
     }
    ],
    "ddns-conflict-resolution-mode": "check-with-dhcid",
@@ -463,6 +463,34 @@
    "relay-supplied-options": [
     "65"
    ],
+   "reservations": [
+    {
+     "client-classes": [],
+     "duid": "00:03:00:01:aa:bb:cc:dd:ee:98",
+     "hostname": "",
+     "ip-addresses": [],
+     "option-data": [],
+     "prefixes": []
+    },
+    {
+     "client-classes": [],
+     "duid": "00:03:00:01:aa:bb:cc:dd:ee:99",
+     "hostname": "",
+     "ip-addresses": [],
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::55",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      }
+     ],
+     "prefixes": []
+    }
+   ],
    "reservations-global": false,
    "reservations-in-subnet": true,
    "reservations-lookup-first": false,
@@ -579,6 +607,53 @@
      "t1-percent": 0.5,
      "t2-percent": 0.8,
      "valid-lifetime": 4000
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "max-preferred-lifetime": 3000,
+     "max-valid-lifetime": 4000,
+     "min-preferred-lifetime": 3000,
+     "min-valid-lifetime": 4000,
+     "name": "q288-bare",
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "preferred-lifetime": 3000,
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 102,
+       "max-preferred-lifetime": 3000,
+       "max-valid-lifetime": 4000,
+       "min-preferred-lifetime": 3000,
+       "min-valid-lifetime": 4000,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [],
+       "preferred-lifetime": 3000,
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:102::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 4000
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 4000
     }
    ],
    "statistic-default-sample-age": 0,
@@ -661,12 +736,39 @@
      "reservations": [
       {
        "client-classes": [],
+       "duid": "00:03:00:01:aa:bb:cc:dd:ee:97",
+       "hostname": "q288-bare",
+       "ip-addresses": [],
+       "option-data": [],
+       "prefixes": []
+      },
+      {
+       "client-classes": [],
        "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
        "hostname": "",
        "ip-addresses": [
         "2001:db8:95::10"
        ],
-       "option-data": [],
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 23,
+         "csv-format": true,
+         "data": "2001:db8::54",
+         "name": "dns-servers",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 24,
+         "csv-format": true,
+         "data": "r.example.com",
+         "name": "domain-search",
+         "never-send": false,
+         "space": "dhcp6"
+        }
+       ],
        "prefixes": []
       },
       {
@@ -755,6 +857,38 @@
      "t1-percent": 0.5,
      "t2-percent": 0.8,
      "valid-lifetime": 4000
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "id": 101,
+     "max-preferred-lifetime": 3000,
+     "max-valid-lifetime": 4000,
+     "min-preferred-lifetime": 3000,
+     "min-valid-lifetime": 4000,
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "pd-pools": [
+      {
+       "delegated-len": 56,
+       "option-data": [],
+       "prefix": "2001:db8:a100::",
+       "prefix-len": 48
+      }
+     ],
+     "pools": [],
+     "preferred-lifetime": 3000,
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [],
+     "store-extended-info": false,
+     "subnet": "2001:db8:101::/64",
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 4000
     }
    ],
    "t1-percent": 0.5,
@@ -767,24 +901,8 @@
    "calculate-tee-times": true,
    "control-sockets": [
     {
-     "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+     "socket-name": "/q288c/run/kea6.sock",
      "socket-type": "unix"
-    },
-    {
-     "authentication": {
-      "clients": [
-       {
-        "password-file": "q282t-api.pw",
-        "user-file": "q282t-api.user"
-       }
-      ],
-      "directory": "/etc/kea",
-      "realm": "q282t",
-      "type": "basic"
-     },
-     "socket-address": "127.0.0.1",
-     "socket-port": 8061,
-     "socket-type": "http"
     }
    ],
    "ddns-conflict-resolution-mode": "check-with-dhcid",
@@ -884,24 +1002,8 @@
   "minimal": {
    "control-sockets": [
     {
-     "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+     "socket-name": "/q288c/run/kea6.sock",
      "socket-type": "unix"
-    },
-    {
-     "authentication": {
-      "clients": [
-       {
-        "password-file": "q282t-api.pw",
-        "user-file": "q282t-api.user"
-       }
-      ],
-      "directory": "/etc/kea",
-      "realm": "q282t",
-      "type": "basic"
-     },
-     "socket-address": "127.0.0.1",
-     "socket-port": 8061,
-     "socket-type": "http"
     }
    ],
    "interfaces-config": {
@@ -941,24 +1043,8 @@
    ],
    "control-sockets": [
     {
-     "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+     "socket-name": "/q288c/run/kea6.sock",
      "socket-type": "unix"
-    },
-    {
-     "authentication": {
-      "clients": [
-       {
-        "password-file": "q282t-api.pw",
-        "user-file": "q282t-api.user"
-       }
-      ],
-      "directory": "/etc/kea",
-      "realm": "q282t",
-      "type": "basic"
-     },
-     "socket-address": "127.0.0.1",
-     "socket-port": 8061,
-     "socket-type": "http"
     }
    ],
    "ddns-qualifying-suffix": "example.org",
@@ -1014,6 +1100,20 @@
     }
    ],
    "preferred-lifetime": 3000,
+   "reservations": [
+    {
+     "duid": "00:03:00:01:aa:bb:cc:dd:ee:98"
+    },
+    {
+     "duid": "00:03:00:01:aa:bb:cc:dd:ee:99",
+     "option-data": [
+      {
+       "code": 23,
+       "data": "2001:db8::55"
+      }
+     ]
+    }
+   ],
    "server-id": {
     "htype": 1,
     "identifier": "02aa00000002",
@@ -1055,6 +1155,15 @@
         }
        ],
        "subnet": "2001:db8:100::/64"
+      }
+     ]
+    },
+    {
+     "name": "q288-bare",
+     "subnet6": [
+      {
+       "id": 102,
+       "subnet": "2001:db8:102::/64"
       }
      ]
     }
@@ -1114,6 +1223,16 @@
        "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
        "ip-addresses": [
         "2001:db8:95::10"
+       ],
+       "option-data": [
+        {
+         "code": 23,
+         "data": "2001:db8::54"
+        },
+        {
+         "data": "r.example.com",
+         "name": "domain-search"
+        }
        ]
       },
       {
@@ -1121,6 +1240,10 @@
        "ip-addresses": [
         "2001:db8:95::20"
        ]
+      },
+      {
+       "duid": "00:03:00:01:aa:bb:cc:dd:ee:97",
+       "hostname": "q288-bare"
       }
      ],
      "subnet": "2001:db8:95::/64",
@@ -1153,6 +1276,17 @@
       }
      ],
      "subnet": "2001:db8:99::/64"
+    },
+    {
+     "id": 101,
+     "pd-pools": [
+      {
+       "delegated-len": 56,
+       "prefix": "2001:db8:a100::",
+       "prefix-len": 48
+      }
+     ],
+     "subnet": "2001:db8:101::/64"
     }
    ],
    "valid-lifetime": 4000
@@ -1195,24 +1329,8 @@
    ],
    "control-sockets": [
     {
-     "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+     "socket-name": "/q288c/run/kea6.sock",
      "socket-type": "unix"
-    },
-    {
-     "authentication": {
-      "clients": [
-       {
-        "password-file": "q282t-api.pw",
-        "user-file": "q282t-api.user"
-       }
-      ],
-      "directory": "/etc/kea",
-      "realm": "q282t",
-      "type": "basic"
-     },
-     "socket-address": "127.0.0.1",
-     "socket-port": 8061,
-     "socket-type": "http"
     }
    ],
    "ddns-conflict-resolution-mode": "check-with-dhcid",
@@ -1344,6 +1462,34 @@
    "relay-supplied-options": [
     "65"
    ],
+   "reservations": [
+    {
+     "client-classes": [],
+     "duid": "00:03:00:01:aa:bb:cc:dd:ee:98",
+     "hostname": "",
+     "ip-addresses": [],
+     "option-data": [],
+     "prefixes": []
+    },
+    {
+     "client-classes": [],
+     "duid": "00:03:00:01:aa:bb:cc:dd:ee:99",
+     "hostname": "",
+     "ip-addresses": [],
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::55",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      }
+     ],
+     "prefixes": []
+    }
+   ],
    "reservations-global": false,
    "reservations-in-subnet": true,
    "reservations-lookup-first": false,
@@ -1460,6 +1606,53 @@
      "t1-percent": 0.5,
      "t2-percent": 0.8,
      "valid-lifetime": 4000
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "max-preferred-lifetime": 3000,
+     "max-valid-lifetime": 4000,
+     "min-preferred-lifetime": 3000,
+     "min-valid-lifetime": 4000,
+     "name": "q288-bare",
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "preferred-lifetime": 3000,
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 102,
+       "max-preferred-lifetime": 3000,
+       "max-valid-lifetime": 4000,
+       "min-preferred-lifetime": 3000,
+       "min-valid-lifetime": 4000,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [],
+       "preferred-lifetime": 3000,
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:102::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 4000
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 4000
     }
    ],
    "statistic-default-sample-age": 0,
@@ -1542,12 +1735,39 @@
      "reservations": [
       {
        "client-classes": [],
+       "duid": "00:03:00:01:aa:bb:cc:dd:ee:97",
+       "hostname": "q288-bare",
+       "ip-addresses": [],
+       "option-data": [],
+       "prefixes": []
+      },
+      {
+       "client-classes": [],
        "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
        "hostname": "",
        "ip-addresses": [
         "2001:db8:95::10"
        ],
-       "option-data": [],
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 23,
+         "csv-format": true,
+         "data": "2001:db8::54",
+         "name": "dns-servers",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 24,
+         "csv-format": true,
+         "data": "r.example.com",
+         "name": "domain-search",
+         "never-send": false,
+         "space": "dhcp6"
+        }
+       ],
        "prefixes": []
       },
       {
@@ -1636,6 +1856,38 @@
      "t1-percent": 0.5,
      "t2-percent": 0.8,
      "valid-lifetime": 4000
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "id": 101,
+     "max-preferred-lifetime": 3000,
+     "max-valid-lifetime": 4000,
+     "min-preferred-lifetime": 3000,
+     "min-valid-lifetime": 4000,
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "pd-pools": [
+      {
+       "delegated-len": 56,
+       "option-data": [],
+       "prefix": "2001:db8:a100::",
+       "prefix-len": 48
+      }
+     ],
+     "pools": [],
+     "preferred-lifetime": 3000,
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [],
+     "store-extended-info": false,
+     "subnet": "2001:db8:101::/64",
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 4000
     }
    ],
    "t1-percent": 0.5,
@@ -1649,24 +1901,8 @@
    "calculate-tee-times": true,
    "control-sockets": [
     {
-     "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+     "socket-name": "/q288c/run/kea6.sock",
      "socket-type": "unix"
-    },
-    {
-     "authentication": {
-      "clients": [
-       {
-        "password-file": "q282t-api.pw",
-        "user-file": "q282t-api.user"
-       }
-      ],
-      "directory": "/etc/kea",
-      "realm": "q282t",
-      "type": "basic"
-     },
-     "socket-address": "127.0.0.1",
-     "socket-port": 8061,
-     "socket-type": "http"
     }
    ],
    "ddns-conflict-resolution-mode": "check-with-dhcid",
@@ -1766,24 +2002,8 @@
   "minimal": {
    "control-sockets": [
     {
-     "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+     "socket-name": "/q288c/run/kea6.sock",
      "socket-type": "unix"
-    },
-    {
-     "authentication": {
-      "clients": [
-       {
-        "password-file": "q282t-api.pw",
-        "user-file": "q282t-api.user"
-       }
-      ],
-      "directory": "/etc/kea",
-      "realm": "q282t",
-      "type": "basic"
-     },
-     "socket-address": "127.0.0.1",
-     "socket-port": 8061,
-     "socket-type": "http"
     }
    ],
    "interfaces-config": {
@@ -1823,24 +2043,8 @@
    ],
    "control-sockets": [
     {
-     "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+     "socket-name": "/q288c/run/kea6.sock",
      "socket-type": "unix"
-    },
-    {
-     "authentication": {
-      "clients": [
-       {
-        "password-file": "q282t-api.pw",
-        "user-file": "q282t-api.user"
-       }
-      ],
-      "directory": "/etc/kea",
-      "realm": "q282t",
-      "type": "basic"
-     },
-     "socket-address": "127.0.0.1",
-     "socket-port": 8061,
-     "socket-type": "http"
     }
    ],
    "ddns-qualifying-suffix": "example.org",
@@ -1896,6 +2100,20 @@
     }
    ],
    "preferred-lifetime": 3000,
+   "reservations": [
+    {
+     "duid": "00:03:00:01:aa:bb:cc:dd:ee:98"
+    },
+    {
+     "duid": "00:03:00:01:aa:bb:cc:dd:ee:99",
+     "option-data": [
+      {
+       "code": 23,
+       "data": "2001:db8::55"
+      }
+     ]
+    }
+   ],
    "server-id": {
     "htype": 1,
     "identifier": "02aa00000002",
@@ -1937,6 +2155,15 @@
         }
        ],
        "subnet": "2001:db8:100::/64"
+      }
+     ]
+    },
+    {
+     "name": "q288-bare",
+     "subnet6": [
+      {
+       "id": 102,
+       "subnet": "2001:db8:102::/64"
       }
      ]
     }
@@ -1996,6 +2223,16 @@
        "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
        "ip-addresses": [
         "2001:db8:95::10"
+       ],
+       "option-data": [
+        {
+         "code": 23,
+         "data": "2001:db8::54"
+        },
+        {
+         "data": "r.example.com",
+         "name": "domain-search"
+        }
        ]
       },
       {
@@ -2003,6 +2240,10 @@
        "ip-addresses": [
         "2001:db8:95::20"
        ]
+      },
+      {
+       "duid": "00:03:00:01:aa:bb:cc:dd:ee:97",
+       "hostname": "q288-bare"
       }
      ],
      "subnet": "2001:db8:95::/64",
@@ -2035,6 +2276,17 @@
       }
      ],
      "subnet": "2001:db8:99::/64"
+    },
+    {
+     "id": 101,
+     "pd-pools": [
+      {
+       "delegated-len": 56,
+       "prefix": "2001:db8:a100::",
+       "prefix-len": 48
+      }
+     ],
+     "subnet": "2001:db8:101::/64"
     }
    ],
    "valid-lifetime": 4000
@@ -2077,24 +2329,8 @@
    ],
    "control-sockets": [
     {
-     "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+     "socket-name": "/q288c/run/kea6.sock",
      "socket-type": "unix"
-    },
-    {
-     "authentication": {
-      "clients": [
-       {
-        "password-file": "q282t-api.pw",
-        "user-file": "q282t-api.user"
-       }
-      ],
-      "directory": "/etc/kea",
-      "realm": "q282t",
-      "type": "basic"
-     },
-     "socket-address": "127.0.0.1",
-     "socket-port": 8061,
-     "socket-type": "http"
     }
    ],
    "ddns-conflict-resolution-mode": "check-with-dhcid",
@@ -2226,6 +2462,34 @@
    "relay-supplied-options": [
     "65"
    ],
+   "reservations": [
+    {
+     "client-classes": [],
+     "duid": "00:03:00:01:aa:bb:cc:dd:ee:98",
+     "hostname": "",
+     "ip-addresses": [],
+     "option-data": [],
+     "prefixes": []
+    },
+    {
+     "client-classes": [],
+     "duid": "00:03:00:01:aa:bb:cc:dd:ee:99",
+     "hostname": "",
+     "ip-addresses": [],
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::55",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      }
+     ],
+     "prefixes": []
+    }
+   ],
    "reservations-global": false,
    "reservations-in-subnet": true,
    "reservations-lookup-first": false,
@@ -2342,6 +2606,53 @@
      "t1-percent": 0.5,
      "t2-percent": 0.8,
      "valid-lifetime": 4000
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "max-preferred-lifetime": 3000,
+     "max-valid-lifetime": 4000,
+     "min-preferred-lifetime": 3000,
+     "min-valid-lifetime": 4000,
+     "name": "q288-bare",
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "preferred-lifetime": 3000,
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 102,
+       "max-preferred-lifetime": 3000,
+       "max-valid-lifetime": 4000,
+       "min-preferred-lifetime": 3000,
+       "min-valid-lifetime": 4000,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [],
+       "preferred-lifetime": 3000,
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:102::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 4000
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 4000
     }
    ],
    "statistic-default-sample-age": 0,
@@ -2424,12 +2735,39 @@
      "reservations": [
       {
        "client-classes": [],
+       "duid": "00:03:00:01:aa:bb:cc:dd:ee:97",
+       "hostname": "q288-bare",
+       "ip-addresses": [],
+       "option-data": [],
+       "prefixes": []
+      },
+      {
+       "client-classes": [],
        "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
        "hostname": "",
        "ip-addresses": [
         "2001:db8:95::10"
        ],
-       "option-data": [],
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 23,
+         "csv-format": true,
+         "data": "2001:db8::54",
+         "name": "dns-servers",
+         "never-send": false,
+         "space": "dhcp6"
+        },
+        {
+         "always-send": false,
+         "code": 24,
+         "csv-format": true,
+         "data": "r.example.com",
+         "name": "domain-search",
+         "never-send": false,
+         "space": "dhcp6"
+        }
+       ],
        "prefixes": []
       },
       {
@@ -2518,6 +2856,38 @@
      "t1-percent": 0.5,
      "t2-percent": 0.8,
      "valid-lifetime": 4000
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "id": 101,
+     "max-preferred-lifetime": 3000,
+     "max-valid-lifetime": 4000,
+     "min-preferred-lifetime": 3000,
+     "min-valid-lifetime": 4000,
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "pd-pools": [
+      {
+       "delegated-len": 56,
+       "option-data": [],
+       "prefix": "2001:db8:a100::",
+       "prefix-len": 48
+      }
+     ],
+     "pools": [],
+     "preferred-lifetime": 3000,
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [],
+     "store-extended-info": false,
+     "subnet": "2001:db8:101::/64",
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 4000
     }
    ],
    "t1-percent": 0.5,
@@ -2531,24 +2901,8 @@
    "calculate-tee-times": true,
    "control-sockets": [
     {
-     "socket-name": "/var/run/kea/q282t-dhcp6.sock",
+     "socket-name": "/q288c/run/kea6.sock",
      "socket-type": "unix"
-    },
-    {
-     "authentication": {
-      "clients": [
-       {
-        "password-file": "q282t-api.pw",
-        "user-file": "q282t-api.user"
-       }
-      ],
-      "directory": "/etc/kea",
-      "realm": "q282t",
-      "type": "basic"
-     },
-     "socket-address": "127.0.0.1",
-     "socket-port": 8061,
-     "socket-type": "http"
     }
    ],
    "ddns-conflict-resolution-mode": "check-with-dhcid",
@@ -2643,5 +2997,5 @@
    "valid-lifetime": 7200
   }
  },
- "_about": "(Q282, T12) The four documents tests/kea_compat/test_q282_defaults6.py::record sends and reads back, per Kea version: what was SENT (rich, minimal) and what kea-dhcp6's `config-get` answered (running, running_min), recorded on 3.0.5, 3.2.1 and 3.3.4 in a private network namespace. No secret in them: the control socket's authentication names its user and password FILES."
+ "_about": "(Q282, T12) The four documents tests/kea_compat/test_q282_defaults6.py::record sends and reads back, per Kea version: what was SENT (rich, minimal) and what kea-dhcp6's `config-get` answered (running, running_min), recorded on 3.0.5, 3.2.1 and 3.3.4 in a private network namespace. No secret in them: the control socket's authentication names its user and password FILES. (Q288, MA) re-recorded with reservations that carry options and with the bare forms of a reservation, a subnet with no address pool and a shared network with no option."
 }

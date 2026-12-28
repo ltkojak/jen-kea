@@ -457,6 +457,10 @@ BUILDERS = {
         "jen/services/dhcp_options.py",
         "database_form",
     ): "(Q283, E6) the hosts-database form of an entry `normalize` made: unescapes it, never escapes",
+    (
+        "jen/services/dhcp_options.py",
+        "kea_form",
+    ): "(Q288, LM) rewrites option 43 or 150, never a text option, as the bytes of the value `normalize` made",
     ("jen/services/dhcp_options.py", "options_at"): "READER: rows for the page (`text_from_kea`)",
     ("jen/services/dhcp_options.py", "effective_options"): "READER: rows for the page (`text_from_kea`)",
     ("jen/services/dhcp_explain.py", "_merge_options"): "READER: Explain's options (`text_from_kea`)",
@@ -470,6 +474,14 @@ BUILDERS = {
         "jen/routes/explain.py",
         "reservation_text",
     ): "(Q286, JV) not written to Kea: the entry `database_differs` is asked about; the page shows the stored text and `database_text` of it, on purpose",
+    (
+        "jen/services/import_compare.py",
+        "_option",
+    ): "(Q288, LJ) a normalized copy two servers' entries are compared by, never written to Kea: it takes the space after an unescaped comma out of a `data`, and a text's `\\,` keeps it",
+    (
+        "jen/services/import_compare.py",
+        "_short",
+    ): "(Q288, LJ) not written to Kea: the entry `is_text_entry` and `hex_text` are asked about, to name a differing option's value in the refusal",
 }
 
 # Every function that READS the "data" of something (`x.get("data")`, `x["data"]`): the ones that can show an option's data to a person are text aware or
@@ -507,6 +519,29 @@ READERS = {
     ): "text aware (Q283, E6: the file form read to make the database form)",
     ("jen/services/dhcp_options.py", "hex_text"): "(Q283, E6) the text of a text option held as `csv-format` false hex",
     ("jen/services/dhcp_options.py", "effective_options"): "text aware",
+    (
+        "jen/services/dhcp_options.py",
+        "kea_form",
+    ): "(Q288, LM) reads the value of 43 or 150 to write its bytes; shows nothing",
+    ("jen/services/dhcp_options.py", "add_definition43"): "(Q288, LM) asks only whether an entry of 43 has a value",
+    ("jen/services/dhcp_options.py", "held_addresses"): "(Q288, LM) the addresses of option 150 held as bytes",
+    (
+        "jen/services/dhcp_options.py",
+        "unreported",
+    ): "(Q288, join j2) asks only whether an option that holds sub-options has a value; shows nothing",
+    (
+        "jen/services/kea_api_config.py",
+        "_same_bytes",
+    ): "(Q288, join j2) compares the hex of two entries without regard to case; shows nothing",
+    (
+        "jen/services/dhcp_options.py",
+        "_shown",
+    ): "(Q288, LM) what a row shows for an entry that is not a text option (those go through `text_from_kea` first)",
+    (
+        "jen/services/import_compare.py",
+        "_option",
+    ): "(Q288, LJ) the form two servers' copies are compared in; shows nothing",
+    ("jen/services/import_compare.py", "_short"): "text aware (Q288, LJ: the value named in the import's refusal)",
     ("jen/services/dhcp_explain.py", "_merge_options"): "text aware",
     ("jen/services/dhcp_explain.py", "explain"): "formats the rows `_merge_options` made",
     (

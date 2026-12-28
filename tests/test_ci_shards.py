@@ -171,7 +171,13 @@ class TestTheWorkflowRunsTheParts:
     def test_every_leg_of_before_is_still_a_leg(self):
         job = _job(_text(TESTS_YML), "pytest")
         legs = re.findall(r"- python-version: '([\d.]+)'\n\s+db-image: (\S+)", job)
-        assert legs == [("3.10", "mariadb:10.11"), ("3.12", "mariadb:10.11"), ("3.12", "mysql:8.0")]
+        # (Q288, E6) the fourth is Ubuntu 26.04's pair
+        assert legs == [
+            ("3.10", "mariadb:10.11"),
+            ("3.12", "mariadb:10.11"),
+            ("3.12", "mysql:8.0"),
+            ("3.14", "mariadb:11.8"),
+        ]
         assert "fail-fast: false" in job
 
     def test_a_job_compares_what_pytest_collects_for_the_whole_and_for_the_parts(self):

@@ -1,5 +1,7 @@
 """Item 3 (Q172): every connection Jen opens runs in UTC - the pooled ones and the direct fallbacks - so NOW() in SQL and datetime.now(utc) in Python are one clock."""
 
+import ast
+import pathlib
 from datetime import datetime, timezone
 
 import pymysql
@@ -49,16 +51,58 @@ class TestEveryConnectionIsUtc:
                 conn.close()
 
 
+def _opens(source: str):
+    """Every call in `source` that opens a database connection: `pymysql.connect(...)` (or `connect` imported from it) and `PooledDB(...)`."""
+    tree = ast.parse(source)
+    drivers, direct = {"pymysql"}, set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            drivers |= {a.asname for a in node.names if a.name == "pymysql" and a.asname}
+        elif isinstance(node, ast.ImportFrom) and node.module == "pymysql":
+            direct |= {a.asname or a.name for a in node.names if a.name in ("connect", "Connection")}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Name) and (func.id in direct or func.id == "PooledDB"):
+            yield func.id, node
+        elif (
+            isinstance(func, ast.Attribute)
+            and isinstance(func.value, ast.Name)
+            and func.value.id in drivers
+            and func.attr in ("connect", "Connection")
+        ):
+            yield "connect", node
+
+
+def _keyword(node, name):
+    value = next((k.value for k in node.keywords if k.arg == name), None)
+    return value.id if isinstance(value, ast.Name) else None
+
+
 class TestNoConnectionIsOpenedWithoutIt:
-    """The six places that open one (three pools, three direct fallbacks) and the three export helpers all carry the init command - a source test, so a fourth
-    connection added later without it fails here and not on a host east of UTC."""
+    """The six places that open one (three pools, three direct fallbacks) and the three export helpers all carry the session's init command (UTC, and no
+    snapshot isolation on MariaDB 11.6 and later, Q288), and every pool refuses to run a failed statement again - a source test over the whole tree, so a
+    connection added later without it, in any file, fails here and not on a host east of UTC or on MariaDB 11.8."""
 
-    def test_every_pymysql_connect_and_pool_in_the_db_layer_names_the_zone(self):
-        import pathlib
-        import re
-
-        for rel in ("jen/models/db.py", "jen/services/dbexport.py"):
-            text = pathlib.Path(rel).read_text(encoding="utf-8")
-            opens = len(re.findall(r"pymysql\.connect\(|PooledDB\(", text))
-            named = text.count("init_command=SESSION_TIME_ZONE_INIT")
-            assert opens == named, f"{rel}: {opens} connection(s) opened, {named} carry the UTC init command"
+    def test_every_connection_the_program_opens(self):
+        root = pathlib.Path(__file__).resolve().parent.parent
+        files = [
+            *root.glob("jen/**/*.py"),
+            *root.glob("plugins/**/*.py"),
+            *root.glob("tools/*.py"),
+            root / "run.py",
+            root / "jen-update-root.py",
+        ]
+        found = {}
+        for path in files:
+            for kind, node in _opens(path.read_text(encoding="utf-8")):
+                where = f"{path.relative_to(root).as_posix()}:{node.lineno}"
+                assert _keyword(node, "init_command") == "SESSION_INIT", f"{where}: a connection without SESSION_INIT"
+                if kind == "PooledDB":
+                    assert _keyword(node, "isfatal") == "_never_run_a_statement_again", (
+                        f"{where}: a pool that runs statements again"
+                    )
+                rel = path.relative_to(root).as_posix()
+                found[rel] = found.get(rel, 0) + 1
+        assert found == {"jen/models/db.py": 6, "jen/services/dbexport.py": 3}, found

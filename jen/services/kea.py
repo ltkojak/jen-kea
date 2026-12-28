@@ -22,12 +22,14 @@ Two connection modes, picked by [kea] connection_mode:
 
 import logging
 import re
+import ssl
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
-import requests as http
+import requests
 import urllib3
+from urllib3.util.ssl_ import create_urllib3_context
 
 from jen import extensions
 from jen.services.kea_settings_names import no_dhcp6_address_where as _where
@@ -177,6 +179,46 @@ def failed_call_text(reply, said_by_kea: str, unknown: str = "no reason given") 
     # (Q275, BW15 R3) two replies Jen fabricates carry no `transport` (nothing was sent, or Kea did answer): `said_by_jen` marks them as Jen's
     # own sentence without saying "Kea may have received this", which is what `transport` means to the ten readers that act on it.
     return text if reply.get("transport") or reply.get("said_by_jen") else f"{said_by_kea}: {text}"
+
+
+def kea_tls_context() -> ssl.SSLContext:
+    """(Q288, E5) The context every verified request to Kea's API is made with: urllib3's own, without the two flags Python 3.13 added to it
+    (`VERIFY_X509_STRICT` and `VERIFY_X509_PARTIAL_CHAIN`), so that Jen's verdict on a Kea certificate chain is the same on Python 3.10 and 3.14. Strict
+    mode refuses honest private-CA chains (a CA with no key usage, a certificate with no key identifiers: Q237 rejected it on purpose; what a CA must be is
+    judged by Jen's own checks in `jen.services.kea_tls`), and a partial chain would accept as an anchor a certificate the earlier Pythons did not. A new
+    context each time: the CA of the address being asked is loaded INTO it, and a shared one would trust that CA at every other address."""
+    context = create_urllib3_context()
+    context.verify_flags &= ~(ssl.VERIFY_X509_STRICT | ssl.VERIFY_X509_PARTIAL_CHAIN)
+    return context
+
+
+class _KeaHttpsAdapter(requests.adapters.HTTPAdapter):
+    """`requests`' adapter, with `kea_tls_context()` as the context of the connection. The CA file and the client certificate are still what the call
+    names: urllib3 loads them into the context it is given."""
+
+    def build_connection_pool_key_attributes(self, request, verify, cert=None):
+        host_params, pool_kwargs = super().build_connection_pool_key_attributes(request, verify, cert)
+        pool_kwargs["ssl_context"] = kea_tls_context()
+        return host_params, pool_kwargs
+
+
+class _KeaRequests:
+    """(Q288, E5) What `_post` sends with: `requests`, except that a request verified over https is verified with `kea_tls_context()`. With verification
+    off, and over http, nothing is verified and the call is `requests`' own. It never follows a redirect, whatever it is asked."""
+
+    exceptions = requests.exceptions
+
+    def post(self, url, *, timeout, **kwargs):
+        kwargs.pop("allow_redirects", None)
+        if kwargs.get("verify", True) is False or not str(url).lower().startswith("https:"):
+            return requests.post(url, timeout=timeout, allow_redirects=False, **kwargs)
+        with requests.Session() as session:
+            session.mount("https://", _KeaHttpsAdapter())
+            return session.post(url, timeout=timeout, allow_redirects=False, **kwargs)
+
+
+#: the name the module has always sent through, and the one seam a test stands a far end in at
+http = _KeaRequests()
 
 
 def _post(url, *, timeout, **kwargs):
@@ -793,8 +835,58 @@ def get_active_kea_server() -> dict | None:
     if len(extensions.KEA_SERVERS) == 1:
         return extensions.KEA_SERVERS[0]
 
+    def up(server):
+        return kea_is_up(server=server)
+
+    def heartbeat(server):
+        reply = kea_command("ha-heartbeat", server=server, timeout=_PROBE_TIMEOUT_S)
+        args = ha_arguments(reply)
+        return reply, args
+
+    return _choose_server(extensions._active_server_cache, up, heartbeat)
+
+
+def get_active_kea6_server() -> dict | None:
+    """
+    (Q288, LS) The server kea-dhcp6 is read from, and written first: `get_active_kea_server`'s rules, asked of kea-dhcp6 (its own `version-get`, and its
+    own HA state as the alert loop last learned it, `last_ha6`), with its own ten-second choice and its own memory of a first server that runs no HA
+    (`_active_server_cache["v6"]`). (H11) No heartbeat is sent from here: where the loop has learned nothing of a server (a Jen just started, a daemon
+    back since the last pass), its `version-get` alone says it is there, and it stands in only where neither the first server nor an HA member answers. Until 7.4.1
+    every IPv6 read took kea-dhcp4's choice: with kea-dhcp6 of the chosen server stopped and its partner's in `partner-down` and serving, the IPv6
+    pages and routes asked the stopped daemon. With fewer than two servers it is `get_active_kea_server`, and nothing is sent. Callers are IPv6 code,
+    which runs only while IPv6 is on.
+    """
+    if len(extensions.KEA_SERVERS) < 2:
+        return get_active_kea_server()
+
+    shared = extensions._active_server_cache
+    cache = shared.get("v6")
+    if (
+        not cache or cache.get("of") is not extensions.KEA_SERVERS
+    ):  # the servers were read again: nothing remembered of the old list is used
+        cache = shared["v6"] = {"server": None, "ts": 0, "first_runs_ha": None, "of": extensions.KEA_SERVERS}
+
+    def up(server):
+        # asked live and written nowhere: what `probe_kea6_health` remembers is what the pages and `/metrics` show as learned, and a choice is not that
+        return kea_command("version-get", service="dhcp6", server=server, timeout=_PROBE_TIMEOUT_S).get("result") == 0
+
+    def heartbeat(server):
+        # what the alert loop learned (`last_ha6`: 90 s, or two passes of the loop): nothing is sent (H11). The shapes a heartbeat has, for the chooser
+        learned = last_ha6(server)
+        if not learned:
+            return {"result": 1, "transport": "error", "unknown": True}, None
+        if learned["member"]:
+            return {"result": 0}, {"state": learned["state"]}
+        return ({"result": 2} if learned["member"] is False else {"result": 1, "transport": "error"}), None
+
+    return _choose_server(cache, up, heartbeat)
+
+
+def _choose_server(cache: dict, up, heartbeat) -> dict:
+    """The one choice `get_active_kea_server` and `get_active_kea6_server` make: `up(server)` says the daemon answered, `heartbeat(server)` returns
+    its `ha-heartbeat` reply and the reply's HA arguments (None where it named none). A reply marked `unknown` is nothing asked and nothing remembered (kea-dhcp6
+    alone, Q288): that server is taken only where no first server and no HA member answered. `cache` is that daemon's memory."""
     now = time.time()
-    cache = extensions._active_server_cache
     if cache["server"] and 0 <= now - cache["ts"] < 10:
         return cache["server"]
 
@@ -808,16 +900,16 @@ def get_active_kea_server() -> dict | None:
     first_up_is_ha = False
     states: dict = {}  # {server id: the state its heartbeat named}
     silent = False  # a server that did not answer `version-get` in this round
+    spare = None  # (Q288) the first server that answered and of whose HA nothing is known
     first = extensions.KEA_SERVERS[0]
     for server in extensions.KEA_SERVERS:
         if server is not first and cache.get("first_runs_ha") is False:
             # (Q275, BW6) the first server said itself that it runs no HA: no other server is its partner, so none is asked
             continue
-        if not kea_is_up(server=server):
+        if not up(server):
             silent = True
             continue
-        reply = kea_command("ha-heartbeat", server=server, timeout=_PROBE_TIMEOUT_S)
-        args = ha_arguments(reply)
+        reply, args = heartbeat(server)
         if server is first:
             if args is not None:
                 cache["first_runs_ha"] = True
@@ -827,6 +919,8 @@ def get_active_kea_server() -> dict | None:
         if first_up is None and (server is first or args is not None):
             first_up = server
             first_up_is_ha = args is not None
+        if args is None and isinstance(reply, dict) and reply.get("unknown"):
+            spare = spare or server
         if args is not None:
             state = states[server.get("id")] = ha_text(args, "state", "")
             if state in SERVING_STATES:
@@ -839,7 +933,7 @@ def get_active_kea_server() -> dict | None:
     # (Q286, JW) a serving server stands before one that is not, but never before a first server that answered as no HA member (BW6)
     if chosen is None and serving is not None and (first_up is None or first_up_is_ha or cache.get("first_runs_ha")):
         chosen = serving
-    chosen = chosen or first_up or extensions.KEA_SERVERS[0]
+    chosen = chosen or first_up or spare or extensions.KEA_SERVERS[0]
     cache["server"] = chosen
     unsettled = states.get(chosen.get("id"), "serving") not in (*SERVING_STATES, "serving")
     cache["ts"] = 0 if unsettled and not silent else time.time()

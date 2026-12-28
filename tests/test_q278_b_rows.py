@@ -541,7 +541,7 @@ class TestTheStaleProse:
         assert "has no host line" in kea_store.engine6.__doc__
         assert "AND\n#: `[kea6_db]` has no host line" in (root / "jen" / "extensions.py").read_text(encoding="utf-8")
 
-    @pytest.mark.parametrize("name", ["admin-guide.md", "upgrading.md"])
+    @pytest.mark.parametrize("name", ["admin-guide.md", "release-history/upgrading-7.3.0-to-7.4.0.md"])
     def test_the_install_shape_is_described(self, name):
         text = self._doc(name)
         assert "`[kea_db] reservations = no` and no `host` line in `[kea6_db]`" in text

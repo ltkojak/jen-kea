@@ -469,6 +469,9 @@ class Reservation:
     ip: str
     hostname: str
     options: dict[int, str] = field(default_factory=dict)  # v5.28.0 (Q24, F5)
+    # (Q288, MB) Kea's own reservation fields: dhcpd's `next-server` and `filename` of a host or of the group around it. A Windows export has neither.
+    next_server: str = ""
+    boot_file: str = ""
 
 
 def _sanitize_hostname(name: str) -> str:
@@ -827,6 +830,12 @@ def _condition_to_rule(cond: dict, context: str) -> tuple[dict | None, str | Non
     return {"field": field_name, "op": "equals", "value": value}, None
 
 
+def _timer_names(timers: dict) -> list[str]:
+    """(Q288, MB) `option 58 (renew-timer)` for each lease timer of `timers` (`_options_to_kea`), for the line that says it went nowhere."""
+    codes = {key: code for code, key in _TIMER_CODES.items()}
+    return [f"option {codes[key]} ({key})" for key in timers]
+
+
 def policy_to_class(policy: Policy, context: str) -> tuple[dict | None, list[str]]:
     """A Policy -> a Kea client-class dict ({"name", "test", possibly
     "option-data"}), or None with the warning explaining why it can't
@@ -879,8 +888,12 @@ def policy_to_class(policy: Policy, context: str) -> tuple[dict | None, list[str
 
     class_dict = {"name": name, "test": expr}
     if policy.options:
-        option_entries, _timers, opt_warnings = _options_to_kea(policy.options, label)
+        option_entries, timers, opt_warnings = _options_to_kea(policy.options, label)
         warnings.extend(opt_warnings)
+        warnings.extend(
+            f"{label}: {what} not imported - Jen writes no lease timer on a client class"
+            for what in _timer_names(timers)
+        )
         if option_entries:
             class_dict["option-data"] = option_entries
     return class_dict, warnings
@@ -912,6 +925,7 @@ class MappedScope:
     pool_guards: list[tuple[str, str]] = field(default_factory=list)  # (pool string, class name)
     subnet_guards: list[str] = field(default_factory=list)  # class names
     warnings: list[str] = field(default_factory=list)
+    requires: dict[str, list[str]] = field(default_factory=dict)  # class name -> the classes its member() rules name
 
 
 def scope_to_subnet(scope: Scope, jen_id: int, taken: dict | None = None) -> MappedScope:
@@ -935,15 +949,26 @@ def scope_to_subnet(scope: Scope, jen_id: int, taken: dict | None = None) -> Map
     pool_guards: list[tuple[str, str]] = []
     subnet_guards: list[str] = []
     carved_pools: list[tuple[int, int]] = []
+    requires: dict[str, list[str]] = {}
 
     for policy in sorted(scope.policies, key=lambda p: p.processing_order):
         class_dict, class_warnings = policy_to_class(policy, context)
         warnings.extend(class_warnings)
         if class_dict is None:
+            if policy.enabled:
+                # (Q288, LR) a class dropped here leaves its range in the plain pool: said, range by range
+                warnings.extend(
+                    f"{context}: pool {r_start} - {r_end} imported unguarded - {policy.name!r} was not imported"
+                    for r_start, r_end in policy.ip_ranges
+                    if r_start and r_end
+                )
             continue
         if taken is not None:
             warnings.extend(_name_class(class_dict, taken, context))
         classes.append(class_dict)
+        needs = _member_names(policy)
+        if needs:
+            requires[class_dict["name"]] = needs
 
         carved = None
         for r_start, r_end in policy.ip_ranges:
@@ -1011,8 +1036,18 @@ def scope_to_subnet(scope: Scope, jen_id: int, taken: dict | None = None) -> Map
     if scope.boot_file:
         subnet["boot-file-name"] = scope.boot_file
     return MappedScope(
-        subnet=subnet, classes=classes, pool_guards=pool_guards, subnet_guards=subnet_guards, warnings=warnings
+        subnet=subnet,
+        classes=classes,
+        pool_guards=pool_guards,
+        subnet_guards=subnet_guards,
+        warnings=warnings,
+        requires=requires,
     )
+
+
+def _member_names(policy: Policy) -> list[str]:
+    """The classes the `member(...)` rules of `policy` name (the guard classes the dhcpd reader makes: `not_X`, `X_or_Y`)."""
+    return [rule["value"] for rule in policy.rules or [] if rule.get("field") == "member"]
 
 
 def _name_class(class_dict: dict, taken: dict, context: str) -> list[str]:
@@ -1051,7 +1086,8 @@ def class_option_notes(classes: list[tuple], subnets: list[tuple], other: str, w
                 continue
             where = ", ".join(lose[:5]) + (f" and {len(lose) - 5} more" if len(lose) > 5 else "")
             lines.append(
-                f"{what} {name!r} and {where} set option {entry.get('code')} ({entry.get('name')}) differently: Kea sends a client "
+                f"{what} {name!r} and {where} set option {entry.get('code')} "
+                f"({entry.get('name') or _opts.V4_OPTIONS.get(entry.get('code'), {}).get('name')}) differently: Kea sends a client "
                 f"of that class the subnet's value, {other} sent the class's"
             )
     return lines
@@ -1098,6 +1134,13 @@ def _to_kea(plan: Plan, cfg: dict, subnet_names: dict, selections: dict):
     subnets_to_declare: dict[int, dict] = {}
 
     existing_cidrs = {s.get("subnet") for s, _sn in _view.iter_subnet4(cfg["Dhcp4"])}
+    # (Q288, MG) Kea's own classes, as they were before this import: one of them is never replaced. (LR) `usable`: the class names a guard may
+    # name (written by this import, or Kea's own under a name the file maps). (LM) the configuration's `option-def` list decides how 43 and 150 are written
+    held = {c.get("name"): c for c in cfg["Dhcp4"].get("client-classes") or [] if isinstance(c, dict)}
+    usable: set[str] = set()
+    said: set[str] = set()
+    option_defs = cfg["Dhcp4"].get("option-def")
+    held43 = _opts.bytes43(cfg)
     file_cidrs: set[str] = set()  # (Q286 JZ) what this import added: a clash with one of these is not a clash with Kea
     taken: dict = {}  # (Q286 JY) class name -> the class this import wrote under it
     with_options: list[tuple] = []  # (class name, option-data, subnet labels it applies in or None)
@@ -1106,27 +1149,69 @@ def _to_kea(plan: Plan, cfg: dict, subnet_names: dict, selections: dict):
     scope_selections = selections.get("scopes", {})
     included_scopes = [s for s in plan.scopes if scope_selections.get(s.scope_id, s.state.lower() == "active")]
 
+    def once(line: str) -> None:
+        if line not in said:
+            said.add(line)
+            report.append(line)
+
+    def written(class_dict: dict) -> dict | None:
+        """The class as this configuration now holds it for a guard: written, or None when Kea's own class of that name stays."""
+        nonlocal cfg
+        usable.add(class_dict["name"])
+        if class_dict["name"] in held:
+            if held[class_dict["name"]] != class_dict:
+                once(f"class {class_dict['name']!r} already exists in Kea - kept as it is")
+            return None
+        cfg, _code = _edit.upsert_class4(cfg, class_dict)
+        return class_dict
+
+    def formed(class_dict: dict) -> dict:
+        if class_dict.get("option-data"):
+            return dict(
+                class_dict, **{"option-data": [_opts.kea_form(e, option_defs) for e in class_dict["option-data"]]}
+            )
+        return class_dict
+
     if selections.get("server_options") and plan.server_options:
-        entries, _timers, warnings = _options_to_kea(plan.server_options, "server")
+        entries, timers, warnings = _options_to_kea(plan.server_options, "server")
+        entries = [_opts.kea_form(e, option_defs) for e in entries]
         report.extend(warnings)
+        report.extend(
+            f"server {what} not imported - Jen writes no global lease timer; set it on each subnet or in kea-dhcp4's configuration"
+            for what in _timer_names(timers)
+        )
         existing = cfg["Dhcp4"].setdefault("option-data", [])
-        existing_codes = {e.get("code") for e in existing if isinstance(e, dict)}
+        # (Q288, LJ) by space and option, not by code alone: the file may hold the option by NAME, and a vendor space's code is another option
+        held_keys = {_opts.entry_key(e) for e in existing if isinstance(e, dict)}
         for e in entries:
-            if e["code"] in existing_codes:
+            if _opts.entry_key(e) in held_keys:
                 report.append(f"server option {e['code']} already present at global level — kept as-is")
                 continue
             existing.append(e)
 
     # v5.37.0 (Q36) — classes declared globally in dhcpd.conf (the pool
     # guards below may reference them via member('…'), so they go first).
-    if selections.get("classes", True):
-        for policy in plan.global_classes:
-            class_dict, class_warnings = policy_to_class(policy, "global")
-            report.extend(class_warnings)
-            if class_dict is not None:
-                report.extend(_name_class(class_dict, taken, "global"))
-                cfg, _code = _edit.upsert_class4(cfg, class_dict)
-                with_options.append((class_dict["name"], class_dict.get("option-data"), None))
+    # (Q288, LR) a class a ticked subnet's guard names is written even when "Client classes" is not ticked (the IPv6 rule)
+    ticked = selections.get("classes", True)
+    needed = {name for scope in included_scopes for policy in scope.policies for name in _member_names(policy)}
+    for policy in plan.global_classes:
+        if not ticked and policy.name not in needed:
+            continue
+        class_dict, class_warnings = policy_to_class(policy, "global")
+        report.extend(class_warnings)
+        if class_dict is None:
+            continue
+        report.extend(_name_class(class_dict, taken, "global"))
+        if any(name not in usable for name in _member_names(policy)):
+            report.append(f"class {class_dict['name']!r}: a class it names was not imported - not imported")
+            continue
+        class_dict = written(formed(class_dict))
+        if class_dict is not None:
+            with_options.append((class_dict["name"], class_dict.get("option-data"), None))
+            if not ticked:
+                report.append(
+                    f"class {class_dict['name']!r} is written although Client classes is not ticked: a guard names it"
+                )
 
     # Which scope_ids share a superscope with at least one OTHER included
     # scope — a superscope containing only one included member isn't
@@ -1170,21 +1255,40 @@ def _to_kea(plan: Plan, cfg: dict, subnet_names: dict, selections: dict):
         existing_cidrs.add(mapped.subnet["subnet"])
         file_cidrs.add(mapped.subnet["subnet"])
 
+        mapped.subnet["option-data"] = [_opts.kea_form(e, option_defs) for e in mapped.subnet["option-data"]]
         cfg, code = _edit.add_subnet4(cfg, mapped.subnet, shared_network=network_for_scope.get(scope.scope_id))
         if code != "ok":
             taken = before
             report.append(f"scope {scope.name}: could not add subnet {jen_id} ({code}) — skipped")
             continue
 
+        # (Q288, LR) a class that names a class the file could not give Kea is not written, and what it guarded is said to be open
+        dropped = {
+            c["name"] for c in mapped.classes if any(n not in usable for n in mapped.requires.get(c["name"], []))
+        }
+        own = []  # the classes this scope writes (Kea's own of a name is kept: MG)
         for class_dict in mapped.classes:
-            cfg, _code = _edit.upsert_class4(cfg, class_dict)
+            if class_dict["name"] not in dropped:
+                new = written(formed(class_dict))
+                if new is not None:
+                    own.append(new)
 
         for class_name in mapped.subnet_guards:
+            if class_name in dropped:
+                report.append(
+                    f"scope {scope.name}: subnet imported unguarded - class {class_name!r} names a class that was not imported"
+                )
+                continue
             cfg, code = _edit.attach_class4(cfg, class_name, "subnet", jen_id, mode="guard", version=OLDEST_KEA)
             if code != "ok":
                 report.append(f"scope {scope.name}: could not attach class {class_name!r} to the subnet ({code})")
 
         for pool_str, class_name in mapped.pool_guards:
+            if class_name in dropped:
+                report.append(
+                    f"scope {scope.name}: pool {pool_str} imported unguarded - class {class_name!r} names a class that was not imported"
+                )
+                continue
             cfg, code = _edit.attach_class4(
                 cfg, class_name, "pool", (jen_id, pool_str), mode="guard", version=OLDEST_KEA
             )
@@ -1194,27 +1298,55 @@ def _to_kea(plan: Plan, cfg: dict, subnet_names: dict, selections: dict):
         subnets_to_declare[jen_id] = {"name": friendly_name, "cidr": mapped.subnet["subnet"]}
         label = f"subnet {jen_id}"
         added.append((label, mapped.subnet["option-data"]))
-        for class_dict in mapped.classes:
+        for class_dict in own:
             # a Windows policy belongs to its scope; a dhcpd class is a client's in every subnet
             scoped = {label} if plan.source == "windows" else None
             with_options.append((class_dict["name"], class_dict.get("option-data"), scoped))
 
+        # (Q288, LK) Kea takes one reservation per client in a subnet, and one per address unless the configuration says otherwise; a second
+        # one would refuse every reservation of the change set, so it is left out and said (the IPv6 rule)
+        one_per_address = cfg["Dhcp4"].get("ip-reservations-unique") is not False
+        clients: set[str] = set()
+        addresses: set[str] = set()
+        timed: dict[str, list[str]] = {}  # "option 58 (renew-timer)" -> the reservations that had one
+        kept = 0
         for res in scope.reservations:
-            # v5.28.0 (Q24, F5) — a reservation's own option overrides,
-            # mapped the same way scope-level options are; timers (51/
-            # 58/59) don't apply to a single reservation, so ignored
-            # here same as the policy/server callers.
-            option_entries, _timers, opt_warnings = _options_to_kea(res.options, f"reservation {res.ip}")
+            label = f"{res.hostname or res.mac} ({res.mac}, {res.ip})"
+            if res.mac in clients:
+                report.append(f"scope {scope.name}: a second reservation of {label} - not imported")
+                continue
+            if one_per_address and res.ip in addresses:
+                report.append(
+                    f"scope {scope.name}: reservation {label} holds an address an earlier one has - not imported"
+                )
+                continue
+            clients.add(res.mac)
+            addresses.add(res.ip)
+            kept += 1
+            # v5.28.0 (Q24, F5) — a reservation's own option overrides, mapped the same way scope-level options are; timers (51/58/59) don't
+            # apply to a single reservation
+            option_entries, timers, opt_warnings = _options_to_kea(res.options, f"reservation {res.ip}")
             report.extend(opt_warnings)
+            for what in _timer_names(timers):
+                timed.setdefault(what, []).append(res.ip)
             row = {"subnet-id": jen_id, "hw-address": res.mac, "ip-address": res.ip, "hostname": res.hostname}
             if option_entries:
-                row["option-data"] = option_entries
+                row["option-data"] = [_opts.kea_form(e, option_defs) for e in option_entries]
+            if res.next_server:
+                row["next-server"] = res.next_server
+            if res.boot_file:
+                row["boot-file-name"] = res.boot_file
             reservations.append(row)
+        for what, ips in timed.items():
+            where = ", ".join(ips[:5]) + (f" and {len(ips) - 5} more" if len(ips) > 5 else "")
+            report.append(
+                f"scope {scope.name}: {what} of reservation {where} not imported - a Kea reservation has no lease timers"
+            )
 
         report.append(
             f"scope {scope.name}: mapped to subnet {jen_id} ({mapped.subnet['subnet']}), "
-            f"{_plural(len(mapped.subnet['pools']), 'pool')}, {_plural(len(mapped.classes), 'class', 'classes')}, "
-            f"{_plural(len(scope.reservations), 'reservation')}"
+            f"{_plural(len(mapped.subnet['pools']), 'pool')}, "
+            f"{_plural(len(mapped.classes) - len(dropped), 'class', 'classes')}, {_plural(kept, 'reservation')}"
         )
 
     seen_classes: set[str] = set()
@@ -1239,5 +1371,19 @@ def _to_kea(plan: Plan, cfg: dict, subnet_names: dict, selections: dict):
                 continue
             seen_81 = True
         deduped_report.append(line)
+
+    # (Q288, LM) option 43 written here as bytes, in the configuration or on a reservation, is sent whole only where Kea has a definition of it
+    if _opts.bytes43([cfg, reservations]) > held43:
+        outcome = _opts.add_definition43(cfg["Dhcp4"])
+        if outcome == "added":
+            deduped_report.append(
+                "option 43 is written as bytes, and an option definition of type binary is added for it: without one "
+                "kea-dhcp4 sends the bytes only where they read as sub-options"
+            )
+        elif outcome == "sub-options":
+            deduped_report.append(
+                "option 43 is written as bytes with no definition of its own, because this configuration uses it for "
+                "sub-options: kea-dhcp4 sends the bytes only where they read as sub-options"
+            )
 
     return cfg, reservations, subnets_to_declare, deduped_report

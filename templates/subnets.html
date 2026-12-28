@@ -419,7 +419,7 @@ document.addEventListener('click', function(e) {
                 {% for o in s.option_rows %}
                 <tr>
                     <td>{% if o.code is not none %}{{ o.code }} {% endif %}<strong>{{ o.name }}</strong></td>
-                    <td class="mono">{{ o.data }}</td>
+                    <td class="mono">{{ o.data }}{% if o.unreported %}<span class="muted">not reported by Kea</span>{% endif %}</td>
                     <td class="muted">{% if o.source == 'subnet' %}this subnet{% elif o.source == 'global' %}global{% else %}{{ o.source|replace('shared-network:', 'shared network ') }}{% endif %}</td>
                 </tr>
                 {% endfor %}

@@ -31,7 +31,7 @@
 
 {% if future_notes %}
 {# (Q284, T2) said once, here: a line dated later than Jen's own clock is left out and never moves Jen's place in the log #}
-<div class="card"><p class="u-865c33">{{ icon("triangle-alert") }} Lines dated in the future were left out of this list at the last read: {% for n in future_notes %}{{ n.name }} ({{ n.daemon }}) {{ n.count|plural('line') }}{% if not loop.last %}, {% endif %}{% endfor %}. A Kea host whose clock is ahead writes them, and so can a client while Kea logs at DEBUG. Jen keeps its place in the log by its own clock, so the lines that follow are still read. What to do: compare the clock of the Kea host with this one (<code>timedatectl</code> on each) and correct the one that is wrong; this note goes away at the first read that finds no such line.</p></div>
+<div class="card"><p class="u-865c33">{{ icon("triangle-alert") }} Lines dated in the future were left out of this list at the last read: {% for n in future_notes %}{{ n.name }} ({{ n.daemon }}) {{ n.count|plural('line') }}{% if not loop.last %}, {% endif %}{% endfor %}. A Kea host whose clock is ahead writes them, and so can a client while Kea logs at DEBUG. Jen keeps its place in the log by its own clock, so the lines that follow are still read. A line left out here is not recorded: on a busy log it has left the part Jen reads before its time comes, so it is lost. What to do: compare the clock of the Kea host with this one (<code>timedatectl</code> on each) and correct the one that is wrong; this note goes away at the first read that finds no such line.</p></div>
 {% endif %}
 
 {% if failed %}

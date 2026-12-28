@@ -247,7 +247,7 @@ KEA_MIGRATION_NOT_UNDONE = (
 
 
 def _direct_jen_conn():
-    from jen.models.db import SESSION_TIME_ZONE_INIT, _ssl_kwargs
+    from jen.models.db import SESSION_INIT, _ssl_kwargs
 
     return pymysql.connect(
         host=extensions.JEN_DB_HOST,
@@ -257,13 +257,13 @@ def _direct_jen_conn():
         cursorclass=pymysql.cursors.DictCursor,
         connect_timeout=10,
         charset="utf8mb4",
-        init_command=SESSION_TIME_ZONE_INIT,
+        init_command=SESSION_INIT,
         **_ssl_kwargs(extensions.JEN_DB_SSL_CA),
     )
 
 
 def _direct_kea_conn():
-    from jen.models.db import SESSION_TIME_ZONE_INIT, _ssl_kwargs
+    from jen.models.db import SESSION_INIT, _ssl_kwargs
 
     # (Q265, BO2) a blank `[kea_db] host` is "no Kea database", here as everywhere since 7.3.0-beta.1 (`jen.models.db.get_kea_db`): PyMySQL reads a
     # blank host as the local machine, and the export, the backup, the import and the migration dialed it. The same connection failure, the same
@@ -279,7 +279,7 @@ def _direct_kea_conn():
         cursorclass=pymysql.cursors.DictCursor,
         connect_timeout=10,
         charset="utf8mb4",
-        init_command=SESSION_TIME_ZONE_INIT,
+        init_command=SESSION_INIT,
         **_ssl_kwargs(extensions.KEA_DB_SSL_CA),
     )
 
@@ -288,7 +288,7 @@ def _direct_conn(host, port, user, password, database, ssl_ca=""):
     """`ssl_ca` (v5.67.0-beta.8, Q120, item g) — empty (every migration target, as before) passes no ssl
     kwarg at all; the setup wizard's Connect test passes [kea_db] ssl_ca so it tests the connection the
     pool will actually make."""
-    from jen.models.db import SESSION_TIME_ZONE_INIT, _ssl_kwargs
+    from jen.models.db import SESSION_INIT, _ssl_kwargs
 
     return pymysql.connect(
         host=host,
@@ -299,7 +299,7 @@ def _direct_conn(host, port, user, password, database, ssl_ca=""):
         cursorclass=pymysql.cursors.DictCursor,
         connect_timeout=10,
         charset="utf8mb4",
-        init_command=SESSION_TIME_ZONE_INIT,
+        init_command=SESSION_INIT,
         **_ssl_kwargs(ssl_ca),
     )
 

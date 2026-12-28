@@ -327,8 +327,8 @@ def rows_of_table6(db) -> list:
 def _server() -> dict:
     from jen.services import kea as _kea
 
-    # the server IPv4 is read from: one Kea host runs both daemons (as `api_engine6._server`)
-    server = _kea.get_active_kea_server()
+    # (Q288, LS) the server kea-dhcp6 itself says is serving (as `api_engine6._server`)
+    server = _kea.get_active_kea6_server()
     if not server:
         raise StoreUnavailable(NO_SERVER)
     return server

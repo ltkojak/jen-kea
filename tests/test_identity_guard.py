@@ -875,8 +875,10 @@ class TestTheIdentityInvariantHasOneChokePointInTheSource:
 
 
 @pytest.fixture
-def ci_config(tmp_path):
+def ci_config(tmp_path, monkeypatch):
     """CI-only: a real jen.config the Flask routes write to, with an SSH target for the primary."""
+    # A test that monkeypatches KEA_SERVERS on top of this file's list is undone AFTER this fixture's teardown, back to that list: record the list from before first, so it is put back last.
+    monkeypatch.setattr(extensions, "KEA_SERVERS", extensions.KEA_SERVERS)
     original = extensions.CONFIG_FILE
     cfg = configparser.ConfigParser()
     cfg["kea"] = {"api_url": "http://1.2.3.4:8000", "api_user": "u4", "api_pass": "p4"}

@@ -19,6 +19,7 @@ import pytest
 from jen import extensions
 from jen.routes import subnets as routes
 from tests._author_world import A, B, World
+from tests._import_plan import previewed
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ISC6 = ROOT / "tests/fixtures/isc6/dhcpd6-basic.conf"
@@ -128,7 +129,9 @@ def _preview6(client, plan, **kw):
 
 
 def _apply6(client, plan):
-    return client.post("/subnets/import-isc6/apply", data={"plan_id": plan}, follow_redirects=True)
+    return client.post(
+        "/subnets/import-isc6/apply", data={"plan_id": plan, "previewed": previewed(plan)}, follow_redirects=True
+    )
 
 
 def _rows(w, server):
@@ -157,7 +160,9 @@ class TestAllWriteTargets:
         """JH, the IPv4 importer (the same in stable)."""
         plan = _upload4(logged_in_client)
         logged_in_client.post("/subnets/import-isc/preview", data=_form4(plan))
-        r = logged_in_client.post("/subnets/import-isc/apply", data={"plan_id": plan}, follow_redirects=True)
+        r = logged_in_client.post(
+            "/subnets/import-isc/apply", data={"plan_id": plan, "previewed": previewed(plan)}, follow_redirects=True
+        )
         assert "Reservations: 2 added, 0 failed." in _text(r)
         for server in (1, 2):
             (subnet,) = world.fake.configs[(server, "dhcp4")]["Dhcp4"]["subnet4"]
@@ -198,7 +203,8 @@ class TestAllWriteTargets:
             else {"ok": True, "unit": "kea", "state": "active"}
         )
         r = _apply6(logged_in_client, plan)
-        assert "The import was not applied" in _text(r) and world.subnet_writes == []
+        # (Q288, MQ) kea-b never starts again, so the change set could not finish putting it back and the line says what that leaves open
+        assert "Jen recorded nothing of this import" in _text(r) and world.subnet_writes == []
         assert {s: world.fake.configs[(s, "dhcp6")] for s in (1, 2)} == {s: before[(s, "dhcp6")] for s in (1, 2)}
         world.fake.responses["service"] = _restart_ok
         _preview6(logged_in_client, plan)
@@ -292,7 +298,9 @@ class TestTheServerThatWasConfirmed:
         plan = self._previewed(logged_in_client, monkeypatch)
         other, _ = restricted_client(client, db, allowed_subnets=None, role="superadmin", username="import_other")
         before = copy.deepcopy(world.fake.configs)
-        r = other.post("/subnets/import-isc6/apply", data={"plan_id": plan}, follow_redirects=True)
+        r = other.post(
+            "/subnets/import-isc6/apply", data={"plan_id": plan, "previewed": previewed(plan)}, follow_redirects=True
+        )
         assert "expired" in _text(r) and world.fake.configs == before
 
 
@@ -308,7 +316,9 @@ class TestAWaitingPlan:
         world.fake.responses["service"] = _restart_fails
         plan = _upload4(client)
         client.post("/subnets/import-isc/preview", data=_form4(plan))
-        r = client.post("/subnets/import-isc/apply", data={"plan_id": plan}, follow_redirects=True)
+        r = client.post(
+            "/subnets/import-isc/apply", data={"plan_id": plan, "previewed": previewed(plan)}, follow_redirects=True
+        )
         assert "did not restart cleanly" in _text(r) and "Import Not Complete" in _text(r)
         world.fake.responses["service"] = _restart_ok
         return plan
@@ -328,7 +338,9 @@ class TestAWaitingPlan:
     def test_JU_apply_again_and_review_lead_to_the_waiting_page(self, logged_in_client, world, monkeypatch):
         plan = self._failed_restart(logged_in_client, world, monkeypatch)
         for r in (
-            logged_in_client.post("/subnets/import-isc/apply", data={"plan_id": plan}, follow_redirects=True),
+            logged_in_client.post(
+                "/subnets/import-isc/apply", data={"plan_id": plan, "previewed": previewed(plan)}, follow_redirects=True
+            ),
             logged_in_client.get(f"/subnets/import-isc/review?plan={plan}", follow_redirects=True),
         ):
             assert "Waiting Imports" in _text(r) and "Nothing has been written" not in _text(r)

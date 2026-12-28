@@ -60,7 +60,7 @@
 
 set -euo pipefail
 
-JEN_VERSION="7.4.0"
+JEN_VERSION="7.4.1"
 
 JEN_USER="www-data"
 # v5.67.0-beta.18 (Q132) — every apt-get / pip / venv / systemctl / mysql call's stdout AND stderr goes here
@@ -812,7 +812,7 @@ preflight_checks() {
     if [[ -f /etc/os-release ]]; then
         . /etc/os-release
         case "${ID:-}:${VERSION_ID:-}" in
-            ubuntu:22.04|ubuntu:24.04) ok "OS: Ubuntu ${VERSION_ID}" ;;
+            ubuntu:22.04|ubuntu:24.04|ubuntu:26.04) ok "OS: Ubuntu ${VERSION_ID}" ;;
             ubuntu:*)                  warn "OS: Ubuntu ${VERSION_ID} — not officially tested" ;;
             *)                         warn "OS: ${PRETTY_NAME:-unknown} — not officially supported" ;;
         esac

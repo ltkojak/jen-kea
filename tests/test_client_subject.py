@@ -223,8 +223,8 @@ class TestAuthorize:
         subject = ClientSubject(kind="mac", mac="m", subnet_ids=frozenset({1, 2, 3}))
         assert authorize(subject, rule="per_object", accessible_ids={1, 3}).subnet_ids == frozenset({1, 3})
 
-    def test_a_global_reservation_is_kept_for_everyone(self):
-        """A reservation with no subnet has nothing to restrict it on (Explain already shows it)."""
+    def test_a_global_reservation_is_not_a_limited_accounts(self):
+        """(Q288, MX - the maintainer's decision) a reservation with no subnet is for an account with every subnet only."""
         subject = ClientSubject(
             kind="mac",
             mac="m",
@@ -234,7 +234,7 @@ class TestAuthorize:
             ],
         )
         out = authorize(subject, rule="per_object", accessible_ids={1})
-        assert [r["hostname"] for r in out.reservations] == ["global"]
+        assert out.reservations == []
 
     def test_each_hostname_candidate_is_resolved_and_judged_like_a_subject(self):
         macs = {
@@ -513,10 +513,9 @@ class TestMacsForHostnameIsSubnetFiltered:
             self._clean(db)
 
 
-class TestGlobalReservationsAreKeptInHostnameLookup:
-    """v5.65.6 (Q95 g): a reservation with no subnet (dhcp4_subnet_id 0 or NULL) is kept for every
-    caller, exactly as `authorize()` keeps it; only unattributed leases and devices stay
-    unrestricted-only."""
+class TestGlobalReservationsInHostnameLookup:
+    """v5.65.6 (Q95 g) kept a reservation with no subnet for every caller; Q288 (MX) makes it, like an unattributed lease or device, an account with every
+    subnet's only - exactly as `authorize()` does."""
 
     G_MAC, L_MAC, D_MAC = "aa:bb:cc:dd:e0:a1", "aa:bb:cc:dd:e0:b1", "aa:bb:cc:dd:e0:c1"
     HOST = "q95-global"
@@ -546,14 +545,14 @@ class TestGlobalReservationsAreKeptInHostnameLookup:
             cur.execute("INSERT INTO devices (mac, last_hostname) VALUES (%s, %s)", (self.D_MAC, self.HOST))
         db.commit()
 
-    def test_a_scoped_caller_finds_a_client_known_only_by_a_global_reservation(self, db):
+    def test_a_scoped_caller_finds_no_client_known_only_by_a_global_reservation(self, db):
         from jen.services.client_subject import macs_for_hostname
 
         self._seed(db)
         try:
-            assert macs_for_hostname(self.HOST, {1}) == {self.G_MAC}  # the global one, not B's lease, not the device
-            assert macs_for_hostname(self.HOST, set()) == {self.G_MAC}  # kept even for a caller with no subnets
-            assert macs_for_hostname(self.HOST, {2}) == {self.G_MAC, self.L_MAC}
+            assert macs_for_hostname(self.HOST, {1}) == set()  # not the global one, not B's lease, not the device
+            assert macs_for_hostname(self.HOST, set()) == set()
+            assert macs_for_hostname(self.HOST, {2}) == {self.L_MAC}
             assert macs_for_hostname(self.HOST) == {self.G_MAC, self.L_MAC, self.D_MAC}  # unrestricted: all
         finally:
             self._clean(db)

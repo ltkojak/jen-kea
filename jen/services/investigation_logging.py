@@ -482,10 +482,33 @@ def _row(key, entry: dict, now: datetime) -> dict:
     }
 
 
+def banner_text(e: dict) -> str:
+    """(Q288, MF) What the banner of every page says of a row whose session is not simply "on": "" for a session whose daemon was last seen at DEBUG with its file at
+    DEBUG (the sentence the template has always had), else what Jen actually knows. Only the config file, or a daemon it cannot see, is never reported as writing."""
+    name = e["name"]
+    if e["file"] == "restored":
+        if e["daemon"] == "restored":
+            return f"{name}: the log level is back; Jen is clearing its record of it"
+        return hand_text(e)
+    if e["marker_invalid"] or e["removed"]:
+        return ""
+    if e["not_loaded"]:
+        return f"{name}: the config file carries investigation DEBUG, but Kea was last seen not running it"
+    if e["daemon"] in ("unknown", "other"):
+        return (
+            f"{name}: investigation logging is on until {e['until']}, but Jen could not see that Kea is at DEBUG at its last look"
+            + (" (its API did not answer; the daemon may be stopped)" if e["daemon"] == "unknown" else "")
+        )
+    return ""
+
+
 def active(now: datetime | None = None) -> list[dict]:
     """What is on, for the banners and the Health row: [{server_id, name, until, remaining_s, overdue, error, ...}], soonest first."""
     now = now or _now()
-    return sorted((_row(key, entry, now) for key, entry in _record()["servers"].items()), key=lambda e: e["until"])
+    rows = [_row(key, entry, now) for key, entry in _record()["servers"].items()]
+    for row in rows:
+        row["banner"] = banner_text(row)
+    return sorted(rows, key=lambda e: e["until"])
 
 
 def by_server(rows=None) -> dict:
@@ -506,6 +529,15 @@ def _api6_where(e: dict) -> str:
     sid = _parse_key(e.get("server_id"))[0]
     server = next((s for s in (extensions.KEA_SERVERS or []) if str(s.get("id")) == sid), None)
     return "the kea-dhcp6 address, " + _names.no_dhcp6_address_where(_kea.is_first_server(server))
+
+
+def _forget_hint(e: dict) -> str:
+    """(Q288, LV, LW) The way out of a session nothing will ever prove: `forget` lets an entry go whose daemon could not be seen for an hour past its deadline
+    (`_unconfirmed_for_an_hour`), and a stopped daemon is one that cannot be seen. Said with its condition, so it is true whatever Jen saw last."""
+    due = _edit._parse_until(e.get("until"))
+    if e.get("file") != "restored" or due is None:
+        return ""
+    return f" If the daemon stays stopped, Forget on the Servers page lets this session go from {_iso(due + timedelta(hours=1))}, an hour after its deadline."
 
 
 def hand_text(e: dict) -> str:
@@ -782,18 +814,21 @@ RESTORE_RESTART = "try-restart"
 NOT_PROVED = (
     "{name}: the logger is back in the file and nothing was restarted: the Kea host did not say that the unit of {daemon} is running ({said}), and a restart "
     "would start a stopped daemon. The restore is not proved. On the Kea host run `systemctl status isc-{daemon}-server` (`{daemon}-server` on the "
-    "distribution's own package): if it runs, `sudo systemctl try-restart` it and then press Turn it off; if it is stopped, leave it, it reads the restored "
-    "file when it is started.{legacy}"
+    "distribution's own package): if it runs, `sudo systemctl try-restart` it and then press Turn it off; if it is stopped, leave it stopped or start it when "
+    "you want it: it reads the restored file.{legacy}"
 )
 NOT_PROVED_LEGACY = (
     " This host has no helper: under the legacy sudoers line Jen cannot ask about a stopped daemon, and has no try-restart for kea-dhcp4. Install the helper "
     "(Settings → Kea → SSH → Update helper)."
 )
 #: (Q286, KD) said when the unit is stopped and a process of the daemon runs all the same (helper build 27's `outside_unit`)
+#: (Q288, LV) "outside_unit" is any process of the daemon's binary on the host: the helper does not ask which unit it belongs to, so this sentence does not either,
+#: and never asks a person to stop a process
 RUNS_OUTSIDE_UNIT = (
-    "{name}: the daemon runs outside its unit: systemd says the unit is {word}, and a process of {daemon} runs that systemd did not start. The logger is back "
-    "in the file; nothing was restarted or started, and the session stays open. Stop that process (and start the unit if you want it), or restart it the way "
-    "it was started."
+    "{name}: systemd says the unit of {daemon} is {word}, and a process of {daemon} runs on the Kea host all the same. The logger is back in the file; nothing was "
+    "restarted or started, and the session stays open. Jen cannot tell which process it is: this server's daemon started by hand, or a second {daemon} under a unit "
+    "or a container of its own. On the Kea host, `ps -o pid,unit,args -C {daemon}` shows which. If it is this server's daemon, restart it the way it was started, "
+    "and it reads the restored file; if it is a second one, leave it."
 )
 
 
@@ -828,9 +863,11 @@ def _not_restarted(server: dict, verdict: str, word: str, via: str) -> dict:
     return {"ok": False, "mode": "", "lines": [text], "not_restarted": text, "outside_unit": verdict == "outside"}
 
 
-def _step_left_stopped(unit_state: str) -> dict:
-    """The answer of a daemon step that found the unit stopped and issued nothing: `left_stopped` carries the unit's state for the caller, which ends the session."""
-    return {"ok": True, "mode": "", "lines": [], "left_stopped": unit_state}
+def _step_left_stopped(unit_state: str, after_restart: bool = False) -> dict:
+    """The answer of a daemon step that found the unit stopped: `left_stopped` carries the unit's state for the caller, which ends the session. `after_restart`
+    (Q288, LW) is a restart that systemd accepted and the operator stopped before the hold check: the verb was issued, so the words do not say nothing was restarted."""
+    said = {"ok": True, "mode": "", "lines": [], "left_stopped": unit_state}
+    return {**said, "after_restart": True} if after_restart else said
 
 
 def _restore_restart(server: dict) -> tuple[dict | None, dict]:
@@ -847,6 +884,10 @@ def _restore_restart(server: dict) -> tuple[dict | None, dict]:
         if reply.get("outside_unit"):
             return _not_restarted(server, "outside", word, via), {}
         return _step_left_stopped(word), {}
+    # (Q288, LW) systemd took the restart and the unit is `inactive` when `kea_host` asks again: a person's stop (a start Kea refuses ends `failed` or `activating`).
+    # The file is restored, so the session is over, as it is for a daemon stopped before the question
+    if reply.get("not_held") and reply.get("state") == "inactive" and not reply.get("outside_unit"):
+        return _step_left_stopped("inactive", after_restart=True), {}
     return None, reply
 
 
@@ -1487,8 +1528,13 @@ def turn_on(server: dict, minutes: int, actor: str = "", service: str = "dhcp4")
         entry.update(daemon="unknown", pending="reload")
         if not _put(record, key, entry):
             restored, revert_lines = _revert_file(server, "investigation logging on failed: Jen could not record it")
+            _abandon_host_arm(server)  # (Q288, ME) left armed, the host refuses every Turn on until the deadline
             note = ["Jen could not record this (its database did not take the write), so nothing was activated."]
-            if not restored:
+            if not restored and _file_carries_marker(server) is False:
+                note.append(
+                    "Jen could not put the config file back itself; the Kea host did, and the DEBUG marker is gone."
+                )
+            elif not restored:
                 note.append(
                     "❌ The config file still carries the DEBUG marker and could not be put back; the ten-minute scan finds the marker and "
                     "the sweep puts it back when it is due."
@@ -1582,10 +1628,14 @@ LEFT_STOPPED = "The Kea host put the logger back in the file; the daemon was not
 LEFT_STOPPED_BY_JEN = (
     "The logger is back in the file; the daemon was not running and was left stopped, so nothing was restarted."
 )
+#: (Q288, LW) stopped after Jen's own restart was accepted: the verb was issued, and nothing starts the daemon again
+STOPPED_AFTER_RESTART = "The logger is back in the file and Kea was restarted; the daemon was then stopped and was left stopped. It reads the restored file when it is started."
 UNIT_HAD_FAILED = " Its unit had failed."
 
 
-def _left_stopped_sentence(unit_state, by_jen: bool = False) -> str:
+def _left_stopped_sentence(unit_state, by_jen: bool = False, after_restart: bool = False) -> str:
+    if after_restart:
+        return STOPPED_AFTER_RESTART
     return (LEFT_STOPPED_BY_JEN if by_jen else LEFT_STOPPED) + (UNIT_HAD_FAILED if unit_state == "failed" else "")
 
 
@@ -1607,11 +1657,13 @@ def _host_left_stopped(server: dict, entry: dict, reply: dict) -> str | None:
     return None
 
 
-def _finish_left_stopped(record: dict, key: str, entry: dict, unit_state: str, by_jen: bool = False) -> dict:
+def _finish_left_stopped(
+    record: dict, key: str, entry: dict, unit_state: str, by_jen: bool = False, after_restart: bool = False
+) -> dict:
     """(Q284, M3) The host restored the FILE and found no daemon to tell: the session is over. The entry is dropped and NOTHING is asked of the daemon - no
     `config-get`, no reload, no restart, no `service` op: a daemon its operator stopped is not started by a log level being put back, and when it is started it
     reads the restored file. (Until Q284 the unanswered `config-get` kept the entry, and the next sweep restarted - that is, STARTED - the daemon.)"""
-    lines = [_left_stopped_sentence(unit_state, by_jen)]
+    lines = [_left_stopped_sentence(unit_state, by_jen, after_restart)]
     if not _drop(record, key):
         lines.append(
             "Jen could not clear its own record of this (its database did not take the write); the next sweep does."
@@ -1734,7 +1786,14 @@ def _restore_core(server: dict, record: dict, now: datetime | None, summary: str
         if not use_reload and allow_restart:
             step = _daemon_step(server, use_reload=False, allow_restart=True)
             if step.get("left_stopped") is not None:
-                done = _finish_left_stopped(record, key, entry, step["left_stopped"], by_jen=True)
+                done = _finish_left_stopped(
+                    record,
+                    key,
+                    entry,
+                    step["left_stopped"],
+                    by_jen=True,
+                    after_restart=step.get("after_restart", False),
+                )
                 done["lines"] = lines + done["lines"]
                 return done
             if step.get("not_restarted"):
@@ -1818,7 +1877,9 @@ def _daemon_phase(server: dict, record: dict, entry: dict, lines: list[str], *, 
         return {"ok": False, "mode": "", "lines": lines + [hand_text(_row(key, entry, _now()))]}
     if step.get("left_stopped") is not None:
         # (Q285, HS) the file is restored and the unit does not run: the session is over and nothing was started
-        done = _finish_left_stopped(record, key, entry, step["left_stopped"], by_jen=True)
+        done = _finish_left_stopped(
+            record, key, entry, step["left_stopped"], by_jen=True, after_restart=step.get("after_restart", False)
+        )
         done["lines"] = lines + done["lines"]
         return done
     if step.get("not_restarted"):
@@ -1854,11 +1915,14 @@ def _keep_not_restarted(record: dict, key: str, entry: dict, lines: list[str], s
     """(Q286, JN, KD) Nothing was restarted and nothing is proved: the file is restored, the entry is kept with the sentence (Health shows it) and the restart stays
     unspent. The sweep asks the unit again every minute; a question is all it costs."""
     entry.pop("error", None)
-    entry.update(not_restarted=step["not_restarted"], outside_unit=bool(step.get("outside_unit")))
+    said = step["not_restarted"] + _forget_hint(
+        entry
+    )  # (Q288, LW) the way out is part of the sentence: Turn off, the Servers page and Health
+    entry.update(not_restarted=said, outside_unit=bool(step.get("outside_unit")))
     entry["pending"] = entry.get("pending") or "reload"
     if not _put(record, key, entry):
         logger.warning("investigation_logging: the entry for %s could not be stored", entry.get("name"))
-    return {"ok": False, "mode": "", "lines": lines + step["lines"]}
+    return {"ok": False, "mode": "", "lines": lines + step["lines"][:-1] + [said]}
 
 
 def _left_alone(record: dict, key: str, entry: dict, lines: list[str]) -> dict:
@@ -2537,14 +2601,33 @@ def _entry_matches(entry: dict, server: dict) -> bool:
 
 
 def _file_carries_marker(server: dict) -> bool | None:
-    """Does the config file on `server` carry a jen-investigation marker? None when it could not be read - never a guess."""
+    """Does the config file on `server` carry a jen-investigation marker? None when it could not be read - never a guess. A damaged marker (one that is not an
+    object, say) is carried all the same (Q288, LF): the session is not known to be over, and the full scan flags it."""
     try:
         cfg, _sha = _host.read_config_versioned(_srv(server), _svc(server))
     except Exception:
         return None
     if not cfg:
         return None
-    return _edit.investigation_marker(cfg, **_kw(server)) is not None
+    return _edit.investigation_marker(cfg, **_kw(server)) is not None or bool(
+        _edit.validate_investigation_marker(cfg, **_kw(server))
+    )
+
+
+def _says_debug(entry: dict) -> bool:
+    """Does the entry say that its server's file carries investigation DEBUG, and is it one the sweep acts on? (A damaged marker is a person's.)"""
+    return entry.get("file", "debug") == "debug" and not entry.get("removed") and not entry.get("marker_invalid")
+
+
+def _closed_outside(entry: dict, *, host_holds_it: bool) -> None:
+    """(Q288, LF) The file this entry is about carries no investigation marker: the session was ended outside this Jen (a second Jen turned it off, or a person put
+    the Kea back by hand and removed the host's record). The host is not armed over it: the restore path finishes the entry now, with a look at the daemon.
+    `host_holds_it` is False when the host has just answered that it holds no session: there is nothing to disarm."""
+    entry.update(file="restored", pending=entry.get("pending") or "reload")
+    if not host_holds_it:
+        entry["armed"] = False
+    entry.pop("host_error", None)
+    entry.pop("host_conflict", None)
 
 
 def _known(record: dict) -> dict:
@@ -2762,12 +2845,18 @@ def _recover(record: dict, known: dict, now: datetime, summary: dict) -> dict:
     return summary
 
 
-def _host_phase(known: dict, record: dict, now: datetime) -> set:
+#: (Q288, LF) the audit detail of a session the sweep finished because its file no longer carries the marker
+ENDED_OUTSIDE = "ended outside this Jen (its configuration file carries no investigation marker); finished by the sweep"
+
+
+def _host_phase(known: dict, record: dict, now: datetime, ended: set) -> set:
     """(v5.68.0-beta.29, Q165; v5.68.0-beta.30, Q167) Read the host's own report (`investigation-status`) for every live entry: the host's `last_error` is shown beside the entry; an entry
     the host is not armed for is armed again while there is time left (an entry from before build 15, an adopted one, a state file somebody removed) - unless the host holds an unresolved
     session that is NOT this entry's, which is recorded as `host_conflict` and never overwritten (INV-008); a timer that is not running is started again (`investigation-timer`), once per
     sweep, and counted (`timer_down`: Health warns, then fails after three sweeps); a host that says a person has to act (`needs_hand`) is shown; and a host that has already restored is
-    returned so the sweep finishes the entry now (observe the daemon, drop the entry) rather than at the entry's own deadline. Returns the server ids whose host reports the restore done."""
+    returned so the sweep finishes the entry now (observe the daemon, drop the entry) rather than at the entry's own deadline. Returns the server ids whose host reports the restore done.
+
+    (Q288, LF) The host is never armed over a file that was read and carries no marker: that session is over (`_closed_outside`; its key is added to `ended`)."""
     done: set = set()
     watched = (
         "armed",
@@ -2777,6 +2866,7 @@ def _host_phase(known: dict, record: dict, now: datetime) -> set:
         "host_conflict",
         "host_needs_hand",
         "timer_down",
+        "file",
     )
     for key, entry in record["servers"].items():
         server = known.get(key)
@@ -2859,6 +2949,9 @@ def _host_phase(known: dict, record: dict, now: datetime) -> set:
                 }
                 entry["armed"] = False
                 entry["host_error"] = conflict_sentence(status)[:300]
+            elif due is not None and due > now and _file_carries_marker(server) is False:
+                _closed_outside(entry, host_holds_it=False)  # (Q288, LF)
+                ended.add(key)
             elif due is not None and due > now:
                 armed, lines, written, conflict = _arm_host(server, entry, entry["until"])
                 if armed:
@@ -2916,7 +3009,8 @@ def sweep(now: datetime | None = None, full: bool = False) -> dict:
                 )
             if not _save(record):
                 logger.warning("investigation_logging: the resumed entries %s could not be stored", resumed)
-        host_done = _host_phase(known, record, now)
+        ended: set = set()  # (Q288, LF) the entries whose file was read and carries no marker: ended outside this Jen
+        host_done = _host_phase(known, record, now, ended)
         due = [
             (key, known[key])
             for key, entry in record["servers"].items()
@@ -3006,6 +3100,18 @@ def sweep(now: datetime | None = None, full: bool = False) -> dict:
                         )
                     continue
                 marker = _edit.investigation_marker(cfg, **_kw(server)) if cfg else None
+                held = record["servers"].get(key)
+                if cfg and not marker and held and _says_debug(held):
+                    # (Q288, LF) the entry says the file carries DEBUG and the file that was just read does not: the session was ended outside this Jen. The host
+                    # may still hold its record of it (`armed` stays, so the restore below disarms it)
+                    _closed_outside(held, host_holds_it=True)
+                    ended.add(key)
+                    if not _put(record, key, held):
+                        logger.warning(
+                            "investigation_logging: the ended entry for %s could not be stored", _name(server)
+                        )
+                    due.append((key, server))
+                    continue
                 if not marker:
                     # v5.68.0-beta.23 (Q158): the FILE is clean. The scan reads the DAEMON too - a running logger at DEBUG carrying the
                     # jen-investigation marker with no entry is the "file restored, daemon DEBUG, nothing owed" state a lost reload reply used
@@ -3035,7 +3141,6 @@ def sweep(now: datetime | None = None, full: bool = False) -> dict:
                         )
                         due.append((key, server))
                     continue
-                held = record["servers"].get(key)
                 if held and held.get("marker_invalid"):
                     # a person repaired the marker by hand: it reads again, so the entry stops saying it is damaged
                     held.pop("marker_invalid", None)
@@ -3065,7 +3170,8 @@ def sweep(now: datetime | None = None, full: bool = False) -> dict:
             outcome = _restore(server, record, now, "investigation logging expired: log level put back")
             if outcome["ok"]:
                 summary["restored"].append(name)
-                _audit("INVESTIGATION_LOGGING_OFF", name, f"expired; restored by the sweep ({outcome['mode']})")
+                why = ENDED_OUTSIDE if key in ended else "expired; restored by the sweep"
+                _audit("INVESTIGATION_LOGGING_OFF", name, f"{why} ({outcome['mode']})")
             else:
                 text = (outcome["lines"] or ["restore failed"])[-1]
                 entry = record["servers"].get(key)

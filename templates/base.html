@@ -541,6 +541,7 @@ window.jenDialog = (function() {
            of text sit on its middle, not on their baselines: a button that starts with an icon has its baseline 3px lower than one that starts with a word. */
         .btn { display: inline-flex; align-items: center; gap: 5px; padding: 7px 14px; border-radius: var(--radius); border: 1px solid transparent; cursor: pointer; font-size: 13px; font-weight: 500; line-height: 16px; min-height: 32px; vertical-align: middle; transition: opacity 0.15s; text-decoration: none; }
         .btn:hover { opacity: 0.85; text-decoration: none; }
+        .btn:disabled, .btn:disabled:hover { opacity: .45; cursor: not-allowed; }
         /* Q248 (V4) - the text on a solid button is the theme's own on-color (black or white, whichever reads on that color: jen/services/theme.py derived_vars), never a fixed white */
         .btn-primary { background: var(--primary); color: var(--on-accent); }
         .btn-success { background: var(--success); color: var(--on-success); }
@@ -1401,8 +1402,8 @@ window.jenDialog = (function() {
     {# v5.68.0-beta.3 (Q138): DEBUG logging is on for a bounded time; since beta.29 (Q165) the Kea HOST restores it by itself (`e.armed`) #}
     <div class="alert alert-warning">
         {% for e in investigation_banner %}
-        <div>{{ icon("eye") }} <strong>Investigation logging is on for {{ e.name }}</strong> — Kea is writing a packet dump for every client until {{ e.until }}
-            ({{ (e.remaining_s // 60) }} min left); {% if e.armed %}the Kea host puts the log level back by itself at that time, whatever happens to Jen{% else %}Jen puts the log level back by itself{% endif %}.{% if e.host_error %} <em>{{ e.host_error }}</em>{% endif %}{% if e.overdue %} <strong>The time is up and it has not been put back yet.</strong>{% endif %}
+        <div>{{ icon("eye") }} {% if e.banner %}{# (Q288, MF) a restored file, a daemon Jen cannot see: say that, not "writing" #}{{ e.banner.rstrip(".") }}.{% if e.error %} <em>{{ e.error }}</em>{% endif %}{% else %}<strong>Investigation logging is on for {{ e.name }}</strong> — Kea is writing a packet dump for every client until {{ e.until }}
+            ({{ (e.remaining_s // 60) }} min left); {% if e.armed %}the Kea host puts the log level back by itself at that time, whatever happens to Jen{% else %}Jen puts the log level back by itself{% endif %}.{% if e.host_error %} <em>{{ e.host_error }}</em>{% endif %}{% if e.overdue %} <strong>The time is up and it has not been put back yet.</strong>{% endif %}{% endif %}
             {% if current_user.all_subnets %}<form method="POST" action="/servers/{{ e.server_id }}/investigation-logging/off" class="u-cccfa4">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="servers">{% if e.service == "dhcp6" %}<input type="hidden" name="service" value="dhcp6">{% endif %}
                 <button type="submit" class="btn btn-sm btn-secondary">{{ icon("eye-off") }} Turn it off now</button></form>{% endif %}</div>

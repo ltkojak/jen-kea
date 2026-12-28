@@ -1,0 +1,40 @@
+{
+ "about": "(Q288, LM) The form Jen writes each option of its DHCPv4 catalog in (`kea_config_edit.set_option4` at the global level), for one value of its type, without and with an `option-def` for 43 and 150 (43 keeps its text only under a `binary` definition; where the configuration has no definition of 43 the writer also adds one, `dhcp_options.add_definition43`). tests/test_q288_m_options4.py holds the writer to it; tests/kea_compat/test_q288_m_importers.py gives each row to a real kea-dhcp4 config-test. Measured first with kea-dhcp4 -t on 3.0.5, 3.2.1 and 3.3.4.",
+ "options": [
+  {"code": 1, "type": "ip", "text": "10.0.0.1", "written": {"name": "subnet-mask", "code": 1, "space": "dhcp4", "csv-format": true, "data": "10.0.0.1"}},
+  {"code": 2, "type": "int32", "text": "-5", "written": {"name": "time-offset", "code": 2, "space": "dhcp4", "csv-format": true, "data": "-5"}},
+  {"code": 3, "type": "ip-list", "text": "10.0.0.1, 10.0.0.2", "written": {"name": "routers", "code": 3, "space": "dhcp4", "csv-format": true, "data": "10.0.0.1, 10.0.0.2"}},
+  {"code": 4, "type": "ip-list", "text": "10.0.0.1, 10.0.0.2", "written": {"name": "time-servers", "code": 4, "space": "dhcp4", "csv-format": true, "data": "10.0.0.1, 10.0.0.2"}},
+  {"code": 6, "type": "ip-list", "text": "10.0.0.1, 10.0.0.2", "written": {"name": "domain-name-servers", "code": 6, "space": "dhcp4", "csv-format": true, "data": "10.0.0.1, 10.0.0.2"}},
+  {"code": 7, "type": "ip-list", "text": "10.0.0.1, 10.0.0.2", "written": {"name": "log-servers", "code": 7, "space": "dhcp4", "csv-format": true, "data": "10.0.0.1, 10.0.0.2"}},
+  {"code": 12, "type": "string", "text": "a,b\\c", "written": {"name": "host-name", "code": 12, "space": "dhcp4", "csv-format": true, "data": "a\\,b\\\\c"}},
+  {"code": 15, "type": "fqdn", "text": "a.example", "written": {"name": "domain-name", "code": 15, "space": "dhcp4", "csv-format": true, "data": "a.example"}},
+  {"code": 19, "type": "boolean", "text": "true", "written": {"name": "ip-forwarding", "code": 19, "space": "dhcp4", "csv-format": true, "data": "true"}},
+  {"code": 26, "type": "uint16", "text": "1400", "written": {"name": "interface-mtu", "code": 26, "space": "dhcp4", "csv-format": true, "data": "1400"}},
+  {"code": 28, "type": "ip", "text": "10.0.0.1", "written": {"name": "broadcast-address", "code": 28, "space": "dhcp4", "csv-format": true, "data": "10.0.0.1"}},
+  {"code": 33, "type": "ip-pair-list", "text": "10.1.0.0, 10.0.0.1", "written": {"name": "static-routes", "code": 33, "space": "dhcp4", "csv-format": true, "data": "10.1.0.0, 10.0.0.1"}},
+  {"code": 40, "type": "string", "text": "a,b\\c", "written": {"name": "nis-domain", "code": 40, "space": "dhcp4", "csv-format": true, "data": "a\\,b\\\\c"}},
+  {"code": 41, "type": "ip-list", "text": "10.0.0.1, 10.0.0.2", "written": {"name": "nis-servers", "code": 41, "space": "dhcp4", "csv-format": true, "data": "10.0.0.1, 10.0.0.2"}},
+  {"code": 42, "type": "ip-list", "text": "10.0.0.1, 10.0.0.2", "written": {"name": "ntp-servers", "code": 42, "space": "dhcp4", "csv-format": true, "data": "10.0.0.1, 10.0.0.2"}},
+  {"code": 43, "type": "hex", "text": "01:04:0a:00:00:01", "written": {"name": "vendor-encapsulated-options", "code": 43, "space": "dhcp4", "csv-format": false, "data": "01040A000001"}},
+  {"code": 44, "type": "ip-list", "text": "10.0.0.1, 10.0.0.2", "written": {"name": "netbios-name-servers", "code": 44, "space": "dhcp4", "csv-format": true, "data": "10.0.0.1, 10.0.0.2"}},
+  {"code": 46, "type": "uint8", "text": "4", "written": {"name": "netbios-node-type", "code": 46, "space": "dhcp4", "csv-format": true, "data": "4"}},
+  {"code": 47, "type": "string", "text": "a,b\\c", "written": {"name": "netbios-scope", "code": 47, "space": "dhcp4", "csv-format": true, "data": "a\\,b\\\\c"}},
+  {"code": 60, "type": "string", "text": "a,b\\c", "written": {"name": "vendor-class-identifier", "code": 60, "space": "dhcp4", "csv-format": true, "data": "a\\,b\\\\c"}},
+  {"code": 66, "type": "string", "text": "a,b\\c", "written": {"name": "tftp-server-name", "code": 66, "space": "dhcp4", "csv-format": true, "data": "a\\,b\\\\c"}},
+  {"code": 67, "type": "string", "text": "a,b\\c", "written": {"name": "boot-file-name", "code": 67, "space": "dhcp4", "csv-format": true, "data": "a\\,b\\\\c"}},
+  {"code": 69, "type": "ip-list", "text": "10.0.0.1, 10.0.0.2", "written": {"name": "smtp-server", "code": 69, "space": "dhcp4", "csv-format": true, "data": "10.0.0.1, 10.0.0.2"}},
+  {"code": 70, "type": "ip-list", "text": "10.0.0.1, 10.0.0.2", "written": {"name": "pop-server", "code": 70, "space": "dhcp4", "csv-format": true, "data": "10.0.0.1, 10.0.0.2"}},
+  {"code": 72, "type": "ip-list", "text": "10.0.0.1, 10.0.0.2", "written": {"name": "www-server", "code": 72, "space": "dhcp4", "csv-format": true, "data": "10.0.0.1, 10.0.0.2"}},
+  {"code": 119, "type": "fqdn-list", "text": "a.example, b.example", "written": {"name": "domain-search", "code": 119, "space": "dhcp4", "csv-format": true, "data": "a.example, b.example"}},
+  {"code": 121, "type": "classless-routes", "text": "10.9.0.0/16 - 10.0.0.1", "written": {"name": "classless-static-route", "code": 121, "space": "dhcp4", "csv-format": true, "data": "10.9.0.0/16 - 10.0.0.1"}},
+  {"code": 150, "type": "ip-list", "text": "10.0.0.1, 10.0.0.2", "written": {"code": 150, "space": "dhcp4", "csv-format": false, "data": "0A0000010A000002"}}
+ ],
+ "defined": [
+  {"code": 43, "text": "01:04:0a:00:00:01", "option-def": {"name": "vendor-encapsulated-options", "code": 43, "space": "dhcp4", "type": "binary"}, "written": {"name": "vendor-encapsulated-options", "code": 43, "space": "dhcp4", "csv-format": true, "data": "01040a000001"}},
+  {"code": 43, "text": "01:04:0a:00:00:01", "option-def": {"name": "vendor-encapsulated-options", "code": 43, "space": "dhcp4", "type": "string"}, "written": {"name": "vendor-encapsulated-options", "code": 43, "space": "dhcp4", "csv-format": false, "data": "01040A000001"}},
+  {"code": 43, "text": "01:04:0a:00:00:01", "option-def": {"name": "vendor-encapsulated-options", "code": 43, "space": "dhcp4", "type": "empty", "encapsulate": "vendor-encapsulated-options-space"}, "written": {"name": "vendor-encapsulated-options", "code": 43, "space": "dhcp4", "csv-format": false, "data": "01040A000001"}},
+  {"code": 150, "text": "10.0.0.1, 10.0.0.2", "option-def": {"name": "tftp-servers", "code": 150, "space": "dhcp4", "type": "ipv4-address", "array": true}, "written": {"name": "tftp-servers", "code": 150, "space": "dhcp4", "csv-format": true, "data": "10.0.0.1, 10.0.0.2"}},
+  {"code": 150, "text": "10.0.0.1, 10.0.0.2", "option-def": {"name": "cisco-tftp", "code": 150, "space": "dhcp4", "type": "ipv4-address", "array": true}, "written": {"code": 150, "space": "dhcp4", "csv-format": false, "data": "0A0000010A000002"}}
+ ]
+}

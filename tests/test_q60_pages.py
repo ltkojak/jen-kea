@@ -37,6 +37,7 @@ ROWLIST_TABLES = [
     "settings_kea.html",
     "dhcp_classes.html",
     "about.html",
+    "explain_reservation_text.html",  # (Q288, MU 2) its phone layout was the old card pattern
 ]
 
 

@@ -1501,6 +1501,9 @@ class TestProgressBelongsToItsEndpoint:
         logs, _ = stack
         later = (NOW + timedelta(hours=1)).isoformat()
         self._put(db, "client_problems_wm:1", later)
+        self._put(
+            db, "client_problems_clock:1", "3600"
+        )  # (Q288, MC 1) a mark ahead of a measured clock is honored; of none, it is not
         self._put(db, "client_problems_ident:1", self._ident(SERVER_A["ssh_host"]))
         renamed = {**SERVER_A, "name": "renamed"}
         monkeypatch.setattr(extensions, "KEA_SERVERS", [dict(renamed), dict(SERVER_B)])
@@ -1515,6 +1518,7 @@ class TestProgressBelongsToItsEndpoint:
         self._put(
             db, "client_problems_wm:1", later
         )  # progress from before the identity was recorded: an upgrade is not an endpoint change
+        self._put(db, "client_problems_clock:1", "3600")  # (Q288, MC 1) a mark ahead of a measured clock is honored
         logs[1] = [nak(1)]
         cp.sweep(NOW, servers=[SERVER_A])
         assert self._value(db, "client_problems_wm:1") == later

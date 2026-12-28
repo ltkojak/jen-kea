@@ -39,7 +39,8 @@ def world(db, monkeypatch, mock_kea):
     monkeypatch.setattr("jen.routes.api.kea_command", fake)
     with db.cursor() as cur:
         cur.execute("DELETE FROM lease4")
-        cur.execute("DELETE FROM lease_history WHERE subnet_id=1")
+        # (Q288) every subnet's rows: Health reads the newest row of each subnet, and an earlier file's answered "ok"
+        cur.execute("DELETE FROM lease_history")
         for n in range(IN):
             cur.execute(
                 "INSERT INTO lease4 (address, hwaddr, valid_lifetime, expire, subnet_id, state) "
@@ -64,7 +65,7 @@ def world(db, monkeypatch, mock_kea):
     yield
     with db.cursor() as cur:
         cur.execute("DELETE FROM lease4")
-        cur.execute("DELETE FROM lease_history WHERE subnet_id=1")
+        cur.execute("DELETE FROM lease_history")
     db.commit()
 
 

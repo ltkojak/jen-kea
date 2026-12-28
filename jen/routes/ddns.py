@@ -257,6 +257,7 @@ def _status_tab_context():
     server_updates6 = []
     active_enabled6 = False
     if ipv6:
+        active_server6 = __kea.get_active_kea6_server() if extensions.KEA_SERVERS else None
         for server in extensions.KEA_SERVERS:
             name = server.get("name") or server.get("ssh_host") or f"Server {server.get('id')}"
             r6 = __kea6.kea6_command("config-get", server=server)
@@ -266,7 +267,7 @@ def _status_tab_context():
                 if isinstance(section6, dict)
                 else None
             )
-            if server is active_server and enabled6:
+            if server is active_server6 and enabled6:
                 active_enabled6 = True
             server_updates6.append({"name": name, "enabled": enabled6})
 
@@ -478,7 +479,7 @@ def _naming_tab_context(family="v4"):
     change to kea-dhcp6.conf the form is shown read-only with the Subnets page's sentence."""
     v6 = family == "v6"
     daemon, service = ("Dhcp6", "dhcp6") if v6 else ("Dhcp4", "dhcp4")
-    server = __kea.get_active_kea_server()
+    server = __kea.get_active_kea6_server() if v6 else __kea.get_active_kea_server()
     cfg = __host.read_via_transport(server, service)[0] if __host.read_kind(server, service) else None
     section = (cfg or {}).get(daemon, {})
     block = section.get("dhcp-ddns", {})
@@ -645,7 +646,7 @@ def _reconcile_ipv6_note() -> str:
     and when kea-dhcp6's config could not be read (nothing is claimed about a daemon that did not answer)."""
     if not __kea6.is_ipv6_enabled():
         return ""
-    active_server = __kea.get_active_kea_server() if extensions.KEA_SERVERS else None
+    active_server = __kea.get_active_kea6_server() if extensions.KEA_SERVERS else None
     if active_server is None:
         return ""
     r = __kea6.kea6_command("config-get", server=active_server)
@@ -830,7 +831,7 @@ def ddns_naming_save():
     # v5.69.0-beta.7 (Q176): is a run_script hook loaded? Asked of the active server's own file before the save; a config that cannot be read is "not known", which warns nothing
     hook = False
     if values["enable-updates"]:
-        active = __kea.get_active_kea_server()
+        active = __kea.get_active_kea6_server() if v6 else __kea.get_active_kea_server()
         # a read for one value: no config revision recorded (it must not race the save that follows), and bounded
         service, daemon = ("dhcp6", "Dhcp6") if v6 else ("dhcp4", "Dhcp4")
         current = (

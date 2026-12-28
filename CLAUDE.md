@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 A single Flask web application that manages ISC Kea DHCP servers for a homelab-scale
 operator. Deployed as one process (`run.py`), no per-server agent — Jen connects
 *out* to each Kea box via the Kea Control Agent HTTP API (reads/status) and via SSH
-(config file edits, service restarts). Targets Ubuntu 22.04/24.04 + Python 3.10+ +
+(config file edits, service restarts). Targets Ubuntu 22.04/24.04/26.04 + Python 3.10 to 3.14 +
 Kea 3.0+ with a MySQL/MariaDB backend.
 
 **Read `docs/ARCHITECTURE.md` first.** It is the threat model and the record of every
@@ -89,12 +89,12 @@ runs them itself.
   reference or a reused id. A new rule gets its entry in the commit that adds its test. `docs/RELEASE_AUDIT.md` is the procedure run on a release candidate's diff BEFORE a tarball goes to a
   reviewer (seven steps and an independent adversarial second pass). Sweep S10 in `tests/test_invariant_sweeps.py` is the fail-closed audit: an `except` on a security or safety path that returns
   an empty value or passes must be on its reviewed list with the reason it fails closed there.
-- **The model test.** `tests/test_investigation_model.py` (Q163) is a seeded random walk over EVERY operation and fault of investigation logging, with twenty-three
-  invariants (I1 no DEBUG without responsibility ... I9 unavailable is refused, and the later ones up to I23: neither the Kea host's restore nor Jen's own restart step starts a daemon its operator stopped, or cancels a stop in progress, whether or not the host answers the unit question - the helper (builds 26 and 27) and Jen send `try-restart` only, Jen only to a unit the host said is running (a host on a helper before 27 is asked first and sent `restart` only for a running one); a restart that is part of a change a person asked for, turning logging on or a configuration change, is that person's act and is not judged: Q284, Q285, Q286) checked after every step against the STORED record (two settings since Q284: `investigation_logging` holds kea-dhcp4's sessions as every release wrote them, `investigation_logging6` kea-dhcp6's, so an older release reads its own record: INV-024), plus a second walk over Explain's
+- **The model test.** `tests/test_investigation_model.py` (Q163) is a seeded random walk over EVERY operation and fault of investigation logging, with twenty-four
+  invariants (I1 no DEBUG without responsibility ... I9 unavailable is refused, and the later ones up to I24: I23, neither the Kea host's restore nor Jen's own restart step starts a daemon its operator stopped, or cancels a stop in progress, whether or not the host answers the unit question - the helper (builds 26 and 27) and Jen send `try-restart` only, Jen only to a unit the host said is running (a host on a helper before 27 is asked first and sent `restart` only for a running one); a restart that is part of a change a person asked for, turning logging on or a configuration change, is that person's act and is not judged: Q284, Q285, Q286; I24, the sweep never arms a Kea host over a file that carries no investigation marker, and after a full scan no live entry says "debug" over one: Q288) checked after every step against the STORED record (two settings since Q284: `investigation_logging` holds kea-dhcp4's sessions as every release wrote them, `investigation_logging6` kea-dhcp6's, so an older release reads its own record: INV-024), plus a second walk over Explain's
   log evidence (E1). Since Q283 every host of the walk runs kea-dhcp6 beside kea-dhcp4 (its own file, logger, control socket and host record; ONE host timer for both records) and about three steps
   in ten are kea-dhcp6's (`JEN_MODEL_V6_SHARE`, default 0.3; 0 draws the steps the walk drew before kea-dhcp6, in the same order - what each step DOES is today's product, so an outcome differs from the older walk's wherever a later fix changed it - and the tests that count or pin walks of the default share skip, with that reason, at any other share), with five invariants of their own: I18 Kea is never handed a file it does
   not take (no restore leaves `"loggers": []`), I19 kea-dhcp6 is never turned on with Jen's IPv6 switch off, I20 one SERVER at a time, I21 an operation on one daemon never changes the other
-  daemon of the host, I22 what an entry says of the Kea host is that daemon's own record; `TestKeaDhcp6BesideKeaDhcp4` holds the mutation check of each. Reviews kept finding SEQUENCES no path test named; this composes them. Any change under `jen/services/investigation_logging.py`,
+  daemon of the host, I22 what an entry says of the Kea host is that daemon's own record; `TestKeaDhcp6BesideKeaDhcp4` holds the mutation check of each. Since Q288 things also happen to a session without this Jen (`JEN_MODEL_OTHER_SHARE`, default 0.04, from a random source of its own; 0 takes it out): a second Jen on the same Kea extends a session and turns it off, a person puts the Kea back by hand (with or without removing the host's record), and the operator stops a daemon just after its next restart by a restore. The mutation check of the API write (`TestTheApiWriteCannotLandOverTheHostsRestore`) runs 120 seeds with that share at 0, so it still goes red. Reviews kept finding SEQUENCES no path test named; this composes them. Any change under `jen/services/investigation_logging.py`,
   `jen/services/explain_context.py` or the Kea settings routes runs it locally before the push
   (`py -m pytest --noconftest tests/test_investigation_model.py -q`; `JEN_MODEL_SEEDS=500` widens it, `JEN_MODEL_SEED=<n>` replays one walk and a failure prints the
   seed and the step log), and a new operation, state or fault in those modules is added to the walk in the SAME commit - the test that lists the service's public
@@ -268,8 +268,9 @@ Two logical databases, possibly on different hosts:
 Access via context managers in `jen/models/db.py`: `jen_db()`, `kea_db()`, `kea6_db()`.
 Each yields a pooled connection and auto commit/rollback/return. `kea6_db()` reuses the
 `kea_db` pool when v6 targets the same database (the common case).
-**Every connection runs in UTC** (v5.69.0-beta.3: `SESSION_TIME_ZONE_INIT` is an `init_command` on every pool, direct fallback and export helper; a connection opened any other way
-fails `tests/test_db_session.py`), so `NOW()` in SQL and `datetime.now(timezone.utc)` in Python are one clock - never `date.today()` or a naive local time for anything stored or compared.
+**Every connection runs in UTC** (v5.69.0-beta.3: the `init_command` `SESSION_INIT` on every pool, direct fallback and export helper; a connection opened any other way
+fails `tests/test_db_session.py`; since Q288 the same statement switches MariaDB 11.6.2+'s `innodb_snapshot_isolation` off for the session, and every pool passes `isfatal`
+so DBUtils never runs a failed statement a second time), so `NOW()` in SQL and `datetime.now(timezone.utc)` in Python are one clock - never `date.today()` or a naive local time for anything stored or compared.
 
 ### Kea hosts (SSH)
 

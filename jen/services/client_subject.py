@@ -722,15 +722,12 @@ def macs_for_hostname(hostname: str, accessible_ids=None) -> set[str]:
         macs |= {_hex_to_mac(r["h"]) for r in leased if r["h"] and keep(r["subnet_id"])}
         with _store.statements(beside_leases=True) as db, db.cursor() as cur:
             cur.client_subject_macs_for_hostname_2(hostname=hostname)
-            # A GLOBAL reservation (dhcp4_subnet_id 0) belongs to no subnet a caller can be scoped out of, and
-            # `authorize()` keeps it for everyone, so its client is found by name as it is by MAC. A row whose
-            # dhcp4_subnet_id is NULL is an IPv6 reservation, not a global one (Q251), and it names no client this
-            # page can show: a hardware address is resolved through IPv4 leases and reservations and the device
-            # (Q257: the statement leaves it out for every caller. Kept for an unrestricted one, it made "More than
-            # one client uses that hostname" with a candidate whose own page answered that no client matched.)
-            macs |= {
-                _hex_to_mac(r["h"]) for r in cur.fetchall() if r["h"] and (r["subnet_id"] == 0 or keep(r["subnet_id"]))
-            }
+            # (Q288, MX) A GLOBAL reservation (dhcp4_subnet_id 0) belongs to no subnet, so `keep` gives it to an unrestricted
+            # caller only, as `authorize()` does. A row whose dhcp4_subnet_id is NULL is an IPv6 reservation, not a global
+            # one (Q251), and it names no client this page can show: a hardware address is resolved through IPv4 leases and
+            # reservations and the device (Q257: the statement leaves it out for every caller. Kept for an unrestricted one,
+            # it made "More than one client uses that hostname" with a candidate whose own page answered that no client matched.)
+            macs |= {_hex_to_mac(r["h"]) for r in cur.fetchall() if r["h"] and keep(r["subnet_id"])}
     except Exception as e:
         logger.error(f"client_subject: hostname lease/reservation lookup failed for {hostname!r}: {e}")
     try:
@@ -974,31 +971,18 @@ def _subnet_ok(subnet_id, accessible_ids) -> bool:
         return False
 
 
-def _is_global(row) -> bool:
-    """A reservation with no subnet (Kea's global reservation): nothing to restrict it on."""
-    try:
-        return int(row.get("subnet_id") or 0) == 0
-    except (TypeError, ValueError):
-        return False
-
-
 def names_a_subnet(view: "ClientSubject") -> bool:
     """Did anything survive that places this client in a subnet (the question Timeline asks)?
 
-    v5.65.8 (Q97 f): a KEPT global reservation counts. `authorize` keeps a reservation with no subnet
-    for every caller (ARCHITECTURE section 2), but the gate that decides whether the Investigate page
-    shows anything asked `subnet_id_for()`, which is None for subnet 0 - so a client known only by a
-    global reservation survived authorization and was then hidden, by MAC and by hostname alike, from
-    exactly the callers the reservation is kept for."""
+    Asked for a limited caller only, of the view `authorize` left. (Q288, MX) A global reservation (no subnet) places a client in no subnet and is
+    dropped by `authorize` for such a caller, so it is never the reason a page shows a client."""
     from jen.services.timeline import subnet_id_for
 
     if subnet_id_for(view.device, view.lease, view.reservation) is not None:
         return True
-    if view.leases6 or view.reservations6:
-        # (Q134) what `authorize` left of a v6 lease or reservation was kept because its v6 subnet is paired to a v4
-        # subnet the caller may see, or (Q280) is given to the caller by its own id - for an unrestricted caller nothing is judged, and this question is not asked
-        return True
-    return any(_is_global(row) for row in view.reservations)
+    # (Q134) what `authorize` left of a v6 lease or reservation was kept because its v6 subnet is paired to a v4
+    # subnet the caller may see, or (Q280) is given to the caller by its own id - for an unrestricted caller nothing is judged, and this question is not asked
+    return bool(view.leases6 or view.reservations6)
 
 
 _names_a_subnet = names_a_subnet
@@ -1019,7 +1003,9 @@ def authorize(
       three object lists — the MAC a typed address resolved to, `holder_mac`,
       `previous_holders`, `subnet_ids`, and each hostname candidate (resolved
       and judged like a subject of its own; `resolver` overrides `resolve`
-      for tests). A global reservation (no subnet) is kept for everyone.
+      for tests). (Q288, MX) A global reservation (no subnet, id 0) is for a
+      caller with EVERY subnet only: to a limited one its holder is a client
+      nobody holds.
     * `all_known` — the subject qualifies only when EVERY subnet it is
       known in (`subject.subnet_ids`) is accessible; raises
       `ClientNotAuthorized` otherwise. A subject with no known subnet at
@@ -1034,7 +1020,7 @@ def authorize(
             return subject
         ids = _ids_as_given(accessible_ids)
         leases4 = [row for row in subject.leases4 if _subnet_ok(row.get("subnet_id"), ids)]
-        reservations = [row for row in subject.reservations if _subnet_ok(row.get("subnet_id"), ids) or _is_global(row)]
+        reservations = [row for row in subject.reservations if _subnet_ok(row.get("subnet_id"), ids)]
         device = subject.device
         if device and not _subnet_ok(device.get("last_subnet_id"), ids):
             from jen.services.access import _DEVICE_PLACEMENT_FIELDS

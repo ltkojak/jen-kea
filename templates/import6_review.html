@@ -44,6 +44,7 @@
     </div>
     {% endif %}
 
+    {# (Q288, MU 1) seven columns, so the whole row is on a laptop screen: the interface box stands under the name, and what a row holds is one cell #}
     <div class="card u-e40f75">
         <table class="table">
             <thead>
@@ -51,16 +52,10 @@
                     <th>Include</th>
                     <th>{{ src.thing|capitalize }}</th>
                     <th>IPv6 subnet ID</th>
-                    <th>Name</th>
-                    <th>Prefix</th>
-                    <th>Address pools</th>
-                    <th>Prefix delegation pools</th>
+                    <th>Name and interface</th>
+                    <th>Prefix and pools</th>
                     <th>Preferred / valid</th>
-                    <th>Options</th>
-                    <th>Reservations</th>
-                    <th>{{ src.classes_label }}</th>
-                    <th>{{ src.network_label }}</th>
-                    <th>Interface</th>
+                    <th>Contents</th>
                 </tr>
             </thead>
             <tbody>
@@ -73,26 +68,30 @@
                     <td>
                         {{ row.scope.name }}
                         {% if not row.scope.active %}<span class="u-b0381d"> inactive</span>{% endif %}
+                        <div class="form-hint">{{ src.network_label }}: {{ row.scope.network or "none" }}</div>
                         {% if row.refusal %}<div class="u-497726">{{ icon("circle-x") }} {{ row.refusal }}</div>{% endif %}
                     </td>
                     <td><input type="number" name="id_{{ row.scope.key }}" value="{{ kept.get('id_' ~ row.scope.key, row.suggested_id) if kept is not none else row.suggested_id }}" min="1" aria-label="IPv6 subnet ID for {{ row.scope.prefix }}" class="u-8573ba"></td>
-                    <td><input type="text" name="name_{{ row.scope.key }}" value="{{ kept.get('name_' ~ row.scope.key, row.suggested_name) if kept is not none else row.suggested_name }}" aria-label="Name for {{ row.scope.prefix }}" class="u-830eb9"></td>
-                    <td class="mono">{{ row.scope.prefix }}</td>
-                    <td>{{ row.pool_count|number }}</td>
-                    <td>{{ row.pd_count|number }}</td>
+                    <td>
+                        <div class="u-4e420a"><input type="text" name="name_{{ row.scope.key }}" value="{{ kept.get('name_' ~ row.scope.key, row.suggested_name) if kept is not none else row.suggested_name }}" aria-label="Name for {{ row.scope.prefix }}" class="u-830eb9"></div>
+                        <div><input type="text" name="iface_{{ row.scope.key }}" value="{{ kept.get('iface_' ~ row.scope.key, '') if kept is not none else '' }}" placeholder="interface, optional" maxlength="32" aria-label="Interface for {{ row.scope.prefix }}" class="u-830eb9"{% if refused == 'iface_' ~ row.scope.key %} autofocus aria-invalid="true"{% endif %}></div>
+                    </td>
+                    <td>
+                        <div class="mono">{{ row.scope.prefix }}</div>
+                        <div class="form-hint">{{ row.pool_count|plural('address pool') }}, {{ row.pd_count|plural('delegation pool') }}</div>
+                    </td>
                     <td>{% if row.preferred %}{{ row.preferred }}s{% else %}Kea's default{% endif %} / {% if row.valid %}{{ row.valid }}s{% else %}Kea's default{% endif %}</td>
-                    <td>{{ row.option_count|number }}</td>
-                    <td>{{ row.reservation_count|number }}</td>
-                    <td>{{ row.guard_count|number }}</td>
-                    <td>{{ row.scope.network or "none" }}</td>
-                    <td><input type="text" name="iface_{{ row.scope.key }}" value="{{ kept.get('iface_' ~ row.scope.key, '') if kept is not none else '' }}" placeholder="optional" maxlength="32" aria-label="Interface for {{ row.scope.prefix }}" class="u-8573ba"></td>
+                    <td>
+                        <div>{{ row.option_count|plural('option') }}, {{ row.reservation_count|plural('reservation') }}</div>
+                        <div class="form-hint">{{ src.classes_label }}: {{ row.guard_count|number }}</div>
+                    </td>
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
 
-    <p class="form-hint">Interface: kea-dhcp6 picks a subnet for a client that is not behind a relay by its interface: set it if this Kea host is on the clients' own link.</p>
+    <p class="form-hint u-87c136">Interface: kea-dhcp6 picks a subnet for a client that is not behind a relay by its interface: set it if this Kea host is on the clients' own link. The name you give goes to every Kea server the import is written to, so leave it empty when those hosts name their network cards differently.</p>
 
     <div class="u-3efc98">
         <button type="submit" class="btn btn-primary">{{ icon("eye") }} Preview Changes</button>

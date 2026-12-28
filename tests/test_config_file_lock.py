@@ -54,6 +54,15 @@ def _present(path):
     return {(s, k) for s in parser.sections() for k in parser[s]}
 
 
+def _start_writer(script):
+    """(Q288) Start the external writer and return once it has imported Jen and says it is about to write: a loaded machine takes longer to start it than
+    this process takes to do all its writes, and then the two never overlap."""
+    proc = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    line = proc.stdout.readline()
+    assert line.strip() == "ready", line + proc.communicate(timeout=30)[1]
+    return proc
+
+
 class TestAnExternalProcessAndTheServiceDoNotLoseEachOthersWrites:
     ROUNDS = 60
 
@@ -65,11 +74,12 @@ class TestAnExternalProcessAndTheServiceDoNotLoseEachOthersWrites:
             from jen import extensions
             extensions.CONFIG_FILE = {str(cfg)!r}
             from jen.config import AppConfig
+            print("ready", flush=True)
             for i in range({self.ROUNDS}):
                 AppConfig().write_value("ext", f"e{{i}}", str(i), reload=False)
             """
         )
-        proc = subprocess.Popen([sys.executable, "-c", script], stderr=subprocess.PIPE, text=True)
+        proc = _start_writer(script)
         from jen.config import AppConfig
 
         for i in range(self.ROUNDS):
@@ -95,6 +105,7 @@ class TestAnExternalProcessAndTheServiceDoNotLoseEachOthersWrites:
                 time.sleep(0.002)
                 real(self, parser)
             c.AppConfig._write_parser = slow
+            print("ready", flush=True)
             for i in range({self.ROUNDS}):
                 c.AppConfig().write_value("ext", f"e{{i}}", str(i), reload=False)
             """
@@ -112,7 +123,7 @@ class TestAnExternalProcessAndTheServiceDoNotLoseEachOthersWrites:
             real(self, parser)
 
         monkeypatch.setattr(c.AppConfig, "_write_parser", slow)
-        proc = subprocess.Popen([sys.executable, "-c", script], stderr=subprocess.PIPE, text=True)
+        proc = _start_writer(script)
         for i in range(self.ROUNDS):
             c.AppConfig().write_value("proc", f"p{i}", str(i), reload=False)
         proc.communicate(timeout=120)

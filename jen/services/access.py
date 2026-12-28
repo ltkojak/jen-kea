@@ -701,3 +701,132 @@ def drop_subnet_from_grants(cur, family: str, subnet_id: int) -> int:
             cur.execute(update, (json.dumps([i for i in ids if i != subnet_id]), row["id"]))
             changed += 1
     return changed
+
+
+# (Q288, LL) The other stores that hand an IPv4 subnet id to somebody: an alert channel's scope, the v6 subnet paired to it, and the SSO map. Deleting a
+# subnet takes its id out of them in the same act, for the reason the grants are emptied above: the id comes back.
+
+
+def drop_subnet_from_channels(cur, subnet_id: int) -> tuple[int, int]:
+    """Take the IPv4 `subnet_id` out of every alert channel's subnet scope, on the caller's cursor. Returns (how many channels changed, how many of
+    them are left with no subnet). A scope left with no subnet is stored as `[]`, which delivers no subnet-specific alert: NEVER NULL, which is every
+    subnet. A channel for every subnet, and a scope that cannot be read, are left as they are (`alerts.channel_scope` is the one reading of it)."""
+    import json
+
+    from jen.services.alerts import channel_scope
+
+    changed = emptied = 0
+    cur.execute("SELECT * FROM alert_channels WHERE subnet_scope IS NOT NULL FOR UPDATE")
+    for row in cur.fetchall():
+        scope = channel_scope(row)
+        if not scope or subnet_id not in scope:
+            continue
+        kept = [i for i in scope if i != subnet_id]
+        cur.execute("UPDATE alert_channels SET subnet_scope=%s WHERE id=%s", (json.dumps(kept), row["id"]))
+        changed += 1
+        emptied += 0 if kept else 1
+    return changed, emptied
+
+
+def subnets6_unpaired_from(subnet6_map: dict, subnet4_id: int) -> tuple[dict, list]:
+    """(a copy of `[subnets6]` with no IPv6 subnet paired to the IPv4 `subnet4_id`, the ids of the entries that were). The pairing key is read and
+    written in this module and `config.py` (`tests/test_ipv6_access.py`)."""
+    out, unpaired = {}, []
+    for sid, info in subnet6_map.items():
+        if _as_int(info.get("paired_subnet4_id")) == subnet4_id:
+            unpaired.append(sid)
+            info = {**info, "paired_subnet4_id": None}
+        out[sid] = info
+    return out, sorted(unpaired)
+
+
+def forget_subnet4_rows(cur, subnet_id: int) -> None:
+    """The rows of Jen's own tables that carry the deleted IPv4 `subnet_id` and say who was there: a device's last subnet, the event stream, the
+    DHCPv4 client problems, and the subnet's note. A row with no subnet is for an account with every subnet only, so a new subnet with this id shows
+    none of the old one's. Counts (`lease_history`) stay. A DHCPv6 problem row's subnet id is an IPv6 one and is left alone."""
+    from jen.services import client_problems
+
+    cur.execute("UPDATE devices SET last_subnet_id=NULL WHERE last_subnet_id=%s", (subnet_id,))
+    cur.execute("UPDATE events SET subnet_id=NULL WHERE subnet_id=%s", (subnet_id,))
+    client_problems.forget_subnet4(cur, subnet_id)
+    cur.execute("DELETE FROM subnet_notes WHERE subnet_id=%s", (subnet_id,))
+
+
+def forget_subnet4(cur, subnet_id: int) -> dict:
+    """Everything that gives the IPv4 `subnet_id` to somebody besides Jen's `[subnets]` entry itself, which the caller removes: the account and API
+    key grants, the alert channel scopes and Jen's own rows that name it (`forget_subnet4_rows`) on the caller's cursor (so the caller's transaction
+    decides), and the `[subnets6]` pairing in the config file and in Jen's owed list (`kea_changeset.unpair_owed`: an IPv6 subnet whose add was not proved
+    is written there by a later settlement). The pairing is written last: cleared and then not committed it narrows what an account sees, never widens it.
+    Returns {"grants", "channels", "emptied", "unpaired"}."""
+    from jen import extensions
+    from jen.services.kea_changeset import unpair_owed
+
+    unpair_owed(subnet_id)
+    grants = drop_subnet_from_grants(cur, "v4", subnet_id)
+    channels, emptied = drop_subnet_from_channels(cur, subnet_id)
+    forget_subnet4_rows(cur, subnet_id)
+    subnets6, unpaired = subnets6_unpaired_from(extensions.SUBNET6_MAP, subnet_id)
+    if unpaired:
+        _config.write_subnets6_config(subnets6)
+    return {"grants": grants, "channels": channels, "emptied": emptied, "unpaired": unpaired}
+
+
+def sso_groups_listing(subnet_id: int) -> list[str]:
+    """The groups of `[oidc] subnet_map` whose list names the IPv4 `subnet_id`. The map is the operator's: it is named to them, never rewritten."""
+    from jen import extensions
+    from jen.services.oidc import parse_subnet_map
+
+    mapped = parse_subnet_map(extensions.OIDC_SUBNET_MAP)
+    return sorted(group for group, ids in mapped.items() if ids != "*" and subnet_id in ids)
+
+
+def forgotten_note(done: dict, subnet_id: int) -> str:
+    """What the audit row of a removed IPv4 subnet says of `forget_subnet4` and of the SSO map, or ""."""
+    from jen.services.reltime import plural
+
+    parts = []
+    if done["grants"]:
+        parts.append(f"removed from {plural(done['grants'], 'account or key grant')}")
+    if done["channels"]:
+        parts.append(f"removed from {plural(done['channels'], 'alert channel scope')}")
+    if done["unpaired"]:
+        parts.append("unpaired IPv6 subnet " + ", ".join(str(i) for i in done["unpaired"]))
+    groups = sso_groups_listing(subnet_id)
+    if groups:
+        parts.append("still listed by SSO group " + ", ".join(groups))
+    return "".join(f" {part}" for part in parts)
+
+
+def forgotten_messages(done: dict, subnet_id: int) -> list[tuple[str, str]]:
+    """The flashes (category, text) a removed IPv4 subnet owes its operator: what was changed for them that they would not expect, and what was not."""
+    from jen.services.reltime import plural
+
+    out = []
+    if done["unpaired"]:
+        ids = ", ".join(str(i) for i in done["unpaired"])
+        out.append(
+            (
+                "info",
+                f"IPv6 subnet {ids} was paired with subnet {subnet_id} and is no longer paired. A limited account keeps it only if it is given that "
+                "IPv6 subnet by its own id.",
+            )
+        )
+    if done["channels"]:
+        text = f"Subnet {subnet_id} was taken out of the scope of {plural(done['channels'], 'alert channel')}."
+        if done["emptied"]:
+            single = done["emptied"] == 1
+            text += (
+                f" {plural(done['emptied'], 'channel')} now {'covers' if single else 'cover'} no subnet and {'sends' if single else 'send'} no "
+                f"subnet alert: choose {'its' if single else 'their'} subnets again under Settings → Alerts."
+            )
+        out.append(("warning" if done["emptied"] else "info", text))
+    groups = sso_groups_listing(subnet_id)
+    if groups:
+        out.append(
+            (
+                "warning",
+                f"The single sign-on subnet map still lists subnet {subnet_id} for {', '.join(groups)}: an account of such a group is given the id "
+                "again at its next sign-on, and with it any new subnet that takes the id. Change it under Settings → Security.",
+            )
+        )
+    return out

@@ -19,7 +19,7 @@
     <input type="hidden" name="back" value="{{ back }}">
     <input type="hidden" name="mac" value="{{ mac }}">{% if service == "dhcp6" %}
     <input type="hidden" name="service" value="dhcp6">{% endif %}
-    <span class="form-hint">{{ icon("eye") }} Investigation logging is ON for {% if service == "dhcp6" %}kea-dhcp6 on {% endif %}{{ server.name }} until {{ active_entry.until }} ({{ (active_entry.remaining_s // 60) }} min left).</span>
+    <span class="form-hint">{{ icon("eye") }} {% if active_entry.get("file") == "restored" %}Investigation logging on {% if service == "dhcp6" %}kea-dhcp6 on {% endif %}{{ server.name }} is being put back and is not finished.{% else %}Investigation logging is ON for {% if service == "dhcp6" %}kea-dhcp6 on {% endif %}{{ server.name }} until {{ active_entry.until }} ({{ (active_entry.remaining_s // 60) }} min left).{% endif %}</span>
     <button type="submit" class="btn btn-sm btn-secondary">{{ icon("eye-off") }} Turn it off now</button>
 </form>
 {%- elif investigation_logging_enabled and (service == "dhcp4" or ipv6_enabled) -%}

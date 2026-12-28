@@ -39,7 +39,7 @@ env:
   # old test means. Moved in the first release commit after a promotion
   # (CLAUDE.md "Release channels", step 4); tests/test_workflow_hygiene.py
   # checks its shape and that it is never newer than the tree.
-  JEN_STABLE_VERSION: '7.3.0'
+  JEN_STABLE_VERSION: '7.4.0'
   # Q287: the unit suite runs as this many parts on each leg (`tools/ci_shard.py`). The `pytest` job's
   # `part:` list is 0 .. this number less one; tests/test_ci_shards.py refuses a list that is not.
   PYTEST_PARTS: '4'
@@ -55,6 +55,9 @@ jobs:
     # Jen also claims MySQL *or* MariaDB support; the third leg exercises
     # MySQL 8 (only MariaDB was tested through v5.7.x). The MariaDB image
     # honors the MYSQL_* env vars too, so one block covers both.
+    # Q288: the fourth leg is Ubuntu 26.04's pair, Python 3.14 and MariaDB 11.8, whose defaults are
+    # the ones a box of that release has: `innodb_snapshot_isolation` on (tests/test_q288_u_sessions.py)
+    # and the two TLS flags Python 3.13 added (tests/test_q288_u_tls_verdicts.py).
     #
     # Q287: each leg runs the suite as PYTEST_PARTS parts, every part a job of its own with its own
     # database (`tools/ci_shard.py` says which files a part runs: whole files, balanced by their number
@@ -74,6 +77,9 @@ jobs:
           - python-version: '3.12'
             db-image: mysql:8.0
             db-ping: mysqladmin ping -h 127.0.0.1 -u root -pci_root_pw
+          - python-version: '3.14'
+            db-image: mariadb:11.8
+            db-ping: mariadb-admin ping -h 127.0.0.1 -u root -pci_root_pw
 
     # v5.5.x — JEN_ROOT (v5.3.3) points the app's static/template/plugin
     # paths at the checkout, replacing the old `ln -sf` into /opt/jen.
@@ -439,7 +445,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04]
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04]
 
     env:
       JEN_ROOT: ${{ github.workspace }}
@@ -1446,9 +1452,13 @@ jobs:
             via: installer
           - os: ubuntu-24.04
             via: installer
+          - os: ubuntu-26.04
+            via: installer
           - os: ubuntu-22.04
             via: updater
           - os: ubuntu-24.04
+            via: updater
+          - os: ubuntu-26.04
             via: updater
 
     env:

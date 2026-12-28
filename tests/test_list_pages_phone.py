@@ -14,6 +14,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 
+import pytest
 from jinja2 import Environment, FileSystemLoader
 
 from jen.services.icons import icon, nav_icon
@@ -93,6 +94,14 @@ def _cells(html):
 
 
 NOW = datetime.utcnow()
+
+
+@pytest.fixture(autouse=True)
+def _the_rows_are_dated_from_this_test():
+    """(Q288) The pages word a time against the moment they are rendered, so the rows are dated from the test's own start: dated from the import, a slow
+    whole run reached this file more than an hour later and "in 3 d" read "in 2 d"."""
+    global NOW
+    NOW = datetime.utcnow()
 
 
 def _lease(**kw):

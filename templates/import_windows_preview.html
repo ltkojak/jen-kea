@@ -3,17 +3,20 @@
 {% block content %}
 <div class="page-header">
     <h1>{{ icon(src.icon, "ico-lg") }} Preview Import</h1>
-    <p>This is exactly what would be applied to {{ import_target_name }}. Nothing has been written yet.</p>
-    {% if import_target_count > 1 %}<p class="form-hint">Each server gets the same subnets and reservations, added to its own configuration. The diff below is the first server's.</p>{% endif %}
+    <p>{{ 'What this import would do to' if blocked else 'This is exactly what would be applied to' }} {{ import_target_name }}. Nothing has been written yet.</p>
+    {% if import_target_count > 1 %}<p class="form-hint">The import is added to each server's own configuration. The lines and the changes of every server are shown below.</p>{% endif %}
 </div>
 
 <div class="card u-87c136">
     <div class="card-header"><h3>Summary</h3></div>
+    {% for names, lines in report_groups %}
+    {% if import_target_count > 1 %}<p class="stat-label">{{ names }}</p>{% endif %}
     <ul class="u-6be502">
-        {% for line in report %}
+        {% for line in lines %}
         <li>{{ line }}</li>
         {% endfor %}
     </ul>
+    {% endfor %}
     <p style="font-size:13px;color:var(--text-muted);margin-top:10px;">
         {{ subnet_count|plural('subnet') }}, {{ reservation_count|plural('reservation') }} queued.
     </p>
@@ -46,17 +49,21 @@
 
 <div class="card u-49f14f">
     <div class="card-header"><span class="card-title">Unified diff</span></div>
+    {% for names, diff_rows in diff_groups %}
+    {% if import_target_count > 1 %}<p class="stat-label">{{ names }}</p>{% endif %}
     {% if not diff_rows %}
     <p class="u-41e804">No difference from the current config.</p>
     {% else %}
     <pre class="u-6dc1d1"><code>{% for row in diff_rows %}<span style="display:block;{% if row.cls == 'add' %}background:rgba(60,180,90,0.15);color:var(--success-ink);{% elif row.cls == 'del' %}background:rgba(200,60,60,0.15);color:var(--danger-ink);{% elif row.cls == 'hunk' %}color:var(--primary);{% elif row.cls == 'meta' %}color:var(--text-muted);{% endif %}">{{ row.text }}</span>{% endfor %}</code></pre>
     {% endif %}
+    {% endfor %}
 </div>
 
 <form method="POST" action="{{ url_for(src.apply_endpoint, source=src.key) }}"
       data-confirm="{{ import_apply_confirm }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="plan_id" value="{{ plan_id }}">
+    <input type="hidden" name="previewed" value="{{ previewed }}">
     <div class="u-3efc98">
         {% if apply_ok %}
         <button type="submit" class="btn btn-danger">{{ icon("zap") }} Confirm &amp; Apply</button>

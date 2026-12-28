@@ -47,10 +47,11 @@
                 {{ investigate_link(l.mac) }}
                 {% if l.has_reservation %}
                 {# (Q251) the Reservations list shows a reservation of a subnet; a client whose only reservation is Kea's GLOBAL one (subnet 0) has no row there,
-                   and the link opened an empty list. Its reservation is on its Investigate page. #}
+                   and the link opened an empty list. Its reservation is on its Investigate page. (Q288, MX) That page shows a global reservation to an account
+                   with every subnet only, so only such an account is offered it. #}
                 {% if l.get('reservation_listed') %}
                 <a href="/reservations?search={{ l.mac }}" class="action-menu-item" role="menuitem">{{ icon_pin() }}View reservation</a>
-                {% else %}
+                {% elif current_user.all_subnets %}
                 <a href="{{ investigate_href(l.mac) }}" class="action-menu-item" role="menuitem">{{ icon_pin() }}View reservation (global)</a>
                 {% endif %}
                 {% else %}

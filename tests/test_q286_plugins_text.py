@@ -128,10 +128,10 @@ class TestLaAWakeThatWasSentIsSent:
 
 class TestJxTheOrderSentence:
     @pytest.mark.parametrize(
-        "plugin_id, version",
-        [("dns-sync", "1.3.4"), ("watchdog", "1.3.3"), ("network-discovery", "1.5.1")],
+        "plugin_id, version, corrected",
+        [("dns-sync", "1.3.4", "1.3.4"), ("watchdog", "1.3.3", "1.3.3"), ("network-discovery", "1.5.2", "1.5.1")],
     )
-    def test_jx_the_patch_release_corrects_the_sentence(self, plugin_id, version):
+    def test_jx_the_patch_release_corrects_the_sentence(self, plugin_id, version, corrected):
         """JX. Control: the three CHANGELOGs said the two plugins can be updated in either order, with no correction."""
         folder = ROOT / "plugins" / plugin_id
         assert json.loads((folder / "manifest.json").read_text(encoding="utf-8"))["version"] == version
@@ -139,8 +139,11 @@ class TestJxTheOrderSentence:
         assert f"## [{version}]" in text
         for paragraph in text.split("\n"):
             if "can be updated in either order." in paragraph:
-                assert f"(Corrected in {version}: that does not let the two be updated in either order." in paragraph
-        assert "before IPAM Lite 1.10.0, or at the same time" in " ".join(text.split("## [")[1].split())
+                assert f"(Corrected in {corrected}: that does not let the two be updated in either order." in paragraph
+        # MM (Q288): the sentence that was still said just before its own correction is gone
+        assert "the two plugins can be updated in either order" not in text
+        entry = text.split(f"## [{corrected}]")[1].split("## [")[0]
+        assert "before IPAM Lite 1.10.0, or at the same time" in " ".join(entry.split())
 
     @pytest.mark.parametrize("plugin_id", ["dns-sync", "watchdog", "network-discovery"])
     def test_jx_the_ipam_read_names_the_family(self, plugin_id):

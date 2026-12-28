@@ -491,7 +491,7 @@ def database_form(entries, family="v4") -> list:
     `pass/q283/e6/FACTS.md`, kea-dhcp4 3.0.5, 3.2.1 and 3.3.4 alike: the escaped `boot\\\\x64` went out with both backslashes, `a\\,b` went out as `a\\`), so the
     escape is right only in the file. A text with no comma and no backslash is sent as the plain text; a text with either is sent as `csv-format` false
     with the hex of its UTF-8 bytes, the one form that put the intended bytes on the wire from the database and from the file. Everything that is not a
-    catalog text option is returned as it is. The entries given are not changed."""
+    catalog text option is returned as it is (options 43 and 150 arrive here already in `kea_form`'s shape). The entries given are not changed."""
     out = []
     for o in entries or []:
         if is_text_entry(o, family):
@@ -505,9 +505,211 @@ def database_form(entries, family="v4") -> list:
     return out
 
 
+# ── options Kea does not take as text (Q288, LM) ──────────────────────────
+#
+# Two options of the IPv4 catalog are refused by a kea-dhcp4 with no `option-def` for them when written the way Jen writes a catalog option (`csv-format`
+# text), by 3.0.5, 3.2.1 and 3.3.4 alike, at the global, subnet, class and reservation level (`kea-dhcp4 -t`; `tests/kea_compat/test_q288_m_importers.py`):
+# 43 (`vendor-encapsulated-options`) has no text format of its own, and Kea has no definition of 150 at all. Both are written as bytes (`csv-format` false,
+# hex in capitals, as Kea answers it). 150 is written with no `name`, because Kea drops the name of an option it has no definition for. An operator's own
+# `option-def` that reads Jen's text keeps the text form, so a configuration Kea accepted before is written the same way.
+#
+# Bytes alone are not enough for 43. With no `option-def` kea-dhcp4 accepts them, reads them as sub-options and sends only what reads as one (`010203`, `0A` and
+# `hello` go out as an empty option 43, a last `FF` is cut off), and `config-get` answers an empty string, so a later write over the API would store nothing.
+# With a definition of type binary it sends and answers them as written (checked on the wire with 3.0.5, 3.2.1 and 3.3.4). `add_definition43` writes that one.
+
+_AS_BYTES4 = frozenset({43, 150})
+_DEFINITION43 = {"name": "vendor-encapsulated-options", "code": 43, "space": "dhcp4", "type": "binary"}
+_SUBSPACE43 = "vendor-encapsulated-options-space"
+
+
+def _dicts(doc):
+    """Every dict of a configuration document, found without recursion."""
+    stack = [doc]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            yield item
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+
+
+def _entries43(node: dict, key: str) -> list[dict]:
+    """The entries of option 43 in the list `node[key]` (`option-data` or `option-def`)."""
+    held = node.get(key)
+    return [e for e in held if isinstance(e, dict) and entry_key(e) == ("dhcp4", 43)] if isinstance(held, list) else []
+
+
+def bytes43(doc) -> int:
+    """(Q288, LM) How many `option-data` entries of `doc` hold option 43 as bytes."""
+    return sum(1 for node in _dicts(doc) for e in _entries43(node, "option-data") if e.get("csv-format") is False)
+
+
+def add_definition43(dhcp4_cfg: dict) -> str:
+    """(Q288, LM) Put a binary `option-def` for option 43 into `dhcp4_cfg`, which is changed: "added"; "defined" when a definition of 43 is there already (global
+    or a class's); "sub-options" when the configuration uses 43 for sub-options or sends it with no value, where a binary definition makes Kea refuse it."""
+    sub_options = False
+    for node in _dicts(dhcp4_cfg):
+        if _entries43(node, "option-def"):
+            return "defined"
+        if node.get("space") == _SUBSPACE43 or any(
+            not e.get("data") and e.get("csv-format") is not False for e in _entries43(node, "option-data")
+        ):
+            sub_options = True
+    if sub_options:
+        return "sub-options"
+    dhcp4_cfg.setdefault("option-def", []).append(dict(_DEFINITION43))
+    return "added"
+
+
+def _text_reads(code: int, data: str, option_defs) -> bool:
+    """(Q288, LM) Does the configuration's own `option-def` list read `data` written as text for option `code` of the dhcp4 space."""
+    for d in option_defs if isinstance(option_defs, list) else []:
+        if not isinstance(d, dict) or d.get("code") != code or (d.get("space") or "dhcp4") != "dhcp4":
+            continue
+        kind = d.get("type")
+        if code == 43:
+            return kind == "binary"  # under `string` Kea would send the hex digits themselves as text
+        # the text of 150 is written under Jen's name for it: a definition by another name is not the one Kea reads it with
+        return d.get("name") == V4_OPTIONS[code]["name"] and (
+            kind == "string" or (kind == "ipv4-address" and (bool(d.get("array")) or "," not in data))
+        )
+    return False
+
+
+def kea_form(entry, option_defs=None):
+    """(Q288, LM) The `option-data` entry `entry` as kea-dhcp4 takes it in a configuration whose `option-def` list is `option_defs`: a catalog
+    option 43 or 150 written as text comes back as its bytes, every other entry is returned as it is. The entry given is not changed."""
+    if not isinstance(entry, dict) or not entry.get("csv-format", True) or (entry.get("space") or "dhcp4") != "dhcp4":
+        return entry
+    code = entry.get("code")
+    if code not in _AS_BYTES4:
+        return entry
+    data = str(entry.get("data") or "")
+    if _text_reads(code, data, option_defs):
+        return entry
+    out = dict(entry)
+    out["csv-format"] = False
+    if code == 43:
+        out["data"] = normalize("hex", data).upper()
+    else:
+        out["data"] = b"".join(ipaddress.IPv4Address(p).packed for p in _split(data)).hex().upper()
+        out.pop("name", None)
+    return out
+
+
+#: (Q288, CFG-017; measured on kea-dhcp4 and kea-dhcp6 3.0.5, 3.2.1 and 3.3.4) The options that hold sub-options, code -> the space of those. For one written as bytes, Kea's
+#: `config-get` answers `data` "" and `config-write` writes that "" into the file; a `config-set` of the answer is accepted and the bytes are gone. Only 43 takes a definition of its
+#: own, which makes Kea report it (`add_definition43`); Kea refuses a definition for each of the others.
+_HOLDERS = {
+    "v4": {43: "vendor-encapsulated-options-space", 82: "dhcp-agent-options-space", 122: "cablelabs-client-conf"},
+    "v6": {
+        45: "client-data",
+        56: "v6-ntp-server-suboptions",
+        66: "rsoo-opts",
+        94: "s46-cont-mape-options",
+        95: "s46-cont-mapt-options",
+        96: "s46-cont-lw-options",
+    },
+}
+
+
+def _named(node, key) -> list[dict]:
+    lst = node.get(key) if isinstance(node, dict) else None
+    return [x for x in lst if isinstance(x, dict)] if isinstance(lst, list) else []
+
+
+def _scopes(section, family):
+    """(node, the words for it) for every object of a Dhcp4 or Dhcp6 map that can hold an `option-data` list."""
+    subnet_key = "subnet6" if family == "v6" else "subnet4"
+    yield section, "the global level"
+    for r in _named(section, "reservations"):
+        yield r, "a global reservation"
+    for c in _named(section, "client-classes"):
+        yield c, f"client class {c.get('name')}"
+    subnets = _named(section, subnet_key)
+    for network in _named(section, "shared-networks"):
+        yield network, f"shared network {network.get('name')}"
+        subnets += _named(network, subnet_key)
+    for subnet in subnets:
+        where = f"subnet {subnet.get('id')}"
+        yield subnet, where
+        for pool in _named(subnet, "pools"):
+            yield pool, f"{where}, pool {pool.get('pool')}"
+        for pool in _named(subnet, "pd-pools"):
+            yield pool, f"{where}, prefix pool {pool.get('prefix')}"
+        for r in _named(subnet, "reservations"):
+            yield r, f"a reservation of {where}"
+
+
+def _defined(section, node, family) -> set:
+    """The codes of the family's own space that `section` (or the client class `node`) defines."""
+    space = SPACE["v6" if family == "v6" else "v4"]
+    defs = _named(section, "option-def") + _named(node, "option-def")
+    return {d.get("code") for d in defs if (d.get("space") or space) == space}
+
+
+def unreported(running, candidate, family="v4") -> list[tuple]:
+    """(Q288, CFG-017) What sending `candidate` over Kea's API would lose, as `(entry, words for where it is, code)`; `running` is the map the daemon answered `config-get` with.
+    A holder of `_HOLDERS` written as bytes with no definition is lost. An empty one with no sub-options (at its own level or the global one) may be a value Kea did not report,
+    unless BOTH maps define the code: a definition the candidate only now adds does not bring the bytes back."""
+    space = SPACE["v6" if family == "v6" else "v4"]
+    holders = _HOLDERS["v6" if family == "v6" else "v4"]
+    lost = []
+    if not isinstance(candidate, dict):
+        return lost
+    running = running if isinstance(running, dict) else {}
+    everywhere = _opts(candidate)
+    for node, where in _scopes(candidate, family):
+        here = _opts(node)
+        for o in here:
+            found_space, code = entry_key(o, family)
+            if found_space != space or code not in holders:
+                continue
+            if code in _defined(candidate, node, family) and (o.get("data") or code in _defined(running, node, family)):
+                continue
+            if o.get("data"):
+                if o.get("csv-format", True):
+                    continue
+            elif any(x.get("space") == holders[code] for x in here + everywhere):
+                continue
+            lost.append((o, where, code))
+    return lost
+
+
+def lost_words(lost: list[tuple]) -> str:
+    """`option 43 at subnet 1 and client class ubnt`, one part per code."""
+    by_code: dict = {}
+    for _o, where, code in lost:
+        by_code.setdefault(code, []).append(where)
+    parts = []
+    for code, wheres in sorted(by_code.items()):
+        more = f" and {len(wheres) - 3} more places" if len(wheres) > 3 else ""
+        parts.append(f"option {code} at {', '.join(wheres[:3])}{more}")
+    return "; ".join(parts)
+
+
+def held_addresses(o, family="v4") -> str | None:
+    """(Q288, LM) The addresses of an option 150 held as bytes (`kea_form`), as `a.b.c.d, e.f.g.h`; None when `o` is not one."""
+    if family == "v6" or not isinstance(o, dict) or o.get("csv-format") is not False or entry_key(o) != ("dhcp4", 150):
+        return None
+    body = str(o.get("data") or "").replace(":", "").replace(" ", "")
+    try:
+        raw = bytes.fromhex(body[2:] if body.lower().startswith("0x") else body)
+    except ValueError:
+        return None
+    if not raw or len(raw) % 4:
+        return None
+    return ", ".join(str(ipaddress.IPv4Address(raw[i : i + 4])) for i in range(0, len(raw), 4))
+
+
 def hex_text(o: dict, family="v4") -> str | None:
     """(Q283, E6) The text of a catalog text option held as `csv-format` false hex (what `database_form` writes and what Kea's `reservation-get` answers for it,
-    in upper case), or None when `o` is not one or its bytes are not UTF-8 text: a reader shows the text and a writer re-sends the entry as it was read."""
+    in upper case), or None when `o` is not one or its bytes are not UTF-8 text: a reader shows the text and a writer re-sends the entry as it was read.
+    (Q288, LM) Option 150 held as bytes is its addresses."""
+    addresses = held_addresses(o, family)
+    if addresses is not None:
+        return addresses
     if not isinstance(o, dict) or o.get("csv-format") is not False or not _is_text_code(o, family):
         return None
     body = str(o.get("data") or "").replace(":", "").replace(" ", "")
@@ -545,6 +747,12 @@ def _display(o: dict, family="v4") -> tuple[int | None, str]:
     if name is None and code in table:
         name = table[code]["name"]
     return code, name or (f"code {code}" if code is not None else "?")
+
+
+def _shown(o: dict, family="v4"):
+    """The value a page shows for an entry that is not a text option: (Q288, LM) 150 held as bytes is its addresses."""
+    addresses = held_addresses(o, family)
+    return o.get("data", "") if addresses is None else addresses
 
 
 def _opts(container) -> list[dict]:
@@ -586,6 +794,7 @@ def effective_options(dhcp4_cfg, subnet_id, pool=None, family="v4") -> list[dict
     {code, name, data, source, overridden: [source, …]} — `overridden`
     lists the less-specific sources whose value lost, most-general first."""
     winners: dict[tuple, dict] = {}
+    hidden = {id(o) for o, _where, _code in unreported(dhcp4_cfg, dhcp4_cfg, family)}
     for source, opts in _levels_for(dhcp4_cfg, subnet_id, pool, family):
         for o in opts:
             k = entry_key(o, family)
@@ -594,10 +803,12 @@ def effective_options(dhcp4_cfg, subnet_id, pool=None, family="v4") -> list[dict
             row = {
                 "code": code,
                 "name": name,
-                "data": text_from_kea(o.get("data", "")) if is_text_entry(o, family) else o.get("data", ""),
+                "data": text_from_kea(o.get("data", "")) if is_text_entry(o, family) else _shown(o, family),
                 "source": source,
                 "overridden": (prev["overridden"] + [prev["source"]]) if prev else [],
             }
+            if id(o) in hidden:
+                row["unreported"] = True  # (Q288) the key is there only then
             winners[k] = row
 
     def _sort(kv):
@@ -656,18 +867,21 @@ def options_at(dhcp4_cfg, level, key, family="v4") -> list[dict]:
     if status != "ok":
         return []
     rows = []
+    hidden = {id(o) for o, _where, _code in unreported(dhcp4_cfg, dhcp4_cfg, family)}
     for o in _opts(container):
         code, name = _display(o, family)
         text = is_text_entry(o, family)
         row = {
             "code": code,
             "name": name,
-            "data": text_from_kea(o.get("data", "")) if text else o.get("data", ""),
+            "data": text_from_kea(o.get("data", "")) if text else _shown(o, family),
             "csv_format": bool(o.get("csv-format", True)),
         }
         if text and has_bare_comma(o.get("data", "")):
             # (Q282, C3) a held text with a comma Kea reads as a separator: the page says what is sent and how to fix it (the key is there only then)
             row["bare_comma"] = True
+        if id(o) in hidden:
+            row["unreported"] = True
         if family == "v6":
             row["space"] = o.get("space") or SPACE["v6"]
         rows.append(row)

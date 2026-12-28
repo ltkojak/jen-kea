@@ -139,7 +139,16 @@ def rich6(own):
                 }
             ],
             "reservations": [
-                {"duid": "00:03:00:01:aa:bb:cc:dd:ee:ff", "ip-addresses": ["2001:db8:95::10"]},
+                # (Q288, MA) a reservation with options of its own, one written by code and one by name: what Kea writes into EACH is a default at
+                # `subnet6[].reservations[].option-data[]`, which no recording had seen
+                {
+                    "duid": "00:03:00:01:aa:bb:cc:dd:ee:ff",
+                    "ip-addresses": ["2001:db8:95::10"],
+                    "option-data": [
+                        {"code": 23, "data": "2001:db8::54"},
+                        {"name": "domain-search", "data": "r.example.com"},
+                    ],
+                },
                 {"hw-address": "aa:bb:cc:dd:ee:01", "ip-addresses": ["2001:db8:95::20"]},
             ],
             "relay": {"ip-addresses": ["2001:db8:95::1"]},
@@ -173,6 +182,21 @@ def rich6(own):
             ],
         }
     ]
+    # (Q288, MA) and the BARE forms, so what Kea writes into an object that said nothing is recorded: global reservations (one that says no address at all, one with an option), a reservation of a
+    # subnet with no address, a subnet with no address pool (delegated prefixes only) at the top and in a shared network, and a shared network with no option
+    rich["reservations"] = [
+        {"duid": "00:03:00:01:aa:bb:cc:dd:ee:98"},
+        {"duid": "00:03:00:01:aa:bb:cc:dd:ee:99", "option-data": [{"code": 23, "data": "2001:db8::55"}]},
+    ]
+    rich["subnet6"][0]["reservations"].append({"duid": "00:03:00:01:aa:bb:cc:dd:ee:97", "hostname": "q288-bare"})
+    rich["subnet6"].append(
+        {
+            "id": 101,
+            "subnet": "2001:db8:101::/64",
+            "pd-pools": [{"prefix": "2001:db8:a100::", "prefix-len": 48, "delegated-len": 56}],
+        }
+    )
+    rich["shared-networks"].append({"name": "q288-bare", "subnet6": [{"id": 102, "subnet": "2001:db8:102::/64"}]})
     rich["dhcp-ddns"] = {"enable-updates": False}
     rich["ddns-qualifying-suffix"] = "example.org"
     return rich

@@ -12,6 +12,7 @@ Each test says its control. The route tests need the database; the rest run with
 import contextlib
 import ipaddress
 import json
+import sys
 import time
 
 import pytest
@@ -24,6 +25,7 @@ from jen.services import isc_dhcp_import as isc4
 from jen.services import kea_changeset as cs
 from jen.services import kea_config_edit as edit
 from jen.services import win_dhcp_import as win4
+from tests._import_plan import previewed
 
 # ── JZ: linear, and the same document ────────────────────────────────────────
 
@@ -72,18 +74,47 @@ ISC4_GUARDED = (
 )
 
 
-class TestJZAnImportIsNotQuadratic:
-    def test_JZ_thousands_of_subnets_and_hosts_map_in_seconds(self):
-        """JZ: 3000 subnets with a guarded pool each and 20000 hosts. Measured 1.1 s on the builder's box (mapping and the configuration-file
-        reservations); the code before took 64 s there (a copy of the whole document a subnet and a walk of every subnet a host)."""
-        plan = isc6.parse_config6(_conf6(3000, 20000))
-        start = time.perf_counter()
+def _work_of_an_import(subnets, hosts):
+    """The Python functions entered while a file of `subnets` subnets and `hosts` hosts is mapped and its reservations added to the configuration.
+    A count, not a time: it is the same on an idle machine and on a loaded one."""
+    plan = isc6.parse_config6(_conf6(subnets, hosts))
+    calls = 0
+
+    def tally(_frame, event, _arg):
+        nonlocal calls
+        if event == "call":
+            calls += 1
+
+    before = sys.getprofile()
+    sys.setprofile(tally)
+    try:
         cfg, reservations, declare, _report = _map6(plan)
         added, code = edit.add_reservations6(cfg, _items(reservations))
-        took = time.perf_counter() - start
-        assert code == "ok" and len(declare) == 3000 and len(reservations) == 20000
-        assert sum(len(s.get("reservations") or []) for s in added["Dhcp6"]["subnet6"]) == 20000
-        assert took < 15, took
+    finally:
+        sys.setprofile(before)
+    assert code == "ok" and len(declare) == subnets and len(reservations) == hosts
+    assert sum(len(s.get("reservations") or []) for s in added["Dhcp6"]["subnet6"]) == hosts
+    return calls
+
+
+def _growth():
+    """How much more work a file twice as large is: 2 for work in proportion to the file, toward 4 for work in proportion to its square."""
+    _work_of_an_import(4, 9)  # what is done once in a process is done before the counting
+    return _work_of_an_import(300, 2000) / _work_of_an_import(150, 1000)
+
+
+class TestJZAnImportIsNotQuadratic:
+    def test_JZ_the_work_grows_with_the_file_not_with_its_square(self):
+        """JZ: the code before copied the whole document once a subnet and walked every subnet once a host (64 s for 3000 subnets and 20000 hosts,
+        1.1 s after). (Q288) It was held by a limit of 15 s, which a loaded machine passed by itself; the growth of the work is held instead."""
+        grew = _growth()
+        assert grew < 2.5, grew
+
+    def test_JZ_the_measure_sees_a_copy_per_subnet(self, monkeypatch):
+        """JZ, the control of the test above, kept in the suite: `editing_in_place` put back to doing nothing is the old copy per subnet."""
+        monkeypatch.setattr(edit, "editing_in_place", lambda cfg: contextlib.nullcontext(cfg))
+        grew = _growth()
+        assert grew > 3, grew
 
     @pytest.mark.parametrize("family", [4, 6])
     def test_JZ_the_document_is_the_one_a_copy_per_change_made(self, family, monkeypatch):
@@ -307,7 +338,7 @@ class TestJUTheServersPageLinksTheWaitingImport:
             "/subnets/import-isc/preview",
             data={"plan_id": plan, "include_10.20.0.0": "1", "id_10.20.0.0": "30", "name_10.20.0.0": "lan20"},
         )
-        logged_in_client.post("/subnets/import-isc/apply", data={"plan_id": plan})
+        logged_in_client.post("/subnets/import-isc/apply", data={"plan_id": plan, "previewed": previewed(plan)})
         page = logged_in_client.get("/servers").data.decode()
         assert "reservations are still waiting" in page and 'href="/subnets/import-waiting"' in page
 
@@ -329,7 +360,7 @@ class TestJQTheInterfaceReachesTheChangeSet:
         _servers(monkeypatch, *which)
         plan = _upload6(logged_in_client)
         logged_in_client.post("/subnets/import-isc6/preview", data=_form6(plan, iface_s1="eth1"))
-        logged_in_client.post("/subnets/import-isc6/apply", data={"plan_id": plan})
+        logged_in_client.post("/subnets/import-isc6/apply", data={"plan_id": plan, "previewed": previewed(plan)})
         applied = world.calls("apply-config")
         # one change set writes each server; with ONE server the reservations are a second change set on top of the first (`_finish_import6`)
         assert len(applied) == (2 if len(which) == 1 else len(which))

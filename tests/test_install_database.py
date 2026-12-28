@@ -442,6 +442,8 @@ class TestInstallingMariaDbHereOnRequest:
         sql.write_text("", encoding="utf-8")
         log = tmp_path / "i.log"
         override = "_jen_db_can_self_create() { return 0; }" if can_self_create else ""
+        # (Q288) a box that has MariaDB installed has `mariadbd` on its PATH, and these cases are about a box that has none
+        override += '\ncommand() { if [[ "$*" == "-v mariadbd" ]]; then return 1; fi; builtin command "$@"; }'
         if can_self_create:
             (tmp_path / "started").write_text("", encoding="utf-8")  # a server already runs
         r = _run(

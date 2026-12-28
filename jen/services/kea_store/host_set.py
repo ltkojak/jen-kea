@@ -80,6 +80,12 @@ def _is_dns(option) -> bool:
     return isinstance(option, dict) and (option.get("code") == 6 or option.get("name") == "domain-name-servers")
 
 
+def _space_of(option) -> dict:
+    """(Q288, LP) {"space": ...} for an option of a space that is not DHCPv4's own, else nothing: a vendor's code is not the DHCPv4 option of that number."""
+    space = option.get("space")
+    return {"space": space} if space and space != "dhcp4" else {}
+
+
 def _options_of(raw) -> list:
     out = []
     for option in raw.get("option-data") or []:
@@ -95,6 +101,7 @@ def _options_of(raw) -> list:
                 "code": code,
                 "formatted_value": None if hexed else data,
                 "value_hex": (str(data).replace(":", "").replace(" ", "").upper() if data else "") if hexed else None,
+                **_space_of(option),
             }
         )
     return out
@@ -212,7 +219,12 @@ def rows_of_table(db) -> list:
                 "key": key,
                 "dns_override": str(dns or ""),
                 "options": [
-                    {"code": o["code"], "formatted_value": o["formatted_value"], "value_hex": o["value_hex"]}
+                    {
+                        "code": o["code"],
+                        "formatted_value": o["formatted_value"],
+                        "value_hex": o["value_hex"],
+                        **_space_of(o),
+                    }
                     for o in mine
                 ],
                 "classes": host["classes"],

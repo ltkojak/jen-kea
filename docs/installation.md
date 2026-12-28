@@ -6,7 +6,7 @@
 
 ### Bare Metal / Systemd
 
-- Ubuntu 22.04 or 24.04
+- Ubuntu 22.04, 24.04 or 26.04
 - Python 3.10 or newer
 - Network access to your Kea server (port 8000 for its API, and port 3306 only if Jen reads Kea's MySQL database)
 - A MySQL/MariaDB database for Jen's own data. If this machine has no database server, the installer can

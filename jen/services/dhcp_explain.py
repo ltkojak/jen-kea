@@ -60,6 +60,9 @@ from jen.services.reltime import plural as _plural
 DROP_SENTENCE = "Kea drops the packet and answers nothing"
 #: (Q285, E1; Q286, KQ, KX) what a subnet of a shared network outside the caller's is called, on both families' pages: nothing else about it is read
 HIDDEN_SIBLING = "a subnet you cannot see"
+#: (Q288, MX) kea-dhcp4's global reservations where the subnet honors them and the caller does not read them: the same words for every client
+GLOBALS_HIDDEN = "This subnet also honors global reservations, which your account does not read, so Jen cannot tell whether the client is KNOWN."
+GLOBALS_MAY_CHANGE = "A global reservation, which your account does not read, can change this."
 
 # ── Expression grammar ────────────────────────────────────────────────────────
 
@@ -613,11 +616,17 @@ def explain(
 
     # 2. reservation
     flags = reservation_flags(dhcp4_cfg, subnet)
+    if visible is not None:
+        # (Q288, MX) a GLOBAL reservation (subnet 0) is read for a caller with every subnet only
+        reservations = [r for r in reservations or [] if int(r.get("subnet_id") or 0) != 0]
     res = match_reservation(client, candidates, subnet.get("id"), flags, reservations or [])
     enabled = enabled_identifiers(dhcp4_cfg)
     res_ignored = None
     if res and enabled is not None and identifier_type_name(res.get("identifier_type")) not in enabled:
         res_ignored, res = res, None
+    # (Q288, MX) where the subnet honors global reservations and the caller does not read them, "no reservation here" is not "no reservation":
+    # the same words for every client, holder of one or not (the IPv6 engine's GLOBALS_HIDDEN, for kea-dhcp4)
+    globals_hidden = visible is not None and flags["global"] and not res
     if res:
         steps.append(
             {
@@ -634,7 +643,7 @@ def explain(
         text = (
             f"A {res_ignored['scope']} reservation exists for this client by {kind} ({res_ignored.get('ip') or 'no fixed address'}), "
             f"but {kind} is not in host-reservation-identifiers ({', '.join(enabled) or 'empty'}) — Kea never matches it. "
-            "The client is UNKNOWN."
+            + (f"{GLOBALS_HIDDEN}" if globals_hidden else "The client is UNKNOWN.")
         )
         steps.append(
             {
@@ -652,10 +661,14 @@ def explain(
         steps.append(
             {
                 "stage": "reservation",
-                "verdict": "none",
+                "verdict": "undecided" if globals_hidden else "none",
                 "detail": "No reservation for this client's MAC or client id in this subnet"
-                + (" or globally" if flags["global"] else " (global reservations are not enabled here)")
-                + ". The client is UNKNOWN."
+                + (
+                    f". {GLOBALS_HIDDEN}"
+                    if globals_hidden
+                    else (" or globally" if flags["global"] else " (global reservations are not enabled here)")
+                    + ". The client is UNKNOWN."
+                )
                 + (
                     f" {HIDDEN_SIBLING[0].upper()}{HIDDEN_SIBLING[1:]} in this shared network was not read, and a reservation there "
                     "would make the client KNOWN."
@@ -667,7 +680,11 @@ def explain(
         )
 
     # 3. classes
-    members: dict[str, bool | None] = {"ALL": True, "KNOWN": bool(res), "UNKNOWN": not res}
+    members: dict[str, bool | None] = {
+        "ALL": True,
+        "KNOWN": None if globals_hidden else bool(res),
+        "UNKNOWN": None if globals_hidden else not res,
+    }
     class_rows = []
     additional_lists = (
         set(_classes.additional_classes(subnet))
@@ -932,6 +949,8 @@ def explain(
         answer_ip, pools_verdict = None, "dropped"
         answer_how = f"the client is in class DROP: {DROP_SENTENCE}"
         why_not = [{"text": answer_how, "element": "class DROP"}]
+    elif globals_hidden:
+        answer_how += ", unless a global reservation, which your account does not read, applies to this client"
     if pools_verdict in ("pool", "full"):
         for p in full_pools:
             why_not.append(
@@ -1047,6 +1066,8 @@ def explain(
         "subnet_element": chosen_element,
         "kea_assigned": {"classes": sorted(kea_said), "at": kea_when} if kea_said else None,
     }
+    if globals_hidden:
+        result["globals_hidden"] = True
     result["summary"] = answer_line(result)
     return result
 
@@ -1056,6 +1077,18 @@ def answer_line(result: dict) -> str:
     Pure over `explain()`'s own return value; "" when there is no result."""
     if not result or not result.get("ok"):
         return ""
+    line = _verdict_line(result)
+    if (
+        result.get("globals_hidden")
+        and {s["stage"]: s for s in result["steps"]}.get("pools", {}).get("verdict") != "dropped"
+    ):
+        # (Q288, MX) the same words for every client: a global reservation this caller does not read may say otherwise
+        line = f"{line} {GLOBALS_MAY_CHANGE}"
+    return line
+
+
+def _verdict_line(result: dict) -> str:
+    """`answer_line` of a result that is `ok`, before what a caller was not allowed to read is said beside it."""
     steps = {s["stage"]: s for s in result.get("steps", [])}
     pools = steps.get("pools", {})
     verdict = pools.get("verdict")

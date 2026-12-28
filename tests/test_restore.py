@@ -588,8 +588,10 @@ class TestRunEndToEnd:
             # run() leaves extensions.CONFIG_FILE pointed at etc_jen's
             # restored config (by design — see restore_jen_db) — put
             # the test environment's own config back for whatever runs
-            # after this test in the same session.
-            monkeypatch.setattr(extensions, "CONFIG_FILE", original_config_file)
+            # after this test in the same session. (Q288) A plain assignment:
+            # monkeypatch would take the restored path as the value to put
+            # back at teardown, and the next create_app() would read it.
+            extensions.CONFIG_FILE = original_config_file
             from jen import config as jen_config
 
             jen_config.app_config.reload()

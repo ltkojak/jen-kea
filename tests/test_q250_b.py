@@ -116,11 +116,14 @@ class TestInvestigateReadsOnlyIpv4Reservations:
         assert V6_NAME not in html
 
     @pytest.mark.parametrize("role,subnets", ONE)
-    def test_a_global_ipv4_reservation_is_still_shown_to_a_one_subnet_account(self, client, db, world, role, subnets):
+    def test_a_global_ipv4_reservations_holder_is_not_shown_to_a_one_subnet_account(
+        self, client, db, world, role, subnets
+    ):
+        """(Q288, MX - the maintainer's decision) a global reservation's holder is for an account with every subnet, on the IPv4 pages too."""
         world(0)
         _as(client, db, role, subnets, f"q250b_inv0_{role}")
         html = client.get(f"/client?q={_colon(MAC)}").get_data(as_text=True)
-        assert V4_NAME in html
+        assert LEASE in html and V4_NAME not in html
 
     @pytest.mark.parametrize("role,subnets", ONE)
     def test_a_reservation_in_a_hidden_subnet_is_not_shown(self, client, db, world, role, subnets):
@@ -141,7 +144,7 @@ class TestInvestigateReadsOnlyIpv4Reservations:
         assert subject.load_reservations4(MAC) == []
         world(0)
         rows = subject.load_reservations4(MAC)
-        assert [(r["subnet_id"], r["hostname"]) for r in rows] == [(0, V4_NAME)] and subject._is_global(rows[0])
+        assert [(r["subnet_id"], r["hostname"]) for r in rows] == [(0, V4_NAME)]
         world(2)
         assert [r["subnet_id"] for r in subject.load_reservations4(MAC)] == [2]
 
@@ -197,8 +200,9 @@ def _box(tr):
     return re.search(r'<input[^>]*class="[^"]*row-checkbox[^"]*"[^>]*>', tr).group(0)
 
 
-def _says(client, role, reserved):
-    """Every place a list or a card says whether this client has a reservation, held to one answer."""
+def _says(client, role, reserved, view=None):
+    """Every place a list or a card says whether this client has a reservation, held to one answer. `view`: whether the Leases menu offers "View reservation"
+    (as `reserved`, except where the page it leads to would show this account nothing: Q288, MX)."""
     assert _top_device(client)["has_reservation"] is reserved, "the dashboard's Top devices pin"
     html = client.get("/leases").get_data(as_text=True)
     assert "Could not load leases" not in html
@@ -210,7 +214,7 @@ def _says(client, role, reserved):
     assert (listed is not None) is reserved, "the Reserved filter"
     if role != "viewer":  # the checkbox and the action menu are an admin's
         assert ("disabled" in _box(tr)) is reserved and ('title="Reserved' in tr) is reserved
-        assert ("View reservation" in tr) is reserved
+        assert ("View reservation" in tr) is (reserved if view is None else view)
         assert ("Create reservation" in tr) is not reserved and ("Release lease" in tr) is not reserved
     devices = client.get("/devices").get_data(as_text=True)
     assert "Could not load devices" not in devices and LEASE in devices
@@ -230,7 +234,8 @@ class TestOneRuleForHasAReservation:
     def test_a_global_reservation_is_one_to_a_one_subnet_account(self, client, db, world, role, subnets):
         world(0)
         _as(client, db, role, subnets, f"q250b_glb_{role}")
-        _says(client, role, True)
+        # (Q288, MX) marked reserved, so that Create is not offered; no "View reservation", whose page shows a limited account no global holder
+        _says(client, role, True, view=False)
 
     @pytest.mark.parametrize("role,subnets", ONE)
     def test_a_reservation_in_the_accounts_subnet_is_one(self, client, db, world, role, subnets):

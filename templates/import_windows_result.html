@@ -21,7 +21,7 @@
     <input type="hidden" name="plan_id" value="{{ plan_id }}">
     <button type="submit" class="btn btn-primary">Add the reservations now</button>
 </form>
-<p class="form-hint">You can come back to this later from the <a href="{{ url_for('subnets.import_waiting') }}">waiting imports page</a>.</p>
+<p class="form-hint u-87c136">You can come back to this later from the <a href="{{ url_for('subnets.import_waiting') }}">waiting imports page</a>.</p>
 {% endif %}
 <a href="{{ url_for('subnets.subnets') }}" class="btn btn-primary">← Back to Subnets</a>
 {% endblock %}

@@ -103,6 +103,9 @@ class TestARestartIsHeld:
             "detail": "kea-dhcp4-server did not stay running after the restart (systemd says: activating)",
             "via": "helper",
             "not_held": True,
+            # (Q288, LW) what systemd said, and whether a process of the daemon runs outside its unit
+            "state": "activating",
+            "outside_unit": False,
         }
         assert log == ["restart", "status", "status"], "a state that is not active ends the checks at once"
         assert sleeps == [1.0, 1.0]

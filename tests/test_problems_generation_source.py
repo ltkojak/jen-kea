@@ -2,8 +2,9 @@
 tests/test_problems_generation_source.py
 ────────────────────────────────────────
 v5.69.0-beta.9 (Q178, PROBLEMS-IDENTITY-002) - the whole-tree rule behind the generation: every SQL statement on `client_problems` in `client_problems.py` carries `generation` (an INSERT lists
-it, a SELECT/UPDATE filters by it), except the three reviewed ones that apply to EVERY row of a server by design - the resolution of any idle row, the 30-day retention prune and the closing of a removed server's
-rows - and the one statement that CLOSES older generations. Nothing outside that module touches the table. Pure (an `ast` read): `pytest --noconftest tests/test_problems_generation_source.py`.
+it, a SELECT/UPDATE filters by it), except the four reviewed ones that apply to EVERY row by design - the resolution of any idle row, the 30-day retention prune, the closing of a removed server's
+rows and the removal of a deleted IPv4 subnet's DHCPv4 rows (Q288, LL) - and the one statement that CLOSES older generations. Nothing outside that module touches the table. Pure (an `ast` read):
+`pytest --noconftest tests/test_problems_generation_source.py`.
 """
 
 import ast
@@ -16,6 +17,7 @@ REVIEWED_UNFILTERED = (
     "WHERE resolved_at IS NULL AND last_seen < %s",  # an idle row of ANY server or generation is resolved after 24 h
     "WHERE last_seen < %s",  # the 30-day retention prune
     "WHERE server_id=%s AND resolved_at IS NULL",  # a REMOVED server's open rows are closed, whatever their generation (its number may be given to a new server)
+    "WHERE subnet_id=%s AND duid IS NULL",  # (Q288, LL) a DELETED IPv4 subnet's rows go, of every server and generation: a new subnet with its id must show none of them
 )
 
 
@@ -45,10 +47,10 @@ class TestEveryStatementCarriesTheGeneration:
         ]
         assert offenders == [], f"a statement on client_problems with no generation: {offenders}"
 
-    def test_the_reviewed_unfiltered_ones_are_exactly_three(self):
+    def test_the_reviewed_unfiltered_ones_are_exactly_four(self):
         found = _statements(ROOT / "jen" / "services" / "client_problems.py")
         loose = [t for _l, t in found if "generation" not in t]
-        assert len(loose) == 3, loose
+        assert len(loose) == 4, loose
 
     def test_nothing_else_in_the_tree_touches_the_table(self):
         offenders = []

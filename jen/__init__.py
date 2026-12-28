@@ -27,7 +27,7 @@ from jen.services.runtime import deployment
 
 logger = logging.getLogger(__name__)
 
-JEN_VERSION = "7.4.0"
+JEN_VERSION = "7.4.1"
 
 # Cache ssl_configured result — cert files don't change at runtime
 _ssl_configured_cache: bool | None = None
@@ -999,7 +999,14 @@ def create_app() -> Flask:
 
     init_oidc(app)
 
-    # ── Plugin loader — after core blueprints, before DB init ─────────────────
+    # ── DB init ───────────────────────────────────────────────────────────────
+    # (Q288, MM 1) BEFORE load_plugins(): a plugin's migrations record what they did (`plugin_schema_migrations`, `plugin_tables`, `plugin_migrated_ok:<id>`)
+    # in Jen's own tables, so on an empty database, with plugins already enabled, those tables have to exist first or the record is lost until the next start.
+    from jen.models.db import init_jen_db
+
+    init_jen_db()
+
+    # ── Plugin loader — after core blueprints and DB init ─────────────────────
     from jen.services.plugins import get_nav_items, load_plugins
 
     load_plugins(app)
@@ -1067,11 +1074,6 @@ def create_app() -> Flask:
             ),
             "getting_started_pill": pill,
         }
-
-    # ── DB init ───────────────────────────────────────────────────────────────
-    from jen.models.db import init_jen_db
-
-    init_jen_db()
 
     # v4.4.21: clear any pending-restart flag on every startup, not just
     # when the "Restart Jen Now" button's own route handles it. Found

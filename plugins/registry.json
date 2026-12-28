@@ -2,7 +2,7 @@
   {
     "id": "network-discovery",
     "name": "Network Discovery",
-    "version": "1.5.1",
+    "version": "1.5.2",
     "description": "Scan your subnets and account for every device on them: Kea lease or reservation, the subnet's own gateway/DNS/Kea/Jen addresses, an IPAM Lite entry, a device Jen has seen, or one you marked known — only what's left is unknown, and only a new unknown alerts. Vendor from the MAC, scheduled scans, since-last-scan changes, one-click reservation or IPAM entry, CSV export. A new unknown host also reaches the Timeline, and the last-seen results are in Jen's global search. Needs nmap on the Jen host: the Docker image has it, a systemd install can add it from Settings - Plugins, and anywhere else you install it yourself.",
     "author": "Matthew Thibodeau",
     "requires_jen": "7.4.0",
@@ -66,8 +66,8 @@
         "sql": "CREATE TABLE IF NOT EXISTS nd_settings (subnet_id INT PRIMARY KEY, every_hours INT NOT NULL DEFAULT 0, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)"
       }
     ],
-    "download_url": "https://github.com/ltkojak/jen-plugin-network-discovery/raw/v1.5.1",
-    "sha256": "96b7e524f424c03bb50618699af74bd7e6033d09ded6a41af1d1cfa7d1e139fb",
+    "download_url": "https://github.com/ltkojak/jen-plugin-network-discovery/raw/v1.5.2",
+    "sha256": "185128882d7ddda90d761aafa255323d5fbd70829fdbb213e4522a6eb3059401",
     "changelog_url": "https://github.com/ltkojak/jen-plugin-network-discovery/blob/main/CHANGELOG.md",
     "source_url": "https://github.com/ltkojak/jen-plugin-network-discovery",
     "os_packages": [
@@ -78,7 +78,7 @@
   {
     "id": "ipam",
     "name": "IPAM Lite",
-    "version": "1.10.1",
+    "version": "1.10.2",
     "description": "Full IP address space management for Kea-managed AND unmanaged subnets, using everything Jen already knows: gateway, DNS and pool awareness (an address inside a DHCP pool is marked; infrastructure addresses are labelled, never \"available\"), a one-click next free address outside the pools, the devices table beside each lease, conflicts when a static address is taken by a DHCP client, per-address history, range operations, and Netbox/CSV import and export with a review step. With IPv6 on in Jen, each IPv6 subnet as a prefix: its address pools, its prefix-delegation pools and a list of what is known in it (reservations, leases, your own entries), never an address grid. Alerts on new conflicts, a JSON API for entries and next-free, and a global search provider. Replaces Netbox for simple static IP tracking.",
     "author": "Matthew Thibodeau",
     "requires_jen": "7.4.0",
@@ -242,8 +242,8 @@
         "sql": "ALTER TABLE ipam_subnets MODIFY COLUMN cidr VARCHAR(49) NOT NULL"
       }
     ],
-    "download_url": "https://github.com/ltkojak/jen-plugin-ipam/raw/v1.10.1",
-    "sha256": "fdac8d38acd5c4cf5351a5034e64900144267a87bf7c72217f3d72601b52cdf9",
+    "download_url": "https://github.com/ltkojak/jen-plugin-ipam/raw/v1.10.2",
+    "sha256": "b59f7591d9ed0c381525a2aba6a47631d2b9495bba38e97357d418a4e6ec76d7",
     "changelog_url": "https://github.com/ltkojak/jen-plugin-ipam/blob/main/CHANGELOG.md",
     "source_url": "https://github.com/ltkojak/jen-plugin-ipam",
     "plugin_api": 3
@@ -463,7 +463,7 @@
   {
     "id": "presence",
     "name": "Presence",
-    "version": "1.4.1",
+    "version": "1.4.2",
     "description": "Publishes tracked devices' online/offline state to Home Assistant (webhook), MQTT, or any HTTP endpoint, so the house can react to a phone joining or leaving. Opt-in per MAC — nothing is published for a device you haven't chosen to track.",
     "author": "Matthew Thibodeau",
     "requires_jen": "7.4.0",
@@ -507,8 +507,8 @@
         "sql": "CREATE TABLE IF NOT EXISTS pr_held (mac VARCHAR(17) NOT NULL PRIMARY KEY, held_at DATETIME NOT NULL)"
       }
     ],
-    "download_url": "https://github.com/ltkojak/jen-plugin-presence/raw/v1.4.1",
-    "sha256": "be9a55835d240a296c144fa5534f7b6c2322c1b4ab9a01e29aa02f3522168696",
+    "download_url": "https://github.com/ltkojak/jen-plugin-presence/raw/v1.4.2",
+    "sha256": "40cd501db4643117aba630bc981e2ecf35ac77bccd388f075300ca85c8dffb67",
     "changelog_url": "https://github.com/ltkojak/jen-plugin-presence/blob/main/CHANGELOG.md",
     "source_url": "https://github.com/ltkojak/jen-plugin-presence",
     "plugin_api": 3

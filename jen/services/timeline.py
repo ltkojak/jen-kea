@@ -212,7 +212,8 @@ def build_timeline(mac: str = "", ip: str = "", limit: int = 300, accessible_v4_
             kind="mac",
             device=device,
             leases4=[lease] if lease else [],
-            reservations=[reservation] if reservation else [],
+            # (Q288, MX) every row, not the first one: a global reservation is dropped for a limited caller, and one in a subnet of theirs may follow it
+            reservations=list(reservations),
         )
         authorized = __subject.authorize(subject, rule="per_object", accessible_ids=accessible_v4_ids)
         device, lease, reservation = authorized.device, authorized.lease, authorized.reservation

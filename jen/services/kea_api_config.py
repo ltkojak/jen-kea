@@ -44,6 +44,7 @@ import pathlib
 import re
 
 from jen.services import config_revisions as _rev
+from jen.services import dhcp_options as _opts
 from jen.services import kea as _kea
 from jen.services import kea_config_edit as _edit
 from jen.services import kea_host as _host
@@ -287,22 +288,94 @@ def _subnet_identity(entry: object):
     return found if isinstance(found, int) and not isinstance(found, bool) else None
 
 
-def _in_the_daemons_order(running: list, candidate: list, path: str) -> list:
-    """`candidate` with each entry beside the daemon's entry for the same identifier, when `path` is a reservation list and the two lists name the same identifiers, each once; else `candidate`
-    as it is. The lists are the same length (the caller checked).
+# (Q288, MR) The lists `config-get` returns in an order of its own, measured with `config-set` on real kea-dhcp4 and kea-dhcp6 3.0.5, 3.2.1 and 3.3.4: subnets by `id`, shared networks by `name`, pools and
+# delegated-prefix pools by the range they name, reservations by identifier, `option-data` and `option-def` grouped by option space (the order within one space is kept), and two lists that are
+# sets of strings (`interfaces-config.interfaces`, kea-dhcp6's `relay-supplied-options`). Every other list measured (client classes, hook libraries, loggers, relay addresses, the classes of a
+# pool or a subnet, `host-reservation-identifiers`, `mac-sources`) comes back as it was sent and is compared by position.
+_SET_LIST_PATHS = ("interfaces-config.interfaces", "relay-supplied-options")
+_SPACE_GROUPED_LISTS = ("option-data", "option-def")
 
-    (Q285; the pass on Q284, HL 1) A list of SUBNETS is matched by `id` the same way: Kea reports a network's subnets sorted by id, and Jen appends a subnet it moves into a network, so a move
-    into a network that holds a subnet with a higher id was compared by position, read "neither the state before it nor the change" and could never be settled."""
-    if _is_subnet_list(path):
+
+def _pool_identity(entry: object):
+    """The first and last address a pool names (`_pool_range`), or None."""
+    found = entry.get("pool") if isinstance(entry, dict) else None
+    return _pool_range(found) if isinstance(found, str) else None
+
+
+def _pd_pool_identity(entry: object):
+    """The prefix a delegated-prefix pool names, as its range, or None."""
+    if not isinstance(entry, dict):
+        return None
+    prefix, length = entry.get("prefix"), entry.get("prefix-len")
+    if not isinstance(prefix, str) or not isinstance(length, int) or isinstance(length, bool):
+        return None
+    return _pool_range(f"{prefix.strip()}/{length}")
+
+
+def _network_identity(entry: object):
+    """A shared network's `name`, or None."""
+    found = entry.get("name") if isinstance(entry, dict) else None
+    return found if isinstance(found, str) and found else None
+
+
+def _space_identities(entries: list, default: str) -> list:
+    """`(space, n)` for each option or option definition: the n-th of its option space. That is what stays the same when Kea groups such a list by space. None for an entry that is no object."""
+    seen: dict = {}
+    out: list = []
+    for entry in entries:
+        space = entry.get("space", default) if isinstance(entry, dict) else None
+        if not isinstance(space, str):
+            out.append(None)
+            continue
+        seen[space] = seen.get(space, 0) + 1
+        out.append((space, seen[space]))
+    return out
+
+
+def _identities(running: list, candidate: list, blank: str):
+    """`(the daemon's identities, the file's)` for the list at `blank` (indexes blanked), or None for a list Kea keeps in the order it was sent."""
+    key = blank.rpartition(".")[2]
+    if key in _SPACE_GROUPED_LISTS:
+        # (an entry that says no space is one of the daemon's own: `config-get` always writes the space out)
+        default = (
+            "dhcp6" if any(isinstance(e, dict) and e.get("space") == "dhcp6" for e in running + candidate) else "dhcp4"
+        )
+        return _space_identities(running, default), _space_identities(candidate, default)
+    if key == "pools":
+        identify = _pool_identity
+    elif key == "pd-pools":
+        identify = _pd_pool_identity
+    elif key == "shared-networks":
+        identify = _network_identity
+    elif _is_subnet_list(blank):
         identify = _subnet_identity
-    elif _is_reservation_list(path):
+    elif _is_reservation_list(blank):
         identify = _reservation_identity
     else:
+        return None
+    return [identify(entry) for entry in running], [identify(entry) for entry in candidate]
+
+
+def _in_the_daemons_order(running: list, candidate: list, path: str) -> list:
+    """`candidate` with each entry beside the daemon's entry for the same thing, when `path` is a list Kea returns in an order of its own and the two lists name the same things, each once; else
+    `candidate` as it is. The lists are the same length (the caller checked). Nothing inside a `user-context` or a hook library's `parameters` is touched.
+
+    (Q285; the pass on Q284, HL 1) A list of SUBNETS is matched by `id`: Kea reports a network's subnets sorted by id, and Jen appends a subnet it moves into a network, so a move
+    into a network that holds a subnet with a higher id was compared by position, read "neither the state before it nor the change" and could never be settled.
+    (Q288, MR) The same held for every other list above: a shared network added beside one whose name sorts later, a pool added below an existing one."""
+    if _kept_verbatim(path):
         return candidate
-    theirs = [identify(entry) for entry in running]
+    blank = _INDEX.sub("[]", path)
+    if any(blank == known or blank.endswith("." + known) for known in _SET_LIST_PATHS):
+        entries = running + candidate
+        same = all(isinstance(e, str) for e in entries) and sorted(running) == sorted(candidate)
+        return list(running) if same else candidate
+    found = _identities(running, candidate, blank)
+    if found is None:
+        return candidate
+    theirs, identities = found
     mine = {}
-    for entry in candidate:
-        identity = identify(entry)
+    for identity, entry in zip(identities, candidate, strict=True):
         if identity is None or identity in mine:
             return candidate
         mine[identity] = entry
@@ -343,6 +416,20 @@ def _kept_verbatim(path: str) -> bool:
     return any(part in ("user-context", "parameters") for part in _INDEX.sub("", path).split("."))
 
 
+def _same_bytes(running: dict, candidate: dict) -> bool:
+    """(Q288) Are two `option-data` entries the same bytes? Jen writes a custom option's hex in small letters and Kea answers it in capitals (3.0.5, 3.2.1 and 3.3.4)."""
+    if candidate.get("csv-format") is not False or running.get("csv-format") is not False:
+        return False
+    a, b = running.get("data"), candidate.get("data")
+    return isinstance(a, str) and isinstance(b, str) and a.upper() == b.upper()
+
+
+def _unnamed_bytes(running: dict, candidate: dict) -> bool:
+    """(Q288) Is `running` the entry `candidate` with no name? Kea keeps no name for a code it has no definition of, so the `custom-224` Jen writes beside a custom option's
+    bytes is not in `config-get` (3.0.5, 3.2.1 and 3.3.4). The code stays the identity and is compared."""
+    return "name" not in running and candidate.get("csv-format") is False and running.get("csv-format") is False
+
+
 def _walk(running: object, candidate: object, under: str | None = None, path: str = ""):
     """THE one walk (Q217 BG3 b): `None` when the configuration the daemon RUNS carries everything the candidate said, else `(path, candidate_leaf, running_leaf)` for the FIRST thing it does not -
     the path built as the walk descends (`Dhcp4.subnet4[2].pools[0].pool`; the caller prefixes the section). `config-get` returns the daemon's configuration with Kea's own defaults written out (45 keys
@@ -355,6 +442,11 @@ def _walk(running: object, candidate: object, under: str | None = None, path: st
             return (path, candidate, running)
         for k, v in candidate.items():
             here = f"{path}.{k}" if path else k
+            if under == "option-data" and (
+                (k == "data" and _same_bytes(running, candidate))
+                or (k == "name" and _unnamed_bytes(running, candidate))
+            ):
+                continue
             if k in running:
                 found = _walk(running[k], v, k, here)
                 if found is not None:
@@ -494,7 +586,17 @@ def _vector_path(blank: str, defaults: frozenset) -> str | None:
     return plain if plain != blank and plain in defaults else None
 
 
-def _is_default(path: str, value: object, defaults: frozenset, chain: tuple = ()) -> bool:
+#: nosec B104 below - Kea's spelling of "no address" in a reply, compared and never bound
+_OWN_EMPTY = {"next-server": "0.0.0.0", "server-hostname": "", "boot-file-name": "", "hostname": ""}  # nosec B104
+
+
+def _holds_its_own_boot_fields(blank: str) -> bool:
+    """Is the key at `blank` a field of a reservation or of a client class itself?"""
+    holder = blank.rpartition(".")[0]
+    return holder.endswith("[]") and (_is_reservation_list(holder[:-2]) or holder[:-2].endswith("client-classes"))
+
+
+def is_default(path: str, value: object, defaults: frozenset, chain: tuple = ()) -> bool:
     """Is a key the daemon runs and the file does not say one of Kea's own written-out defaults? (Q217 row 1 of the second pass; Q218 D1.) Its path must be in the vector AND its VALUE must be what a
     default is: an empty list, an object whose every child is itself a default, the recorded list for a list that Kea defaults to non-empty - so a populated `option-data`, `reservations`, `relay` or
     `shared-networks` deleted from the file is a difference, never "a default" - and a SCALAR only when it is the value the daemon wrote out for that path (`defaults.scalars`) or the value of the
@@ -505,10 +607,14 @@ def _is_default(path: str, value: object, defaults: frozenset, chain: tuple = ()
     if blank is None:
         return False
     if isinstance(value, dict):
-        return all(_is_default(f"{path}.{k}", v, defaults, chain + (value,)) for k, v in value.items())
+        return all(is_default(f"{path}.{k}", v, defaults, chain + (value,)) for k, v in value.items())
     if isinstance(value, list):
         return not value or getattr(defaults, "populated", {}).get(blank) == value
     key = re.split(r"[.\[\]]+", path)[-1]
+    if key in _OWN_EMPTY and _holds_its_own_boot_fields(blank):
+        # (Q288, MA) a reservation and a client class carry these fields themselves: Kea writes the empty value into each whatever the scopes above say (real kea-dhcp4 3.0.5, 3.2.1 and 3.3.4 with
+        # a `next-server` and a `boot-file-name` at the top, a PXE network), so the value is never one inherited from them
+        return _same_scalar(_OWN_EMPTY[key], value)
     lifetime = _BOUND_OF.get(key)
     if lifetime is not None:
         # (Q282, T12, T13) `config-get` writes `min-<lifetime>` and `max-<lifetime>` into a subnet, a shared network and the section, each equal to the lifetime in force there (kea-dhcp4 and kea-dhcp6 on
@@ -595,7 +701,7 @@ def _lacks(
                 continue  # (the text the file says as `comment`: see `_comment_moved`)
             if _option_key_derived(here, k, candidate):
                 continue
-            if _is_default(here, v, defaults, scope + (running,)):
+            if is_default(here, v, defaults, scope + (running,)):
                 continue
             if empties and isinstance(v, (list, dict)) and not v:
                 continue  # (Q284, S3) the settlement's question alone: an empty list or object holds nothing a change took away
@@ -1235,7 +1341,24 @@ def _api_only_guard(service: str, running: dict | None, candidate: dict) -> str:
     tls = _tls.remote_tls_paths(service)
     if sorted(_auth.referenced_tls_paths(running or {}, tls)) != sorted(_auth.referenced_tls_paths(candidate, tls)):
         return GUARD_SENTENCE
-    return ""
+    return unreported_guard(service, running, candidate)
+
+
+#: (Q288, CFG-017) Said when a configuration holds a value the daemon does not report over its API: what, why nothing is sent, and the way out
+UNREPORTED_SENTENCE = "Kea does not report the bytes of {what} over its API, so sending this configuration would replace them with nothing; nothing was sent. {way}"
+UNREPORTED_WAY_43 = "Save or delete that option on the Options page, or use File over SSH for this server (there, saving option 43 adds the definition that lets Kea report it)."
+UNREPORTED_WAY = "Kea takes no definition for that option: use File over SSH for this server."
+
+
+def unreported_guard(service: str, running: dict | None, candidate: dict | None) -> str:
+    """(Q288) `""`, or the sentence for a `candidate` whose sending would lose a value `config-get` does not report (`dhcp_options.unreported`). Asked by `apply` (through `_api_only_guard`),
+    by the change set at its Plan (nothing is written to any server) and by the transport switch before its two `config-write` calls, which put what the daemon reports over its file."""
+    family = "v6" if service == "dhcp6" else "v4"
+    lost = _opts.unreported(_section(running, service), _section(candidate, service), family)
+    if not lost:
+        return ""
+    way = UNREPORTED_WAY_43 if family == "v4" and all(code == 43 for _o, _where, code in lost) else UNREPORTED_WAY
+    return UNREPORTED_SENTENCE.format(what=_opts.lost_words(lost), way=way)
 
 
 # ── the pending record (step 3) and its reconciliation ────────────────────────────────────────────────────────────────────
@@ -1504,15 +1627,17 @@ def _set_refused_or_silent(server: dict, service: str, reply: dict, what: str) -
     return f"{_daemon_on(server, service)} refused {what} ({said})"
 
 
-def _settled(server: dict, service: str, cfg: dict | None) -> None:
+def _settled(server: dict, service: str, cfg: dict | None) -> str:
     """(Q286, KU, KA) A settlement ended a pending change on `server` (`cfg`: what the daemon runs when it was finished, None when it was removed). The change set clears the notice of the
-    change Kea never proved, and writes Jen's own list where that was owed. Best effort: it never changes what the settlement says."""
+    change Kea never proved, and writes Jen's own list where that was owed. Best effort: it never changes what the settlement says. Returns what else is to be said of it (Q288, MD 3: the
+    servers the change set put back do not have the change just finished), or ""."""
     try:
         from jen.services import kea_changeset as _cs  # lazy: the change set imports this module
 
-        _cs.settled(server, service, cfg)
+        return _cs.settled(server, service, cfg)
     except Exception as e:
         logger.warning("kea_api_config: the note of a settled change could not be updated: %s", type(e).__name__)
+        return ""
 
 
 def _reconcile_pending(
@@ -1525,6 +1650,7 @@ def _reconcile_pending(
     discard: bool = False,
     switching_to: str | None = None,
     consented: bool = False,
+    told: list | None = None,
 ) -> tuple[dict, str, bool]:
     """If Jen died between `config-set` and the verify, or a `config-set` was never answered (`noanswer`), the next change finds a `pending` row and settles it. Content only says which QUESTION to
     ask (Jen cannot compute Kea's digest, and a digest or `_carries` is the same when the set was applied and when it was refused: the module's proof rule); the answer is Kea's own, to a `config-set`
@@ -1661,7 +1787,7 @@ def _reconcile_pending(
                     f"a change of {at} is live and its file was written, but its record could not be finished - try again (the daemon runs {h1})"
                 )
                 return again, h1, False
-            _settled(server, service, again)
+            owed = _settled(server, service, again)
             _say(
                 f"a change of {at} was finished now"
                 + (
@@ -1670,6 +1796,10 @@ def _reconcile_pending(
                     else f" ({RENDERING_NOT_RECORDED.format(host=_name(server))})"
                 )
             )
+            if owed:  # (Q288, MD 3) said in the settlement's lines, and handed to a caller that shows no settlement lines of its own
+                _say(owed)
+                if told is not None:
+                    told.append(owed)
             return again, h1, True
         if wrote.get("ok"):
             _say(
@@ -1723,14 +1853,16 @@ def _stale_pending(server: dict, service: str) -> str:
     return "stale"
 
 
-def pending_block(server: dict, service: str, *, switching_to: str | None = None, consented: bool = False) -> str:
+def pending_block(
+    server: dict, service: str, *, switching_to: str | None = None, consented: bool = False, told: list | None = None
+) -> str:
     """A sentence when a pending change is on record and nothing settled it (read, reconcile: the daemon is in neither of its states, a guard of the settlement says wait, or Kea refused or did
     not answer the settlement's `config-set`); else "". `apply` refuses on it (a restore, which is the operator's way out, passes `source="restore"` and is not stopped). A DAMAGED row blocks
     with the same sentence the read gives; only `settle_pending` removes it.
 
     (Q230, AP4; Q283, lane S) A WRITER, like `_reconcile_pending` which it runs: it sends the daemon a `config-set` of the configuration it shows and, on Kea's
     success, removes the record or writes the change to the host's file and finishes its revision here. The caller holds the change lock. `switching_to` and `consented` are the switch's alone
-    (`_settlement_waits`)."""
+    (`_settlement_waits`). (Q288, MD 3) `told`, when given, receives what a settlement made here owes the operator."""
     sid = server.get("id")
     if sid is None:
         return ""
@@ -1744,7 +1876,9 @@ def pending_block(server: dict, service: str, *, switching_to: str | None = None
         cfg, digest, why = _get(server, service)
         if cfg is None:
             return f"an earlier change on {_name(server)} is unresolved and the daemon did not answer ({why})"
-        _reconcile_pending(server, service, cfg, digest, notes, switching_to=switching_to, consented=consented)
+        _reconcile_pending(
+            server, service, cfg, digest, notes, switching_to=switching_to, consented=consented, told=told
+        )
         if _rev.pending(sid, service) is None:
             return ""
     except _rev.RevisionStoreUnreadable:
@@ -1898,6 +2032,18 @@ def _after_a_set_failure(
         said = f"{said} {LEASE_CLEANUP_SENTENCE}"
     if before_cfg is not None:
         if _undo(server, service, before_cfg, expect_hash):
+            gone = unreported_guard(
+                service, before_cfg, before_cfg
+            )  # (Q288) only a change that replaced them gets here
+            if gone:
+                family = "v6" if service == "dhcp6" else "v4"
+                what = _opts.lost_words(_opts.unreported(*[_section(before_cfg, service)] * 2, family))
+                return _result(
+                    False,
+                    "set-failed",
+                    f"{said}. Kea refused the change; Jen applied the previous configuration again, without the bytes of {what}, which Kea had not reported: "
+                    "restart Kea on that host, which reloads its file.",
+                )
             return _result(
                 False, "set-failed", f"{said}. Kea refused the change; Jen applied the previous configuration again."
             )
@@ -1965,7 +2111,7 @@ def _after_a_set_without_an_answer(server: dict, service: str, expect_hash: str,
                 "The record of the change stays, and Settle it now will not finish it: restore the revision you want from Config history, which puts it in place"
             )
         elif reply.get("stopped") == "unread":
-            what = f"Jen does not know what the daemon runs now, so nothing more was sent. {kept}"
+            what = f"Jen does not know what the daemon runs now. {kept}"  # (Q288, MU 10) the sentence before it says that nothing more was sent
         else:
             what = f"The daemon could not be read afterward. {kept}"
         return _unproved(
@@ -2090,20 +2236,23 @@ def apply(
             waiting = ""
             if superseded is not None and _row_age_seconds(superseded) < PENDING_SETTLE_SECONDS:
                 waiting = f" (it is not {PENDING_SETTLE_SECONDS} s old yet: {_young_words(superseded)})"  # (Q286, KC)
-            return _unproved(
+            return _unproved(  # (Q288, MD2) in all three of these nothing of the restore was sent
                 "unverified",
                 f"settle the unresolved change on {_name(server)} first - Settle it now on its Write mode card{waiting}",
+                sent=False,
             )
         if stale == "unprovable":
             return _unproved(
                 "unverified",
                 f"an earlier change on {_name(server)} is live and its file cannot be proved: "
                 + NO_PLANNED_SENTENCE.format(host=server.get("name") or server.get("ssh_host") or "the host"),
+                sent=False,
             )
         if stale == "unknown":
             return _unproved(
                 "unverified",
                 f"an earlier change on {_name(server)} is unresolved and the daemon did not answer, so a restore cannot be placed over it",
+                sent=False,
             )
         if stale != "stale":
             superseded = None
@@ -2199,11 +2348,22 @@ def apply(
                 )
             )
 
+    def _stays(outcome: dict, *, written: bool) -> dict:
+        """(Q288, LZ; the pass on Q286) An outcome that leaves this change's record on file says so: the change set names such a target NOT PROVED and the settlement that removes the record ends the
+        notice (`kea_changeset.settled`). The record decides, not the step the change stopped at. `file_untouched` says no `config-write` was sent, so the file does not hold the change."""
+        if pending_id is not None:
+            outcome["record_stays"] = True
+            if not written:
+                outcome["file_untouched"] = True
+        return outcome
+
     def _drop_pending(outcome: dict) -> dict:
         # (Q223, AH12) a `discard` that answers False leaves a `pending` row behind a result that says nothing was sent: the result says so (the next change's `pending_block`, or
         # `settle_pending`, removes it on Kea's answer to a set of its own configuration when the daemon runs the state before it)
         if pending_id is not None and not _rev.discard(pending_id):
             outcome["detail"] = str(outcome.get("detail") or "") + UNDROPPED
+            if outcome.get("needs_hands"):
+                _stays(outcome, written=False)
         elif superseded is not None:
             # (Q284, S7; the pass on Q283, reader C's C9) a restore that did not take leaves the record it was placed over as it found it: `_stale_pending` marked that record `damaged` so that
             # the restore's own could be written, and the daemon still shows what it showed. The same row is `pending` again (`finish` rewrites the source of that row and nothing else)
@@ -2236,8 +2396,9 @@ def apply(
         )  # (Q224, AJ19) a set that answers no digest is proved by CONTENT at (7), as a set with no answer is: a digest read in a second call is a different instant
         h1 = answered or _hash_again(server, service)
         if not h1:
-            return _unproved(
-                "unverified", f"{_name(server)} accepted the change but returned no digest; it may be live"
+            return _stays(
+                _unproved("unverified", f"{_name(server)} accepted the change but returned no digest; it may be live"),
+                written=False,
             )
     elif _answered(reply):
         outcome = _after_a_set_failure(server, service, expect_hash or now, reply, before_cfg)
@@ -2249,23 +2410,27 @@ def apply(
                 + "; the record of the earlier change stays and is settled when Kea accepts a configuration again"
             )
             return _drop_pending(outcome)
-        return outcome if outcome.get("needs_hands") else _drop_pending(outcome)
+        if not outcome.get("needs_hands"):
+            return _drop_pending(outcome)
+        outcome["refused"] = True  # Kea refused this change: the change set keeps its by-hand line
+        return _stays(outcome, written=False)
     else:
         # (Q283, D2) never answered: the pending row STAYS. `_reconcile_pending` settles it later, and only on Kea's own ANSWER to a `config-set` it sends then (the daemon's own
         # configuration when the daemon shows the digest before this change, this candidate when the daemon carries it): content never closes this row
-        return _after_a_set_without_an_answer(server, service, expect_hash or now, reply)
+        return _stays(_after_a_set_without_an_answer(server, service, expect_hash or now, reply), written=False)
 
     if _has_ssh(
         server
     ):  # (6) the file `config-write` is about to replace is still the one the Plan proved (or Jen's own rendering): else an edit the daemon never loaded
         refusal, _proof = _ask_the_file(server, service, planned_sha=planned_sha)
         if refusal is not None:
-            return _unproved(  # the daemon took the change and the file waits: nothing is undone, and the pending row STAYS - `_reconcile_pending` settles it (Kea is asked with a set first)
+            refused = _unproved(  # the daemon took the change and the file waits: nothing is undone, and the pending row STAYS - `_reconcile_pending` settles it (Kea is asked with a set first)
                 "unverified",
                 f"live in the daemon on {_name(server)}, not yet in its file: {refusal.get('detail')}; the record of the change stays",
                 before_hash=expect_hash or now,
                 after_hash=h1,
             )
+            return _stays(refused, written=False)
     wrote, wrote_ok, maybe_written = _write_with_retries(server, service)  # (6)
     unwritten = ""
     if not wrote_ok:
@@ -2275,18 +2440,12 @@ def apply(
             )  # BB9 a: a fleet does not undo the same change on every edit; cleared only by evidence
             proved_back = _undo(server, service, before_cfg, expect_hash or now)
             if proved_back and maybe_written:
-                return _unproved(
-                    "write-failed",
-                    f"{_text(wrote) or 'config-write was refused'}; an earlier attempt got no answer and may have written the file, so it may carry a change the daemon no longer runs",
-                    after_hash=h1,
-                )
+                said = f"{_text(wrote) or 'config-write was refused'}; an earlier attempt got no answer and may have written the file, so it may carry a change the daemon no longer runs"
+                return _stays(_unproved("write-failed", said, after_hash=h1), written=True)
             if proved_back:
                 return _drop_pending(_result(False, "write-failed", _text(wrote) or "config-write was refused"))
-            return _unproved(
-                "write-failed",
-                f"{_text(wrote) or 'config-write was refused'}; the change could not be proved undone - the daemon may run it without the file carrying it",
-                after_hash=h1,
-            )
+            said = f"{_text(wrote) or 'config-write was refused'}; the change could not be proved undone - the daemon may run it without the file carrying it"
+            return _stays(_unproved("write-failed", said, after_hash=h1), written=maybe_written)
         unwritten = "the file may not carry this change"
 
     got, digest, why = _get_again(
@@ -2301,12 +2460,13 @@ def apply(
                 if digest != h1
                 else f"its configuration does not carry what was sent ({first_difference(_section(got, service), _section(cfg, service))})"
             )
-        return _unproved(
+        unconfirmed = _unproved(
             "unverified",
             f"{_name(server)} did not confirm the change ({why}); the daemon's own answer is the record and nothing was undone",
             before_hash=expect_hash or now,
             after_hash=digest,
         )
+        return _stays(unconfirmed, written=True)
 
     raw_sha = None
     note = ""
@@ -2321,15 +2481,16 @@ def apply(
             or not file_in_daemon(file_cfg, got, service)
             or bool(unwritten and planned_sha and raw_sha == planned_sha)
         ):  # Kea's own rendering carries everything the daemon runs (Q219, Decided 16); a write that may not have run and a file that is still the one the Plan proved did not take it
-            return _unproved(
+            differs = _unproved(
                 "unverified",
                 f"the file on {_name(server)} does not carry what the daemon runs"
                 + (f" ({unwritten})" if unwritten else ""),
                 before_hash=expect_hash or now,
                 after_hash=h1,
             )
+            return _stays(differs, written=True)
     elif unwritten:
-        return _unproved("unverified", f"{_name(server)}: {unwritten}", after_hash=h1)
+        return _stays(_unproved("unverified", f"{_name(server)}: {unwritten}", after_hash=h1), written=True)
 
     finished = True
     if pending_id is not None:  # (9)
@@ -2346,12 +2507,13 @@ def apply(
         note = (note + "; " if note else "") + RENDERING_NOT_RECORDED.format(host=_name(server))
     if not finished:
         # (Q218 BH2 c) the pending row is the ONE record of what the daemon runs: it is not discarded, and the change is not "ok" - the next change, or Settle it now, finishes it on Kea's answer to a `config-set` of it (`_reconcile_pending`)
-        return _unproved(
+        open_row = _unproved(
             "unverified",
             "the change is live and its file written, but its record could not be finished; the next change, or Settle it now, asks Kea to apply its own configuration again and finishes the record when Kea accepts it",
             before_hash=expect_hash or now,
             after_hash=h1,
         )
+        return _stays(open_row, written=True)
     return _result(True, "ok", sha256=h1, **({"note": note} if note else {}))
 
 
@@ -2662,6 +2824,29 @@ def probe_gate(server: dict, source: str = "jen", service: str = "dhcp4") -> str
     server added through Settings with `api` written by the save route therefore cannot be written to until its operator has read the probe's facts once: the probe is a click, the facts are the gate.
     A READ (Q221, AE8): a settings read and pure rules - it never asks Kea or a host and never writes the stored result, because every page that prints the badge derives it from this. The write path
     refreshes a stored fact before it asks (`refresh_if_stale`), and the file itself is judged live, there, by `file_proof`."""
+    again = check_again(server, service)
+    if again:
+        return again
+    stored = stored_probe(server.get("id"), **_for(service))
+    who = _who(server, service)
+    if not stored.get("consented_at"):
+        return f"changes over the API to {who} have not been allowed yet - read the facts and allow them from the server's card"
+    # the consent on record covers the facts it was given for; a stored result from before the consents were recorded (7.0.0-beta.1) counts as having been given all of them
+    given = stored.get("consents", LEGACY_CONSENTS)
+    uncovered = consent_allowed(who, stored, given, has_ssh=_has_ssh(server), strict=False)
+    if uncovered:
+        prefix = f"{who}: "
+        return (
+            uncovered[len(prefix) :] if uncovered.startswith(prefix) else uncovered
+        )  # (the caller names the server: "❌ kea-d: ...")
+    return (
+        "" if source in ("rollback", "restore") else refusal_sentence(server, **_for(service))
+    )  # a rollback puts back a change that DID stand on this server, and a restore is the way out of a REFUSED write (Q216 AA14, Q219 BI2 d): a remembered refusal must not stop either. A restart of Kea (or a reload of its configuration) is the way out of an UNLOADED edit - the attention note names which
+
+
+def check_again(server: dict, service: str = "dhcp4") -> str:
+    """The first of `probe_gate`'s sentences that only a readiness check answers: there is no stored result, it names another Kea or none, its time cannot be true or is older than a week, or the
+    daemon could not be read when it ran. "" when the stored result is current."""
     stored = stored_probe(server.get("id"), **_for(service))
     who, again, first = (
         _who(server, service),
@@ -2688,19 +2873,7 @@ def probe_gate(server: dict, source: str = "jen", service: str = "dhcp4") -> str
         return f"the last check of {who} is older than {PROBE_MAX_AGE_DAYS} days - {again}"
     if not stored.get("config_api"):
         return f"the daemon on {who} could not be read over its API at the last check - {again}"
-    if not stored.get("consented_at"):
-        return f"changes over the API to {who} have not been allowed yet - read the facts and allow them from the server's card"
-    # the consent on record covers the facts it was given for; a stored result from before the consents were recorded (7.0.0-beta.1) counts as having been given all of them
-    given = stored.get("consents", LEGACY_CONSENTS)
-    uncovered = consent_allowed(who, stored, given, has_ssh=_has_ssh(server), strict=False)
-    if uncovered:
-        prefix = f"{who}: "
-        return (
-            uncovered[len(prefix) :] if uncovered.startswith(prefix) else uncovered
-        )  # (the caller names the server: "❌ kea-d: ...")
-    return (
-        "" if source in ("rollback", "restore") else refusal_sentence(server, **_for(service))
-    )  # a rollback puts back a change that DID stand on this server, and a restore is the way out of a REFUSED write (Q216 AA14, Q219 BI2 d): a remembered refusal must not stop either. A restart of Kea (or a reload of its configuration) is the way out of an UNLOADED edit - the attention note names which
+    return ""
 
 
 def refusal_sentence(server: dict, service: str = "dhcp4") -> str:

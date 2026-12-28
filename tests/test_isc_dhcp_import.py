@@ -297,11 +297,16 @@ class TestParseFixture:
             ("line 189", "dhcp-client-identifier"),
             ("line 194", "deny booting"),
             ("line 200", "token-ring"),
-            ("line 205", "per-host `filename`"),
         ],
     )
     def test_host_shapes_that_cannot_map_warn_with_their_line(self, plan, line, fragment):
         assert _has(plan, line, fragment)
+
+    def test_a_hosts_filename_is_on_its_reservation(self, plan):
+        # (Q288, MB) line 205 used to say "per-host `filename` is not imported"; a Kea reservation has `boot-file-name`
+        res = {r.ip: r for r in _scope(plan, "10.0.2.0").reservations}
+        assert res["10.0.2.6"].boot_file == "special.kpxe"
+        assert not [w for w in plan.warnings if "per-host `filename`" in w]
 
     def test_classes(self, plan):
         by_name = {p.name: p for p in plan.global_classes}

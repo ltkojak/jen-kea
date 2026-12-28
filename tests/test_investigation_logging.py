@@ -1232,15 +1232,27 @@ class TestEveryStateWriteIsChecked:
     def test_the_db_failing_at_the_pending_write_and_the_revert_failing_too_says_where_the_marker_is(self, world):
         kea = world.daemons[1]
         kea.fail_writes_after = 1
+        kea.host_restore_fails = True  # (Q288, ME) nor can the Kea host's own restore put it back
         world.db["fails"] = self._pending_write
         out = inv.turn_on(world.servers[0], 5)
         assert out["ok"] is False and "config-reload" not in kea.calls
         assert any("could not be put back" in line and "ten-minute scan" in line for line in out["lines"])
         assert ed.investigation_marker(kea.file), "the file still carries the marker; the full scan adopts it"
-        world.db["fails"], kea.fail_writes_after = None, None
+        world.db["fails"], kea.fail_writes_after, kea.host_restore_fails = None, None, False
         out = inv.sweep(now=NOW, full=True)
         assert out["adopted"] == ["kea-a"], "indexed by the full scan, which reads the file"
         assert inv.sweep(now=NOW + timedelta(minutes=6))["restored"] == ["kea-a"]
+
+    def test_me__a_revert_that_fails_is_finished_by_the_kea_host_and_says_so(self, world):
+        """(Q288, ME) Jen could not record the session and could not put the file back; the host it had armed does it, and the message does not say otherwise."""
+        kea = world.daemons[1]
+        original = copy.deepcopy(kea.file)
+        kea.fail_writes_after = 1
+        world.db["fails"] = self._pending_write
+        out = inv.turn_on(world.servers[0], 5)
+        assert out["ok"] is False and kea.file == original and kea.helper_state["restored_at"]
+        assert any("the Kea host did" in line for line in out["lines"]), out
+        assert not any("could not be put back" in line for line in out["lines"]), out
 
     def test_the_db_failing_after_the_activation_turns_logging_off_again(self, world):
         kea = world.daemons[1]

@@ -628,6 +628,8 @@ def history(world6):
     """lease6_history rows: subnet 10 recorded its pools (peak 40 of 250 addresses, 6 of 16 prefixes), 11 recorded none (rows from before Q278)."""
     with jen_db() as db, db.cursor() as cur:
         cur.execute("DELETE FROM lease6_history")
+        # (Q288) and the IPv4 history: an earlier file's rows put the IPv4 "Scale to Pool" box on the page two of these tests say has none
+        cur.execute("DELETE FROM lease_history")
         for used_na, used_pd in ((10, 2), (40, 6), (25, 3)):
             cur.execute(
                 "INSERT INTO lease6_history (subnet_id, active_na, active_ta, active_pd, reserved_na, reserved_pd, pool_na, pool_pd, used_na, used_pd) "

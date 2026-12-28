@@ -268,7 +268,7 @@ A hostname that more than one client currently uses shows every match you may se
 Explain — reachable at **Network → Explain**, or as the Investigate page's Explain tab. Give it a MAC (and, if you have them, the vendor class, user class, hostname, client id, relay ids or giaddr the client sends) and Jen walks the decision Kea makes, step by step:
 
 1. **Subnet selection** — the subnet you chose, or the lease's / a reservation's; a giaddr is checked against the subnet's relay addresses and range.
-2. **Reservation** — by MAC or client id, in this subnet or globally when the subnet allows global reservations. This decides KNOWN / UNKNOWN.
+2. **Reservation** — by MAC or client id, in this subnet or globally when the subnet allows global reservations. This decides KNOWN / UNKNOWN. An account limited to some subnets does not read global reservations, and Explain says so where one could change the answer.
 3. **Client classes** — every class in config order, with *matched*, *no*, *undecided* (an input you didn't supply, named) or *not evaluable*. Jen evaluates exactly the expressions its own rule builder writes; anything else is shown verbatim rather than guessed.
 4. **Subnet guards** — which subnets in the shared network the client is allowed into.
 5. **Pools and address** — the reserved address, else the current lease (renewed), else the first pool whose guard classes are satisfied.

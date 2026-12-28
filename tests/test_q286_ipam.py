@@ -341,7 +341,9 @@ class TestOneClientByMacAndByDuid:
         assert not [1 for _k, kw in announced["alerts"] if kw.get("ip") == self.TV]
 
     def test_kz_control_another_clients_mac_with_a_lease_that_ties_it_is_refused(self, pclient, db, v6):
-        _insert_lease6(db, self.TV, DUID_TV, S6_MINE, "tv", mac=self.MAC.replace(":", ""))
+        # the lease's MAC is one Kea learned from somewhere else than the DUID (DUID_TV holds ...:b2), so it is a second fact
+        # about the client (1.10.2, ML: a MAC that is only the DUID's says nothing of the client's other interfaces)
+        _insert_lease6(db, self.TV, DUID_TV, S6_MINE, "tv", mac="525400285042")
         _caller(pclient, db, "superadmin")
         page = _save(pclient, ip=self.TV, mac="52:54:00:99:99:99").get_data(as_text=True)
         assert "is a Kea reservation" in page and _entries(db) == {}

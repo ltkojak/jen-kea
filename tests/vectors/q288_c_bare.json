@@ -1,0 +1,3194 @@
+{
+ "_about": "(Q288, MA) Every kind of object written BARE (`sent`) and what real kea-dhcp4 and kea-dhcp6 (3.0.5, 3.2.1, 3.3.4) answered to config-get (`got`); the dhcp4 documents are a PXE network (next-server, boot-file-name and server-hostname at the top). No secret in them.",
+ "dhcp4 3.0": {
+  "got": {
+   "allocator": "iterative",
+   "authoritative": false,
+   "boot-file-name": "boot.efi",
+   "cache-threshold": 0.25,
+   "calculate-tee-times": false,
+   "client-classes": [
+    {
+     "boot-file-name": "",
+     "name": "bare",
+     "next-server": "0.0.0.0",
+     "option-data": [],
+     "option-def": [],
+     "server-hostname": ""
+    },
+    {
+     "boot-file-name": "",
+     "name": "tested",
+     "next-server": "0.0.0.0",
+     "option-data": [],
+     "option-def": [],
+     "server-hostname": "",
+     "test": "option[60].exists"
+    },
+    {
+     "boot-file-name": "",
+     "name": "opts",
+     "next-server": "0.0.0.0",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 6,
+       "csv-format": true,
+       "data": "10.0.0.2",
+       "name": "domain-name-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      }
+     ],
+     "option-def": [],
+     "server-hostname": "",
+     "test": "option[61].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea4.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "ddns-conflict-resolution-mode": "check-with-dhcid",
+   "ddns-generated-prefix": "myhost",
+   "ddns-override-client-update": false,
+   "ddns-override-no-update": false,
+   "ddns-qualifying-suffix": "",
+   "ddns-replace-client-name": "never",
+   "ddns-send-updates": true,
+   "ddns-update-on-renew": false,
+   "decline-probation-period": 86400,
+   "dhcp-ddns": {
+    "enable-updates": false,
+    "max-queue-size": 1024,
+    "ncr-format": "JSON",
+    "ncr-protocol": "UDP",
+    "sender-ip": "0.0.0.0",
+    "sender-port": 0,
+    "server-ip": "127.0.0.1",
+    "server-port": 53001
+   },
+   "dhcp-queue-control": {
+    "capacity": 64,
+    "enable-queue": false,
+    "queue-type": "kea-ring4"
+   },
+   "dhcp4o6-port": 0,
+   "early-global-reservations-lookup": false,
+   "echo-client-id": true,
+   "expired-leases-processing": {
+    "flush-reclaimed-timer-wait-time": 25,
+    "hold-reclaimed-time": 3600,
+    "max-reclaim-leases": 100,
+    "max-reclaim-time": 250,
+    "reclaim-timer-wait-time": 10,
+    "unwarned-reclaim-cycles": 5
+   },
+   "hooks-libraries": [],
+   "host-reservation-identifiers": [
+    "hw-address",
+    "duid",
+    "circuit-id",
+    "client-id"
+   ],
+   "hostname-char-replacement": "",
+   "hostname-char-set": "[^A-Za-z0-9.-]",
+   "interfaces-config": {
+    "interfaces": [],
+    "re-detect": true
+   },
+   "ip-reservations-unique": true,
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "debuglevel": 0,
+     "name": "kea-dhcp4",
+     "severity": "INFO"
+    }
+   ],
+   "match-client-id": true,
+   "multi-threading": {
+    "enable-multi-threading": true,
+    "packet-queue-size": 64,
+    "thread-pool-size": 0
+   },
+   "next-server": "10.0.0.5",
+   "option-data": [
+    {
+     "always-send": false,
+     "code": 6,
+     "csv-format": true,
+     "data": "10.0.0.2",
+     "name": "domain-name-servers",
+     "never-send": false,
+     "space": "dhcp4"
+    }
+   ],
+   "option-def": [
+    {
+     "array": false,
+     "code": 250,
+     "encapsulate": "",
+     "name": "zz-opt",
+     "record-types": "",
+     "space": "dhcp4",
+     "type": "string"
+    }
+   ],
+   "parked-packet-limit": 256,
+   "reservations": [
+    {
+     "boot-file-name": "",
+     "client-classes": [],
+     "hostname": "",
+     "hw-address": "0a:00:00:00:00:01",
+     "next-server": "0.0.0.0",
+     "option-data": [],
+     "server-hostname": ""
+    },
+    {
+     "boot-file-name": "",
+     "client-classes": [],
+     "hostname": "",
+     "hw-address": "0a:00:00:00:00:02",
+     "next-server": "0.0.0.0",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 6,
+       "csv-format": true,
+       "data": "10.0.0.2",
+       "name": "domain-name-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      }
+     ],
+     "server-hostname": ""
+    }
+   ],
+   "reservations-global": false,
+   "reservations-in-subnet": true,
+   "reservations-lookup-first": false,
+   "reservations-out-of-pool": false,
+   "sanity-checks": {
+    "extended-info-checks": "fix",
+    "lease-checks": "warn"
+   },
+   "server-hostname": "tftp.example.com",
+   "server-tag": "",
+   "shared-networks": [
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "n1",
+     "option-data": [],
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet4": [
+      {
+       "4o6-interface": "",
+       "4o6-interface-id": "",
+       "4o6-subnet": "",
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": false,
+       "id": 3,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "10.3.0.0/24",
+       "t1-percent": 0.5,
+       "t2-percent": 0.875,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "n2",
+     "option-data": [],
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet4": [
+      {
+       "4o6-interface": "",
+       "4o6-interface-id": "",
+       "4o6-subnet": "",
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": false,
+       "id": 4,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pools": [
+        {
+         "option-data": [],
+         "pool": "10.4.0.10-10.4.0.20"
+        }
+       ],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [
+        {
+         "boot-file-name": "",
+         "client-classes": [],
+         "hostname": "",
+         "hw-address": "0a:00:00:00:00:05",
+         "next-server": "0.0.0.0",
+         "option-data": [],
+         "server-hostname": ""
+        },
+        {
+         "boot-file-name": "",
+         "client-classes": [],
+         "hostname": "",
+         "hw-address": "0a:00:00:00:00:06",
+         "next-server": "0.0.0.0",
+         "option-data": [
+          {
+           "always-send": false,
+           "code": 6,
+           "csv-format": true,
+           "data": "10.0.0.2",
+           "name": "domain-name-servers",
+           "never-send": false,
+           "space": "dhcp4"
+          }
+         ],
+         "server-hostname": ""
+        }
+       ],
+       "store-extended-info": false,
+       "subnet": "10.4.0.0/24",
+       "t1-percent": 0.5,
+       "t2-percent": 0.875,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    }
+   ],
+   "stash-agent-options": false,
+   "statistic-default-sample-age": 0,
+   "statistic-default-sample-count": 20,
+   "store-extended-info": false,
+   "subnet4": [
+    {
+     "4o6-interface": "",
+     "4o6-interface-id": "",
+     "4o6-subnet": "",
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "id": 1,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [],
+     "pools": [],
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [],
+     "store-extended-info": false,
+     "subnet": "10.1.0.0/24",
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    },
+    {
+     "4o6-interface": "",
+     "4o6-interface-id": "",
+     "4o6-subnet": "",
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "id": 2,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [],
+     "pools": [
+      {
+       "option-data": [],
+       "pool": "10.2.0.10-10.2.0.20"
+      }
+     ],
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [
+      {
+       "boot-file-name": "",
+       "client-classes": [],
+       "hostname": "",
+       "hw-address": "0a:00:00:00:00:03",
+       "next-server": "0.0.0.0",
+       "option-data": [],
+       "server-hostname": ""
+      },
+      {
+       "boot-file-name": "",
+       "client-classes": [],
+       "hostname": "",
+       "hw-address": "0a:00:00:00:00:04",
+       "next-server": "0.0.0.0",
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 6,
+         "csv-format": true,
+         "data": "10.0.0.2",
+         "name": "domain-name-servers",
+         "never-send": false,
+         "space": "dhcp4"
+        }
+       ],
+       "server-hostname": ""
+      }
+     ],
+     "store-extended-info": false,
+     "subnet": "10.2.0.0/24",
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    }
+   ],
+   "t1-percent": 0.5,
+   "t2-percent": 0.875,
+   "valid-lifetime": 7200
+  },
+  "sent": {
+   "boot-file-name": "boot.efi",
+   "client-classes": [
+    {
+     "name": "bare"
+    },
+    {
+     "name": "tested",
+     "test": "option[60].exists"
+    },
+    {
+     "name": "opts",
+     "option-data": [
+      {
+       "code": 6,
+       "data": "10.0.0.2"
+      }
+     ],
+     "test": "option[61].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea4.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "dhcp-ddns": {
+    "enable-updates": false
+   },
+   "interfaces-config": {
+    "interfaces": []
+   },
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "name": "kea-dhcp4",
+     "severity": "INFO"
+    }
+   ],
+   "next-server": "10.0.0.5",
+   "option-data": [
+    {
+     "code": 6,
+     "data": "10.0.0.2"
+    }
+   ],
+   "option-def": [
+    {
+     "code": 250,
+     "name": "zz-opt",
+     "space": "dhcp4",
+     "type": "string"
+    }
+   ],
+   "reservations": [
+    {
+     "hw-address": "0a:00:00:00:00:01"
+    },
+    {
+     "hw-address": "0a:00:00:00:00:02",
+     "option-data": [
+      {
+       "code": 6,
+       "data": "10.0.0.2"
+      }
+     ]
+    }
+   ],
+   "server-hostname": "tftp.example.com",
+   "shared-networks": [
+    {
+     "name": "n1",
+     "subnet4": [
+      {
+       "id": 3,
+       "subnet": "10.3.0.0/24"
+      }
+     ]
+    },
+    {
+     "name": "n2",
+     "subnet4": [
+      {
+       "id": 4,
+       "pools": [
+        {
+         "pool": "10.4.0.10 - 10.4.0.20"
+        }
+       ],
+       "reservations": [
+        {
+         "hw-address": "0a:00:00:00:00:05"
+        },
+        {
+         "hw-address": "0a:00:00:00:00:06",
+         "option-data": [
+          {
+           "code": 6,
+           "data": "10.0.0.2"
+          }
+         ]
+        }
+       ],
+       "subnet": "10.4.0.0/24"
+      }
+     ]
+    }
+   ],
+   "subnet4": [
+    {
+     "id": 1,
+     "subnet": "10.1.0.0/24"
+    },
+    {
+     "id": 2,
+     "pools": [
+      {
+       "pool": "10.2.0.10 - 10.2.0.20"
+      }
+     ],
+     "reservations": [
+      {
+       "hw-address": "0a:00:00:00:00:03"
+      },
+      {
+       "hw-address": "0a:00:00:00:00:04",
+       "option-data": [
+        {
+         "code": 6,
+         "data": "10.0.0.2"
+        }
+       ]
+      }
+     ],
+     "subnet": "10.2.0.0/24"
+    }
+   ]
+  }
+ },
+ "dhcp4 3.2": {
+  "got": {
+   "allocator": "iterative",
+   "authoritative": false,
+   "boot-file-name": "boot.efi",
+   "cache-threshold": 0.25,
+   "calculate-tee-times": false,
+   "client-classes": [
+    {
+     "boot-file-name": "",
+     "name": "bare",
+     "next-server": "0.0.0.0",
+     "option-data": [],
+     "option-def": [],
+     "server-hostname": ""
+    },
+    {
+     "boot-file-name": "",
+     "name": "tested",
+     "next-server": "0.0.0.0",
+     "option-data": [],
+     "option-def": [],
+     "server-hostname": "",
+     "test": "option[60].exists"
+    },
+    {
+     "boot-file-name": "",
+     "name": "opts",
+     "next-server": "0.0.0.0",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 6,
+       "csv-format": true,
+       "data": "10.0.0.2",
+       "name": "domain-name-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      }
+     ],
+     "option-def": [],
+     "server-hostname": "",
+     "test": "option[61].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea4.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "ddns-conflict-resolution-mode": "check-with-dhcid",
+   "ddns-generated-prefix": "myhost",
+   "ddns-override-client-update": false,
+   "ddns-override-no-update": false,
+   "ddns-qualifying-suffix": "",
+   "ddns-replace-client-name": "never",
+   "ddns-send-updates": true,
+   "ddns-update-on-renew": false,
+   "decline-probation-period": 86400,
+   "dhcp-ddns": {
+    "enable-updates": false,
+    "max-queue-size": 1024,
+    "ncr-format": "JSON",
+    "ncr-protocol": "UDP",
+    "sender-ip": "0.0.0.0",
+    "sender-port": 0,
+    "server-ip": "127.0.0.1",
+    "server-port": 53001
+   },
+   "dhcp-queue-control": {
+    "capacity": 64,
+    "enable-queue": false,
+    "queue-type": "kea-ring4"
+   },
+   "dhcp4o6-port": 0,
+   "early-global-reservations-lookup": false,
+   "echo-client-id": true,
+   "expired-leases-processing": {
+    "flush-reclaimed-timer-wait-time": 25,
+    "hold-reclaimed-time": 3600,
+    "max-reclaim-leases": 100,
+    "max-reclaim-time": 250,
+    "reclaim-timer-wait-time": 10,
+    "unwarned-reclaim-cycles": 5
+   },
+   "hooks-libraries": [],
+   "host-reservation-identifiers": [
+    "hw-address",
+    "duid",
+    "circuit-id",
+    "client-id"
+   ],
+   "hostname-char-replacement": "",
+   "hostname-char-set": "[^A-Za-z0-9.-]",
+   "interfaces-config": {
+    "interfaces": [],
+    "re-detect": true
+   },
+   "ip-reservations-unique": true,
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "debuglevel": 0,
+     "name": "kea-dhcp4",
+     "severity": "INFO"
+    }
+   ],
+   "match-client-id": true,
+   "multi-threading": {
+    "enable-multi-threading": true,
+    "packet-queue-size": 64,
+    "thread-pool-size": 0
+   },
+   "next-server": "10.0.0.5",
+   "option-data": [
+    {
+     "always-send": false,
+     "code": 6,
+     "csv-format": true,
+     "data": "10.0.0.2",
+     "name": "domain-name-servers",
+     "never-send": false,
+     "space": "dhcp4"
+    }
+   ],
+   "option-def": [
+    {
+     "array": false,
+     "code": 250,
+     "encapsulate": "",
+     "name": "zz-opt",
+     "record-types": "",
+     "space": "dhcp4",
+     "type": "string"
+    }
+   ],
+   "parked-packet-limit": 256,
+   "reservations": [
+    {
+     "boot-file-name": "",
+     "client-classes": [],
+     "hostname": "",
+     "hw-address": "0a:00:00:00:00:01",
+     "next-server": "0.0.0.0",
+     "option-data": [],
+     "server-hostname": ""
+    },
+    {
+     "boot-file-name": "",
+     "client-classes": [],
+     "hostname": "",
+     "hw-address": "0a:00:00:00:00:02",
+     "next-server": "0.0.0.0",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 6,
+       "csv-format": true,
+       "data": "10.0.0.2",
+       "name": "domain-name-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      }
+     ],
+     "server-hostname": ""
+    }
+   ],
+   "reservations-global": false,
+   "reservations-in-subnet": true,
+   "reservations-lookup-first": false,
+   "reservations-out-of-pool": false,
+   "sanity-checks": {
+    "extended-info-checks": "fix",
+    "lease-checks": "warn"
+   },
+   "server-hostname": "tftp.example.com",
+   "server-tag": "",
+   "shared-networks": [
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "n1",
+     "option-data": [],
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet4": [
+      {
+       "4o6-interface": "",
+       "4o6-interface-id": "",
+       "4o6-subnet": "",
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": false,
+       "id": 3,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "10.3.0.0/24",
+       "t1-percent": 0.5,
+       "t2-percent": 0.875,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "n2",
+     "option-data": [],
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet4": [
+      {
+       "4o6-interface": "",
+       "4o6-interface-id": "",
+       "4o6-subnet": "",
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": false,
+       "id": 4,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pools": [
+        {
+         "option-data": [],
+         "pool": "10.4.0.10-10.4.0.20"
+        }
+       ],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [
+        {
+         "boot-file-name": "",
+         "client-classes": [],
+         "hostname": "",
+         "hw-address": "0a:00:00:00:00:05",
+         "next-server": "0.0.0.0",
+         "option-data": [],
+         "server-hostname": ""
+        },
+        {
+         "boot-file-name": "",
+         "client-classes": [],
+         "hostname": "",
+         "hw-address": "0a:00:00:00:00:06",
+         "next-server": "0.0.0.0",
+         "option-data": [
+          {
+           "always-send": false,
+           "code": 6,
+           "csv-format": true,
+           "data": "10.0.0.2",
+           "name": "domain-name-servers",
+           "never-send": false,
+           "space": "dhcp4"
+          }
+         ],
+         "server-hostname": ""
+        }
+       ],
+       "store-extended-info": false,
+       "subnet": "10.4.0.0/24",
+       "t1-percent": 0.5,
+       "t2-percent": 0.875,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    }
+   ],
+   "stash-agent-options": false,
+   "statistic-default-sample-age": 0,
+   "statistic-default-sample-count": 20,
+   "store-extended-info": false,
+   "subnet4": [
+    {
+     "4o6-interface": "",
+     "4o6-interface-id": "",
+     "4o6-subnet": "",
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "id": 1,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [],
+     "pools": [],
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [],
+     "store-extended-info": false,
+     "subnet": "10.1.0.0/24",
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    },
+    {
+     "4o6-interface": "",
+     "4o6-interface-id": "",
+     "4o6-subnet": "",
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "id": 2,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [],
+     "pools": [
+      {
+       "option-data": [],
+       "pool": "10.2.0.10-10.2.0.20"
+      }
+     ],
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [
+      {
+       "boot-file-name": "",
+       "client-classes": [],
+       "hostname": "",
+       "hw-address": "0a:00:00:00:00:03",
+       "next-server": "0.0.0.0",
+       "option-data": [],
+       "server-hostname": ""
+      },
+      {
+       "boot-file-name": "",
+       "client-classes": [],
+       "hostname": "",
+       "hw-address": "0a:00:00:00:00:04",
+       "next-server": "0.0.0.0",
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 6,
+         "csv-format": true,
+         "data": "10.0.0.2",
+         "name": "domain-name-servers",
+         "never-send": false,
+         "space": "dhcp4"
+        }
+       ],
+       "server-hostname": ""
+      }
+     ],
+     "store-extended-info": false,
+     "subnet": "10.2.0.0/24",
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    }
+   ],
+   "t1-percent": 0.5,
+   "t2-percent": 0.875,
+   "valid-lifetime": 7200
+  },
+  "sent": {
+   "boot-file-name": "boot.efi",
+   "client-classes": [
+    {
+     "name": "bare"
+    },
+    {
+     "name": "tested",
+     "test": "option[60].exists"
+    },
+    {
+     "name": "opts",
+     "option-data": [
+      {
+       "code": 6,
+       "data": "10.0.0.2"
+      }
+     ],
+     "test": "option[61].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea4.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "dhcp-ddns": {
+    "enable-updates": false
+   },
+   "interfaces-config": {
+    "interfaces": []
+   },
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "name": "kea-dhcp4",
+     "severity": "INFO"
+    }
+   ],
+   "next-server": "10.0.0.5",
+   "option-data": [
+    {
+     "code": 6,
+     "data": "10.0.0.2"
+    }
+   ],
+   "option-def": [
+    {
+     "code": 250,
+     "name": "zz-opt",
+     "space": "dhcp4",
+     "type": "string"
+    }
+   ],
+   "reservations": [
+    {
+     "hw-address": "0a:00:00:00:00:01"
+    },
+    {
+     "hw-address": "0a:00:00:00:00:02",
+     "option-data": [
+      {
+       "code": 6,
+       "data": "10.0.0.2"
+      }
+     ]
+    }
+   ],
+   "server-hostname": "tftp.example.com",
+   "shared-networks": [
+    {
+     "name": "n1",
+     "subnet4": [
+      {
+       "id": 3,
+       "subnet": "10.3.0.0/24"
+      }
+     ]
+    },
+    {
+     "name": "n2",
+     "subnet4": [
+      {
+       "id": 4,
+       "pools": [
+        {
+         "pool": "10.4.0.10 - 10.4.0.20"
+        }
+       ],
+       "reservations": [
+        {
+         "hw-address": "0a:00:00:00:00:05"
+        },
+        {
+         "hw-address": "0a:00:00:00:00:06",
+         "option-data": [
+          {
+           "code": 6,
+           "data": "10.0.0.2"
+          }
+         ]
+        }
+       ],
+       "subnet": "10.4.0.0/24"
+      }
+     ]
+    }
+   ],
+   "subnet4": [
+    {
+     "id": 1,
+     "subnet": "10.1.0.0/24"
+    },
+    {
+     "id": 2,
+     "pools": [
+      {
+       "pool": "10.2.0.10 - 10.2.0.20"
+      }
+     ],
+     "reservations": [
+      {
+       "hw-address": "0a:00:00:00:00:03"
+      },
+      {
+       "hw-address": "0a:00:00:00:00:04",
+       "option-data": [
+        {
+         "code": 6,
+         "data": "10.0.0.2"
+        }
+       ]
+      }
+     ],
+     "subnet": "10.2.0.0/24"
+    }
+   ]
+  }
+ },
+ "dhcp4 3.3": {
+  "got": {
+   "allocator": "iterative",
+   "authoritative": false,
+   "boot-file-name": "boot.efi",
+   "cache-threshold": 0.25,
+   "calculate-tee-times": false,
+   "client-classes": [
+    {
+     "boot-file-name": "",
+     "name": "bare",
+     "next-server": "0.0.0.0",
+     "option-data": [],
+     "option-def": [],
+     "server-hostname": ""
+    },
+    {
+     "boot-file-name": "",
+     "name": "tested",
+     "next-server": "0.0.0.0",
+     "option-data": [],
+     "option-def": [],
+     "server-hostname": "",
+     "test": "option[60].exists"
+    },
+    {
+     "boot-file-name": "",
+     "name": "opts",
+     "next-server": "0.0.0.0",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 6,
+       "csv-format": true,
+       "data": "10.0.0.2",
+       "name": "domain-name-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      }
+     ],
+     "option-def": [],
+     "server-hostname": "",
+     "test": "option[61].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea4.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "ddns-conflict-resolution-mode": "check-with-dhcid",
+   "ddns-generated-prefix": "myhost",
+   "ddns-override-client-update": false,
+   "ddns-override-no-update": false,
+   "ddns-qualifying-suffix": "",
+   "ddns-replace-client-name": "never",
+   "ddns-send-updates": true,
+   "ddns-update-on-renew": false,
+   "decline-probation-period": 86400,
+   "dhcp-ddns": {
+    "enable-updates": false,
+    "max-queue-size": 1024,
+    "ncr-format": "JSON",
+    "ncr-protocol": "UDP",
+    "sender-ip": "0.0.0.0",
+    "sender-port": 0,
+    "server-ip": "127.0.0.1",
+    "server-port": 53001
+   },
+   "dhcp-queue-control": {
+    "capacity": 64,
+    "enable-queue": false,
+    "queue-type": "kea-ring4"
+   },
+   "dhcp4o6-port": 0,
+   "early-global-reservations-lookup": false,
+   "echo-client-id": true,
+   "expired-leases-processing": {
+    "flush-reclaimed-timer-wait-time": 25,
+    "hold-reclaimed-time": 3600,
+    "max-reclaim-leases": 100,
+    "max-reclaim-time": 250,
+    "reclaim-timer-wait-time": 10,
+    "unwarned-reclaim-cycles": 5
+   },
+   "hooks-libraries": [],
+   "host-reservation-identifiers": [
+    "hw-address",
+    "duid",
+    "circuit-id",
+    "client-id"
+   ],
+   "hostname-char-replacement": "",
+   "hostname-char-set": "[^A-Za-z0-9.-]",
+   "interfaces-config": {
+    "interfaces": [],
+    "re-detect": true
+   },
+   "ip-reservations-unique": true,
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "debuglevel": 0,
+     "name": "kea-dhcp4",
+     "severity": "INFO"
+    }
+   ],
+   "match-client-id": true,
+   "multi-threading": {
+    "enable-multi-threading": true,
+    "packet-queue-size": 64,
+    "thread-pool-size": 0
+   },
+   "next-server": "10.0.0.5",
+   "option-data": [
+    {
+     "always-send": false,
+     "code": 6,
+     "csv-format": true,
+     "data": "10.0.0.2",
+     "name": "domain-name-servers",
+     "never-send": false,
+     "space": "dhcp4"
+    }
+   ],
+   "option-def": [
+    {
+     "array": false,
+     "code": 250,
+     "encapsulate": "",
+     "name": "zz-opt",
+     "record-types": "",
+     "space": "dhcp4",
+     "type": "string"
+    }
+   ],
+   "parked-packet-limit": 256,
+   "reservations": [
+    {
+     "boot-file-name": "",
+     "client-classes": [],
+     "hostname": "",
+     "hw-address": "0a:00:00:00:00:01",
+     "next-server": "0.0.0.0",
+     "option-data": [],
+     "server-hostname": ""
+    },
+    {
+     "boot-file-name": "",
+     "client-classes": [],
+     "hostname": "",
+     "hw-address": "0a:00:00:00:00:02",
+     "next-server": "0.0.0.0",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 6,
+       "csv-format": true,
+       "data": "10.0.0.2",
+       "name": "domain-name-servers",
+       "never-send": false,
+       "space": "dhcp4"
+      }
+     ],
+     "server-hostname": ""
+    }
+   ],
+   "reservations-global": false,
+   "reservations-in-subnet": true,
+   "reservations-lookup-first": false,
+   "reservations-out-of-pool": false,
+   "sanity-checks": {
+    "extended-info-checks": "fix",
+    "lease-checks": "warn"
+   },
+   "server-hostname": "tftp.example.com",
+   "server-tag": "",
+   "shared-networks": [
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "n1",
+     "option-data": [],
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet4": [
+      {
+       "4o6-interface": "",
+       "4o6-interface-id": "",
+       "4o6-subnet": "",
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": false,
+       "id": 3,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "10.3.0.0/24",
+       "t1-percent": 0.5,
+       "t2-percent": 0.875,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "n2",
+     "option-data": [],
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet4": [
+      {
+       "4o6-interface": "",
+       "4o6-interface-id": "",
+       "4o6-subnet": "",
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": false,
+       "id": 4,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pools": [
+        {
+         "option-data": [],
+         "pool": "10.4.0.10-10.4.0.20"
+        }
+       ],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [
+        {
+         "boot-file-name": "",
+         "client-classes": [],
+         "hostname": "",
+         "hw-address": "0a:00:00:00:00:05",
+         "next-server": "0.0.0.0",
+         "option-data": [],
+         "server-hostname": ""
+        },
+        {
+         "boot-file-name": "",
+         "client-classes": [],
+         "hostname": "",
+         "hw-address": "0a:00:00:00:00:06",
+         "next-server": "0.0.0.0",
+         "option-data": [
+          {
+           "always-send": false,
+           "code": 6,
+           "csv-format": true,
+           "data": "10.0.0.2",
+           "name": "domain-name-servers",
+           "never-send": false,
+           "space": "dhcp4"
+          }
+         ],
+         "server-hostname": ""
+        }
+       ],
+       "store-extended-info": false,
+       "subnet": "10.4.0.0/24",
+       "t1-percent": 0.5,
+       "t2-percent": 0.875,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    }
+   ],
+   "stash-agent-options": false,
+   "statistic-default-sample-age": 0,
+   "statistic-default-sample-count": 20,
+   "store-extended-info": false,
+   "subnet4": [
+    {
+     "4o6-interface": "",
+     "4o6-interface-id": "",
+     "4o6-subnet": "",
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "id": 1,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [],
+     "pools": [],
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [],
+     "store-extended-info": false,
+     "subnet": "10.1.0.0/24",
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    },
+    {
+     "4o6-interface": "",
+     "4o6-interface-id": "",
+     "4o6-subnet": "",
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": false,
+     "id": 2,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [],
+     "pools": [
+      {
+       "option-data": [],
+       "pool": "10.2.0.10-10.2.0.20"
+      }
+     ],
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [
+      {
+       "boot-file-name": "",
+       "client-classes": [],
+       "hostname": "",
+       "hw-address": "0a:00:00:00:00:03",
+       "next-server": "0.0.0.0",
+       "option-data": [],
+       "server-hostname": ""
+      },
+      {
+       "boot-file-name": "",
+       "client-classes": [],
+       "hostname": "",
+       "hw-address": "0a:00:00:00:00:04",
+       "next-server": "0.0.0.0",
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 6,
+         "csv-format": true,
+         "data": "10.0.0.2",
+         "name": "domain-name-servers",
+         "never-send": false,
+         "space": "dhcp4"
+        }
+       ],
+       "server-hostname": ""
+      }
+     ],
+     "store-extended-info": false,
+     "subnet": "10.2.0.0/24",
+     "t1-percent": 0.5,
+     "t2-percent": 0.875,
+     "valid-lifetime": 7200
+    }
+   ],
+   "t1-percent": 0.5,
+   "t2-percent": 0.875,
+   "valid-lifetime": 7200
+  },
+  "sent": {
+   "boot-file-name": "boot.efi",
+   "client-classes": [
+    {
+     "name": "bare"
+    },
+    {
+     "name": "tested",
+     "test": "option[60].exists"
+    },
+    {
+     "name": "opts",
+     "option-data": [
+      {
+       "code": 6,
+       "data": "10.0.0.2"
+      }
+     ],
+     "test": "option[61].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea4.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "dhcp-ddns": {
+    "enable-updates": false
+   },
+   "interfaces-config": {
+    "interfaces": []
+   },
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "name": "kea-dhcp4",
+     "severity": "INFO"
+    }
+   ],
+   "next-server": "10.0.0.5",
+   "option-data": [
+    {
+     "code": 6,
+     "data": "10.0.0.2"
+    }
+   ],
+   "option-def": [
+    {
+     "code": 250,
+     "name": "zz-opt",
+     "space": "dhcp4",
+     "type": "string"
+    }
+   ],
+   "reservations": [
+    {
+     "hw-address": "0a:00:00:00:00:01"
+    },
+    {
+     "hw-address": "0a:00:00:00:00:02",
+     "option-data": [
+      {
+       "code": 6,
+       "data": "10.0.0.2"
+      }
+     ]
+    }
+   ],
+   "server-hostname": "tftp.example.com",
+   "shared-networks": [
+    {
+     "name": "n1",
+     "subnet4": [
+      {
+       "id": 3,
+       "subnet": "10.3.0.0/24"
+      }
+     ]
+    },
+    {
+     "name": "n2",
+     "subnet4": [
+      {
+       "id": 4,
+       "pools": [
+        {
+         "pool": "10.4.0.10 - 10.4.0.20"
+        }
+       ],
+       "reservations": [
+        {
+         "hw-address": "0a:00:00:00:00:05"
+        },
+        {
+         "hw-address": "0a:00:00:00:00:06",
+         "option-data": [
+          {
+           "code": 6,
+           "data": "10.0.0.2"
+          }
+         ]
+        }
+       ],
+       "subnet": "10.4.0.0/24"
+      }
+     ]
+    }
+   ],
+   "subnet4": [
+    {
+     "id": 1,
+     "subnet": "10.1.0.0/24"
+    },
+    {
+     "id": 2,
+     "pools": [
+      {
+       "pool": "10.2.0.10 - 10.2.0.20"
+      }
+     ],
+     "reservations": [
+      {
+       "hw-address": "0a:00:00:00:00:03"
+      },
+      {
+       "hw-address": "0a:00:00:00:00:04",
+       "option-data": [
+        {
+         "code": 6,
+         "data": "10.0.0.2"
+        }
+       ]
+      }
+     ],
+     "subnet": "10.2.0.0/24"
+    }
+   ]
+  }
+ },
+ "dhcp6 3.0": {
+  "got": {
+   "allocator": "iterative",
+   "cache-threshold": 0.25,
+   "calculate-tee-times": true,
+   "client-classes": [
+    {
+     "name": "bare",
+     "option-data": []
+    },
+    {
+     "name": "tested",
+     "option-data": [],
+     "test": "option[16].exists"
+    },
+    {
+     "name": "opts",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::53",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      }
+     ],
+     "test": "option[17].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea6.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "ddns-conflict-resolution-mode": "check-with-dhcid",
+   "ddns-generated-prefix": "myhost",
+   "ddns-override-client-update": false,
+   "ddns-override-no-update": false,
+   "ddns-qualifying-suffix": "",
+   "ddns-replace-client-name": "never",
+   "ddns-send-updates": true,
+   "ddns-update-on-renew": false,
+   "decline-probation-period": 86400,
+   "dhcp-ddns": {
+    "enable-updates": false,
+    "max-queue-size": 1024,
+    "ncr-format": "JSON",
+    "ncr-protocol": "UDP",
+    "sender-ip": "0.0.0.0",
+    "sender-port": 0,
+    "server-ip": "127.0.0.1",
+    "server-port": 53001
+   },
+   "dhcp-queue-control": {
+    "capacity": 64,
+    "enable-queue": false,
+    "queue-type": "kea-ring6"
+   },
+   "dhcp4o6-port": 0,
+   "early-global-reservations-lookup": false,
+   "expired-leases-processing": {
+    "flush-reclaimed-timer-wait-time": 25,
+    "hold-reclaimed-time": 3600,
+    "max-reclaim-leases": 100,
+    "max-reclaim-time": 250,
+    "reclaim-timer-wait-time": 10,
+    "unwarned-reclaim-cycles": 5
+   },
+   "hooks-libraries": [],
+   "host-reservation-identifiers": [
+    "hw-address",
+    "duid"
+   ],
+   "hostname-char-replacement": "",
+   "hostname-char-set": "[^A-Za-z0-9.-]",
+   "interfaces-config": {
+    "interfaces": [],
+    "re-detect": true
+   },
+   "ip-reservations-unique": true,
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "debuglevel": 0,
+     "name": "kea-dhcp6",
+     "severity": "INFO"
+    }
+   ],
+   "mac-sources": [
+    "any"
+   ],
+   "multi-threading": {
+    "enable-multi-threading": true,
+    "packet-queue-size": 64,
+    "thread-pool-size": 0
+   },
+   "option-data": [
+    {
+     "always-send": false,
+     "code": 23,
+     "csv-format": true,
+     "data": "2001:db8::53",
+     "name": "dns-servers",
+     "never-send": false,
+     "space": "dhcp6"
+    }
+   ],
+   "option-def": [
+    {
+     "array": false,
+     "code": 250,
+     "encapsulate": "",
+     "name": "zz-opt",
+     "record-types": "",
+     "space": "dhcp6",
+     "type": "string"
+    }
+   ],
+   "parked-packet-limit": 256,
+   "pd-allocator": "iterative",
+   "relay-supplied-options": [
+    "65"
+   ],
+   "reservations": [
+    {
+     "client-classes": [],
+     "duid": "00:03:00:01:0a:00:00:00:00:01",
+     "hostname": "",
+     "ip-addresses": [],
+     "option-data": [],
+     "prefixes": []
+    },
+    {
+     "client-classes": [],
+     "duid": "00:03:00:01:0a:00:00:00:00:02",
+     "hostname": "",
+     "ip-addresses": [],
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::53",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      }
+     ],
+     "prefixes": []
+    }
+   ],
+   "reservations-global": false,
+   "reservations-in-subnet": true,
+   "reservations-lookup-first": false,
+   "reservations-out-of-pool": false,
+   "sanity-checks": {
+    "extended-info-checks": "fix",
+    "lease-checks": "warn"
+   },
+   "server-id": {
+    "enterprise-id": 0,
+    "htype": 1,
+    "identifier": "02AA00000002",
+    "persist": false,
+    "time": 0,
+    "type": "LL"
+   },
+   "server-tag": "",
+   "shared-networks": [
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "n1",
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 3,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:3::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "n2",
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 4,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [
+        {
+         "option-data": [],
+         "pool": "2001:db8:4::100/120"
+        }
+       ],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [
+        {
+         "client-classes": [],
+         "duid": "00:03:00:01:0a:00:00:00:00:05",
+         "hostname": "",
+         "ip-addresses": [],
+         "option-data": [],
+         "prefixes": []
+        },
+        {
+         "client-classes": [],
+         "duid": "00:03:00:01:0a:00:00:00:00:06",
+         "hostname": "",
+         "ip-addresses": [],
+         "option-data": [
+          {
+           "always-send": false,
+           "code": 23,
+           "csv-format": true,
+           "data": "2001:db8::53",
+           "name": "dns-servers",
+           "never-send": false,
+           "space": "dhcp6"
+          }
+         ],
+         "prefixes": []
+        }
+       ],
+       "store-extended-info": false,
+       "subnet": "2001:db8:4::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    }
+   ],
+   "statistic-default-sample-age": 0,
+   "statistic-default-sample-count": 20,
+   "store-extended-info": false,
+   "subnet6": [
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "id": 1,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "pd-pools": [
+      {
+       "delegated-len": 56,
+       "option-data": [],
+       "prefix": "2001:db8:9900::",
+       "prefix-len": 48
+      }
+     ],
+     "pools": [],
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [],
+     "store-extended-info": false,
+     "subnet": "2001:db8:1::/64",
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "id": 2,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "pd-pools": [],
+     "pools": [
+      {
+       "option-data": [],
+       "pool": "2001:db8:2::100/120"
+      }
+     ],
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [
+      {
+       "client-classes": [],
+       "duid": "00:03:00:01:0a:00:00:00:00:03",
+       "hostname": "",
+       "ip-addresses": [],
+       "option-data": [],
+       "prefixes": []
+      },
+      {
+       "client-classes": [],
+       "duid": "00:03:00:01:0a:00:00:00:00:04",
+       "hostname": "",
+       "ip-addresses": [],
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 23,
+         "csv-format": true,
+         "data": "2001:db8::53",
+         "name": "dns-servers",
+         "never-send": false,
+         "space": "dhcp6"
+        }
+       ],
+       "prefixes": []
+      }
+     ],
+     "store-extended-info": false,
+     "subnet": "2001:db8:2::/64",
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    }
+   ],
+   "t1-percent": 0.5,
+   "t2-percent": 0.8,
+   "valid-lifetime": 7200
+  },
+  "sent": {
+   "client-classes": [
+    {
+     "name": "bare"
+    },
+    {
+     "name": "tested",
+     "test": "option[16].exists"
+    },
+    {
+     "name": "opts",
+     "option-data": [
+      {
+       "code": 23,
+       "data": "2001:db8::53"
+      }
+     ],
+     "test": "option[17].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea6.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "dhcp-ddns": {
+    "enable-updates": false
+   },
+   "interfaces-config": {
+    "interfaces": []
+   },
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "name": "kea-dhcp6",
+     "severity": "INFO"
+    }
+   ],
+   "option-data": [
+    {
+     "code": 23,
+     "data": "2001:db8::53"
+    }
+   ],
+   "option-def": [
+    {
+     "code": 250,
+     "name": "zz-opt",
+     "space": "dhcp6",
+     "type": "string"
+    }
+   ],
+   "reservations": [
+    {
+     "duid": "00:03:00:01:0a:00:00:00:00:01"
+    },
+    {
+     "duid": "00:03:00:01:0a:00:00:00:00:02",
+     "option-data": [
+      {
+       "code": 23,
+       "data": "2001:db8::53"
+      }
+     ]
+    }
+   ],
+   "server-id": {
+    "htype": 1,
+    "identifier": "02aa00000002",
+    "persist": false,
+    "type": "LL"
+   },
+   "shared-networks": [
+    {
+     "name": "n1",
+     "subnet6": [
+      {
+       "id": 3,
+       "subnet": "2001:db8:3::/64"
+      }
+     ]
+    },
+    {
+     "name": "n2",
+     "subnet6": [
+      {
+       "id": 4,
+       "pools": [
+        {
+         "pool": "2001:db8:4::100 - 2001:db8:4::1ff"
+        }
+       ],
+       "reservations": [
+        {
+         "duid": "00:03:00:01:0a:00:00:00:00:05"
+        },
+        {
+         "duid": "00:03:00:01:0a:00:00:00:00:06",
+         "option-data": [
+          {
+           "code": 23,
+           "data": "2001:db8::53"
+          }
+         ]
+        }
+       ],
+       "subnet": "2001:db8:4::/64"
+      }
+     ]
+    }
+   ],
+   "subnet6": [
+    {
+     "id": 1,
+     "pd-pools": [
+      {
+       "delegated-len": 56,
+       "prefix": "2001:db8:9900::",
+       "prefix-len": 48
+      }
+     ],
+     "subnet": "2001:db8:1::/64"
+    },
+    {
+     "id": 2,
+     "pools": [
+      {
+       "pool": "2001:db8:2::100 - 2001:db8:2::1ff"
+      }
+     ],
+     "reservations": [
+      {
+       "duid": "00:03:00:01:0a:00:00:00:00:03"
+      },
+      {
+       "duid": "00:03:00:01:0a:00:00:00:00:04",
+       "option-data": [
+        {
+         "code": 23,
+         "data": "2001:db8::53"
+        }
+       ]
+      }
+     ],
+     "subnet": "2001:db8:2::/64"
+    }
+   ]
+  }
+ },
+ "dhcp6 3.2": {
+  "got": {
+   "allocator": "iterative",
+   "allow-address-registration": true,
+   "cache-threshold": 0.25,
+   "calculate-tee-times": true,
+   "client-classes": [
+    {
+     "name": "bare",
+     "option-data": []
+    },
+    {
+     "name": "tested",
+     "option-data": [],
+     "test": "option[16].exists"
+    },
+    {
+     "name": "opts",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::53",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      }
+     ],
+     "test": "option[17].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea6.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "ddns-conflict-resolution-mode": "check-with-dhcid",
+   "ddns-generated-prefix": "myhost",
+   "ddns-override-client-update": false,
+   "ddns-override-no-update": false,
+   "ddns-qualifying-suffix": "",
+   "ddns-replace-client-name": "never",
+   "ddns-send-updates": true,
+   "ddns-update-on-renew": false,
+   "decline-probation-period": 86400,
+   "dhcp-ddns": {
+    "enable-updates": false,
+    "max-queue-size": 1024,
+    "ncr-format": "JSON",
+    "ncr-protocol": "UDP",
+    "sender-ip": "0.0.0.0",
+    "sender-port": 0,
+    "server-ip": "127.0.0.1",
+    "server-port": 53001
+   },
+   "dhcp-queue-control": {
+    "capacity": 64,
+    "enable-queue": false,
+    "queue-type": "kea-ring6"
+   },
+   "dhcp4o6-port": 0,
+   "early-global-reservations-lookup": false,
+   "expired-leases-processing": {
+    "flush-reclaimed-timer-wait-time": 25,
+    "hold-reclaimed-time": 3600,
+    "max-reclaim-leases": 100,
+    "max-reclaim-time": 250,
+    "reclaim-timer-wait-time": 10,
+    "unwarned-reclaim-cycles": 5
+   },
+   "hooks-libraries": [],
+   "host-reservation-identifiers": [
+    "hw-address",
+    "duid"
+   ],
+   "hostname-char-replacement": "",
+   "hostname-char-set": "[^A-Za-z0-9.-]",
+   "interfaces-config": {
+    "interfaces": [],
+    "re-detect": true
+   },
+   "ip-reservations-unique": true,
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "debuglevel": 0,
+     "name": "kea-dhcp6",
+     "severity": "INFO"
+    }
+   ],
+   "mac-sources": [
+    "any"
+   ],
+   "multi-threading": {
+    "enable-multi-threading": true,
+    "packet-queue-size": 64,
+    "thread-pool-size": 0
+   },
+   "option-data": [
+    {
+     "always-send": false,
+     "code": 23,
+     "csv-format": true,
+     "data": "2001:db8::53",
+     "name": "dns-servers",
+     "never-send": false,
+     "space": "dhcp6"
+    }
+   ],
+   "option-def": [
+    {
+     "array": false,
+     "code": 250,
+     "encapsulate": "",
+     "name": "zz-opt",
+     "record-types": "",
+     "space": "dhcp6",
+     "type": "string"
+    }
+   ],
+   "parked-packet-limit": 256,
+   "pd-allocator": "iterative",
+   "relay-supplied-options": [
+    "65"
+   ],
+   "reservations": [
+    {
+     "client-classes": [],
+     "duid": "00:03:00:01:0a:00:00:00:00:01",
+     "hostname": "",
+     "ip-addresses": [],
+     "option-data": [],
+     "prefixes": []
+    },
+    {
+     "client-classes": [],
+     "duid": "00:03:00:01:0a:00:00:00:00:02",
+     "hostname": "",
+     "ip-addresses": [],
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::53",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      }
+     ],
+     "prefixes": []
+    }
+   ],
+   "reservations-global": false,
+   "reservations-in-subnet": true,
+   "reservations-lookup-first": false,
+   "reservations-out-of-pool": false,
+   "sanity-checks": {
+    "extended-info-checks": "fix",
+    "lease-checks": "warn"
+   },
+   "server-id": {
+    "enterprise-id": 0,
+    "htype": 1,
+    "identifier": "02AA00000002",
+    "persist": false,
+    "time": 0,
+    "type": "LL"
+   },
+   "server-tag": "",
+   "shared-networks": [
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "n1",
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 3,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:3::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "n2",
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 4,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [
+        {
+         "option-data": [],
+         "pool": "2001:db8:4::100/120"
+        }
+       ],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [
+        {
+         "client-classes": [],
+         "duid": "00:03:00:01:0a:00:00:00:00:05",
+         "hostname": "",
+         "ip-addresses": [],
+         "option-data": [],
+         "prefixes": []
+        },
+        {
+         "client-classes": [],
+         "duid": "00:03:00:01:0a:00:00:00:00:06",
+         "hostname": "",
+         "ip-addresses": [],
+         "option-data": [
+          {
+           "always-send": false,
+           "code": 23,
+           "csv-format": true,
+           "data": "2001:db8::53",
+           "name": "dns-servers",
+           "never-send": false,
+           "space": "dhcp6"
+          }
+         ],
+         "prefixes": []
+        }
+       ],
+       "store-extended-info": false,
+       "subnet": "2001:db8:4::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    }
+   ],
+   "statistic-default-sample-age": 0,
+   "statistic-default-sample-count": 20,
+   "store-extended-info": false,
+   "subnet6": [
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "id": 1,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "pd-pools": [
+      {
+       "delegated-len": 56,
+       "option-data": [],
+       "prefix": "2001:db8:9900::",
+       "prefix-len": 48
+      }
+     ],
+     "pools": [],
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [],
+     "store-extended-info": false,
+     "subnet": "2001:db8:1::/64",
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "id": 2,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "pd-pools": [],
+     "pools": [
+      {
+       "option-data": [],
+       "pool": "2001:db8:2::100/120"
+      }
+     ],
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [
+      {
+       "client-classes": [],
+       "duid": "00:03:00:01:0a:00:00:00:00:03",
+       "hostname": "",
+       "ip-addresses": [],
+       "option-data": [],
+       "prefixes": []
+      },
+      {
+       "client-classes": [],
+       "duid": "00:03:00:01:0a:00:00:00:00:04",
+       "hostname": "",
+       "ip-addresses": [],
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 23,
+         "csv-format": true,
+         "data": "2001:db8::53",
+         "name": "dns-servers",
+         "never-send": false,
+         "space": "dhcp6"
+        }
+       ],
+       "prefixes": []
+      }
+     ],
+     "store-extended-info": false,
+     "subnet": "2001:db8:2::/64",
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    }
+   ],
+   "t1-percent": 0.5,
+   "t2-percent": 0.8,
+   "valid-lifetime": 7200
+  },
+  "sent": {
+   "client-classes": [
+    {
+     "name": "bare"
+    },
+    {
+     "name": "tested",
+     "test": "option[16].exists"
+    },
+    {
+     "name": "opts",
+     "option-data": [
+      {
+       "code": 23,
+       "data": "2001:db8::53"
+      }
+     ],
+     "test": "option[17].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea6.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "dhcp-ddns": {
+    "enable-updates": false
+   },
+   "interfaces-config": {
+    "interfaces": []
+   },
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "name": "kea-dhcp6",
+     "severity": "INFO"
+    }
+   ],
+   "option-data": [
+    {
+     "code": 23,
+     "data": "2001:db8::53"
+    }
+   ],
+   "option-def": [
+    {
+     "code": 250,
+     "name": "zz-opt",
+     "space": "dhcp6",
+     "type": "string"
+    }
+   ],
+   "reservations": [
+    {
+     "duid": "00:03:00:01:0a:00:00:00:00:01"
+    },
+    {
+     "duid": "00:03:00:01:0a:00:00:00:00:02",
+     "option-data": [
+      {
+       "code": 23,
+       "data": "2001:db8::53"
+      }
+     ]
+    }
+   ],
+   "server-id": {
+    "htype": 1,
+    "identifier": "02aa00000002",
+    "persist": false,
+    "type": "LL"
+   },
+   "shared-networks": [
+    {
+     "name": "n1",
+     "subnet6": [
+      {
+       "id": 3,
+       "subnet": "2001:db8:3::/64"
+      }
+     ]
+    },
+    {
+     "name": "n2",
+     "subnet6": [
+      {
+       "id": 4,
+       "pools": [
+        {
+         "pool": "2001:db8:4::100 - 2001:db8:4::1ff"
+        }
+       ],
+       "reservations": [
+        {
+         "duid": "00:03:00:01:0a:00:00:00:00:05"
+        },
+        {
+         "duid": "00:03:00:01:0a:00:00:00:00:06",
+         "option-data": [
+          {
+           "code": 23,
+           "data": "2001:db8::53"
+          }
+         ]
+        }
+       ],
+       "subnet": "2001:db8:4::/64"
+      }
+     ]
+    }
+   ],
+   "subnet6": [
+    {
+     "id": 1,
+     "pd-pools": [
+      {
+       "delegated-len": 56,
+       "prefix": "2001:db8:9900::",
+       "prefix-len": 48
+      }
+     ],
+     "subnet": "2001:db8:1::/64"
+    },
+    {
+     "id": 2,
+     "pools": [
+      {
+       "pool": "2001:db8:2::100 - 2001:db8:2::1ff"
+      }
+     ],
+     "reservations": [
+      {
+       "duid": "00:03:00:01:0a:00:00:00:00:03"
+      },
+      {
+       "duid": "00:03:00:01:0a:00:00:00:00:04",
+       "option-data": [
+        {
+         "code": 23,
+         "data": "2001:db8::53"
+        }
+       ]
+      }
+     ],
+     "subnet": "2001:db8:2::/64"
+    }
+   ]
+  }
+ },
+ "dhcp6 3.3": {
+  "got": {
+   "allocator": "iterative",
+   "allow-address-registration": true,
+   "cache-threshold": 0.25,
+   "calculate-tee-times": true,
+   "client-classes": [
+    {
+     "name": "bare",
+     "option-data": []
+    },
+    {
+     "name": "tested",
+     "option-data": [],
+     "test": "option[16].exists"
+    },
+    {
+     "name": "opts",
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::53",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      }
+     ],
+     "test": "option[17].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea6.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "ddns-conflict-resolution-mode": "check-with-dhcid",
+   "ddns-generated-prefix": "myhost",
+   "ddns-override-client-update": false,
+   "ddns-override-no-update": false,
+   "ddns-qualifying-suffix": "",
+   "ddns-replace-client-name": "never",
+   "ddns-send-updates": true,
+   "ddns-update-on-renew": false,
+   "decline-probation-period": 86400,
+   "dhcp-ddns": {
+    "enable-updates": false,
+    "max-queue-size": 1024,
+    "ncr-format": "JSON",
+    "ncr-protocol": "UDP",
+    "sender-ip": "0.0.0.0",
+    "sender-port": 0,
+    "server-ip": "127.0.0.1",
+    "server-port": 53001
+   },
+   "dhcp-queue-control": {
+    "capacity": 64,
+    "enable-queue": false,
+    "queue-type": "kea-ring6"
+   },
+   "dhcp4o6-port": 0,
+   "early-global-reservations-lookup": false,
+   "expired-leases-processing": {
+    "flush-reclaimed-timer-wait-time": 25,
+    "hold-reclaimed-time": 3600,
+    "max-reclaim-leases": 100,
+    "max-reclaim-time": 250,
+    "reclaim-timer-wait-time": 10,
+    "unwarned-reclaim-cycles": 5
+   },
+   "hooks-libraries": [],
+   "host-reservation-identifiers": [
+    "hw-address",
+    "duid"
+   ],
+   "hostname-char-replacement": "",
+   "hostname-char-set": "[^A-Za-z0-9.-]",
+   "interfaces-config": {
+    "interfaces": [],
+    "re-detect": true
+   },
+   "ip-reservations-unique": true,
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "debuglevel": 0,
+     "name": "kea-dhcp6",
+     "severity": "INFO"
+    }
+   ],
+   "mac-sources": [
+    "any"
+   ],
+   "multi-threading": {
+    "enable-multi-threading": true,
+    "packet-queue-size": 64,
+    "thread-pool-size": 0
+   },
+   "option-data": [
+    {
+     "always-send": false,
+     "code": 23,
+     "csv-format": true,
+     "data": "2001:db8::53",
+     "name": "dns-servers",
+     "never-send": false,
+     "space": "dhcp6"
+    }
+   ],
+   "option-def": [
+    {
+     "array": false,
+     "code": 250,
+     "encapsulate": "",
+     "name": "zz-opt",
+     "record-types": "",
+     "space": "dhcp6",
+     "type": "string"
+    }
+   ],
+   "parked-packet-limit": 256,
+   "pd-allocator": "iterative",
+   "relay-supplied-options": [
+    "65"
+   ],
+   "reservations": [
+    {
+     "client-classes": [],
+     "duid": "00:03:00:01:0a:00:00:00:00:01",
+     "hostname": "",
+     "ip-addresses": [],
+     "option-data": [],
+     "prefixes": []
+    },
+    {
+     "client-classes": [],
+     "duid": "00:03:00:01:0a:00:00:00:00:02",
+     "hostname": "",
+     "ip-addresses": [],
+     "option-data": [
+      {
+       "always-send": false,
+       "code": 23,
+       "csv-format": true,
+       "data": "2001:db8::53",
+       "name": "dns-servers",
+       "never-send": false,
+       "space": "dhcp6"
+      }
+     ],
+     "prefixes": []
+    }
+   ],
+   "reservations-global": false,
+   "reservations-in-subnet": true,
+   "reservations-lookup-first": false,
+   "reservations-out-of-pool": false,
+   "sanity-checks": {
+    "extended-info-checks": "fix",
+    "lease-checks": "warn"
+   },
+   "server-id": {
+    "enterprise-id": 0,
+    "htype": 1,
+    "identifier": "02AA00000002",
+    "persist": false,
+    "time": 0,
+    "type": "LL"
+   },
+   "server-tag": "",
+   "shared-networks": [
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "n1",
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 3,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [],
+       "store-extended-info": false,
+       "subnet": "2001:db8:3::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "name": "n2",
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "store-extended-info": false,
+     "subnet6": [
+      {
+       "allocator": "iterative",
+       "cache-threshold": 0.25,
+       "calculate-tee-times": true,
+       "id": 4,
+       "max-valid-lifetime": 7200,
+       "min-valid-lifetime": 7200,
+       "option-data": [],
+       "pd-allocator": "iterative",
+       "pd-pools": [],
+       "pools": [
+        {
+         "option-data": [],
+         "pool": "2001:db8:4::100/120"
+        }
+       ],
+       "relay": {
+        "ip-addresses": []
+       },
+       "reservations": [
+        {
+         "client-classes": [],
+         "duid": "00:03:00:01:0a:00:00:00:00:05",
+         "hostname": "",
+         "ip-addresses": [],
+         "option-data": [],
+         "prefixes": []
+        },
+        {
+         "client-classes": [],
+         "duid": "00:03:00:01:0a:00:00:00:00:06",
+         "hostname": "",
+         "ip-addresses": [],
+         "option-data": [
+          {
+           "always-send": false,
+           "code": 23,
+           "csv-format": true,
+           "data": "2001:db8::53",
+           "name": "dns-servers",
+           "never-send": false,
+           "space": "dhcp6"
+          }
+         ],
+         "prefixes": []
+        }
+       ],
+       "store-extended-info": false,
+       "subnet": "2001:db8:4::/64",
+       "t1-percent": 0.5,
+       "t2-percent": 0.8,
+       "valid-lifetime": 7200
+      }
+     ],
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    }
+   ],
+   "statistic-default-sample-age": 0,
+   "statistic-default-sample-count": 20,
+   "store-extended-info": false,
+   "subnet6": [
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "id": 1,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "pd-pools": [
+      {
+       "delegated-len": 56,
+       "option-data": [],
+       "prefix": "2001:db8:9900::",
+       "prefix-len": 48
+      }
+     ],
+     "pools": [],
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [],
+     "store-extended-info": false,
+     "subnet": "2001:db8:1::/64",
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    },
+    {
+     "allocator": "iterative",
+     "cache-threshold": 0.25,
+     "calculate-tee-times": true,
+     "id": 2,
+     "max-valid-lifetime": 7200,
+     "min-valid-lifetime": 7200,
+     "option-data": [],
+     "pd-allocator": "iterative",
+     "pd-pools": [],
+     "pools": [
+      {
+       "option-data": [],
+       "pool": "2001:db8:2::100/120"
+      }
+     ],
+     "rapid-commit": false,
+     "relay": {
+      "ip-addresses": []
+     },
+     "reservations": [
+      {
+       "client-classes": [],
+       "duid": "00:03:00:01:0a:00:00:00:00:03",
+       "hostname": "",
+       "ip-addresses": [],
+       "option-data": [],
+       "prefixes": []
+      },
+      {
+       "client-classes": [],
+       "duid": "00:03:00:01:0a:00:00:00:00:04",
+       "hostname": "",
+       "ip-addresses": [],
+       "option-data": [
+        {
+         "always-send": false,
+         "code": 23,
+         "csv-format": true,
+         "data": "2001:db8::53",
+         "name": "dns-servers",
+         "never-send": false,
+         "space": "dhcp6"
+        }
+       ],
+       "prefixes": []
+      }
+     ],
+     "store-extended-info": false,
+     "subnet": "2001:db8:2::/64",
+     "t1-percent": 0.5,
+     "t2-percent": 0.8,
+     "valid-lifetime": 7200
+    }
+   ],
+   "t1-percent": 0.5,
+   "t2-percent": 0.8,
+   "valid-lifetime": 7200
+  },
+  "sent": {
+   "client-classes": [
+    {
+     "name": "bare"
+    },
+    {
+     "name": "tested",
+     "test": "option[16].exists"
+    },
+    {
+     "name": "opts",
+     "option-data": [
+      {
+       "code": 23,
+       "data": "2001:db8::53"
+      }
+     ],
+     "test": "option[17].exists"
+    }
+   ],
+   "control-sockets": [
+    {
+     "socket-name": "/q288c/run/kea6.sock",
+     "socket-type": "unix"
+    }
+   ],
+   "dhcp-ddns": {
+    "enable-updates": false
+   },
+   "interfaces-config": {
+    "interfaces": []
+   },
+   "lease-database": {
+    "persist": false,
+    "type": "memfile"
+   },
+   "loggers": [
+    {
+     "name": "kea-dhcp6",
+     "severity": "INFO"
+    }
+   ],
+   "option-data": [
+    {
+     "code": 23,
+     "data": "2001:db8::53"
+    }
+   ],
+   "option-def": [
+    {
+     "code": 250,
+     "name": "zz-opt",
+     "space": "dhcp6",
+     "type": "string"
+    }
+   ],
+   "reservations": [
+    {
+     "duid": "00:03:00:01:0a:00:00:00:00:01"
+    },
+    {
+     "duid": "00:03:00:01:0a:00:00:00:00:02",
+     "option-data": [
+      {
+       "code": 23,
+       "data": "2001:db8::53"
+      }
+     ]
+    }
+   ],
+   "server-id": {
+    "htype": 1,
+    "identifier": "02aa00000002",
+    "persist": false,
+    "type": "LL"
+   },
+   "shared-networks": [
+    {
+     "name": "n1",
+     "subnet6": [
+      {
+       "id": 3,
+       "subnet": "2001:db8:3::/64"
+      }
+     ]
+    },
+    {
+     "name": "n2",
+     "subnet6": [
+      {
+       "id": 4,
+       "pools": [
+        {
+         "pool": "2001:db8:4::100 - 2001:db8:4::1ff"
+        }
+       ],
+       "reservations": [
+        {
+         "duid": "00:03:00:01:0a:00:00:00:00:05"
+        },
+        {
+         "duid": "00:03:00:01:0a:00:00:00:00:06",
+         "option-data": [
+          {
+           "code": 23,
+           "data": "2001:db8::53"
+          }
+         ]
+        }
+       ],
+       "subnet": "2001:db8:4::/64"
+      }
+     ]
+    }
+   ],
+   "subnet6": [
+    {
+     "id": 1,
+     "pd-pools": [
+      {
+       "delegated-len": 56,
+       "prefix": "2001:db8:9900::",
+       "prefix-len": 48
+      }
+     ],
+     "subnet": "2001:db8:1::/64"
+    },
+    {
+     "id": 2,
+     "pools": [
+      {
+       "pool": "2001:db8:2::100 - 2001:db8:2::1ff"
+      }
+     ],
+     "reservations": [
+      {
+       "duid": "00:03:00:01:0a:00:00:00:00:03"
+      },
+      {
+       "duid": "00:03:00:01:0a:00:00:00:00:04",
+       "option-data": [
+        {
+         "code": 23,
+         "data": "2001:db8::53"
+        }
+       ]
+      }
+     ],
+     "subnet": "2001:db8:2::/64"
+    }
+   ]
+  }
+ }
+}

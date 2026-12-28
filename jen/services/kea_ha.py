@@ -250,28 +250,66 @@ def relationships(dhcp4_cfg) -> list[tuple]:
     return out
 
 
-def _subnet_prefixes(dhcp4_cfg) -> frozenset:
-    nets = [dhcp4_cfg]
-    nets += [n for n in dhcp4_cfg.get("shared-networks") or [] if isinstance(n, dict)]
+def _subnet_prefixes(cfg) -> frozenset:
+    """Every subnet prefix one `Dhcp4` or `Dhcp6` map names, its shared networks' too."""
+    nets = [cfg]
+    nets += [n for n in cfg.get("shared-networks") or [] if isinstance(n, dict)]
     return frozenset(
-        str(s.get("subnet")) for n in nets for s in n.get("subnet4") or [] if isinstance(s, dict) and s.get("subnet")
+        str(s.get("subnet"))
+        for n in nets
+        for key in ("subnet4", "subnet6")
+        for s in n.get(key) or []
+        if isinstance(s, dict) and s.get("subnet")
     )
+
+
+def _merged(found: list[tuple]) -> list[tuple]:
+    """(Q288, LT) `relationships`, with two that share a `(name, url)` as one: a hook listed twice names one relationship, not two."""
+    out: list[tuple] = []
+    for names, me, urls in found:
+        for at, (other_names, other_me, other_urls) in enumerate(out):
+            if urls & other_urls:
+                out[at] = (other_names | names, other_me or me, other_urls | urls)
+                break
+        else:
+            out.append((names, me, urls))
+    return out
+
+
+#: (Q286, JK) the one sentence, on the Servers page (`templates/servers.html`, held equal by a test) and in Health's row
+UNGROUPED_SENTENCE = (
+    "Jen reads these servers as one group and writes every one of them: more than one HA relationship, or an HA pair beside a server with other "
+    "subnets, is not supported."
+)
+
+
+def config_map(server: dict, service: str = "dhcp4") -> dict:
+    """The `Dhcp4` (or `Dhcp6`) map of one server's `config-get`, `{}` where it could not be read. It holds passwords: never put it in a page or a log."""
+    from jen.services import kea as __kea
+
+    reply = __kea.kea_command("config-get", service=service, server=server, timeout=__kea._PROBE_TIMEOUT_S)
+    if not isinstance(reply, dict) or reply.get("result") != 0 or not isinstance(reply.get("arguments"), dict):
+        return {}
+    section = reply["arguments"].get("Dhcp6" if service == "dhcp6" else "Dhcp4")
+    return section if isinstance(section, dict) else {}
 
 
 def unsupported_grouping(configs) -> bool:
     """(Q286, JK) Does Jen hold, as one group, servers that are not one: more than one HA relationship, or an HA pair beside a server with no HA hook whose
-    subnets are other ones? `configs` is the `Dhcp4` map of each server whose config was read (a server that was not read is left out: nothing is claimed
-    about it). Jen reads one server and writes every one, and does not support either (not built).
+    subnets are other ones? `configs` is the `Dhcp4` map (or, for kea-dhcp6, the `Dhcp6` map) of each server whose config was read (a server that was not
+    read is left out: nothing is claimed about it). Jen reads one server and writes every one, and does not support either (not built).
 
-    Two relationships are seen where: a server has two of its own (a hub); the peers' names differ; two servers say they are the SAME peer (two pairs that
-    use Kea's default names); or two servers of one set of names share no `(name, url)` and hold other subnets. A pair whose two sides list each other by
-    different URLs and hold the same subnets is one."""
+    (Q288, LT) Two relationship lists that share a `(name, url)` are one relationship, whether they are one server's (the HA hook listed twice) or two
+    servers' (a `backup` that only one side lists). Two relationships are seen where: a server has two of its own that share no peer (a hub); two servers'
+    lists share no peer and the peers' names differ, or both say they are the SAME peer (two pairs that use Kea's default names), or they hold no subnet in
+    common. A pair whose two sides name each other by different URLs, and share a subnet, is one. Not seen: two pairs with the same names and different
+    URLs that serve the same subnets."""
     paired: list[tuple] = []  # (names, me, urls, subnets)
     alone = []
     for cfg in configs:
         if not isinstance(cfg, dict) or not cfg:
             continue
-        found = relationships(cfg)
+        found = _merged(relationships(cfg))
         if len(found) > 1:
             return True
         if not found:
@@ -280,9 +318,11 @@ def unsupported_grouping(configs) -> bool:
         paired.append((*found[0], _subnet_prefixes(cfg)))
     for at, (names, me, urls, subnets) in enumerate(paired):
         for other_names, other_me, other_urls, other_subnets in paired[:at]:
+            if urls & other_urls:
+                continue
             if names != other_names or (me and me == other_me):
                 return True
-            if not urls & other_urls and subnets != other_subnets:
+            if subnets and other_subnets and not subnets & other_subnets:
                 return True
     held = [subnets for *_rest, subnets in paired]
     return bool(held) and any(subnets not in held for subnets in alone)
@@ -441,6 +481,9 @@ def look(server: dict, state: str, service: str = "dhcp4") -> str | None:
         if misses >= MISSED_LOOKS and not kept["unreachable"]:
             return state
         return None
+    said = ha["local"].get("state")
+    if said and str(said) != state:
+        return None  # (Q288, LU) the daemon changed state between the heartbeat and this answer: nothing is told of either, the next look tells it
     if state != RECOVERY_STATE and not partner_unreachable(ha):
         _store(key, {"unreachable": False, "answering": "", "first": None, "misses": 0})
         return state

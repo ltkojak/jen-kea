@@ -199,7 +199,7 @@ def _explain_run(view, subnet_id, built):
     cfg = dhcp4_config()
     if not cfg:
         return None
-    # view.reservations was judged by authorize() (global reservations kept for everyone)
+    # view.reservations was judged by authorize() (Q288, MX: a global reservation is in it for a caller with every subnet only)
     return __ctx.run(
         cfg,
         built,

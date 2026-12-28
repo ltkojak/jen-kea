@@ -52,7 +52,7 @@ def doctor_page():
         # (Q281) while IPv6 is on, kea-dhcp6's own section is read too (the DDNS writers check asks it); a read that failed adds nothing
         extra6 = {}
         if __kea6.is_ipv6_enabled():
-            reply6 = __kea6.kea6_command("config-get", server=__kea.get_active_kea_server())
+            reply6 = __kea6.kea6_command("config-get", server=__kea.get_active_kea6_server())
             cfg6 = (reply6.get("arguments") or {}).get("Dhcp6") if reply6.get("result") == 0 else None
             if isinstance(cfg6, dict):
                 extra6["dhcp6_cfg"] = cfg6

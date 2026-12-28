@@ -1187,7 +1187,7 @@ class Statements:
     def host_options_whole(self):
         """Every IPv4 option of a reservation, in the order the options of one reservation were written."""
         self._cur.execute(
-            "SELECT host_id, code, formatted_value, HEX(value) AS value_hex FROM dhcp4_options WHERE host_id IS NOT NULL ORDER BY option_id"
+            "SELECT host_id, code, formatted_value, HEX(value) AS value_hex, space FROM dhcp4_options WHERE host_id IS NOT NULL ORDER BY option_id"
         )
 
     def kea6_count_reservations6_by_subnet_1(self):

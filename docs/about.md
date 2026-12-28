@@ -44,7 +44,7 @@ Public License v3. The source is at
 
 ## What Jen requires
 
-- A Linux server (Ubuntu 22.04 or 24.04) to run Jen itself, or Docker.
+- A Linux server (Ubuntu 22.04, 24.04 or 26.04) to run Jen itself, or Docker.
 - Python 3.10 or later.
 - ISC Kea DHCP, version 3.0 or later, reachable over HTTP — either the
   Kea Control Agent (deprecated by ISC in Kea 3.0, removed in 3.2) or

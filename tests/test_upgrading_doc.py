@@ -43,6 +43,10 @@ v7.3.1 (Q273) - the first release after the 7.3.0 promotion starts a fresh "Upgr
 docs/release-history/upgrading-7.2.0-to-7.3.0.md, and the floor moves to 7.3.1 in the same commit (7.3.0 itself is the baseline;
 its eight beta headings are folded onto the 7.3.0 entry's Beta history line and are no longer asked of this page).
 
+v7.4.1 (Q288) - the first release after the 7.4.0 promotion starts a fresh "Upgrading from 7.4.0" page, the old one moved to
+docs/release-history/upgrading-7.3.0-to-7.4.0.md, and the floor moves to 7.4.1 in the same commit (7.4.0 itself is the baseline;
+its five beta headings are folded onto the 7.4.0 entry's Beta history line and are no longer asked of this page).
+
 Also covers docs/runbooks.md (Q105 b): it exists and is linked from the two
 places an operator would actually go looking for it.
 """
@@ -61,7 +65,7 @@ _CHANGELOG = _ROOT / "CHANGELOG.md"
 _ADMIN_GUIDE = _ROOT / "docs" / "admin-guide.md"
 _SECURITY = _ROOT / "SECURITY.md"
 
-_FLOOR = "7.3.1"  # the oldest heading upgrading.md must cover — 7.3.0 itself is the baseline
+_FLOOR = "7.4.1"  # the oldest heading upgrading.md must cover — 7.4.0 itself is the baseline
 
 
 def _beta_history_versions() -> list[str]:
