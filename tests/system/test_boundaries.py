@@ -6139,6 +6139,11 @@ def test_46_the_kea_hosts_restore_restarts_a_running_daemon_with_try_restart_whe
         st.sh(
             st.KEA_A, f"setsid sh -c 'trap \"\" HUP; exec sleep 900' >/dev/null 2>&1 & echo $! > {S46_DECOY}"
         )  # the decoy outlives the SIGHUP meant for the daemon
+        # (Q288, fixup 1) Jen is stopped BEFORE the host's deadline is moved, as in scenario 45. Jen's own record still holds the real deadline, so with Jen
+        # running its sweep read the file the host had just restored, found no marker under an entry that says DEBUG, finished the session itself (Q288, LF)
+        # and reloaded the daemon over its API before the host had asked it: the host then recorded a reload and the try-restart this scenario is about never
+        # ran (run 52349065036: `('reload', 0)`). With equal deadlines, as in production, Jen's entry is due at the same moment and that path is not taken.
+        st.run(["docker", "stop", st.JEN])
         _s19_deadline_passes()
 
         def restarted():
@@ -6154,6 +6159,7 @@ def test_46_the_kea_hosts_restore_restarts_a_running_daemon_with_try_restart_whe
             "INVARIANT: the daemon is running again, and it is a new process"
         )
         assert '"jen-investigation"' not in st.kea_conf_bytes(st.KEA_A)
+        st.run(["docker", "start", st.JEN])
         _s19_jen_back_and_clean(web)
 
         # (b) the daemon stopped during a session
@@ -6161,6 +6167,7 @@ def test_46_the_kea_hosts_restore_restarts_a_running_daemon_with_try_restart_whe
         _s19_on(web)
         st.dexec(st.KEA_A, "/usr/local/bin/keactl", "stop")
         assert not _s46_running(), "the premise: kea-dhcp4 is stopped"
+        st.run(["docker", "stop", st.JEN])  # (Q288, fixup 1) the host alone closes it, as in (a)
         _s19_deadline_passes()
 
         def closed():
@@ -6171,6 +6178,8 @@ def test_46_the_kea_hosts_restore_restarts_a_running_daemon_with_try_restart_whe
             closed, timeout=60, interval=2, what="the Kea host to close the session of a stopped daemon"
         )
         assert (state["how"], state["evidence"], state.get("restarts", 0)) == ("nothing", "not-running", 0), state
+        st.run(["docker", "start", st.JEN])  # Jen is back for the two ticks: it starts nothing either
+        st.wait_jen_healthy(timeout=180)
         time.sleep(12)  # two more ticks of the timer (5 s each)
         assert not _s46_running(), "INVARIANT: a stopped daemon stays stopped: nothing started it"
         assert '"jen-investigation"' not in st.kea_conf_bytes(st.KEA_A), "the file was put back all the same"
@@ -6178,6 +6187,9 @@ def test_46_the_kea_hosts_restore_restarts_a_running_daemon_with_try_restart_whe
         st.sh(
             st.KEA_A, f"kill $(cat {S46_DECOY}) 2>/dev/null; rm -f {S46_DECOY}", check=False
         )  # the decoy alone: the timer sleeps too
+        st.run(["docker", "start", st.JEN], check=False)  # a failure above may have left Jen stopped
+        with contextlib.suppress(Exception):
+            st.wait_jen_healthy(timeout=180)
         st.dexec(st.KEA_A, "/usr/local/bin/keactl", "start", check=False)
         with contextlib.suppress(Exception):
             web = st.Web().login()
