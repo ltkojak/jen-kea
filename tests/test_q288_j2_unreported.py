@@ -66,7 +66,7 @@ def v4(*entries, defs=(), subnet=(), classes=()):
 
 
 def codes(running, candidate, family="v4"):
-    return [(where, code) for _o, where, code in opts.unreported(running, candidate, family)]
+    return [(x.where, x.code) for x in opts.losses(running, candidate, family)]
 
 
 class TestWhatWouldBeLost:
@@ -79,8 +79,13 @@ class TestWhatWouldBeLost:
         assert codes(doc, doc) == []
 
     def test_control_a_sub_option_setup_answers_an_empty_holder_and_loses_nothing(self):
-        for doc in (v4(ECHO43, SUB43), v4(SUB43, subnet=[ECHO43])):
+        for doc in (v4(ECHO43, SUB43), v4(subnet=[ECHO43, SUB43])):
             assert codes(doc, doc) == []
+
+    def test_global_sub_options_do_not_vouch_for_a_subnets_holder(self):
+        """(Q289, NE) Kea sends the sub-options of the level the option is taken from: raw bytes at a subnet were lost beside global sub-options."""
+        doc = v4(SUB43, subnet=[ECHO43])
+        assert codes(doc, doc) == [("subnet 1", 43)]
 
     def test_sub_options_of_one_level_do_not_vouch_for_the_bytes_of_another(self):
         doc = v4(classes=[{"name": "ubnt", "option-data": [ECHO43]}], subnet=[ECHO43, SUB43])
@@ -218,6 +223,7 @@ class TestTheSwitchToLiveApi:
             assert "option 43 at the global level" in res["line"] and ".;" not in res["line"], res["line"]
 
     def test_to_file_does_not_write_over_the_bytes_of_a_file_that_differs(self, fake, server, monkeypatch):
+        """(Q289, D8) The switch goes through with the file as it is; 7.4.1 refused it, and that server had no way to File over SSH."""
         from jen import config as jen_config
         from jen.services import kea_host
 
@@ -230,5 +236,6 @@ class TestTheSwitchToLiveApi:
         )
         monkeypatch.setattr(api, "file_proof", lambda *a, **k: {"ok": False, "how": "none", "why": "they differ"})
         res = switch.switch(dict(server, ssh_host="10.0.0.5"), "file", consents={"discard_file_edit"})
-        assert not res["ok"] and "option 43 at the global level" in res["line"], res
+        assert res["ok"] and "option 43 at the global level" in res["line"], res
+        assert "the file was taken as it is" in res["line"]
         assert "config-write" not in fake.commands

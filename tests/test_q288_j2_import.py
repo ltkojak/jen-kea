@@ -101,4 +101,5 @@ def test_CFG_017_the_options_table_says_a_value_is_not_reported(app, unreported)
         page = render_template(
             "_dhcp_options_table.html", level="global", key="", rows=[row], catalog=[], family="v4", read_only=True
         )
-    assert ("Kea does not report this value, so Jen cannot show it." in page) is unreported
+    # (Q289, D9) the words are true of an option that has no value too
+    assert ("Kea shows no value for this option: it has none, or Kea does not report it." in page) is unreported

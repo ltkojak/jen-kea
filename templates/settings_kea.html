@@ -288,7 +288,7 @@
         {% if c.pending %}<div class="alert alert-warning" data-transport-pending>{{ icon("triangle-alert") }} A change this server's process left half-done is on record.{% if c.pending_note %} <span data-transport-pending-note>{{ c.pending_note }}</span>{% endif %}
             <form method="POST" action="/settings/infrastructure/settle-pending-change/{{ c.id }}" class="u-cccfa4" data-confirm="Settle the unfinished change on {{ c.name }}? Jen sends the daemon the configuration it shows once more (a config-set: the daemon applies its own configuration again), and on Kea's answer writes the file on the host and finishes the change, or removes its record; a file edit the daemon never loaded stops it unless the box beside the button is ticked. This is audited.">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if c.service == 'dhcp6' %}<input type="hidden" name="service" value="dhcp6">{% endif %}<button type="submit" class="btn btn-sm btn-secondary">Settle it now</button>
-                <label data-settle-discard="{{ c.key }}"><input type="checkbox" name="discard_file_edit" value="{{ c.consent_value }}"> {{ c.consent_texts.discard_file_edit }} (it is kept in Config history, and the change is kept)</label>
+                <label data-settle-discard="{{ c.key }}"><input type="checkbox" name="discard_file_edit" value="{{ c.consent_value }}"> {{ c.consent_texts.discard_file_edit }} (it is kept in Config history, and the change is kept)</label>{% if c.pending_replace and c.pending_replace.label %}<label data-settle-replace="{{ c.key }}"><input type="checkbox" name="replace_unreported" value="{{ c.pending_replace.what }}"> {{ c.pending_replace.label }}</label>{% endif %}
             </form></div>{% endif %}
         {% if c.refused %}<div class="alert alert-warning" data-transport-refused>{{ icon("triangle-alert") }} {{ c.refused }}</div>{% endif %}
         {% if c.can_claim_fixed %}
@@ -369,7 +369,8 @@
                                 {% endfor %}
                             </div>
                         </li>
-                    </ol>
+                    </ol>{% if c.transport != 'api' and c.pending_replace and c.pending_replace.label %}
+                    <div class="wm-consents"><label data-switch-replace="{{ c.key }}"><input type="checkbox" name="replace_unreported" value="{{ c.pending_replace.what }}" form="wm-form-{{ c.key }}" disabled> {{ c.pending_replace.label }}</label></div>{% endif %}
                     <div class="wm-switch">
                         <button type="submit" form="wm-form-{{ c.key }}" class="btn btn-sm btn-primary{% if m.value == c.transport and not c.blocked %} wm-hidden{% endif %}" data-wm-switch="{{ c.key }}" data-wm-target="api" data-holds="{{ '1' if c.holding else '' }}" {% if m.value == c.transport and not c.blocked %}data-current="1"{% endif %} {% if (m.value == c.transport and not c.blocked) or c.holding %}disabled{% endif %}>{% if m.value == c.transport %}Record consent{% else %}Switch to live API{% endif %}</button>
                         <span class="form-hint" data-wm-holding="{{ c.key }}">{% if m.value == c.transport and not c.blocked %}This is the current mode.{% elif m.value == c.transport %}{{ c.holding or c.why }}{% else %}{{ c.holding or 'Accept what changes in step 3, then switch.' }}{% endif %}</span>
@@ -385,7 +386,9 @@
                     <p class="form-hint">Jen compares the file with what the daemon runs before it writes anything; a file edit the daemon never loaded is kept.</p>
                     {% if c.ssh and c.transport != 'file' and c.probe %}
                     <div class="wm-consents"><label><input type="checkbox" name="discard_file_edit" value="{{ c.consent_value }}" form="wm-form-{{ c.key }}" {% if m.value != c.transport %}disabled{% endif %}> {{ c.consent_texts.discard_file_edit }}</label></div>
-                    {% endif %}
+                    <p class="form-hint">Where the file holds a value that Kea does not report over its API, nothing in it is discarded: Jen takes the file as it is and says so.{% if c.pending_replace %} The unfinished change is then ended, and nothing is sent to Kea.{% endif %}</p>
+                    {% endif %}{% if c.ssh and c.transport != 'file' and c.pending_replace and c.pending_replace.label %}
+                    <div class="wm-consents"><label data-switch-replace="{{ c.key }}"><input type="checkbox" name="replace_unreported" value="{{ c.pending_replace.what }}" form="wm-form-{{ c.key }}" disabled> {{ c.pending_replace.label }}</label></div>{% endif %}
                     <div class="wm-switch">
                         <button type="submit" form="wm-form-{{ c.key }}" class="btn btn-sm btn-secondary{% if m.value == c.transport %} wm-hidden{% endif %}" data-wm-switch="{{ c.key }}" data-wm-target="file" {% if m.value == c.transport or not c.ssh %}disabled{% endif %}>Switch to file over SSH</button>
                         <span class="form-hint">{% if m.value == c.transport %}This is the current mode.{% elif not c.ssh %}Waiting on step 1: SSH host: none{% endif %}</span>

@@ -71,11 +71,7 @@ Fix: Open `/etc/jen/jen.config` and ensure all required fields have values — n
 ModuleNotFoundError: No module named 'flask'
 ```
 
-Fix:
-```bash
-sudo pip3 install flask flask-login pymysql requests --break-system-packages
-sudo systemctl restart jen
-```
+Fix: run `sudo ./install.sh --upgrade` from the extracted tarball of the release you have installed. It builds Jen's Python environment again (needed after moving from Ubuntu 24.04 to 26.04).
 
 ### Permission denied on config or files
 
@@ -690,15 +686,52 @@ These are refusals, not failures: nothing was written, and each message says wha
 
 **Cause.** A use bar, the pool lines of Reports, `jen_subnet6_pool_size` and the utilization and exhaustion alerts exist for a pool of a FINITE size: at most 1,048,576 addresses in the subnet's `pools`, or that many delegated prefixes in its `pd-pools`, counted separately. A /64 of addresses has no bar and no alert by design: no number of leases is a meaningful share of it. A pool Jen cannot read (a hand-edited range Kea itself would refuse) makes the subnet's size unknown and is treated the same way. Use counts the current leases that sit INSIDE the pools, so a reservation outside every pool does not count against the pool. **An alert about an IPv6 subnet reaches a channel limited to some subnets** only when the IPv6 subnet is paired with one of that channel's IPv4 subnets (`[subnets6]` in `jen.config`); an unpaired IPv6 subnet's alerts go to the channels that have no subnet limit.
 
-## "Kea does not report the bytes of option ... over its API" (7.4.1)
+## "Kea does not report the bytes of option ... over its API" (7.4.1, rewritten in 7.4.2)
 
-**Symptom.** A change to a server in Live API, or its switch to Live API, is refused with that sentence, or the options table says "Kea
-does not report this value, so Jen cannot show it." **Cause.** The configuration holds an option with sub-options (43, 82, 122; for
-IPv6 45, 56, 66, 94, 95, 96) written as raw bytes, or an empty one with no sub-options that Jen cannot tell from it. Kea answers an
-empty value for it over its API, so anything sent back would erase the bytes. **Fix.** For option 43, save it again on the Options
-page, or add `{"name": "vendor-encapsulated-options", "code": 43, "type": "binary"}` to `option-def` in the file and reload Kea. For
-the others, keep that server on File over SSH or write the option as sub-options. If Kea's configuration was already written over the
-API by an earlier release, the bytes are no longer in the file: enter them again, or restore an earlier copy of the file from the host.
+**Symptom.** A change to a server in Live API, or its switch to Live API, is refused with that sentence or with "Kea reports option ... with
+no value over its API", or the options table says "Kea shows no value for this option: it has none, or Kea does not report it."
+
+**Cause.** The configuration holds an option with sub-options (43, 82, 122; for IPv6 45, 56, 66, 94, 95, 96; or one your own
+`option-def` gives the type `empty` and an `encapsulate` space) that is written as raw bytes, or written with no value at all. Kea answers
+an empty value for both over its API. Every change over the API sends the whole configuration back, so bytes Kea did not report would be
+erased. Where Jen has SSH to the server it looks in Kea's own file: an option with no bytes there is not refused (7.4.2), and neither is one
+marked `never-send` with no value. Without SSH, or when the file cannot be read, Jen cannot tell the two apart and refuses.
+
+**Fix, by what your file holds.** Each of these was given to Kea 3.0.5, 3.2.1 and 3.3.4 (kea-dhcp6 for 56). Check the file with `kea-dhcp4 -t <file>` before
+you restart Kea.
+
+- **Option 43 with bytes, in one place.** Save it again on the Options page: Jen adds the definition that lets Kea report it. By hand: add
+  `{"name": "vendor-encapsulated-options", "code": 43, "space": "dhcp4", "type": "binary"}` to `option-def` at the top level of the file and
+  restart Kea.
+- **Option 43 with no value.** If you do not need it, delete it, on the Options page or in the file. Kea sends an option 43 with no value
+  to clients with length zero; a deleted one is not sent at all. If you need it, put `"csv-format": false` on that entry AND add the
+  definition above, then restart Kea: clients get what they got before, and Kea reports it. **Never add the definition while an entry with no
+  value lacks `"csv-format": false`:** Kea refuses the whole file ("no option value specified") and does not start.
+- **Option 43 in several places, some with bytes and some with no value.** The same two steps: `"csv-format": false` on every entry with no
+  value, then the definition.
+- **Option 43 used for sub-options in one place and written as bytes in another.** Do not add the definition: with it Kea takes option 43 as
+  plain bytes everywhere and no longer appends the sub-options. Keep that server on File over SSH.
+- **Option 43 that your file defines with the type `empty`.** If nothing uses its sub-options, change the type in that definition to `binary`,
+  and restart Kea.
+- **The numbers other than 43.** Kea refuses a definition of them. Keep that server on File over SSH, or write the option as
+  sub-options at the same level: the option itself with no value, and one entry for each sub-option in its own space
+  (`dhcp-agent-options-space` for 82, `cablelabs-client-conf` for 122, `v6-ntp-server-suboptions` for 56).
+- **A reservation holds it.** Editing the reservation in Jen keeps the option. Delete the reservation and add it again, or change the file.
+
+**A server with SSH** has one more way: switch it to File over SSH on its Write mode card. The file is not written when it holds a value Kea does not
+report, so nothing is lost. If the file also holds an edit Kea has not loaded, tick the discard box: Jen then takes the file as it is, edit
+included, and says so. Kea runs what the file says from its next restart.
+
+**An unfinished change that cannot be settled for this reason.** The Write mode card shows a second box beside *Settle it now*, and its label
+says what is given up: either the bytes go out of the running Kea and stay in its file, or they are replaced in the file while Kea already
+serves without them. Nothing is sent until you tick it. The same box is in the File over SSH panel. Switching to File over SSH with only the
+discard box ticked ends the unfinished change with nothing sent, and keeps the file.
+
+**"put back without the bytes of option ..."** A change to several servers failed on one, and Jen put the others back over the API. The configuration it put
+back held an option Kea had not reported, so that option is there with no value. Set it again if it had one.
+
+If Kea's configuration was already written over the API by an earlier release, the bytes are no longer in the file: enter them again, or
+restore an earlier copy of the file from the host.
 
 ## A text option reaches clients cut at its first comma (7.4.0-beta.3)
 
@@ -944,7 +977,7 @@ when a server's write mode changed, or when its address or
 configuration file changed. "These servers would not take the same
 import" means the servers would end differently: their files differ in a
 client class, a global option, a shared network, a subnet or a
-reservation the file brings (the sentence names each). Make them agree,
+reservation the file brings (the sentence names each, and the first setting that differs with each server's value). Make them agree,
 or set all but one to Read-only, and preview again.
 
 ### "… answered config-get as the Control Agent, not kea-dhcp4" (v5.28.1)

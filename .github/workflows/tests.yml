@@ -428,6 +428,43 @@ jobs:
           grep -q "existing parent /opt/permissive-parent is writable by group or other" <<< "$out"
           echo "refused as expected, naming /opt/permissive-parent — rc=$rc"
 
+  # (Q289, OM) Every package install.sh asks apt for, asked of apt in each supported release's OWN bare image.
+  # The hosted runner images carry a `mysql` command, so the install jobs below never ask apt for the client
+  # package there, and a name Ubuntu 22.04 does not have (mariadb-client-core) went unnoticed for years. The
+  # names are read out of install.sh, never typed here. A dry run: nothing is installed.
+  installer-packages:
+    name: install.sh's packages exist (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:22.04', 'ubuntu:24.04', 'ubuntu:26.04']
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: apt can provide every package install.sh asks for
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          # the dependency list (pkgs+=(...)), and the database server the installer installs on request.
+          # They are asked separately: the server replaces the client, as it does on a real box.
+          pkgs=$(sed -n 's/.*pkgs+=(\([a-z0-9][a-z0-9.+ -]*\)).*/\1/p' install.sh | tr ' ' '\n' | sort -u | tr '\n' ' ')
+          server=$(sed -n 's/.*_apt_get "apt-get install [^"]*" install -y \([a-z0-9][a-z0-9.+-]*\); then.*/\1/p' install.sh | sort -u | tr '\n' ' ')
+          echo "dependencies: $pkgs"
+          echo "server: $server"
+          [[ -n "${pkgs// /}" && -n "${server// /}" ]]
+          docker run --rm -e PKGS="$pkgs" -e SERVER="$server" "$IMAGE" sh -ec '
+            apt-get update -qq
+            apt-get install -s -y --no-remove $PKGS
+            apt-get install -s -y $SERVER
+          '
+
   # v5.67.0 (Q113) — install.sh had never actually been run by anything
   # before this: CI provisioned /opt/jen and /etc/jen by hand and the
   # system-test suite runs Jen in Docker. This runs the REAL script

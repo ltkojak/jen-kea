@@ -36,7 +36,7 @@
                 {% if r.managed %}<span class="badge badge-warning" title="Owned by the Edit Subnet form">managed by Edit form</span>{% endif %}
             </td>
             <td  class="mono u-6259b6">{{ r.data }}
-                {% if r.unreported %}<div class="form-hint">Kea does not report this value, so Jen cannot show it.</div>{% endif %}
+                {% if r.unreported %}<div class="form-hint">Kea shows no value for this option: it has none, or Kea does not report it.</div>{% endif %}
                 {% if r.bare_comma %}<div class="form-hint">Kea sends this value only up to its first comma. Save it here to send all of it.</div>{% endif %}</td>
             <td style="padding:6px;white-space:nowrap;">
                 {% if r.space is defined and r.space != 'dhcp6' %}

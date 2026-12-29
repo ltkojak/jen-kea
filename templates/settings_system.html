@@ -22,6 +22,11 @@
     {% if running_prerelease and update_channel == 'stable' %}
     <p class="u-f0aa70" id="update-prerelease-note">This build is a pre-release, and the stable channel offers stable releases only: the next update offered will be the first stable release newer than this build.</p>
     {% endif %}
+    {% if waiting_changes %}
+    {# (Q289, D14) what the Servers banner offers "Settle it now" for, shown where an update is offered. Read-only #}
+    <div class="alert alert-warning" id="update-waiting-change">{{ icon("siren") }} A configuration change is waiting to be settled on
+        {% for c in waiting_changes %}<a href="{{ url_for('settings.settings_kea') }}#config-card-{{ c.server_id }}{% if c.service == 'dhcp6' %}-dhcp6{% endif %}">{{ c.name }} (kea-{{ c.service }})</a>{% if not loop.last %}, {% endif %}{% endfor %}.</div>
+    {% endif %}
     <div id="update-status" class="u-f0aa70">
         Click "Check for Updates" to see if a newer version is available on the {{ update_channel }} channel.
     </div>

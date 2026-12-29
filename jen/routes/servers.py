@@ -1241,7 +1241,7 @@ def config_history_download_raw(server_id, rev_id):
     )
 
 
-def _restore_over_api(server, server_id, rev_id, service, cfg, back):
+def _restore_over_api(server, server_id, rev_id, service, cfg, back, jens_own=False):
     """Q212 (BB7 a): a revision put back into a daemon over its own API - `config-test`, then `kea_api_config.apply` with the LIVE digest read in THIS request (never a stored row's: after a failed
     undo no row was recorded and the stored baseline is not what the daemon runs), no restart. A revision from before "Set up direct socket" (or one naming other TLS material) is refused by the module's
     API-only guard with the file-path sentence. The change lock is held, as for every change."""
@@ -1264,7 +1264,14 @@ def _restore_over_api(server, server_id, rev_id, service, cfg, back):
                 )
                 return back
             res = __api.apply(
-                server, service, cfg, live_hash, f"restore of #{rev_id}", source="restore", before_cfg=live_cfg
+                server,
+                service,
+                cfg,
+                live_hash,
+                f"restore of #{rev_id}",
+                source="restore",
+                before_cfg=live_cfg,
+                jens_own=jens_own,
             )
     except __changeset.ChangeBusy:
         flash(__changeset.BUSY_SENTENCE[:1].upper() + __changeset.BUSY_SENTENCE[1:] + ".", "error")
@@ -1307,6 +1314,8 @@ def _restore_over_api(server, server_id, rev_id, service, cfg, back):
         f"Restored revision #{rev_id} to {name} over the API; no restart was needed (the daemon runs digest {str(res.get('sha256') or '')[:12]}).",
         "success",
     )
+    if res.get("left_out"):  # (Q289, D6) the revision holds an option Kea did not report when it was stored
+        flash(f"{name}: {res['left_out']}.", "warning")
     __user.audit("RESTORE_KEA_CONFIG", name, f"service={service} revision={rev_id} transport=api")
     return back
 
@@ -1373,7 +1382,9 @@ def config_history_restore(server_id, rev_id):
         flash("This revision's stored config is not valid JSON — cannot restore.", "error")
         return back
     if transport == "api":
-        return _restore_over_api(server, server_id, rev_id, service, cfg, back)
+        return _restore_over_api(
+            server, server_id, rev_id, service, cfg, back, jens_own=rev.get("source") not in __api.NOT_JENS
+        )
 
     # (Q219 BI2 e, AD-Q2) the file branch takes the change lock as the api branch does: a restore never runs beside a change, a switch or an import
     try:

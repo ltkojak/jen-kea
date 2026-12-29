@@ -918,10 +918,12 @@ class TestASettlementAsksKeaWithASet:
                 "discard_pending",
                 "finish",
                 "finish",
+                "finish",  # (Q289, D8) and a switch to File over SSH that ended the record and did not come about (`unsettled_again`)
                 "finish",  # (Q285, HX) and a restore that ends before anything is sent puts it back the same way (`_as_it_was`)
                 "finish",  # (Q284, S7; reader C's C9) `apply` puts a superseded record back to pending when the restore over it was refused and the daemon still shows the change
                 "mark_damaged",
                 "mark_damaged",
+                "mark_damaged",  # (Q289, D8) the switch to File over SSH that takes the file as it is (`end_unsettled`)
             ]
         ), found
 
@@ -1124,7 +1126,7 @@ class TestTheModuleIsTheOneSender:
             "jen.services.secret_keys.is_secret_key",  # the ONE definition of a secret key name: the compare prints a path, never a value under one (LEAK-001)
             "jen.services.secret_keys.without_credentials",  # (Q221, AE12; Q241, AZ2) the ONE definition of a value as a page may show it: a leaf the compare prints carries no password, no query value and nothing after a `#`; a pure module
             "jen.services.config_revisions",
-            "jen.services.dhcp_options",  # (Q288, join j2) what Kea does not report back (`unreported`); a pure module that opens nothing
+            "jen.services.dhcp_options",  # (Q288, join j2) what Kea does not report back (`losses`); a pure module that opens nothing
             "jen.services.kea",
             "jen.services.kea_config_edit",  # (Q269, BR4) the ONE reading of a reservation's identifier as bytes; a pure module that opens nothing
             "jen.services.kea_host",

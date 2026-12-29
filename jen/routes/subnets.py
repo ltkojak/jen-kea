@@ -3794,14 +3794,17 @@ def _servers_differ(src, plan, subnet_names, selections, reads, results) -> str:
     mapper = __d6.to_kea6 if family == "v6" else __win.to_kea
     names = [_import_target_name(server) for server, *_rest in results]
     kinds = [__changeset._transport(server, service) == "api" for server, *_rest in results]
-    writes_out = [None] * len(results)
-    if any(kinds) and not all(kinds):
-        for at, (server, *_rest) in enumerate(results):
-            if kinds[at]:
-                writes_out[at] = __api.defaults_for(server, service)[0]
+    # (Q289, NK) every server's daemon, whatever its transport: a file Kea wrote itself holds what Kea writes out, and so do two servers on Live API
+    daemons = [__api.defaults_for(server, service) for server, *_rest in results]
     reference = mapper(plan, {}, subnet_names, selections)[0]
     found = __compare.differences(
-        [cfg for _server, cfg, _sha in reads], [r[1] for r in results], reference, service, writes_out
+        [cfg for _server, cfg, _sha in reads],
+        [r[1] for r in results],
+        reference,
+        service,
+        [paths for paths, _facts in daemons],
+        as_reply=[kind and not all(kinds) for kind in kinds],
+        versions=[facts.get("version", "") for _paths, facts in daemons],
     )
     first = results[0]
     same_rest = all(r[2] == first[2] and r[3] == first[3] for r in results[1:])

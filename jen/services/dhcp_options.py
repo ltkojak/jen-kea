@@ -19,8 +19,10 @@ Pure — no I/O. `dhcp4_cfg` is the inner `Dhcp4` map.
 
 from __future__ import annotations
 
+import copy
 import ipaddress
 import re
+from typing import NamedTuple
 
 from jen.services.text import whole
 
@@ -545,21 +547,43 @@ def bytes43(doc) -> int:
     return sum(1 for node in _dicts(doc) for e in _entries43(node, "option-data") if e.get("csv-format") is False)
 
 
-def add_definition43(dhcp4_cfg: dict) -> str:
-    """(Q288, LM) Put a binary `option-def` for option 43 into `dhcp4_cfg`, which is changed: "added"; "defined" when a definition of 43 is there already (global
-    or a class's); "sub-options" when the configuration uses 43 for sub-options or sends it with no value, where a binary definition makes Kea refuse it."""
-    sub_options = False
+def definition43(dhcp4_cfg: dict, apart_from=()) -> str:
+    """(Q289, NG) What `add_definition43` would answer, with nothing changed: "added", "defined" or "sub-options". `apart_from` holds the entries that are about to be saved or deleted.
+
+    A client class may define 43 for its own options (Kea's documented form for PXE clients). That definition reads nothing outside the class, so it never answers "defined" here, and the
+    class's own entries do not stop the global one: they keep their own definition (kea-dhcp4 3.0.5, 3.2.1 and 3.3.4 on the wire). An entry with no value stops it unless it says
+    `csv-format` false, as every answer of `config-get` does, or `never-send`: Kea takes those two beside the definition and refuses any that is neither ("no option value specified")."""
+    if _entries43(dhcp4_cfg, "option-def"):
+        return "defined"
+    apart = [c for c in _named(dhcp4_cfg, "client-classes") if _entries43(c, "option-def")]
+    skip = {id(node) for c in apart for node in _dicts(c)} | {id(e) for e in apart_from}
+    if apart:
+        # the definitions of sub-options are always global: beside a class that defines 43 itself they may be that class's, and they stop nothing
+        skip |= {id(d) for d in _named(dhcp4_cfg, "option-def")}
     for node in _dicts(dhcp4_cfg):
-        if _entries43(node, "option-def"):
-            return "defined"
+        if id(node) in skip:
+            continue
         if node.get("space") == _SUBSPACE43 or any(
-            not e.get("data") and e.get("csv-format") is not False for e in _entries43(node, "option-data")
+            not e.get("data") and e.get("csv-format") is not False and not _never_sent(e) and id(e) not in skip
+            for e in _entries43(node, "option-data")
         ):
-            sub_options = True
-    if sub_options:
-        return "sub-options"
-    dhcp4_cfg.setdefault("option-def", []).append(dict(_DEFINITION43))
+            return "sub-options"
     return "added"
+
+
+def add_definition43(dhcp4_cfg: dict) -> str:
+    """(Q288, LM; Q289, NG) Put a binary `option-def` for option 43 into `dhcp4_cfg`, which is changed: "added"; "defined" when the configuration itself defines 43
+    already; "sub-options" when it uses 43 for sub-options or sends it with no value, where a binary definition makes Kea refuse it (`definition43`)."""
+    outcome = definition43(dhcp4_cfg)
+    if outcome == "added":
+        dhcp4_cfg.setdefault("option-def", []).append(dict(_DEFINITION43))
+    return outcome
+
+
+def _never_sent(entry: dict) -> bool:
+    """(Q289, NF) Is this a `never-send` entry that has no value? Kea answers such an entry with no `data` at all, and one whose bytes it does not report with `data` "" (kea-dhcp4 and kea-dhcp6
+    3.0.5, 3.2.1 and 3.3.4), so the two are told apart by the key."""
+    return bool(entry.get("never-send")) and "data" not in entry
 
 
 def _text_reads(code: int, data: str, option_defs) -> bool:
@@ -620,70 +644,209 @@ def _named(node, key) -> list[dict]:
 
 
 def _scopes(section, family):
-    """(node, the words for it) for every object of a Dhcp4 or Dhcp6 map that can hold an `option-data` list."""
+    """(node, the words for it, its kind, the subnet it is in) for every object of a Dhcp4 or Dhcp6 map that can hold an `option-data` list."""
     subnet_key = "subnet6" if family == "v6" else "subnet4"
-    yield section, "the global level"
+    yield section, "the global level", "global", None
     for r in _named(section, "reservations"):
-        yield r, "a global reservation"
+        yield r, "a global reservation", "reservation", None
     for c in _named(section, "client-classes"):
-        yield c, f"client class {c.get('name')}"
+        yield c, f"client class {c.get('name')}", "class", None
     subnets = _named(section, subnet_key)
     for network in _named(section, "shared-networks"):
-        yield network, f"shared network {network.get('name')}"
+        yield network, f"shared network {network.get('name')}", "shared-network", None
         subnets += _named(network, subnet_key)
     for subnet in subnets:
         where = f"subnet {subnet.get('id')}"
-        yield subnet, where
+        yield subnet, where, "subnet", subnet
         for pool in _named(subnet, "pools"):
-            yield pool, f"{where}, pool {pool.get('pool')}"
+            yield pool, f"{where}, pool {pool.get('pool')}", "pool", subnet
         for pool in _named(subnet, "pd-pools"):
-            yield pool, f"{where}, prefix pool {pool.get('prefix')}"
+            yield pool, f"{where}, prefix pool {pool.get('prefix')}", "pd-pool", subnet
         for r in _named(subnet, "reservations"):
-            yield r, f"a reservation of {where}"
+            yield r, f"a reservation of {where}", "reservation", subnet
 
 
-def _defined(section, node, family) -> set:
-    """The codes of the family's own space that `section` (or the client class `node`) defines."""
-    space = SPACE["v6" if family == "v6" else "v4"]
-    defs = _named(section, "option-def") + _named(node, "option-def")
-    return {d.get("code") for d in defs if (d.get("space") or space) == space}
+def _place(node, kind, subnet):
+    """What names an object of `_scopes` in the daemon's answer and in its file alike, whatever the order of the lists or the spelling of a range or an identifier; None for one that nothing names."""
+    from jen.services import kea_config_edit as _edit
+
+    if kind == "global":
+        return (kind,)
+    if kind in ("class", "shared-network"):
+        name = node.get("name")
+        return (kind, name) if isinstance(name, str) and name else None
+    at = subnet.get("id") if subnet is not None else 0
+    if kind == "subnet":
+        return (kind, at) if at is not None else None
+    if kind == "reservation":
+        found = tuple(
+            (n, _edit.identifier_bytes(node.get(n))) for n in _edit.RESERVATION_IDENTIFIERS if node.get(n) is not None
+        )
+        return (kind, at, found) if found and all(v for _n, v in found) else None
+    text = node.get("pool") if kind == "pool" else f"{node.get('prefix')}/{node.get('prefix-len')}"
+    span = _edit.pool_range(text) if isinstance(text, str) else None
+    return (kind, at, span) if span else None
 
 
-def unreported(running, candidate, family="v4") -> list[tuple]:
-    """(Q288, CFG-017) What sending `candidate` over Kea's API would lose, as `(entry, words for where it is, code)`; `running` is the map the daemon answered `config-get` with.
-    A holder of `_HOLDERS` written as bytes with no definition is lost. An empty one with no sub-options (at its own level or the global one) may be a value Kea did not report,
-    unless BOTH maps define the code: a definition the candidate only now adds does not bring the bytes back."""
-    space = SPACE["v6" if family == "v6" else "v4"]
-    holders = _HOLDERS["v6" if family == "v6" else "v4"]
-    lost = []
+def _definitions(node) -> dict:
+    """`{(space, code): the option definition}` of the `option-def` list of a section or a client class."""
+    return {(d.get("space"), d.get("code")): d for d in _named(node, "option-def")}
+
+
+def _in_force(key, own, wide, family):
+    """The definition Kea reads option `key` (space, code) with: the client class's own first, then the global one. Kea writes the space out; a file may leave out the family's own."""
+    space, code = key
+    names = [space] + ([None, ""] if space == SPACE["v6" if family == "v6" else "v4"] else [])
+    return next((defs[(n, code)] for defs in (own, wide) for n in names if (n, code) in defs), None)
+
+
+def _coded(entry, own, wide, family) -> tuple:
+    """`entry_key`, with a name that only an option definition of this configuration knows resolved to its code."""
+    space, code = entry_key(entry, family)
+    if entry.get("code") is None and isinstance(code, str):
+        for defs in (own, wide):
+            for (found_space, found), d in defs.items():
+                if d.get("name") == code and (found_space or SPACE["v6" if family == "v6" else "v4"]) == space:
+                    return space, found
+    return space, code
+
+
+def _sub_space(key, definition, family):
+    """The option space of the sub-options `key` holds when Kea does NOT report bytes written into it, else None. (Q289, NE) A definition vouches only when it makes Kea report the bytes: one of
+    type `empty` that encapsulates a space makes ANY option a holder like 43, in any space (measured with 43, with 224 and with an option inside another option's space). One of type `empty`
+    that encapsulates nothing is None: Kea drops the bytes when it loads them, so there is nothing left to lose."""
+    if definition is not None:
+        return (definition.get("encapsulate") or None) if definition.get("type") == "empty" else None
+    if key[0] != SPACE["v6" if family == "v6" else "v4"]:
+        return None
+    return _HOLDERS["v6" if family == "v6" else "v4"].get(key[1])
+
+
+class Loss(NamedTuple):
+    """One value that sending a configuration would lose, or a later change would."""
+
+    entry: dict
+    where: str  # the words for the place
+    code: object  # the option's code; "space.code" in an option space that is not the family's own
+    kind: str  # "global", "class", "shared-network", "subnet", "pool", "pd-pool" or "reservation"
+    why: str  # "held": the file has the bytes; "unknown": nobody could say; "defined-empty", "dropped", "undefined" or "no-definition": the CANDIDATE brings bytes Kea would not report
+    empty_type: bool = False  # is the option defined with the type `empty` where it stands: Kea would not report bytes saved there either
+
+    @property
+    def prior(self) -> bool:
+        """Is it a value the daemon (or its file) may hold already, not one the candidate brings?"""
+        return self.why in ("held", "unknown")
+
+
+def _held_in(places: dict, place, key, own_of, wide, family):
+    """Do the daemon's FILE entries for `key` at `place` hold bytes: True, False, or None when the file has no such place or no such entry there."""
+    entries = [
+        o
+        for node in (places.get(place) or [] if place is not None else [])
+        for o in _opts(node)
+        if _coded(o, own_of(node), wide, family) == key
+    ]
+    return any(str(o.get("data") or "").strip() for o in entries) if entries else None
+
+
+def losses(running, candidate, family="v4", file=None) -> list[Loss]:
+    """(Q288, CFG-017; Q289, NE and NF) What sending `candidate` over Kea's API would lose. `running` is the map the daemon answered `config-get` with. `file` is a function that answers the same
+    map as the daemon's configuration FILE has it, or None when it cannot be read; it is called at most once, and only when something needs it.
+
+    `config-get` answers `data` "" both for an option that has no value and for one whose bytes it does not report, so an empty holder (`_sub_space`) is judged in this order: a `never-send` one
+    with no value has none; the file's own entry at the same place says whether there are bytes; with no file to ask, sub-options at the holder's OWN level account for the empty answer (Kea
+    sends only those of the level the option is taken from); else nobody can say, and it counts as lost. The same when only one of the two maps has the definition that makes Kea report it: a
+    definition the candidate only now adds does not bring the bytes back."""
+    lost: list[Loss] = []
     if not isinstance(candidate, dict):
         return lost
     running = running if isinstance(running, dict) else {}
-    everywhere = _opts(candidate)
-    for node, where in _scopes(candidate, family):
+    own_space = SPACE["v6" if family == "v6" else "v4"]
+    wide, was_wide = _definitions(candidate), _definitions(running)
+    was_class = {c.get("name"): c for c in _named(running, "client-classes")}
+    asked: list = []  # [(places, the file's own definitions)] once the file has been asked
+
+    def in_the_file(node, kind, subnet, key):
+        if not asked:
+            section = file() if file is not None else None
+            places: dict = {}
+            for n, _words, k, s in _scopes(section, family) if isinstance(section, dict) else ():
+                if _opts(n):
+                    places.setdefault(_place(n, k, s), []).append(n)
+            asked.append((places, _definitions(section)))
+        places, defs = asked[0]
+        return _held_in(places, _place(node, kind, subnet), key, _definitions, defs, family) if places else None
+
+    for node, where, kind, subnet in _scopes(candidate, family):
         here = _opts(node)
+        if not here:
+            continue
+        own = _definitions(node) if kind == "class" else {}
+        was_own = _definitions(was_class.get(node.get("name"), node)) if kind == "class" else {}
         for o in here:
-            found_space, code = entry_key(o, family)
-            if found_space != space or code not in holders:
-                continue
-            if code in _defined(candidate, node, family) and (o.get("data") or code in _defined(running, node, family)):
-                continue
+            key = _coded(o, own, wide, family)
+            definition = _in_force(key, own, wide, family)
+            sub = _sub_space(key, definition, family)
+            name = key[1] if key[0] == own_space else f"{key[0]}.{key[1]}"
             if o.get("data"):
                 if o.get("csv-format", True):
                     continue
-            elif any(x.get("space") == holders[code] for x in here + everywhere):
+                if definition is not None and definition.get("type") == "empty":
+                    lost.append(Loss(o, where, name, kind, "defined-empty" if sub else "dropped"))
+                elif sub:
+                    lost.append(Loss(o, where, name, kind, "undefined" if name == 43 else "no-definition"))
                 continue
-            lost.append((o, where, code))
+            sub = sub or _sub_space(key, _in_force(key, was_own, was_wide, family), family)
+            if sub is None or _never_sent(o):
+                continue
+            held = in_the_file(node, kind, subnet, key)
+            if held is False or (held is None and any(x.get("space") == sub for x in here)):
+                continue
+            lost.append(Loss(o, where, name, kind, "held" if held else "unknown", definition is not None))
     return lost
 
 
-def lost_words(lost: list[tuple]) -> str:
-    """`option 43 at subnet 1 and client class ubnt`, one part per code."""
+def with_what_kea_reports(file_section, running, family="v4"):
+    """(Q289, OS) The daemon's FILE as the daemon would report it: where `running` answers an option with no value because Kea does not report its bytes, the bytes of the file's own entry at the
+    same place are left out. `file_section` itself when nothing of the kind is in it; it is never changed. Only for the question "has the daemon loaded this file": the bytes are in the daemon."""
+    if not isinstance(file_section, dict) or not isinstance(running, dict):
+        return file_section
+    silent: set = set()
+    wide = _definitions(running)
+    for node, _where, kind, subnet in _scopes(running, family):
+        own = _definitions(node) if kind == "class" and _opts(node) else {}
+        for o in _opts(node):
+            key = _coded(o, own, wide, family)
+            if not o.get("data") and not _never_sent(o) and _sub_space(key, _in_force(key, own, wide, family), family):
+                silent.add((_place(node, kind, subnet), key))
+    silent = {pair for pair in silent if pair[0] is not None}
+    if not silent:
+        return file_section
+    out = copy.deepcopy(file_section)
+    wide = _definitions(out)
+    found = False
+    for node, _where, kind, subnet in _scopes(out, family):
+        if not _opts(node):
+            continue
+        place, own = _place(node, kind, subnet), _definitions(node) if kind == "class" else {}
+        for o in _opts(node):
+            if o.get("data") and (place, _coded(o, own, wide, family)) in silent:
+                o["data"], found = "", True
+    return out if found else file_section
+
+
+def _shown_empty(cfg, family) -> set:
+    """The entries the pages mark: Kea answers no value for them, and that can mean two things. An entry whose value is there to be shown carries no mark."""
+    return {id(x.entry) for x in losses(cfg, cfg, family) if not x.entry.get("data")}
+
+
+def lost_words(lost: list) -> str:
+    """`option 43 at subnet 1 and client class ubnt`, one part per code; of `losses`."""
     by_code: dict = {}
-    for _o, where, code in lost:
+    for _o, where, code, *_more in lost:
         by_code.setdefault(code, []).append(where)
     parts = []
-    for code, wheres in sorted(by_code.items()):
+    for code, wheres in sorted(by_code.items(), key=lambda item: (isinstance(item[0], str), item[0])):
         more = f" and {len(wheres) - 3} more places" if len(wheres) > 3 else ""
         parts.append(f"option {code} at {', '.join(wheres[:3])}{more}")
     return "; ".join(parts)
@@ -794,7 +957,7 @@ def effective_options(dhcp4_cfg, subnet_id, pool=None, family="v4") -> list[dict
     {code, name, data, source, overridden: [source, …]} — `overridden`
     lists the less-specific sources whose value lost, most-general first."""
     winners: dict[tuple, dict] = {}
-    hidden = {id(o) for o, _where, _code in unreported(dhcp4_cfg, dhcp4_cfg, family)}
+    hidden = _shown_empty(dhcp4_cfg, family)
     for source, opts in _levels_for(dhcp4_cfg, subnet_id, pool, family):
         for o in opts:
             k = entry_key(o, family)
@@ -867,7 +1030,7 @@ def options_at(dhcp4_cfg, level, key, family="v4") -> list[dict]:
     if status != "ok":
         return []
     rows = []
-    hidden = {id(o) for o, _where, _code in unreported(dhcp4_cfg, dhcp4_cfg, family)}
+    hidden = _shown_empty(dhcp4_cfg, family)
     for o in _opts(container):
         code, name = _display(o, family)
         text = is_text_entry(o, family)

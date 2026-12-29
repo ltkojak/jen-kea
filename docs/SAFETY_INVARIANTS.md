@@ -821,15 +821,36 @@ into a network and a subnet with options added into one never settled; HX; HY).
 - `tests/test_q288_c_restore.py::TestMD2TheNoticeOfAnUnansweredRestore`
 
 ### CFG-017 - A value Kea does not report over its API is never sent back over it or written over its file, and a page says it is not reported
-**Rule.** kea-dhcp4 and kea-dhcp6 answer `config-get` with an empty value for an option that holds sub-options (43, 82, 122; DHCPv6 45, 56, 66, 94, 95, 96) written as raw bytes with no definition, so sending what was read would erase the bytes from the daemon and, at `config-write`, from its file. Such a configuration is refused, with the option named, before anything is sent: by an API change, by a change set at its Plan (no server is written) and by the switch of a server's write mode before either of its `config-write` calls. The options table and the subnet card say that Kea does not report the value. Known limit, registered: the `config-write` of a settlement does not ask (a pending record 7.4.0 left over such a daemon would have its file written).
-**Established.** Q288 (join j2: real kea-dhcp4 and kea-dhcp6 3.0.5, 3.2.1 and 3.3.4 lost an operator's raw option 43 to any change over the API and to the switch).
-**Enforced at.** `jen/services/dhcp_options.py` (`unreported`), `jen/services/kea_api_config.py` (`unreported_guard`: `_api_only_guard`), `jen/services/kea_changeset.py` (the plan), `jen/services/kea_transport_switch.py`.
+**Rule.** kea-dhcp4 and kea-dhcp6 answer `config-get` with an empty value for an option that holds sub-options (43, 82, 122; DHCPv6 45, 56, 66, 94, 95, 96; or one whose own definition is `empty` with an `encapsulate` space) written as raw bytes, so sending what was read would erase the bytes from the daemon and, at `config-write`, from its file. A definition of type `empty` and sub-options of another level are no evidence that Kea reports the bytes. An option that has no value gets the same answer: the daemon's file decides where Jen can read it, and where it cannot the configuration is refused with a sentence that is true of both. The refusal names the option and the place, before anything is sent: by an API change, by a change set at its Plan and by the switch to Live API. Known limit, registered: on a server with no SSH, raw bytes beside a sub-option of the same option at the same level are not seen.
+**Established.** Q288 (join j2: real kea-dhcp4 and kea-dhcp6 3.0.5, 3.2.1 and 3.3.4 lost an operator's raw option 43 to any change over the API and to the switch). Q289 (the pass on 7.4.1: NE, NF, NG).
+**Enforced at.** `jen/services/dhcp_options.py` (`losses`, `definition43`), `jen/services/kea_api_config.py` (`unreported_guard`: `_api_only_guard`; `_DaemonFile`), `jen/services/kea_changeset.py` (the plan), `jen/services/kea_transport_switch.py`.
 **Tests.**
 - `tests/test_q288_j2_unreported.py::TestWhatWouldBeLost`
 - `tests/test_q288_j2_unreported.py::TestTheWriters`
 - `tests/test_q288_j2_unreported.py::TestTheSwitchToLiveApi`
 - `tests/test_q288_j2_unreported.py::TestThePagesSayIt`
 - `tests/test_q288_j2_import.py::test_CFG_017_the_options_table_says_a_value_is_not_reported`
+- `tests/test_q289_o_losses.py::TestTheFileDecidesWhatTheAnswerCannotSay`
+- `tests/test_q289_o_losses.py::TestADefinitionThatDoesNotMakeKeaReport`
+- `tests/test_q289_o_losses.py::TestSubOptionsVouchAtTheirOwnLevelOnly`
+- `tests/test_q289_o_ways.py::TestAnOptionWithNoValue`
+
+### CFG-018 - The refusal of an unreported value never locks a server
+**Rule.** Putting a state back is never refused for a value Kea does not report: a rollback, and a restore of a revision Jen itself wrote unless the daemon has such a value now, are sent and the line says what is left out. An unfinished change whose settlement would leave a value out ends with the operator's named consent, whose value is the list of options shown. The switch to File over SSH takes the file as it stands instead of writing it, and that is said with the restart it needs. No other caller gets a consent.
+**Established.** Q289 (the pass on 7.4.1: NH, NI, OS).
+**Enforced at.** `jen/services/kea_api_config.py` (`_put_back`, `_settlement_loss`, `pending_replace`, `_as_reported`), `jen/services/kea_transport_switch.py` (`_to_file`, `switch`), `jen/services/kea_changeset.py` (`_say_left_out`).
+**Tests.**
+- `tests/test_q289_o_ways.py::TestAStateIsPutBack`
+- `tests/test_q289_o_ways.py::TestAWaitingChangeCanBeEnded`
+- `tests/test_q289_o_ways.py::TestToFileOverSsh`
+
+### INSTALL-001 - The installer never removes a package to install a database client
+**Rule.** `install.sh` asks for a database client only when the box has neither `mysql` nor `mariadb`, by a name Ubuntu 22.04, 24.04 and 26.04 all have, and that apt call carries `--no-remove`: a client that cannot sit beside the server on the box fails the install instead of removing the server.
+**Established.** Q289 (the pass on 7.4.1: OM, a fresh install on Ubuntu 22.04 stopped at a package 22.04 does not have).
+**Enforced at.** `install.sh` `install_dependencies`; the CI job `installer-packages`.
+**Tests.**
+- `tests/test_q289_u_install.py::TestWhatTheInstallerAsksApt`
+- `tests/test_q289_u_install.py::TestTheCiAsksApt`
 
 ### FILE-001 - A secret is private from its first byte; a privileged write never resolves a service-owned parent by pathname
 **Rule.** No secret is written by a plain `open`, redirect or `cp`; a `.prev` is made only by the certificate set's commit; root never copies anything into the app tree from the config or content directories.
@@ -1089,8 +1110,8 @@ that says so (`UNCHECKED`) is the first note of every plan it makes and is print
 - `tests/test_q286_importers.py::TestJZ`
 
 ### IMPORT-001 - An import is written to every server that takes changes, or to none, and to the servers its preview confirmed
-**Rule.** Apply writes every server whose write mode is not Read-only, in one change set with the file reservations; where the servers would not take the same import nothing is written and the sentence says which lacks what. A plan has an id and holds the servers its preview confirmed; a mismatch is refused. The servers end with the same import: every object the file brings or the import changes is compared, and each server's lines are shown. Where one server is read over the API and another from its file, a key only the API server has is left out of that comparison only when Kea wrote it out by itself, which is its path and its value (`kea_api_config.is_default`, the one test the file proof uses, with what stands above it in that server's configuration): a list or a value a person set is a difference. A `pools[].pool` is compared by the addresses it names (`a - b`, `a-b`, the prefix). Known limit: a pair that holds one configuration and spells something else differently (the capitals of `server-id.identifier`, an option of a custom definition written by name on one server and by code on the other, the order of `interfaces`, `relay-supplied-options` or reservations) is refused, and nothing is written. An id Jen's list gives to a different prefix is refused, and a global option the configuration holds by name is not added again by its code.
-**Established.** Q286 (JH, the reservations of every import on a two-server install lost; JT, JEN-QA-024). Q288 (LJ: two servers that already differed ended different, and judging a key by its path alone called a server with its own class options, subnet options, reservations or lifetime the same as one without).
+**Rule.** Apply writes every server whose write mode is not Read-only, in one change set with the file reservations; where the servers would not take the same import nothing is written and the sentence says which lacks what. A plan has an id and holds the servers its preview confirmed; a mismatch is refused. The servers end with the same import: every object the file brings or the import changes is compared, and each server's lines are shown. Whichever way each server is written, a key only one server has is left out of that comparison only when Kea wrote it out by itself: its path and value are a default of that server's daemon version (`kea_api_config.is_default`) and the other server has the same value in force (not asked of the API server of a pair whose other server is read from its file). An older class key (`client-class`, `require-client-classes`, `only-if-required`) is the new one where that server's daemon is Kea 3.0 or 3.2. A `""` that turns off an inherited DDNS or host-name setting is a difference; a `""` boot field is not set. A subnet's `interface`, like a shared network's, is not compared. The refusal names the first setting that differs with each server's value. Not compared: a global setting the file does not bring, and a subnet a server holds under another id than the file's. A `pools[].pool` is compared by the addresses it names (`a - b`, `a-b`, the prefix). Known limit: a pair that holds one configuration and spells something else differently (the capitals of `server-id.identifier`, an option of a custom definition written by name on one server and by code on the other, the order of `interfaces`, `relay-supplied-options` or reservations) is refused, and nothing is written. An id Jen's list gives to a different prefix is refused, and a global option the configuration holds by name is not added again by its code.
+**Established.** Q286 (JH, the reservations of every import on a two-server install lost; JT, JEN-QA-024). Q288 (LJ: two servers that already differed ended different, and judging a key by its path alone called a server with its own class options, subnet options, reservations or lifetime the same as one without). Q289 (NK: two servers that would end the same were refused in three shapes).
 **Enforced at.** `jen/routes/subnets.py` (`_import_write_targets`, `_targets_refusal`, `_refused_ids`, `_write_candidates`, `_servers_differ`), `jen/services/import_compare.py`, `jen/services/kea_api_config.py` (`is_default`, `_is_pool_path`, `_same_pool`), `jen/services/win_dhcp_import.py` (`_to_kea`).
 **Tests.**
 - `tests/test_q286_import_plans.py::TestAllWriteTargets`
@@ -1105,6 +1126,12 @@ that says so (`UNCHECKED`) is the first note of every plan it makes and is print
 - `tests/test_q288_j6_import_compare.py::test_LJ_a_live_api_server_beside_a_file_one_takes_an_import_it_already_holds`
 - `tests/test_q288_j1_imports.py::TestAnIdJensListGivesToAnotherPrefix`
 - `tests/test_q288_j1_imports.py::TestAGlobalOptionTheConfigurationHoldsByName`
+- `tests/test_q289_i_import_compare.py::TestAFileKeaWroteItself`
+- `tests/test_q289_i_import_compare.py::TestTwoServersThatReallyDiffer`
+- `tests/test_q289_i_import_compare.py::TestKeasOlderNames`
+- `tests/test_q289_i_import_compare.py::TestASubnetsInterface`
+- `tests/test_q289_i_import_compare.py::TestTheRefusalNamesTheSetting`
+- `tests/test_q289_i_import_compare.py::TestThroughTheImportPages`
 
 ### IMPORT-002 - A plan whose subnets are written is not discarded or rewritten
 **Rule.** Preview, Apply and Review of a plan whose subnets are written lead to the page of waiting imports, which has the retry, and a second upload does not orphan it. Plans are held in memory for thirty minutes and do not survive a restart of Jen.

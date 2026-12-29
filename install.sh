@@ -60,7 +60,7 @@
 
 set -euo pipefail
 
-JEN_VERSION="7.4.1"
+JEN_VERSION="7.4.2"
 
 JEN_USER="www-data"
 # v5.67.0-beta.18 (Q132) — every apt-get / pip / venv / systemctl / mysql call's stdout AND stderr goes here
@@ -963,7 +963,11 @@ install_dependencies() {
 
     local pkgs=()
     command -v pip3        &>/dev/null || pkgs+=(python3-pip)
-    command -v mysql       &>/dev/null || pkgs+=(mariadb-client-core)
+    # (Q289, OM) default-mysql-client-core is a name Ubuntu 22.04, 24.04 and 26.04 all have (22.04 has no
+    # mariadb-client-core) and it gives the `mysql` command. It is MySQL's client, which cannot sit beside a MariaDB
+    # server: apt removes the server to make room. So it is asked for only when there is no client of either kind
+    # (MariaDB.org's own 11.x packages have `mariadb` and no `mysql`), and the install below never removes a package.
+    command -v mysql       &>/dev/null || command -v mariadb &>/dev/null || pkgs+=(default-mysql-client-core)
     command -v ssh-keygen  &>/dev/null || pkgs+=(openssh-client)
     command -v curl        &>/dev/null || pkgs+=(curl)
     command -v openssl     &>/dev/null || pkgs+=(openssl)
@@ -972,7 +976,7 @@ install_dependencies() {
 
     if [[ ${#pkgs[@]} -gt 0 ]]; then
         spinner_start "Installing system packages: ${pkgs[*]}"
-        if ! _apt_get "apt-get install ${pkgs[*]}" install -y "${pkgs[@]}"; then
+        if ! _apt_get "apt-get install ${pkgs[*]}" install -y --no-remove "${pkgs[@]}"; then
             spinner_stop
             _install_log_tail
             fatal "Could not install ${pkgs[*]} — the output above is from $INSTALL_LOG"

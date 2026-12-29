@@ -670,7 +670,14 @@ class TestSettingsSaveButtonsAndCheckboxLabels:
     def test_a_checkbox_label_in_a_form_group_is_a_sentence_label(self):
         """Source, the three settings pages whose checkbox labels were small upper case: a label whose first control is a checkbox carries `check-label`, or is one
         of the kinds that never were upper case (a hint, the write-mode consents, a label that styles itself)."""
-        not_a_field_label = ("form-hint", "wm-mode-label", "style=", "data-settle-discard", "data-wm-")
+        not_a_field_label = (
+            "form-hint",
+            "wm-mode-label",
+            "style=",
+            "data-settle-discard",
+            "data-settle-replace",  # (Q289, D7) the second consent beside Settle it now, the same kind as the first
+            "data-wm-",
+        )
         for name in ("settings_kea.html", "settings_security.html", "settings_alerts.html"):
             src = _src(name)
             for m in CHECKBOX_LABEL.finditer(src):

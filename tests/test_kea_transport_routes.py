@@ -290,6 +290,7 @@ class TestTheSettleRouteWorksUnderTheLockAndIsAudited:
         )
         monkeypatch.setattr("jen.models.user.audit", lambda *a, **k: audits.append(a))
         r = logged_in_client.post("/settings/infrastructure/settle-pending-change/3", data=form, follow_redirects=True)
-        assert r.status_code == 200 and seen == [{"discard": expected}]
+        # (Q289, D7) the route also passes the consent for values Kea does not report; no such box was ticked here
+        assert r.status_code == 200 and seen == [{"discard": expected, "replace": ""}]
         settled = [a for a in audits if a and a[0] == "KEA_PENDING_CHANGE_SETTLED"]
         assert len(settled) == 1 and settled[0][2].startswith("discard_file_edit ticked; ") is expected

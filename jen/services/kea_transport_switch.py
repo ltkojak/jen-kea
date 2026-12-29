@@ -129,7 +129,7 @@ def _to_api(
     discarded_an_edit = False
     if wrote_a_file:
         lost = _api.unreported_guard(
-            service, live, live
+            service, live, live, server
         )  # (Q288) `config-write` would put the daemon's "" over the file's bytes
         if lost:
             return _refuse(f"{name}: {lost.rstrip('.')}; nothing was switched")
@@ -165,8 +165,8 @@ def _to_api(
             else None
         )
         rendering_recorded = _api.record_rendering_after_write(
-            server, service, f"transport switched {current} -> api by {actor}"
-        )  # (Q218 D8, Q219) Jen's own rendering is not "changed outside Jen", and it is the file `file_proof`'s (R) accepts
+            server, service, f"transport switched {current} -> api by {actor}{_api.RENDERED_WHOLE}"
+        )  # (Q218 D8, Q219; Q289: the guard above asked the file) Jen's own rendering is not "changed outside Jen", and it is the file `file_proof`'s (R) accepts
         # (Q219 BI3 a, AD2) the act itself changed the facts: the file IS the daemon's rendering now. The consent is written over THESE facts, never over the ones read before the write
         facts = _api.probe(server, service)
     else:
@@ -238,7 +238,17 @@ NOTHING_TO_DISCARD = {
 }
 
 
-def _to_file(server: dict, current: str, consents: set, actor: str, service: str = "dhcp4") -> dict:
+def restart_words(service: str) -> str:
+    """Where the restart is that makes a daemon run its file: Jen's button restarts kea-dhcp4; kea-dhcp6 has one only while Jen has a failed restart of it on record."""
+    if service == "dhcp6":
+        return "Kea can run something else than that file until its next restart: restart kea-dhcp6 on that host, or make a change in Jen, which restarts it"
+    return "Kea can run something else than that file until its next restart: press Restart Kea for this server on the Servers page"
+
+
+def _to_file(
+    server: dict, current: str, consents: set, actor: str, service: str = "dhcp4", *, dropped: bool = False
+) -> dict:
+    """`dropped` (Q289, D8): the switch ended an unfinished change to get here, so the daemon can run what the file does not say."""
     name = _label(server.get("name") or server.get("ssh_host") or "the server", service)
     sid = server.get("id")
     if not server.get("ssh_host"):
@@ -251,6 +261,7 @@ def _to_file(server: dict, current: str, consents: set, actor: str, service: str
     ] = []  # the consents this act USED (Q218 BH3 e): the audit row prints what was done, not what was submitted
     # (Q227, AM12) the consents the facts called for: one that was called for and discarded nothing is not named and is not "ignored" either
     called_for: set[str] = set()
+    kept, kept_file = "", False  # (Q289, D8) said when the file was taken as it is
     file_cfg, raw = _host.read_config_versioned(server, service, capture=False)
     if file_cfg is None:
         return _refuse(
@@ -261,16 +272,24 @@ def _to_file(server: dict, current: str, consents: set, actor: str, service: str
     if proof is not None and not proof["ok"]:
         # (fix row 5, Q219) the proof FIRST: the file is not one the daemon has loaded or Jen rendered (a hand edit, or a change the daemon never wrote). Overwriting it is a named consent; a daemon that
         # was never granted the write (so `config-write` is refused) still leaves `api` once the proof holds, and it is asked again after the best-effort write
+        lost = _api.unreported_guard(
+            service, live, live, server
+        )  # (Q288) the file holds the bytes; the write would replace them with ""
         if "discard_file_edit" not in consents:
+            overwrite = (
+                "take the file as it is (it holds a value Kea does not report over its API, so it is not overwritten)"
+                if lost
+                else "overwrite {it} with what the daemon runs"
+            )
             # (Q222, AG7) the card renders the box only once a readiness result is stored; the sentence names a control the page offers in the state it is read in
             way_out = (
-                f"tick '{_words.CONSENT_TEXTS['discard_file_edit']}' on the server's card to overwrite it with what the daemon runs"
+                f"tick '{_words.CONSENT_TEXTS['discard_file_edit']}' on the server's card to {overwrite.format(it='it')}"
                 if _api.stored_probe(server.get("id"), **_api._for(service))
                 else (
-                    f"press {_words.CHECK_BUTTON} under {_words.CHECK_ROW} on the server's card, select File over SSH and tick '{_words.CONSENT_TEXTS['discard_file_edit']}' to overwrite the file with what the daemon runs"
+                    f"press {_words.CHECK_BUTTON} under {_words.CHECK_ROW} on the server's card, select File over SSH and tick '{_words.CONSENT_TEXTS['discard_file_edit']}' to {overwrite.format(it='the file')}"
                     if current == "api"
                     # (Q223, AH5) the readiness check is a control of the Live API panel, which the card shows for the mode that is selected: a Read-only server's card opens on Read-only
-                    else f"select Live API on the server's card to show {_words.CHECK_ROW}, press {_words.CHECK_BUTTON}, select File over SSH again and tick '{_words.CONSENT_TEXTS['discard_file_edit']}' to overwrite the file with what the daemon runs"
+                    else f"select Live API on the server's card to show {_words.CHECK_ROW}, press {_words.CHECK_BUTTON}, select File over SSH again and tick '{_words.CONSENT_TEXTS['discard_file_edit']}' to {overwrite.format(it='the file')}"
                 )
             )  # (Q223, AH4) the box is named by its label: the quoted name is the one the card prints
             return _refuse(
@@ -282,29 +301,35 @@ def _to_file(server: dict, current: str, consents: set, actor: str, service: str
         blocked = _write_guard(server, name, live, service)
         if blocked:
             return _refuse(blocked)
-        lost = _api.unreported_guard(
-            service, live, live
-        )  # (Q288) the file holds the bytes; the write would replace them with ""
-        if lost:
-            return _refuse(f"{name}: {lost.rstrip('.')}; nothing was changed")
         called_for.add("discard_file_edit")
-        wrote = _api.write_file(
-            server, service, discard=True
-        )  # (Q218 BH1 b) `discard_file_edit` is in THIS act's consents (the refusal above); the sender's capturing read puts the edit in Config history first
-        if wrote.get("discarded"):
-            # (Q227, AM12; AL28 in THIS direction) the consent is named when the write discarded an edit. It was appended before the write, so a `config-write` Kea refused, followed by
-            # a second proof that passed, succeeded with the consent in the audit row and nothing discarded
-            acted.append("discard_file_edit")
-        if wrote.get("ok"):
-            _api.record_rendering_after_write(server, service, f"transport switched {current} -> file by {actor}")
-        file_cfg, raw = _host.read_config_versioned(server, service, capture=False)
-        again = _api.file_proof(server, service, capture=False)
-        if file_cfg is None or not again["ok"]:
-            return _refuse(
-                f"{name}: the file still differs from the daemon after the write was tried (the daemon {_short(digest)}, the file {_short(raw)}); nothing was changed",
-                before_hash=digest,
-                after_hash=raw,
+        if lost:
+            # (Q289, D8) refusing here left a server with SSH no way to File over SSH at all. The file is what that mode edits and restarts Kea on, so it is taken as it is: nothing is written, the
+            # edit that was to be discarded stays in it, and the line says so
+            kept_file = True
+            kept = (
+                f"; the file was taken as it is and nothing in it was discarded, because Kea does not report {_api.unreported_words(service, live, server)} over its API "
+                "and writing the file from what it reports could lose a value"
             )
+        else:
+            wrote = _api.write_file(
+                server, service, discard=True
+            )  # (Q218 BH1 b) `discard_file_edit` is in THIS act's consents (the refusal above); the sender's capturing read puts the edit in Config history first
+            if wrote.get("discarded"):
+                # (Q227, AM12; AL28 in THIS direction) the consent is named when the write discarded an edit. It was appended before the write, so a `config-write` Kea refused, followed by
+                # a second proof that passed, succeeded with the consent in the audit row and nothing discarded
+                acted.append("discard_file_edit")
+            if wrote.get("ok"):
+                _api.record_rendering_after_write(
+                    server, service, f"transport switched {current} -> file by {actor}{_api.RENDERED_WHOLE}"
+                )
+            file_cfg, raw = _host.read_config_versioned(server, service, capture=False)
+            again = _api.file_proof(server, service, capture=False)
+            if file_cfg is None or not again["ok"]:
+                return _refuse(
+                    f"{name}: the file still differs from the daemon after the write was tried (the daemon {_short(digest)}, the file {_short(raw)}); nothing was changed",
+                    before_hash=digest,
+                    after_hash=raw,
+                )
     elif live is None and current == "api":
         return _refuse(
             f"{name}: the daemon did not answer ({why}), so the file cannot be compared with it; nothing was changed"
@@ -320,11 +345,19 @@ def _to_file(server: dict, current: str, consents: set, actor: str, service: str
             hash_kind="raw",
             source="switch",
         )
+    if dropped:
+        kept += "; the unfinished change was ended with nothing sent and stays in Config history"
+    if kept:
+        kept += f". {restart_words(service)}"
     return _done(
-        f"{name}: switched to File over SSH; revision #{revision} is the baseline"
-        if revision
-        else f"{name}: switched to File over SSH",
+        (
+            f"{name}: switched to File over SSH; revision #{revision} is the baseline"
+            if revision
+            else f"{name}: switched to File over SSH"
+        )
+        + kept,
         revision=revision,
+        kept=kept_file,
         consents=acted,
         ignored=sorted(set(consents) - called_for),
     )
@@ -347,14 +380,20 @@ def _write_setting(server: dict, service: str, target: str) -> None:
 
 
 SETTLED_FIRST = "an unsettled change was settled first; "
+SETTLED_FIRST_WITHOUT = "an unsettled change was settled first without the bytes of {what}; "  # (Q289, D7)
 
 
-def switch(server: dict, target: str, *, consents=(), actor: str = "", service: str = "dhcp4", lookup=None) -> dict:
+def switch(
+    server: dict, target: str, *, consents=(), actor: str = "", service: str = "dhcp4", lookup=None, replace: str = ""
+) -> dict:
     """Switch `server`'s write mode for `service` to `target` (`api | file | off`; kea-dhcp6 has no `off` of its own, below). A result dict `{"ok", "level", "line", ...}`; the caller flashes the line, audits and
     re-derives the capabilities. A refusal that a named consent would answer carries `needs` (the field to tick).
 
     (Q284, S4) `lookup` is the route's way to the server's settings (`() -> dict | None`): the switch waits for the change lock, and whoever held it may have changed this server, so the settings
-    are read again INSIDE the lock and every judgment below (the mode it is in, Read-only, the address) is made on them. A caller with none (a test, a script) is judged on the dict it passed."""
+    are read again INSIDE the lock and every judgment below (the mode it is in, Read-only, the address) is made on them. A caller with none (a test, a script) is judged on the dict it passed.
+
+    (Q289, D7) `replace` is the box of the File over SSH panel that lets an unfinished change settle first although its settlement leaves out a value Kea does not report
+    (`kea_api_config.pending_replace`). (D8) With the discard ticked instead, a switch to File over SSH ends such a change without sending anything: it stays in Config history."""
     consents = set(consents or ())
     if service not in SERVICES:
         return _refuse("the daemon must be dhcp4 or dhcp6")
@@ -382,6 +421,8 @@ def switch(server: dict, target: str, *, consents=(), actor: str = "", service: 
                 return _done(f"{name} is already in write mode {_words.mode_word(target)}", unchanged=True)
             facts = None
             settled_first = ""
+            loss = None
+            dropped = None  # (Q289, D8) the record of an unfinished change this switch ended
             if target in ("api", "file"):
                 # (Q219 Decided 7) a switch over an unsettled change is refused with the pending sentence: the daemon may run a change whose file write never happened, and a switch would render over it
                 unreadable = _api.record_unreadable(server, service)
@@ -395,23 +436,44 @@ def switch(server: dict, target: str, *, consents=(), actor: str = "", service: 
                     if refusal is not None:
                         return refusal
                 try:
-                    had_pending = server.get("id") is not None and _rev.pending(server["id"], service) is not None
+                    pending_row = _rev.pending(server["id"], service) if server.get("id") is not None else None
+                    had_pending = pending_row is not None
+                    loss = _api.pending_replace(server, service) if had_pending else None
                 except _rev.RevisionStoreUnreadable:
                     return _refuse(f"{name}: {_api.unreadable_sentence(server)}; nothing was changed")
                 # (Q283, lane S) the switch TO Live API settles a pending row of this daemon as part of the switch: the settlement's first question reads the mode the switch is going to
                 # (a row left on a daemon in File over SSH or Read-only could not be settled, and this refusal kept it there). A switch to File over SSH asks the stored mode, as before
-                blocked = _api.pending_block(
-                    server, service, switching_to="api" if target == "api" else None, consented=target == "api"
+                may_drop = (
+                    target == "file"
+                    and server.get("ssh_host")
+                    and "discard_file_edit" in consents
+                    and _api._row_age_seconds(pending_row or {}) >= _api.PENDING_SETTLE_SECONDS
                 )
-                if blocked:
-                    return _refuse(f"{name}: {blocked}; nothing was changed")
-                if had_pending:
+                if loss and may_drop and replace != loss["what"]:
+                    # (Q289, D8) the settlement would send Kea a configuration that leaves a value out, and the file has it: the change is ended here with nothing sent, and the file is taken as
+                    # it is. The record is put back when the switch does not come about (`unsettled_again`)
+                    dropped = pending_row
+                    if not _api.end_unsettled(dropped):
+                        return _refuse(
+                            f"{name}: the record of the unfinished change could not be ended; nothing was changed"
+                        )
+                else:
+                    blocked = _api.pending_block(
+                        server,
+                        service,
+                        switching_to="api" if target == "api" else None,
+                        consented=target == "api",
+                        replace=replace,
+                    )
+                    if blocked:
+                        return _refuse(f"{name}: {blocked.rstrip('.')}; nothing was changed")
+                if had_pending and dropped is None:
                     facts = None  # the settlement wrote the file: the facts are read again
-                    settled_first = SETTLED_FIRST
+                    settled_first = SETTLED_FIRST_WITHOUT.format(what=loss["what"]) if loss else SETTLED_FIRST
             if target == "api":
                 result = _to_api(server, current, consents, actor, service, facts=facts)
             elif target == "file":
-                result = _to_file(server, current, consents, actor, service)
+                result = _to_file(server, current, consents, actor, service, dropped=dropped is not None)
             else:
                 result = _done(
                     f"{name}: now Read-only; the daemon keeps serving", consents=[], ignored=sorted(consents)
@@ -421,20 +483,28 @@ def switch(server: dict, target: str, *, consents=(), actor: str = "", service: 
                 head, sep, tail = result["line"].partition(": ")
                 result["line"] = f"{head}{sep}{settled_first}{tail}" if sep else settled_first + result["line"]
             if not result["ok"]:
+                _api.unsettled_again(dropped)
                 return result
             try:
                 _write_setting(server, service, target)
             except Exception as e:  # (Q216 AA10) the file was rendered and the setting could not be written: say so, never a 500 over a half-done switch
+                _api.unsettled_again(dropped)
                 logger.warning("kea_transport_switch: the setting could not be written: %s", type(e).__name__)
                 return _refuse(
                     f"{name}: the switch was done but the setting could not be saved ({type(e).__name__}); the transport did not change - run the switch again"
                 )  # (Q226, AL25) the exception's class, never its text, in a line an operator reads (LEAK-001's shape)
+            if dropped is not None:
+                _api._settled(server, service, None)
             if current == "api" and target != "api":
                 # (Q219 BI3 b, AD3) a remembered refusal of `config-write` belongs to Live API: it is cleared when the server leaves it, after the setting is written
                 had = bool((_api.stored_probe(server.get("id"), **_api._for(service)) or {}).get("refused"))
                 result["refusal_cleared"] = bool(_api.clear_refusal(server.get("id"), **_api._for(service))) and had
     except _cs.ChangeBusy:
         return _refuse(_cs.BUSY_SENTENCE)
+    if loss and dropped is None:
+        result["left_out"] = f"without the bytes of {loss['what']}"
+    if dropped is not None:
+        result["dropped"] = True
     result.setdefault("from", current)
     result["to"] = target
     result.setdefault(

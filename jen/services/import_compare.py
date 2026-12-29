@@ -12,12 +12,38 @@ import re
 
 from jen.services import dhcp_options as _opts
 from jen.services import kea_api_config as _api
+from jen.services import kea_classes as _classes
 from jen.services import kea_config_view as _view
+from jen.services.secret_keys import without_credentials
 
 _SECTION = {"dhcp4": ("Dhcp4", "subnet4"), "dhcp6": ("Dhcp6", "subnet6")}
 # a person's words about an object are no part of what the daemon does with it
 _WORDS = ("comment", "user-context")
 _EMPTY = ([], {}, "", None)
+# (Q289, NK) a key one side does not have, and a value nobody can say
+_ABSENT = object()
+_UNKNOWN = object()
+# (Q289, NK) a boot field written as "" is not set, and is inherited: `config-get` drops it at a network and a subnet, while it keeps an empty DDNS or
+# host-name setting, which turns the one above off (asked of real kea-dhcp4 and kea-dhcp6 3.0.5, 3.2.1 and 3.3.4)
+_UNSET_WHEN_EMPTY = ("next-server", "server-hostname", "boot-file-name")
+# (Q289, NK) Kea's older names of the class attachments, which a file of 3.0 or 3.2 may hold while `config-get` answers the new ones
+_OLD_NAMES = {
+    _classes.OLD_GUARD: _classes.NEW_GUARD,
+    _classes.OLD_ADDITIONAL: _classes.NEW_ADDITIONAL,
+    _classes.OLD_ONLY: _classes.NEW_ONLY,
+}
+
+
+class _Held(dict):
+    """A normalized object that remembers the one it was made from: a value written as empty is left out of the comparison and is still what that server holds."""
+
+    as_sent: dict = {}
+
+
+class _Found(tuple):
+    """`(key, values)` of one object the servers would not end with the same; `steps` leads to the first setting of it that differs."""
+
+    steps: tuple = ()
 
 
 def _family(service: str) -> str:
@@ -32,7 +58,8 @@ def _section(cfg, service) -> dict:
 def parts(cfg, service: str) -> dict:
     """`{key: value}` of one configuration. A key is `(kind, identity)`: ("class", name), ("option", (space, code or name)), ("option-def", (space, code)),
     ("network", name), ("subnet", id), ("setting", top-level key). A network's value is its own settings without its subnets and without its interface
-    (the hosts of a pair name their cards differently, and the import does not write it); a subnet's value carries the name of the network it is in."""
+    (the hosts of a pair name their cards differently, and the import does not write it); a subnet's value is without its interface too (Q289, NK) and
+    carries the name of the network it is in."""
     family = _family(service)
     subnet_key = _SECTION[service][1]
     section = _section(cfg, service)
@@ -58,7 +85,9 @@ def parts(cfg, service: str) -> dict:
             }
     walk = _view.iter_subnet6 if service == "dhcp6" else _view.iter_subnet4
     for subnet, network in walk(section):
-        out[("subnet", subnet.get("id"))] = dict(subnet, **{"(network)": network or ""})
+        out[("subnet", subnet.get("id"))] = dict(
+            {k: v for k, v in subnet.items() if k != "interface"}, **{"(network)": network or ""}
+        )
     for key, value in section.items():
         if key not in handled:
             out[("setting", key)] = value
@@ -73,14 +102,15 @@ def _option(entry: dict, family: str) -> dict:
             del out[key]
     if isinstance(out.get("data"), str) and entry.get("csv-format", True):
         out["data"] = re.sub(r"(?<!\\),\s+", ",", out["data"].strip())
-    out["(key)"] = str(_opts.entry_key(entry, family))
+    out["(key)"] = "{}:{}".format(*_opts.entry_key(entry, family))
     return out
 
 
 def _normal(value, family: str, name: str = ""):
     """`value` as two servers' copies are compared: no comments, no empty values, options and pools in one order."""
     if isinstance(value, dict):
-        out = {}
+        out = _Held()
+        out.as_sent = value
         for key, item in value.items():
             if key in _WORDS or item in _EMPTY:
                 continue
@@ -98,43 +128,142 @@ def _normal(value, family: str, name: str = ""):
     return value
 
 
-def _normal_part(key, value, family: str):
+def _reads_old_names(version: str) -> bool:
+    """(Q289, NK) Whether a daemon of `version` reads Kea's older class keys as the new ones: kea 3.0 and 3.2 do, and answer `config-get` with the new
+    names. 3.3 refuses a file that holds one of them (asked of the real daemons, both services). False when the version is not known."""
+    m = _api._VERSION.search(version or "")
+    return bool(m) and (int(m.group(1)), int(m.group(2))) < (3, 3)
+
+
+def _new_names(value):
+    """(Q289, NK) `value` with Kea's older class keys under their new names, as `config-get` answers them; what a person keeps under `user-context` is not
+    touched."""
+    if isinstance(value, list):
+        return [_new_names(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    out = {}
+    for key, item in value.items():
+        new = _OLD_NAMES.get(key)
+        if new is None or new in value:
+            out[key] = item if key == "user-context" else _new_names(item)
+        else:
+            # the old guard is one name, the new one a list
+            out[new] = [item] if key == _classes.OLD_GUARD and isinstance(item, str) else item
+    return out
+
+
+def _normal_part(key, value, family: str, old_names: bool = False):
     if value is None:
         return None
     if key[0] == "option":
         return _option(value, family)
+    if key[0] in ("class", "network", "subnet"):
+        if old_names:
+            value = _new_names(value)
+        if key[0] == "class" and value.get(_classes.NEW_ONLY) is False:
+            value = {k: v for k, v in value.items() if k != _classes.NEW_ONLY}  # not set, which is what Kea holds
+    elif key[0] == "option-def" and not value.get("space"):
+        value = dict(value, space=_opts.SPACE[family])  # Kea writes the space into every definition
     return _normal(value, family)
 
 
-def _same(a, b, path: str, a_server: tuple, b_server: tuple) -> bool:
-    """Whether two normalized values are the same.
+def _in_force(key: str, above: tuple, defaults):
+    """(Q289, NK) What the server whose scopes are `above` (the section first) has for `key`: its nearest scope that says it, else what its daemon writes
+    out at the top. A lifetime's bound follows the lifetime at the scope that sets one. `_UNKNOWN` when neither says."""
+    names = [key] + ([_api._BOUND_OF[key]] if key in _api._BOUND_OF else [])
+    for scope in reversed(above):
+        said = getattr(scope, "as_sent", scope)
+        for name in names:
+            if name in said and not (name in _UNSET_WHEN_EMPTY and said[name] == ""):
+                return said[name]
+    scalars = getattr(defaults, "scalars", None) or {}
+    for name in names:
+        if name in scalars:
+            return scalars[name]
+    return _UNKNOWN
 
-    `a_server` / `b_server` are `(defaults, above)` of the server each value is from: `defaults` the recorded defaults of its daemon's version when
-    it was read over the API beside a server read from its file (else None), `above` the objects of its configuration that hold the value, the section
-    first. A key only one side has is no difference when Kea wrote it out by itself: that side has `defaults`, and `kea_api_config.is_default`, the
-    one test the file proof uses, says the key's VALUE is a default too (inherited from `above`, or what Kea writes at that path). A list or a value
-    a person set is a difference, whatever its path.
+
+def _same(path: str, key: str, holder: tuple, other: tuple) -> bool:
+    """Whether a key only one side has leaves the two the same: Kea wrote it out by itself.
+
+    `holder` / `other` are `(defaults, above, as_reply)` of the server that has the key and of the one that does not. The holder needs recorded
+    `defaults`, and `kea_api_config.is_default`, the one test the file proof uses, says the key's VALUE is a default at that place. (Q289, NK) `is_default`
+    looks only at the holder's own configuration, so the value must also be what the other server has in force: a network that says the global value its
+    file holds is not the same as a network with nothing beside another global. A boot field of a class or reservation is inherited from nowhere.
+    `as_reply` (the API server of a pair whose other server is read from its file) is judged by `is_default` alone."""
+    defaults, above, as_reply = holder
+    value = above[-1][key]
+    if not defaults or not _api.is_default(path, value, defaults, above):
+        return False
+    if as_reply or isinstance(value, (dict, list)):
+        return True
+    if key in _api._OWN_EMPTY and _api._holds_its_own_boot_fields(_api._INDEX.sub("[]", path)):
+        return True
+    theirs = _in_force(key, other[1], other[0])
+    return theirs is _UNKNOWN or _api._same_scalar(value, theirs)
+
+
+def _written_empty(a: dict, b: dict, path: str, a_server: tuple, b_server: tuple):
+    """(Q289, NK) The key one server writes as `""` and the other leaves out, where the other then has something from above: `""` turns a global suffix
+    or character set off, and does nothing for a boot field. Neither normalized object holds it. None when there is no such key."""
+    if _api._holds_its_own_boot_fields(_api._INDEX.sub("[]", f"{path}._")):
+        return None  # a class or reservation inherits none of its own
+    for holder, other, theirs_in in ((a, b_server, b), (b, a_server, a)):
+        for key, value in getattr(holder, "as_sent", {}).items():
+            if (
+                value != ""
+                or key in (*_WORDS, *_UNSET_WHEN_EMPTY)
+                or key in a
+                or key in b
+                or key in getattr(theirs_in, "as_sent", {})
+            ):
+                continue
+            theirs = _in_force(key, other[1], other[0])
+            if theirs is not _UNKNOWN and theirs not in _EMPTY:
+                return key
+    return None
+
+
+def _order(key: str) -> tuple:
+    # a lifetime's bounds follow the lifetime, so the lifetime a person set is named first
+    return (key in _api._BOUND_OF, key)
+
+
+def _first(a, b, path: str, a_server: tuple, b_server: tuple, steps: tuple = ()):
+    """None when two normalized values are the same, else the steps (keys and list positions) to the first setting that differs.
+
+    `a_server` / `b_server` are `(defaults, above, as_reply)` of the server each value is from (`_same`): `above` the objects of its configuration
+    that hold the value, the section first. A list or a value a person set is a difference, whatever its path.
 
     One address pool has more than one spelling (`a - b` in a file Jen wrote, `a-b` or the prefix from `config-get`), so a `pools[].pool` is compared
     by the addresses it names, by the same rule as the file proof."""
     if isinstance(a, dict) and isinstance(b, dict):
-        a_server = (a_server[0], (*a_server[1], a))
-        b_server = (b_server[0], (*b_server[1], b))
-        for key in set(a) | set(b):
+        a_in = (a_server[0], (*a_server[1], a), a_server[2])
+        b_in = (b_server[0], (*b_server[1], b), b_server[2])
+        for key in sorted(set(a) | set(b), key=_order):
             here = f"{path}.{key}" if path else key
             if key in a and key in b:
-                if not _same(a[key], b[key], here, a_server, b_server):
-                    return False
-                continue
-            holder, (defaults, above) = (a, a_server) if key in a else (b, b_server)
-            if not defaults or not _api.is_default(here, holder[key], defaults, above):
-                return False
-        return True
+                found = _first(a[key], b[key], here, a_in, b_in, (*steps, key))
+                if found is not None:
+                    return found
+            elif not (_same(here, key, a_in, b_in) if key in a else _same(here, key, b_in, a_in)):
+                return (*steps, key)
+        blank = _written_empty(a, b, path, a_in, b_in)
+        return None if blank is None else (*steps, blank)
     if isinstance(a, list) and isinstance(b, list):
-        return len(a) == len(b) and all(_same(x, y, f"{path}[]", a_server, b_server) for x, y in zip(a, b, strict=True))
-    if type(a) is not type(b):
-        return False
-    return a == b or (isinstance(a, str) and _api._is_pool_path(path) and _api._same_pool(a, b))
+        # two lists of options that hold different options are named as lists, not by the first position
+        codes = [[item.get("(key)") for item in side if isinstance(item, dict)] for side in (a, b)]
+        if len(a) != len(b) or codes[0] != codes[1]:
+            return steps
+        for at, (x, y) in enumerate(zip(a, b, strict=True)):
+            found = _first(x, y, f"{path}[{at}]", a_server, b_server, (*steps, at))
+            if found is not None:
+                return found
+        return None
+    if type(a) is type(b) and (a == b or (isinstance(a, str) and _api._is_pool_path(path) and _api._same_pool(a, b))):
+        return None
+    return steps
 
 
 _PATHS = {
@@ -156,23 +285,36 @@ def _above(value, section: dict) -> tuple:
     return (section, *[n for n in networks if isinstance(n, dict) and n.get("name") == name][:1])
 
 
-def _same_part(key, a, b, service: str, a_server: tuple, b_server: tuple) -> bool:
-    """Whether two servers' copies of one object are the same. `a_server` / `b_server` are `(defaults, section)` of the two."""
+def _part_difference(key, a, b, service: str, a_server: tuple, b_server: tuple):
+    """None when two servers' copies of one object are the same, else the steps to the first setting that differs (`()` when one server lacks it).
+    `a_server` / `b_server` are `(defaults, section, as_reply)` of the two."""
     if a is None or b is None:
-        return a is b
+        return None if a is b else ()
     templates = _PATHS.get(key[0]) or (key[1],)
     subnet_key = _SECTION[service][1]
-    a_side = (a_server[0], _above(a, a_server[1]))
-    b_side = (b_server[0], _above(b, b_server[1]))
-    return any(_same(a, b, template.format(subnet=subnet_key), a_side, b_side) for template in templates)
+    a_side = (a_server[0], _above(a, a_server[1]), a_server[2])
+    b_side = (b_server[0], _above(b, b_server[1]), b_server[2])
+    found = [_first(a, b, template.format(subnet=subnet_key), a_side, b_side) for template in templates]
+    if None in found:
+        return None
+    return found[-1] if isinstance(a, dict) and a.get("(network)") else found[0]
 
 
-def differences(origs: list, candidates: list, reference, service: str, writes_out: list) -> list:
+def differences(
+    origs: list,
+    candidates: list,
+    reference,
+    service: str,
+    writes_out: list,
+    as_reply: list | None = None,
+    versions: list | None = None,
+) -> list:
     """The objects the servers would not end with the same, as `[(key, [value on each server, None where it has none])]`.
 
     `origs` and `candidates` are each server's configuration before and after the import, in one order; `reference` is what the mapper makes of an
     empty configuration; `writes_out` is, per server, the recorded defaults of its daemon's version (`kea_api_config.defaults_for`: what Kea writes
-    into a reply by itself) when that server's configuration was read over the API and another's was not, else None."""
+    into a reply by itself, and into a file it writes), None where they cannot be known; `as_reply` marks, per server, the one read over the API
+    beside one read from its file (`_same`); `versions` is each daemon's version text (`_reads_old_names`)."""
     family = _family(service)
     before = [parts(cfg, service) for cfg in origs]
     after = [parts(cfg, service) for cfg in candidates]
@@ -181,16 +323,21 @@ def differences(origs: list, candidates: list, reference, service: str, writes_o
         for key in [*new, *old]:
             if _normal_part(key, old.get(key), family) != _normal_part(key, new.get(key), family):
                 written[key] = None
-    servers = [(defaults, _section(cfg, service)) for defaults, cfg in zip(writes_out, candidates, strict=True)]
+    servers = [
+        (defaults, _section(cfg, service), reply)
+        for defaults, cfg, reply in zip(writes_out, candidates, as_reply or [False] * len(candidates), strict=True)
+    ]
+    reads = [_reads_old_names(v) for v in versions or [""] * len(candidates)]
     out = []
     for key in written:
-        values = [_normal_part(key, new.get(key), family) for new in after]
-        if any(
-            not _same_part(key, values[0], value, service, servers[0], servers[at])
-            for at, value in enumerate(values)
-            if at
-        ):
-            out.append((key, values))
+        values = [_normal_part(key, new.get(key), family, read) for new, read in zip(after, reads, strict=True)]
+        for at in range(1, len(values)):
+            steps = _part_difference(key, values[0], values[at], service, servers[0], servers[at])
+            if steps is not None:
+                found = _Found((key, values))
+                found.steps = steps
+                out.append(found)
+                break
     return out
 
 
@@ -255,16 +402,90 @@ def _short(key, value) -> str:
     return "there"
 
 
-def describe(found: list, names: list, service: str, limit: int = 6) -> str:
-    """One clause per object: what it is and what each server would end with. `names` are the servers', in the order of the values."""
-    out = []
-    for key, values in found[:limit]:
-        shown = [_short(key, value) for value in values]
-        if len(set(shown)) == 1:
-            said = "with different settings"
+def _item_name(item, key: str, at: int) -> str:
+    """One entry of the list `key`, by what it is rather than by where it stands."""
+    if isinstance(item, dict):
+        if "(key)" in item:
+            return _option_name(item["(key)"])
+        if "pool" in item:
+            return f"pool {item['pool']}"
+        if "prefix" in item:
+            return f"prefix pool {item['prefix']}"
+        for identifier in _api.RESERVATION_IDENTIFIER_KEYS:
+            if identifier in item:
+                return f"reservation {item[identifier]}"
+    return f"{key} entry {at + 1}"
+
+
+def _option_name(key: str) -> str:
+    space, _sep, code = key.rpartition(":")
+    return f"option {code}" if space in _opts.SPACE.values() else f"option {code} of space {space}"
+
+
+def _setting(value, steps: tuple) -> str:
+    """The steps to a setting in words: `pool 10.0.0.10-10.0.0.20, client-classes`."""
+    words: list = []
+    for at, step in enumerate(steps):
+        if isinstance(step, int):
+            words[-1] = _item_name(value[step], str(steps[at - 1]), step)
         else:
-            said = "; ".join(f"{name}: {text}" for name, text in zip(names, shown, strict=True))
-        out.append(f"{label(key, service)} ({said})")
+            words.append("shared network" if step == "(network)" else step)
+        value = value.get(step) if isinstance(value, dict) else value[step]
+    return ", ".join(words)
+
+
+def _at(value, steps: tuple):
+    for step in steps:
+        try:
+            value = value[step]
+        except (KeyError, IndexError, TypeError):
+            # a value written as "" is left out of the object, and is still what that server holds
+            return "" if getattr(value, "as_sent", {}).get(step) == "" else _ABSENT
+    return value
+
+
+def _value(name: str, value) -> str:
+    """A setting's value as the refusal prints it: never a secret, and no password that stands inside an address."""
+    if value is _ABSENT:
+        return "not set"
+    if _api._secret_path(name):
+        return "not shown"
+    if isinstance(value, str):
+        return without_credentials(value) if value else '""'
+    if isinstance(value, list):
+        return ", ".join(_value(name, item) for item in value) if value else "none"
+    if isinstance(value, dict):
+        if "(key)" in value:
+            return _option_name(value["(key)"])
+        for held in ("pool", "prefix", *_api.RESERVATION_IDENTIFIER_KEYS):
+            if held in value:
+                return str(value[held])
+        return ", ".join(f"{key} {_value(f'{name}.{key}', item)}" for key, item in value.items())
+    return json.dumps(value, default=str)
+
+
+def _said(item, names: list) -> str:
+    """What the servers would end with, for one object: its own short form where that tells them apart, else the first setting that differs."""
+    key, values = item
+    shown = [_short(key, value) for value in values]
+    if len(set(shown)) > 1:
+        said = "; ".join(f"{name}: {text}" for name, text in zip(names, shown, strict=True))
+        return f"test: {said}" if key[0] == "class" and all(value is not None for value in values) else said
+    steps = getattr(item, "steps", None)
+    if steps is None:
+        return "with different settings"
+    first = next(value for value in values if _at(value, steps) is not _ABSENT)
+    setting = _setting(first, steps) or "value"
+    texts = [_clip(_value(".".join(str(s) for s in steps), _at(value, steps))) for value in values]
+    if len(set(texts)) == 1:  # the two differ past what is shown
+        return f"with a different {setting}"
+    return f"{setting}: " + "; ".join(f"{name}: {text}" for name, text in zip(names, texts, strict=True))
+
+
+def describe(found: list, names: list, service: str, limit: int = 6) -> str:
+    """One clause per object: what it is and what each server would end with, down to the first setting that differs (Q289, NK). `names` are the
+    servers', in the order of the values."""
+    out = [f"{label(item[0], service)} ({_said(item, names)})" for item in found[:limit]]
     if len(found) > limit:
         out.append(f"and {len(found) - limit} more")
     return ", ".join(out)

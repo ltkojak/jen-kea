@@ -1508,7 +1508,7 @@ class TestARestoreOverTheApi:
 
 class TestTheWriteModeCardOfKeaDhcp6:
     """The card, rendered by the real builder through the real template (`tests/_write_mode_render.py`, no server): with IPv6 off it is the bytes of 25d637bc's card
-    (`tests/vectors/q282_write_mode_card_base.html`, rendered by the base's own code); with IPv6 on a server that has a kea-dhcp6 address gets a second block after its own and nothing else moves."""
+    (`tests/vectors/q282_write_mode_card_base.html`, rendered by the base's own code; Q289 added one line to it, the hint under the File over SSH panel's discard box); with IPv6 on a server that has a kea-dhcp6 address gets a second block after its own and nothing else moves."""
 
     GOLDEN = (ROOT / "tests" / "vectors" / "q282_write_mode_card_base.html").read_text(encoding="utf-8")
 

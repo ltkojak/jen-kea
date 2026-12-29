@@ -469,6 +469,12 @@ def _restore_target(t: Target, service: str, summary: str, helper_only: bool = F
     )
 
 
+def _say_left_out(t: Target, res: dict, lines: list) -> None:
+    """(Q289, D6) A server put back over the API to a configuration that held an option Kea did not report: the line says what is not there (`kea_api_config._put_back`)."""
+    if res.get("left_out"):
+        lines.append(("warning", f"⚠️ {t.name}: {res['left_out']}"))
+
+
 def _run_change(service: str, mutate_fn, summary: str, **kwargs) -> ChangeSetResult:
     """`_run_change_unlocked` under the one change lock (Q212, BB9 b): a second change waits up to CHANGE_WAIT_SECONDS and then answers that another change is running; a change that waited
     says so in its first line."""
@@ -693,7 +699,7 @@ def _run_change_unlocked(
             last_code = code
             if code == "ok" and kind == "api":
                 # (Q288) a value the daemon does not report would be lost: asked at PLAN, so a mixed set writes no server
-                lost = _api.unreported_guard(service, cfg, after_cfg)
+                lost = _api.unreported_guard(service, cfg, after_cfg, server)
                 if lost:
                     lines.append(("error", f"❌ {name}: {lost} (nothing was written to any server)"))
                     return ChangeSetResult("aborted", "guard", lines)
@@ -859,6 +865,7 @@ def _run_change_unlocked(
                         )
                     )
                 continue
+            _say_left_out(done, rres, lines)
             if done.transport == "api" and done is not committed[0]:
                 _wait_for_ha(
                     done, service, lines
@@ -1143,6 +1150,7 @@ def _put_everything_back(targets, service, summary, daemon_label, lines, *, rest
                 )
             )
             continue
+        _say_left_out(t, rres, lines)
         if not restart or t.transport != "file":
             if t.transport == "api" and t is not targets[0]:
                 _wait_for_ha(

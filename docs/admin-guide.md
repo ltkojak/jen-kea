@@ -1400,14 +1400,17 @@ field, `option-def` (custom option *definitions* — listed read-only at
 the bottom of the page), and vendor-space options (e.g. `vendor-4491`)
 — those still require hand-editing `kea-dhcp4.conf`.
 
-**Values Kea does not report over its API (7.4.1).** An option that holds sub-options (43, 82 and 122; for IPv6 45, 56, 66, 94, 95
-and 96) and is written as raw bytes reaches clients as written, but Kea's `config-get` answers an empty value for it, and
-`config-write` puts that empty value into the file. On a server in Live API, Jen therefore sends nothing when the configuration holds
-such a value: the change is refused with the option and the place named, and so is the switch of a server to Live API. The options
-table says "Kea does not report this value, so Jen cannot show it." For option 43 a `binary` definition makes Kea report the bytes:
-saving 43 on this page adds it, or add `{"name": "vendor-encapsulated-options", "code": 43, "type": "binary"}` to `option-def`.
-Kea takes no definition for the others: keep that server on File over SSH, or write the option as sub-options. Removing option 43
-leaves the definition in the file.
+**Values Kea does not report over its API (7.4.1, narrower in 7.4.2).** An option that holds sub-options (43, 82 and 122; for IPv6 45, 56,
+66, 94, 95 and 96; or one your own `option-def` gives the type `empty` and an `encapsulate` space) and is written as raw bytes reaches clients
+as written, but Kea's `config-get` answers an empty value for it, and `config-write` puts that empty value into the file. On a server in Live
+API, Jen therefore sends nothing when the configuration holds such a value: the change is refused with the option and the place named, and so
+is the switch of a server to Live API. An option that really has no value gets the same answer from Kea. Where the server has SSH, Jen looks in Kea's
+file and refuses only when there are bytes; without SSH it cannot tell, and the refusal says so. The options table says "Kea shows no value for this
+option: it has none, or Kea does not report it." For option 43 with bytes a `binary` definition makes Kea report them: saving 43 on this page
+adds it at the top level, also beside a client class that defines 43 for its own clients. Kea takes no definition for the others: keep that
+server on File over SSH, or write the option as sub-options. Never add the definition by hand while an option 43 with no value and
+without `"csv-format": false` is in the file: Kea then does not start. Removing option 43 leaves the definition in the file. Every case, with its fix, is in
+[Troubleshooting](troubleshooting.md), "Kea does not report the bytes of option ... over its API".
 
 **IPv6 options (7.4.0).** While IPv6 is on, the page has an **IPv4 /
 IPv6** switch at the top, and each IPv6 subnet's row on the Subnets
@@ -2138,6 +2141,8 @@ sudo ./install.sh
 ```
 
 Select **Keep existing config** when prompted. The installer builds the new release under `/opt/jen/releases/<X.Y.Z>/`, points `/opt/jen/current` at it with one atomic symlink flip, restarts the service, and flips back to the previous release if it fails to start.
+
+After moving the Jen server from Ubuntu 24.04 to 26.04, run `sudo ./install.sh --upgrade` from the extracted tarball of the release you have installed. Jen does not start until you do: its Python environment was built for 24.04's Python, and the log says `No module named 'flask'`.
 
 Coming from a stable install more than one release old? **[docs/upgrading.md](upgrading.md)** covers every operator-visible change since v5.56.3, one section per change, so you know what to expect before you upgrade rather than after. Restoring a recovery bundle onto a fresh box, rotating the helper signing key, or recovering from a bad helper build are step-by-step procedures in **[docs/runbooks.md](runbooks.md)**.
 

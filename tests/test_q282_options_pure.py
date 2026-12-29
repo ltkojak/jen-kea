@@ -461,6 +461,10 @@ BUILDERS = {
         "jen/services/dhcp_options.py",
         "kea_form",
     ): "(Q288, LM) rewrites option 43 or 150, never a text option, as the bytes of the value `normalize` made",
+    (
+        "jen/services/dhcp_options.py",
+        "with_what_kea_reports",
+    ): "(Q289, OS) a copy of the file for one comparison, never written to Kea: it takes a value out and puts none in",
     ("jen/services/dhcp_options.py", "options_at"): "READER: rows for the page (`text_from_kea`)",
     ("jen/services/dhcp_options.py", "effective_options"): "READER: rows for the page (`text_from_kea`)",
     ("jen/services/dhcp_explain.py", "_merge_options"): "READER: Explain's options (`text_from_kea`)",
@@ -523,12 +527,21 @@ READERS = {
         "jen/services/dhcp_options.py",
         "kea_form",
     ): "(Q288, LM) reads the value of 43 or 150 to write its bytes; shows nothing",
-    ("jen/services/dhcp_options.py", "add_definition43"): "(Q288, LM) asks only whether an entry of 43 has a value",
+    (
+        "jen/services/dhcp_options.py",
+        "definition43",
+    ): "(Q288, LM; Q289, NG) asks only whether an entry of 43 has a value",
     ("jen/services/dhcp_options.py", "held_addresses"): "(Q288, LM) the addresses of option 150 held as bytes",
     (
         "jen/services/dhcp_options.py",
-        "unreported",
-    ): "(Q288, join j2) asks only whether an option that holds sub-options has a value; shows nothing",
+        "losses",
+    ): "(Q288, join j2; Q289) asks only whether an option that holds sub-options has a value; shows nothing",
+    ("jen/services/dhcp_options.py", "_held_in"): "(Q289) the same question of the daemon's file; shows nothing",
+    ("jen/services/dhcp_options.py", "_shown_empty"): "(Q289) which rows of the pages have no value; shows nothing",
+    (
+        "jen/services/dhcp_options.py",
+        "with_what_kea_reports",
+    ): "(Q289, OS) which values of the file the daemon answers with none; shows nothing",
     (
         "jen/services/kea_api_config.py",
         "_same_bytes",

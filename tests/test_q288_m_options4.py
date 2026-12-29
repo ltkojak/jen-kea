@@ -105,8 +105,9 @@ class TestOption43HasADefinitionToBeSentWhole:
         """LM."""
         mine = dict(BINARY43, type=kind)
         assert self.save({"option-def": [mine]})["option-def"] == [mine]
+        # (Q289, NG) a class's own definition is read for that class only: the option saved at the global level still needs one
         held = self.save({"client-classes": [{"name": "c", "option-def": [mine]}]})
-        assert "option-def" not in held
+        assert held["option-def"] == [BINARY43] and held["client-classes"][0]["option-def"] == [mine]
 
     @pytest.mark.parametrize(
         "dhcp4",

@@ -68,6 +68,11 @@ def _no_dhcp6_address(server) -> str:
     return f"{server.get('name') or 'The server'} has no kea-dhcp6 address (set one under {__names.no_dhcp6_address_where(__kea.is_first_server(server))}); nothing was changed."
 
 
+def _replace() -> str:
+    """(Q289, D7) The box that lets a settlement leave out a value Kea does not report: its value names the options the card showed, and a yes for those is a yes for no more."""
+    return request.form.get(__api.REPLACE_FIELD, "").strip()
+
+
 def _audited(service: str, detail: str) -> str:
     """(Q282, T5) An audit detail names the daemon when it is kea-dhcp6; kea-dhcp4's rows are what they always were."""
     return detail if service == "dhcp4" else f"{detail} kea-dhcp6"
@@ -140,6 +145,7 @@ def switch_kea_transport(server_id):
         consents=consents,
         actor=current_user.username,
         lookup=lambda: _server(server_id),
+        replace=_replace(),
         **__api._for(service),
     )
     flash(result["line"], result["level"])
@@ -152,6 +158,9 @@ def switch_kea_transport(server_id):
                 f"write mode {__write_mode.mode_word(result.get('from'))} -> {__write_mode.mode_word(result.get('to'))}; consents: {', '.join(result.get('consents') or []) or 'none'}"
                 + (f"; ignored: {', '.join(result['ignored'])}" if result.get("ignored") else "")
                 + ("; refusal cleared" if result.get("refusal_cleared") else "")
+                + (f"; settled {result['left_out']}" if result.get("left_out") else "")
+                + ("; the file was kept as it is" if result.get("kept") else "")
+                + ("; an unfinished change was ended" if result.get("dropped") else "")
                 + (f"; baseline revision #{result['revision']}" if result.get("revision") else ""),
             ),
         )
@@ -179,6 +188,7 @@ def settle_pending_change(server_id):
     name = server.get("name") or str(server_id)
     # (Q221, AE11) the box beside the button: the operator's word, on this act, that the file's edit is discarded (it is kept in Config history) and the change is kept
     discard = request.form.get("discard_file_edit") == __write_mode.CONSENT_VALUE
+    replace = _replace()
     try:
         with __cs.change_lock():
             server = _server(server_id)
@@ -188,7 +198,7 @@ def settle_pending_change(server_id):
                 flash(_no_dhcp6_address(server), "error")
                 return _back()
             name = server.get("name") or str(server_id)
-            lines, settled = __api.settle_pending(server, service, discard=discard)
+            lines, settled = __api.settle_pending(server, service, discard=discard, replace=replace)
     except __cs.ChangeBusy:
         flash(__cs.BUSY_SENTENCE, "error")
         return _back()
@@ -197,9 +207,11 @@ def settle_pending_change(server_id):
         name,
         _audited(
             service,
-            (("discard_file_edit ticked; " if discard else "") + "; ".join(lines))[
-                : 500 - (0 if service == "dhcp4" else 10)
-            ],
+            (
+                ("discard_file_edit ticked; " if discard else "")
+                + (f"{__api.REPLACE_FIELD} ticked; " if replace else "")
+                + "; ".join(lines)
+            )[: 500 - (0 if service == "dhcp4" else 10)],
         ),
     )
     __caps.invalidate(server_id)

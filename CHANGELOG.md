@@ -2,6 +2,65 @@
 
 *Detailed per-series notes for the 3.x line live in [docs/release-history/](docs/release-history/).*
 
+## [7.4.2] - 2026-12-28
+
+*A PATCH to 7.4.1 on the **stable** channel (both channels are offered it). It takes the rows the executing pass on 7.4.1 left open that an operator can meet: a fresh install on Ubuntu 22.04, a Live API server that 7.4.1 could lock, and imports refused for two servers that would end the same. It adds no migration, no configuration setting, no helper build and no sudoers line. No plugin is released with it. Nothing needs a step.
+
+### What an operator does or notices on the upgrade
+
+- **A fresh install on Ubuntu 22.04 works again.** 7.4.1 stopped at the system packages there.
+- **A Live API server with an option that has no value takes changes again,** where Jen can read the server's file over SSH.
+- **A change that is waiting to be settled can always be ended,** and Settings, System, Updates says when one is waiting. Look there before you update.
+- **An import into two servers that would end the same is taken.** 7.4.1 refused it in three cases.
+- **A few saves that 7.4.1 took are now refused,** because they would have lost option bytes or left two servers different. See "Live API" and "Imports" below.
+- **No helper update.** The Kea host helper is still build 27.
+
+### Installing and upgrading
+
+- **A fresh install on Ubuntu 22.04 stopped at the system packages.** The installer asked for `mariadb-client-core`, which 22.04 does not have. It now asks for `default-mysql-client-core`, which 22.04, 24.04 and 26.04 all have, and only when the box has no `mysql` and no `mariadb` command. That package is MySQL's client, and apt would remove a MariaDB server to install it, so the installer also tells apt to remove nothing. CI now asks apt on all three releases for every package the installer names.
+- **After a Jen server is moved from Ubuntu 24.04 to 26.04, Jen does not start until `sudo ./install.sh --upgrade` of the installed release has been run.** The upgrade page, the administrator guide and the troubleshooting guide now say so. This was done on a real release upgrade of a 7.4.1 box before it was written.
+- **Settings, System, Updates says when a configuration change is waiting to be settled,** and links to the server's Write mode card. It reads Jen's own records of the change, so it also shows after the notice on the Servers page was dismissed.
+
+### Live API and values Kea does not report
+
+Kea answers over its API with an empty value for an option that holds sub-options (such as 43, 82 or 122) when its value is written as bytes. 7.4.1 began to refuse a change that would erase such bytes. This release mends what that refusal got wrong.
+
+- **An option with no value no longer stops a Live API server that has SSH.** Kea gives the same empty answer for an option 43 that has no value and for one whose bytes it does not report, and 7.4.1 refused every change for both. Jen now looks in Kea's own file: with no bytes there, the change goes through. Without SSH it cannot tell and still refuses, with a sentence that says so. An option marked `never-send` with no value is not refused.
+- **Bytes that 7.4.1 could still erase are now refused.** Two shapes passed its check: option 43 with your own definition of type `empty`, and bytes in a subnet while the sub-options are at the global level.
+- **A server is no longer locked by the refusal.** With SSH, bytes that Kea does not report no longer read as a file edit, so saving, deleting and the switch to File over SSH work again. An unfinished change that could not be settled now has a box on the Write mode card that names what is given up. When a change to several servers fails on one, the servers already changed are put back, and the line says which option was put back without its bytes; before, one server kept the new configuration.
+- **The switch to File over SSH takes the file as it stands** where writing it would lose such bytes, also with "discard it" ticked. The page says so, and names the restart of Kea it needs.
+- **Saving option 43 adds its definition beside a client class that defines 43 for its own clients.** 7.4.1 refused that save.
+- **The guide's fix for an option 43 with no value kept Kea from starting.** Adding the `binary` definition alone does that. The guide now gives the two steps together, each run on Kea 3.0.5, 3.2.1 and 3.3.4.
+- **The sentence for a reservation says what works:** delete the reservation and add it again without the option. Editing it keeps the option.
+- **A file that a switch on 7.4.0 or 7.4.1 wrote is not taken as evidence** until Kea has loaded it or a later change was sent over the API. Until then the refusal names a restart of Kea.
+
+### Imports
+
+- **An import into two servers that would end the same is no longer refused.** 7.4.1 refused it when Kea had written one server's configuration file itself (Kea writes out values such as `next-server 0.0.0.0` that a hand-written file leaves out), when two servers on Live API differed only in what Kea writes out, and when one file still used Kea's older key names beside a server that answers with the new ones. Jen now asks each server's daemon its version, whatever its write mode, and treats what Kea writes out by itself as the same as long as that value is in force on the second server too. The older names count as the new ones on Kea 3.0 and 3.2.
+- **A subnet's `interface` is left out of the comparison,** as a shared network's already was.
+- **Where the servers do differ, the refusal names the first setting that differs** with each server's value.
+- **One case that 7.4.1 let through is now refused:** an empty value that turns off a DDNS suffix, a generated prefix or a host name character setting on a shared network or subnet of one server, where the second server inherits one. Those servers ended different.
+
+### Corrected from the 7.4.1 notes
+
+- The 7.4.1 notes said a change that 7.4.0 left waiting "is finished without the check for values Kea does not report". 7.4.1 did the opposite: it applied the check, and where the configuration held such a value the change could not be settled at all. The sentence is corrected in place below. In 7.4.2 such a change is ended with the box on the Write mode card.
+
+### Tests and CI
+
+- New job `installer-packages`: on bare Ubuntu 22.04, 24.04 and 26.04 images, apt is asked for every package the installer names.
+- The whole unit suite was also run once against MySQL 8.0 for this release, and a fresh install was run on arm64 under emulation. Neither found a product fault.
+
+### Known limits
+
+- On a Live API server with no SSH, bytes and a sub-option of the same option in the same place are not seen, and a change can lose the bytes. Kea's answer there is the same as for a correct configuration. Give the server an SSH host, or use File over SSH for it.
+- On a Live API server with no SSH, an option 43 with no value in a subnet whose sub-options are at the global level is refused, although nothing would be lost. Jen cannot tell it from bytes there.
+- On a Live API server with no SSH and two or more such places, mend the file by hand as the troubleshooting guide says.
+- A rollback writes the server's file too, so bytes Kea does not report are gone from the file of a server that was put back. The line says which option.
+- While a change waits, a file edited by hand to add such bytes, followed by a restart of Kea, puts the bytes into the running Kea where Jen cannot see them. Settling with the box ticked then takes them out of the running Kea, as the box says it may. The change can stay waiting because of the file edit, and that message does not name the bytes; the switch to File over SSH with the box ticked ends its message with "nothing was changed" although the running Kea lost them. A restart of Kea brings back what the file has.
+- An import still matches subnets by their ID. A subnet that a server holds under a different ID than the file's is not compared, and neither is a global setting the file does not bring.
+- In a pair of one Live API server and one File server, a value only the Live API server holds is judged by that server's own defaults alone, as in 7.4.1.
+- On a box with `mysql-server` whose root account the installer cannot use, answering yes to a local database makes apt remove `mysql-server` to install `mariadb-server`. This is older than 7.4.2 and is not changed.
+
 ## [7.4.1] - 2026-12-28
 
 *A PATCH to 7.4.0 on the **stable** channel (both channels are offered it). It adds support for Ubuntu 26.04, fixes a fault that could write only part of a save, and takes the open rows of the executing pass on 7.4.0-beta.5, the code 7.4.0 promoted. It adds no migration, no configuration setting, no helper build and no sudoers line. Three bundled plugins are released with it. Nothing needs a step.*
@@ -108,7 +167,7 @@ A real Kea from ISC's Ubuntu 26.04 packages was not installed. The in-app update
 - IPAM Lite still reads a reservation by flex-id as another client's.
 - Presence: a device seen only as an IPv6 neighbor, with no lease, on a subnet the Jen host is not on, stays online after IPv6 is switched off.
 - Network Discovery's yellow warning text and IPAM Lite's address map cells are still hard to read in the light theme.
-- A change that 7.4.0 left waiting to be settled is finished without the check for values Kea does not report. Settle such a change before the upgrade, or look at option 43 in the file afterward.
+- A change that 7.4.0 left waiting to be settled is held to the check for values Kea does not report, and where the configuration holds such a value 7.4.1 cannot settle it. Settle such a change before the upgrade to 7.4.1, or upgrade to 7.4.2, which can end it. (Corrected in 7.4.2: this line said the change was finished without the check.)
 - A file that holds two option 43 entries as bytes with no definition cannot be mended one entry at a time over the API. Use File over SSH for it.
 - An import's Preview can pass and its Apply then be refused for a value Kea does not report. Nothing is written.
 - The comparison of the servers of an import reads a few things by how they are spelled: a server id in capitals, an option written by name on one server and by code on the next, the order of `interfaces`, of `relay-supplied-options` and of reservations, and several IPv6 pools written uncompressed on one side. Such servers are refused as different and nothing is written. Address pools are compared as ranges.

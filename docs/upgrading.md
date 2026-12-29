@@ -10,11 +10,25 @@ item below. The previous page, covering everything since 7.3.0 through
 the 7.4.0 baseline, is archived at
 [`docs/release-history/upgrading-7.3.0-to-7.4.0.md`](release-history/upgrading-7.3.0-to-7.4.0.md).
 
+## 7.4.2: a fresh install on 22.04, a Live API server that could be locked, and imports refused by mistake
+
+One step (7.4.2). No migration, no configuration change, no new sudoers line and no helper update: the Kea host helper is still build 27. No plugin comes with it.
+
+**1. Look at Settings, System, Updates before you update.** It now says when a configuration change is waiting to be settled, and links to the server's Write mode card. A change that 7.4.1 could not settle, because the configuration holds an option value Kea does not report, can be ended there with a box that names what is given up.
+
+**2. A server on Live API takes changes again where 7.4.1 refused them all.** That was a server with an option, such as 43, that has no value. Jen now reads the server's file over SSH to tell. A server without SSH is still refused; give it an SSH host, or see `docs/troubleshooting.md`.
+
+**3. A server on Live API without SSH may refuse a change 7.4.1 accepted.** That is when an option 43 with no value is in a subnet and its sub-options are at the global level, or when option 43 is saved in a subnet while the global level holds bytes Kea does not report. Give the server an SSH host, or see `docs/troubleshooting.md`.
+
+**4. An import into two servers may now be taken where 7.4.1 refused it,** and one case is now refused that 7.4.1 took: an empty value that turns off a DDNS or host name setting on one server where the second inherits one. The refusal names the first setting that differs and each server's value.
+
+**5. A new install on Ubuntu 22.04 works again.** Nothing to do on a box that is already installed.
+
 ## 7.4.1: Ubuntu 26.04, saves that fail whole, and fixes from 7.4.0
 
 One step (7.4.1). No migration, no configuration change, no new sudoers line and no helper update: the Kea host helper is still build 27. Three bundled plugins come with it: IPAM Lite 1.10.2, Presence 1.4.2 and Network Discovery 1.5.2.
 
-**1. Before you move Jen to Ubuntu 26.04, check your own CA.** 26.04 is now supported. If your mail server, webhook, DDNS provider or single sign-on server uses a certificate from your own CA, its CA certificate needs `keyUsage` (with `keyCertSign`) on 26.04, or the connection is refused. The connection to Kea's API is judged as before. See `docs/troubleshooting.md`, "A server with your own CA is refused after moving Jen to Ubuntu 26.04".
+**1. Before you move Jen to Ubuntu 26.04, check your own CA.** 26.04 is now supported. If your mail server, webhook, DDNS provider or single sign-on server uses a certificate from your own CA, its CA certificate needs `keyUsage` (with `keyCertSign`) on 26.04, or the connection is refused. The connection to Kea's API is judged as before. See `docs/troubleshooting.md`, "A server with your own CA is refused after moving Jen to Ubuntu 26.04". After moving the Jen server from Ubuntu 24.04 to 26.04, run `sudo ./install.sh --upgrade` from the extracted tarball of the release you have installed: Jen does not start until you do, because its Python environment was built for 24.04's Python.
 
 **2. A Kea host on Ubuntu 26.04 needs the helper.** sudo-rs does not read two lines of the legacy sudoers grant, so kea-dhcp6 restarts and the log tail do not work through that grant.
 

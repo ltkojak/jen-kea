@@ -26,13 +26,16 @@ PostgreSQL). Adjust package names for other distros.
 <!-- ci:run -->
 ```bash
 sudo apt install -y python3 python3-venv python3-pip openssh-client openssl curl
-command -v mysql >/dev/null || sudo apt install -y mariadb-client-core
+command -v mysql >/dev/null || command -v mariadb >/dev/null || sudo apt install -y --no-remove default-mysql-client-core
 ```
 
 `python3-venv` is required — Jen runs from its own virtualenv, not
-system site-packages. `mariadb-client-core` supplies the `mysql` client;
-the second line installs it only when one is not already there (it
-conflicts with Oracle's `mysql-client-core`).
+system site-packages. `default-mysql-client-core` supplies the `mysql`
+client under a name that Ubuntu 22.04, 24.04 and 26.04 all have. The
+second line installs it only when neither `mysql` nor `mariadb` is there:
+it is MySQL's client, which cannot be installed beside a MariaDB server
+(apt would remove the server to make room; `--no-remove` makes apt stop
+instead).
 
 ## 2. Layout (v5.14.0 — versioned release directories)
 
