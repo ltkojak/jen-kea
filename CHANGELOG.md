@@ -2,15 +2,101 @@
 
 *Detailed per-series notes for the 3.x line live in [docs/release-history/](docs/release-history/).*
 
+## [7.4.3] - 2026-12-30
+
+*A PATCH to 7.4.2 on the **stable** channel (both channels are offered it). It takes every row the executing pass on 7.4.2 left open, and the issues found while fixing them. Two of them could lose something: the first change after updating to 7.4.2 could erase an option value from a running Kea on Live API, and the installer could remove a MySQL server to install MariaDB. It adds no migration, no configuration setting, no helper build and no sudoers line. No plugin is released with it. One server may need a step: a Live API server that shows an option with no value takes its next change only after Kea has been restarted once (below).*
+
+### What an operator does or notices on the upgrade
+
+- **If you run 7.4.0 or 7.4.1 with a server on Live API, update to 7.4.3 and not to 7.4.2.** On 7.4.2 the first change to such a server could erase an option value that 7.4.0 had saved over Live API, and the line said the change succeeded. 7.4.3 refuses that change, sends nothing and says why.
+- **A Live API server that shows an option with no value may refuse its next change until Kea is restarted once.** Kea answers the same for an option that has no value and for one whose bytes it does not report. Jen can tell the two apart only when it knows the last configuration the running Kea took: its own, or the file Kea started from. After the update it knows neither, so it refuses, sends nothing, and says so. Restart Kea on that host once and the server takes changes again. Deleting the option on the Options page also ends it, and so does saving it again there where Jen can save it (option 43). A server with no such option is not affected, and neither is the usual PXE layout, where option 43 has sub-options at its own level.
+- **A restart of Kea ends a value that is in no file.** A value that 7.4.0 saved over Live API for an option Kea does not report was never written to Kea's file. It is served until Kea restarts. Jen now says so wherever it sends you to a restart, a reload or File over SSH. If you need the value, write it down first and put it in Kea's file.
+- **The installer no longer removes a MySQL server.** See "The installer" below. If an installer of 7.4.2 or earlier did this to you, nothing was deleted: `docs/troubleshooting.md` has the way back.
+- **Some imports into two or more servers that 7.4.2 took are now refused,** with nothing written, because the servers would serve the imported subnets differently. Some that 7.4.2 refused are now taken. See "Imports" below.
+- **"Enable IPv6" works on Kea hosts installed from ISC's packages.** "Disable IPv6" now asks first.
+- **No helper update.** The Kea host helper is still build 27.
+
+### Live API and option values Kea does not report
+
+- **A file Kea wrote is no longer taken as proof that an option has no value (PN).** 7.4.2 looked in Kea's file to tell an option with no value from one whose bytes Kea does not report. But a switch to Live API has Kea write that file from its own answer, which says "" for both. So the file of a server that 7.4.0 or 7.4.1 switched said "no value" for a value the running Kea was serving, and the next change sent it back as nothing. Jen now asks what the running Kea last took. It allows a change when that was Jen's own configuration, which it recorded, or when Kea started from its file and has taken nothing since. In every other case it refuses with nothing sent. Measured on Kea 3.0.5, 3.2.1 and 3.3.4, kea-dhcp4 and kea-dhcp6, from states that 7.4.0 and 7.4.1 made with their own pages: 7.4.2 erased the value, 7.4.3 sent nothing and the client kept it.
+- **A change another program made is not written over (PT).** Where another tool gave Kea a configuration over its API, or the file was emptied by hand, 7.4.2 could erase a value and report success. 7.4.3 refuses the next change until Kea has restarted from its file.
+- **What Jen cannot see.** Three cases remain, and the safety registry lists them (CFG-017): another program that sets a configuration while Jen's own change is under way or within three seconds of its answer; one that sets a configuration within ten seconds of Kea's start, which a change or a switch to Live API made after it then takes for that start; and a reload of Kea's file, which leaves Jen unable to tell until Kea is restarted. Turning investigation logging on or off is such a reload: on a server that shows an option with no value, restart Kea afterward before the next change over Live API.
+- **The box that leaves a value out is for exactly what the card showed (PI).** Where finishing a waiting change would drop a value Kea does not report, the Write mode card names every place, a reservation by its own identifier. The box is tied to that change, that daemon, that act and those places. If anything differs when you press the button, nothing is sent and the card is to be read again. The audit log names every place.
+- **A switch of write mode that is going to be refused sends nothing first (PU).** It asks every one of its own questions before it settles or ends a waiting change. If Kea refuses something afterward, the line says what had already been sent, and the audit log records it whether or not the switch came about.
+- **Settling a change asks the file before it sends (QC).** A file that would stop the write now stops the whole settlement, with nothing sent to Kea.
+- **The first change after a switch to Live API is not refused** for a server with an option that has no value: Jen records what the daemon started from before Kea rewrites its file.
+- **A switch to File over SSH says when a value may exist only in the running Kea (PV),** and what to do before the next restart: save it again where Jen can, write it down where Jen cannot. Where there is more than one such value, the advice to switch says that the first save restarts Kea.
+- **Where Jen suggests a restart or a reload, it says what that ends.**
+- **A restore on a server changed over SSH no longer empties such an option (PW).** A revision Jen took from Kea's answer says "" for it, and the restore wrote that over the file. Jen now reads the file first, keeps the bytes it has and says which it kept. If the file cannot be read, nothing is written. Measured on the three Kea versions.
+- A Read-only server is no longer told to use the Options page. The box beside *Settle it now* comes before the button. A switch that ended a waiting change no longer records its box as ignored (QA).
+
+### The installer and the updater
+
+- **The installer never removes a database server (PK).** On a machine that already ran MySQL, where the installer could not log in to it, answering `y` to "Install MariaDB on this machine" (or `JEN_DB_INSTALL_LOCAL=yes`) installed `mariadb-server`, and apt removed MySQL's server to make room. Whatever kept data there stopped, a Kea lease database for one. The installer now asks apt first. Where the answer would remove anything but MySQL's client packages, or cannot be read, it says what apt would remove and does not ask. apt itself is given the same rule for the real run. Measured on Ubuntu 22.04, 24.04 and 26.04 with a real kea-dhcp4 on that MySQL: nothing was removed and Kea kept serving. A MySQL that apt did not install is outside what apt can answer.
+- **A machine with `mariadb` and no `mysql` command installs (QH).** MariaDB.org's packages without their recommended ones bring only `mariadb`, and the installer called a working database unreachable. It now uses whichever client is there, and says so when there is none.
+- **The updater no longer lets apt remove a package (QM).** When Jen's updater installs `python3-venv`, or a plugin's OS package you asked for, it now passes `--no-remove`, so apt stops with its own message instead of removing something to make room. The update to this release is still run by the updater you already have. Kea hosts are not covered by this change.
+
+### Imports into more than one server
+
+- **The check before an import now compares what each server runs (PG, PH, PJ).** 7.4.2 compared what each configuration wrote down. It could take an import although the servers would serve an imported subnet differently, and it could refuse two files that meant the same. A timer, a lifetime and its bounds, a DDNS or host name setting, a boot field and the like are now compared by the value in force at the shared network and the subnet the import writes, wherever it is said.
+- **Imports 7.4.2 took that are now refused, with nothing written:**
+  - The servers' global settings or global options differ and an imported subnet takes them. The sentence names each value and the level it comes from. Make them agree, or set all but one server to Read-only.
+  - The client classes the file brings stand in another order on one server (PP). Kea tries classes in order. Put them in one order in the `client-classes` list of each server's configuration file and restart Kea there.
+  - `user-context` differs on a class, shared network, subnet, pool or reservation the import writes (PO). Hook libraries read it. `comment` is not compared.
+  - An option held as bytes that Kea does not report on one server and that can be read on another.
+  - Three or more servers where one pair differs, whatever order they are listed in (PQ).
+  - A server that does not answer `version-get` while a setting is left unstated on it. Check it in Settings, Kea, and preview again.
+  - A text option that differs by a carriage return, a no-break space or another such character at its end, at its start or after a comma (QN). Kea sends it, and 7.4.2 did not see it. The sentence writes the character out.
+- **Imports 7.4.2 refused that are now taken:** a configuration typed by hand beside the same one as Kea writes it out (timers in a shared network, global minimum and maximum lifetimes, an option definition with `array` false), in either write mode.
+- **One refusal is stricter than the effect.** A shared network's value from the global level is compared even where every subnet the file brings sets its own. The looser rule let real differences through.
+- **Not compared, as before:** a subnet's or a shared network's `interface`. Two hosts can rightly name their interfaces differently.
+- The refusal no longer prints a password that stands inside an address (PR). Live API no longer calls a configuration file different from its daemon because a minimum or maximum lifetime is set globally or on a shared network.
+
+### IPv6 and the Kea hosts
+
+- **"Enable IPv6" works on ISC's packages (PY).** It looked for `kea-dhcp6.conf` as the SSH user, who may not open `/etc/kea` there, and reported the file missing after "Disable IPv6" had stopped the daemon. Jen now asks through the Kea host helper, and says when it could not look at all. "Disable IPv6" asks before it stops the daemon on every server.
+- **"Author a starting config" on ISC's packages (QJ).** ISC's Kea packages keep `/etc/kea` closed to everyone but Kea and root. Jen read the other daemon's file and the Control Agent's file as the SSH user, so on those hosts both looked absent: the form opened with no interfaces, lease database or hooks from the other daemon and with the default control socket, and the page did not say why. Jen now reads both files through the Kea host helper. A host without the helper is read as the SSH user, as before. When a file is there and Jen cannot open or parse it, the page names the file, and no longer says that no sibling config was found. Kea accepts comments in its files and this reader does not, so a file with comments is named and nothing is taken from it. ISC's stock files have comments.
+- **The legacy path warnings (QK).** When the Kea host helper did not answer, Jen said it was using the legacy root `python3` path. On a host with no sudoers grant for that path this was not true. The three warnings (two messages and the banner at the top of the page) now say that Jen falls back to that path and that it works only where the grant exists.
+- **A refused "Install helper" names the way out (QR).** Where there is no helper and no grant to install it through, the message now ends with the sudoers line to give the SSH user and the command that installs the helper by hand.
+
+### Config history and the pages
+
+- **The Updates card, Health and the Servers page agree about a waiting change (PZ):** when the record cannot be read, when IPv6 is switched off, when the notice was dismissed, when the server is gone, and who can settle it.
+- **The Servers notice links a card only where the reader can settle there.** An admin is told that a superadmin settles it, and a kea-dhcp6 change with no kea-dhcp6 card says why.
+- **A page says Kea restarts only when it does (QQ).** The subnet, class, shared network, option and DDNS naming pages follow each server's write mode: a change sent over Kea's API restarts nothing, and a page whose change goes to both kinds of server says which are restarted.
+- **Config history says what a record is (PC, QP, QO).** A waiting change that a switch to File over SSH ended reads "ended", and one that a restore was placed over reads "superseded"; neither is called unreadable. A revision taken from Kea's API names, under its Download buttons, the values it holds no bytes of.
+- A settlement that also has to say which servers were put back no longer runs its two sentences together (QT).
+- With Kea not answering, "What the check found" on the Write mode card no longer says the file could not be read: the file is compared only after the running configuration was read, and the row says so (QU).
+- Removing or saving an option Jen has no name for no longer prints its number twice ("code 82 (code 82)") (QV).
+- A change refused because another program set a configuration just after Jen's own stays refused. Kea counts the time since its last change in whole seconds, so on a real Kea a second press, or the eighteenth, could be let through and erase the value (QW).
+- A change whose answer from Kea reached Jen more than two seconds late (a slow link) no longer leaves every later change refused until Kea restarts: Jen records when the change went out as well as when the answer came (QZ).
+- The switch to File over SSH said "Jen cannot save a value there" of options the Options page does save in that mode (82, and 56 on kea-dhcp6, measured). It now says to save the option again, to write each value down first where there is more than one, and names the file only where the page has no way (QX).
+- Smaller sentences: the installer no longer ends with "Jen needs its own database" where only the database client was missing; a refusal no longer says "at each of those places" of one place; the box beside *Settle it now* says "in the file" only of the places the file has bytes at (QY).
+- The restore question says whether Kea restarts (QA).
+- What's new no longer opens with a stray asterisk (PA).
+
+### The notes and the guides, corrected
+
+- Four sentences of the 7.4.2 notes were wrong and are corrected in place, each marked "Corrected in 7.4.3" (PB, PX): that a Live API server "takes changes again", that a waiting change "can always be ended", "Look there before you update", and what a file written by a switch proves.
+- `docs/troubleshooting.md` and `docs/admin-guide.md` (QD): what to do before making an option definition `binary`, which option numbers take no definition, what a client gets after option 43 is deleted, and when Jen can tell that an option has no value. Each was run on Kea 3.0.5, 3.2.1 and 3.3.4 before it was printed.
+- `docs/troubleshooting.md` has a new section, "An installer of 7.4.2 or earlier removed your MySQL server", with the way back.
+
+### Tests and CI
+
+- The witness of what a daemon holds has a seeded walk that checks the guard against what the daemon truly holds, with two mutation checks (`tests/test_q290_o_witness.py`). The fakes of Kea now answer `status-get` from real commit moments, as Kea does.
+- The seven mutations the pass found that turned no test red each have a test (PF), and so do the nine rules of the import check that no test held (PS).
+- A new CI job, `installer-keeps-a-database-server`, runs the installer's check on Ubuntu 22.04, 24.04 and 26.04 images with `mysql-server` installed, and then forces the check past to show that apt's own hook stops the run.
+- Safety registry: CFG-017 and CFG-018 rewritten, IMPORT-001 rewritten, INSTALL-001 widened to the updater, and INSTALL-002, INSTALL-003, HOST-002, HOST-003, KEASTORE-035, STORE-002 and FORM-003 added.
+
 ## [7.4.2] - 2026-12-28
 
-*A PATCH to 7.4.1 on the **stable** channel (both channels are offered it). It takes the rows the executing pass on 7.4.1 left open that an operator can meet: a fresh install on Ubuntu 22.04, a Live API server that 7.4.1 could lock, and imports refused for two servers that would end the same. It adds no migration, no configuration setting, no helper build and no sudoers line. No plugin is released with it. Nothing needs a step.
+*A PATCH to 7.4.1 on the **stable** channel (both channels are offered it). It takes the rows the executing pass on 7.4.1 left open that an operator can meet: a fresh install on Ubuntu 22.04, a Live API server that 7.4.1 could lock, and imports refused for two servers that would end the same. It adds no migration, no configuration setting, no helper build and no sudoers line. No plugin is released with it. Nothing needs a step.*
 
 ### What an operator does or notices on the upgrade
 
 - **A fresh install on Ubuntu 22.04 works again.** 7.4.1 stopped at the system packages there.
-- **A Live API server with an option that has no value takes changes again,** where Jen can read the server's file over SSH.
-- **A change that is waiting to be settled can always be ended,** and Settings, System, Updates says when one is waiting. Look there before you update.
+- **A Live API server with an option that has no value takes changes again,** where Jen can read the server's file over SSH. (Corrected in 7.4.3: this release believed a file that Kea had written itself, and so the first change after the update erased an option value that 7.4.0 had saved over Live API. 7.4.3 does not. See its entry.)
+- **A change that is waiting to be settled can be ended on the server's Write mode card,** and Settings, System, Updates says when one is waiting. (Corrected in 7.4.3: it said "can always be ended". It cannot in the change's first two minutes, or while Kea refuses it or does not answer. It also said "Look there before you update": the Updates line arrives with this release, so on 7.4.0 or 7.4.1 look at the notice on the Servers page and at the server's Write mode card.)
 - **An import into two servers that would end the same is taken.** 7.4.1 refused it in three cases.
 - **A few saves that 7.4.1 took are now refused,** because they would have lost option bytes or left two servers different. See "Live API" and "Imports" below.
 - **No helper update.** The Kea host helper is still build 27.
@@ -25,14 +111,14 @@
 
 Kea answers over its API with an empty value for an option that holds sub-options (such as 43, 82 or 122) when its value is written as bytes. 7.4.1 began to refuse a change that would erase such bytes. This release mends what that refusal got wrong.
 
-- **An option with no value no longer stops a Live API server that has SSH.** Kea gives the same empty answer for an option 43 that has no value and for one whose bytes it does not report, and 7.4.1 refused every change for both. Jen now looks in Kea's own file: with no bytes there, the change goes through. Without SSH it cannot tell and still refuses, with a sentence that says so. An option marked `never-send` with no value is not refused.
+- **An option with no value no longer stops a Live API server that has SSH.** Kea gives the same empty answer for an option 43 that has no value and for one whose bytes it does not report, and 7.4.1 refused every change for both. Jen now looks in Kea's own file: with no bytes there, the change goes through. (Corrected in 7.4.3: Kea writes that file itself after every change over its API, with no value for bytes it still serves, so the file was no proof. 7.4.3 asks it only when Kea has started from it.) Without SSH it cannot tell and still refuses, with a sentence that says so. An option marked `never-send` with no value is not refused.
 - **Bytes that 7.4.1 could still erase are now refused.** Two shapes passed its check: option 43 with your own definition of type `empty`, and bytes in a subnet while the sub-options are at the global level.
 - **A server is no longer locked by the refusal.** With SSH, bytes that Kea does not report no longer read as a file edit, so saving, deleting and the switch to File over SSH work again. An unfinished change that could not be settled now has a box on the Write mode card that names what is given up. When a change to several servers fails on one, the servers already changed are put back, and the line says which option was put back without its bytes; before, one server kept the new configuration.
 - **The switch to File over SSH takes the file as it stands** where writing it would lose such bytes, also with "discard it" ticked. The page says so, and names the restart of Kea it needs.
 - **Saving option 43 adds its definition beside a client class that defines 43 for its own clients.** 7.4.1 refused that save.
 - **The guide's fix for an option 43 with no value kept Kea from starting.** Adding the `binary` definition alone does that. The guide now gives the two steps together, each run on Kea 3.0.5, 3.2.1 and 3.3.4.
 - **The sentence for a reservation says what works:** delete the reservation and add it again without the option. Editing it keeps the option.
-- **A file that a switch on 7.4.0 or 7.4.1 wrote is not taken as evidence** until Kea has loaded it or a later change was sent over the API. Until then the refusal names a restart of Kea.
+- **A file that a switch on 7.4.0 or 7.4.1 wrote is not taken as evidence** until Kea has loaded it or a later change was sent over the API. Until then the refusal names a restart of Kea. (Corrected in 7.4.3: a later change over the API is what can have put such a value into the running Kea, and the file Kea wrote after it does not show it. 7.4.3 takes no file Kea wrote as evidence until Kea has started from it.)
 
 ### Imports
 

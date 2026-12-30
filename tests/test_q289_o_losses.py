@@ -242,7 +242,9 @@ class TestTheGaps:
 
     PLACES4 = {
         "the global level": lambda d, o: d.update({"option-data": o}),
-        "a global reservation": lambda d, o: d.update({"reservations": [{"client-id": "01:02", "option-data": o}]}),
+        "the global reservation 01:02": lambda d, o: d.update(
+            {"reservations": [{"client-id": "01:02", "option-data": o}]}
+        ),
         "client class c": lambda d, o: d.update({"client-classes": [{"name": "c", "option-data": o}]}),
         "shared network n": lambda d, o: d.update({"shared-networks": [{"name": "n", "option-data": o}]}),
         "subnet 7": lambda d, o: d.update(
@@ -251,7 +253,7 @@ class TestTheGaps:
         "subnet 1, pool 10.0.0.0/28": lambda d, o: d["subnet4"][0].update(
             {"pools": [{"pool": "10.0.0.0/28", "option-data": o}]}
         ),
-        "a reservation of subnet 1": lambda d, o: d["subnet4"][0].update(
+        "the reservation aa:bb:cc:00:00:01 in subnet 1": lambda d, o: d["subnet4"][0].update(
             {"reservations": [{"hw-address": "aa:bb:cc:00:00:01", "option-data": o}]}
         ),
     }

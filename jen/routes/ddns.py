@@ -490,8 +490,11 @@ def _naming_tab_context(family="v4"):
     # (Q281, FACTS C3) a file that has the older `ddns-use-conflict-resolution` (and not the mode) is held as the mode that key means: `false` is `no-check-with-dhcid`
     if v6 and "ddns-conflict-resolution-mode" not in section and section.get(__edit._OLD_CONFLICT_KEY) is False:
         naming["ddns-conflict-resolution-mode"] = "no-check-with-dhcid"
+    from jen.routes import subnets as _subnets
+
     return {
         "family": family,
+        "write_modes": _subnets._write_modes(service),  # (Q290, QQ)
         "server_ip_shown": server_ip,
         "ipv6_enabled": __kea6.is_ipv6_enabled(),
         "daemon_conf": "kea-dhcp6.conf" if v6 else "kea-dhcp4.conf",

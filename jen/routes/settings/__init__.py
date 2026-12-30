@@ -193,41 +193,18 @@ def settings():
 # ── System: updates hub, ports, restart, retention ──────────────────────────
 
 
-def _waiting_changes() -> list[dict]:
-    """(Q289, D14) The changes that wait to be settled, for the line on the Updates card. Two readings, both Jen's own
-    records, no Kea asked: the Servers banner's (`kea_changeset.unsettled_changes`, with its condition for "Settle it
-    now": the incident holds `not_proved`), and the Write mode card's (`config_revisions.pending`: the row a change
-    over the API wrote before it sent `config-set`), so a notice dismissed on Servers and a Jen stopped in the middle
-    of a change still show here. A store that cannot be read is said on the card, not here. One entry per server and
-    daemon."""
-    from jen.services import config_revisions, kea6, kea_changeset
+def _waiting_line() -> dict:
+    """(Q289, D14; Q290, PZ) What the Updates card says of changes that wait to be settled: `config_revisions.waiting_changes`, the one answer Health and the Servers page have too."""
+    from jen.services import config_revisions as rev
 
-    found = {}
-    six = kea6.is_ipv6_enabled()
-    for server in extensions.KEA_SERVERS or []:
-        sid = server.get("id")
-        if sid is None:
-            continue
-        for service in ("dhcp4", "dhcp6") if six else ("dhcp4",):
-            try:
-                waits = config_revisions.pending(sid, service) is not None
-            except config_revisions.RevisionStoreUnreadable:
-                waits = False
-            if waits:
-                found[(str(sid), service)] = {
-                    "server_id": sid,
-                    "name": server.get("name") or f"Kea Server {sid}",
-                    "service": service,
-                }
-    for incident in kea_changeset.unsettled_changes():
-        if not incident.get("not_proved"):
-            continue
-        service = "dhcp6" if incident.get("service") == "dhcp6" else "dhcp4"
-        if service == "dhcp6" and not six:
-            continue  # with IPv6 off there is no kea-dhcp6 card to link to
-        for sid, name in zip(incident.get("unproved_ids") or [], incident.get("unproved") or [], strict=False):
-            found.setdefault((str(sid), service), {"server_id": sid, "name": name, "service": service})
-    return list(found.values())
+    entries = rev.waiting_changes()
+    waiting = [e for e in entries if e["state"] == "waiting"]
+    sentences = rev.waiting_sentences([e for e in entries if e["state"] != "waiting"])
+    if any(e["service"] == "dhcp6" and not e["card"] for e in waiting):
+        sentences.append(rev.NO_DHCP6_CARD)
+    if waiting and not current_user.is_superadmin:
+        sentences.append(rev.A_SUPERADMIN_SETTLES)
+    return {"waiting_changes": entries, "waiting_listed": waiting, "waiting_sentences": sentences}
 
 
 @bp.route("/settings/system")
@@ -256,7 +233,7 @@ def settings_system():
         audit_retention_days=audit_retention_days,
         audit_log_count=audit_log_count if audit_log_count is not None else "?",
         config_revision_keep=__user.get_global_setting("config_revision_keep", "50"),
-        waiting_changes=_waiting_changes(),
+        **_waiting_line(),
     )
 
 

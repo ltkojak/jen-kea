@@ -157,6 +157,7 @@ document.addEventListener('click', function(e) {
 })();
 {% endblock %}
 {% block content %}
+{% import "_restarts.html" as restarts %}
 {# (Q280) The tools of an IPv6 card: Move to a shared network and Edit, for an administrator. The Move select is shown when a server takes a change to kea-dhcp6.conf. Delete is on the Edit page, as for IPv4. (Q281) Options opens the options page on its IPv6 half. #}
 {% macro v6_tools(s6) %}
 {% if current_user.role in ('superadmin','admin') %}
@@ -264,7 +265,7 @@ document.addEventListener('click', function(e) {
         Shared network: {{ s.shared_network }}{% for n in shared_networks if n.name == s.shared_network and n.interface %} · {{ n.interface }}{% endfor %}
         {# Q248 (V44): an administrator's control - a viewer who sees every subnet was shown this button and the form below, and both routes refuse a viewer #}
         {% if can_manage_networks and ssh_ready and current_user.role in ('superadmin','admin') %}
-        <form method="POST" action="/subnets/shared-networks/delete" class="u-2d191d" data-confirm="Delete shared network '{{ s.shared_network }}'? It must have no subnets left. Kea restarts." data-confirm-label="Delete">
+        <form method="POST" action="/subnets/shared-networks/delete" class="u-2d191d" data-confirm="Delete shared network '{{ s.shared_network }}'? It must have no subnets left. {{ restarts.restart_words(write_modes) }}" data-confirm-label="Delete">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="name" value="{{ s.shared_network }}">
             <button type="submit" class="btn btn-sm u-be83f6">{{ icon("trash") }} Delete network</button>
@@ -551,7 +552,7 @@ document.addEventListener('click', function(e) {
 <h3 style="margin:16px 0 8px;font-size:15px;">
     Shared network: {{ n.name }}{% if n.interface %} · {{ n.interface }}{% endif %}{% if n.interface_id %} · interface-id {{ n.interface_id }}{% endif %}{% if n.relay_text %} · relay {{ n.relay_text }}{% endif %}{% if n.rapid_commit %} · rapid-commit{% endif %}
     {% if can_manage_networks and ssh_ready6 and current_user.role in ('superadmin','admin') %}
-    <form method="POST" action="/subnets/shared-networks6/delete" class="u-2d191d" data-confirm="Delete IPv6 shared network '{{ n.name }}'? It must have no subnets left. Kea restarts." data-confirm-label="Delete">
+    <form method="POST" action="/subnets/shared-networks6/delete" class="u-2d191d" data-confirm="Delete IPv6 shared network '{{ n.name }}'? It must have no subnets left. {{ restarts.restart_words(write_modes6, 'kea-dhcp6') }}" data-confirm-label="Delete">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="name" value="{{ n.name }}">
         <button type="submit" class="btn btn-sm u-be83f6">{{ icon("trash") }} Delete network</button>

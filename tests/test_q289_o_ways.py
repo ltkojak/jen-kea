@@ -52,6 +52,8 @@ def held(fake, server, store, monkeypatch):
     file["subnet4"][0]["option-data"] = [dict(ECHO, data=BYTES)]
     fake.file = file
     fake.host = world.host_reads_the_fakes_file(monkeypatch, fake, store, server_id=SID)
+    # (Q290) the daemon STARTED from this file and has taken no configuration since: only then is the file what it holds (`_Witness`)
+    fake.host["clock"].started = fake.host["clock"].loaded_at
     server["ssh_host"] = "10.0.0.5"
     return fake
 
@@ -113,35 +115,28 @@ class TestAnOptionWithNoValue:
     def test_a_file_that_cannot_be_read_is_not_an_empty_one(self, held, server, monkeypatch):
         """D3: a read that failed answers nothing; it never lets the change through."""
         monkeypatch.setattr("jen.services.kea_host.read_config_proof", lambda *a, **k: (None, None, None))
-        cfg, _digest = api.read(server, "dhcp4", capture=False)
-        said = api.unreported_guard("dhcp4", cfg, cfg, server)
+        cfg, digest = api.read(server, "dhcp4", capture=False)
+        said = api.unreported_guard("dhcp4", cfg, cfg, server, digest=digest)
         assert (
             "could not be read (check the SSH connection)" in said and "or try again when the file can be read" in said
         )
 
-    def test_a_file_an_earlier_switch_wrote_does_not_say_there_is_nothing(self, no_value, server, store, monkeypatch):
-        """R2: 7.4.0's switch let Kea write its file with "" for bytes the daemon still serves. Until Kea has loaded that file it is no evidence."""
+    @pytest.mark.parametrize("whole", ["", api.RENDERED_WHOLE], ids=["a-switch-of-7.4.0", "a-switch-of-7.4.2"])
+    def test_a_file_a_switch_wrote_does_not_say_there_is_nothing(self, no_value, server, store, whole):
+        """R2: a switch lets Kea write its file, and Kea writes "" for bytes the daemon still serves. (Q290, PN) 7.4.2 believed such a file when its own switch had written it, and the file
+        of every ordinary change; no file Kea wrote is evidence until Kea has STARTED from it (`tests/test_q290_o_witness.py` holds the rule)."""
         clock = no_value.host["clock"]
         no_value.file = copy.deepcopy(no_value.running)
         clock.observe()
         sha = no_value.host["sha"]({"Dhcp4": no_value.file})
-        summary = "transport switched file -> api by admin"
+        summary = f"transport switched file -> api by admin{whole}"
         store.record(SID, "dhcp4", {"Dhcp4": no_value.file}, sha, summary, hash_kind="raw", source="rendering")
-        cfg, _d = api.read(server, "dhcp4", capture=False)
-        said = api.unreported_guard("dhcp4", cfg, cfg, server)
-        assert "one Kea wrote itself when an earlier Jen switched this server's write mode" in said
+        cfg, digest = api.read(server, "dhcp4", capture=False)
+        said = api.unreported_guard("dhcp4", cfg, cfg, server, digest=digest)
+        assert "has not started from its file since that file was last written" in said
         assert "or restart Kea on that host, which then runs what its file says" in said
-        clock.reload()
-        assert api.unreported_guard("dhcp4", cfg, cfg, server) == "", "the way out the sentence names"
-
-    def test_control_the_switch_of_this_release_asked_the_file_first(self, no_value, server, store):
-        no_value.file = copy.deepcopy(no_value.running)
-        no_value.host["clock"].observe()
-        sha = no_value.host["sha"]({"Dhcp4": no_value.file})
-        summary = f"transport switched file -> api by admin{api.RENDERED_WHOLE}"
-        store.record(SID, "dhcp4", {"Dhcp4": no_value.file}, sha, summary, hash_kind="raw", source="rendering")
-        cfg, _d = api.read(server, "dhcp4", capture=False)
-        assert api.unreported_guard("dhcp4", cfg, cfg, server) == ""
+        clock.restart()
+        assert api.unreported_guard("dhcp4", cfg, cfg, server, digest=digest) == "", "the way out the sentence names"
 
 
 class TestTheWayTheSentenceNames:
@@ -154,7 +149,7 @@ class TestTheWayTheSentenceNames:
             srv = dict(server, config_transport=mode)
             if ssh:
                 srv["ssh_host"] = "10.0.0.5"
-            return api.unreported_guard("dhcp4", doc, doc, srv)
+            return api.unreported_guard("dhcp4", doc, doc, srv, digest="D")
 
         return fn
 
@@ -188,7 +183,7 @@ class TestTheWayTheSentenceNames:
         held.running["option-data"] = [copy.deepcopy(ECHO)]
         held.file["option-data"] = [dict(ECHO, data=BYTES)]
         doc = {"Dhcp4": held.running}
-        said = api.unreported_guard("dhcp4", doc, doc, server)
+        said = api.unreported_guard("dhcp4", doc, doc, server, digest=held.digest())
         assert "switch this server to File over SSH on its Write mode card" in said
 
     @pytest.mark.parametrize(
@@ -232,7 +227,7 @@ class TestAWaitingChangeCanBeEnded:
         assert offer["label"] == (
             f"Settle it and take the bytes of {WHAT} out of the running Kea. Its file keeps them: restart Kea on that host afterward to serve them again."
         )
-        lines, settled = api.settle_pending(server, "dhcp4", replace=offer["what"])
+        lines, settled = api.settle_pending(server, "dhcp4", replace=offer["token"])
         assert settled and store.pending(SID, "dhcp4") is None
         assert GONE in " ".join(lines) and "restart Kea on that host to load its file" in " ".join(lines)
         assert "config-write" not in held.commands and of_file(held) == BYTES
@@ -243,7 +238,7 @@ class TestAWaitingChangeCanBeEnded:
         assert offer["label"] == (
             f"Finish it and replace the bytes of {WHAT} in the file with nothing. If the running Kea has them, they go out of it too."
         )
-        lines, settled = api.settle_pending(server, "dhcp4", replace=offer["what"])
+        lines, settled = api.settle_pending(server, "dhcp4", replace=offer["token"])
         assert settled and store.pending(SID, "dhcp4") is None and GONE in " ".join(lines)
         assert held.file == held.running and of_file(held) == ""
 
@@ -272,7 +267,8 @@ class TestAWaitingChangeCanBeEnded:
     @pytest.mark.parametrize("mode", ["api", "file"])
     def test_the_card_shows_the_box_with_its_label(self, monkeypatch, mode):
         srv = dict(card.S_API if mode == "api" else card.S_FILE)
-        offer = {"what": WHAT, "label": f"Finish it and replace the bytes of {WHAT} in the file with nothing."}
+        label = f"Finish it and replace the bytes of {WHAT} in the file with nothing."
+        offer = {"what": WHAT, "label": label, "token": "0123456789abcdef" * 2, "places": [WHAT]}
         _cards, html = card.render(
             monkeypatch, [srv], {srv["id"]: card.GOOD}, pending=True, pending_note="a change", replace=offer
         )
@@ -280,7 +276,9 @@ class TestAWaitingChangeCanBeEnded:
         assert [k for k, _b in boxes].count("settle") == 1
         assert [k for k, _b in boxes].count("switch") == 1, "the panel of the mode it is not in"
         for _kind, body in boxes:
-            assert 'name="replace_unreported"' in body and f'value="{WHAT}"' in body and offer["label"] in body
+            assert (
+                'name="replace_unreported"' in body and f'value="{offer["token"]}"' in body and offer["label"] in body
+            )
             assert "checked" not in body
 
     def test_control_no_offer_no_box(self, monkeypatch):
@@ -357,7 +355,7 @@ class TestToFileOverSsh:
 
     def test_the_other_box_settles_first(self, held, server, store, quiet):
         pend(held, server, store, arrived=False)
-        res = switch.switch(server, "file", replace=WHAT)
+        res = switch.switch(server, "file", replace=api.pending_replace(server, "dhcp4")["token"])
         assert res["ok"] and "config-set" in held.commands, res
         assert f"an unsettled change was settled first without the bytes of {WHAT}" in res["line"]
         assert of_file(held) == BYTES, "the change never arrived: its settlement writes no file"

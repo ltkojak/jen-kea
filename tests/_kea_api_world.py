@@ -7,6 +7,7 @@ Q212 - what the tests of `jen/services/kea_api_config.py` and of the change set'
 import copy
 import json
 
+from jen.services import config_revisions as _revisions
 from jen.services import kea_api_config as _real_api
 
 REAL_BOUND = (
@@ -94,18 +95,36 @@ class Store:
     def finish(self, rev_id, *, source, sha256, summary=None, cfg=None):
         for r in self.rows:
             if r["id"] == rev_id:
+                if source == "pending" and summary is None:
+                    # (Q290, PC, QP) as the real store: a row put back to pending loses the words of `end_on_purpose` and `supersede`
+                    for words in (_revisions.ENDED_BY_SWITCH, _revisions.SUPERSEDED):
+                        if str(r.get("summary") or "").startswith(words):
+                            r["summary"] = r["summary"][len(words) :]
                 r["source"], r["sha256"] = source, sha256
+                if summary is not None:
+                    r["summary"] = summary[:255]
+                elif source == "pending" and str(r.get("summary") or "").startswith(_revisions.ENDED_BY_SWITCH):
+                    # (Q290, PC) as the real store: a row put back to pending loses the words of `end_on_purpose`
+                    r["summary"] = r["summary"][len(_revisions.ENDED_BY_SWITCH) :]
                 if cfg is not None:
                     r["config"] = json.dumps(cfg, indent=2, sort_keys=True)
                 return True
         return False
 
-    def mark_damaged(self, rev_id):
+    def mark_damaged(self, rev_id, summary=None):
         for r in self.rows:
             if r["id"] == rev_id and r["source"] == "pending":
                 r["source"] = "damaged"
+                if summary is not None:
+                    r["summary"] = summary[:255]
                 return True
         return False
+
+    def end_on_purpose(self, rev_id, old_summary):
+        return self.mark_damaged(rev_id, _revisions.ENDED_BY_SWITCH + (old_summary or ""))
+
+    def supersede(self, rev_id, old_summary):
+        return self.mark_damaged(rev_id, _revisions.SUPERSEDED + (old_summary or ""))
 
     def discard_pending(self, server_id, service):
         before = len(self.rows)
@@ -140,6 +159,8 @@ def install_store(monkeypatch):
         "discard",
         "discard_pending",
         "mark_damaged",
+        "end_on_purpose",
+        "supersede",
     ):
         monkeypatch.setattr(f"jen.services.config_revisions.{name}", getattr(s, name))
     return s
@@ -179,7 +200,34 @@ def install_probes(monkeypatch, *, valid=True):
 
     monkeypatch.setattr(api, "stored_probe", stored)
     monkeypatch.setattr(api, "store_probe", store)
+    install_vouches(monkeypatch)
     return data
+
+
+def install_vouches(monkeypatch):
+    """(Q290) The vouch records (`kea_api_config.stored_vouch` and its two writers) as a dict of this test's own: a record one test's change left in the settings table never answers for the
+    next test's daemon. Returns the dict, keyed `(server id, service)`."""
+    from jen.services import kea_api_config as api
+
+    held = {}
+
+    def stored(server_id, service="dhcp4"):
+        return copy.deepcopy(held.get((server_id, service)))
+
+    def store(server, service, digest, committed, way, sent=None):
+        record = {"digest": digest, "committed": committed, "way": way, "at": "t"}
+        if sent is not None:
+            record["sent"] = min(sent, committed)  # as the real one writes it (`TestTheRecordItself`)
+        held[(server.get("id"), service)] = record
+        return True
+
+    def forget(server, service):
+        held.pop((server.get("id"), service), None)
+
+    monkeypatch.setattr(api, "stored_vouch", stored)
+    monkeypatch.setattr(api, "_store_vouch", store)
+    monkeypatch.setattr(api, "_forget_vouch", forget)
+    return held
 
 
 ROOMY_WAIT = 10.0  # seconds a command that is NOT made to hang may take before a test calls it a timeout
@@ -245,6 +293,12 @@ def host_reads_the_fakes_file(monkeypatch, fake, store=None, server_id=None):
     answer = fake._answer
 
     def answered(command, arguments):
+        if command == "status-get":
+            # (Q290) the daemon's own clock is the host's: `reload` counts from the last configuration it took, as a real Kea's does
+            return {
+                "result": 0,
+                "arguments": {"pid": fake.pid, "uptime": clock.t - clock.started, "reload": clock.t - clock.loaded_at},
+            }
         if command == "config-set":
             clock.observe()
         reply = answer(command, arguments)
@@ -263,6 +317,7 @@ def host_reads_the_fakes_file(monkeypatch, fake, store=None, server_id=None):
         clock.observe()
         restart()
         clock.loaded()
+        clock.started = clock.loaded_at  # (Q290) a restart is a new start: the daemon's first commit is its file
 
     def hand_set(section):
         set_running(section)
@@ -270,6 +325,9 @@ def host_reads_the_fakes_file(monkeypatch, fake, store=None, server_id=None):
 
     fake.restart = restarted
     fake.set_running = hand_set
+    monkeypatch.setattr(
+        _real_api, "_now", lambda: float(clock.t)
+    )  # (Q290) Jen reads the same clock the daemon answers from
     monkeypatch.setattr(host, "read_config_versioned", read)
     monkeypatch.setattr(host, "read_config_proof", read_proof)
     seen["sha"] = sha_of
@@ -336,6 +394,11 @@ class HostClock:
     def touch(self):
         """The file is rewritten with the same bytes: its mtime moves and its content does not."""
         self.mtime = self.tick()
+
+    def restart(self):
+        """(Q290) Kea is restarted: a new start, and its first commit is its file."""
+        self.reload()
+        self.started = self.loaded_at
 
     def times(self):
         if not self.has_op:

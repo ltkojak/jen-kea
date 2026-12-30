@@ -1,0 +1,256 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Solving dependencies...
+The following packages were automatically installed and are no longer required:
+  libgoogle-perftools4t64 libtcmalloc-minimal4t64 libunwind8
+Use 'apt autoremove' to remove them.
+The following additional packages will be installed:
+  adduser dbus dbus-bin dbus-daemon dbus-session-bus-common
+  dbus-system-bus-common dmsetup galera-4 gawk iproute2 krb5-locales
+  libaio1t64 libapparmor1 libbpf1 libcap2 libcap2-bin libcgi-fast-perl
+  libcgi-pm-perl libclone-perl libcryptsetup12 libdbi-perl libdbus-1-3
+  libdevmapper1.02.1 libelf1t64 libencode-locale-perl libexpat1 libfcgi-bin
+  libfcgi-perl libfcgi0t64 libgdbm-compat4t64 libgdbm6t64 libgpm2
+  libgssapi-krb5-2 libhtml-parser-perl libhtml-tagset-perl
+  libhtml-template-perl libhttp-date-perl libhttp-message-perl libidn2-0
+  libio-html-perl libjson-c5 libk5crypto3 libkeyutils1 libkmod2 libkrb5-3
+  libkrb5support0 liblsof0 liblwp-mediatypes-perl liblzo2-2 libmariadb3
+  libmnl0 libmpfr6 libncurses6 libnuma1 libpam-cap libpcre2-posix3 libperl5.40
+  libpopt0 libreadline8t64 libsnappy1v5 libsystemd-shared libtimedate-perl
+  libtirpc-common libtirpc3t64 libunistring5 liburi-perl liburing2 libwrap0
+  libxtables12 linux-sysctl-defaults lsof mariadb-client mariadb-client-core
+  mariadb-common mariadb-plugin-provider-bzip2 mariadb-plugin-provider-lz4
+  mariadb-plugin-provider-lzma mariadb-plugin-provider-lzo
+  mariadb-plugin-provider-snappy mariadb-server-core netbase perl perl-base
+  perl-modules-5.40 psmisc pv readline-common rsync socat systemd
+  systemd-cryptsetup systemd-resolved systemd-timesyncd
+Suggested packages:
+  liblocale-gettext-perl cron quota ecryptfs-utils default-dbus-session-bus
+  | dbus-session-bus gawk-doc python3:any libmldbm-perl libnet-daemon-perl
+  libsql-statement-perl gdbm-l10n gpm krb5-doc krb5-user libdata-dump-perl
+  libipc-sharedcache-perl libio-compress-brotli-perl libarchive13t64 libdw1t64
+  libfido2-1 libp11-kit0 libpwquality1 libqrencode4 libtss2-esys-3.0.2-0t64
+  libtss2-mu-4.0.1-0t64 libtss2-rc0t64 libbusiness-isbn-perl
+  libmime-base32-perl libregexp-ipv6-perl libwww-perl libdbd-mariadb-perl
+  | libdbd-mysql-perl libterm-readkey-perl mailx mariadb-test netcat-openbsd
+  perl-doc libterm-readline-gnu-perl | libterm-readline-perl-perl make
+  libtap-harness-archive-perl doc-base readline-doc openssh-client
+  openssh-server python3 python3-braceexpand systemd-container systemd-homed
+  systemd-userdbd systemd-boot systemd-repart libtss2-tcti-device0 polkitd
+The following packages will be REMOVED:
+  default-mysql-client-core mysql-client mysql-client-core
+The following NEW packages will be installed:
+  adduser dbus dbus-bin dbus-daemon dbus-session-bus-common
+  dbus-system-bus-common dmsetup galera-4 gawk iproute2 krb5-locales
+  libaio1t64 libapparmor1 libbpf1 libcap2 libcap2-bin libcgi-fast-perl
+  libcgi-pm-perl libclone-perl libcryptsetup12 libdbi-perl libdbus-1-3
+  libdevmapper1.02.1 libelf1t64 libencode-locale-perl libexpat1 libfcgi-bin
+  libfcgi-perl libfcgi0t64 libgdbm-compat4t64 libgdbm6t64 libgpm2
+  libgssapi-krb5-2 libhtml-parser-perl libhtml-tagset-perl
+  libhtml-template-perl libhttp-date-perl libhttp-message-perl libidn2-0
+  libio-html-perl libjson-c5 libk5crypto3 libkeyutils1 libkmod2 libkrb5-3
+  libkrb5support0 liblsof0 liblwp-mediatypes-perl liblzo2-2 libmariadb3
+  libmnl0 libmpfr6 libncurses6 libnuma1 libpam-cap libpcre2-posix3 libperl5.40
+  libpopt0 libreadline8t64 libsnappy1v5 libsystemd-shared libtimedate-perl
+  libtirpc-common libtirpc3t64 libunistring5 liburi-perl liburing2 libwrap0
+  libxtables12 linux-sysctl-defaults lsof mariadb-client mariadb-client-core
+  mariadb-common mariadb-plugin-provider-bzip2 mariadb-plugin-provider-lz4
+  mariadb-plugin-provider-lzma mariadb-plugin-provider-lzo
+  mariadb-plugin-provider-snappy mariadb-server mariadb-server-core netbase
+  perl perl-modules-5.40 psmisc pv readline-common rsync socat systemd
+  systemd-cryptsetup systemd-resolved systemd-timesyncd
+The following packages will be upgraded:
+  perl-base
+1 upgraded, 93 newly installed, 3 to remove and 25 not upgraded.
+Inst perl-base [5.40.1-7ubuntu0.4] (5.40.1-7ubuntu0.7 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf perl-base (5.40.1-7ubuntu0.7 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Remv default-mysql-client-core [1.1.1ubuntu2]
+Remv mysql-client [8.4.13.1-0ubuntu0.26.04.1]
+Remv mysql-client-core [8.4.13.1-0ubuntu0.26.04.1]
+Inst libexpat1 (2.7.4-1ubuntu0.6 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst libsystemd-shared (259.9-0ubuntu0.1 Ubuntu:26.04/resolute-updates [amd64])
+Conf libsystemd-shared (259.9-0ubuntu0.1 Ubuntu:26.04/resolute-updates [amd64])
+Inst systemd (259.9-0ubuntu0.1 Ubuntu:26.04/resolute-updates [amd64])
+Inst adduser (3.153ubuntu1 Ubuntu:26.04/resolute [all])
+Conf adduser (3.153ubuntu1 Ubuntu:26.04/resolute [all])
+Inst galera-4 (26.4.25-2 Ubuntu:26.04/resolute [amd64])
+Inst libmpfr6 (4.2.2-3 Ubuntu:26.04/resolute [amd64])
+Inst readline-common (8.3-4 Ubuntu:26.04/resolute [all])
+Inst libreadline8t64 (8.3-4 Ubuntu:26.04/resolute [amd64])
+Conf libmpfr6 (4.2.2-3 Ubuntu:26.04/resolute [amd64])
+Conf readline-common (8.3-4 Ubuntu:26.04/resolute [all])
+Conf libreadline8t64 (8.3-4 Ubuntu:26.04/resolute [amd64])
+Inst gawk (1:5.3.2-1ubuntu1.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst mariadb-common (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [all])
+Inst libelf1t64 (0.194-4 Ubuntu:26.04/resolute [amd64])
+Inst libbpf1 (1:1.6.3-1ubuntu1 Ubuntu:26.04/resolute [amd64])
+Inst libcap2 (1:2.75-10ubuntu2 Ubuntu:26.04/resolute [amd64])
+Inst libmnl0 (1.0.5-3build1 Ubuntu:26.04/resolute [amd64])
+Inst libkrb5support0 (1.22.1-2ubuntu4.4 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst libk5crypto3 (1.22.1-2ubuntu4.4 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst libkeyutils1 (1.6.3-6ubuntu3 Ubuntu:26.04/resolute [amd64])
+Inst libkrb5-3 (1.22.1-2ubuntu4.4 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst libgssapi-krb5-2 (1.22.1-2ubuntu4.4 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst libtirpc-common (1.3.7-0.1 Ubuntu:26.04/resolute [all])
+Inst libtirpc3t64 (1.3.7-0.1 Ubuntu:26.04/resolute [amd64])
+Inst libxtables12 (1.8.11-2ubuntu3 Ubuntu:26.04/resolute [amd64])
+Inst libcap2-bin (1:2.75-10ubuntu2 Ubuntu:26.04/resolute [amd64])
+Inst iproute2 (6.19.0-1ubuntu1.1 Ubuntu:26.04/resolute-updates [amd64])
+Inst perl-modules-5.40 (5.40.1-7ubuntu0.7 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [all])
+Inst libgdbm6t64 (1.26-1build1 Ubuntu:26.04/resolute [amd64])
+Inst libgdbm-compat4t64 (1.26-1build1 Ubuntu:26.04/resolute [amd64])
+Inst libperl5.40 (5.40.1-7ubuntu0.7 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst perl (5.40.1-7ubuntu0.7 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst libdbi-perl (1.647-1ubuntu0.26.04.6 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst liblsof0 (4.99.4+dfsg-2build2 Ubuntu:26.04/resolute [amd64])
+Inst lsof (4.99.4+dfsg-2build2 Ubuntu:26.04/resolute [amd64])
+Inst libmariadb3 (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst libncurses6 (6.6+20251231-1 Ubuntu:26.04/resolute [amd64])
+Inst mariadb-client-core (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst libpcre2-posix3 (10.46-1ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst mariadb-client (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst libaio1t64 (0.3.113-8build1 Ubuntu:26.04/resolute [amd64])
+Inst libnuma1 (2.0.19-1build1 Ubuntu:26.04/resolute [amd64])
+Inst liburing2 (2.14-1 Ubuntu:26.04/resolute [amd64])
+Inst mariadb-server-core (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst psmisc (23.7-2ubuntu2 Ubuntu:26.04/resolute [amd64])
+Inst libunistring5 (1.3-2build1 Ubuntu:26.04/resolute [amd64])
+Inst libidn2-0 (2.3.8-4build1 Ubuntu:26.04/resolute [amd64])
+Inst libpopt0 (1.19+dfsg-2ubuntu0.26.04.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst rsync (3.5.2+ds1-2ubuntu0.26.04.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst libwrap0 (7.6.q-36build2 Ubuntu:26.04/resolute [amd64])
+Inst socat (1.8.1.1-1ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf mariadb-common (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [all])
+Inst mariadb-server (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst libdbus-1-3 (1.16.2-2ubuntu4.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst dbus-bin (1.16.2-2ubuntu4.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst dbus-session-bus-common (1.16.2-2ubuntu4.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [all])
+Inst libapparmor1 (5.0.2-0ubuntu1~26.04.1 Ubuntu:26.04/resolute-updates [amd64])
+Inst dbus-daemon (1.16.2-2ubuntu4.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst dbus-system-bus-common (1.16.2-2ubuntu4.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [all])
+Inst dbus (1.16.2-2ubuntu4.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst libdevmapper1.02.1 (2:1.02.205-2ubuntu3 Ubuntu:26.04/resolute [amd64])
+Inst dmsetup (2:1.02.205-2ubuntu3 Ubuntu:26.04/resolute [amd64])
+Inst krb5-locales (1.22.1-2ubuntu4.4 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [all])
+Inst libjson-c5 (0.18+ds-3 Ubuntu:26.04/resolute [amd64])
+Inst libcryptsetup12 (2:2.8.4-1ubuntu4.1 Ubuntu:26.04/resolute-security [amd64])
+Inst libkmod2 (34.2-2ubuntu2 Ubuntu:26.04/resolute [amd64])
+Inst libpam-cap (1:2.75-10ubuntu2 Ubuntu:26.04/resolute [amd64])
+Inst linux-sysctl-defaults (4.15ubuntu5 Ubuntu:26.04/resolute [all])
+Inst netbase (6.5build1 Ubuntu:26.04/resolute [all])
+Inst systemd-cryptsetup (259.9-0ubuntu0.1 Ubuntu:26.04/resolute-updates [amd64])
+Inst systemd-resolved (259.9-0ubuntu0.1 Ubuntu:26.04/resolute-updates [amd64])
+Inst libgpm2 (1.20.7-12build1 Ubuntu:26.04/resolute [amd64])
+Inst libhtml-tagset-perl (3.24-1 Ubuntu:26.04/resolute [all])
+Inst liburi-perl (5.34-2build1 Ubuntu:26.04/resolute [all])
+Inst libhtml-parser-perl (3.83-1ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst libcgi-pm-perl (4.71-1build1 Ubuntu:26.04/resolute [all])
+Inst libfcgi0t64 (2.4.5-0.1build2 Ubuntu:26.04/resolute [amd64])
+Inst libfcgi-perl (0.82+ds-3build3 Ubuntu:26.04/resolute [amd64])
+Inst libcgi-fast-perl (1:2.17-1 Ubuntu:26.04/resolute [all])
+Inst libclone-perl (0.47-1 Ubuntu:26.04/resolute [amd64])
+Inst libencode-locale-perl (1.05-3 Ubuntu:26.04/resolute [all])
+Inst libfcgi-bin (2.4.5-0.1build2 Ubuntu:26.04/resolute [amd64])
+Inst libhtml-template-perl (2.97-2build1 Ubuntu:26.04/resolute [all])
+Inst libtimedate-perl (2.3300-2 Ubuntu:26.04/resolute [all])
+Inst libhttp-date-perl (6.06-1ubuntu0.26.04.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [all])
+Inst libio-html-perl (1.004-3 Ubuntu:26.04/resolute [all])
+Inst liblwp-mediatypes-perl (6.04-2 Ubuntu:26.04/resolute [all])
+Inst libhttp-message-perl (7.01-1ubuntu1 Ubuntu:26.04/resolute [all])
+Inst liblzo2-2 (2.10-3build2 Ubuntu:26.04/resolute [amd64])
+Inst mariadb-plugin-provider-bzip2 (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst mariadb-plugin-provider-lz4 (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst mariadb-plugin-provider-lzma (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst mariadb-plugin-provider-lzo (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst libsnappy1v5 (1.2.2-2 Ubuntu:26.04/resolute [amd64])
+Inst mariadb-plugin-provider-snappy (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst pv (1.10.3-1 Ubuntu:26.04/resolute [amd64])
+Inst systemd-timesyncd (259.9-0ubuntu0.1 Ubuntu:26.04/resolute-updates [amd64])
+Conf libexpat1 (2.7.4-1ubuntu0.6 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf systemd (259.9-0ubuntu0.1 Ubuntu:26.04/resolute-updates [amd64])
+Conf galera-4 (26.4.25-2 Ubuntu:26.04/resolute [amd64])
+Conf gawk (1:5.3.2-1ubuntu1.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf libelf1t64 (0.194-4 Ubuntu:26.04/resolute [amd64])
+Conf libbpf1 (1:1.6.3-1ubuntu1 Ubuntu:26.04/resolute [amd64])
+Conf libcap2 (1:2.75-10ubuntu2 Ubuntu:26.04/resolute [amd64])
+Conf libmnl0 (1.0.5-3build1 Ubuntu:26.04/resolute [amd64])
+Conf libkrb5support0 (1.22.1-2ubuntu4.4 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf libk5crypto3 (1.22.1-2ubuntu4.4 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf libkeyutils1 (1.6.3-6ubuntu3 Ubuntu:26.04/resolute [amd64])
+Conf libkrb5-3 (1.22.1-2ubuntu4.4 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf libgssapi-krb5-2 (1.22.1-2ubuntu4.4 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf libtirpc-common (1.3.7-0.1 Ubuntu:26.04/resolute [all])
+Conf libtirpc3t64 (1.3.7-0.1 Ubuntu:26.04/resolute [amd64])
+Conf libxtables12 (1.8.11-2ubuntu3 Ubuntu:26.04/resolute [amd64])
+Conf libcap2-bin (1:2.75-10ubuntu2 Ubuntu:26.04/resolute [amd64])
+Conf iproute2 (6.19.0-1ubuntu1.1 Ubuntu:26.04/resolute-updates [amd64])
+Conf perl-modules-5.40 (5.40.1-7ubuntu0.7 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [all])
+Conf libgdbm6t64 (1.26-1build1 Ubuntu:26.04/resolute [amd64])
+Conf libgdbm-compat4t64 (1.26-1build1 Ubuntu:26.04/resolute [amd64])
+Conf libperl5.40 (5.40.1-7ubuntu0.7 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf perl (5.40.1-7ubuntu0.7 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf libdbi-perl (1.647-1ubuntu0.26.04.6 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf liblsof0 (4.99.4+dfsg-2build2 Ubuntu:26.04/resolute [amd64])
+Conf lsof (4.99.4+dfsg-2build2 Ubuntu:26.04/resolute [amd64])
+Conf libmariadb3 (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf libncurses6 (6.6+20251231-1 Ubuntu:26.04/resolute [amd64])
+Conf mariadb-client-core (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf libpcre2-posix3 (10.46-1ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf mariadb-client (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf libaio1t64 (0.3.113-8build1 Ubuntu:26.04/resolute [amd64])
+Conf libnuma1 (2.0.19-1build1 Ubuntu:26.04/resolute [amd64])
+Conf liburing2 (2.14-1 Ubuntu:26.04/resolute [amd64])
+Conf mariadb-server-core (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf psmisc (23.7-2ubuntu2 Ubuntu:26.04/resolute [amd64])
+Conf libunistring5 (1.3-2build1 Ubuntu:26.04/resolute [amd64])
+Conf libidn2-0 (2.3.8-4build1 Ubuntu:26.04/resolute [amd64])
+Conf libpopt0 (1.19+dfsg-2ubuntu0.26.04.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf rsync (3.5.2+ds1-2ubuntu0.26.04.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf libwrap0 (7.6.q-36build2 Ubuntu:26.04/resolute [amd64])
+Conf socat (1.8.1.1-1ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf mariadb-server (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf libdbus-1-3 (1.16.2-2ubuntu4.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf dbus-bin (1.16.2-2ubuntu4.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf dbus-session-bus-common (1.16.2-2ubuntu4.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [all])
+Conf libapparmor1 (5.0.2-0ubuntu1~26.04.1 Ubuntu:26.04/resolute-updates [amd64])
+Conf dbus-daemon (1.16.2-2ubuntu4.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf dbus-system-bus-common (1.16.2-2ubuntu4.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [all])
+Conf dbus (1.16.2-2ubuntu4.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf libdevmapper1.02.1 (2:1.02.205-2ubuntu3 Ubuntu:26.04/resolute [amd64])
+Conf dmsetup (2:1.02.205-2ubuntu3 Ubuntu:26.04/resolute [amd64])
+Conf krb5-locales (1.22.1-2ubuntu4.4 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [all])
+Conf libjson-c5 (0.18+ds-3 Ubuntu:26.04/resolute [amd64])
+Conf libcryptsetup12 (2:2.8.4-1ubuntu4.1 Ubuntu:26.04/resolute-security [amd64])
+Conf libkmod2 (34.2-2ubuntu2 Ubuntu:26.04/resolute [amd64])
+Conf libpam-cap (1:2.75-10ubuntu2 Ubuntu:26.04/resolute [amd64])
+Conf linux-sysctl-defaults (4.15ubuntu5 Ubuntu:26.04/resolute [all])
+Conf netbase (6.5build1 Ubuntu:26.04/resolute [all])
+Conf systemd-cryptsetup (259.9-0ubuntu0.1 Ubuntu:26.04/resolute-updates [amd64])
+Conf systemd-resolved (259.9-0ubuntu0.1 Ubuntu:26.04/resolute-updates [amd64])
+Conf libgpm2 (1.20.7-12build1 Ubuntu:26.04/resolute [amd64])
+Conf libhtml-tagset-perl (3.24-1 Ubuntu:26.04/resolute [all])
+Conf liburi-perl (5.34-2build1 Ubuntu:26.04/resolute [all])
+Conf libhtml-parser-perl (3.83-1ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf libcgi-pm-perl (4.71-1build1 Ubuntu:26.04/resolute [all])
+Conf libfcgi0t64 (2.4.5-0.1build2 Ubuntu:26.04/resolute [amd64])
+Conf libfcgi-perl (0.82+ds-3build3 Ubuntu:26.04/resolute [amd64])
+Conf libcgi-fast-perl (1:2.17-1 Ubuntu:26.04/resolute [all])
+Conf libclone-perl (0.47-1 Ubuntu:26.04/resolute [amd64])
+Conf libencode-locale-perl (1.05-3 Ubuntu:26.04/resolute [all])
+Conf libfcgi-bin (2.4.5-0.1build2 Ubuntu:26.04/resolute [amd64])
+Conf libhtml-template-perl (2.97-2build1 Ubuntu:26.04/resolute [all])
+Conf libtimedate-perl (2.3300-2 Ubuntu:26.04/resolute [all])
+Conf libhttp-date-perl (6.06-1ubuntu0.26.04.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [all])
+Conf libio-html-perl (1.004-3 Ubuntu:26.04/resolute [all])
+Conf liblwp-mediatypes-perl (6.04-2 Ubuntu:26.04/resolute [all])
+Conf libhttp-message-perl (7.01-1ubuntu1 Ubuntu:26.04/resolute [all])
+Conf liblzo2-2 (2.10-3build2 Ubuntu:26.04/resolute [amd64])
+Conf mariadb-plugin-provider-bzip2 (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf mariadb-plugin-provider-lz4 (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf mariadb-plugin-provider-lzma (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf mariadb-plugin-provider-lzo (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf libsnappy1v5 (1.2.2-2 Ubuntu:26.04/resolute [amd64])
+Conf mariadb-plugin-provider-snappy (1:11.8.6-5ubuntu0.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf pv (1.10.3-1 Ubuntu:26.04/resolute [amd64])
+Conf systemd-timesyncd (259.9-0ubuntu0.1 Ubuntu:26.04/resolute-updates [amd64])

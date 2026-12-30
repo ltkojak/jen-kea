@@ -53,6 +53,10 @@
                     <span class="badge u-851d78" title="the file Kea wrote after a change over the API">rendering</span>
                     {% elif r.source == 'pending' %}
                     <span class="badge badge-dynamic" title="written before the daemon was asked; settled by its own answer on the next read">pending</span>
+                    {% elif r.source == 'damaged' and ended_prefix|default('') and (r.summary or '').startswith(ended_prefix) %}
+                    <span class="badge badge-dynamic" title="a waiting change that was ended on purpose when this server was switched to File over SSH; nothing was sent to Kea">ended</span>
+                    {% elif r.source == 'damaged' and superseded_prefix|default('') and (r.summary or '').startswith(superseded_prefix) %}
+                    <span class="badge badge-dynamic" title="a waiting change that a restore superseded before it was settled">superseded</span>
                     {% elif r.source == 'damaged' %}
                     <span class="badge badge-dynamic" title="a pending change whose record could not be read as a configuration; kept here, no longer blocking">damaged</span>
                     {% else %}

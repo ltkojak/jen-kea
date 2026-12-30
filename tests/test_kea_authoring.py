@@ -657,11 +657,12 @@ class TestAuthorKeaConfigRoute:
         monkeypatch.setattr(extensions, "KEA_API_URL", "http://10.0.0.5:8004")
         addr_out = "2: eth0    inet 10.0.0.5/24 scope global eth0\n3: eth1    inet 172.16.0.9/24 scope global eth1\n"
         import jen.services.kea6 as kea6_module
+        from jen.services import kea_host
 
-        # sibling-config read, autodetect_interfaces, ca-socket read, autodetect_addresses
-        monkeypatch.setattr(
-            kea6_module, "_connect_ssh", lambda s: FakeSSHClient([("", ""), ("", ""), ("", ""), (addr_out, "")])
-        )
+        # (Q290, QJ) the sibling and Control Agent reads are kea_host.read_conf_file's own connections; the page's session runs autodetect_interfaces
+        # and autodetect_addresses
+        monkeypatch.setattr(kea_host, "read_conf_file", lambda server, path: (None, "missing"))
+        monkeypatch.setattr(kea6_module, "_connect_ssh", lambda s: FakeSSHClient([("", ""), (addr_out, "")]))
         resp = logged_in_client.get("/settings/infrastructure/author-kea/dhcp4")
         assert resp.status_code == 200
         body = resp.data
@@ -679,12 +680,12 @@ class TestAuthorKeaConfigRoute:
         monkeypatch.setattr(extensions, "SUBNET_MAP", {1: {"name": "LAN", "cidr": "192.168.1.0/24"}})
         monkeypatch.setattr(extensions, "KEA_CONNECTION_MODE", "direct")
         import jen.services.kea6 as kea6_module
+        from jen.services import kea_host
 
+        monkeypatch.setattr(kea_host, "read_conf_file", lambda server, path: (None, "missing"))  # (Q290, QJ)
         fakes = {
-            # target server: sibling, interfaces, ca-socket, addresses
-            "10.10.10.20": FakeSSHClient(
-                [("", ""), ("", ""), ("", ""), ("2: eth0    inet 10.10.10.20/24 scope global eth0\n", "")]
-            ),
+            # target server: interfaces, addresses
+            "10.10.10.20": FakeSSHClient([("", ""), ("2: eth0    inet 10.10.10.20/24 scope global eth0\n", "")]),
             # other servers: addresses only
             "10.10.10.21": FakeSSHClient([("2: eth0    inet 10.10.10.21/24 scope global eth0\n", "")]),
         }

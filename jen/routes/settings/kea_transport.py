@@ -78,6 +78,30 @@ def _audited(service: str, detail: str) -> str:
     return detail if service == "dhcp4" else f"{detail} kea-dhcp6"
 
 
+#: (Q290, PI) the most one audit detail holds before it is continued in another row
+AUDIT_DETAIL_LIMIT = 500
+CONTINUED = "(continued) "
+
+
+def _audit_all(action: str, name: str, service: str, detail: str) -> None:
+    """(Q290, PI) Write `detail` whole: what is longer than one row is continued in further rows of the same action, each starting `(continued) `, cut between two places where it can be, so that
+    every place a settlement left out is named."""
+    limit = AUDIT_DETAIL_LIMIT - (0 if service == "dhcp4" else len(" kea-dhcp6"))
+    prefix = ""
+    while True:
+        room = limit - len(prefix)
+        if len(detail) <= room:
+            __user.audit(action, name, _audited(service, prefix + detail))
+            return
+        part = detail[:room]
+        cut = max(part.rfind(", "), part.rfind("; "))
+        if cut <= 0:
+            cut = part.rfind(" ")
+        part = part[: cut + 1] if cut > 0 else part
+        __user.audit(action, name, _audited(service, prefix + part.rstrip()))
+        detail, prefix = detail[len(part) :].lstrip(), CONTINUED
+
+
 @bp.route("/settings/infrastructure/probe-kea-config/<int:server_id>", methods=["POST"])
 @login_required
 @_superadmin_required
@@ -149,6 +173,17 @@ def switch_kea_transport(server_id):
         **__api._for(service),
     )
     flash(result["line"], result["level"])
+    if result.get("settled_lines"):
+        # (Q290, PU) what the switch sent or ended on its way is on the record whether or not the switch came about
+        _audit_all(
+            "KEA_PENDING_CHANGE_SETTLED",
+            server.get("name") or str(server_id),
+            service,
+            f"by the switch to {__write_mode.mode_word(target)}, "
+            + "; ".join(result["settled_lines"])
+            + ("" if result["ok"] else "; the switch was refused"),
+        )
+        __caps.invalidate(server_id)
     if result["ok"] and not result.get("unchanged"):
         __user.audit(
             "KEA_TRANSPORT_SWITCHED",
@@ -160,7 +195,7 @@ def switch_kea_transport(server_id):
                 + ("; refusal cleared" if result.get("refusal_cleared") else "")
                 + (f"; settled {result['left_out']}" if result.get("left_out") else "")
                 + ("; the file was kept as it is" if result.get("kept") else "")
-                + ("; an unfinished change was ended" if result.get("dropped") else "")
+                + ("; ended the unfinished change: discard_file_edit" if result.get("dropped") else "")
                 + (f"; baseline revision #{result['revision']}" if result.get("revision") else ""),
             ),
         )
@@ -202,17 +237,13 @@ def settle_pending_change(server_id):
     except __cs.ChangeBusy:
         flash(__cs.BUSY_SENTENCE, "error")
         return _back()
-    __user.audit(
+    _audit_all(
         "KEA_PENDING_CHANGE_SETTLED",
         name,
-        _audited(
-            service,
-            (
-                ("discard_file_edit ticked; " if discard else "")
-                + (f"{__api.REPLACE_FIELD} ticked; " if replace else "")
-                + "; ".join(lines)
-            )[: 500 - (0 if service == "dhcp4" else 10)],
-        ),
+        service,
+        ("discard_file_edit ticked; " if discard else "")
+        + (f"{__api.REPLACE_FIELD} ticked; " if replace else "")
+        + "; ".join(lines),
     )
     __caps.invalidate(server_id)
     flash(

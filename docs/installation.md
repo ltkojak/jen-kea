@@ -76,14 +76,16 @@ The installer will:
    its own database, so there is no "continue without it": if it does not
    answer you can **retry**, **edit** the values, **install MariaDB on this
    machine** and create the database (offered only when the host is this
-   machine), or **quit**; and when MariaDB is already local and root can
+   machine and the install would remove no database server), or **quit**; and when MariaDB is already local and root can
    connect, the installer offers to create the database itself
 4. Install files, set permissions, enable service
 5. Start Jen and verify it responds
 
 Everything the installer runs — `apt-get`, `pip`, the virtualenv, `systemctl`,
 `mysql` — writes its output to **`/var/log/jen-install.log`** (root-only,
-appended per run) instead of scrolling past the progress line; if a step fails
+appended per run) instead of scrolling past the progress line (the database client
+is `mysql`, or `mariadb` where there is no `mysql`, as with MariaDB's own packages
+installed without their recommends, 7.4.3); if a step fails
 the installer prints the last 20 lines and the path, and the summary names the
 log. The log never contains the database password.
 
@@ -96,6 +98,29 @@ and user, and tests the connection. It is only ever offered for `localhost`,
 defaults to no), starts an already-installed server instead of reinstalling it,
 and `uninstall.sh` never removes it — at any level, MariaDB and Jen's database in it are
 yours from then on. Debian and Ubuntu only, like the installer.
+
+**A machine that already runs MySQL or MariaDB (7.4.3).** The installer does not
+remove a database server. MariaDB's server cannot be installed beside MySQL's, so
+apt would make room by removing MySQL, and anything that keeps its data there (a
+Kea lease database, for example) would stop. Before it offers or runs the local
+install, the installer therefore asks apt for a dry run
+(`apt-get -s install mariadb-server`) and goes ahead only when nothing but MySQL's
+client packages would be removed. Where apt would remove anything else, or cannot
+answer (a package on hold, for example), the question is not asked, the `i` choice
+is not shown, `JEN_DB_INSTALL_LOCAL=yes` is refused with the package names, and
+nothing is installed or removed. The apt run that installs MariaDB carries the
+same check, which apt calls just before it changes anything.
+
+On such a machine, use the server that is there: create Jen's database and user
+with the SQL the installer prints, as that server's administrator, and give the
+installer that login (the Host, Username, Password and Database questions, or
+`JEN_DB_HOST`, `JEN_DB_USER`, `JEN_DB_PASS` and `JEN_DB_NAME`). If nothing needs
+that server, you can remove it yourself first (`sudo apt-get remove mysql-server`
+and the server packages the refusal names) and run the installer again. Removing the
+packages leaves MySQL's files on the disk; as MariaDB installs on Ubuntu 22.04 and
+24.04, its package renames `/var/lib/mysql` to `/var/lib/mysql-8.0`. The check
+covers what apt manages: a database server that was not installed by apt (in a
+container, from a tarball) is not in apt's answer.
 
 From v5.67.0, Kea's API, database, subnets, SSH access, and DDNS are no
 longer asked here at all — log in once installed and a six-step guided

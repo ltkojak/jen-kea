@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Client Classes{% endblock %}
 {% block content %}
+{% import "_restarts.html" as restarts %}
 {# (Q281) `family` is "v4" or "v6": every link and form of the page carries family=v6 on the IPv6 half and nothing on the IPv4 half. #}
 {% set fq = {'family': 'v6'} if family == 'v6' else {} %}
 <div class="page-header">
@@ -84,7 +85,7 @@
                 {% if not r.builtin %}
                 <a href="{{ url_for('subnets.dhcp_class_edit_page', name=r.name, **fq) }}" class="btn btn-sm btn-secondary">Edit</a>
                 {% if not read_only %}<form method="POST" action="{{ url_for('subnets.dhcp_class_delete') }}" class="u-cccfa4"
-                      data-confirm="Delete class &quot;{{ r.name }}&quot;? Kea restarts." data-confirm-label="Delete">
+                      data-confirm="Delete class &quot;{{ r.name }}&quot;? {{ restarts.restart_words(write_modes, 'kea-dhcp6' if family == 'v6' else 'Kea') }}" data-confirm-label="Delete">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     {% if family == 'v6' %}<input type="hidden" name="family" value="v6">{% endif %}
                     <input type="hidden" name="name" value="{{ r.name }}">

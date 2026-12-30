@@ -50,6 +50,11 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_KEEP = 50
 
+# (Q290, PC) how the summary of a waiting change that was ENDED ON PURPOSE starts: its row is `damaged` as an unreadable record's is, and the pages must not say it could not be read
+ENDED_BY_SWITCH = "ended by the switch to File over SSH: "
+# (Q290, QP) and how the summary of a waiting change starts that a restore was placed over: superseded, not unreadable
+SUPERSEDED = "superseded by a later change: "
+
 
 class RevisionStoreUnreadable(ValueError):
     """The record of revisions could not be READ (the database refused, a row could not be decrypted). A caller that asks "is anything pending?" must never take this for "no" (Q216, AA11): the
@@ -273,11 +278,19 @@ def pending(server_id: int, service: str) -> dict | None:
 
 def finish(rev_id: int, *, source: str, sha256: str, summary: str | None = None, cfg: dict | None = None) -> bool:
     """Turn a pending revision into the record of what the daemon runs (Q212): the SAME row, never a second one. `cfg`, when given, replaces the stored body (the
-    candidate Jen wrote before it sent `config-set` becomes what the daemon's own `config-get` returned). True when a row was updated."""
+    candidate Jen wrote before it sent `config-set` becomes what the daemon's own `config-get` returned). True when a row was updated. (Q290, PC, QP) A row put back to `pending` with no new
+    summary loses the words of `end_on_purpose` and `supersede`: the change is waiting again."""
     body = encrypt_secret(canonical(cfg)) if cfg is not None else None
     text = (summary or "")[:255] if summary is not None else None
     try:
         with _jen_db() as db, db.cursor() as cur:
+            if source == "pending" and summary is None:
+                cur.execute("SELECT summary FROM kea_config_revisions WHERE id=%s", (rev_id,))
+                row = cur.fetchone()
+                old = str((row or {}).get("summary") or "")
+                for words in (ENDED_BY_SWITCH, SUPERSEDED):
+                    if old.startswith(words):
+                        text = old[len(words) :]
             cur.execute(
                 "UPDATE kea_config_revisions SET source=%s, sha256=%s, summary=COALESCE(%s, summary), config=COALESCE(%s, config) WHERE id=%s",
                 (source, sha256 or "", text, body, rev_id),
@@ -288,16 +301,104 @@ def finish(rev_id: int, *, source: str, sha256: str, summary: str | None = None,
         return False
 
 
-def mark_damaged(rev_id: int) -> bool:
+def mark_damaged(rev_id: int, summary: str | None = None) -> bool:
     """A pending row whose body cannot be read as a configuration is marked `damaged` (Q217 AB10-AB12): it stays in Config history as the record of what happened, and it no longer blocks. True when
-    a row was updated."""
+    a row was updated. (Q290, PC) With `summary`, the row's summary is replaced by it."""
+    text = summary[:255] if summary is not None else None
     try:
         with _jen_db() as db, db.cursor() as cur:
-            cur.execute("UPDATE kea_config_revisions SET source='damaged' WHERE id=%s AND source='pending'", (rev_id,))
+            cur.execute(
+                "UPDATE kea_config_revisions SET source='damaged', summary=COALESCE(%s, summary) WHERE id=%s AND source='pending'",
+                (text, rev_id),
+            )
             return cur.rowcount > 0
     except Exception as e:
         logger.warning(f"config_revisions.mark_damaged failed: {e}")
         return False
+
+
+# (Q290, PZ) what is said of a waiting change: the Updates line, Health and the Servers page say it with the same words
+WAITS_ON = "A configuration change is waiting to be settled on {where}."
+UNREADABLE_WAIT = "The record of configuration changes cannot be read, so Jen cannot tell whether a change is waiting on {name} (kea-{service})."
+REMOVED_WAIT = "A configuration change is waiting to be settled on a server that is no longer configured (id {id}); dismiss the notice on the Servers page."
+A_SUPERADMIN_SETTLES = "A superadmin settles it on the server's Write mode card."
+NO_DHCP6_CARD = "Jen has a kea-dhcp6 card only while IPv6 is switched on and the server has a kea-dhcp6 address."
+
+
+def waiting_changes() -> list[dict]:
+    """(Q290, PZ; Q289, D14) THE answer to "what waits to be settled", for the Updates line, Health and the Servers page: nothing else lists it for a page. Two readings, both Jen's own
+    records, no Kea asked: the row a change over the API wrote before it sent `config-set` (`pending`), and the change set's notices that hold "not proved" (`kea_changeset.unsettled_changes`),
+    so a notice dismissed on Servers and a Jen stopped in the middle of a change both still show. One entry per server and daemon:
+
+    `{"server_id", "name", "service", "state", "card"}` - `state` is "waiting", "unreadable" (the record could not be read: never read as "none") or "removed" (a notice names a server Jen no
+    longer has); `card` is whether that daemon has a Write mode card to link to. kea-dhcp6 is read with IPv6 off too: a change that waits there still waits."""
+    from jen import extensions
+    from jen.services import kea6, kea_changeset
+    from jen.services.kea_api_config import dhcp6_address
+
+    six = kea6.is_ipv6_enabled()
+    servers = {str(s.get("id")): s for s in extensions.KEA_SERVERS or [] if s.get("id") is not None}
+    found: dict = {}
+
+    def card(server, service):
+        return server is not None and (service == "dhcp4" or bool(six and dhcp6_address(server)))
+
+    def put(sid, name, service, state):
+        server = servers.get(str(sid))
+        found.setdefault(
+            (str(sid), service),
+            {"server_id": sid, "name": name, "service": service, "state": state, "card": card(server, service)},
+        )
+
+    for server in servers.values():
+        sid, unread = server["id"], False
+        name = server.get("name") or f"Kea Server {sid}"
+        for service in ("dhcp4", "dhcp6"):
+            try:
+                if pending(sid, service) is not None:
+                    put(sid, name, service, "waiting")
+            except RevisionStoreUnreadable:
+                # one sentence per server where nothing can be read and kea-dhcp6 has no card: kea-dhcp4's says it
+                if not (service == "dhcp6" and unread and not card(server, service)):
+                    put(sid, name, service, "unreadable")
+                unread = True
+    for incident in kea_changeset.unsettled_changes():
+        if not incident.get("not_proved"):
+            continue
+        service = "dhcp6" if incident.get("service") == "dhcp6" else "dhcp4"
+        for sid, name in zip(incident.get("unproved_ids") or [], incident.get("unproved") or [], strict=False):
+            server = servers.get(str(sid))
+            if server is None:
+                put(sid, name, service, "removed")
+            else:
+                put(sid, name, service, "waiting")
+    return list(found.values())
+
+
+def waiting_where(entries: list[dict]) -> str:
+    """`kea-a (kea-dhcp4), kea-b (kea-dhcp6)`."""
+    return ", ".join(f"{e['name']} (kea-{e['service']})" for e in entries)
+
+
+def waiting_sentences(entries: list[dict]) -> list[str]:
+    """The sentences for `waiting_changes()`, as Health says them (the Updates line draws the first one itself, to link each name)."""
+    out = []
+    waiting = [e for e in entries if e["state"] == "waiting"]
+    if waiting:
+        out.append(WAITS_ON.format(where=waiting_where(waiting)))
+    out += [UNREADABLE_WAIT.format(name=e["name"], service=e["service"]) for e in entries if e["state"] == "unreadable"]
+    out += dict.fromkeys(REMOVED_WAIT.format(id=e["server_id"]) for e in entries if e["state"] == "removed")
+    return out
+
+
+def end_on_purpose(rev_id: int, old_summary: str) -> bool:
+    """(Q290, PC) End a pending row because the operator asked for it (a switch to File over SSH that sends nothing): kept in Config history like a damaged one, and said as what it is."""
+    return mark_damaged(rev_id, ENDED_BY_SWITCH + (old_summary or ""))
+
+
+def supersede(rev_id: int, old_summary: str) -> bool:
+    """(Q290, QP) End a pending row that a later change is placed over (a restore): kept in Config history like a damaged one, and said as what it is."""
+    return mark_damaged(rev_id, SUPERSEDED + (old_summary or ""))
 
 
 def discard_pending(server_id: int, service: str) -> int:

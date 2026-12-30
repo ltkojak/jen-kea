@@ -627,6 +627,8 @@ class TestASettlementAsksKeaWithASet:
         assert [s["valid-lifetime"] for s in self._sets(fake)] == [7200, cfg["Dhcp4"]["valid-lifetime"]]
         assert fake.running == cfg["Dhcp4"] and fake.file == fake.running and fake.digest() == digest
         assert sorted(r["source"] for r in store.rows) == ["damaged", "restore"]
+        (over,) = [r for r in store.rows if r["source"] == "damaged"]
+        assert over["summary"].startswith("superseded by a later change: "), over  # (Q290, QP)
 
     def test_a_restore_over_a_row_whose_set_is_not_answered_is_not_placed(self, fake, server, store):
         cfg, _digest = self._left_by_no_answer(fake, server, "c")
@@ -845,6 +847,7 @@ class TestASettlementAsksKeaWithASet:
         assert api._stale_pending(server, "dhcp4") == "stale"
         assert self._sets(fake) == [] and fake.running["user-context"] == {"added-by": "somebody"}
         assert [r["source"] for r in store.rows] == ["damaged"]
+        assert store.rows[0]["summary"] == "superseded by a later change: interrupted"  # (Q290, QP)
 
     def test_a_restore_over_a_row_that_is_the_change_asks_with_the_document_the_daemon_shows(self, fake, server, store):
         cfg, digest = _plan(server)
@@ -893,7 +896,7 @@ class TestASettlementAsksKeaWithASet:
         assert len(lines("write_file")) == 1 and len(lines("finish")) == 1
 
     def test_the_whole_tree_closes_a_pending_row_in_this_module_only(self):
-        """A fix to a definition is a fix to every use: `discard`, `discard_pending`, `mark_damaged` and `finish` of the revision store are called from `kea_api_config` and from nowhere
+        """A fix to a definition is a fix to every use: `discard`, `discard_pending`, `mark_damaged`, `finish`, `end_on_purpose` and `supersede` of the revision store are called from `kea_api_config` and from nowhere
         else under jen/ or plugins/ - no route and no other service settles a pending row by what it reads."""
         found = {}
         for base in ("jen", "plugins"):
@@ -905,7 +908,8 @@ class TestASettlementAsksKeaWithASet:
                     if (
                         isinstance(node, ast.Call)
                         and isinstance(node.func, ast.Attribute)
-                        and node.func.attr in ("discard", "discard_pending", "mark_damaged", "finish")
+                        and node.func.attr
+                        in ("discard", "discard_pending", "mark_damaged", "finish", "end_on_purpose", "supersede")
                         and "rev" in ast.unparse(node.func.value).lower()
                     ):
                         found.setdefault(rel, []).append(node.func.attr)
@@ -916,6 +920,7 @@ class TestASettlementAsksKeaWithASet:
                 "discard",
                 "discard",
                 "discard_pending",
+                "end_on_purpose",  # (Q289, D8; Q290, PC) the switch to File over SSH that takes the file as it is (`end_unsettled`)
                 "finish",
                 "finish",
                 "finish",  # (Q289, D8) and a switch to File over SSH that ended the record and did not come about (`unsettled_again`)
@@ -923,7 +928,7 @@ class TestASettlementAsksKeaWithASet:
                 "finish",  # (Q284, S7; reader C's C9) `apply` puts a superseded record back to pending when the restore over it was refused and the daemon still shows the change
                 "mark_damaged",
                 "mark_damaged",
-                "mark_damaged",  # (Q289, D8) the switch to File over SSH that takes the file as it is (`end_unsettled`)
+                "supersede",  # (Q290, QP) `_stale_pending` over a record that was read
             ]
         ), found
 
@@ -1069,21 +1074,27 @@ class TestTheModuleIsTheOneSender:
 
     def test_file_in_daemon_is_asked_by_the_proof_and_by_apply_only(self):
         """Decided 16 and BI1 d: the forward walk is (L)'s third condition in `file_proof`, and `apply` asks it of Kea's own rendering at step (8). (Q223 AH2 asked it of the file a rollback found;
-        Q224 AJ2 asks THAT question both ways, of two renderings, through `mirrors` - its one caller is the rollback branch of `apply`.) Two functions, two call sites; `mirrors`, one."""
+        Q224 AJ2 asks THAT question both ways, of two renderings, through `mirrors` - its one caller is the rollback branch of `apply`.) Q290 (PN): the witness of what a daemon holds asks it
+        too, in `_Witness._ask`, of the file as Kea would report it - a daemon that does not show what its file says did not start from that file, so the file says nothing of the bytes it
+        holds. (Q290, PU) `file_once_settled`, the switch's question before it sends, asks it too and writes nothing on it. Four functions; `mirrors`, one."""
         assert self._callers("file_in_daemon") == [
+            "kea_api_config:_ask",
             "kea_api_config:apply",
+            "kea_api_config:file_once_settled",
             "kea_api_config:file_proof",
         ]
         assert self._callers("mirrors") == ["kea_api_config:apply"]
 
     def test_file_proof_has_exactly_these_callers_and_fails_on_a_seventh(self):
-        """Decided 16: `_ask_the_file`, `probe`, the Plan's `_unloaded_edit`, `_to_api`, `_to_file` and `api_daemon_differs` - `apply`'s proof for a caller with no Plan goes through `_ask_the_file`."""
+        """Decided 16: `_ask_the_file`, `probe`, the Plan's `_unloaded_edit`, `_to_api`, `_to_file` and `api_daemon_differs` - `apply`'s proof for a caller with no Plan goes through `_ask_the_file`.
+        (Q290, PU) and `file_once_settled`, the same proof asked by the switch before it settles a waiting change."""
         names = sorted(set(self._callers("file_proof")))
         assert names == sorted(
             [
                 "kea_api_config:_ask_the_file",
                 "kea_api_config:probe",
                 "kea_api_config:api_daemon_differs",
+                "kea_api_config:file_once_settled",
                 "kea_changeset:_unloaded_edit",
                 "kea_transport_switch:_to_api",
                 "kea_transport_switch:_to_file",
@@ -1453,6 +1464,13 @@ class TestADamagedPendingRecord:
         lines, settled = api.settle_pending(server, "dhcp4")
         assert settled and "is not in the daemon (its record was damaged)" in lines[0] and store.rows == []
         assert "accepted its own configuration again" in lines[0] and fake.commands.count("config-set") == 1
+
+    def test_a_restore_over_a_damaged_row_still_says_it_could_not_be_read(self, fake, server, store):
+        """(Q290, QP) The control: a record that was not read is not called superseded."""
+        row_id = self._damaged(fake, server, store, "{not json")
+        assert api._stale_pending(server, "dhcp4") == "stale"
+        row = next(r for r in store.rows if r["id"] == row_id)
+        assert (row["source"], row["summary"]) == ("damaged", "x")
 
     def test_a_store_that_cannot_change_the_row_is_not_settled(self, fake, server, store, monkeypatch):
         """Q217, second pass row 4: `settled` is what the store did, not what the code meant to do."""

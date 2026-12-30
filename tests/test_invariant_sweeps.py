@@ -858,6 +858,10 @@ S10_ALLOWED = {
     ("jen/services/kea_api_config.py", "stored_probe", "(TypeError, ValueError)", "return None"): (
         "no readable stored probe means `probe_gate` answers 'run readiness check first' and the card shows the same: an unreadable result is never consent - fail closed (Q212, Q216)"
     ),
+    ("jen/services/kea_api_config.py", "stored_vouch", "(TypeError, ValueError)", "return None"): (
+        "no readable stored vouch means Jen has no record of the last document it committed to that daemon: `_Witness` then does not know what the daemon holds for an option it reports with "
+        "no value, and `unreported_guard` refuses with nothing sent - an unreadable record is never a vouch, fail closed (Q290, PN)"
+    ),
     ("jen/services/kea_api_config.py", "_age_days", "(TypeError, ValueError)", "return None"): (
         "a timestamp that cannot be read is an age nobody knows: `probe_gate` treats it as stale and refuses, `refresh_if_stale` leaves it to the gate - fail closed (Q216)"
     ),
@@ -870,6 +874,9 @@ S10_ALLOWED = {
     ),
     ("jen/services/kea_host.py", "_read_config_proof", "HelperError", "return (None, None, None)"): (
         "the same: a helper that answered an error has read nothing, and nothing is proved"
+    ),
+    ("jen/services/kea_host.py", "read_conf_file", "HelperUnreachable", "return (None, refused)"): (
+        "a host the SSH user's `cat` could not be run on: the second element is never `ok` or `missing` here (`no-helper`, `unreadable`, `not-allowed`), and the authoring page names the file it could not read and takes nothing from it (Q290 QJ)"
     ),
     ("jen/services/kea_tls.py", "record_groups", "FileNotFoundError", "return ([], [])"): (
         "a certificate directory that does not EXIST holds no record (Q199 AO6); one that exists and cannot be listed raises under `strict` (Q189 AE1) - the empty inventory is the true one"

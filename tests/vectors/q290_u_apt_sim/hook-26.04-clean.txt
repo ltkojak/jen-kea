@@ -1,0 +1,339 @@
+VERSION 2
+APT::Architecture=amd64
+APT::Build-Essential::=build-essential
+APT::Install-Recommends=1
+APT::Install-Suggests=0
+APT::Key::Assert-Pubkey-Algo=>=rsa2048,ed25519,ed448,nistp256,nistp384,nistp512,brainpoolP256r1,brainpoolP320r1,brainpoolP384r1,brainpoolP512r1,secp256k1
+APT::Key::Assert-Pubkey-Algo::Next=>=rsa2048,ed25519,ed448,nistp256,nistp384,nistp512
+APT::Key::Assert-Pubkey-Algo::Future=>=rsa3072,ed25519,ed448
+APT::Sandbox::User=_apt
+APT::NeverAutoRemove::=^firmware-linux.*
+APT::NeverAutoRemove::=^linux-firmware$
+APT::NeverAutoRemove::=^linux-image-[a-z0-9]*$
+APT::NeverAutoRemove::=^linux-image-[a-z0-9]*-[a-z0-9]*$
+APT::VersionedKernelPackages::=linux-.*
+APT::VersionedKernelPackages::=kfreebsd-.*
+APT::VersionedKernelPackages::=gnumach-.*
+APT::VersionedKernelPackages::=.*-modules
+APT::VersionedKernelPackages::=.*-kernel
+APT::Never-MarkAuto-Sections::=metapackages
+APT::Never-MarkAuto-Sections::=tasks
+APT::Move-Autobit-Sections::=oldlibs
+APT::AutoRemove::SuggestsImportant=false
+APT::Update::Post-Invoke::=rm%20-f%20/var/cache/apt/archives/*.deb%20/var/cache/apt/archives/partial/*.deb%20/var/cache/apt/*.bin%20||%20true
+APT::Periodic::Enable=0
+APT::Get::Assume-Yes=1
+APT::Solver=3.0
+APT::Color=0
+APT::Internal::OpProgress::Absolute=0
+APT::Compressor::lzma::CompressArg::=--suffix=
+APT::Compressor::lzma::CompressArg::=-6
+APT::Compressor::lzma::UncompressArg::=--suffix=
+APT::Compressor::lzma::UncompressArg::=-d
+Dir=/
+Dir::State=var/lib/apt
+Dir::State::lists=lists/
+Dir::State::cdroms=cdroms.list
+Dir::State::extended_states=extended_states
+Dir::State::status=/var/lib/dpkg/status
+Dir::Cache=var/cache/apt
+Dir::Cache::archives=archives/
+Dir::Etc=etc/apt
+Dir::Etc::sourcelist=sources.list
+Dir::Etc::sourceparts=sources.list.d
+Dir::Etc::main=apt.conf
+Dir::Etc::netrc=auth.conf
+Dir::Etc::netrcparts=auth.conf.d
+Dir::Etc::parts=apt.conf.d
+Dir::Etc::preferences=preferences
+Dir::Etc::preferencesparts=preferences.d
+Dir::Etc::trustedparts=trusted.gpg.d
+Dir::Boot=boot
+Dir::Usr=usr
+Dir::Bin::methods=/usr/lib/apt/methods
+Dir::Bin::solvers::=/usr/lib/apt/solvers
+Dir::Bin::planners::=/usr/lib/apt/planners
+Dir::Bin::dpkg=/usr/bin/dpkg
+Dir::Bin::gzip=/bin/gzip
+Dir::Bin::bzip2=/bin/bzip2
+Dir::Bin::xz=/usr/bin/xz
+Dir::Bin::lz4=/usr/bin/lz4
+Dir::Bin::zstd=/usr/bin/zstd
+Dir::Bin::lzma=/usr/bin/lzma
+Dir::Media::MountPath=/media/apt
+Dir::Log=var/log/apt
+Dir::Log::Terminal=term.log
+Dir::Log::History=history.log
+Dir::Log::Planner=eipp.log.xz
+Dir::Ignore-Files-Silently::=~$
+Dir::Ignore-Files-Silently::=\.disabled$
+Dir::Ignore-Files-Silently::=\.bak$
+Dir::Ignore-Files-Silently::=\.dpkg-[a-z]+$
+Dir::Ignore-Files-Silently::=\.ucf-[a-z]+$
+Dir::Ignore-Files-Silently::=\.save$
+Dir::Ignore-Files-Silently::=\.orig$
+Dir::Ignore-Files-Silently::=\.distUpgrade$
+Acquire::AllowInsecureRepositories=0
+Acquire::AllowWeakRepositories=0
+Acquire::AllowDowngradeToInsecureRepositories=0
+Acquire::cdrom::mount=/media/cdrom/
+Acquire::IndexTargets::deb::Packages::MetaKey=$(COMPONENT)/binary-$(ARCHITECTURE)/Packages
+Acquire::IndexTargets::deb::Packages::flatMetaKey=Packages
+Acquire::IndexTargets::deb::Packages::ShortDescription=Packages
+Acquire::IndexTargets::deb::Packages::Description=$(RELEASE)/$(COMPONENT)%20$(ARCHITECTURE)%20Packages
+Acquire::IndexTargets::deb::Packages::flatDescription=$(RELEASE)%20Packages
+Acquire::IndexTargets::deb::Packages::Optional=0
+Acquire::IndexTargets::deb::Translations::MetaKey=$(COMPONENT)/i18n/Translation-$(LANGUAGE)
+Acquire::IndexTargets::deb::Translations::flatMetaKey=$(LANGUAGE)
+Acquire::IndexTargets::deb::Translations::ShortDescription=Translation-$(LANGUAGE)
+Acquire::IndexTargets::deb::Translations::Description=$(RELEASE)/$(COMPONENT)%20Translation-$(LANGUAGE)
+Acquire::IndexTargets::deb::Translations::flatDescription=$(RELEASE)%20Translation-$(LANGUAGE)
+Acquire::IndexTargets::deb-src::Sources::MetaKey=$(COMPONENT)/source/Sources
+Acquire::IndexTargets::deb-src::Sources::flatMetaKey=Sources
+Acquire::IndexTargets::deb-src::Sources::ShortDescription=Sources
+Acquire::IndexTargets::deb-src::Sources::Description=$(RELEASE)/$(COMPONENT)%20Sources
+Acquire::IndexTargets::deb-src::Sources::flatDescription=$(RELEASE)%20Sources
+Acquire::IndexTargets::deb-src::Sources::Optional=0
+Acquire::Changelogs::URI::Origin::Debian=https://metadata.ftp-master.debian.org/changelogs/@CHANGEPATH@_changelog
+Acquire::Changelogs::URI::Origin::Ubuntu=https://changelogs.ubuntu.com/changelogs/pool/@CHANGEPATH@/changelog
+Acquire::Changelogs::AlwaysOnline=true
+Acquire::Changelogs::AlwaysOnline::Origin::Ubuntu=1
+Acquire::Snapshots::URI::Origin::Debian=https://snapshot.debian.org/archive/debian/@SNAPSHOTID@/
+Acquire::Snapshots::URI::Origin::Ubuntu=https://snapshot.ubuntu.com/ubuntu/@SNAPSHOTID@/
+Acquire::Snapshots::URI::Override::Label::Debian-Security=https://snapshot.debian.org/archive/debian-security/@SNAPSHOTID@/
+Acquire::Snapshots::URI::Host::archive.ubuntu.com=https://snapshot.ubuntu.com/@PATH@/@SNAPSHOTID@/
+Acquire::Snapshots::URI::Host::deb.debian.org=https://snapshot.debian.org/archive/@PATH@/@SNAPSHOTID@/
+Acquire::Snapshots::URI::Host::.archive.ubuntu.com=https://snapshot.ubuntu.com/@PATH@/@SNAPSHOTID@/
+Acquire::Snapshots::URI::Host::security.ubuntu.com=https://snapshot.ubuntu.com/@PATH@/@SNAPSHOTID@/
+Acquire::Snapshots::URI::Host::ppa.launchpadcontent.net=https://snapshot.ppa.launchpadcontent.net/@PATH@/@SNAPSHOTID@/
+Acquire::Snapshots::URI::Host::ppa.launchpad.net=https://snapshot.ppa.launchpadcontent.net/@PATH@/@SNAPSHOTID@/
+Acquire::http::User-Agent-Non-Interactive=true
+Acquire::GzipIndexes=true
+Acquire::CompressionTypes::Order::=gz
+Acquire::CompressionTypes::xz=xz
+Acquire::CompressionTypes::bz2=bzip2
+Acquire::CompressionTypes::lzma=lzma
+Acquire::CompressionTypes::gz=gzip
+Acquire::CompressionTypes::lz4=lz4
+Acquire::CompressionTypes::zst=zstd
+Acquire::Languages=none
+DPkg::Path=/usr/sbin:/usr/bin:/sbin:/bin
+DPkg::Pre-Install-Pkgs::=/usr/sbin/dpkg-preconfigure%20--apt%20||%20true
+DPkg::Pre-Install-Pkgs::=.%20/tmp/g/cap
+DPkg::Post-Invoke::=rm%20-f%20/var/cache/apt/archives/*.deb%20/var/cache/apt/archives/partial/*.deb%20/var/cache/apt/*.bin%20||%20true
+DPkg::Tools::Options::.::Version=2
+Binary=apt-get
+Version::1.2::APT::Color=1
+Version::1.2::APT::Keep-Downloaded-Packages=0
+Version::1.2::DPkg::Progress-Fancy=1
+Version::3.0::APT::Output-Version=30
+Version::3.0::Pager=1
+Version::1.1::APT::Cache::Show::Version=2
+Version::1.1::APT::Cache::AllVersions=0
+Version::1.1::APT::Cache::ShowVirtuals=1
+Version::1.1::APT::Cache::Search::Version=2
+Version::1.1::APT::Cache::ShowDependencyType=1
+Version::1.1::APT::Cache::ShowVersion=1
+Version::1.1::APT::Get::Upgrade-Allow-New=1
+Version::1.1::APT::Cmd::Show-Update-Stats=1
+Version::1.5::APT::Get::Update::InteractiveReleaseInfoChanges=1
+Version::2.0::APT::Cmd::Pattern-Only=1
+Version::2.0::Dpkg::Lock::Timeout=120
+Version::1.21::APT::Solver=3.0
+Version::2.11::APT::Solver=3.0
+Version::3.1::APT::Solver=3.0
+CommandLine::AsString=apt-get%20install%20-y%20mariadb-server%20-o%20DPkg::Pre-Install-Pkgs::='.%20/tmp/g/cap'%20-o%20DPkg::Tools::Options::.::Version=2
+quiet=1
+
+perl-base 5.40.1-7ubuntu0.4 < 5.40.1-7ubuntu0.7 /var/cache/apt/archives/perl-base_5.40.1-7ubuntu0.7_amd64.deb
+perl-base 5.40.1-7ubuntu0.4 < 5.40.1-7ubuntu0.7 **CONFIGURE**
+default-mysql-client-core 1.1.1ubuntu2 > - **REMOVE**
+mysql-client-core 8.4.13.1-0ubuntu0.26.04.1 > - **REMOVE**
+libexpat1 - < 2.7.4-1ubuntu0.6 /var/cache/apt/archives/libexpat1_2.7.4-1ubuntu0.6_amd64.deb
+libsystemd-shared - < 259.9-0ubuntu0.1 /var/cache/apt/archives/libsystemd-shared_259.9-0ubuntu0.1_amd64.deb
+libsystemd-shared - < 259.9-0ubuntu0.1 **CONFIGURE**
+systemd - < 259.9-0ubuntu0.1 /var/cache/apt/archives/systemd_259.9-0ubuntu0.1_amd64.deb
+adduser - < 3.153ubuntu1 /var/cache/apt/archives/adduser_3.153ubuntu1_all.deb
+adduser - < 3.153ubuntu1 **CONFIGURE**
+galera-4 - < 26.4.25-2 /var/cache/apt/archives/galera-4_26.4.25-2_amd64.deb
+libmpfr6 - < 4.2.2-3 /var/cache/apt/archives/libmpfr6_4.2.2-3_amd64.deb
+readline-common - < 8.3-4 /var/cache/apt/archives/readline-common_8.3-4_all.deb
+libreadline8t64 - < 8.3-4 /var/cache/apt/archives/libreadline8t64_8.3-4_amd64.deb
+libmpfr6 - < 4.2.2-3 **CONFIGURE**
+readline-common - < 8.3-4 **CONFIGURE**
+libreadline8t64 - < 8.3-4 **CONFIGURE**
+gawk - < 1:5.3.2-1ubuntu1.1 /var/cache/apt/archives/gawk_1%3a5.3.2-1ubuntu1.1_amd64.deb
+mysql-common - < 5.8+1.1.1ubuntu2 /var/cache/apt/archives/mysql-common_5.8+1.1.1ubuntu2_all.deb
+mariadb-common - < 1:11.8.6-5ubuntu0.1 /var/cache/apt/archives/mariadb-common_1%3a11.8.6-5ubuntu0.1_all.deb
+libelf1t64 - < 0.194-4 /var/cache/apt/archives/libelf1t64_0.194-4_amd64.deb
+libbpf1 - < 1:1.6.3-1ubuntu1 /var/cache/apt/archives/libbpf1_1%3a1.6.3-1ubuntu1_amd64.deb
+libcap2 - < 1:2.75-10ubuntu2 /var/cache/apt/archives/libcap2_1%3a2.75-10ubuntu2_amd64.deb
+libmnl0 - < 1.0.5-3build1 /var/cache/apt/archives/libmnl0_1.0.5-3build1_amd64.deb
+libkrb5support0 - < 1.22.1-2ubuntu4.4 /var/cache/apt/archives/libkrb5support0_1.22.1-2ubuntu4.4_amd64.deb
+libk5crypto3 - < 1.22.1-2ubuntu4.4 /var/cache/apt/archives/libk5crypto3_1.22.1-2ubuntu4.4_amd64.deb
+libkeyutils1 - < 1.6.3-6ubuntu3 /var/cache/apt/archives/libkeyutils1_1.6.3-6ubuntu3_amd64.deb
+libkrb5-3 - < 1.22.1-2ubuntu4.4 /var/cache/apt/archives/libkrb5-3_1.22.1-2ubuntu4.4_amd64.deb
+libgssapi-krb5-2 - < 1.22.1-2ubuntu4.4 /var/cache/apt/archives/libgssapi-krb5-2_1.22.1-2ubuntu4.4_amd64.deb
+libtirpc-common - < 1.3.7-0.1 /var/cache/apt/archives/libtirpc-common_1.3.7-0.1_all.deb
+libtirpc3t64 - < 1.3.7-0.1 /var/cache/apt/archives/libtirpc3t64_1.3.7-0.1_amd64.deb
+libxtables12 - < 1.8.11-2ubuntu3 /var/cache/apt/archives/libxtables12_1.8.11-2ubuntu3_amd64.deb
+libcap2-bin - < 1:2.75-10ubuntu2 /var/cache/apt/archives/libcap2-bin_1%3a2.75-10ubuntu2_amd64.deb
+iproute2 - < 6.19.0-1ubuntu1.1 /var/cache/apt/archives/iproute2_6.19.0-1ubuntu1.1_amd64.deb
+perl-modules-5.40 - < 5.40.1-7ubuntu0.7 /var/cache/apt/archives/perl-modules-5.40_5.40.1-7ubuntu0.7_all.deb
+libgdbm6t64 - < 1.26-1build1 /var/cache/apt/archives/libgdbm6t64_1.26-1build1_amd64.deb
+libgdbm-compat4t64 - < 1.26-1build1 /var/cache/apt/archives/libgdbm-compat4t64_1.26-1build1_amd64.deb
+libperl5.40 - < 5.40.1-7ubuntu0.7 /var/cache/apt/archives/libperl5.40_5.40.1-7ubuntu0.7_amd64.deb
+perl - < 5.40.1-7ubuntu0.7 /var/cache/apt/archives/perl_5.40.1-7ubuntu0.7_amd64.deb
+libdbi-perl - < 1.647-1ubuntu0.26.04.6 /var/cache/apt/archives/libdbi-perl_1.647-1ubuntu0.26.04.6_amd64.deb
+liblsof0 - < 4.99.4+dfsg-2build2 /var/cache/apt/archives/liblsof0_4.99.4+dfsg-2build2_amd64.deb
+lsof - < 4.99.4+dfsg-2build2 /var/cache/apt/archives/lsof_4.99.4+dfsg-2build2_amd64.deb
+libmariadb3 - < 1:11.8.6-5ubuntu0.1 /var/cache/apt/archives/libmariadb3_1%3a11.8.6-5ubuntu0.1_amd64.deb
+libncurses6 - < 6.6+20251231-1 /var/cache/apt/archives/libncurses6_6.6+20251231-1_amd64.deb
+mariadb-client-core - < 1:11.8.6-5ubuntu0.1 /var/cache/apt/archives/mariadb-client-core_1%3a11.8.6-5ubuntu0.1_amd64.deb
+libpcre2-posix3 - < 10.46-1ubuntu0.1 /var/cache/apt/archives/libpcre2-posix3_10.46-1ubuntu0.1_amd64.deb
+mariadb-client - < 1:11.8.6-5ubuntu0.1 /var/cache/apt/archives/mariadb-client_1%3a11.8.6-5ubuntu0.1_amd64.deb
+libaio1t64 - < 0.3.113-8build1 /var/cache/apt/archives/libaio1t64_0.3.113-8build1_amd64.deb
+libnuma1 - < 2.0.19-1build1 /var/cache/apt/archives/libnuma1_2.0.19-1build1_amd64.deb
+liburing2 - < 2.14-1 /var/cache/apt/archives/liburing2_2.14-1_amd64.deb
+mariadb-server-core - < 1:11.8.6-5ubuntu0.1 /var/cache/apt/archives/mariadb-server-core_1%3a11.8.6-5ubuntu0.1_amd64.deb
+psmisc - < 23.7-2ubuntu2 /var/cache/apt/archives/psmisc_23.7-2ubuntu2_amd64.deb
+libunistring5 - < 1.3-2build1 /var/cache/apt/archives/libunistring5_1.3-2build1_amd64.deb
+libidn2-0 - < 2.3.8-4build1 /var/cache/apt/archives/libidn2-0_2.3.8-4build1_amd64.deb
+libpopt0 - < 1.19+dfsg-2ubuntu0.26.04.1 /var/cache/apt/archives/libpopt0_1.19+dfsg-2ubuntu0.26.04.1_amd64.deb
+rsync - < 3.5.2+ds1-2ubuntu0.26.04.1 /var/cache/apt/archives/rsync_3.5.2+ds1-2ubuntu0.26.04.1_amd64.deb
+libwrap0 - < 7.6.q-36build2 /var/cache/apt/archives/libwrap0_7.6.q-36build2_amd64.deb
+socat - < 1.8.1.1-1ubuntu0.1 /var/cache/apt/archives/socat_1.8.1.1-1ubuntu0.1_amd64.deb
+mysql-common - < 5.8+1.1.1ubuntu2 **CONFIGURE**
+mariadb-common - < 1:11.8.6-5ubuntu0.1 **CONFIGURE**
+mariadb-server - < 1:11.8.6-5ubuntu0.1 /var/cache/apt/archives/mariadb-server_1%3a11.8.6-5ubuntu0.1_amd64.deb
+libdbus-1-3 - < 1.16.2-2ubuntu4.1 /var/cache/apt/archives/libdbus-1-3_1.16.2-2ubuntu4.1_amd64.deb
+dbus-bin - < 1.16.2-2ubuntu4.1 /var/cache/apt/archives/dbus-bin_1.16.2-2ubuntu4.1_amd64.deb
+dbus-session-bus-common - < 1.16.2-2ubuntu4.1 /var/cache/apt/archives/dbus-session-bus-common_1.16.2-2ubuntu4.1_all.deb
+libapparmor1 - < 5.0.2-0ubuntu1~26.04.1 /var/cache/apt/archives/libapparmor1_5.0.2-0ubuntu1~26.04.1_amd64.deb
+dbus-daemon - < 1.16.2-2ubuntu4.1 /var/cache/apt/archives/dbus-daemon_1.16.2-2ubuntu4.1_amd64.deb
+dbus-system-bus-common - < 1.16.2-2ubuntu4.1 /var/cache/apt/archives/dbus-system-bus-common_1.16.2-2ubuntu4.1_all.deb
+dbus - < 1.16.2-2ubuntu4.1 /var/cache/apt/archives/dbus_1.16.2-2ubuntu4.1_amd64.deb
+libdevmapper1.02.1 - < 2:1.02.205-2ubuntu3 /var/cache/apt/archives/libdevmapper1.02.1_2%3a1.02.205-2ubuntu3_amd64.deb
+dmsetup - < 2:1.02.205-2ubuntu3 /var/cache/apt/archives/dmsetup_2%3a1.02.205-2ubuntu3_amd64.deb
+krb5-locales - < 1.22.1-2ubuntu4.4 /var/cache/apt/archives/krb5-locales_1.22.1-2ubuntu4.4_all.deb
+libjson-c5 - < 0.18+ds-3 /var/cache/apt/archives/libjson-c5_0.18+ds-3_amd64.deb
+libcryptsetup12 - < 2:2.8.4-1ubuntu4.1 /var/cache/apt/archives/libcryptsetup12_2%3a2.8.4-1ubuntu4.1_amd64.deb
+libkmod2 - < 34.2-2ubuntu2 /var/cache/apt/archives/libkmod2_34.2-2ubuntu2_amd64.deb
+libpam-cap - < 1:2.75-10ubuntu2 /var/cache/apt/archives/libpam-cap_1%3a2.75-10ubuntu2_amd64.deb
+linux-sysctl-defaults - < 4.15ubuntu5 /var/cache/apt/archives/linux-sysctl-defaults_4.15ubuntu5_all.deb
+netbase - < 6.5build1 /var/cache/apt/archives/netbase_6.5build1_all.deb
+systemd-cryptsetup - < 259.9-0ubuntu0.1 /var/cache/apt/archives/systemd-cryptsetup_259.9-0ubuntu0.1_amd64.deb
+systemd-resolved - < 259.9-0ubuntu0.1 /var/cache/apt/archives/systemd-resolved_259.9-0ubuntu0.1_amd64.deb
+libgpm2 - < 1.20.7-12build1 /var/cache/apt/archives/libgpm2_1.20.7-12build1_amd64.deb
+libhtml-tagset-perl - < 3.24-1 /var/cache/apt/archives/libhtml-tagset-perl_3.24-1_all.deb
+liburi-perl - < 5.34-2build1 /var/cache/apt/archives/liburi-perl_5.34-2build1_all.deb
+libhtml-parser-perl - < 3.83-1ubuntu0.1 /var/cache/apt/archives/libhtml-parser-perl_3.83-1ubuntu0.1_amd64.deb
+libcgi-pm-perl - < 4.71-1build1 /var/cache/apt/archives/libcgi-pm-perl_4.71-1build1_all.deb
+libfcgi0t64 - < 2.4.5-0.1build2 /var/cache/apt/archives/libfcgi0t64_2.4.5-0.1build2_amd64.deb
+libfcgi-perl - < 0.82+ds-3build3 /var/cache/apt/archives/libfcgi-perl_0.82+ds-3build3_amd64.deb
+libcgi-fast-perl - < 1:2.17-1 /var/cache/apt/archives/libcgi-fast-perl_1%3a2.17-1_all.deb
+libclone-perl - < 0.47-1 /var/cache/apt/archives/libclone-perl_0.47-1_amd64.deb
+libencode-locale-perl - < 1.05-3 /var/cache/apt/archives/libencode-locale-perl_1.05-3_all.deb
+libfcgi-bin - < 2.4.5-0.1build2 /var/cache/apt/archives/libfcgi-bin_2.4.5-0.1build2_amd64.deb
+libhtml-template-perl - < 2.97-2build1 /var/cache/apt/archives/libhtml-template-perl_2.97-2build1_all.deb
+libtimedate-perl - < 2.3300-2 /var/cache/apt/archives/libtimedate-perl_2.3300-2_all.deb
+libhttp-date-perl - < 6.06-1ubuntu0.26.04.1 /var/cache/apt/archives/libhttp-date-perl_6.06-1ubuntu0.26.04.1_all.deb
+libio-html-perl - < 1.004-3 /var/cache/apt/archives/libio-html-perl_1.004-3_all.deb
+liblwp-mediatypes-perl - < 6.04-2 /var/cache/apt/archives/liblwp-mediatypes-perl_6.04-2_all.deb
+libhttp-message-perl - < 7.01-1ubuntu1 /var/cache/apt/archives/libhttp-message-perl_7.01-1ubuntu1_all.deb
+liblzo2-2 - < 2.10-3build2 /var/cache/apt/archives/liblzo2-2_2.10-3build2_amd64.deb
+mariadb-plugin-provider-bzip2 - < 1:11.8.6-5ubuntu0.1 /var/cache/apt/archives/mariadb-plugin-provider-bzip2_1%3a11.8.6-5ubuntu0.1_amd64.deb
+mariadb-plugin-provider-lz4 - < 1:11.8.6-5ubuntu0.1 /var/cache/apt/archives/mariadb-plugin-provider-lz4_1%3a11.8.6-5ubuntu0.1_amd64.deb
+mariadb-plugin-provider-lzma - < 1:11.8.6-5ubuntu0.1 /var/cache/apt/archives/mariadb-plugin-provider-lzma_1%3a11.8.6-5ubuntu0.1_amd64.deb
+mariadb-plugin-provider-lzo - < 1:11.8.6-5ubuntu0.1 /var/cache/apt/archives/mariadb-plugin-provider-lzo_1%3a11.8.6-5ubuntu0.1_amd64.deb
+libsnappy1v5 - < 1.2.2-2 /var/cache/apt/archives/libsnappy1v5_1.2.2-2_amd64.deb
+mariadb-plugin-provider-snappy - < 1:11.8.6-5ubuntu0.1 /var/cache/apt/archives/mariadb-plugin-provider-snappy_1%3a11.8.6-5ubuntu0.1_amd64.deb
+pv - < 1.10.3-1 /var/cache/apt/archives/pv_1.10.3-1_amd64.deb
+systemd-timesyncd - < 259.9-0ubuntu0.1 /var/cache/apt/archives/systemd-timesyncd_259.9-0ubuntu0.1_amd64.deb
+libexpat1 - < 2.7.4-1ubuntu0.6 **CONFIGURE**
+systemd - < 259.9-0ubuntu0.1 **CONFIGURE**
+galera-4 - < 26.4.25-2 **CONFIGURE**
+gawk - < 1:5.3.2-1ubuntu1.1 **CONFIGURE**
+libelf1t64 - < 0.194-4 **CONFIGURE**
+libbpf1 - < 1:1.6.3-1ubuntu1 **CONFIGURE**
+libcap2 - < 1:2.75-10ubuntu2 **CONFIGURE**
+libmnl0 - < 1.0.5-3build1 **CONFIGURE**
+libkrb5support0 - < 1.22.1-2ubuntu4.4 **CONFIGURE**
+libk5crypto3 - < 1.22.1-2ubuntu4.4 **CONFIGURE**
+libkeyutils1 - < 1.6.3-6ubuntu3 **CONFIGURE**
+libkrb5-3 - < 1.22.1-2ubuntu4.4 **CONFIGURE**
+libgssapi-krb5-2 - < 1.22.1-2ubuntu4.4 **CONFIGURE**
+libtirpc-common - < 1.3.7-0.1 **CONFIGURE**
+libtirpc3t64 - < 1.3.7-0.1 **CONFIGURE**
+libxtables12 - < 1.8.11-2ubuntu3 **CONFIGURE**
+libcap2-bin - < 1:2.75-10ubuntu2 **CONFIGURE**
+iproute2 - < 6.19.0-1ubuntu1.1 **CONFIGURE**
+perl-modules-5.40 - < 5.40.1-7ubuntu0.7 **CONFIGURE**
+libgdbm6t64 - < 1.26-1build1 **CONFIGURE**
+libgdbm-compat4t64 - < 1.26-1build1 **CONFIGURE**
+libperl5.40 - < 5.40.1-7ubuntu0.7 **CONFIGURE**
+perl - < 5.40.1-7ubuntu0.7 **CONFIGURE**
+libdbi-perl - < 1.647-1ubuntu0.26.04.6 **CONFIGURE**
+liblsof0 - < 4.99.4+dfsg-2build2 **CONFIGURE**
+lsof - < 4.99.4+dfsg-2build2 **CONFIGURE**
+libmariadb3 - < 1:11.8.6-5ubuntu0.1 **CONFIGURE**
+libncurses6 - < 6.6+20251231-1 **CONFIGURE**
+mariadb-client-core - < 1:11.8.6-5ubuntu0.1 **CONFIGURE**
+libpcre2-posix3 - < 10.46-1ubuntu0.1 **CONFIGURE**
+mariadb-client - < 1:11.8.6-5ubuntu0.1 **CONFIGURE**
+libaio1t64 - < 0.3.113-8build1 **CONFIGURE**
+libnuma1 - < 2.0.19-1build1 **CONFIGURE**
+liburing2 - < 2.14-1 **CONFIGURE**
+mariadb-server-core - < 1:11.8.6-5ubuntu0.1 **CONFIGURE**
+psmisc - < 23.7-2ubuntu2 **CONFIGURE**
+libunistring5 - < 1.3-2build1 **CONFIGURE**
+libidn2-0 - < 2.3.8-4build1 **CONFIGURE**
+libpopt0 - < 1.19+dfsg-2ubuntu0.26.04.1 **CONFIGURE**
+rsync - < 3.5.2+ds1-2ubuntu0.26.04.1 **CONFIGURE**
+libwrap0 - < 7.6.q-36build2 **CONFIGURE**
+socat - < 1.8.1.1-1ubuntu0.1 **CONFIGURE**
+mariadb-server - < 1:11.8.6-5ubuntu0.1 **CONFIGURE**
+libdbus-1-3 - < 1.16.2-2ubuntu4.1 **CONFIGURE**
+dbus-bin - < 1.16.2-2ubuntu4.1 **CONFIGURE**
+dbus-session-bus-common - < 1.16.2-2ubuntu4.1 **CONFIGURE**
+libapparmor1 - < 5.0.2-0ubuntu1~26.04.1 **CONFIGURE**
+dbus-daemon - < 1.16.2-2ubuntu4.1 **CONFIGURE**
+dbus-system-bus-common - < 1.16.2-2ubuntu4.1 **CONFIGURE**
+dbus - < 1.16.2-2ubuntu4.1 **CONFIGURE**
+libdevmapper1.02.1 - < 2:1.02.205-2ubuntu3 **CONFIGURE**
+dmsetup - < 2:1.02.205-2ubuntu3 **CONFIGURE**
+krb5-locales - < 1.22.1-2ubuntu4.4 **CONFIGURE**
+libjson-c5 - < 0.18+ds-3 **CONFIGURE**
+libcryptsetup12 - < 2:2.8.4-1ubuntu4.1 **CONFIGURE**
+libkmod2 - < 34.2-2ubuntu2 **CONFIGURE**
+libpam-cap - < 1:2.75-10ubuntu2 **CONFIGURE**
+linux-sysctl-defaults - < 4.15ubuntu5 **CONFIGURE**
+netbase - < 6.5build1 **CONFIGURE**
+systemd-cryptsetup - < 259.9-0ubuntu0.1 **CONFIGURE**
+systemd-resolved - < 259.9-0ubuntu0.1 **CONFIGURE**
+libgpm2 - < 1.20.7-12build1 **CONFIGURE**
+libhtml-tagset-perl - < 3.24-1 **CONFIGURE**
+liburi-perl - < 5.34-2build1 **CONFIGURE**
+libhtml-parser-perl - < 3.83-1ubuntu0.1 **CONFIGURE**
+libcgi-pm-perl - < 4.71-1build1 **CONFIGURE**
+libfcgi0t64 - < 2.4.5-0.1build2 **CONFIGURE**
+libfcgi-perl - < 0.82+ds-3build3 **CONFIGURE**
+libcgi-fast-perl - < 1:2.17-1 **CONFIGURE**
+libclone-perl - < 0.47-1 **CONFIGURE**
+libencode-locale-perl - < 1.05-3 **CONFIGURE**
+libfcgi-bin - < 2.4.5-0.1build2 **CONFIGURE**
+libhtml-template-perl - < 2.97-2build1 **CONFIGURE**
+libtimedate-perl - < 2.3300-2 **CONFIGURE**
+libhttp-date-perl - < 6.06-1ubuntu0.26.04.1 **CONFIGURE**
+libio-html-perl - < 1.004-3 **CONFIGURE**
+liblwp-mediatypes-perl - < 6.04-2 **CONFIGURE**
+libhttp-message-perl - < 7.01-1ubuntu1 **CONFIGURE**
+liblzo2-2 - < 2.10-3build2 **CONFIGURE**
+mariadb-plugin-provider-bzip2 - < 1:11.8.6-5ubuntu0.1 **CONFIGURE**
+mariadb-plugin-provider-lz4 - < 1:11.8.6-5ubuntu0.1 **CONFIGURE**
+mariadb-plugin-provider-lzma - < 1:11.8.6-5ubuntu0.1 **CONFIGURE**
+mariadb-plugin-provider-lzo - < 1:11.8.6-5ubuntu0.1 **CONFIGURE**
+libsnappy1v5 - < 1.2.2-2 **CONFIGURE**
+mariadb-plugin-provider-snappy - < 1:11.8.6-5ubuntu0.1 **CONFIGURE**
+pv - < 1.10.3-1 **CONFIGURE**
+systemd-timesyncd - < 259.9-0ubuntu0.1 **CONFIGURE**

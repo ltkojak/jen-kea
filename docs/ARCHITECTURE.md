@@ -931,6 +931,8 @@ host. `service` is one of `dhcp4`, `dhcp6`, or (v5.23.0) `d2`
   writing `NOPASSWD: /usr/bin/python3` would be Jen handing itself root on
   the Kea host. Granting stays by hand (the page prints the commands).
 
+**A file that is no daemon's own (7.4.3, HOST-003).** `read-config` also answers for a Kea `*.conf` that is no daemon's own (the Control Agent's), under any of its service names; `kea_host.read_conf_file` uses it to fill in a form, with no config revision and no legacy fallback.
+
 **Helper protocol v2 (v5.16.0 — optimistic concurrency).** `read-config`
 now also returns `"sha256"`, the hex SHA-256 of the raw config-file
 bytes (whitespace and key order included — the point is to detect a hand
@@ -1831,7 +1833,7 @@ declares it in its manifest and registry entry as `"os_packages":
 package list from the registry it fetches itself — the marker is empty,
 and even a marker with contents is ignored beyond its filename — and
 then applies its own **built-in allowlist** (`_DEPS_ALLOWED_PACKAGES`,
-just `nmap` today) before running `apt-get install -y -qq <pkgs>` (one
+just `nmap` today) before running `apt-get install -y -qq --no-remove <pkgs>` (one
 retry after `apt-get update`). The allowlist is the control, the same
 philosophy as the Kea helper's op table (§3.3): a registry entry, or a
 compromised one, can only ever ask for a package this version of the
@@ -3023,7 +3025,7 @@ The venv build (`_build_release_venv()`, pre-5.14 `ensure_venv()`)
 requires a venv with a *working `pip`* (a half-built venv from a failed
 `python3 -m venv` is wiped and rebuilt), and — running as root already —
 `apt-get install`s `python3-venv` (v5.8.3: `apt-get update` + one more
-retry on a box with stale indices). Because the venv build now happens
+retry on a box with stale indices; from 7.4.3 with `--no-remove`, so apt stops instead of removing a package to make room: INSTALL-001). Because the venv build now happens
 against a brand-new staging path, a failure there aborts the update with
 nothing touched. The post-restart health-check timeout is 90s (was 45),
 overridable via `[server] update_health_timeout`. The health and version

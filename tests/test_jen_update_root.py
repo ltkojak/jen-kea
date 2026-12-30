@@ -3288,7 +3288,7 @@ class TestPluginDepsRequests:
         assert rc == 0
         assert not (requests_dir / "nd.deps").exists()
         assert (requests_dir / "nd.deps.result").read_text().strip() == "ok"
-        assert calls == [["/usr/bin/apt-get", "install", "-y", "-qq", "nmap"]]
+        assert calls == [["/usr/bin/apt-get", "install", "-y", "-qq", "--no-remove", "nmap"]]
 
     def test_a_package_outside_the_allowlist_is_refused_before_apt(self, jen_update_root, tmp_path):
         entries = [{"id": "nd", "os_packages": ["nmap", "curl"]}]
@@ -3361,7 +3361,7 @@ class TestPluginDepsRequests:
                 jen_update_root.process_plugin_requests(
                     str(requests_dir), str(tmp_path / "root"), f"http://127.0.0.1:{port}/registry.json"
                 )
-            assert calls == [["/usr/bin/apt-get", "install", "-y", "-qq", "nmap"]]
+            assert calls == [["/usr/bin/apt-get", "install", "-y", "-qq", "--no-remove", "nmap"]]
         finally:
             stop()
 

@@ -29,6 +29,8 @@ built out of order, rather than only checking against already-sorted
 input like every test here previously did.
 """
 
+import pytest
+
 from jen.services.changelog import _inline_markdown_to_html, _version_sort_key, parse_changelog
 
 
@@ -297,6 +299,43 @@ Real second-newest entry.
         10-entry window)."""
         releases = parse_changelog()
         assert "5.23.0" in [r["version"] for r in releases]
+
+    @pytest.mark.parametrize("for_reading", [False, True], ids=["about", "whats-new"])
+    def test_no_entry_opens_with_a_mark_that_is_never_closed(self, for_reading):
+        """(Q290, PA) 7.4.2's entry opened `*A PATCH to 7.4.1 ...` and never closed the `*`, so About and What's new printed the asterisk as the first
+        character every operator read after the update. The lead of EVERY entry is read through the product's own renderer, and from 7.4.2 on the whole
+        entry: an asterisk that is still there after rendering (outside `code`) is a mark that was opened and not closed."""
+        import re
+
+        from jen.version import parse_version
+
+        def stray(html_out):
+            return "*" in re.sub(r"<code>.*?</code>", "", html_out, flags=re.S)
+
+        releases = parse_changelog(for_reading=for_reading)
+        assert len(releases) > 100, "the real CHANGELOG was read"
+        leads = [r["version"] for r in releases if stray(r["html"].split("</p>")[0])]
+        assert leads == [], f"an unclosed * or ** in the opening paragraph of {leads}"
+        floor = parse_version("7.4.2")
+        whole = [r["version"] for r in releases if parse_version(r["version"]) >= floor and stray(r["html"])]
+        assert whole == [], f"an unclosed * or ** somewhere in the entry of {whole}"
+
+    def test_control_an_unclosed_mark_is_what_that_test_sees(self, tmp_path):
+        import re
+
+        f = tmp_path / "CHANGELOG.md"
+        f.write_text(
+            "# Changelog\n\n## [9.9.9] - 2026-01-01\n\n*A PATCH on the **stable** channel. Nothing needs a step.\n",
+            encoding="utf-8",
+        )
+        out = parse_changelog(path=str(f))[0]["html"]
+        assert "*" in re.sub(r"<code>.*?</code>", "", out)
+        f.write_text(
+            "# Changelog\n\n## [9.9.9] - 2026-01-01\n\n*A PATCH on the **stable** channel. Nothing needs a step.*\n",
+            encoding="utf-8",
+        )
+        out = parse_changelog(path=str(f))[0]["html"]
+        assert "*" not in out and "<em>" in out
 
 
 class TestAboutPageChangelogSection:

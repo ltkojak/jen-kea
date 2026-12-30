@@ -612,6 +612,20 @@ class TestTheProofSentencesAreOneTable:
         row = html.split("Config file matches running config")[1].split("</tr>")[0]
         assert needle in row, row
 
+    @pytest.mark.parametrize(
+        ("read", "needle"),
+        [
+            (False, "the running configuration could not be read, so the file was not compared with it"),
+            (True, "the file could not be read"),
+        ],
+    )
+    def test_the_card_row_blames_what_was_not_read(self, monkeypatch, read, needle):
+        """(Q290, QU) With the daemon down the row said "the file could not be read": the file is asked only after the daemon answered."""
+        probe = {"agree": None, "proof": None, "config_api": read, "read_error": "" if read else "no answer"}
+        _cards, html = wm.render(monkeypatch, [wm.S_API], {2: _facts(probe)})
+        row = html.split("Config file matches running config")[1].split("</tr>")[0]
+        assert f"not known — {needle}" in row, row
+
 
 class TestStepThreeSaysWhatWasAccepted:
     """Q228, F3 (the maintainer, minutes after switching a real server to Live API): step 3 was drawn the same way before and after the switch - a gray circle, the box unticked, a

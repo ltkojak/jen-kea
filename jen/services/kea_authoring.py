@@ -118,7 +118,9 @@ def read_remote_json(ssh, path: str, errors: list | None = None):
         # path is validated on save (valid_remote_path) — quoted here too,
         # defense-in-depth, since it's interpolated into a remote shell.
         redirect = "2>/dev/null" if errors is None else "2>&1"
-        _, stdout, _ = ssh.exec_command(f"cat {shlex.quote(path)} {redirect}")
+        # (Q290, QJ) `LC_ALL=C` where the message is read: a translated "No such file or directory" would tell a missing file as one that could not be read
+        locale = "" if errors is None else "LC_ALL=C "
+        _, stdout, _ = ssh.exec_command(f"{locale}cat {shlex.quote(path)} {redirect}")
         raw = stdout.read().decode()
         if not raw.strip():
             return None
@@ -139,7 +141,7 @@ def read_remote_json(ssh, path: str, errors: list | None = None):
         return None
 
 
-def detect_ca_socket_path(ssh, server: dict, service: str):
+def detect_ca_socket_path(ssh, server: dict, service: str, read=None):
     """
     Read the Control Agent's own config to find the control-socket path
     it expects for `service` — the CA proxies Jen's API commands to
@@ -148,8 +150,11 @@ def detect_ca_socket_path(ssh, server: dict, service: str):
     will silently fail to route anywhere. Returns None if the CA config
     isn't found or doesn't mention this service (both real, expected
     outcomes — the caller falls back to a conventional default path).
+
+    `read` (Q290, QJ): `path -> parsed file or None`, the Kea host's way of reading it (the helper first); without it the SSH user's `cat` on `ssh`.
     """
-    cfg = read_remote_json(ssh, ca_conf_path_for(server))
+    path = ca_conf_path_for(server)
+    cfg = read(path) if read else read_remote_json(ssh, path)
     if not cfg:
         return None
     try:
@@ -159,7 +164,7 @@ def detect_ca_socket_path(ssh, server: dict, service: str):
         return None
 
 
-def detect_sibling_config(ssh, server: dict, target_service: str) -> dict:
+def detect_sibling_config(ssh, server: dict, target_service: str, read=None) -> dict:
     """
     The preferred source of truth per the design principle above: if
     the OTHER protocol's config already exists and is real, pull
@@ -167,6 +172,7 @@ def detect_sibling_config(ssh, server: dict, target_service: str) -> dict:
     autodetecting or asking. Returns a dict with `found` (bool) plus
     whatever fields were actually extractable — always returns a valid
     dict shape, callers don't need to null-check individual keys.
+    `read` as for detect_ca_socket_path (Q290, QJ).
     """
     result = {
         "found": False,
@@ -178,7 +184,7 @@ def detect_sibling_config(ssh, server: dict, target_service: str) -> dict:
     }
     sibling_service = SIBLING_SERVICE[target_service]
     sibling_path = conf_path_for(server, sibling_service)
-    cfg = read_remote_json(ssh, sibling_path)
+    cfg = read(sibling_path) if read else read_remote_json(ssh, sibling_path)
     if not cfg:
         return result
     try:

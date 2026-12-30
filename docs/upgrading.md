@@ -10,13 +10,31 @@ item below. The previous page, covering everything since 7.3.0 through
 the 7.4.0 baseline, is archived at
 [`docs/release-history/upgrading-7.3.0-to-7.4.0.md`](release-history/upgrading-7.3.0-to-7.4.0.md).
 
+## 7.4.3: an option value that an update could erase, a MySQL server the installer could remove, and imports checked by what each server runs
+
+One step (7.4.3). No migration, no configuration change, no new sudoers line and no helper update: the Kea host helper is still build 27. No plugin comes with it.
+
+**1. From 7.4.0 or 7.4.1 with a server on Live API, update to 7.4.3 and not to 7.4.2.** On 7.4.2 the first change to such a server could erase an option value that 7.4.0 had saved over Live API, and the line said the change succeeded. If you already run 7.4.2 and saved a change to a Live API server on it, look at the options with sub-options that were written as raw bytes there (43, 82, 122; for IPv6 45, 56, 66, 94, 95, 96): a value 7.4.0 saved over Live API may be gone from the running Kea, and Jen has no copy. Save it again.
+
+**2. A Live API server that shows an option with no value may refuse its next change until Kea has been restarted once.** Jen sends nothing and says why. Restart Kea on that host, or delete the option on the Options page if it is not needed. A server with no such option needs nothing, and neither does option 43 with sub-options at its own level. After the restart Jen knows what the running Kea holds and changes go as before.
+
+**3. Before that restart, read what the line says.** A value that 7.4.0 saved over Live API for an option Kea does not report is in no file. It is served until Kea restarts and is gone afterward. If you need it, write it down first and put it in Kea's file. See `docs/troubleshooting.md`.
+
+**4. Turning investigation logging on or off reloads Kea's file.** On a Live API server that shows an option with no value, the next change is then refused until Kea has been restarted. Nothing is lost by the refusal.
+
+**5. An import into two or more servers may now be refused where 7.4.2 took it,** when the servers would serve the imported subnets differently: different global settings or options, client classes in another order, a different `user-context`. The refusal names what differs and on which server. Some imports 7.4.2 refused by mistake are now taken.
+
+**6. The installer no longer removes a MySQL server to install MariaDB.** Nothing to do on a box that is already installed. If an earlier installer did this to you, nothing was deleted: see `docs/troubleshooting.md`, "An installer of 7.4.2 or earlier removed your MySQL server".
+
+**7. The update itself still runs with the updater you already have.** From the next update on, the updater tells apt to remove nothing when it installs a package.
+
 ## 7.4.2: a fresh install on 22.04, a Live API server that could be locked, and imports refused by mistake
 
 One step (7.4.2). No migration, no configuration change, no new sudoers line and no helper update: the Kea host helper is still build 27. No plugin comes with it.
 
-**1. Look at Settings, System, Updates before you update.** It now says when a configuration change is waiting to be settled, and links to the server's Write mode card. A change that 7.4.1 could not settle, because the configuration holds an option value Kea does not report, can be ended there with a box that names what is given up.
+**1. Look for a waiting change before you update.** On 7.4.0 or 7.4.1 the notice on the Servers page and the server's Write mode card say when a configuration change is waiting to be settled. From 7.4.2 on, Settings, System, Updates says it too, and links to the server's Write mode card. A change that 7.4.1 could not settle, because the configuration holds an option value Kea does not report, can be ended there with a box that names what is given up.
 
-**2. A server on Live API takes changes again where 7.4.1 refused them all.** That was a server with an option, such as 43, that has no value. Jen now reads the server's file over SSH to tell. A server without SSH is still refused; give it an SSH host, or see `docs/troubleshooting.md`.
+**2. A server on Live API takes changes again where 7.4.1 refused them all.** That was a server with an option, such as 43, that has no value. Jen now reads the server's file over SSH to tell. 7.4.2 believed a file Kea had written itself, which was a mistake: see 7.4.3 above. A server without SSH is still refused; give it an SSH host, or see `docs/troubleshooting.md`.
 
 **3. A server on Live API without SSH may refuse a change 7.4.1 accepted.** That is when an option 43 with no value is in a subnet and its sub-options are at the global level, or when option 43 is saved in a subnet while the global level holds bytes Kea does not report. Give the server an SSH host, or see `docs/troubleshooting.md`.
 

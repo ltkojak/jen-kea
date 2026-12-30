@@ -399,7 +399,8 @@ def _flag_legacy(server: dict) -> None:
         return
     seen.add(name)
     flash(
-        f"{name} is using the legacy root `python3` path — install the Kea host helper from Settings → Kea → SSH.",
+        f"{name}: the Kea host helper did not answer, so Jen falls back to the legacy root `python3` path, which works only "
+        "where that sudoers grant exists. Install the helper from Settings → Kea → SSH.",
         "warning",
     )
 
@@ -568,6 +569,110 @@ def _read_refusal(resp: dict, path: str) -> str:
     code = str(resp.get("error") or "refused")
     detail = str(resp.get("detail") or "").strip()
     return f"{code}: {detail}" if detail else f"{code} - {path}"
+
+
+def config_presence(server: dict, service: str) -> tuple[str, str]:
+    """(Q290, PY) Is `service`'s configuration file on the Kea host? `("there" | "missing" | "unknown", why)`; `why` is empty unless the answer is unknown.
+
+    "Enable IPv6" asked with `test -f` as the SSH user, and ISC's packages keep `/etc/kea` 0750 for Kea's own account: the user cannot look into it, so the
+    test failed for a file that was there and Jen offered to author a new one. The helper's `read-config` (every build has it) looks as root. A file that is not
+    valid JSON (Kea takes comments) or is a symlink is there; only the helper's `missing` is "not there". Without a helper the SSH user looks, and "not there"
+    is believed only where that user may look in the folder; the legacy `sudo python3` grant looks where the user cannot."""
+    path = _conf_path(server, service)
+    try:
+        try:
+            resp = helper_call(server, "read-config", {"service": service, "path": path})
+        except HelperMissing:
+            _flag_legacy(server)
+            return _presence_without_helper(server, path)
+        _record_from_resp(server.get("id"), resp)
+        error = resp.get("error")
+        if resp.get("ok") or error in ("invalid-json", "symlink"):
+            return "there", ""
+        if error == "missing":
+            return "missing", ""
+        if error == "not-allowed":  # a folder the helper does not read: the SSH user's own look may still answer
+            state, _why = _presence_without_helper(server, path)
+            if state != "unknown":
+                return state, ""
+        return "unknown", _read_refusal(resp, path)
+    except HelperUnreachable as e:
+        return "unknown", str(e)
+    except HelperError as e:
+        logger.warning(f"read-config helper error on {server.get('name')}: {e}")
+        return "unknown", f"the helper on {server.get('name') or 'the host'} answered badly: {e}"
+    except Exception as e:
+        if not _is_transport_error(e):
+            raise  # a bug is not an SSH failure and is not reported as one
+        logger.warning(f"looking for {path} on {server.get('name')}: {type(e).__name__}: {e}")
+        return "unknown", f"the connection failed ({type(e).__name__})"
+
+
+def _presence_without_helper(server: dict, path: str) -> tuple[str, str]:
+    """`config_presence` on a host with no helper (or a path it does not read)."""
+    q = shlex.quote(path)
+    # "missing" is said only where the user may search the deepest folder that it can see: otherwise a file it cannot reach reads as absent
+    look = (
+        f'd=$(dirname {q}); while [ ! -e "$d" ]; do d=$(dirname "$d"); done; '
+        f'if test -f {q}; then echo there; elif test -x "$d"; then echo missing; else echo unknown; fi'
+    )
+    out, _err, _rc = _legacy_ssh(server, look)
+    if out in ("there", "missing"):
+        return out, ""
+    script = (
+        f"import os\nos.stat(os.path.dirname({path!r}))\nprint('there' if os.path.isfile({path!r}) else 'missing')\n"
+    )
+    out, _err, rc = _legacy_python3(server, script)
+    if rc == 0 and out in ("there", "missing"):
+        return out, ""
+    return "unknown", "the helper is not installed there, and Jen's SSH user may not look in that folder"
+
+
+def read_conf_file(server: dict, path: str) -> tuple[dict | None, str]:
+    """(Q290, QJ) A Kea `*.conf` on the host that a form only takes values from (the other daemon's file, the Control Agent's): `(parsed object, "ok")`, else `(None, why)`.
+
+    ISC's packages keep `/etc/kea` 0750 for Kea's own account, so a `cat` as the SSH user finds nothing to open. The helper's `read-config` looks first, as root: builds 26 and 27
+    answer for any `*.conf` in the folders they read, the Control Agent's too, under any of their three service names. Where the helper gives no file, the SSH user's own `cat` does,
+    as before. `why` is `missing` (said only by a look allowed to see), `unreadable` (there, and not opened or not plain JSON: Kea takes comments, this does not), `no-helper` (no
+    helper answered and the SSH user could not read it) or `not-allowed` (a folder the helper does not read, and the SSH user could not either).
+
+    Records no config revision, flashes no legacy warning and never opens the legacy root-python session: the answer only fills in a form."""
+    refused = "no-helper"
+    try:
+        resp = helper_call(server, "read-config", {"service": "dhcp4", "path": path})
+    except HelperMissing:
+        record_helper_status(server.get("id"), None)
+    except Exception as e:
+        if not (isinstance(e, HelperError) or _is_transport_error(e)):
+            raise  # a bug is not an SSH failure and is not reported as one
+        logger.warning(f"reading {path} on {server.get('name')}: {type(e).__name__}: {e}")
+    else:
+        _record_from_resp(server.get("id"), resp)
+        if resp.get("ok") and isinstance(resp.get("config"), dict):
+            return resp["config"], "ok"
+        if resp.get("error") == "missing":
+            return None, "missing"
+        refused = "not-allowed" if resp.get("error") == "not-allowed" else "unreadable"
+
+    errors: list = []
+    try:
+        ssh = _open_ssh(server)
+    except HelperUnreachable as e:
+        logger.warning(f"reading {path} on {server.get('name')}: {e}")
+        return None, refused
+    try:
+        cfg = __authoring.read_remote_json(ssh, path, errors=errors)
+    finally:
+        with contextlib.suppress(Exception):
+            ssh.close()
+    if isinstance(cfg, dict):
+        return cfg, "ok"
+    # no error means `cat` found no file (or an empty one) - believed, unless the helper had already seen a file there that it could not give
+    if cfg is None and not errors and refused != "unreadable":
+        return None, "missing"
+    if errors and errors[0].startswith("not valid JSON"):
+        return None, "unreadable"  # the SSH user opened it: it is the content this cannot take
+    return None, refused
 
 
 def read_config_versioned(
@@ -2428,7 +2533,8 @@ def install_helper(server: dict) -> dict:
             detail = (
                 f"no legacy python3 grant to install through (probed as {status['user_at_host']}: sudo said "
                 f'"{status["reason"]}") — needed once, to reach helper v{SIGNED_UPDATE_HELPER_MIN_VERSION}; '
-                "every update after that is signed and needs no grant"
+                "every update after that is signed and needs no grant; without it, give the SSH user the helper's sudoers line "
+                f"(admin guide, Kea host helper) and copy the helper by hand: {by_hand}"
             )
         elif "tty" in reason_lower or "terminal" in reason_lower:
             detail = (

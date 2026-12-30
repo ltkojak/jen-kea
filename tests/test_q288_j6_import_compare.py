@@ -39,15 +39,14 @@ def _defaults(version, service):
 
 
 def _differences(service, over_the_api, from_the_file, api_first=True):
-    """The keys the import would refuse over, one server read over the API and one from its file, both left as they are by the import."""
+    """The keys the import would refuse over, one server read over the API and one from its file, both left as they are by the import. (Q290) The
+    route has the recorded defaults of BOTH servers' versions, whatever their write modes."""
     section = SECTION[service]
     paths = _defaults("3.0.5", service)
-    sides = [({section: over_the_api}, paths), ({section: from_the_file}, None)]
+    configs = [{section: over_the_api}, {section: from_the_file}]
     if not api_first:
-        sides.reverse()
-    configs = [cfg for cfg, _paths in sides]
-    reference = {section: from_the_file}
-    found = import_compare.differences(configs, configs, reference, service, [paths for _cfg, paths in sides])
+        configs.reverse()
+    found = import_compare.differences(configs, configs, {section: from_the_file}, service, [paths, paths])
     return [key for key, _values in found]
 
 
@@ -207,7 +206,7 @@ def _pair(service, sent, got, dropped=None):
 def _compare(service, version, over_the_api, from_the_file):
     section = SECTION[service]
     configs = [{section: over_the_api}, {section: from_the_file}]
-    found = import_compare.differences(configs, configs, configs[1], service, [_defaults(version, service), None])
+    found = import_compare.differences(configs, configs, configs[1], service, [_defaults(version, service)] * 2)
     return [key for key, _values in found]
 
 

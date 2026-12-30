@@ -15,6 +15,10 @@
     <a href="{{ url_for('servers.config_history_download_raw', server_id=server.id, rev_id=rev.id) }}" class="btn btn-secondary btn-sm" title="The real config, secrets included — re-confirms your password if it's been a while.">{{ icon("download") }} Download unmasked</a>
     {% endif %}
 </div>
+{% if unreported|default('') %}
+{# (Q290, QO) said beside the controls that take this copy out: a download and a restore #}
+<p class="u-41e804" id="revision-unreported">This revision was taken from Kea's API, which does not report the bytes of {{ unreported }}: this copy has "" there, whether or not Kea served bytes there.</p>
+{% endif %}
 
 {% if rev.source == 'external' %}
 <div class="alert alert-warning">{{ icon("triangle-alert") }} This revision was recorded because the config on the host changed <strong>outside Jen</strong> — someone edited <code>{{ rev.service }}</code>'s config file directly.</div>
@@ -24,6 +28,12 @@
 <div class="alert alert-info">{{ icon("info") }} This is the file Kea itself wrote for <code>{{ rev.service }}</code> after a change over the API (its own rendering, in its own form). Jen treats a file with exactly these bytes as one the daemon runs.</div>
 {% elif rev.source == 'pending' %}
 <div class="alert alert-warning">{{ icon("triangle-alert") }} This change was written before the daemon was asked and the daemon's own answer has not settled it: it may or may not be what the daemon runs. The next change, or Settle it now on the server's Write mode card, settles it: Jen sends the daemon the configuration it shows once more, and Kea's answer decides. If it stays here, restore the revision you want.</div>
+{% elif rev.source == 'damaged' and ended_prefix|default('') and (rev.summary or '').startswith(ended_prefix) %}
+{# (Q290, PC) ended by the operator's own switch: nothing about it was unreadable #}
+<div class="alert alert-info">{{ icon("info") }} This is a waiting change that was ended on purpose when this server was switched to File over SSH; nothing was sent to Kea. It is kept here and no longer blocks.</div>
+{% elif rev.source == 'damaged' and superseded_prefix|default('') and (rev.summary or '').startswith(superseded_prefix) %}
+{# (Q290, QP) a restore was placed over it: the record was read, it was not unreadable #}
+<div class="alert alert-info">{{ icon("info") }} This is a waiting change that a restore superseded before it was settled. It is kept here and no longer blocks.</div>
 {% elif rev.source == 'damaged' %}
 <div class="alert alert-warning">{{ icon("triangle-alert") }} This was a pending change whose record could not be read as a configuration, so Jen could not tell whether it ever reached the daemon. It is kept here and no longer blocks; restore from an earlier revision if the daemon is not running what you expect.</div>
 {% endif %}
@@ -42,18 +52,28 @@
 </div>
 
 {% if can_restore %}
+{# (Q290, QA 3) the write mode decides it: over the API nothing restarts #}
+{% set over_api = restore_over_api|default(false) %}
+{% set modes = ['api'] if over_api else ['file'] %}
+{% import "_restarts.html" as restarts %}
 <div class="card u-fd6601">
     <div class="card-header"><span class="card-title">{{ icon("zap") }} Restore this revision</span></div>
     <p class="u-58b17f">
-        Re-applies this exact config to {{ server.name }} and {% if rev.service == 'dhcp6' %}restarts kea-dhcp6 on a server changed over SSH; a server on Live API takes it with no restart{% else %}restarts Kea{% endif %}.
+        {% if over_api %}
+        Re-applies this exact config to {{ server.name }}. {{ restarts.restart_words(modes) }}
+        It is checked with Kea's <code>config-test</code> first, and refused if the configuration changes while the restore is being made.
+        {% else %}
+        {% if rev.hash_kind == 'kea' %}Re-applies this config{% else %}Re-applies this exact config{% endif %} to {{ server.name }}{{ restarts.restart_after(modes, 'kea-dhcp6' if rev.service == 'dhcp6' else 'Kea') }}
         It is validated with <code>kea-{{ rev.service }} -t</code> first, and refused if the live config changed
         since this page loaded.
+        {% if rev.hash_kind == 'kea' %}This revision was taken from Kea's API, which does not report the bytes of some values: where the file on the host has them, they are kept.{% endif %}
+        {% endif %}
         {% if is_latest %}<br><strong>This is already the current revision.</strong>{% endif %}
     </p>
     <form method="POST" action="{{ url_for('servers.config_history_restore', server_id=server.id, rev_id=rev.id) }}"
-          data-confirm="Restore revision #{{ rev.id }} to {{ server.name }} and restart Kea?">
+          data-confirm="Restore revision #{{ rev.id }} to {{ server.name }}{% if over_api %}? {{ restarts.restart_words(modes) }}{% else %}{{ restarts.restart_tail(modes) }}?{% endif %}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="btn btn-danger">{{ icon("zap") }} Restore &amp; Restart Kea</button>
+        <button type="submit" class="btn btn-danger">{{ icon("zap") }} Restore{{ restarts.restart_tail(modes, form='button') }}</button>
     </form>
 </div>
 {% endif %}

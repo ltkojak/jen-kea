@@ -648,7 +648,7 @@ def _scopes(section, family):
     subnet_key = "subnet6" if family == "v6" else "subnet4"
     yield section, "the global level", "global", None
     for r in _named(section, "reservations"):
-        yield r, "a global reservation", "reservation", None
+        yield r, _reservation_words(r, None), "reservation", None
     for c in _named(section, "client-classes"):
         yield c, f"client class {c.get('name')}", "class", None
     subnets = _named(section, subnet_key)
@@ -663,7 +663,19 @@ def _scopes(section, family):
         for pool in _named(subnet, "pd-pools"):
             yield pool, f"{where}, prefix pool {pool.get('prefix')}", "pd-pool", subnet
         for r in _named(subnet, "reservations"):
-            yield r, f"a reservation of {where}", "reservation", subnet
+            yield r, _reservation_words(r, subnet.get("id")), "reservation", subnet
+
+
+#: (Q290, PI) the identifiers a reservation is named by in words, in this order: the first one it has
+_NAMED_BY = ("hw-address", "duid", "client-id", "circuit-id", "flex-id")
+
+
+def _reservation_words(reservation: dict, subnet_id) -> str:
+    """(Q290, PI) The words for one reservation: its own identifier, so that two reservations of one subnet never read the same."""
+    ident = next((str(reservation[n]) for n in _NAMED_BY if reservation.get(n)), "")
+    if subnet_id is None:
+        return f"the global reservation {ident}" if ident else "a global reservation"
+    return f"the reservation {ident} in subnet {subnet_id}" if ident else f"a reservation of subnet {subnet_id}"
 
 
 def _place(node, kind, subnet):
@@ -731,6 +743,8 @@ class Loss(NamedTuple):
     kind: str  # "global", "class", "shared-network", "subnet", "pool", "pd-pool" or "reservation"
     why: str  # "held": the file has the bytes; "unknown": nobody could say; "defined-empty", "dropped", "undefined" or "no-definition": the CANDIDATE brings bytes Kea would not report
     empty_type: bool = False  # is the option defined with the type `empty` where it stands: Kea would not report bytes saved there either
+    subnet: object = None  # the id of the subnet the place is in, None for one that is in none
+    family: str = "v4"  # "v4" or "v6": which numbering `subnet` is in
 
     @property
     def prior(self) -> bool:
@@ -750,11 +764,14 @@ def _held_in(places: dict, place, key, own_of, wide, family):
 
 
 def losses(running, candidate, family="v4", file=None) -> list[Loss]:
-    """(Q288, CFG-017; Q289, NE and NF) What sending `candidate` over Kea's API would lose. `running` is the map the daemon answered `config-get` with. `file` is a function that answers the same
-    map as the daemon's configuration FILE has it, or None when it cannot be read; it is called at most once, and only when something needs it.
+    """(Q288, CFG-017; Q289, NE and NF; Q290, PN) What sending `candidate` over Kea's API would lose. `running` is the map the daemon answered `config-get` with. `file` is the WITNESS: a
+    function that answers the same map as somebody who knows it has it, True when the daemon's own answer is known to be whole (nothing is held anywhere it shows no value), or None when
+    nobody knows; it is called at most once, and only when something needs it. Who may be that witness is the
+    caller's to decide and is not decided here: for a `config-set` it is a map the daemon is KNOWN to hold (`kea_api_config._Witness`: the file the daemon started from, or the daemon's own
+    answer where Jen sent the very document it runs), never a file Kea wrote from the answer that hides the bytes; for a `config-write` it is the file as it stands, whose bytes the write replaces.
 
     `config-get` answers `data` "" both for an option that has no value and for one whose bytes it does not report, so an empty holder (`_sub_space`) is judged in this order: a `never-send` one
-    with no value has none; the file's own entry at the same place says whether there are bytes; with no file to ask, sub-options at the holder's OWN level account for the empty answer (Kea
+    with no value has none; the witness's own entry at the same place says whether there are bytes; with no witness, sub-options at the holder's OWN level account for the empty answer (Kea
     sends only those of the level the option is taken from); else nobody can say, and it counts as lost. The same when only one of the two maps has the definition that makes Kea report it: a
     definition the candidate only now adds does not bring the bytes back."""
     lost: list[Loss] = []
@@ -773,14 +790,17 @@ def losses(running, candidate, family="v4", file=None) -> list[Loss]:
             for n, _words, k, s in _scopes(section, family) if isinstance(section, dict) else ():
                 if _opts(n):
                     places.setdefault(_place(n, k, s), []).append(n)
-            asked.append((places, _definitions(section)))
-        places, defs = asked[0]
+            asked.append((places, _definitions(section) if isinstance(section, dict) else {}, section is True))
+        places, defs, whole = asked[0]
+        if whole:
+            return False
         return _held_in(places, _place(node, kind, subnet), key, _definitions, defs, family) if places else None
 
     for node, where, kind, subnet in _scopes(candidate, family):
         here = _opts(node)
         if not here:
             continue
+        at = (subnet.get("id") if subnet is not None else None, "v6" if family == "v6" else "v4")
         own = _definitions(node) if kind == "class" else {}
         was_own = _definitions(was_class.get(node.get("name"), node)) if kind == "class" else {}
         for o in here:
@@ -792,9 +812,9 @@ def losses(running, candidate, family="v4", file=None) -> list[Loss]:
                 if o.get("csv-format", True):
                     continue
                 if definition is not None and definition.get("type") == "empty":
-                    lost.append(Loss(o, where, name, kind, "defined-empty" if sub else "dropped"))
+                    lost.append(Loss(o, where, name, kind, "defined-empty" if sub else "dropped", False, *at))
                 elif sub:
-                    lost.append(Loss(o, where, name, kind, "undefined" if name == 43 else "no-definition"))
+                    lost.append(Loss(o, where, name, kind, "undefined" if name == 43 else "no-definition", False, *at))
                 continue
             sub = sub or _sub_space(key, _in_force(key, was_own, was_wide, family), family)
             if sub is None or _never_sent(o):
@@ -802,7 +822,7 @@ def losses(running, candidate, family="v4", file=None) -> list[Loss]:
             held = in_the_file(node, kind, subnet, key)
             if held is False or (held is None and any(x.get("space") == sub for x in here)):
                 continue
-            lost.append(Loss(o, where, name, kind, "held" if held else "unknown", definition is not None))
+            lost.append(Loss(o, where, name, kind, "held" if held else "unknown", definition is not None, *at))
     return lost
 
 
@@ -835,21 +855,76 @@ def with_what_kea_reports(file_section, running, family="v4"):
     return out if found else file_section
 
 
+def brings(section, family="v4") -> list[Loss]:
+    """(Q290) The bytes a document carries that Kea would take and then not report (`losses` of the document against itself, less what it merely shows with no value). A document with none is one
+    whose every empty answer is true once Kea runs it: what Kea shows with no value there has none."""
+    return [x for x in losses(section, section, family) if not x.prior]
+
+
+def asked(section, family="v4") -> list[Loss]:
+    """(Q290) The entries of a document that Kea shows with no value and nobody can vouch for from the document alone: the ones a witness is asked about."""
+    return [x for x in losses(section, section, family) if x.prior]
+
+
+def said_by(file_section, section, lost, family="v4") -> dict:
+    """(Q290, PV) For each of `lost` (entries of `section` that Kea shows with no value): what `file_section` has at the same place - True for bytes, False for an entry with none, None where
+    it has no such entry. Keyed by `(where, code)`. Only for a sentence: what a file SAYS decides nothing unless the daemon is known to run it."""
+    if not isinstance(file_section, dict):
+        return {(x.where, x.code): None for x in lost}
+    there = {(x.where, x.code): x.why for x in losses(section, section, family, lambda: file_section)}
+    return {(x.where, x.code): {"held": True, "unknown": None}.get(there.get((x.where, x.code)), False) for x in lost}
+
+
 def _shown_empty(cfg, family) -> set:
     """The entries the pages mark: Kea answers no value for them, and that can mean two things. An entry whose value is there to be shown carries no mark."""
     return {id(x.entry) for x in losses(cfg, cfg, family) if not x.entry.get("data")}
 
 
-def lost_words(lost: list) -> str:
-    """`option 43 at subnet 1 and client class ubnt`, one part per code; of `losses`."""
-    by_code: dict = {}
-    for _o, where, code, *_more in lost:
-        by_code.setdefault(code, []).append(where)
+def _where_for_reader(x: Loss) -> str:
+    """(Q290, PI; RBAC-008) The words for a loss's place as the reader of this request may have them. A reservation's identifier is data of its subnet: an account that may not see that subnet (and,
+    for a global reservation, any account that does not see every subnet, and a request with no signed-in user, an API key's) reads "a reservation of subnet N" instead. Outside a request the
+    words are whole."""
+    if x.kind != "reservation":
+        return x.where
+    from flask import has_request_context
+
+    if not has_request_context():
+        return x.where
+    from flask_login import current_user
+
+    if getattr(current_user, "is_authenticated", False):
+        if current_user.all_subnets:
+            return x.where
+        if x.subnet is not None:
+            from jen.services.access import can_access_subnet6
+
+            if can_access_subnet6(x.subnet) if x.family == "v6" else current_user.can_access_subnet(x.subnet):
+                return x.where
+    return "a global reservation" if x.subnet is None else f"a reservation of subnet {x.subnet}"
+
+
+def _by_code(lost: list) -> list:
+    """`[(code, the words for its places)]`, the family's own codes first."""
+    found: dict = {}
+    for x in lost:
+        found.setdefault(x.code, []).append(_where_for_reader(x))
+    return sorted(found.items(), key=lambda item: (isinstance(item[0], str), item[0]))
+
+
+def lost_words(lost: list, every: bool = False) -> str:
+    """`option 43 at subnet 1 and client class ubnt`, one part per code; of `losses`. A sentence names three places of a code and counts the rest; with `every` (Q290, PI: a consent and what it
+    did) each place is named."""
     parts = []
-    for code, wheres in sorted(by_code.items(), key=lambda item: (isinstance(item[0], str), item[0])):
-        more = f" and {len(wheres) - 3} more places" if len(wheres) > 3 else ""
-        parts.append(f"option {code} at {', '.join(wheres[:3])}{more}")
+    for code, wheres in _by_code(lost):
+        shown = wheres if every else wheres[:3]
+        more = f" and {len(wheres) - 3} more places" if len(shown) < len(wheres) else ""
+        parts.append(f"option {code} at {', '.join(shown)}{more}")
     return "; ".join(parts)
+
+
+def lost_places(lost: list) -> list[str]:
+    """(Q290, PI) The places `lost_words(every=True)` names, one string each, in its order: for a page that prints them one per line."""
+    return [f"option {code} at {where}" for code, wheres in _by_code(lost) for where in wheres]
 
 
 def held_addresses(o, family="v4") -> str | None:

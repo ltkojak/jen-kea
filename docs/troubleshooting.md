@@ -91,6 +91,62 @@ sudo systemctl restart jen
 
 ---
 
+## An installer of 7.4.2 or earlier removed your MySQL server
+
+**What happened.** On a machine that already ran MySQL, an installer up to 7.4.2 could offer "Install MariaDB on this machine and create the database now?" (when it could not log in to the server that was there). Installing `mariadb-server` makes apt remove MySQL's server packages, so whatever used that server, a Kea lease database for example, stopped working. From 7.4.3 the installer refuses to do this.
+
+**How to tell.** `mariadb-server` is installed, and apt's log (`/var/log/apt/history.log`) has a `Remove:` line that names MySQL's server packages. On Ubuntu 22.04 and 24.04 there is also a directory `/var/lib/mysql-8.0`: MariaDB's package renamed MySQL's data directory and did not delete it. On 26.04 MariaDB uses `/var/lib/mariadb` and MySQL's files stay in `/var/lib/mysql`.
+
+**The way back.** It puts MySQL in place of MariaDB again, with its old data, and moves Jen's database across. Anything else that was put into MariaDB since must be saved first: it is not moved (the files stay in `/var/lib/mysql-mariadb` on 22.04 and 24.04 and in `/var/lib/mariadb` on 26.04).
+
+1. Save Jen's database from MariaDB, make the dump loadable by MySQL, and stop Jen:
+
+   ```bash
+   sudo sh -c 'umask 077; mariadb-dump jen > /root/jen-db.sql'
+   sudo sed -i 's/utf8mb4_uca1400_ai_ci/utf8mb4_0900_ai_ci/g' /root/jen-db.sql
+   sudo systemctl stop jen
+   ```
+
+2. Install MySQL again. apt removes MariaDB's server to do it:
+
+   ```bash
+   sudo apt-get install mysql-server
+   ```
+
+   On 22.04 and 24.04 MySQL stays stopped after this (`/etc/mysql/FROZEN` says why); step 3 puts that right.
+
+3. **Only where `/var/lib/mysql-8.0` exists** (22.04 and 24.04), give MySQL its own data and settings back. On 26.04 the package alone brings the old data back: skip this step.
+
+   ```bash
+   sudo systemctl stop mysql
+   sudo mv /var/lib/mysql /var/lib/mysql-mariadb
+   sudo mv /var/lib/mysql-8.0 /var/lib/mysql
+   sudo mv /etc/mysql/debian.cnf-8.0 /etc/mysql/debian.cnf
+   sudo rm /etc/mysql/FROZEN
+   sudo update-alternatives --install /etc/mysql/my.cnf my.cnf /etc/mysql/mysql.cnf 300
+   sudo update-alternatives --set my.cnf /etc/mysql/mysql.cnf
+   sudo systemctl daemon-reload
+   sudo systemctl restart mysql
+   ```
+
+4. Create Jen's database on MySQL. Start `sudo mysql` (or `mysql -u root -p` where MySQL's root account has a password) and run, with the password that is in the `[jen_db]` section of `/etc/jen/jen.config`:
+
+   ```sql
+   CREATE DATABASE jen;
+   CREATE USER 'jen'@'%' IDENTIFIED BY '<the password from [jen_db]>';
+   GRANT ALL PRIVILEGES ON jen.* TO 'jen'@'%';
+   FLUSH PRIVILEGES;
+   ```
+
+5. Load Jen's data and start it again:
+
+   ```bash
+   sudo sh -c 'mysql jen < /root/jen-db.sql'        # or: sudo sh -c 'mysql -u root -p jen < /root/jen-db.sql'
+   sudo systemctl start jen
+   ```
+
+6. If Kea on this machine keeps its leases or reservations in that MySQL, restart it (`sudo systemctl restart isc-kea-dhcp4-server`, and kea-dhcp6 the same way if it runs). When Jen's pages show your data, remove the dump: `sudo rm /root/jen-db.sql`.
+
 ## Internal Server Error (500) in Browser
 
 **Check logs for the specific error:**
@@ -243,8 +299,8 @@ until you press **Update helper**. Either way the fix is the same
 button — and once a host shows **v6** or newer, that button needs no
 sudoers grant at all; see *"Signed helper update refused"* below.
 
-Two failure signatures, both meaning "Jen fell back to the legacy root
-`python3` path for that host":
+Two failure signatures, both meaning the helper did not answer. Jen then falls back to the legacy root
+`python3` path for that host, which works only where that grant exists:
 
 - `sudo: a password is required` — the **sudoers line is missing** for
   this SSH user. Add
@@ -294,7 +350,7 @@ it as its own record (not valid JSON, unreadable, not a record this helper wrote
 never reports this as "no session" and never overwrites it. Look at the file; if it is a stale or damaged record, remove it (`sudo rm /var/lib/jen-kea-helper/investigation-dhcp4.json`) or run
 `sudo jen-kea-helper --self-restore --now` on that host - Jen's own sweep also restores the logger at the deadline. If the `kea-dhcp4` logger is still at DEBUG after that, press **Investigation → Turn off**. When Jen's own path ends a session whose host record was unreadable, Jen drops the entry and Health goes green while the unreadable file is still on the host; Jen reports it again at the next turn-on, which is refused until the file is removed, so remove it (`sudo rm /var/lib/jen-kea-helper/investigation-dhcp4.json`) once the logger is back.
 
-**"A change of ... is live and its file write waits" (7.0.0-beta.4, Live API with SSH).** The daemon took a change and the file on the Kea host has not been written, because `config-write` would render the daemon's configuration over the file and the file is not the one the change was planned over (a hand edit made since - the sentence prints the file's time and the daemon's last load). Nothing was overwritten, the edit is in Config history, and the change's record - which carries the sha256 of the file the Plan proved - stays on the card with **Settle it now**. The result line reads "live in the daemon on <host>, not yet in its file:", never "failed": the change stands. Restart Kea on that host (it loads the file; the pending change then reads as unresolved and is resolved from Config history), or press **Record consent** on the Live API panel with *The config file has an edit the daemon never loaded; discard it* ticked to overwrite it. A record an earlier release wrote carries no sha: "the file cannot be proved against the file this change was planned over" - tick the box beside **Settle it now** to keep what the daemon runs, or restart Kea there to run the file instead of the change, then **Settle it now** (from 7.0.0-beta.9 the box is named first: a row a rollback left behind wants the daemon's state kept, and the restart would reload the change the rollback undid; from 7.0.0-beta.10 a rollback leaves no such row - one whose file cannot be proved is refused before anything is sent, and the daemon and its file both keep the change: "nothing was sent - the daemon and its file both keep the change this rollback would have undone", with Config history the way back). A card that prints "its record could not be finished" means the change is live and its file written but the database refused the row's last update: press **Settle it now** or make the next change: Jen asks Kea to apply the configuration it shows once more and finishes the record when Kea accepts it. From 7.0.0-beta.7 the sentence names both ways out when the file was edited by hand after the change stopped: restart Kea (or `config-reload`) to run the file and drop the change, or tick the box beside *Settle it now* on the server's Write mode card to keep the change - the file's edit is recorded in Config history first. If the sentence says the file "cannot be proved against the file this change was planned over", the change was recorded by a release before 7.0.0-beta.5; from 7.0.0-beta.8 the box beside *Settle it now* works for it as well (the file as it stands is kept in Config history first).
+**"A change of ... is live and its file write waits" (7.0.0-beta.4, Live API with SSH).** The daemon took a change and the file on the Kea host has not been written, because `config-write` would render the daemon's configuration over the file and the file is not the one the change was planned over (a hand edit made since - the sentence prints the file's time and the daemon's last load). Nothing was overwritten, the edit is in Config history, and the change's record - which carries the sha256 of the file the Plan proved - stays on the card with **Settle it now**. The result line reads "live in the daemon on <host>, not yet in its file:", never "failed": the change stands. Restart Kea on that host (it loads the file; the pending change then reads as unresolved and is resolved from Config history), or press **Record consent** on the Live API panel with *The config file has an edit the daemon never loaded; discard it* ticked to overwrite it. A record an earlier release wrote carries no sha: "the file cannot be proved against the file this change was planned over" - tick the box beside **Settle it now** to keep what the daemon runs, or restart Kea there to run the file instead of the change, then **Settle it now** (from 7.0.0-beta.9 the box is named first: a row a rollback left behind wants the daemon's state kept, and the restart would reload the change the rollback undid; from 7.0.0-beta.10 a rollback leaves no such row - one whose file cannot be proved is refused before anything is sent, and the daemon and its file both keep the change: "nothing was sent - the daemon and its file both keep the change this rollback would have undone", with Config history the way back). A card that prints "its record could not be finished" means the change is live and its file written but the database refused the row's last update: press **Settle it now** or make the next change: Jen asks Kea to apply the configuration it shows once more and finishes the record when Kea accepts it. From 7.0.0-beta.7 the sentence names both ways out when the file was edited by hand after the change stopped: restart Kea (or `config-reload`) to run the file and drop the change, or tick the box beside *Settle it now* on the server's Write mode card to keep the change - the file's edit is recorded in Config history first. If the sentence says the file "cannot be proved against the file this change was planned over", the change was recorded by a release before 7.0.0-beta.5; from 7.0.0-beta.8 the box beside *Settle it now* works for it as well (the file as it stands is kept in Config history first). From 7.4.3 **Settle it now** asks the file before it sends anything to Kea: a file the write would be refused over stops the settlement, the line says why, and nothing is sent.
 
 **"No way to see Kea's restore" (v5.68.0-beta.31, helper build 17, `no-evidence`).** The arm is refused when the helper could not later prove a restore: the daemon has no control socket the helper can reach
 (`control-socket` missing, or only a socket with `socket-type: http` on a non-local address) *and* no readable log file (Kea logging to syslog or stdout). Add a local unix `control-socket` to the
@@ -694,8 +750,12 @@ no value over its API", or the options table says "Kea shows no value for this o
 **Cause.** The configuration holds an option with sub-options (43, 82, 122; for IPv6 45, 56, 66, 94, 95, 96; or one your own
 `option-def` gives the type `empty` and an `encapsulate` space) that is written as raw bytes, or written with no value at all. Kea answers
 an empty value for both over its API. Every change over the API sends the whole configuration back, so bytes Kea did not report would be
-erased. Where Jen has SSH to the server it looks in Kea's own file: an option with no bytes there is not refused (7.4.2), and neither is one
-marked `never-send` with no value. Without SSH, or when the file cannot be read, Jen cannot tell the two apart and refuses.
+erased. Jen lets such an option through only where it knows that the running Kea holds no bytes there: the last configuration Kea took is one
+Jen itself sent with no such bytes in it, or Kea started from its file, has taken no configuration since, and the file, which has not been
+written since that start, has none there (this second way needs SSH and a helper on the host new enough to say when Kea started). Where Jen
+has SSH it also refuses when the file has bytes that the write would replace. One marked `never-send` with no value is not refused. In every
+remaining case Jen refuses, and the refusal says what it lacks and names the restart of Kea after which it can tell. What the file says by
+itself is not proof: Kea's own `config-write` writes the empty value into it.
 
 **Fix, by what your file holds.** Each of these was given to Kea 3.0.5, 3.2.1 and 3.3.4 (kea-dhcp6 for 56). Check the file with `kea-dhcp4 -t <file>` before
 you restart Kea.
@@ -704,28 +764,36 @@ you restart Kea.
   `{"name": "vendor-encapsulated-options", "code": 43, "space": "dhcp4", "type": "binary"}` to `option-def` at the top level of the file and
   restart Kea.
 - **Option 43 with no value.** If you do not need it, delete it, on the Options page or in the file. Kea sends an option 43 with no value
-  to clients with length zero; a deleted one is not sent at all. If you need it, put `"csv-format": false` on that entry AND add the
-  definition above, then restart Kea: clients get what they got before, and Kea reports it. **Never add the definition while an entry with no
+  to clients with length zero; a deleted one is not sent at all, unless the global level holds option 43 with sub-options (an entry for 43 with
+  no value there, and entries of `vendor-encapsulated-options-space`): the client then gets those. If you need it, put `"csv-format": false`
+  on that entry AND add the definition above, then restart Kea: clients get what they got before, and Kea reports it. **Never add the definition while an entry with no
   value lacks `"csv-format": false`:** Kea refuses the whole file ("no option value specified") and does not start.
 - **Option 43 in several places, some with bytes and some with no value.** The same two steps: `"csv-format": false` on every entry with no
   value, then the definition.
 - **Option 43 used for sub-options in one place and written as bytes in another.** Do not add the definition: with it Kea takes option 43 as
   plain bytes everywhere and no longer appends the sub-options. Keep that server on File over SSH.
-- **Option 43 that your file defines with the type `empty`.** If nothing uses its sub-options, change the type in that definition to `binary`,
-  and restart Kea.
-- **The numbers other than 43.** Kea refuses a definition of them. Keep that server on File over SSH, or write the option as
-  sub-options at the same level: the option itself with no value, and one entry for each sub-option in its own space
-  (`dhcp-agent-options-space` for 82, `cablelabs-client-conf` for 122, `v6-ntp-server-suboptions` for 56).
+- **Option 43 that your file defines with the type `empty`.** If nothing uses its sub-options: first look for an option 43 with no value
+  anywhere in the file, because Kea does not start with a `binary` definition while there is one ("no option value specified"). Give it a
+  value (clients then get that value there), delete it, or put `"csv-format": false` on it. Then change the type in the definition to
+  `binary`, and restart Kea.
+- **A number Kea defines itself** (82 and 122; for IPv6 45, 56, 66, 94, 95 and 96). Kea refuses a definition of it. Keep that server on File
+  over SSH, or write the option as sub-options at the same level: the option itself with no value, and one entry for each sub-option in its
+  own space (`dhcp-agent-options-space` for 82, `cablelabs-client-conf` for 122, `v6-ntp-server-suboptions` for 56).
+- **A number of your own** (224, for example) that your file defines with the type `empty` and an `encapsulate` space. If nothing uses its
+  sub-options, do as for 43 above: first give a value to every entry of that number that has none, delete it, or put `"csv-format": false`
+  on it, then change the type in the definition to `binary`, and restart Kea. Kea then sends the bytes and reports them.
 - **A reservation holds it.** Editing the reservation in Jen keeps the option. Delete the reservation and add it again, or change the file.
 
 **A server with SSH** has one more way: switch it to File over SSH on its Write mode card. The file is not written when it holds a value Kea does not
 report, so nothing is lost. If the file also holds an edit Kea has not loaded, tick the discard box: Jen then takes the file as it is, edit
 included, and says so. Kea runs what the file says from its next restart.
 
-**An unfinished change that cannot be settled for this reason.** The Write mode card shows a second box beside *Settle it now*, and its label
-says what is given up: either the bytes go out of the running Kea and stay in its file, or they are replaced in the file while Kea already
-serves without them. Nothing is sent until you tick it. The same box is in the File over SSH panel. Switching to File over SSH with only the
-discard box ticked ends the unfinished change with nothing sent, and keeps the file.
+**A server in Read-only mode (7.4.3)** takes no change on any page, so switch it to File over SSH first. If the switch ends by saying that Kea shows an option with no value and its file has none there, a value the running Kea serves there is in no file and ends at the next restart, which the next save makes. Where the line says to save the option again, do that on the Options page first (on File over SSH the page writes Kea's file, so it can save an option Kea does not report over its API); where it says the Options page does not save a value there, write it down and put it in Kea's file. With more than one such place, write every value down first: saving the first one restarts Kea.
+
+**An unfinished change that cannot be settled for this reason.** The Write mode card shows a second box above *Settle it now*, and its label says what is given up: either the bytes go out of the running Kea and stay in its file, or they are replaced in the file while Kea usually serves without them already (where it does not, they go out of it too). Where the file on the host was edited by hand and Kea restarted while the change waited, the box alone sends nothing: tick the discard box beside *Settle it now* as well. Every place is named (more than three are also listed). The box is a yes to exactly that: if the waiting change, the running configuration or the places differ when you press the button, nothing is sent and you are asked to open the card again (7.4.3). The same box is in the File over SSH panel. Switching to File over SSH with only the discard box ticked ends the unfinished change with nothing sent, and keeps the file.
+
+**Restoring a revision on File over SSH.** A revision that Jen took from Kea's API has no value where Kea did not report bytes. Where the file
+on the host has bytes at such a place, the restore keeps them and says so. When the file cannot be read, nothing is written.
 
 **"put back without the bytes of option ..."** A change to several servers failed on one, and Jen put the others back over the API. The configuration it put
 back held an option Kea had not reported, so that option is there with no value. Set it again if it had one.
@@ -975,10 +1043,24 @@ nothing, when the servers it would write are no longer the ones the
 preview showed ("You confirmed ..., and Jen would now write ..."),
 when a server's write mode changed, or when its address or
 configuration file changed. "These servers would not take the same
-import" means the servers would end differently: their files differ in a
-client class, a global option, a shared network, a subnet or a
-reservation the file brings (the sentence names each, and the first setting that differs with each server's value). Make them agree,
-or set all but one to Read-only, and preview again.
+import" means the servers would end differently. Jen compares, on every
+server against every other, what the file brings: client classes (and the
+order Kea tries them in), global options, shared networks, subnets and
+reservations, with what an imported subnet takes from its shared network
+and the global level (lifetimes, timers, DDNS and host name settings and
+the like, in the value in force), the options its clients are given, the
+definitions of those options, and what stands under `user-context`. The
+sentence names each, with each server's value and the level it comes from.
+A server set to Read-only is not written and not compared. Make the servers
+agree, or set all but one to Read-only, and preview again.
+
+- Two orders of client classes: put the classes in one order in the
+  `client-classes` list of each server's Kea configuration file and restart
+  Kea there. The arrows on the Client Classes page move a class on every
+  server at once, so they may not bring two orders together.
+- "Jen got no Kea version from ...": Jen needs the version to know what Kea
+  does with a setting the configuration does not state. Check that Kea
+  answers Jen on that server (Settings, Kea, Probe) and preview again.
 
 ### "… answered config-get as the Control Agent, not kea-dhcp4" (v5.28.1)
 

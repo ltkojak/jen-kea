@@ -14,6 +14,7 @@ from flask_login import current_user, login_required
 import jen.models.db as __db
 import jen.models.user as __user
 import jen.services.capabilities as __caps
+import jen.services.dhcp_options as __options
 import jen.services.ha_maintenance as __maint
 import jen.services.investigation_logging as __inv
 import jen.services.kea as __kea
@@ -25,6 +26,7 @@ import jen.services.kea_ha as __ha
 import jen.services.kea_host as __host
 import jen.services.kea_tls as __tls
 import jen.services.packet_health as __packet_health
+import jen.services.unreported_keep as __keep
 import jen.services.write_mode as __write_mode
 from jen import extensions
 from jen.services import config_revisions as __rev
@@ -285,6 +287,7 @@ def servers():
         else:
             s["is_active"] = False
     attention = _end_restart_notes(__changeset.attention(), statuses)
+    waits = __rev.waiting_changes()  # (Q290, PZ) the same answer the Updates line and Health have
     history_allowed = current_user.all_subnets
     history_counts = {s["server"]["id"]: __rev.count(s["server"]["id"]) for s in statuses} if history_allowed else {}
 
@@ -453,6 +456,13 @@ def servers():
         ha_actions=__ha.HA_ACTIONS,
         compare_rows=compare_rows,
         changeset_attention=attention,
+        waiting_unread=__rev.waiting_sentences([w for w in waits if w["state"] == "unreadable"]),
+        gone_servers=[str(w["server_id"]) for w in waits if w["state"] == "removed"],
+        no_dhcp6_card=[
+            str(w["server_id"]) for w in waits if w["service"] == "dhcp6" and w["state"] != "removed" and not w["card"]
+        ],
+        no_dhcp6_card_words=__rev.NO_DHCP6_CARD,
+        superadmin_settles=__rev.A_SUPERADMIN_SETTLES,
         recovery_record_unreadable=current_user.role == "superadmin" and __changeset.note_state() == "malformed",
         # (Q283) {server id: {"dhcp4": row, "dhcp6": row}}: each daemon of a server has a session of its own
         investigation=__inv.by_server(),
@@ -1143,6 +1153,8 @@ def config_history(server_id):
         service=service,
         revisions=revisions,
         hash_words=__rev.HASH_KIND_WORDS,  # (Q228, F4) which kind of hash a row shows
+        ended_prefix=__rev.ENDED_BY_SWITCH,  # (Q290, PC) a row ended on purpose is not one that could not be read
+        superseded_prefix=__rev.SUPERSEDED,  # (Q290, QP) nor is one a restore was placed over
         ipv6_enabled=__kea6.is_ipv6_enabled(),
     )
 
@@ -1160,6 +1172,7 @@ def config_history_detail(server_id, rev_id):
     service = rev["service"]
     rows = []
     is_latest = False
+    unreported = ""  # (Q290, QO) what a revision taken from Kea's API cannot hold the bytes of
     try:
         prev = __rev.previous(rev_id, server_id, service)
         # v5.20.0 (15E) — the diff shows MASKED bodies on both sides;
@@ -1167,6 +1180,8 @@ def config_history_detail(server_id, rev_id):
         # step-up-gated raw download below.
         prev_masked = __rev.canonical(__authoring.redact_secrets(json.loads(prev["config"]))) if prev else ""
         rev_masked = __rev.canonical(__authoring.redact_secrets(json.loads(rev["config"])))
+        if rev["hash_kind"] == "kea":
+            unreported = __keep.named(json.loads(rev["config"]), service)
         rows = _diff_rows(
             __rev.diff(
                 prev_masked,
@@ -1188,6 +1203,11 @@ def config_history_detail(server_id, rev_id):
         is_latest=is_latest,
         can_restore=current_user.is_superadmin and __changeset._transport(server, rev["service"]) != "off",
         can_download_raw=current_user.is_superadmin,
+        ended_prefix=__rev.ENDED_BY_SWITCH,  # (Q290, PC)
+        superseded_prefix=__rev.SUPERSEDED,  # (Q290, QP)
+        # (Q290, QA 3) what the question says about a restart
+        restore_over_api=__changeset._transport(server, service) == "api",
+        unreported=unreported,
     )
 
 
@@ -1389,6 +1409,27 @@ def config_history_restore(server_id, rev_id):
     # (Q219 BI2 e, AD-Q2) the file branch takes the change lock as the api branch does: a restore never runs beside a change, a switch or an import
     try:
         with __changeset.change_lock():
+            # (Q290, PW) a revision of kind `kea` is Kea's `config-get` answer, which says "" for the bytes of some values whether it has none or does not report them: the file as it stands
+            # keeps those it has (`unreported_keep`). A `raw` revision is a file's own content and is written exactly. Before the test, so the document tested is the document written
+            losses, kept_from, kept_sha = [], None, None
+            if rev.get("hash_kind") == "kea":
+                errors: list = []
+                kept_from, kept_sha = __host.read_config_versioned(server, service, errors=errors, capture=False)
+                # (no error and nothing read: the file is not there, or is empty, so it has no bytes to keep)
+                if kept_from is None and errors:
+                    flash(
+                        f"Restore aborted - Jen could not read the configuration file on {server['name']} ({errors[0].rstrip('.')}). This revision was taken from Kea's API, which does "
+                        "not report the bytes of some values, so Jen writes it only with that file in front of it. Nothing was written.",
+                        "error",
+                    )
+                    return back
+                cfg, losses = __keep.keep(cfg, kept_from, service)
+            kept_words = __options.lost_words(losses)
+            kept_note = (
+                f" The bytes of {kept_words} were kept as the file had them: this revision was taken from Kea's API, which does not report them."
+                if losses
+                else ""
+            )
             # Q203 AS2: the material-before-reference preflight every other writer of a control socket runs - a revision that names Jen's certificate files is refused while they are absent,
             # and not restarted into a config the daemon cannot load.
             tls_paths = __authoring.referenced_tls_paths(cfg, __tls.remote_tls_paths(service))
@@ -1417,6 +1458,15 @@ def config_history_restore(server_id, rev_id):
                 expect, before_cfg = latest["sha256"], json.loads(latest["config"])
             else:
                 before_cfg, expect = __host.read_config_versioned(server, service)
+            conflict = (
+                f"The Kea config on {server['name']} changed since this page loaded — restore was NOT applied. "
+                "Reload and try again."
+            )
+            # (Q290, PW) the kept values are the file's as it was read above: the write is over that file or it is not made. (A host whose helper no longer answers a raw digest answers a
+            # sentinel, which is not comparable with a recorded one: `apply_config` judges that itself)
+            if kept_sha and expect != kept_sha and not str(kept_sha).startswith("canonical:"):
+                flash(conflict, "error")
+                return back
             # (Q288, MQ) a raised write is a result, as in a change set: the file is asked what it holds
             res = __changeset._safe(
                 __host.apply_config,
@@ -1434,11 +1484,7 @@ def config_history_restore(server_id, rev_id):
                     return back
                 res = {"ok": True}
             if res.get("code") == "conflict":
-                flash(
-                    f"The Kea config on {server['name']} changed since this page loaded — restore was NOT applied. "
-                    "Reload and try again.",
-                    "error",
-                )
+                flash(conflict, "error")
                 return back
             if not res.get("ok"):
                 flash(f"Restore failed on {server['name']}: {res.get('detail') or 'unknown error'}", "error")
@@ -1448,7 +1494,7 @@ def config_history_restore(server_id, rev_id):
             if restart.get("waited"):
                 flash(__host.waited_sentence(server["name"], f"kea-{service}", restart["waited"]), "warning")
             if restart["ok"]:
-                flash(f"Restored revision #{rev_id} to {server['name']} and restarted Kea.", "success")
+                flash(f"Restored revision #{rev_id} to {server['name']} and restarted Kea.{kept_note}", "success")
                 # Q203 AS2: a restart that worked ends an earlier restore's unproved restart of THIS daemon
                 __changeset.resolve_attention(server_id, service, categories=("config-restart-failed",))
             else:
@@ -1463,10 +1509,15 @@ def config_history_restore(server_id, rev_id):
                 )
                 flash(
                     f"Restored revision #{rev_id} to {server['name']} — restart Kea manually ({restart.get('detail') or ''})."
-                    + ("" if stored else " Jen could not record that the daemon is unproved; check it on the host."),
+                    + ("" if stored else " Jen could not record that the daemon is unproved; check it on the host.")
+                    + kept_note,
                     "warning",
                 )
-            __user.audit("RESTORE_KEA_CONFIG", server["name"], f"service={service} revision={rev_id}")
+            __user.audit(
+                "RESTORE_KEA_CONFIG",
+                server["name"],
+                f"service={service} revision={rev_id}" + (f"; kept the file's bytes of {kept_words}" if losses else ""),
+            )
             return back
     except __changeset.ChangeBusy:
         flash(__changeset.BUSY_SENTENCE[:1].upper() + __changeset.BUSY_SENTENCE[1:] + ".", "error")

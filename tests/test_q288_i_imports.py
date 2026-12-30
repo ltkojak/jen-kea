@@ -177,8 +177,10 @@ class TestComparingTwoConfigurations:
         empty = {"Dhcp4": {}}
         origs, after = [empty, empty], [plain, written_out]
         paths = frozenset({"client-classes[].valid-lifetime"})
-        assert import_compare.differences(origs, after, plain, "dhcp4", [None, paths]) == []
+        assert import_compare.differences(origs, after, plain, "dhcp4", [paths, paths]) == []
         assert import_compare.differences(origs, after, plain, "dhcp4", [None, None]) != []
+        # (Q290) the server whose version is not known passes nothing: the key is not taken for a default on its side
+        assert import_compare.differences(origs, after, plain, "dhcp4", [None, paths]) != []
 
     def test_LJ_a_subnet_in_another_network_is_a_difference(self):
         inside = {"Dhcp4": {"shared-networks": [{"name": "n", "subnet4": [{"id": 1, "subnet": "10.0.0.0/24"}]}]}}

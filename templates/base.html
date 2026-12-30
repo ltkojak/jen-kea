@@ -1430,7 +1430,7 @@ window.jenDialog = (function() {
     <div style="background:color-mix(in srgb, var(--warning) 18%, transparent);border:1px solid var(--warning);border-radius:var(--radius);
                 padding:10px 16px;margin-bottom:12px;font-size:13px;">
         {{ icon("triangle-alert") }} <strong>Kea host helper not installed</strong> on {{ kea_legacy_hosts | join(', ') }} —
-        Jen is using the legacy root <code>python3</code> path for {{ 'them' if kea_legacy_hosts|length > 1 else 'it' }}.
+        Jen falls back to the legacy root <code>python3</code> path for {{ 'them' if kea_legacy_hosts|length > 1 else 'it' }}, which works only where that sudoers grant exists.
         <a href="/settings/kea#kea-ssh">Settings &rarr; Kea &rarr; SSH</a>.
     </div>
     {% endif %}

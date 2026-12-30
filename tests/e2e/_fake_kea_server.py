@@ -239,6 +239,11 @@ class StatefulKeaServer:
         self.received: list[tuple] = []  # (Q252) (command, arguments) of every command, in order
         self.on_command = None  # (Q252) callable(fake, command, arguments)
         self.pid = 8  # (Q251) what `status-get` answers; a restart is a new process
+        # (Q290) `status-get` as Kea answers it (`pass/q290/k/FACTS.md` F7): `uptime` from the start, `reload` from the last configuration the daemon TOOK - its start, a `config-set`
+        # it accepted, a second client's set - and from nothing else. A fake that answered `reload` 60 for ever said nobody had committed since a minute ago, whatever had happened
+        self.clock = time.time
+        self.started_at = self.clock() - 60
+        self.committed_at = self.started_at
         self.write_fails = None
         self.test_fails = None
         self.expand = None  # callable(section) -> section: what the daemon runs after `config-set` (Kea writes its defaults out: docs/ARCHITECTURE.md 3.17, row 08)
@@ -272,18 +277,28 @@ class StatefulKeaServer:
             self.good = None
             self.stopped = False
             self.pid += 1
+            self.started_at = self.committed_at = self.clock()
 
     def set_running(self, section: dict):
         """A second client's `config-set` (a hand edit on the daemon), without going through the wire."""
         with self.lock:
             self.running = copy.deepcopy(section)
             self.good = None
+            self.committed_at = self.clock()
 
     def _answer(self, command: str, arguments: dict) -> dict:
         if command == "version-get":
             return {"result": 0, "text": self.version, "arguments": {"extended": self.version}}
         if command == "status-get":
-            return {"result": 0, "arguments": {"pid": self.pid, "uptime": 60, "reload": 60}}
+            now = self.clock()
+            return {
+                "result": 0,
+                "arguments": {
+                    "pid": self.pid,
+                    "uptime": int(now - self.started_at),
+                    "reload": int(now - self.committed_at),
+                },
+            }
         if command == "config-get":
             args = {} if self.no_service_key else {self.key: copy.deepcopy(self.running)}
             if not self.no_digest:
@@ -327,6 +342,7 @@ class StatefulKeaServer:
             self.running = document
             self.good = None
             self.lease_manager = True
+            self.committed_at = self.clock()
             return {"result": 0, "text": "Configuration successful.", "arguments": {"hash": self.digest()}}
         if command == "config-write":
             if self.write_fails:

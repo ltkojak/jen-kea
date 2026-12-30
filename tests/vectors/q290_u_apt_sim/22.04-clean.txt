@@ -1,0 +1,161 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+The following additional packages will be installed:
+  galera-4 gawk iproute2 libatm1 libbpf0 libcap2-bin libcgi-fast-perl
+  libcgi-pm-perl libclone-perl libconfig-inifiles-perl libdbd-mysql-perl
+  libdbi-perl libelf1 libencode-locale-perl libfcgi-bin libfcgi-perl
+  libfcgi0ldbl libgdbm-compat4 libgdbm6 libhtml-parser-perl
+  libhtml-tagset-perl libhtml-template-perl libhttp-date-perl
+  libhttp-message-perl libio-html-perl liblwp-mediatypes-perl libmariadb3
+  libmnl0 libmpfr6 libmysqlclient21 libnuma1 libpam-cap libperl5.34 libpopt0
+  libreadline8 libsigsegv2 libsnappy1v5 libterm-readkey-perl libtimedate-perl
+  liburi-perl liburing2 libwrap0 libxtables12 lsof mariadb-client-10.6
+  mariadb-client-core-10.6 mariadb-common mariadb-server-10.6
+  mariadb-server-core-10.6 mysql-common netbase perl perl-base
+  perl-modules-5.34 psmisc readline-common rsync socat
+Suggested packages:
+  gawk-doc iproute2-doc libmldbm-perl libnet-daemon-perl libsql-statement-perl
+  gdbm-l10n libdata-dump-perl libipc-sharedcache-perl libbusiness-isbn-perl
+  libwww-perl mailx mariadb-test netcat-openbsd perl-doc
+  libterm-readline-gnu-perl | libterm-readline-perl-perl make
+  libtap-harness-archive-perl readline-doc openssh-client openssh-server
+  python3 python3-braceexpand
+The following packages will be REMOVED:
+  default-mysql-client-core mysql-client-core-8.0
+The following NEW packages will be installed:
+  galera-4 gawk iproute2 libatm1 libbpf0 libcap2-bin libcgi-fast-perl
+  libcgi-pm-perl libclone-perl libconfig-inifiles-perl libdbd-mysql-perl
+  libdbi-perl libelf1 libencode-locale-perl libfcgi-bin libfcgi-perl
+  libfcgi0ldbl libgdbm-compat4 libgdbm6 libhtml-parser-perl
+  libhtml-tagset-perl libhtml-template-perl libhttp-date-perl
+  libhttp-message-perl libio-html-perl liblwp-mediatypes-perl libmariadb3
+  libmnl0 libmpfr6 libmysqlclient21 libnuma1 libpam-cap libperl5.34 libpopt0
+  libreadline8 libsigsegv2 libsnappy1v5 libterm-readkey-perl libtimedate-perl
+  liburi-perl liburing2 libwrap0 libxtables12 lsof mariadb-client-10.6
+  mariadb-client-core-10.6 mariadb-common mariadb-server mariadb-server-10.6
+  mariadb-server-core-10.6 mysql-common netbase perl perl-modules-5.34 psmisc
+  readline-common rsync socat
+The following packages will be upgraded:
+  perl-base
+1 upgraded, 58 newly installed, 2 to remove and 7 not upgraded.
+Inst perl-base [5.34.0-3ubuntu1.11] (5.34.0-3ubuntu1.13 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Conf perl-base (5.34.0-3ubuntu1.13 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Remv default-mysql-client-core [1.0.8]
+Remv mysql-client-core-8.0 [8.0.46-0ubuntu0.22.04.6]
+Inst libpopt0 (1.18-3ubuntu0.22.04.1 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Inst rsync (3.2.8-0ubuntu0.22.04.2 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Inst libmpfr6 (4.1.0-3build3 Ubuntu:22.04/jammy [amd64])
+Inst readline-common (8.1.2-1 Ubuntu:22.04/jammy [all])
+Inst libreadline8 (8.1.2-1 Ubuntu:22.04/jammy [amd64])
+Inst libsigsegv2 (2.13-1ubuntu3 Ubuntu:22.04/jammy [amd64])
+Conf libmpfr6 (4.1.0-3build3 Ubuntu:22.04/jammy [amd64])
+Conf readline-common (8.1.2-1 Ubuntu:22.04/jammy [all])
+Conf libreadline8 (8.1.2-1 Ubuntu:22.04/jammy [amd64])
+Conf libsigsegv2 (2.13-1ubuntu3 Ubuntu:22.04/jammy [amd64])
+Inst gawk (1:5.1.0-1ubuntu0.2 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Inst mysql-common (5.8+1.0.8 Ubuntu:22.04/jammy [all])
+Inst mariadb-common (1:10.6.23-0ubuntu0.22.04.1 Ubuntu:22.04/jammy-updates [all])
+Inst galera-4 (26.4.9-1build1 Ubuntu:22.04/jammy [amd64])
+Inst libelf1 (0.186-1ubuntu0.2 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Inst libbpf0 (1:0.5.0-1ubuntu22.04.2 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Inst libmnl0 (1.0.4-3build2 Ubuntu:22.04/jammy [amd64])
+Inst libxtables12 (1.8.7-1ubuntu5.2 Ubuntu:22.04/jammy-updates [amd64])
+Inst libcap2-bin (1:2.44-1ubuntu0.22.04.3 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Inst iproute2 (5.15.0-1ubuntu2.2 Ubuntu:22.04/jammy-updates [amd64])
+Inst perl-modules-5.34 (5.34.0-3ubuntu1.13 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [all])
+Inst libgdbm6 (1.23-1 Ubuntu:22.04/jammy [amd64])
+Inst libgdbm-compat4 (1.23-1 Ubuntu:22.04/jammy [amd64])
+Inst libperl5.34 (5.34.0-3ubuntu1.13 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Inst perl (5.34.0-3ubuntu1.13 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Inst libdbi-perl (1.643-3ubuntu0.6 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Inst lsof (4.93.2+dfsg-1.1build2 Ubuntu:22.04/jammy [amd64])
+Inst libconfig-inifiles-perl (3.000003-1ubuntu0.1 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [all])
+Inst libmariadb3 (1:10.6.23-0ubuntu0.22.04.1 Ubuntu:22.04/jammy-updates [amd64])
+Inst mariadb-client-core-10.6 (1:10.6.23-0ubuntu0.22.04.1 Ubuntu:22.04/jammy-updates [amd64])
+Inst mariadb-client-10.6 (1:10.6.23-0ubuntu0.22.04.1 Ubuntu:22.04/jammy-updates [amd64])
+Inst libnuma1 (2.0.14-3ubuntu2 Ubuntu:22.04/jammy [amd64])
+Inst libsnappy1v5 (1.1.8-1build3 Ubuntu:22.04/jammy [amd64])
+Inst liburing2 (2.1-2build1 Ubuntu:22.04/jammy [amd64])
+Inst mariadb-server-core-10.6 (1:10.6.23-0ubuntu0.22.04.1 Ubuntu:22.04/jammy-updates [amd64])
+Inst psmisc (23.4-2build3 Ubuntu:22.04/jammy [amd64])
+Inst libwrap0 (7.6.q-31build2 Ubuntu:22.04/jammy [amd64])
+Inst socat (1.7.4.1-3ubuntu4 Ubuntu:22.04/jammy [amd64])
+Conf mysql-common (5.8+1.0.8 Ubuntu:22.04/jammy [all])
+Conf mariadb-common (1:10.6.23-0ubuntu0.22.04.1 Ubuntu:22.04/jammy-updates [all])
+Inst mariadb-server-10.6 (1:10.6.23-0ubuntu0.22.04.1 Ubuntu:22.04/jammy-updates [amd64])
+Inst libatm1 (1:2.5.1-4build2 Ubuntu:22.04/jammy [amd64])
+Inst libpam-cap (1:2.44-1ubuntu0.22.04.3 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Inst netbase (6.3 Ubuntu:22.04/jammy [all])
+Inst libhtml-tagset-perl (3.20-4 Ubuntu:22.04/jammy [all])
+Inst liburi-perl (5.10-1 Ubuntu:22.04/jammy [all])
+Inst libhtml-parser-perl (3.76-1ubuntu0.1 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Inst libcgi-pm-perl (4.54-1 Ubuntu:22.04/jammy [all])
+Inst libfcgi0ldbl (2.4.2-2ubuntu0.1 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Inst libfcgi-perl (0.82+ds-1build1 Ubuntu:22.04/jammy [amd64])
+Inst libcgi-fast-perl (1:2.15-1 Ubuntu:22.04/jammy [all])
+Inst libclone-perl (0.45-1build3 Ubuntu:22.04/jammy [amd64])
+Inst libmysqlclient21 (8.0.46-0ubuntu0.22.04.6 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Inst libdbd-mysql-perl (4.050-5ubuntu0.22.04.1 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Inst libencode-locale-perl (1.05-1.1 Ubuntu:22.04/jammy [all])
+Inst libfcgi-bin (2.4.2-2ubuntu0.1 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Inst libhtml-template-perl (2.97-1.1 Ubuntu:22.04/jammy [all])
+Inst libtimedate-perl (2.3300-2 Ubuntu:22.04/jammy [all])
+Inst libhttp-date-perl (6.05-1ubuntu0.1 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [all])
+Inst libio-html-perl (1.004-2 Ubuntu:22.04/jammy [all])
+Inst liblwp-mediatypes-perl (6.04-1 Ubuntu:22.04/jammy [all])
+Inst libhttp-message-perl (6.36-1 Ubuntu:22.04/jammy [all])
+Inst libterm-readkey-perl (2.38-1build4 Ubuntu:22.04/jammy [amd64])
+Inst mariadb-server (1:10.6.23-0ubuntu0.22.04.1 Ubuntu:22.04/jammy-updates [all])
+Conf libpopt0 (1.18-3ubuntu0.22.04.1 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Conf rsync (3.2.8-0ubuntu0.22.04.2 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Conf gawk (1:5.1.0-1ubuntu0.2 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Conf galera-4 (26.4.9-1build1 Ubuntu:22.04/jammy [amd64])
+Conf libelf1 (0.186-1ubuntu0.2 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Conf libbpf0 (1:0.5.0-1ubuntu22.04.2 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Conf libmnl0 (1.0.4-3build2 Ubuntu:22.04/jammy [amd64])
+Conf libxtables12 (1.8.7-1ubuntu5.2 Ubuntu:22.04/jammy-updates [amd64])
+Conf libcap2-bin (1:2.44-1ubuntu0.22.04.3 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Conf iproute2 (5.15.0-1ubuntu2.2 Ubuntu:22.04/jammy-updates [amd64])
+Conf perl-modules-5.34 (5.34.0-3ubuntu1.13 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [all])
+Conf libgdbm6 (1.23-1 Ubuntu:22.04/jammy [amd64])
+Conf libgdbm-compat4 (1.23-1 Ubuntu:22.04/jammy [amd64])
+Conf libperl5.34 (5.34.0-3ubuntu1.13 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Conf perl (5.34.0-3ubuntu1.13 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Conf libdbi-perl (1.643-3ubuntu0.6 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Conf lsof (4.93.2+dfsg-1.1build2 Ubuntu:22.04/jammy [amd64])
+Conf libconfig-inifiles-perl (3.000003-1ubuntu0.1 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [all])
+Conf libmariadb3 (1:10.6.23-0ubuntu0.22.04.1 Ubuntu:22.04/jammy-updates [amd64])
+Conf mariadb-client-core-10.6 (1:10.6.23-0ubuntu0.22.04.1 Ubuntu:22.04/jammy-updates [amd64])
+Conf mariadb-client-10.6 (1:10.6.23-0ubuntu0.22.04.1 Ubuntu:22.04/jammy-updates [amd64])
+Conf libnuma1 (2.0.14-3ubuntu2 Ubuntu:22.04/jammy [amd64])
+Conf libsnappy1v5 (1.1.8-1build3 Ubuntu:22.04/jammy [amd64])
+Conf liburing2 (2.1-2build1 Ubuntu:22.04/jammy [amd64])
+Conf mariadb-server-core-10.6 (1:10.6.23-0ubuntu0.22.04.1 Ubuntu:22.04/jammy-updates [amd64])
+Conf psmisc (23.4-2build3 Ubuntu:22.04/jammy [amd64])
+Conf libwrap0 (7.6.q-31build2 Ubuntu:22.04/jammy [amd64])
+Conf socat (1.7.4.1-3ubuntu4 Ubuntu:22.04/jammy [amd64])
+Conf mariadb-server-10.6 (1:10.6.23-0ubuntu0.22.04.1 Ubuntu:22.04/jammy-updates [amd64])
+Conf libatm1 (1:2.5.1-4build2 Ubuntu:22.04/jammy [amd64])
+Conf libpam-cap (1:2.44-1ubuntu0.22.04.3 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Conf netbase (6.3 Ubuntu:22.04/jammy [all])
+Conf libhtml-tagset-perl (3.20-4 Ubuntu:22.04/jammy [all])
+Conf liburi-perl (5.10-1 Ubuntu:22.04/jammy [all])
+Conf libhtml-parser-perl (3.76-1ubuntu0.1 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Conf libcgi-pm-perl (4.54-1 Ubuntu:22.04/jammy [all])
+Conf libfcgi0ldbl (2.4.2-2ubuntu0.1 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Conf libfcgi-perl (0.82+ds-1build1 Ubuntu:22.04/jammy [amd64])
+Conf libcgi-fast-perl (1:2.15-1 Ubuntu:22.04/jammy [all])
+Conf libclone-perl (0.45-1build3 Ubuntu:22.04/jammy [amd64])
+Conf libmysqlclient21 (8.0.46-0ubuntu0.22.04.6 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Conf libdbd-mysql-perl (4.050-5ubuntu0.22.04.1 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Conf libencode-locale-perl (1.05-1.1 Ubuntu:22.04/jammy [all])
+Conf libfcgi-bin (2.4.2-2ubuntu0.1 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Conf libhtml-template-perl (2.97-1.1 Ubuntu:22.04/jammy [all])
+Conf libtimedate-perl (2.3300-2 Ubuntu:22.04/jammy [all])
+Conf libhttp-date-perl (6.05-1ubuntu0.1 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [all])
+Conf libio-html-perl (1.004-2 Ubuntu:22.04/jammy [all])
+Conf liblwp-mediatypes-perl (6.04-1 Ubuntu:22.04/jammy [all])
+Conf libhttp-message-perl (6.36-1 Ubuntu:22.04/jammy [all])
+Conf libterm-readkey-perl (2.38-1build4 Ubuntu:22.04/jammy [amd64])
+Conf mariadb-server (1:10.6.23-0ubuntu0.22.04.1 Ubuntu:22.04/jammy-updates [all])

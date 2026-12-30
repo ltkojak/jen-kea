@@ -1,0 +1,205 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+The following additional packages will be installed:
+  adduser galera-4 gawk iproute2 krb5-locales libatm1t64 libbpf1 libcap2-bin
+  libcgi-fast-perl libcgi-pm-perl libclone-perl libconfig-inifiles-perl
+  libdbd-mysql-perl libdbi-perl libelf1t64 libencode-locale-perl libfcgi-bin
+  libfcgi-perl libfcgi0t64 libgdbm-compat4t64 libgdbm6t64 libgpm2
+  libgssapi-krb5-2 libhtml-parser-perl libhtml-tagset-perl
+  libhtml-template-perl libhttp-date-perl libhttp-message-perl libio-html-perl
+  libk5crypto3 libkeyutils1 libkrb5-3 libkrb5support0 liblwp-mediatypes-perl
+  liblzo2-2 libmariadb3 libmnl0 libmpfr6 libmysqlclient21 libncurses6 libnuma1
+  libpam-cap libperl5.38t64 libpopt0 libreadline8t64 libsigsegv2 libsnappy1v5
+  libterm-readkey-perl libtimedate-perl libtirpc-common libtirpc3t64
+  liburi-perl liburing2 libwrap0 libxtables12 lsof mariadb-client
+  mariadb-client-core mariadb-common mariadb-plugin-provider-bzip2
+  mariadb-plugin-provider-lz4 mariadb-plugin-provider-lzma
+  mariadb-plugin-provider-lzo mariadb-plugin-provider-snappy
+  mariadb-server-core mysql-common netbase perl perl-base perl-modules-5.38
+  psmisc pv readline-common rsync socat
+Suggested packages:
+  liblocale-gettext-perl cron quota ecryptfs-utils gawk-doc iproute2-doc
+  python3:any libmldbm-perl libnet-daemon-perl libsql-statement-perl gdbm-l10n
+  gpm krb5-doc krb5-user libdata-dump-perl libipc-sharedcache-perl
+  libio-compress-brotli-perl libbusiness-isbn-perl libregexp-ipv6-perl
+  libwww-perl mailx mariadb-test netcat-openbsd perl-doc
+  libterm-readline-gnu-perl | libterm-readline-perl-perl make
+  libtap-harness-archive-perl doc-base readline-doc openssh-client
+  openssh-server python3 python3-braceexpand
+The following packages will be REMOVED:
+  default-mysql-client-core mysql-client-core-8.0
+The following NEW packages will be installed:
+  adduser galera-4 gawk iproute2 krb5-locales libatm1t64 libbpf1 libcap2-bin
+  libcgi-fast-perl libcgi-pm-perl libclone-perl libconfig-inifiles-perl
+  libdbd-mysql-perl libdbi-perl libelf1t64 libencode-locale-perl libfcgi-bin
+  libfcgi-perl libfcgi0t64 libgdbm-compat4t64 libgdbm6t64 libgpm2
+  libgssapi-krb5-2 libhtml-parser-perl libhtml-tagset-perl
+  libhtml-template-perl libhttp-date-perl libhttp-message-perl libio-html-perl
+  libk5crypto3 libkeyutils1 libkrb5-3 libkrb5support0 liblwp-mediatypes-perl
+  liblzo2-2 libmariadb3 libmnl0 libmpfr6 libmysqlclient21 libncurses6 libnuma1
+  libpam-cap libperl5.38t64 libpopt0 libreadline8t64 libsigsegv2 libsnappy1v5
+  libterm-readkey-perl libtimedate-perl libtirpc-common libtirpc3t64
+  liburi-perl liburing2 libwrap0 libxtables12 lsof mariadb-client
+  mariadb-client-core mariadb-common mariadb-plugin-provider-bzip2
+  mariadb-plugin-provider-lz4 mariadb-plugin-provider-lzma
+  mariadb-plugin-provider-lzo mariadb-plugin-provider-snappy mariadb-server
+  mariadb-server-core mysql-common netbase perl perl-modules-5.38 psmisc pv
+  readline-common rsync socat
+The following packages will be upgraded:
+  perl-base
+1 upgraded, 75 newly installed, 2 to remove and 5 not upgraded.
+Inst perl-base [5.38.2-3.2ubuntu0.7] (5.38.2-3.2ubuntu0.9 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf perl-base (5.38.2-3.2ubuntu0.9 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Remv default-mysql-client-core [1.1.0build1]
+Remv mysql-client-core-8.0 [8.0.46-0ubuntu0.24.04.6]
+Inst libpopt0 (1.19+dfsg-1ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst rsync (3.2.8-0ubuntu0.24.04.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst adduser (3.137ubuntu1 Ubuntu:24.04/noble [all])
+Conf adduser (3.137ubuntu1 Ubuntu:24.04/noble [all])
+Inst galera-4 (26.4.16-2build4 Ubuntu:24.04/noble [amd64])
+Inst libmpfr6 (4.2.1-1build1.1 Ubuntu:24.04/noble-updates [amd64])
+Inst readline-common (8.2-4build1 Ubuntu:24.04/noble [all])
+Inst libreadline8t64 (8.2-4build1 Ubuntu:24.04/noble [amd64])
+Inst libsigsegv2 (2.14-1ubuntu2 Ubuntu:24.04/noble [amd64])
+Conf libmpfr6 (4.2.1-1build1.1 Ubuntu:24.04/noble-updates [amd64])
+Conf readline-common (8.2-4build1 Ubuntu:24.04/noble [all])
+Conf libreadline8t64 (8.2-4build1 Ubuntu:24.04/noble [amd64])
+Conf libsigsegv2 (2.14-1ubuntu2 Ubuntu:24.04/noble [amd64])
+Inst gawk (1:5.2.1-2ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst mysql-common (5.8+1.1.0build1 Ubuntu:24.04/noble [all])
+Inst mariadb-common (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [all])
+Inst libelf1t64 (0.190-1.1ubuntu0.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libbpf1 (1:1.3.0-2ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libmnl0 (1.0.5-2build1 Ubuntu:24.04/noble [amd64])
+Inst libxtables12 (1.8.10-3ubuntu2 Ubuntu:24.04/noble [amd64])
+Inst libcap2-bin (1:2.66-5ubuntu2.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst iproute2 (6.1.0-1ubuntu6.4 Ubuntu:24.04/noble-updates [amd64])
+Inst perl-modules-5.38 (5.38.2-3.2ubuntu0.9 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst libgdbm6t64 (1.23-5.1build1 Ubuntu:24.04/noble [amd64])
+Inst libgdbm-compat4t64 (1.23-5.1build1 Ubuntu:24.04/noble [amd64])
+Inst libperl5.38t64 (5.38.2-3.2ubuntu0.9 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst perl (5.38.2-3.2ubuntu0.9 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libdbi-perl (1.643-4ubuntu0.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libkrb5support0 (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libk5crypto3 (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libkeyutils1 (1.6.3-3build1 Ubuntu:24.04/noble [amd64])
+Inst libkrb5-3 (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libgssapi-krb5-2 (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libtirpc-common (1.3.4+ds-1.1build1 Ubuntu:24.04/noble [all])
+Inst libtirpc3t64 (1.3.4+ds-1.1build1 Ubuntu:24.04/noble [amd64])
+Inst lsof (4.95.0-1build3 Ubuntu:24.04/noble [amd64])
+Inst libconfig-inifiles-perl (3.000003-2ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst libmariadb3 (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Inst libncurses6 (6.4+20240113-1ubuntu2.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst mariadb-client-core (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Inst mariadb-client (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Inst libnuma1 (2.0.18-1ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Inst liburing2 (2.5-1build1 Ubuntu:24.04/noble [amd64])
+Inst mariadb-server-core (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Inst psmisc (23.7-1build1 Ubuntu:24.04/noble [amd64])
+Inst libwrap0 (7.6.q-33 Ubuntu:24.04/noble [amd64])
+Inst socat (1.8.0.0-4ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf mysql-common (5.8+1.1.0build1 Ubuntu:24.04/noble [all])
+Conf mariadb-common (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [all])
+Inst mariadb-server (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Inst krb5-locales (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst libatm1t64 (1:2.5.1-5.1build1 Ubuntu:24.04/noble [amd64])
+Inst libpam-cap (1:2.66-5ubuntu2.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst netbase (6.4 Ubuntu:24.04/noble [all])
+Inst libgpm2 (1.20.7-11 Ubuntu:24.04/noble [amd64])
+Inst libhtml-tagset-perl (3.20-6 Ubuntu:24.04/noble [all])
+Inst liburi-perl (5.27-1 Ubuntu:24.04/noble [all])
+Inst libhtml-parser-perl (3.81-1ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libcgi-pm-perl (4.63-1 Ubuntu:24.04/noble [all])
+Inst libfcgi0t64 (2.4.2-2.1ubuntu0.24.04.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libfcgi-perl (0.82+ds-3build2 Ubuntu:24.04/noble [amd64])
+Inst libcgi-fast-perl (1:2.17-1 Ubuntu:24.04/noble [all])
+Inst libclone-perl (0.46-1build3 Ubuntu:24.04/noble [amd64])
+Inst libmysqlclient21 (8.0.46-0ubuntu0.24.04.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libdbd-mysql-perl (4.052-1ubuntu3 Ubuntu:24.04/noble [amd64])
+Inst libencode-locale-perl (1.05-3 Ubuntu:24.04/noble [all])
+Inst libfcgi-bin (2.4.2-2.1ubuntu0.24.04.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libhtml-template-perl (2.97-2 Ubuntu:24.04/noble [all])
+Inst libtimedate-perl (2.3300-2 Ubuntu:24.04/noble [all])
+Inst libhttp-date-perl (6.06-1ubuntu0.24.04.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst libio-html-perl (1.004-3 Ubuntu:24.04/noble [all])
+Inst liblwp-mediatypes-perl (6.04-2 Ubuntu:24.04/noble [all])
+Inst libhttp-message-perl (6.45-1ubuntu1 Ubuntu:24.04/noble [all])
+Inst liblzo2-2 (2.10-2build4 Ubuntu:24.04/noble [amd64])
+Inst libterm-readkey-perl (2.38-2build4 Ubuntu:24.04/noble [amd64])
+Inst mariadb-plugin-provider-bzip2 (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Inst mariadb-plugin-provider-lz4 (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Inst mariadb-plugin-provider-lzma (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Inst mariadb-plugin-provider-lzo (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Inst libsnappy1v5 (1.1.10-1build1 Ubuntu:24.04/noble [amd64])
+Inst mariadb-plugin-provider-snappy (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Inst pv (1.8.5-2build1 Ubuntu:24.04/noble [amd64])
+Conf libpopt0 (1.19+dfsg-1ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf rsync (3.2.8-0ubuntu0.24.04.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf galera-4 (26.4.16-2build4 Ubuntu:24.04/noble [amd64])
+Conf gawk (1:5.2.1-2ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libelf1t64 (0.190-1.1ubuntu0.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libbpf1 (1:1.3.0-2ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libmnl0 (1.0.5-2build1 Ubuntu:24.04/noble [amd64])
+Conf libxtables12 (1.8.10-3ubuntu2 Ubuntu:24.04/noble [amd64])
+Conf libcap2-bin (1:2.66-5ubuntu2.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf iproute2 (6.1.0-1ubuntu6.4 Ubuntu:24.04/noble-updates [amd64])
+Conf perl-modules-5.38 (5.38.2-3.2ubuntu0.9 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf libgdbm6t64 (1.23-5.1build1 Ubuntu:24.04/noble [amd64])
+Conf libgdbm-compat4t64 (1.23-5.1build1 Ubuntu:24.04/noble [amd64])
+Conf libperl5.38t64 (5.38.2-3.2ubuntu0.9 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf perl (5.38.2-3.2ubuntu0.9 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libdbi-perl (1.643-4ubuntu0.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libkrb5support0 (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libk5crypto3 (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libkeyutils1 (1.6.3-3build1 Ubuntu:24.04/noble [amd64])
+Conf libkrb5-3 (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libgssapi-krb5-2 (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libtirpc-common (1.3.4+ds-1.1build1 Ubuntu:24.04/noble [all])
+Conf libtirpc3t64 (1.3.4+ds-1.1build1 Ubuntu:24.04/noble [amd64])
+Conf lsof (4.95.0-1build3 Ubuntu:24.04/noble [amd64])
+Conf libconfig-inifiles-perl (3.000003-2ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf libmariadb3 (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Conf libncurses6 (6.4+20240113-1ubuntu2.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf mariadb-client-core (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Conf mariadb-client (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Conf libnuma1 (2.0.18-1ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Conf liburing2 (2.5-1build1 Ubuntu:24.04/noble [amd64])
+Conf mariadb-server-core (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Conf psmisc (23.7-1build1 Ubuntu:24.04/noble [amd64])
+Conf libwrap0 (7.6.q-33 Ubuntu:24.04/noble [amd64])
+Conf socat (1.8.0.0-4ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf mariadb-server (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Conf krb5-locales (1.20.1-6ubuntu2.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf libatm1t64 (1:2.5.1-5.1build1 Ubuntu:24.04/noble [amd64])
+Conf libpam-cap (1:2.66-5ubuntu2.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf netbase (6.4 Ubuntu:24.04/noble [all])
+Conf libgpm2 (1.20.7-11 Ubuntu:24.04/noble [amd64])
+Conf libhtml-tagset-perl (3.20-6 Ubuntu:24.04/noble [all])
+Conf liburi-perl (5.27-1 Ubuntu:24.04/noble [all])
+Conf libhtml-parser-perl (3.81-1ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libcgi-pm-perl (4.63-1 Ubuntu:24.04/noble [all])
+Conf libfcgi0t64 (2.4.2-2.1ubuntu0.24.04.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libfcgi-perl (0.82+ds-3build2 Ubuntu:24.04/noble [amd64])
+Conf libcgi-fast-perl (1:2.17-1 Ubuntu:24.04/noble [all])
+Conf libclone-perl (0.46-1build3 Ubuntu:24.04/noble [amd64])
+Conf libmysqlclient21 (8.0.46-0ubuntu0.24.04.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libdbd-mysql-perl (4.052-1ubuntu3 Ubuntu:24.04/noble [amd64])
+Conf libencode-locale-perl (1.05-3 Ubuntu:24.04/noble [all])
+Conf libfcgi-bin (2.4.2-2.1ubuntu0.24.04.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libhtml-template-perl (2.97-2 Ubuntu:24.04/noble [all])
+Conf libtimedate-perl (2.3300-2 Ubuntu:24.04/noble [all])
+Conf libhttp-date-perl (6.06-1ubuntu0.24.04.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf libio-html-perl (1.004-3 Ubuntu:24.04/noble [all])
+Conf liblwp-mediatypes-perl (6.04-2 Ubuntu:24.04/noble [all])
+Conf libhttp-message-perl (6.45-1ubuntu1 Ubuntu:24.04/noble [all])
+Conf liblzo2-2 (2.10-2build4 Ubuntu:24.04/noble [amd64])
+Conf libterm-readkey-perl (2.38-2build4 Ubuntu:24.04/noble [amd64])
+Conf mariadb-plugin-provider-bzip2 (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Conf mariadb-plugin-provider-lz4 (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Conf mariadb-plugin-provider-lzma (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Conf mariadb-plugin-provider-lzo (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Conf libsnappy1v5 (1.1.10-1build1 Ubuntu:24.04/noble [amd64])
+Conf mariadb-plugin-provider-snappy (1:10.11.14-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates [amd64])
+Conf pv (1.8.5-2build1 Ubuntu:24.04/noble [amd64])

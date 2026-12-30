@@ -1137,8 +1137,11 @@ _RECOVERY_WORDS = {
 
 def _direct_socket_recovery(ctx) -> Check:
     """v5.69.0-beta.18 (Q187, AC3): a direct-socket operation that failed and whose recovery Jen could not PROVE (REMOTE-001) stays here, as it does on the Servers page, until a later
-    operation on that server probes the endpoint or a superadmin acknowledges it. Read from Jen's own settings; the Kea host is not asked."""
-    from jen.services import kea_changeset
+    operation on that server probes the endpoint or a superadmin acknowledges it. Read from Jen's own settings; the Kea host is not asked.
+
+    (Q290, PZ) A change that still waits to be settled is read from `config_revisions.waiting_changes`, as the Updates line reads it: a dismissed notice does not settle anything, and a record that
+    cannot be read is never "nothing waits"."""
+    from jen.services import config_revisions, kea_changeset
 
     c = Check(
         "direct_socket_recovery",
@@ -1147,15 +1150,23 @@ def _direct_socket_recovery(ctx) -> Check:
         fix_url="/servers",
         fix_hint="Check the daemon, then acknowledge on Servers.",
     )
+    waits = config_revisions.waiting_changes()
     try:
         incidents = kea_changeset.recovery_incidents(strict=True)
         unsettled = kea_changeset.unsettled_changes(strict=True)  # (Q286, KV) what the Servers banner shows too
     except ValueError:
-        c.status, c.detail = (
-            "skip",
-            "the note of unproved direct-socket recoveries could not be read, so Jen cannot say whether one is waiting",
+        unread = (
+            "the note of unproved direct-socket recoveries could not be read, so Jen cannot say whether one is waiting"
         )
-        return c
+        if not waits:
+            c.status, c.detail = "skip", unread
+            return c
+        if all(w["state"] == "unreadable" for w in waits):
+            # neither the notes nor the record can be read, which is the database itself: unknown, as before (Q188), and never "nothing waits"
+            c.status, c.detail = "skip", " ".join(config_revisions.waiting_sentences(waits)) + f" And {unread}."
+            return c
+        c.status, c.detail = "fail", " ".join(config_revisions.waiting_sentences(waits)) + f" And {unread}."
+        return _on_the_card(ctx, c, waits)
     if unsettled:
         c.status = "fail"
         c.detail = "; ".join(
@@ -1163,8 +1174,23 @@ def _direct_socket_recovery(ctx) -> Check:
             for i in unsettled[:4]
         )
         c.fix_hint = "See the banner on Servers."
+        # what waits and no notice above says: a change whose notice was dismissed, a record that cannot be read, a server that is gone
+        told = {
+            (str(sid), "dhcp6" if i.get("service") == "dhcp6" else "dhcp4")
+            for i in unsettled
+            for sid in i.get("unproved_ids") or []
+        }
+        more = config_revisions.waiting_sentences(
+            [w for w in waits if w["state"] != "waiting" or (str(w["server_id"]), w["service"]) not in told]
+        )
+        if more:
+            c.detail += ". " + " ".join(more)
         return c
+    if waits:
+        c.status, c.detail = "fail", " ".join(config_revisions.waiting_sentences(waits))
     if not incidents:
+        if waits:
+            return _on_the_card(ctx, c, waits)
         c.status, c.detail = "ok", "no direct-socket change is waiting to be proved"
         return c
     stopped = {
@@ -1175,12 +1201,33 @@ def _direct_socket_recovery(ctx) -> Check:
         "aborted",
         "restored-endpoint-unreachable",
     }  # the daemon may be stopped, or still carry the failed change
-    c.status = "fail" if any(i.get("category") in stopped for i in incidents) else "warn"
-    c.detail = "; ".join(
+    words = "; ".join(
         f"{i.get('server_name') or 'server ' + str(i.get('server_id'))} ({i.get('service')}): "
         f"{_RECOVERY_WORDS.get(i.get('category'), 'a change to it could not be proved')}"
         for i in incidents[:4]
     ) + (f" - and {len(incidents) - 4} more" if len(incidents) > 4 else "")
+    if waits:
+        c.detail = f"{c.detail} {words}"
+        return c
+    c.status = "fail" if any(i.get("category") in stopped for i in incidents) else "warn"
+    c.detail = words
+    return c
+
+
+def _on_the_card(ctx, c: Check, waits: list) -> Check:
+    """(Q290, PZ) The way out for a change that waits and that no notice on Servers offers: its Write mode card, for a superadmin and a daemon that has one. Anyone else is told who settles it."""
+    from jen.services import config_revisions
+
+    superadmin = _caller_role(ctx) == "superadmin"
+    waiting = [w for w in waits if w["state"] == "waiting"]
+    if any(w["service"] == "dhcp6" and not w["card"] for w in waiting):
+        c.detail += " " + config_revisions.NO_DHCP6_CARD
+    if superadmin and any(w["card"] for w in waiting):
+        c.fix_url, c.fix_hint = "/settings/kea", "Settle it on the server's Write mode card."
+        return c
+    c.fix_url, c.fix_hint = "", ""  # there is nothing to press on Servers for a record that waits
+    if waiting and not superadmin:
+        c.detail += " " + config_revisions.A_SUPERADMIN_SETTLES
     return c
 
 

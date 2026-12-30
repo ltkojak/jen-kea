@@ -63,14 +63,14 @@ KEA_TOP = {
 }
 
 
-def _four(*values, version="3.0.5", as_reply=(False, False), service="dhcp4", defaults=True):
+def _four(*values, version="3.0.5", service="dhcp4", defaults=True):
     """The differences between two whole `Dhcp4` sections that the import left as they are, everything of the second compared."""
     configs = [{"Dhcp4": copy.deepcopy(v)} for v in values]
     paths = _defaults(version, service) if defaults else None
     # what an importer's file brings is objects, never a global setting
     brought = {k: v for k, v in configs[1]["Dhcp4"].items() if isinstance(v, (list, dict))}
     return import_compare.differences(
-        configs, configs, {"Dhcp4": brought}, service, [paths, paths], as_reply=list(as_reply), versions=[version] * 2
+        configs, configs, {"Dhcp4": brought}, service, [paths] * len(configs), versions=[version] * len(configs)
     )
 
 
@@ -165,11 +165,11 @@ class TestTwoServersThatReallyDiffer:
         assert [item for item, _ in _four(ours, other)] == [("network", "campus")]
         assert _four(ours, {"valid-lifetime": 600, "shared-networks": [HAND_NET]}) == []
 
-    def test_NK_control_the_api_server_of_a_mixed_pair_is_judged_as_741_judged_it(self):
-        """NK changes nothing for what only the API server holds beside a File one (R2): that verdict is `is_default` alone, as in 7.4.1."""
+    def test_NK_control_the_api_server_of_a_mixed_pair_is_judged_like_the_file_one(self):
+        """(Q290, PJ) JEN-QA-032: the verdict does not depend on which server is read over the API. 7.4.1 and 7.4.2 took this pair in one order."""
         ours, other = self._inherited("t1-percent", 0.4, 0.6)
-        assert _four(ours, other, as_reply=(True, False)) == []
-        assert [item for item, _ in _four(ours, other, as_reply=(False, True))] == [("network", "campus")]
+        for pair in ((ours, other), (other, ours)):
+            assert [item for item, _ in _four(*pair)] == [("network", "campus")]
 
     @pytest.mark.parametrize("key", ["ddns-qualifying-suffix", "ddns-generated-prefix", "hostname-char-set"])
     @pytest.mark.parametrize("swapped", [False, True], ids=["a-first", "b-first"])
@@ -180,7 +180,8 @@ class TestTwoServersThatReallyDiffer:
         found = _four(*((other, ours) if swapped else (ours, other)))
         assert [item for item, _ in found] == [("network", "campus")], found
         said = import_compare.describe(found, ["kea-a", "kea-b"], "dhcp4")
-        assert key in said and '""' in said and "not set" in said, said
+        # (Q290, PR) the value in force and its level are printed, never "not set" for a setting that is in force
+        assert key in said and '"", from the shared network' in said and "a.x, from the global level" in said, said
 
     @pytest.mark.parametrize("key", ["boot-file-name", "server-hostname"])
     def test_NK_control_an_empty_boot_field_is_not_set(self, key):
@@ -240,9 +241,12 @@ class TestKeasOlderNames:
         new = self._cfg("subnet", {}, {"only-in-additional-list": True})
         assert [item for item, _ in _four(old, new, version="3.3.4")] == [("class", "old")]
 
-    def test_NK_what_a_person_keeps_under_user_context_is_not_renamed_or_compared(self):
+    def test_NK_what_a_person_keeps_under_user_context_is_not_renamed_but_is_compared(self):
+        """(Q290, PO) compared now; a key named like Kea's older class keys stays the person's own."""
         a = self._cfg("subnet", {"user-context": {"client-class": "x"}})
-        assert _four(a, self._cfg("subnet", {})) == []
+        assert [item for item, _ in _four(a, self._cfg("subnet", {}))] == [("subnet", 1)]
+        renamed = self._cfg("subnet", {"user-context": {"client-classes": ["x"]}})
+        assert [item for item, _ in _four(a, renamed)] == [("subnet", 1)]
 
 
 class TestASubnetsInterface:
@@ -296,7 +300,9 @@ class TestTheRefusalNamesTheSetting:
             keys = ("valid-lifetime", "min-valid-lifetime", "max-valid-lifetime")
             return {"shared-networks": [dict(HAND_NET, **dict.fromkeys(keys, seconds))]}
 
-        assert _said(cfg(600), cfg(900)) == "the shared network 'campus' (valid-lifetime: kea-a: 600; kea-b: 900)"
+        assert _said(cfg(600), cfg(900)) == (
+            "the shared network 'campus' (valid-lifetime: kea-a: 600, from the shared network; kea-b: 900, from the shared network)"
+        )
 
     def test_NK_a_password_is_not_printed(self):
         def cfg(password):

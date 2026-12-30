@@ -1,0 +1,43 @@
+{# (Q290, QA 3, QQ) THE one place a page tells the operator whether a change restarts Kea. `modes` is `write_modes`: "api" or "file" for each server the change goes to (a Live API server takes a
+   change with no restart; with none passed the change goes over SSH, as it always did). `tests/test_q290_p_restarts.py` holds that no other template says it. #}
+
+{% macro restart_words(modes, daemon='Kea') -%}
+{%- set m = modes|default([])|list|unique|list -%}
+{%- if m == ['api'] %}{{ daemon }} is not restarted: the change is sent over its API.
+{%- elif 'api' in m %}{{ daemon }} restarts on a server changed over SSH; a server on Live API is not restarted.
+{%- else %}{{ daemon }} restarts.
+{%- endif %}
+{%- endmacro %}
+
+{# what a button or a question adds to its verb, only where every server that takes the change is restarted #}
+{% macro restart_tail(modes, daemon='Kea', form='ask') -%}
+{%- if 'api' not in modes|default([]) -%}
+{%- if form == 'says' %} and restarts {{ daemon }}{% elif form == 'button' %} &amp; Restart {{ daemon }}{% elif form == 'bare' %} and restart{% else %} and restart {{ daemon }}{% endif -%}
+{%- endif -%}
+{%- endmacro %}
+
+{# ends a sentence "Removes X from Kea's config ..." #}
+{% macro restart_after(modes, daemon='Kea') -%}
+{%- if 'api' not in modes|default([]) %} and restarts {{ daemon }}.
+{%- else %}. {{ restart_words(modes, daemon) }}
+{%- endif %}
+{%- endmacro %}
+
+{# ends the first sentence of a page's warning; `form` is "says" or "ask" as that sentence reads #}
+{% macro restart_banner(modes, form='says') -%}
+{%- if 'api' not in modes|default([]) %} and {{ 'restarts' if form == 'says' else 'restart' }} the Kea service. Kea will be briefly unavailable during restart. If Jen runs on the same host as Kea, the Jen web UI may also briefly drop.
+{%- else %}. {{ restart_words(modes) }}{% if modes|list|unique|list != ['api'] %} If Jen runs on a host where Kea restarts, the Jen web UI may also briefly drop.{% endif %}
+{%- endif %}
+{%- endmacro %}
+
+{# what a question says under its title #}
+{% macro restart_down(modes, daemon='Kea', name='Kea DHCP') -%}
+{%- if 'api' not in modes|default([]) %}{{ name }} will be briefly unavailable while it restarts.
+{%- else %}{{ restart_words(modes, daemon) }}
+{%- endif %}
+{%- endmacro %}
+
+{# where an import goes: `transport` is the one target's write mode #}
+{% macro restart_import(transport, daemon) -%}
+{%- if transport == 'api' %} (live over its API, no restart){% elif transport == 'file' %} (its file is rewritten and {{ daemon }} is restarted){% endif -%}
+{%- endmacro %}

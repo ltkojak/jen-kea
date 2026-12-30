@@ -514,6 +514,10 @@ READERS = {
     ): "reads a reservation's options for `load_reservations`, shown through `_merge_options`",
     ("jen/services/dhcp_options.py", "options_at"): "text aware",
     (
+        "jen/services/unreported_keep.py",
+        "keep",
+    ): "(Q290, PW) asks only whether the file's entry has a data, and copies the entry; shows nothing",
+    (
         "jen/services/dhcp_options.py",
         "database_differs",
     ): "(Q286, JV) asks only whether a held text has a comma or a backslash; shows nothing",

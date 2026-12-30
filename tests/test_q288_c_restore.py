@@ -169,6 +169,19 @@ class TestMUTheBannerAndTheCard:
         }
         user.set_global_setting(cs.ATTENTION_KEY, json.dumps({"incidents": [incident]}))
         page = logged_in_client.get("/servers").data.decode()
-        assert f'href="/settings/kea#config-card-{SID}-dhcp6">kea-q288</a>' in page, page[-4000:]
-        assert "kea-dhcp6 Write mode card" in " ".join(page.split())
+        # (Q290, PZ) IPv6 is switched off here, so there is no kea-dhcp6 card to link to: the notice says why (the page's Write mode badge still links the kea-dhcp4 card)
+        notice = " ".join(
+            page.split("A configuration change is not proved on", 1)[1].split('class="u-bd72d7"', 1)[0].split()
+        )
+        assert "config-card-" not in notice and "kea-dhcp6 Write mode card of kea-q288 says" in notice, notice
+        assert "only while IPv6 is switched on and the server has a kea-dhcp6 address" in notice
         assert "its file may or may not hold it" in page
+        # the control: with the card there, the name is its link and the sentence is gone
+        user.set_global_setting("ipv6_enabled", "true")
+        try:
+            server["api6_url"] = "http://127.0.0.1:9/"
+            page = logged_in_client.get("/servers").data.decode()
+            assert f'href="/settings/kea#config-card-{SID}-dhcp6">kea-q288</a>' in page, page[-4000:]
+            assert "only while IPv6 is switched on" not in page
+        finally:
+            user.set_global_setting("ipv6_enabled", "false")

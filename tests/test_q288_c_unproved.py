@@ -253,6 +253,19 @@ class TestMD:
         _old_enough(store)
         lines, settled = api.settle_pending(server, "dhcp4")
         assert settled and "had put" not in " ".join(lines), lines
+        assert not lines[0].endswith("."), lines  # (Q290, QT) and the one line ends as it always did
+
+    def test_qt_the_two_sentences_of_a_settlement_are_two(self, daemon, second, helper, store, recorded):
+        """(Q290, QT) The page prints a settlement's lines with a space between them: "... was finished now The change set had put ..." ran two sentences together."""
+        _lose_the_first_set(second)
+        _lose(second, "config-hash-get", api.READ_ATTEMPTS)
+        assert cs.apply_change("dhcp4", lifetime(7200), "x", servers=_pair(daemon, second)).status == "rollback_failed"
+        second.hang.clear()
+        second.hooks.clear()
+        _old_enough(store)
+        lines, settled = api.settle_pending(_pair(daemon, second)[1], "dhcp4")
+        assert settled and len(lines) == 2, lines
+        assert lines[0].endswith(".") and lines[1].startswith("The change set had put kea-a back"), lines
 
 
 def api_server_stub():

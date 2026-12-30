@@ -69,7 +69,11 @@ class TestTheLine:
         card = _page(logged_in_client).split('id="sys-updates"', 1)[1].split('id="update-overlay"', 1)[0]
         assert LINE in card
 
-    def test_two_servers_are_one_line_and_the_same_one_twice_is_named_once(self, logged_in_client):
+    def test_two_servers_are_one_line_and_the_same_one_twice_is_named_once(self, logged_in_client, monkeypatch):
+        from jen import extensions
+
+        # (Q290, PZ) both are configured: a server Jen no longer has is named as such and not linked
+        monkeypatch.setattr(extensions, "KEA_SERVERS", [{"id": 1, "name": "kea-a"}, {"id": 2, "name": "kea-b"}])
         _not_proved(1, "kea-a")
         _not_proved(2, "kea-b")
         both = cs.ChangeSetResult(
@@ -111,7 +115,13 @@ class TestTheLine:
         assert LINE not in _page(logged_in_client)
 
     @pytest.mark.parametrize("on", [True, False])
-    def test_a_kea_dhcp6_change_is_linked_to_its_own_card_and_only_with_ipv6_on(self, logged_in_client, on):
+    def test_a_kea_dhcp6_change_is_linked_to_its_own_card_and_only_with_ipv6_on(
+        self, logged_in_client, monkeypatch, on
+    ):
+        from jen import extensions
+
+        server = {"id": 1, "name": "kea-a", "api_url": "http://k:8000/", "api6_url": "http://k:8001/"}
+        monkeypatch.setattr(extensions, "KEA_SERVERS", [server])
         _not_proved(service="dhcp6")
         set_global_setting("ipv6_enabled", "true" if on else "false")
         _invalidate_settings_cache()
@@ -120,10 +130,12 @@ class TestTheLine:
         finally:
             set_global_setting("ipv6_enabled", "false")
             _invalidate_settings_cache()
-        if not on:
-            assert LINE not in html
-            return
         line = _line(html)
+        if not on:
+            # (Q290, PZ) it waits with IPv6 off too, as Health and Servers say: named, with no card to link
+            assert "kea-a (kea-dhcp6)" in line and "<a " not in line, line
+            assert "has a kea-dhcp6 card only while IPv6 is switched on" in line
+            return
         assert "#config-card-1-dhcp6" in line and "kea-a (kea-dhcp6)" in line
 
     def test_the_line_sends_nothing_to_kea(self, logged_in_client, monkeypatch):
@@ -186,6 +198,8 @@ class TestAPendingRow:
         assert server.discard_pending(7, "dhcp4") == 1
         assert LINE not in _page(logged_in_client)
 
-    def test_a_kea_dhcp6_row_is_not_read_with_ipv6_off(self, logged_in_client, server):
+    def test_a_kea_dhcp6_row_is_named_with_ipv6_off_and_not_linked(self, logged_in_client, server):
+        """(Q290, PZ) a change that waits still waits with IPv6 off."""
         assert server.record(7, "dhcp6", {"Dhcp6": {}}, "p", "in flight", hash_kind="kea", source="pending")
-        assert LINE not in _page(logged_in_client)
+        line = _line(_page(logged_in_client))
+        assert "kea-p (kea-dhcp6)" in line and "<a " not in line, line

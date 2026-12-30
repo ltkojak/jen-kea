@@ -41,6 +41,11 @@
 </div>
 {% endif %}
 
+{% if waiting_unread|default([]) %}
+{# (Q290, PZ) a record that cannot be read is never read as "nothing waits" #}
+<div class="alert alert-warning u-3bceda" id="waiting-unread">{{ icon("siren") }} {{ waiting_unread|join(" ") }}</div>
+{% endif %}
+
 {% if changeset_attention and changeset_attention.incidents %}
 {# v5.65.10 (Q99): every unresolved incident is listed; a later rolled-back never replaces a failed rollback #}
 {# (Q286, KV) a configuration digest is one long word: without this the incident lines made a 390 px page 520 px wide #}
@@ -84,8 +89,13 @@
     The change was sent and is not proved, so the daemon may or may not run it, and its file may or may not hold it.
     {# (Q288, MU 10) the card is named by the daemon and linked: a server with both has two #}
     Settle it now on the kea-{{ ca.service }} Write mode card of
-    {% for sid in ca.unproved_ids %}{% if current_user.role in ('admin', 'superadmin') %}<a href="{{ url_for('settings.settings_kea') }}#config-card-{{ sid }}{% if ca.service == 'dhcp6' %}-dhcp6{% endif %}">{{ ca.unproved[loop.index0] }}</a>{% else %}{{ ca.unproved[loop.index0] }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}
+    {# (Q290, PZ) a name is a link only where the reader can settle it there: a superadmin, and a server and daemon that have a card #}
+    {% set cardless = no_dhcp6_card|default([]) if ca.service == 'dhcp6' else [] %}
+    {% for sid in ca.unproved_ids %}{% if (sid|string) in gone_servers|default([]) %}a server that is no longer configured (id {{ sid }}){% elif current_user.role == 'superadmin' and (sid|string) not in cardless %}<a href="{{ url_for('settings.settings_kea') }}#config-card-{{ sid }}{% if ca.service == 'dhcp6' %}-dhcp6{% endif %}">{{ ca.unproved[loop.index0] }}</a>{% else %}{{ ca.unproved[loop.index0] }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}
     says what the daemon runs.
+    {% if ca.unproved_ids|map('string')|select('in', cardless)|list %}{{ no_dhcp6_card_words }}{% endif %}
+    {# (Q290, PZ) the button there is a superadmin's #}
+    {% if current_user.role != 'superadmin' and superadmin_settles|default('') %}{{ superadmin_settles }}{% endif %}
     {% set others = (ca.needs_hands or [])|reject("in", ca.unproved)|list %}
     {% if others %}{{ others|join(", ") }} may be on the wrong config or stopped: check the config on the host, restore the last good one from Config history, and restart Kea there by hand.{% endif %}
     {% elif ca.status == "rollback_failed" and ca.file_unknown and ca.file_unknown == ca.needs_hands %}
@@ -97,7 +107,7 @@
     {% if ca.needs_hands %}{{ ca.needs_hands|join(", ") }} may be on the wrong config or stopped: check the config on the host, restore the last good one from Config history, and restart Kea there by hand.{% else %}Check each server's config and that Kea is running.{% endif %}
     {% else %}
     <strong>A configuration change was rolled back.</strong>
-    {{ ca.failed_restart|join(", ") or "A server" }} would not restart on the new config, so every server was put back on the previous one and restarted. Nothing was changed.
+    {{ ca.failed_restart|join(", ") or "A server" }} would not restart on the new config, so every server was put back on the previous one, and each server Jen had restarted was restarted again. Nothing was changed.
     {% endif %}
     <div class="u-bd72d7">{% if ca.kind != 'attention' or current_user.role in ('admin', 'superadmin') %}{{ ca.summary }} &middot; {% endif %}{{ ca.at }}</div>
     {# the raw helper/SSH detail tails name hosts, ports and paths: admins only (v5.65.8, Q97 g) #}

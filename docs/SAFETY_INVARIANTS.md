@@ -821,9 +821,9 @@ into a network and a subnet with options added into one never settled; HX; HY).
 - `tests/test_q288_c_restore.py::TestMD2TheNoticeOfAnUnansweredRestore`
 
 ### CFG-017 - A value Kea does not report over its API is never sent back over it or written over its file, and a page says it is not reported
-**Rule.** kea-dhcp4 and kea-dhcp6 answer `config-get` with an empty value for an option that holds sub-options (43, 82, 122; DHCPv6 45, 56, 66, 94, 95, 96; or one whose own definition is `empty` with an `encapsulate` space) written as raw bytes, so sending what was read would erase the bytes from the daemon and, at `config-write`, from its file. A definition of type `empty` and sub-options of another level are no evidence that Kea reports the bytes. An option that has no value gets the same answer: the daemon's file decides where Jen can read it, and where it cannot the configuration is refused with a sentence that is true of both. The refusal names the option and the place, before anything is sent: by an API change, by a change set at its Plan and by the switch to Live API. Known limit, registered: on a server with no SSH, raw bytes beside a sub-option of the same option at the same level are not seen.
-**Established.** Q288 (join j2: real kea-dhcp4 and kea-dhcp6 3.0.5, 3.2.1 and 3.3.4 lost an operator's raw option 43 to any change over the API and to the switch). Q289 (the pass on 7.4.1: NE, NF, NG).
-**Enforced at.** `jen/services/dhcp_options.py` (`losses`, `definition43`), `jen/services/kea_api_config.py` (`unreported_guard`: `_api_only_guard`; `_DaemonFile`), `jen/services/kea_changeset.py` (the plan), `jen/services/kea_transport_switch.py`.
+**Rule.** kea-dhcp4 and kea-dhcp6 answer `config-get` with an empty value for an option that holds sub-options (43, 82, 122; DHCPv6 45, 56, 66, 94, 95, 96; or one whose own definition is `empty` with an `encapsulate` space) written as raw bytes, so sending what was read would erase the bytes from the daemon and, at `config-write`, from its file. A definition of type `empty` and sub-options of another level are no evidence that Kea reports the bytes. An option that has no value gets the same answer, and a file Kea wrote itself (`config-write`) says `""` for both, so no file Kea wrote is evidence of what the daemon holds. What a daemon holds is the last document committed to it, and Jen knows it in two cases only (Q290): the daemon's last commit is Jen's own `config-set` of a document that brought no such bytes (the digest of `config-get` AND the moment of the last commit, read from the daemon's own `status-get`, equal Jen's record of that set; Kea's digest alone does not move with such bytes), or the daemon started from its file and has committed nothing since (the file's own entry then decides). In every other state nobody knows, and the configuration is refused with nothing sent and a sentence that is true of both. Where a `config-write` follows, bytes the FILE has are a loss too and are named. What a put-back leaves out is asked before the change is sent and said on every road that puts a state back. The refusal names the option and the place, before anything is sent: by an API change, by a change set at its Plan and by the switch to Live API. Known limit, registered: on a server with no SSH, raw bytes beside a sub-option of the same option at the same level are not seen; another program's `config-set` of the same document with such bytes between the moment Jen's own set went out and 3 seconds after its answer was read (Jen records both moments, since Kea commits between them; the slack is 2, and the daemon counts the time since its last commit in whole seconds, so a reading moves by up to one; the first reading that shows a commit later than Jen's record takes the record away, so a refusal there stays one), or within 10 seconds of the daemon's start, is not seen, and a change or a switch to Live API made in that second state records the start as the witness (one writer for each daemon is what Kea supports); after a reload of the file (`config-reload`, SIGHUP, investigation logging going on or off) nobody knows until Kea is restarted; after a `config-set` whose answer was lost Jen cannot tell its own set from another program's, so the settlement asks.
+**Established.** Q288 (join j2: real kea-dhcp4 and kea-dhcp6 3.0.5, 3.2.1 and 3.3.4 lost an operator's raw option 43 to any change over the API and to the switch). Q289 (the pass on 7.4.1: NE, NF, NG). Q290 (the pass on 7.4.2: PN, a value 7.4.0 saved over Live API was erased by the first change after the update, because 7.4.2 believed the file Kea had written; PT, QC; `pass/q290/k/FACTS.md` is the measurement on real Kea 3.0.5, 3.2.1 and 3.3.4).
+**Enforced at.** `jen/services/dhcp_options.py` (`losses`, `definition43`), `jen/services/kea_api_config.py` (`unreported_guard`: `_api_only_guard`; `_Witness`, and `_set_until_answered`, the one sender of `config-set` and the one place a set is vouched: `_vouch_the_set`), `jen/services/kea_changeset.py` (the plan), `jen/services/kea_transport_switch.py`.
 **Tests.**
 - `tests/test_q288_j2_unreported.py::TestWhatWouldBeLost`
 - `tests/test_q288_j2_unreported.py::TestTheWriters`
@@ -834,23 +834,62 @@ into a network and a subnet with options added into one never settled; HX; HY).
 - `tests/test_q289_o_losses.py::TestADefinitionThatDoesNotMakeKeaReport`
 - `tests/test_q289_o_losses.py::TestSubOptionsVouchAtTheirOwnLevelOnly`
 - `tests/test_q289_o_ways.py::TestAnOptionWithNoValue`
+- `tests/test_q290_o_witness.py::TestTheFileKeaWroteIsNoWitness`
+- `tests/test_q290_o_witness.py::TestJensOwnSetIsTheWitness`
+- `tests/test_q290_o_witness.py::TestTheSenderVouches`
+- `tests/test_q290_o_witness.py::TestWhatAPutBackLeavesOut`
+- `tests/test_q290_o_witness.py::TestTheWalk`
 
 ### CFG-018 - The refusal of an unreported value never locks a server
-**Rule.** Putting a state back is never refused for a value Kea does not report: a rollback, and a restore of a revision Jen itself wrote unless the daemon has such a value now, are sent and the line says what is left out. An unfinished change whose settlement would leave a value out ends with the operator's named consent, whose value is the list of options shown. The switch to File over SSH takes the file as it stands instead of writing it, and that is said with the restart it needs. No other caller gets a consent.
-**Established.** Q289 (the pass on 7.4.1: NH, NI, OS).
-**Enforced at.** `jen/services/kea_api_config.py` (`_put_back`, `_settlement_loss`, `pending_replace`, `_as_reported`), `jen/services/kea_transport_switch.py` (`_to_file`, `switch`), `jen/services/kea_changeset.py` (`_say_left_out`).
+**Rule.** Putting a state back is never refused for a value Kea does not report: a rollback, and a restore of a revision Jen itself wrote unless the daemon has such a value now, are sent and the line says what is left out. An unfinished change whose settlement would leave a value out ends with the operator's named consent, whose value is a token of exactly what the card showed: the pending record, the daemon's digest, what the settlement would do and every place with its reason; any other state refuses it with nothing sent. A switch of write mode asks every refusal of its own before it settles or ends a waiting change, and whatever it did send or end is said in its line and audited whether or not the switch came about. A settlement asks the file whether its write would be refused before it sends. The switch to Live API records what the daemon started from before it lets Kea rewrite its file. The switch to File over SSH takes the file as it stands instead of writing it, and that is said with the restart it needs; where a value may exist only in the running Kea it says so, and says to save it again only where Jen can save it; a refusal that sends the operator to a restart or a reload says that it ends such a value. A Read-only server is never sent to a page for the way out. No other caller gets a consent.
+**Established.** Q289 (the pass on 7.4.1: NH, NI, OS). Q290 (the pass on 7.4.2: PI, PU, QC, PV, QA, PN).
+**Enforced at.** `jen/services/kea_api_config.py` (`_restart_ends`, `_put_back`, `_settlement_loss`, `replace_token`, `pending_replace`, `settlement_effect`, `file_once_settled`, `_reconcile_pending`, `_prior_way`, `unknown_in_file`, `note_the_start`, `_as_reported`), `jen/services/kea_transport_switch.py` (`_would_refuse`, `_to_api`, `_to_file`, `_after_settling`, `switch`), `jen/routes/settings/kea_transport.py` (`_audit_all`), `jen/services/kea_changeset.py` (`_say_left_out`).
 **Tests.**
 - `tests/test_q289_o_ways.py::TestAStateIsPutBack`
 - `tests/test_q289_o_ways.py::TestAWaitingChangeCanBeEnded`
 - `tests/test_q289_o_ways.py::TestToFileOverSsh`
+- `tests/test_q290_o2_ways.py::TestTheBoxIsForWhatTheCardShowed`
+- `tests/test_q290_o2_ways.py::TestTheAuditNamesEveryPlace`
+- `tests/test_q290_o2_ways.py::TestTheSwitchChecksBeforeItSends`
+- `tests/test_q290_o2_ways.py::TestAReadOnlyServerIsNotSentToTheOptionsPage`
+- `tests/test_q290_o2_ways.py::TestTheSettlementAsksTheFileFirst`
+- `tests/test_q290_o2_ways.py::TestFileModeSaysWhatIsInNoFile`
+- `tests/test_q290_o2_ways.py::TestARestartIsNotOfferedWithoutSayingWhatItEnds`
+- `tests/test_q290_o2_start.py::TestTheSwitchRecordsWhatTheDaemonStartedFrom`
 
-### INSTALL-001 - The installer never removes a package to install a database client
-**Rule.** `install.sh` asks for a database client only when the box has neither `mysql` nor `mariadb`, by a name Ubuntu 22.04, 24.04 and 26.04 all have, and that apt call carries `--no-remove`: a client that cannot sit beside the server on the box fails the install instead of removing the server.
-**Established.** Q289 (the pass on 7.4.1: OM, a fresh install on Ubuntu 22.04 stopped at a package 22.04 does not have).
-**Enforced at.** `install.sh` `install_dependencies`; the CI job `installer-packages`.
+### INSTALL-001 - Neither the installer nor the root updater removes a package to install one
+**Rule.** `install.sh` asks for a database client only when the box has neither `mysql` nor `mariadb`, by a name Ubuntu 22.04, 24.04 and 26.04 all have. Every `apt-get install` that Jen's own box runs as root carries `--no-remove` (the installer's dependency step, the updater's virtualenv step and its retry, a plugin's OS packages), so apt fails instead of removing a package to make room. The one reviewed exception is the local MariaDB install, which INSTALL-002 guards. What a KEA HOST's install removes is not covered
+**Established.** Q289 (the pass on 7.4.1: OM, a fresh install on Ubuntu 22.04 stopped at a package 22.04 does not have). Q290 (QM, the root updater's two installs; the update that brings 7.4.3 is still run by the updater already installed).
+**Enforced at.** `install.sh` `install_dependencies`; `jen-update-root.py` `_build_venv_with_apt_recovery`, `_apt_install_packages`; the CI job `installer-packages`.
 **Tests.**
 - `tests/test_q289_u_install.py::TestWhatTheInstallerAsksApt`
 - `tests/test_q289_u_install.py::TestTheCiAsksApt`
+- `tests/test_q290_x_apt.py::test_qm_every_argument_list_that_installs_with_apt_refuses_to_remove`
+- `tests/test_q290_x_apt.py::test_qm_no_shell_string_in_jens_python_installs_with_apt_unreviewed`
+- `tests/test_q290_x_apt.py::test_qm_every_apt_install_in_the_shell_refuses_to_remove_or_is_the_reviewed_one`
+- `tests/test_q290_x_apt.py::test_qm_the_venv_install_carries_no_remove_on_the_retry_too`
+- `tests/test_q290_x_apt.py::test_qm_a_plugins_packages_carry_no_remove_and_apts_refusal_is_the_reason`
+
+### INSTALL-002 - The installer never removes a database server
+**Rule.** Before `install.sh` offers or runs a local MariaDB install it asks apt what that would remove; it goes on only when every removed package is on the reviewed list of MySQL client packages, a dry run it cannot read refuses, and apt is run with a `DPkg::Pre-Install-Pkgs` hook that stops it before dpkg on any other removal. A MySQL that apt did not install is outside what apt can answer
+**Established.** Q290 (the pass on 7.4.2: PK, a `y` removed a running MySQL server and a Kea stopped serving).
+**Enforced at.** `install.sh` `_jen_db_local_install_allowed`, `_jen_db_install_local`, `_jen_db_write_apt_guard`; the CI job `installer-keeps-a-database-server`.
+**Tests.**
+- `tests/test_q290_u_installer.py::TestWhatAptSaysItWouldRemove`
+- `tests/test_q290_u_installer.py::TestTheQuestionIsNotAskedWhereAServerWouldGo`
+- `tests/test_q290_u_installer.py::TestNothingAdvisesTheOptInThere`
+- `tests/test_q290_u_installer.py::TestTheInstallItself`
+- `tests/test_q290_u_installer.py::TestTheGuardAptRuns`
+- `tests/test_q290_u_installer.py::TestTheCiAsksEachReleasesApt`
+
+### INSTALL-003 - A database client is named in one place, and no client is never "unreachable"
+**Rule.** Shipped scripts call `mysql` or `mariadb` only through `_db_client`; with neither on the box the installer says the client is missing and never that the database did not answer
+**Established.** Q290 (the pass on 7.4.2: QH, MariaDB.org's packages without their recommends have no `mysql` command, and a working database was called unreachable).
+**Enforced at.** `install.sh` `_db_client`, `_db_no_client_text`, `test_mysql`.
+**Tests.**
+- `tests/test_q290_u_client.py::TestNoShippedScriptNamesAClient`
+- `tests/test_q290_u_client.py::TestTheClientThatIsThereIsUsed`
+- `tests/test_q290_u_client.py::TestWithNoClientNothingSaysUnreachable`
 
 ### FILE-001 - A secret is private from its first byte; a privileged write never resolves a service-owned parent by pathname
 **Rule.** No secret is written by a plain `open`, redirect or `cp`; a `.prev` is made only by the certificate set's commit; root never copies anything into the app tree from the config or content directories.
@@ -1110,9 +1149,9 @@ that says so (`UNCHECKED`) is the first note of every plan it makes and is print
 - `tests/test_q286_importers.py::TestJZ`
 
 ### IMPORT-001 - An import is written to every server that takes changes, or to none, and to the servers its preview confirmed
-**Rule.** Apply writes every server whose write mode is not Read-only, in one change set with the file reservations; where the servers would not take the same import nothing is written and the sentence says which lacks what. A plan has an id and holds the servers its preview confirmed; a mismatch is refused. The servers end with the same import: every object the file brings or the import changes is compared, and each server's lines are shown. Whichever way each server is written, a key only one server has is left out of that comparison only when Kea wrote it out by itself: its path and value are a default of that server's daemon version (`kea_api_config.is_default`) and the other server has the same value in force (not asked of the API server of a pair whose other server is read from its file). An older class key (`client-class`, `require-client-classes`, `only-if-required`) is the new one where that server's daemon is Kea 3.0 or 3.2. A `""` that turns off an inherited DDNS or host-name setting is a difference; a `""` boot field is not set. A subnet's `interface`, like a shared network's, is not compared. The refusal names the first setting that differs with each server's value. Not compared: a global setting the file does not bring, and a subnet a server holds under another id than the file's. A `pools[].pool` is compared by the addresses it names (`a - b`, `a-b`, the prefix). Known limit: a pair that holds one configuration and spells something else differently (the capitals of `server-id.identifier`, an option of a custom definition written by name on one server and by code on the other, the order of `interfaces`, `relay-supplied-options` or reservations) is refused, and nothing is written. An id Jen's list gives to a different prefix is refused, and a global option the configuration holds by name is not added again by its code.
-**Established.** Q286 (JH, the reservations of every import on a two-server install lost; JT, JEN-QA-024). Q288 (LJ: two servers that already differed ended different, and judging a key by its path alone called a server with its own class options, subnet options, reservations or lifetime the same as one without). Q289 (NK: two servers that would end the same were refused in three shapes).
-**Enforced at.** `jen/routes/subnets.py` (`_import_write_targets`, `_targets_refusal`, `_refused_ids`, `_write_candidates`, `_servers_differ`), `jen/services/import_compare.py`, `jen/services/kea_api_config.py` (`is_default`, `_is_pool_path`, `_same_pool`), `jen/services/win_dhcp_import.py` (`_to_kea`).
+**Rule.** Apply writes every server whose write mode is not Read-only, in one change set with the file reservations; where the servers would not take the same import nothing is written and the sentence says what differs and how. A plan has an id and holds the servers its preview confirmed; a mismatch is refused. The servers end with the same import: every object the file brings or the import changes is compared, on every server against every other, and each server's lines are shown. A setting Kea hands down to a shared network or a subnet (`INHERITED4`, `INHERITED6`) is compared by its value in force at that object (its own, the shared network's, the global one, the recorded default of that server's Kea version), whichever level says it, so a global setting the file does not bring is compared where such an object takes it; a value nobody can say (a server that did not answer `version-get`) is never the same as another, except where neither configuration says the setting. A lifetime bound is inherited by itself, and a bound nobody sets is the lifetime in force. The options a client of each brought subnet is given from the global level, its shared network and the subnet are compared by space and code, with the definitions of the options that are given or stand in a brought class or subnet. What stands under `user-context` is compared except `comment`, and never renamed. The classes the file brings stand in the same order on every server. A key only one server has, outside the inherited ones, is left out only when both servers' versions call its value a default (`kea_api_config.is_default`). An older class key is the new one where that server's daemon is Kea 3.0 or 3.2. A `""` that turns off an inherited DDNS or host-name setting, at a subnet or a pool, is a difference; a `""` boot field is not set. A text option is compared without the spaces, tabs and newlines at its two ends and after a comma, which Kea does not send (measured on the wire, 3.0.5, 3.2.1 and 3.3.4); every other character is compared (QN). A `pools[].pool` is compared by the addresses it names. Not compared: a subnet's or a shared network's `interface`, a server-wide setting the import does not change, and a subnet a server holds under another id than the file's. The refusal names what differs with each server's value and, for an inherited one, the level. Known limits, each refusing with nothing written: an option of a custom definition written by name on one server and by code on another inside a brought class's own list; two hex spellings of one option value; a reservation's hardware address or client id in other capitals or separators; a shared network's value from the global level where each subnet the file brings sets its own. An id Jen's list gives to a different prefix is refused, and a global option the configuration holds by name is not added again by its code.
+**Established.** Q286 (JH, the reservations of every import on a two-server install lost; JT, JEN-QA-024). Q288 (LJ: two servers that already differed ended different, and judging a key by its path alone called a server with its own class options, subnet options, reservations or lifetime the same as one without). Q289 (NK: two servers that would end the same were refused in three shapes). Q290 (PG, PH, PJ, PO, PP, PQ, PR, PS: the comparison judged what each server's file said, not what it runs).
+**Enforced at.** `jen/routes/subnets.py` (`_import_write_targets`, `_targets_refusal`, `_refused_ids`, `_write_candidates`, `_servers_differ`), `jen/services/import_compare.py`, `jen/services/kea_api_config.py` (`is_default`, `_is_pool_path`, `_same_pool`), `jen/services/win_dhcp_import.py` (`_to_kea`), `jen/services/dhcp_options.py` (`_levels_for`).
 **Tests.**
 - `tests/test_q286_import_plans.py::TestAllWriteTargets`
 - `tests/test_q286_import_plans.py::TestTheServerThatWasConfirmed`
@@ -1132,6 +1171,19 @@ that says so (`UNCHECKED`) is the first note of every plan it makes and is print
 - `tests/test_q289_i_import_compare.py::TestASubnetsInterface`
 - `tests/test_q289_i_import_compare.py::TestTheRefusalNamesTheSetting`
 - `tests/test_q289_i_import_compare.py::TestThroughTheImportPages`
+- `tests/test_q290_i_compare.py::TestAnInheritedValueIsJudgedInForce`
+- `tests/test_q290_i_compare.py::TestAServerWhoseVersionIsNotKnown`
+- `tests/test_q290_i_compare.py::TestEveryServerWithEveryOther`
+- `tests/test_q290_i_compare.py::TestTheOptionsAClientIsGiven`
+- `tests/test_q290_i_compare.py::TestWhatStandsUnderUserContext`
+- `tests/test_q290_i_compare.py::TestTheOrderOfTheClasses`
+- `tests/test_q290_i_compare.py::TestTheWords`
+- `tests/test_q290_i_compare.py::TestWhatTheOracleFound`
+- `tests/test_q290_i_compare.py::TestTheCharactersKeaTakesOffAText`
+- `tests/test_q290_i_mutations.py::test_PS_the_third_server_is_compared`
+- `tests/test_q290_i_pages.py::test_PP_two_orders_of_the_classes_the_file_brings_are_refused_with_a_way_out`
+- `tests/test_q290_i_pages.py::test_PJ_the_way_out_a_server_set_to_read_only_is_not_compared`
+- `tests/test_q290_i_bounds.py::test_PS_DI9_a_bound_set_above_is_the_daemons_own_writing`
 
 ### IMPORT-002 - A plan whose subnets are written is not discarded or rewritten
 **Rule.** Preview, Apply and Review of a plan whose subnets are written lead to the page of waiting imports, which has the retry, and a second upload does not orphan it. Plans are held in memory for thirty minutes and do not survive a restart of Jen.
@@ -1271,6 +1323,23 @@ read made to raise, and IPAM Lite has no IPv6 section, no link, and answers 404 
 - `tests/test_a_bounded_number_is_read_as_it_is_written.py::TestAPolicyIsSavedWholeOrNotAtAll`
 - `tests/test_auth.py::TestAPolicySaveThatFailsSaysSo`
 - `tests/test_a_page_carries_only_what_it_names.py::TestTheIpv6SwitchSaysSavedOnlyWhenItIs`
+
+### STORE-002 - One function says which configuration changes wait
+**Rule.** The Updates line, Health and the Servers page ask `config_revisions.waiting_changes`; a record that cannot be read is never "nothing waits"
+**Established.** Q290 (the pass on 7.4.2: PZ, the Updates line and its neighbors told different stories).
+**Enforced at.** `jen/services/config_revisions.py` (`waiting_changes`, `waiting_sentences`).
+**Tests.**
+- `tests/test_q290_p_waiting.py::test_pz_one_function_answers_what_waits`
+- `tests/test_q290_p_waiting.py::test_pz_a_record_that_cannot_be_read_is_never_none_waiting`
+
+### FORM-003 - A page says Kea restarts only where it does, and one template says it
+**Rule.** Whether a change restarts Kea is said by the macros of `templates/_restarts.html`, from the write mode of every server the change goes to (`subnets._write_modes`): a server on Live API is not restarted, and a page whose change goes to both says which servers are. No other template says that a change restarts Kea
+**Established.** Q290 (QA 3 and QQ: pages said "and restarts Kea" for a change sent over Kea's API, which restarts nothing).
+**Enforced at.** `templates/_restarts.html`; `jen/routes/subnets.py` (`_write_modes`).
+**Tests.**
+- `tests/test_q290_p_restarts.py::test_qq_what_the_one_place_says`
+- `tests/test_q290_p_restarts.py::test_qq_no_other_template_says_that_kea_restarts`
+- `tests/test_q290_p_restarts.py::test_qq_control_the_source_test_sees_the_sentences_it_is_for`
 
 ### LEAK-001 - A route never shows what a broad `except` caught
 **Rule.** (Q190, second half:) an ADDRESS is shown by one helper, `auth.shown_url` - scheme, host and port, never user-info, a path or a query - in every flash, audit row, log line and incident, and text Jen did not write (a `requests` message) goes through `auth.scrub_urls`; `tests/test_invariant_sweeps.py` S14 refuses a route that formats a `*url` name into text without it (the reviewed list is empty). 
@@ -1859,6 +1928,24 @@ The conversion never depends on `sudo`: `jen.service` runs it as root before eve
 **Tests.**
 - `tests/test_q288_u_sudo_rs.py::test_a_refusal_of_either_sudo_is_a_host_with_no_callable_helper`
 - `tests/test_q288_u_sudo_rs.py::test_a_helper_that_ran_is_not_missing`
+
+### HOST-002 - "Is the file there" on a Kea host has three answers
+**Rule.** Whether a configuration file is on a Kea host is asked through the helper, which looks as root; "not there" is said only by a look that was allowed to see, and a look that failed changes nothing and is said as a look that failed
+**Established.** Q290 (the pass on 7.4.2: PY, ISC's `/etc/kea` is 0750, and `test -f` as the SSH user called an existing `kea-dhcp6.conf` missing after "Disable IPv6" had stopped the daemon).
+**Enforced at.** `jen/services/kea_host.py` `config_presence`; `jen/services/kea6.py` (the IPv6 switch).
+**Tests.**
+- `tests/test_q290_u_ipv6.py::TestThreeAnswers`
+- `tests/test_q290_u_ipv6.py::TestEnableSaysWhichOfTheThree`
+- `tests/test_q290_u_ipv6.py::TestNoOtherCodeAsksWhetherAKeaFileExists`
+
+### HOST-003 - A Kea file a form takes values from is read by the helper, and a look that failed is said
+**Rule.** A form that takes values from a Kea configuration file on a host reads it through the helper's `read-config` first, and with the SSH user's `cat` only where the helper gives no file. A file that is there and could not be opened or parsed is named on the page; a file that is not there is not
+**Established.** Q290 (QJ: ISC's `/etc/kea` is 0750, so "Author a starting config" took nothing from the other daemon's file and the Control Agent's, and said nothing; measured on a real host with ISC's Kea 3.0.5 packages and helper builds 26 and 27).
+**Enforced at.** `jen/services/kea_host.py` `read_conf_file`; `jen/routes/settings/authoring.py` `_author_kea_detect`.
+**Tests.**
+- `tests/test_q290_x_authoring.py::TestReadConfFile`
+- `tests/test_q290_x_authoring.py::TestTheAuthoringPage`
+- `tests/test_q290_x_authoring.py::TestThePageSaysWhichOfTheTwo`
 
 ### CERT-CHAIN-001 - An uploaded certificate chain is judged by a verifier that trusts ONE certificate, the top of the issuer path the upload holds
 **Rule.** `chain_refusal` gives the verifying client exactly one trust anchor, so every certificate between the first and that anchor is judged (validity, CA flag, path length,
@@ -2827,6 +2914,14 @@ a plugin asks first. A spelling of a DUID that is not hex answers `[]` (and rais
 - `tests/test_q279_plugin_reads.py::TestTheSurface`
 - `tests/test_q278_door.py::TestEveryReaderOfIpv6ReservationsAnswersForTheFile`
 - `tests/test_q271.py::TestTheBundledPlugins`
+
+### KEASTORE-035 - A revision taken from Kea's API is written over a file only with that file in front of the write
+**Rule.** A restore on File over SSH of a revision of kind `kea` keeps the bytes the file has where the revision has none, refuses when the file cannot be read, and refuses when the file changed after it was read. A `raw` revision is a file's own content and is written exactly
+**Established.** Q290 (the pass on 7.4.2: PW, a restore wrote Kea's "" over the bytes of the file; measured on Kea 3.0.5, 3.2.1 and 3.3.4).
+**Enforced at.** `jen/services/unreported_keep.py`, `jen/routes/servers.py` (`config_history_restore`).
+**Tests.**
+- `tests/test_q290_p_restore.py::TestKeep`
+- `tests/test_q290_p_restore.py::TestARestoreOnFileOverSSH`
 
 ### FORM-001 - A control that submits its form posts its own value: the dispatcher never disables the control it was handed, and each such control has a browser test that uses it
 **Rule.** A `[data-submit]` control (a select, a file input, a checkbox or a form) submits its form through `base.html`'s dispatcher. A disabled control is not posted by a browser, so `jenBeginFullPageSubmit`

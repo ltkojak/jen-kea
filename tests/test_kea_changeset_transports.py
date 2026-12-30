@@ -690,11 +690,8 @@ class TestThePlanProvesAndTheWriteChecksTheProofHeld:
         daemon.commands.clear()
         result = cs.apply_change("dhcp4", lifetime(7200), "a subnet edit", servers=[ssh_server])
         assert result.status != "ok", result.lines
-        # (Q283, lane S) the settlement asks Kea whether the pending change is live with ONE `config-set` - of that change (its subnet 96), which Kea accepts - before it asks the file;
-        # nothing is written
-        sets = [args["Dhcp4"] for command, args in daemon.received if command == "config-set"]
-        assert len(sets) == 1 and any(s.get("id") == 96 for s in sets[0]["subnet4"])
-        assert "config-write" not in daemon.commands
+        # (Q290, QC) the settlement asks the file BEFORE it sends: a file its write would refuse means no `config-set` (until 7.4.2 one was sent first, Q283 lane S) and no write
+        assert "config-set" not in daemon.commands and "config-write" not in daemon.commands
         assert EDIT_KEY in daemon.file, "the operator's edit is still on the host"
         text = " ".join(t for _k, t in result.lines)
         assert "not the file this change was planned over" in text and "has not loaded that edit" in text
@@ -801,7 +798,8 @@ class TestTheFirstWriteTarget:
         # (Q286, JH) an import goes to EVERY server that takes changes: the preview, the apply, its confirmation and the reservations step ask
         # `_import_write_targets`, and only the upload page (one target or none: it names the server) still asks `first_write_target`
         assert source.count("first_write_target(") == 1
-        assert source.count("_import_write_targets(") == 7  # the definition and six calls
+        # (Q290, QA 3, QQ) and `_write_modes`, the one list of each target's write mode that the restart sentences read
+        assert source.count("_import_write_targets(") == 8  # the definition, six calls and the one in `_write_modes`
 
     def test_an_imports_targets_are_the_servers_that_take_changes(self, monkeypatch):
         """(Q286, JH) the list every import route asks: never a Read-only server, in configuration order (so its first is `first_write_target`)."""

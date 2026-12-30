@@ -60,7 +60,7 @@
 
 set -euo pipefail
 
-JEN_VERSION="7.4.2"
+JEN_VERSION="7.4.3"
 
 JEN_USER="www-data"
 # v5.67.0-beta.18 (Q132) — every apt-get / pip / venv / systemctl / mysql call's stdout AND stderr goes here
@@ -854,7 +854,8 @@ preflight_checks() {
     # Tools
     command -v ssh-keygen &>/dev/null && ok "ssh-keygen" || warn "ssh-keygen not found — will install"
     command -v curl       &>/dev/null && ok "curl"       || warn "curl not found — connection tests unavailable"
-    command -v mysql      &>/dev/null && ok "mysql client" || warn "mysql client not found — DB tests unavailable"
+    local db_client
+    if db_client="$(_db_client)"; then ok "database client (${db_client})"; else warn "no database client (mysql or mariadb) yet (the database tests need one)"; fi
 
     # Disk space — v5.67.0 (Q113): the real targets, not a hardcoded /opt.
     # $INSTALL_DIR/$CONFIG_DIR/$CONTENT_DIR don't exist yet on a fresh
@@ -967,7 +968,7 @@ install_dependencies() {
     # mariadb-client-core) and it gives the `mysql` command. It is MySQL's client, which cannot sit beside a MariaDB
     # server: apt removes the server to make room. So it is asked for only when there is no client of either kind
     # (MariaDB.org's own 11.x packages have `mariadb` and no `mysql`), and the install below never removes a package.
-    command -v mysql       &>/dev/null || command -v mariadb &>/dev/null || pkgs+=(default-mysql-client-core)
+    _db_client >/dev/null || pkgs+=(default-mysql-client-core)
     command -v ssh-keygen  &>/dev/null || pkgs+=(openssh-client)
     command -v curl        &>/dev/null || pkgs+=(curl)
     command -v openssl     &>/dev/null || pkgs+=(openssl)
@@ -1071,11 +1072,30 @@ test_kea_api() {
     echo "$result" | grep -q '"result": 0'
 }
 
+# (Q290, QH) The database client this machine has: `mysql`, else `mariadb` (MariaDB.org's own packages, installed
+# without their recommends, bring `mariadb` and no `mysql`). Every call this installer makes to a client goes through
+# here. 1: neither is there.
+_db_client() {
+    if command -v mysql &>/dev/null; then echo mysql; return 0; fi
+    if command -v mariadb &>/dev/null; then echo mariadb; return 0; fi
+    return 1
+}
+
+# With neither client nothing can be tested: say that, never that the database did not answer. The package is one that
+# brings a client on every supported release and, with --no-remove, can never take a database server away: MySQL's
+# client cannot be installed beside a MariaDB server, so there it is MariaDB's.
+_db_no_client_text() {
+    local pkg="default-mysql-client-core"
+    command -v mariadbd &>/dev/null && pkg="mariadb-client"
+    echo "no database client on this machine (neither mysql nor mariadb), so it was not tested. This brings one: sudo apt-get install --no-remove ${pkg}"
+}
+
+# 0: the database answered. 1: it did not. 2: there is no client here, so nothing was asked.
 test_mysql() {
-    local host="$1" user="$2" pass="$3" db="$4"
-    command -v mysql &>/dev/null || return 1
+    local host="$1" user="$2" pass="$3" db="$4" client
+    client="$(_db_client)" || return 2
     # the password is in argv (as it always was) but never in the log's header: _run_logged_noargs
-    _run_logged_noargs "mysql connection test ${user}@${host}/${db}" mysql -h"$host" -u"$user" -p"$pass" "$db" -e "SELECT 1;"
+    _run_logged_noargs "mysql connection test ${user}@${host}/${db}" "$client" -h"$host" -u"$user" -p"$pass" "$db" -e "SELECT 1;"
 }
 
 # v5.67.0 (Q113) — a value still equal to the placeholder default it was
@@ -1109,12 +1129,21 @@ _connection_failure_choice() {
     local offer_local=false _h="${detail#*@}"
     _h="${_h%%/*}"
     if [[ "$required" == "required" ]] && _is_local_host "$_h"; then offer_local=true; fi
+    _JEN_DB_LOCAL_REFUSED=false    # (Q290, PK) the fatal message of `q)` reads it
+    # (Q290, QH) without a client nothing was asked of the database: every line below says so instead
+    local failed="Could not reach $what ($detail)" no_client=false
+    if ! _db_client >/dev/null; then no_client=true; failed="$what ($detail): $(_db_no_client_text)"; fi
     if [[ "$HAVE_TTY" != "true" || "$MODE_UNATTENDED" == "true" ]]; then
         if [[ "$required" == "required" ]]; then
-            err "Could not reach $what ($detail)"
+            err "$failed"
             local host="${detail#*@}"; host="${host%%/*}"
-            if _jen_db_can_self_create "$host"; then
+            if [[ "$no_client" == "true" ]]; then
+                info "Install a client, run the SQL above on the database server if it has not been run, then run the installer again."
+            elif _jen_db_can_self_create "$host"; then
                 info "A MariaDB on this machine accepts root over its socket: run the SQL above as root, or run this installer interactively and let it create the database."
+            elif _is_local_host "$host" && ! _jen_db_local_install_allowed; then
+                # (Q290, PK) no advice to opt in: on this machine the installer would refuse, and says why above
+                info "No database server on this machine lets the installer in. It will not install MariaDB here (see above): give it a login that works, or run the SQL above on a database server that is already here, then run the installer again."
             elif _is_local_host "$host"; then
                 info "No database server on this machine lets the installer in. Set JEN_DB_INSTALL_LOCAL=yes (answers file or environment) to have it install MariaDB here and create the database, or install and start MariaDB or MySQL yourself, run the SQL above, and run the installer again."
             else
@@ -1122,12 +1151,17 @@ _connection_failure_choice() {
             fi
             fatal "$what is required: Jen does not start without it (its service would restart every 5 seconds). Nothing was installed beyond the packages."
         fi
-        warn "Could not reach $what ($detail) — continuing; configure it later in Jen"
+        warn "$failed — continuing; configure it later in Jen"
         _RETRY_ACTION="continue"
         return 0
     fi
-    warn "Could not reach $what ($detail)"
+    warn "$failed"
     blank
+    # (Q290, PK) `i)` leads to an apt install: not offered where apt would remove something to make room
+    if [[ "$offer_local" == "true" ]] && ! _jen_db_local_install_allowed; then
+        offer_local=false
+        _JEN_DB_LOCAL_REFUSED=true
+    fi
     while true; do
         echo -e "    ${B}r)${NC}  Retry with the same values"
         echo -e "    ${B}e)${NC}  Edit and try again"
@@ -1174,8 +1208,9 @@ _is_local_host() {
 _jen_db_can_self_create() {
     local host="$1"
     _is_local_host "$host" || return 1
-    command -v mysql &>/dev/null || return 1
-    _run_logged_noargs "mysql root-socket probe" mysql -u root -e "SELECT 1;"
+    local client
+    client="$(_db_client)" || return 1
+    _run_logged_noargs "mysql root-socket probe" "$client" -u root -e "SELECT 1;"
 }
 
 # v5.67.0-beta.18 (Q132) — a local database on request. A homelab install wants Jen's small database on the same
@@ -1191,20 +1226,129 @@ _jen_db_install_local_opted_in() {
     return 1
 }
 
+# (Q290, PK) The installer never removes a database server. `mariadb-server` cannot sit beside MySQL's server, so apt
+# makes room for it by removing the server that is there, and a Kea whose lease database is in that server stops.
+# apt is the verifier: a dry run says what it would remove, and only these packages may be among them. They are MySQL's
+# CLIENT packages, which MariaDB's client replaces (with a `mysql` command of the same name); none holds data or runs
+# a service:
+#   default-mysql-client-core   what install_dependencies itself asks for when the box has no client (INSTALL-001)
+#   mysql-client-core-8.0       what that brings on Ubuntu 22.04 and 24.04
+#   mysql-client-core           what that brings on 26.04
+#   default-mysql-client, mysql-client, mysql-client-8.0
+#                               the client metapackages an operator may have added; the install replaced them before
+# Anything else in apt's answer, or no answer, and nothing is installed.
+_JEN_DB_CLIENTS_APT_MAY_REMOVE="default-mysql-client default-mysql-client-core mysql-client mysql-client-8.0 mysql-client-core mysql-client-core-8.0"
+
+_jen_db_mariadb_installed() {
+    command -v mariadbd &>/dev/null || dpkg -s mariadb-server &>/dev/null
+}
+
+# What the local install would do, asked of apt itself (a dry run: it needs no lock and changes nothing). 0: it may go
+# ahead. 1: it may not; _JEN_DB_WOULD_REMOVE holds everything apt would remove, _JEN_DB_NOT_ALLOWED the part of it that
+# is not on the list above, _JEN_DB_SIM_ERROR apt's own words when it could not answer.
+_jen_db_local_install_allowed() {
+    _JEN_DB_WOULD_REMOVE=""; _JEN_DB_NOT_ALLOWED=""; _JEN_DB_SIM_ERROR=""
+    _jen_db_mariadb_installed && return 0    # nothing is installed then, so apt is not asked
+    local out name
+    if ! out="$(LC_ALL=C apt-get -s install -y mariadb-server 2>&1)"; then
+        # apt's E: lines, and above them the packages it could not satisfy (the E: line alone can name none)
+        _JEN_DB_SIM_ERROR="$(printf '%s\n' "$out" | grep -E '^E:|^ [a-z0-9][a-z0-9.+-]* : |^ +[0-9]+\. ' | head -n 8 || true)"
+        [[ -n "$_JEN_DB_SIM_ERROR" ]] || _JEN_DB_SIM_ERROR="$(printf '%s\n' "$out" | tail -n 3)"
+        printf '\n── %s — dry run of installing mariadb-server (failed)\n%s\n' "$(date '+%H:%M:%S')" "$out" >> "$INSTALL_LOG" 2>/dev/null || true
+        return 1
+    fi
+    printf '\n── %s — dry run of installing mariadb-server\n%s\n' "$(date '+%H:%M:%S')" "$out" >> "$INSTALL_LOG" 2>/dev/null || true
+    # an answer that does not install the server is not an answer this installer can read
+    if ! grep -q '^Inst mariadb-server ' <<< "$out"; then
+        _JEN_DB_SIM_ERROR="apt-get -s gave an answer that does not install mariadb-server (see $INSTALL_LOG)"
+        return 1
+    fi
+    for name in $(sed -n -E 's/^(Remv|Purg) ([^ ]+).*/\2/p' <<< "$out"); do
+        _JEN_DB_WOULD_REMOVE+="${_JEN_DB_WOULD_REMOVE:+ }$name"
+        case " $_JEN_DB_CLIENTS_APT_MAY_REMOVE " in
+            *" $name "*) ;;
+            *) _JEN_DB_NOT_ALLOWED+="${_JEN_DB_NOT_ALLOWED:+ }$name" ;;
+        esac
+    done
+    [[ -z "$_JEN_DB_NOT_ALLOWED" ]]
+}
+
+# Why the installer will not install MariaDB here, and what the operator can do. Reads what the check above left.
+_jen_db_refusal() {
+    local servers="" name
+    for name in $_JEN_DB_NOT_ALLOWED; do
+        [[ "$name" == *server* || "$name" == *cluster* ]] && servers+="${servers:+ }$name"
+    done
+    blank
+    if [[ -n "$_JEN_DB_SIM_ERROR" ]]; then
+        err "The installer will not install MariaDB here: apt could not say what that would remove. apt-get -s install mariadb-server:"
+        printf '%s\n' "$_JEN_DB_SIM_ERROR" | sed 's/^/              /'
+    else
+        err "The installer will not install MariaDB here. To make room for it apt would remove: ${_JEN_DB_WOULD_REMOVE}"
+    fi
+    if [[ -n "$servers" ]]; then
+        info "That removes the database server on this machine: it would stop, and so would whatever uses it (a Kea lease database, for example). The installer does not do that. MariaDB was not installed and nothing was removed."
+    else
+        info "The installer goes ahead only when apt would remove nothing but MySQL's client packages. MariaDB was not installed and nothing was removed."
+    fi
+    info "If this machine already runs a MySQL or MariaDB server, use it: create Jen's database and user on it with the SQL this installer prints (as that server's administrator), then give the installer that login (the Host, Username, Password and Database questions, or JEN_DB_HOST, JEN_DB_USER, JEN_DB_PASS and JEN_DB_NAME)."
+    if [[ -n "$servers" ]]; then
+        info "Or, if nothing needs that server, remove it yourself first (sudo apt-get remove ${servers}) and run the installer again."
+    fi
+    return 0
+}
+
+# What apt runs just before dpkg changes anything, with the actions it is about to take (DPkg::Pre-Install-Pkgs,
+# protocol 2: one line per package). apt computes them under the dpkg lock, so this holds even if the packages of the
+# machine changed after the dry run. A removal that is not on the list, or a list it cannot read, stops apt with
+# MariaDB not installed and nothing removed. $1 is a directory only root can write.
+_jen_db_write_apt_guard() {
+    {
+        printf 'may_remove="%s"\n' "$_JEN_DB_CLIENTS_APT_MAY_REMOVE"
+        cat << 'GUARD'
+read -r first || exit 1
+if [ "$first" != "VERSION 2" ]; then echo "jen: apt's list of actions is not in the form the installer reads" >&2; exit 1; fi
+while read -r line && [ -n "$line" ]; do :; done
+while read -r name was rel new action; do
+    [ "$action" = "**REMOVE**" ] || continue
+    case " $may_remove " in
+        *" $name "*) ;;
+        *) echo "jen: apt is about to remove $name, which the installer does not allow" >&2; exit 1 ;;
+    esac
+done
+exit 0
+GUARD
+    } > "$1/guard"
+}
+
 # Install MariaDB's server on THIS machine (Debian/Ubuntu, as the installer already is), start it, and wait for the
-# socket. A server that is already installed is started, never reinstalled. Output goes to the install log. Returns
+# socket. A server that is already installed is started, never reinstalled; one that apt would have to REMOVE a server
+# for is refused (above). Output goes to the install log. Returns
 # 0 when a root-socket connection works afterward (Ubuntu's MariaDB authenticates root over the unix socket, which is
 # what the existing self-create below relies on), 1 with the log tail printed otherwise.
 _jen_db_install_local() {
-    if ! command -v mariadbd &>/dev/null && ! dpkg -s mariadb-server &>/dev/null; then
+    if ! _jen_db_mariadb_installed; then
+        if ! _jen_db_local_install_allowed; then
+            _jen_db_refusal
+            return 1
+        fi
+        local guard
+        if ! guard="$(mktemp -d /tmp/jen-apt-guard.XXXXXX)" || ! _jen_db_write_apt_guard "$guard"; then
+            err "Could not write the guard for the apt run, so MariaDB was not installed"
+            return 1
+        fi
         spinner_start "Installing MariaDB (mariadb-server) on this machine..."
-        if ! _apt_get "apt-get install mariadb-server" install -y mariadb-server; then
+        # the hook's command is `. <file>`: it needs no execute bit, and no other hook shares the options key "."
+        if ! _apt_get "apt-get install mariadb-server" install -y mariadb-server \
+            -o "DPkg::Pre-Install-Pkgs::=. $guard/guard" -o "DPkg::Tools::Options::.::Version=2"; then
             spinner_stop
+            rm -rf "$guard"
             _install_log_tail
             err "Could not install mariadb-server — the output above is from $INSTALL_LOG"
             return 1
         fi
         spinner_stop
+        rm -rf "$guard"
         ok "MariaDB installed"
     else
         ok "MariaDB is already installed on this machine"
@@ -1217,7 +1361,7 @@ _jen_db_install_local() {
         return 1
     fi
     for _ in $(seq 1 30); do
-        if mysql -u root -e "SELECT 1;" >> "$INSTALL_LOG" 2>&1; then
+        if "$(_db_client || echo mariadb)" -u root -e "SELECT 1;" >> "$INSTALL_LOG" 2>&1; then
             spinner_stop
             ok "MariaDB is running  ${DIM}(root connects over its unix socket)${NC}"
             return 0
@@ -1249,7 +1393,10 @@ _jen_db_offer_create() {
     if [[ "$HAVE_TTY" == "true" && "$MODE_UNATTENDED" == "false" ]]; then interactive=true; fi
     if _is_local_host "$JEN_DB_HOST" && ! _jen_db_can_self_create "$JEN_DB_HOST"; then
         local want=false
-        if [[ "$interactive" == "true" ]]; then
+        if ! _jen_db_local_install_allowed; then
+            # (Q290, PK) the question is not asked and the opt-in is not honored: apt would remove something
+            if [[ "$interactive" == "true" ]]; then _jen_db_refusal; else _jen_db_refusal >&2; fi
+        elif [[ "$interactive" == "true" ]]; then
             blank
             info "No database server on this machine lets the installer in — Jen needs its own MariaDB/MySQL database."
             [[ "$(prompt_yn "Install MariaDB on this machine and create the database now?" "n")" == "y" ]] && want=true
@@ -1277,7 +1424,12 @@ _jen_db_offer_create() {
         return 1
     fi
     blank
-    warn "Could not connect to Jen database. The SQL to create it:"
+    if _db_client >/dev/null; then
+        warn "Could not connect to Jen database. The SQL to create it:"
+    else
+        warn "Jen database: $(_db_no_client_text)"
+        info "The SQL to create it, on the database server:"
+    fi
     blank
     echo -e "    ${C}CREATE DATABASE \`${JEN_DB_NAME}\`;${NC}"
     echo -e "    ${C}CREATE USER '${JEN_DB_USER}'@'%' IDENTIFIED BY 'yourpassword';${NC}"
@@ -1306,7 +1458,7 @@ _jen_db_create_now() {
 CREATE USER IF NOT EXISTS '${JEN_DB_USER}'@'%' IDENTIFIED BY $(_sql_quote "$JEN_DB_PASS");
 GRANT ALL PRIVILEGES ON \`${JEN_DB_NAME}\`.* TO '${JEN_DB_USER}'@'%';
 FLUSH PRIVILEGES;"
-    if printf '%s\n' "$create_sql" | _run_logged_noargs "create the Jen database and user (mysql, root socket)" mysql -u root; then
+    if printf '%s\n' "$create_sql" | _run_logged_noargs "create the Jen database and user (mysql, root socket)" "$(_db_client || echo mariadb)" -u root; then
         ok "Database and user created"
         return 0
     fi
@@ -1447,7 +1599,12 @@ _configure_kea_db() {
     if test_mysql "$KEA_DB_HOST" "$KEA_DB_USER" "$KEA_DB_PASS" "$KEA_DB_NAME"; then
         spinner_stop; ok "Kea database connection successful"
     else
-        spinner_stop; warn "Could not reach the Kea database — connect it later from Jen's own /setup"
+        spinner_stop
+        if _db_client >/dev/null; then
+            warn "Could not reach the Kea database — connect it later from Jen's own /setup"
+        else
+            warn "Kea database: $(_db_no_client_text). Jen's own /setup connects it without one"
+        fi
     fi
 }
 
@@ -1500,7 +1657,13 @@ _configure_jen_db() {
                     _reuse=true
                 fi
                 continue ;;
-            quit) fatal "Installation stopped: Jen needs its own database. Create it with the SQL above (or let this installer install MariaDB here), then run it again." ;;
+            quit) local _or_here=" (or let this installer install MariaDB here)"
+                  [[ "$_JEN_DB_LOCAL_REFUSED" == "true" ]] && _or_here=""
+                  # (Q290, QY) with no client nothing was asked of the database: it may well be there
+                  if ! _db_client >/dev/null; then
+                      fatal "Installation stopped: the Jen database was not tested, because this machine has no database client. Install one with the command above, then run it again."
+                  fi
+                  fatal "Installation stopped: Jen needs its own database. Create it with the SQL above${_or_here}, then run it again." ;;
         esac
     done
 }

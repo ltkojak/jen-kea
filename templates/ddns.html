@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}DDNS{% endblock %}
 {% block content %}
+{% import "_restarts.html" as restarts %}
 {% from '_ddns_tabs.html' import ddns_tabs with context %}
 <div class="page-header">
     <h1>{{ icon("link", "ico-lg") }} DDNS</h1>
@@ -15,7 +16,7 @@
     <div class="card-header"><span class="card-title">{{ icon("pencil") }} DDNS Naming</span></div>
     <div class="form-hint u-da12f2">
         Whether {{ dn }} tells D2 about a lease, and how the hostname it sends is built.
-        Saved here and pushed to every SSH-configured Kea server, then each one restarts.
+        Saved here and written to every Kea server that takes changes. {{ restarts.restart_words(write_modes, 'kea-dhcp6' if family == 'v6' else 'Kea') }}
     </div>
     {% if read_only_reason %}
     <div class="alert alert-warning">{{ icon("triangle-alert") }} {{ read_only_reason }}</div>

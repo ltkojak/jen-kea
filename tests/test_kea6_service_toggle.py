@@ -73,7 +73,7 @@ class TestSetIpv6ServiceState:
 
         server = self._server()
         monkeypatch.setattr(extensions, "KEA_SERVERS", [server])
-        fake_ssh = FakeSSHClient([("no", "")])  # _config_exists check -> "no"
+        fake_ssh = FakeSSHClient([('{"ok": false, "error": "missing"}', "")])  # the helper's read-config
         monkeypatch.setattr(kea6_module, "_connect_ssh", lambda s: fake_ssh)
         results = kea6_module.set_ipv6_service_state(True)
         assert len(results) == 1
@@ -102,7 +102,7 @@ class TestSetIpv6ServiceState:
 
         server = self._server()
         monkeypatch.setattr(extensions, "KEA_SERVERS", [server])
-        monkeypatch.setattr(kea6_module, "_connect_ssh", lambda s: FakeSSHClient([("yes", "")]))  # _config_exists
+        monkeypatch.setattr(kea6_module, "_connect_ssh", lambda s: FakeSSHClient([('{"ok": true, "config": {}}', "")]))
         calls = self._stub_service_action(monkeypatch, {"ok": True, "code": "ok", "unit": "kea-dhcp6-server"})
         results = kea6_module.set_ipv6_service_state(True)
         assert results == [{"name": "theelders", "ok": True, "message": "kea-dhcp6-server enabled and started"}]

@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Add Subnet{% endblock %}
 {% block content %}
+{% import "_restarts.html" as restarts %}
 <div class="page-header">
     <h1>{{ icon("plus", "ico-lg") }} Add Subnet</h1>
     <p>Create a new DHCP scope in Kea</p>
 </div>
 
-<div class="alert alert-warning">{{ icon("triangle-alert") }} This creates a brand new subnet in <code>kea-dhcp4.conf</code> and restarts the Kea service. Kea will be briefly unavailable during restart. If Jen runs on the same host as Kea, the Jen web UI may also briefly drop.</div>
+<div class="alert alert-warning">{{ icon("triangle-alert") }} This creates a brand new subnet in <code>kea-dhcp4.conf</code>{{ restarts.restart_banner(write_modes) }}</div>
 
 <div class="card u-48a0d2">
     <form data-guard-unsaved method="POST" id="add-subnet-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -89,9 +90,9 @@
         <div class="u-bae250">
             <span class="u-6745f5">{{ icon("triangle-alert") }}</span>
             <div class="u-97445a">
-                <div class="u-a27006">Create this subnet and restart Kea?</div>
+                <div class="u-a27006">Create this subnet{{ restarts.restart_tail(write_modes) }}?</div>
                 <div class="u-c0a2eb">
-                    Kea DHCP will be briefly unavailable while it restarts.
+                    {{ restarts.restart_down(write_modes) }}
                     Existing leases on other subnets are not affected.
                 </div>
                 <div id="change-summary" class="u-1306cf"></div>

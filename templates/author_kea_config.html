@@ -34,9 +34,9 @@ Each server is authored from its <em>own</em> API settings and binds its <em>own
     {% if detected.hooks %}<br>Hooks already loaded there: {{ detected.hooks|join(', ') }} (not automatically carried over — only host_cmds/lease_cmds are added here).{% endif %}
 </div>
 {% elif autodetected_interfaces %}
-<div class="alert alert-info">{{ icon("info") }} No sibling Kea config found to pull settings from — interfaces below were autodetected from this server's live network config. Review before continuing.</div>
+<div class="alert alert-info">{{ icon("info") }} {% if sibling_unread %}The other daemon's file could not be read (see the warning above), so interfaces below were autodetected from this server's live network configuration{% else %}No sibling Kea config found to pull settings from — interfaces below were autodetected from this server's live network config{% endif %}. Review before continuing.</div>
 {% else %}
-<div class="alert alert-warning">{{ icon("triangle-alert") }} No sibling Kea config found and no interfaces could be autodetected — fill in the interface names manually below.</div>
+<div class="alert alert-warning">{{ icon("triangle-alert") }} {% if sibling_unread %}The other daemon's file could not be read (see the warning above) and no interfaces could be autodetected: fill in the interface names manually{% else %}No sibling Kea config found and no interfaces could be autodetected — fill in the interface names manually{% endif %} below.</div>
 {% endif %}
 
 <div class="form-hint u-fdf33f" data-author-draft-note role="status" hidden>{{ icon("info") }} This form was restored from a draft kept in this browser tab (nothing is stored on the server). <a href="#" id="discard-draft">Discard draft</a></div>

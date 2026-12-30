@@ -455,7 +455,7 @@ jobs:
           # the dependency list (pkgs+=(...)), and the database server the installer installs on request.
           # They are asked separately: the server replaces the client, as it does on a real box.
           pkgs=$(sed -n 's/.*pkgs+=(\([a-z0-9][a-z0-9.+ -]*\)).*/\1/p' install.sh | tr ' ' '\n' | sort -u | tr '\n' ' ')
-          server=$(sed -n 's/.*_apt_get "apt-get install [^"]*" install -y \([a-z0-9][a-z0-9.+-]*\); then.*/\1/p' install.sh | sort -u | tr '\n' ' ')
+          server=$(sed -n 's/.*_apt_get "apt-get install [^"]*" install -y \([a-z0-9][a-z0-9.+-]*\)[ ;\\].*/\1/p' install.sh | sort -u | tr '\n' ' ')
           echo "dependencies: $pkgs"
           echo "server: $server"
           [[ -n "${pkgs// /}" && -n "${server// /}" ]]
@@ -464,6 +464,56 @@ jobs:
             apt-get install -s -y --no-remove $PKGS
             apt-get install -s -y $SERVER
           '
+
+  # (Q290, row PK) `mariadb-server` cannot sit beside MySQL's server, so apt installs it by REMOVING the server that is
+  # there - and a Kea whose lease database is in that server stops. The installer asks apt first and refuses. This job
+  # is that refusal on each release's own apt, in the distribution's own bare image with `mysql-server` installed: the
+  # installer's functions are sourced from install.sh, never retyped. The second half calls the local install with the
+  # check forced to say yes, so the guard apt itself runs before dpkg (DPkg::Pre-Install-Pkgs) is held on each apt too.
+  # Nothing starts a server here (the images have no init); `apt-get` installs and nothing else is run.
+  installer-keeps-a-database-server:
+    name: install.sh keeps a MySQL server (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:22.04', 'ubuntu:24.04', 'ubuntu:26.04']
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: The installer refuses to install MariaDB over a MySQL server
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          cat > "$RUNNER_TEMP/keeps.sh" << 'EOF'
+          set -e
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -qq
+          apt-get install -y -qq mysql-server default-mysql-client-core > /tmp/setup.log 2>&1 || { tail -n 30 /tmp/setup.log; exit 1; }
+          sed -e '/^trap /d' -e '/^main "\$@"$/d' /src/install.sh > /tmp/installer-lib.sh
+          source /tmp/installer-lib.sh
+          INSTALL_LOG=/tmp/installer.log
+          snap() { dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n' | grep -E 'mysql|mariadb' | sort; }
+          before="$(snap)"
+          if _jen_db_local_install_allowed; then echo "the installer's check allowed it"; exit 1; fi
+          echo "refused: apt would remove: $_JEN_DB_WOULD_REMOVE"
+          case " $_JEN_DB_NOT_ALLOWED " in *" mysql-server "*) ;; *) echo "mysql-server is not named"; exit 1 ;; esac
+          if _jen_db_install_local; then echo "the local install went ahead"; exit 1; fi
+          [[ "$(snap)" == "$before" ]]
+          echo "the local install refused and nothing was removed"
+          _jen_db_local_install_allowed() { return 0; }
+          if _jen_db_install_local; then echo "apt installed over the server"; exit 1; fi
+          [[ "$(snap)" == "$before" ]]
+          grep -q 'apt is about to remove mysql-' /tmp/installer.log
+          echo "with the check forced past, apt's own hook stopped the run and nothing was removed"
+          EOF
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/keeps.sh:/keeps.sh:ro" "$IMAGE" bash /keeps.sh
 
   # v5.67.0 (Q113) — install.sh had never actually been run by anything
   # before this: CI provisioned /opt/jen and /etc/jen by hand and the

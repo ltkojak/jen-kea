@@ -37,6 +37,11 @@ it is MySQL's client, which cannot be installed beside a MariaDB server
 (apt would remove the server to make room; `--no-remove` makes apt stop
 instead).
 
+The same is true the other way round: on a machine that already runs
+MySQL, do not install `mariadb-server`. apt would remove MySQL's server to
+make room, and whatever keeps its data there would stop. Create Jen's
+database on the server that is there (step 4).
+
 ## 2. Layout (v5.14.0 — versioned release directories)
 
 | Path | Owner | Purpose |
@@ -115,7 +120,9 @@ sudo nano /etc/jen/jen.config
 sudo chown www-data:www-data /etc/jen/jen.config && sudo chmod 600 /etc/jen/jen.config
 ```
 
-Create the Jen database (Jen runs its own migrations on first start):
+Create the Jen database (Jen runs its own migrations on first start). Run these
+statements as the database server's administrator, in `sudo mysql`, or in
+`sudo mariadb` where the machine has no `mysql` command:
 
 <!-- ci:hook create-db -->
 ```sql

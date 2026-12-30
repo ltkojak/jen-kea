@@ -5,6 +5,8 @@
    below (opt-select, opt-custom, …) aren't namespaced per-inclusion. #}
 {% set fam = family|default('v4') %}
 {% set read_only = read_only|default(false) %}
+{# (Q290, QA 3) `write_modes`: how each server a change goes to is written, "api" or "file". A Live API server takes a change with no restart #}
+{% import "_restarts.html" as restarts %}
 <div class="card">
     <div class="card-header">
         <span class="card-title">
@@ -46,7 +48,7 @@
                 {% elif read_only %}
                 {% else %}
                 <form method="POST" action="{{ url_for('subnets.dhcp_options_remove') }}" class="u-cccfa4"
-                      data-confirm="Remove {{ r.name }} (code {{ r.code }}) from this level? Kea restarts." data-confirm-label="Remove">
+                      data-confirm="Remove {{ r.name }} (code {{ r.code }}) from this level? {{ restarts.restart_words(write_modes) }}" data-confirm-label="Remove">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="level" value="{{ level }}">
                     <input type="hidden" name="key" value="{{ key }}">

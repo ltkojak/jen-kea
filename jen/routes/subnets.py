@@ -296,6 +296,8 @@ def subnets():
             n["relay_text"] = ", ".join(str(a) for a in addresses) if isinstance(addresses, list) else ""
     return render_template(
         "subnets.html",
+        write_modes=_write_modes("dhcp4"),  # (Q290, QQ)
+        write_modes6=_write_modes("dhcp6"),
         subnets=subnet_data,
         ssh_ready=ssh_ready,
         ipv6_on=__kea6.is_ipv6_enabled(),
@@ -478,6 +480,7 @@ def add_subnet():
         pass
     return render_template(
         "add_subnet.html",
+        write_modes=_write_modes("dhcp4"),  # (Q290, QQ)
         suggested_id=suggested_id,
         shared_networks=shared_networks,
         kept=session.pop("add_kept_v4", {}),
@@ -737,6 +740,7 @@ def edit_subnet(subnet_id):
     kea_data["base_shas"] = _config_shas("dhcp4")
     return render_template(
         "edit_subnet.html",
+        write_modes=_write_modes("dhcp4"),  # (Q290, QQ)
         family="v4",
         subnet_id=subnet_id,
         subnet=extensions.SUBNET_MAP[subnet_id],
@@ -1333,6 +1337,7 @@ def dhcp_options_page():
         read_only=False,
         read_error=None,
         read_only_note=None,
+        write_modes=_write_modes("dhcp4"),  # (Q290, QA 3)
     )
 
 
@@ -1376,6 +1381,7 @@ def _dhcp_options_page6(level, key):
         read_only=no_target or read_error is not None,
         read_error=read_error,
         read_only_note=_NO_DHCP6_TARGET if no_target else None,
+        write_modes=_write_modes("dhcp6"),  # (Q290, QA 3)
     )
 
 
@@ -1453,11 +1459,13 @@ def dhcp_options_set():
     # (Q282, C3) `normalize` also writes a text option as Kea reads it (a comma and a backslash escaped), so it is sent as the operator typed it
     data = __opts.normalize(opt_type, data_raw, family=family)
 
-    managed = f'"{name}" (code {code}) is managed by the Edit Subnet form — edit the subnet instead.'
+    # (Q290, QV) an IPv6 custom code has no name: it read `"code 56" (code 56)`
+    said = _option_said(None if name == f"code {code}" else name, code)
+    managed = f"{said} is managed by the Edit Subnet form — edit the subnet instead."
     if family == "v6":
         apply_result = _apply_dhcp6_change(
             lambda cfg: __edit.set_option6(cfg, level, key, code, engine_name, data, csv_format=csv_format),
-            f'option "{name}" (code {code}) set at {level_raw}',
+            f"option {said} set at {level_raw}",
             {"managed": managed, "notfound": f"{level_raw} not found in the live Kea config"},
         )
         if apply_result.last_code == "ok" and apply_result.status == "ok":
@@ -1466,7 +1474,7 @@ def dhcp_options_set():
 
     apply_result = _apply_dhcp4_change(
         lambda cfg: __edit.set_option4(cfg, level, key, code, name, data, csv_format=csv_format),
-        f'option "{name}" (code {code}) set at {level_raw}',
+        f"option {said} set at {level_raw}",
         {
             "managed": managed,
             "notfound": f"{level_raw} not found in the live Kea config",
@@ -1477,6 +1485,13 @@ def dhcp_options_set():
         detail = f"level={level_raw} key={key_raw} code={code}"
         __user.audit("SET_DHCP_OPTION", name, detail)
     return _dhcp_options_redirect(level_raw, key_raw)
+
+
+def _option_said(name, code, quoted=True) -> str:
+    """(Q290, QV) How a line names an option: `"routers" (code 3)`, and `code 82` alone for a number Jen has no name for (that read "code 82 (code 82)")."""
+    if not name:
+        return f"code {code}"
+    return f'"{name}" (code {code})' if quoted else f"{name} (code {code})"
 
 
 @bp.route("/subnets/options/remove", methods=["POST"])
@@ -1503,12 +1518,13 @@ def dhcp_options_remove():
             flash("Invalid option code.", "error")
             return _dhcp_options_redirect(level_raw, key_raw, family)
         name = __opts.V6_OPTIONS.get(code, {}).get("name", f"code {code}")
+        known = __opts.V6_OPTIONS.get(code, {}).get("name")
         apply_result = _apply_dhcp6_change(
             lambda cfg: __edit.remove_option6(cfg, level, key, code),
-            f'option "{name}" (code {code}) removed from {level_raw}',
+            f"option {_option_said(known, code)} removed from {level_raw}",
             {
-                "managed": f'"{name}" (code {code}) is managed by the Edit Subnet form — edit the subnet instead.',
-                "notfound": f"{name} (code {code}) is not set at {level_raw}",
+                "managed": f"{_option_said(known, code)} is managed by the Edit Subnet form — edit the subnet instead.",
+                "notfound": f"{_option_said(known, code, quoted=False)} is not set at {level_raw}",
             },
         )
         if apply_result.last_code == "ok" and apply_result.status == "ok":
@@ -1521,15 +1537,18 @@ def dhcp_options_remove():
         flash("Invalid option code.", "error")
         return _dhcp_options_redirect(level_raw, key_raw)
     name = __opts.V4_OPTIONS.get(code, {}).get("name", f"code {code}")
+    known = __opts.V4_OPTIONS.get(code, {}).get("name")
 
     apply_result = _apply_dhcp4_change(
         lambda cfg: __edit.remove_option4(cfg, level, key, code),
-        f'option "{name}" (code {code}) removed from {level_raw}',
+        f"option {_option_said(known, code)} removed from {level_raw}",
         {
-            "managed": f'"{name}" (code {code}) is managed by the Edit Subnet form — edit the subnet instead.',
-            "notfound": f"{name} (code {code}) is not set at {level_raw}",
+            "managed": f"{_option_said(known, code)} is managed by the Edit Subnet form — edit the subnet instead.",
+            "notfound": f"{_option_said(known, code, quoted=False)} is not set at {level_raw}",
         },
-        summary=f"remove option {name} ({code}) at {level_raw}",
+        summary=f"remove option {known} ({code}) at {level_raw}"
+        if known
+        else f"remove option code {code} at {level_raw}",
     )
     if apply_result.last_code == "ok":
         detail = f"level={level_raw} key={key_raw} code={code}"
@@ -1739,6 +1758,7 @@ def dhcp_classes_page():
         "dhcp_classes.html",
         rows=[_class_row(c, cfg, family) for c in classes],
         family=family,
+        write_modes=_write_modes("dhcp6" if family == "v6" else "dhcp4"),  # (Q290, QQ)
         ipv6_on=__kea6.is_ipv6_enabled(),
         read_error=read_error,
         read_only=no_target or read_error is not None,
@@ -1833,6 +1853,7 @@ def dhcp_class_edit_page():
         read_only=no_target,
         read_error=read_error,
         read_only_note=_NO_DHCP6_TARGET if no_target else None,
+        write_modes=_write_modes("dhcp6" if v6 else "dhcp4"),  # (Q290, QA 3, QQ)
     )
 
 
@@ -2459,7 +2480,12 @@ def edit_subnet6(subnet_id):
         kea_data
     )  # (Q281) what the fields show, posted back so an untouched field is not written
     return render_template(
-        "edit_subnet.html", family="v6", subnet_id=subnet_id, subnet=extensions.SUBNET6_MAP[subnet_id], kea=kea_data
+        "edit_subnet.html",
+        family="v6",
+        subnet_id=subnet_id,
+        subnet=extensions.SUBNET6_MAP[subnet_id],
+        kea=kea_data,
+        write_modes=_write_modes("dhcp6"),  # (Q290, QQ)
     )
 
 
@@ -2675,6 +2701,7 @@ def add_subnet6():
     suggested_id = max(layout["ids"] | set(extensions.SUBNET6_MAP.keys()), default=0) + 1
     return render_template(
         "add_subnet6.html",
+        write_modes=_write_modes("dhcp6"),  # (Q290, QQ)
         suggested_id=suggested_id,
         shared_networks=[n["name"] for n in layout["networks"]],
         layout_error=layout["error"],
@@ -3334,6 +3361,11 @@ def _import_write_targets(service) -> list:
     return [s for s in extensions.KEA_SERVERS or [] if __changeset._transport(s, service) != "off"]
 
 
+def _write_modes(service) -> list:
+    """(Q290, QA 3, QQ) How each server a change of `service` goes to is written, "api" or "file": what a page says of a restart (`templates/_restarts.html`)."""
+    return [__changeset._transport(s, service) for s in _import_write_targets(service)]
+
+
 def _import_confirmed_targets(targets, service) -> list:
     """(Q286 JT) What the preview confirms of each server it goes to: who, how it is written, and where it is (a hash of the address and file a write uses)."""
     return [
@@ -3803,7 +3835,6 @@ def _servers_differ(src, plan, subnet_names, selections, reads, results) -> str:
         reference,
         service,
         [paths for paths, _facts in daemons],
-        as_reply=[kind and not all(kinds) for kind in kinds],
         versions=[facts.get("version", "") for _paths, facts in daemons],
     )
     first = results[0]
@@ -3812,7 +3843,8 @@ def _servers_differ(src, plan, subnet_names, selections, reads, results) -> str:
         return ""
     parts = []
     if found:
-        parts.append(f"They would end different in {__compare.describe(found, names, service)}.")
+        parts.append(f"They would end different in {__compare.describe(found, names, service, over_api=kinds)}.")
+        parts.extend(_import_compare_notes(found, names, daemons))
     for name, report in [(names[at], results[at][4]) for at in range(len(results))]:
         others = [set(r[4]) for at, r in enumerate(results) if names[at] != name]
         own = [line for line in report if any(line not in other for other in others)]
@@ -3828,6 +3860,30 @@ def _servers_differ(src, plan, subnet_names, selections, reads, results) -> str:
         f"{_names_of([server for server, *_rest in results])} would not take the same import. {' '.join(parts)} "
         "Jen writes an import to every server it changes, so nothing will be written. Make the configurations agree, then preview again."
     )
+
+
+def _import_compare_notes(found, names, daemons) -> list:
+    """(Q290) The sentences that stand beside the differences: what to do about two orders of client classes, and which server's Kea version Jen
+    could not use. `daemons` are `kea_api_config.defaults_for`'s `(defaults, facts)`, one per server."""
+    notes = []
+    if any(key[0] == "class-order" for key, _values in found):
+        notes.append(
+            "Kea tries client classes in the order they stand. Put these classes in one order in the client-classes list of each server's Kea "
+            "configuration file and restart Kea there (the arrows on the Client Classes page move a class on every server at once, so they may not "
+            "bring two orders together)."
+        )
+    silent = [name for name, (_paths, facts) in zip(names, daemons, strict=True) if not facts.get("version")]
+    if silent:
+        notes.append(
+            f"Jen got no Kea version from {_join_names(silent)}, so it does not know what Kea does there with a setting the configuration does not "
+            "state. Check that Kea answers Jen there, then preview again."
+        )
+    notes.extend(
+        f"Jen has no record of what Kea {facts['version']} does by itself, so a setting the configuration of {name} does not state cannot be compared."
+        for name, (paths, facts) in zip(names, daemons, strict=True)
+        if paths is None and facts.get("version")
+    )
+    return notes
 
 
 def _merged_report(reports) -> list:

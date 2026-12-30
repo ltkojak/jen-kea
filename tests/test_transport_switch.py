@@ -641,7 +641,9 @@ class TestTheSwitchToLiveApiSettlesAPendingRow:
         daemon.set_fails, daemon.set_fails_always = "the daemon will not take it", True
         r = sw.switch(srv(daemon, "file"), "api", consents=ALL)
         assert not r["ok"] and "refused its own configuration (the daemon will not take it)" in r["line"], r
-        assert "nothing was changed" in r["line"] and written == [] and store.pending(5, "dhcp4") is not None
+        # (Q290, PU) a `config-set` went out and Kea refused it, so the line never says nothing was changed
+        assert "nothing was changed" not in r["line"] and "the switch was not made" in r["line"], r
+        assert written == [] and store.pending(5, "dhcp4") is not None
 
     def test_a_guard_of_the_settlement_still_refuses_the_switch(self, daemon, store, probes, written, monkeypatch):
         self._row(daemon, store, carried=True)

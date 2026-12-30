@@ -39,6 +39,14 @@ def _looks_like_ip(value: str) -> bool:
         return False
 
 
+#: (Q290, QJ) why `kea_host.read_conf_file` got nothing from a file, as the page says it
+_UNREAD_WHY = {
+    "unreadable": "it could not be opened or is not plain JSON",
+    "no-helper": "the Kea host helper did not answer and Jen's SSH user could not read it",
+    "not-allowed": "the Kea host helper does not read that folder and Jen's SSH user could not read it",
+}
+
+
 def _author_kea_detect(service: str):
     """Shared detection logic for the GET form and both POST routes below —
     connects to the first server with ssh_host configured, prefers reading
@@ -63,13 +71,23 @@ def _author_kea_detect(service: str):
     ca_socket = None
     detected_addresses = []
     direct_mode = __caps.is_direct()
+    # (Q290, QJ) The two files the form takes from are read through the Kea host helper (kea_host.read_conf_file), not as the SSH user: ISC's packages keep
+    # /etc/kea closed to that user. A file that is there and could not be read is named; a file that is not there is not.
+    unread: list[tuple[str, str]] = []
+
+    def _read(path):
+        cfg, why = __host.read_conf_file(target_server, path)
+        if cfg is None and why != "missing":
+            unread.append((path, why))
+        return cfg
+
     try:
         ssh = __kea6._connect_ssh(target_server)
         try:
-            detected = __authoring.detect_sibling_config(ssh, target_server, service)
+            detected = __authoring.detect_sibling_config(ssh, target_server, service, read=_read)
             if not detected["found"]:
                 autodetected_interfaces = __authoring.autodetect_interfaces(ssh, service)
-            ca_socket = __authoring.detect_ca_socket_path(ssh, target_server, service)
+            ca_socket = __authoring.detect_ca_socket_path(ssh, target_server, service, read=_read)
             if direct_mode:
                 detected_addresses = __authoring.autodetect_addresses(ssh)
         finally:
@@ -79,6 +97,14 @@ def _author_kea_detect(service: str):
         flash(
             f"Could not connect to {target_server.get('name', target_server.get('ssh_host'))} - the reason is in the Jen log.",
             "error",
+        )
+    # (Q290, QJ) the page's own sentence must not say "No sibling Kea config found" of a file that is there
+    sibling_path = __authoring.conf_path_for(target_server, __authoring.SIBLING_SERVICE[service])
+    detected["sibling_unread"] = sibling_path if sibling_path in [p for p, _why in unread] else ""
+    for path, why in unread:
+        flash(
+            f"Jen could not read {path} on {target_server.get('name', target_server.get('ssh_host'))} ({_UNREAD_WHY[why]}), so nothing was taken from it.",
+            "warning",
         )
     return target_server, detected, autodetected_interfaces, ca_socket, detected_addresses
 
@@ -199,6 +225,7 @@ def author_kea_config(service):
         target_server=target_server,
         conf_path=conf_path,
         detected=detected,
+        sibling_unread=detected.get("sibling_unread", ""),
         autodetected_interfaces=autodetected_interfaces,
         default_socket=default_socket,
         direct_mode=direct_mode,
@@ -831,8 +858,8 @@ def check_kea_helper(server_id):
         flash(f"{server.get('name', server_id)}: {res['detail']}", "error")
     else:
         flash(
-            f"{server.get('name', server_id)}: the helper did not answer — it isn't installed, "
-            "or the sudoers line is missing. Jen is using the legacy root python3 path for this host.",
+            f"{server.get('name', server_id)}: the helper did not answer. It is not installed, or the sudoers line is missing. "
+            "Jen falls back to the legacy root python3 path for this host, which works only where that sudoers grant exists.",
             "warning",
         )
     return redirect(url_for("settings.settings_kea") + "#kea-ssh")

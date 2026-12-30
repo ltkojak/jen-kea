@@ -27,6 +27,7 @@ pytestmark = pytest.mark.skipif(platform.system() == "Windows", reason="POSIX sh
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 INSTALL = ROOT / "install.sh"
 UNINSTALL = ROOT / "uninstall.sh"
+CLEAN_SIM = ROOT / "tests" / "vectors" / "q290_u_apt_sim" / "24.04-clean.txt"
 
 
 def _text(path):
@@ -119,9 +120,15 @@ class TestNoFunctionEndsInABareTestList:
         assert not BARE_TEST_LIST.match(_last_statement(withor["f"])), "`|| ...` makes the list end truthy"
 
 
+def _clean_apt(tmp_path):
+    """(Q290, PK) a clean box for the installer's dry run: no MariaDB, and an apt-get that answers it, as recorded."""
+    path = _stubs(tmp_path, {"apt-get": f'cat "{CLEAN_SIM}"', "dpkg": "exit 1"})
+    return path + '\ncommand() { if [[ "$*" == "-v mariadbd" ]]; then return 1; fi; builtin command "$@"; }\n'
+
+
 class TestTheJenDatabaseFailureChoice:
     def _choice(self, tmp_path, required, unattended=True, host="localhost"):
-        script = textwrap.dedent(f"""
+        script = _clean_apt(tmp_path) + textwrap.dedent(f"""
             MODE_UNATTENDED={"true" if unattended else "false"}
             HAVE_TTY=false
             _jen_db_can_self_create() {{ return 1; }}
@@ -428,7 +435,10 @@ class TestInstallingMariaDbHereOnRequest:
         path = _stubs(
             tmp_path,
             {
-                "apt-get": 'echo "apt-get $*" >> "$STUB_CALLS"; ' + apt_tail,
+                # (Q290, PK) the dry run the installer makes first: a clean box's answer, recorded from apt
+                "apt-get": f'if [ "$1" = -s ]; then cat "{CLEAN_SIM}"; exit 0; fi; '
+                + 'echo "apt-get $*" >> "$STUB_CALLS"; '
+                + apt_tail,
                 "dpkg": "exit 1",  # mariadb-server is not installed
                 "systemctl": 'echo "systemctl $*" >> "$STUB_CALLS"; touch "$STUB_STARTED"; exit 0',
                 # no server answers until `systemctl enable --now` has run (the stub marks it started)
@@ -548,7 +558,8 @@ class TestInstallingMariaDbHereOnRequest:
     def test_the_unattended_hint_names_the_opt_in_for_a_local_host(self, tmp_path):
         r = _run(
             tmp_path,
-            textwrap.dedent("""
+            _clean_apt(tmp_path)
+            + textwrap.dedent("""
                 MODE_UNATTENDED=true; HAVE_TTY=false
                 _jen_db_can_self_create() { return 1; }
                 _connection_failure_choice "Jen database" "jen@localhost/jen" required

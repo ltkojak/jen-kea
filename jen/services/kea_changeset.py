@@ -699,7 +699,7 @@ def _run_change_unlocked(
             last_code = code
             if code == "ok" and kind == "api":
                 # (Q288) a value the daemon does not report would be lost: asked at PLAN, so a mixed set writes no server
-                lost = _api.unreported_guard(service, cfg, after_cfg, server)
+                lost = _api.unreported_guard(service, cfg, after_cfg, server, digest=sha)
                 if lost:
                     lines.append(("error", f"❌ {name}: {lost} (nothing was written to any server)"))
                     return ChangeSetResult("aborted", "guard", lines)

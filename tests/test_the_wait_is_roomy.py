@@ -64,7 +64,8 @@ class TestOnePlaceSetsTheWait:
         # (Q284) sixteen: `test_q284_i.py` drives the walk's world, which installs the same roomy wait
         # (Q285) seventeen: `test_q285_changeset.py` drives a change set whose set gets no answer against the same fake Kea API
         # (Q288) eighteen: `test_q288_c_restore.py` drives a restore nobody answers against the same fake Kea API
-        assert len(users) == 18, users
+        # (Q290) nineteen: `test_q290_p_restore.py` drives the restore routes over the same fake Kea API
+        assert len(users) == 19, users
 
     def test_the_two_numbers(self):
         assert world.HUNG_WAIT < 1.2 < world.ROOMY_WAIT

@@ -902,8 +902,9 @@ def _build_venv_with_apt_recovery(venv_dir):
     pkgs = ["python3-venv", "python3-full"]
 
     def _apt_install():
+        # (Q290, QM) --no-remove: apt says it cannot rather than removing a package to make room
         return subprocess.run(
-            ["/usr/bin/apt-get", "install", "-y", "-qq", *pkgs], capture_output=True, text=True, env=env
+            ["/usr/bin/apt-get", "install", "-y", "-qq", "--no-remove", *pkgs], capture_output=True, text=True, env=env
         )
 
     apt = _apt_install()
@@ -2206,15 +2207,17 @@ _PLUGIN_MARKER_SUFFIXES = (".install", ".remove", ".deps")
 
 
 def _apt_install_packages(pkgs):
-    """`apt-get install -y -qq <pkgs>`, retried once after `apt-get update`
+    """`apt-get install -y -qq --no-remove <pkgs>`, retried once after `apt-get update`
     on failure (stale indices on a box that has only ever used the in-app
     updater — the same dance _build_venv_with_apt_recovery does).
-    Returns (ok, detail)."""
+    Returns (ok, detail).
+
+    (Q290, QM) --no-remove: an install that would need a package removed fails with apt's own sentence instead."""
     env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
 
     def _run():
         return subprocess.run(
-            ["/usr/bin/apt-get", "install", "-y", "-qq", *pkgs], capture_output=True, text=True, env=env
+            ["/usr/bin/apt-get", "install", "-y", "-qq", "--no-remove", *pkgs], capture_output=True, text=True, env=env
         )
 
     apt = _run()

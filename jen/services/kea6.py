@@ -24,7 +24,6 @@ Settings -> Infrastructure toggle.
 
 import contextlib
 import logging
-import shlex
 
 from jen import extensions
 from jen.services import kea_store as __store
@@ -171,14 +170,6 @@ def cached_kea6_health(server: dict = None, max_age: float = None) -> dict:
 # of jen/services/ stays decoupled from Flask/auth.
 
 
-def _config_exists(ssh, kea6_conf: str) -> bool:
-    """Confirm kea-dhcp6.conf actually exists on the remote server before
-    attempting to enable — Jen never authors a v6 config from nothing on
-    first enable (see plan doc); if it's missing, report that plainly."""
-    _, stdout, _ = ssh.exec_command(f"test -f {shlex.quote(kea6_conf)} && echo yes || echo no")
-    return stdout.read().decode().strip() == "yes"
-
-
 def _connect_ssh(server: dict):
     """Open a paramiko connection to a server dict, matching the exact
     pattern jen/routes/subnets.py's preview endpoint already uses (known
@@ -229,8 +220,10 @@ def set_ipv6_service_state(enable: bool) -> list:
     server_results work already established, so the settings UI can reuse
     the same rendering pattern.
 
-    Enable: confirms kea-dhcp6.conf exists on each server first (Jen never
-    authors one from nothing), then `systemctl enable --now`.
+    Enable: asks whether kea-dhcp6.conf is on each server first (Jen never
+    authors one from nothing), then `systemctl enable --now`. The answer is
+    one of three (`kea_host.config_presence`, Q290): there, not there, or Jen
+    could not look - and only "there" enables anything.
     Disable: `systemctl disable --now` — stop it AND disable at boot, so it
     can't silently come back after a reboot while Jen still thinks it's off.
 
@@ -252,24 +245,32 @@ def set_ipv6_service_state(enable: bool) -> list:
         name = server.get("name", server["ssh_host"])
         try:
             if enable:
-                ssh = _connect_ssh(server)
-                try:
-                    kea6_conf = _kea6_conf_path(server)
-                    if not _config_exists(ssh, kea6_conf):
-                        results.append(
-                            {
-                                "name": name,
-                                "ok": False,
-                                "message": f"No {kea6_conf} on this server — use "
-                                f"'Author a starting config' below to generate "
-                                f"one (pulling interfaces/DB info from your "
-                                f"existing kea-dhcp4.conf where possible), "
-                                f"then retry.",
-                            }
-                        )
-                        continue
-                finally:
-                    ssh.close()
+                kea6_conf = _kea6_conf_path(server)
+                state, why = kea_host.config_presence(server, "dhcp6")
+                if state == "missing":
+                    results.append(
+                        {
+                            "name": name,
+                            "ok": False,
+                            "message": f"No {kea6_conf} on this server — use "
+                            f"'Author a starting config' below to generate "
+                            f"one (pulling interfaces/DB info from your "
+                            f"existing kea-dhcp4.conf where possible), "
+                            f"then retry.",
+                        }
+                    )
+                    continue
+                if state != "there":
+                    results.append(
+                        {
+                            "name": name,
+                            "ok": False,
+                            "message": f"Jen could not look for {kea6_conf} on this server ({why}). "
+                            f"kea-dhcp6-server was not changed there. Check that Jen can reach it over SSH and "
+                            f"that the Kea host helper is installed (Settings → Kea → SSH), then retry.",
+                        }
+                    )
+                    continue
             res = kea_host.service_action(server, "dhcp6", action)
             if res["ok"]:
                 results.append(
