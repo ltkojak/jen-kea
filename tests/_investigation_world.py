@@ -11,6 +11,7 @@ fixture's value (the beta.27 CI failure). The only fixture is `world`.
 
 import copy
 import importlib.util
+import itertools
 import pathlib
 import sys
 from datetime import datetime, timedelta, timezone
@@ -70,6 +71,11 @@ def kea_takes(cfg, service="dhcp4") -> bool:
     return not (isinstance(section, dict) and section.get("loggers") == [])
 
 
+HOST_NOW = 1_800_000_000  # the Kea host's clock, as `config-loaded` and the record of a reload answer it
+_PIDS = itertools.count(1001)
+STAT_NAME = {"dhcp4": "subnet[1].total-addresses", "dhcp6": "subnet[1].total-nas"}
+
+
 class FakeKea:
     """One server's config file and daemon. `commands` is what `list-commands` answers; `reload` what config-reload returns."""
 
@@ -82,6 +88,12 @@ class FakeKea:
         self.section = SECTION[service]
         self.refused_by_kea = 0  # how often something handed this daemon a file Kea does not take (`kea_takes`)
         self.file = copy.deepcopy(cfg)
+        # (Q291, the gate's H1) Kea's own number of its last commit (`uptime - reload` of its `status-get`), which moves whenever the daemon takes a configuration, and the numbers of
+        # the commits that were RELOADS: Jen may record no other one as a reload (the walk's I25)
+        self.pid = next(_PIDS)
+        self.commit_no = 3550
+        self.commit_id = 0  # every commit has another one, in the same second too: the time of the statistic Kea sets at every commit
+        self.reloads = set()
         self.commands, self.reload_result, self.restart_ok = list(commands), reload_result, restart_ok
         self.calls = []
         self.writes = 0
@@ -108,9 +120,18 @@ class FakeKea:
         self.log_rotated = (
             False  # the log evidence of a tick is lost (rotated away, exhausted or unreadable): unconfirmed
         )
+        self.sent = True  # did the last restore of the host send the daemon anything
         self.signaled = (
             True  # False: the host found the daemon already running the restored file and sent no signal (build 18)
         )
+        self.names_its_reload = True  # False is the helper before build 28: its answers have no `commit`
+        # (Q291, E11) asked before the helper reads the numbers of its reload: True is a daemon whose log cannot say whose the last commit is (ISC's packages log to stdout). `unsigned` keeps the
+        # commits the helper answered so: Jen may record that the daemon has read the file at one of them, and never the commit
+        self.nobody_can_sign = lambda: False
+        self.unsigned = set()
+        self.signed = (
+            set()
+        )  # the statistic's time of the reloads the Kea host signed: no other commit may be vouched for (E15)
         self.state_bad = False  # the host's state file exists and cannot be read (INV-009)
         self.last_bad_state_tick = (
             None  # when a tick last found it unreadable: the next tick after the file is readable again restores
@@ -162,6 +183,35 @@ class FakeKea:
         )
         self.tick_before_arm = False  # Q216 BF1: the host's timer fires BETWEEN Jen's file write and its arm (the walk's fault `tick_between_write_and_arm`)
 
+    @property
+    def loaded(self):
+        return self._loaded
+
+    @loaded.setter
+    def loaded(self, cfg):
+        """Whatever gives the daemon a configuration - its start, a reload, a `config-set` - is one more commit of it."""
+        self._loaded = cfg
+        self.commit_no += 1
+        self.commit_id += 1
+
+    def reload_the_file(self):
+        self.loaded = copy.deepcopy(self.file)
+        self.reloads.add((self.pid, self.commit_no))
+
+    def another_program_commits(self, same_second=False):
+        """Another program gives the daemon the configuration it runs again (a value Kea does not report may be among it): nothing Kea shows moves but the number of its last commit, and in
+        the same second as the commit before not even that."""
+        self.commit_no += not same_second
+        self.commit_id += 1
+
+    def stat_time(self) -> str:
+        """The time of the statistic Kea sets at every commit (`statistic-get`)."""
+        return f"2026-12-31 07:18:27.{self.commit_id:06d}"
+
+    def numbers(self):
+        """`status-get`: the daemon's `pid`, `uptime` and `reload`."""
+        return {"pid": self.pid, "uptime": 50 + self.commit_no, "reload": 50}
+
     def digest(self):
         import hashlib
         import json
@@ -206,6 +256,11 @@ class FakeKea:
                 "result": 1,
                 "text": "connection refused",
             }  # no process, no control socket, no Control Agent answer for it
+        if command == "status-get":
+            return {"result": 0, "arguments": self.numbers()}
+        if command == "statistic-get":
+            name = (kw.get("arguments") or {}).get("name")
+            return {"result": 0, "arguments": {name: [[90, self.stat_time()]]} if name else {}}
         if command == "config-hash-get":
             return {"result": 0, "arguments": {"hash": self.digest()}}
         if command == "config-set":
@@ -235,10 +290,12 @@ class FakeKea:
                 return {"result": 1, "text": "Config reload failed: syntax error, unexpected ], expecting {"}
             if self.reload_applied_but_lost:
                 # v5.68.0-beta.23 (Q158): Kea APPLIED the reload and the HTTP reply never arrived - the daemon moved, the caller is told it failed
-                self.loaded = copy.deepcopy(self.file)
+                self.reload_the_file()
                 return {"result": 1, "text": "timed out after 10 s"}
             if not self.reload_result:
-                self.loaded = copy.deepcopy(self.file)
+                self.reload_the_file()
+                self.nobody_can_sign()  # (E15) another program may commit before Jen's question, and nobody can say so: every reload over the API is unsigned
+                self.unsigned.add((self.pid, self.commit_no))
             if self.reload_result:
                 return {"result": self.reload_result, "text": getattr(self, "reload_text", "reload refused")}
             return {"result": 0, "text": "reloaded"}
@@ -479,6 +536,16 @@ class FakeKea:
         """(how, evidence, error). The signal is taken (`loaded` moves) unless ignored; whether the host can SAY so is the evidence channel: the socket answering is `config-get`;
         without it the completion id in the log is `log` - only when the restored level shows it and the log was not lost. Anything else is unconfirmed, and an unconfirmed
         reload gets the ONE restart (confirmed by `config-get` when the socket answers, else by a NEW active process)."""
+        self.sent = True
+        entry, running = helper()._logger_entry(self.file, self.service), self.loaded.get(self.section)
+        if (
+            self._answering()
+            and not self.stopped
+            and kea_takes(self.file, self.service)
+            and helper()._daemon_matches(helper()._logger_in(running, self.service), entry)
+        ):
+            self.sent = False  # (round 5) the daemon runs the file's logger already: accepted without a signal, and it commits nothing
+            return "reload", "config-get", None
         if self.hup_refused or not kea_takes(self.file, self.service):
             return None, None, f"Kea refused the restored config: DHCP{self.service[-1]}_CONFIG_LOAD_FAIL"
         if self.stopped and self.leaves_stopped:
@@ -486,7 +553,7 @@ class FakeKea:
             st["unit_state"] = "failed" if self.unit_failed else "inactive"
             return "nothing", "not-running", None
         if not (self.reload_ignored or self.hup_ignored or self.stopped):
-            self.loaded = copy.deepcopy(self.file)
+            self.reload_the_file()
             if self._answering():
                 return "reload", "config-get", None
             if not self._hides_info() and not self.log_rotated:
@@ -529,6 +596,7 @@ class FakeKea:
         own `_restore_logger`; the daemon is told by SIGHUP, with ONE restart as the fallback."""
         st = self.helper_state
         st.pop("unit_state", None)
+        st.pop("commit", None)
         if self.host_restore_fails:
             st["last_error"] = f"kea-{self.service} -t refused the restored config"
             st["attempts"] += 1
@@ -552,7 +620,22 @@ class FakeKea:
             last_error=None,
             needs_hand=False,
         )
+        if how == "reload" and evidence == "config-get" and self.signaled and self.sent and self.names_its_reload:
+            # (Q291, build 28) which commit that reload was, read right after it on the daemon's own socket; whose, only where Kea's log can say it was the only configuration since the signal
+            unsigned = self.nobody_can_sign() or self._hides_info() or self.log_rotated
+            st["commit"] = {**self.numbers(), "now": HOST_NOW}
+            if unsigned:
+                st["commit"]["author"] = False
+                self.unsigned.add((self.pid, self.commit_no))
+            else:
+                st["commit"]["stat"] = {"name": STAT_NAME[self.service], "time": self.stat_time()}
+                self.signed.add((self.pid, self.stat_time()))
         return True, how, ""
+
+    def _with_commit(self, reply):
+        """(Q291, build 28) the answer of a disarm whose restore was a reload the daemon confirmed."""
+        commit = (self.helper_state or {}).get("commit")
+        return {**reply, "commit": dict(commit)} if commit else reply
 
     def investigation_disarm(self, server):
         self.calls.append("host:disarm")
@@ -567,13 +650,15 @@ class FakeKea:
             return {"ok": True, "code": "ok", "restored": False, "how": "nothing", "detail": "not armed"}
         if st["restored_at"]:
             self._tells_jen()
-            return {
-                "ok": True,
-                "code": "ok",
-                "restored": False,
-                "how": st["how"] or "nothing",
-                "detail": "already restored",
-            }
+            return self._with_commit(
+                {
+                    "ok": True,
+                    "code": "ok",
+                    "restored": False,
+                    "how": st["how"] or "nothing",
+                    "detail": "already restored",
+                }
+            )
         ok, how, detail = self.host_restore()
         if not ok:
             return {"ok": False, "code": "error", "detail": detail}
@@ -588,7 +673,16 @@ class FakeKea:
                 "unit_state": st.get("unit_state"),
                 "detail": "the daemon was not running and was left stopped",
             }
-        return {"ok": True, "code": "ok", "restored": True, "how": how, "signalled": self.signaled, "detail": ""}
+        return self._with_commit(
+            {
+                "ok": True,
+                "code": "ok",
+                "restored": True,
+                "how": how,
+                "signalled": self.signaled and self.sent,
+                "detail": "",
+            }
+        )
 
     REVERIFY = True
     REVERIFY_WINDOW = timedelta(minutes=15)
@@ -743,7 +837,9 @@ def world(monkeypatch):
     monkeypatch.setattr(
         inv._host,
         "read_config_versioned",
-        lambda server, service: pick(server, service).read_config_versioned(server, service),
+        lambda server, service, **_asked: pick(server, service).read_config_versioned(
+            server, service
+        ),  # (the real one takes errors=, timeout=, helper_only=; this host always answers)
     )
     monkeypatch.setattr(inv._host, "helper_build", lambda server: pick(server).helper_build_info(server))
     monkeypatch.setattr(

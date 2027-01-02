@@ -2352,6 +2352,32 @@ with app.app_context():
 
 
 # ── 22. a failed write of Jen's own settings after a socket change puts the daemon's sockets back ──────────────────────────
+@pytest.fixture(autouse=True)
+def _s22_named_user(request, _reset):
+    """(Q291, B2-F5) The stack's API user is in a file on the Kea host, and "Set up direct socket" refuses to write beside such a user (scenario 47). So for the scenarios 22 alone
+    both Kea hosts start from the same file with the user NAMED in it; `_reset` puts the stack's own file back after each. Not for the whole stack: `jen-kea-helper` reads a user and a
+    password in the file, or both in files, and not one of each, so on this file it could not ask the daemon what it runs (scenarios 19 to 21 and 45)."""
+    if not request.node.name.startswith("test_22_") or "stack" not in request.fixturenames:
+        yield
+        return
+    request.getfixturevalue("stack")
+    plain = dict(st.BASELINE)
+    try:
+        for node in (st.KEA_A, st.KEA_B):
+            cfg = json.loads(plain[node])
+            (socket,) = cfg["Dhcp4"]["control-sockets"]
+            socket["authentication"]["clients"] = [{"user": "jen", "password-file": "jen-api.pw"}]
+            st.BASELINE[node] = json.dumps(cfg, indent=2)
+            st.dexec(node, "sh", "-c", f"cat > {st.KEA_CONF}", input=st.BASELINE[node])
+            st.dexec(node, "/usr/local/bin/keactl", "restart")
+        st.wait_for(
+            lambda: st.kea_answers("kea-a") and st.kea_answers("kea-b"), timeout=90, what="both with a named user"
+        )
+        yield
+    finally:
+        st.BASELINE.update(plain)
+
+
 def _s22_run(mode, scheme="http", port="8014", probe="", orig=""):
     ip = st.container_ip(st.KEA_A)
     script = (
@@ -4069,9 +4095,13 @@ with app.app_context():
         # a `config-set` by hand: the daemon runs a lifetime its file does not carry
         running = api._cmd(a, "dhcp4", "config-get")["arguments"]["Dhcp4"]
         running["valid-lifetime"] = 4321
-        emit({"set": api._cmd(a, "dhcp4", "config-set", {"Dhcp4": running}).get("result")})
-    elif MODE == "on":
+        done = api._cmd(a, "dhcp4", "config-set", {"Dhcp4": running}).get("result")
+        api.read(a, "dhcp4")  # (Q291) as a page that shows Kea's configuration does: the change is in Config history, "changed outside Jen", and is still in no file
+        emit({"set": done})
+    elif MODE in ("on", "tick"):
         out = inv.turn_on(a, 5)
+        if MODE == "tick":  # (Q291, E26) the box a superadmin ticks on the page: its token is posted with the same turn-on
+            out = inv.turn_on(a, 5, actor="system-test", consent=(out.get("box") or {}).get("token", ""))
         running = api._cmd(a, "dhcp4", "config-get")["arguments"]["Dhcp4"]
         emit({"ok": out["ok"], "lines": out["lines"], "lifetime": running.get("valid-lifetime"), "logger": logger_of(running), "active": [e["name"] for e in inv.active()]})
     elif MODE == "off":
@@ -4108,7 +4138,7 @@ def test_26_turning_logging_on_never_takes_a_change_out_of_a_daemon_whose_transp
 
         refused = _s26("on")
         text = " ".join(refused["lines"])
-        assert refused["ok"] is False and "restore or resolve it from Config history first" in text, (
+        assert refused["ok"] is False and "runs what its file does not hold: " in text and "valid-lifetime" in text, (
             f"INVARIANT: turning logging on over a daemon that runs what its file lacks is refused, and the line says why: {refused}"
         )
         assert st.kea_conf_bytes(st.KEA_A) == on_host and '"jen-investigation"' not in on_host, (
@@ -4138,6 +4168,14 @@ def test_26_turning_logging_on_never_takes_a_change_out_of_a_daemon_whose_transp
         assert off["ok"] is True and off["active"] == [], f"INVARIANT: Turn off finishes the session: {off}"
         assert '"jen-investigation"' not in st.kea_conf_bytes(st.KEA_A), "INVARIANT: the marker is out of the file"
         assert off["logger"].get("debuglevel") != 55, f"INVARIANT: the running daemon is back: {off['logger']}"
+
+        # (Q291, E26) the way out that is always true: with the box ticked the same turn-on goes, Kea reads its file, and the change that was in no file has ended
+        assert _s26("hand")["set"] == 0
+        ticked = _s26("tick")
+        assert ticked["ok"] is True and ticked["lifetime"] != 4321 and _s16_pids() == pids, (
+            f"INVARIANT: a ticked box turns logging on by a reload, and the file wins: {ticked}"
+        )
+        assert _s26("off")["ok"] is True
     finally:
         _s26("off")
         _s26(was if was in ("true", "false") else "false")
@@ -6194,3 +6232,67 @@ def test_46_the_kea_hosts_restore_restarts_a_running_daemon_with_try_restart_whe
         with contextlib.suppress(Exception):
             web = st.Web().login()
             web.post("/servers/1/investigation-logging/off", data={"back": "servers"}, page="/servers")
+
+
+# ── 47. (Q291, B2-F5) "Set up direct socket" over a socket whose user is in a file on the Kea host: refused, and nothing is issued, sent or changed ──
+#: every file under a directory with its size, its time and its hash (one line where there is no such directory)
+S47_FILES = "[ -d {d} ] || echo none; find {d} -type f -printf '%p %s %T@ ' -exec sha256sum {{}} \\; 2>/dev/null | sort"
+
+#: Jen's own CA and certificate records set aside (scenarios 22 leave a CA behind that they damaged on purpose, and that is a refusal of its own) and put back
+S47_ASIDE = "mkdir /etc/jen/.s47 && find /etc/jen/ssl -mindepth 1 -maxdepth 1 -exec mv -t /etc/jen/.s47 {} +"
+S47_BACK = "[ ! -d /etc/jen/.s47 ] || { find /etc/jen/ssl -mindepth 1 -delete; find /etc/jen/.s47 -mindepth 1 -maxdepth 1 -exec mv -t /etc/jen/ssl {} +; rmdir /etc/jen/.s47; }"
+
+
+def _s47_state():
+    """What a refused press must leave as it was: kea-a's file, the sockets and the process of the running daemon by its own answers, the certificates on the host and Jen's own."""
+    config = st.kea_command("kea-a", "config-get") or {}
+    status = st.kea_command("kea-a", "status-get") or {}
+    return {
+        "file": st.kea_conf_bytes(st.KEA_A),
+        "sockets": ((config.get("arguments") or {}).get("Dhcp4") or {}).get("control-sockets"),
+        "pid": (status.get("arguments") or {}).get("pid"),
+        "on the host": st.sh(st.KEA_A, S47_FILES.format(d="/etc/kea/tls")).stdout,
+        "in Jen": st.sh(st.JEN, S47_FILES.format(d="/etc/jen/ssl")).stdout,
+        "jen.config": st.dexec(st.JEN, "sha256sum", "/etc/jen/jen.config").stdout,
+    }
+
+
+def test_47_a_direct_socket_over_a_user_whose_name_is_in_a_file_is_refused_and_nothing_is_issued_sent_or_changed(stack):
+    """INVARIANT (Q291, B2-F5; CFG-022): kea-dhcp4 of kea-a has an API socket whose user is in a file on the Kea host (`user-file` and `password-file`, the way the guide for Kea 3.2 sets one up).
+    Jen cannot tell whether that is the user typed into the form, and Kea would let the name in with either password. So "Set up direct socket" on Jen's page, for http and for https, says so and
+    changes nothing: kea-a's file is byte for byte what it was, the running daemon shows the socket it had in its own `config-get` and is the same process, no certificate was issued in Jen or
+    written to the host, and Jen's own settings are what they were. The control is scenario 22: the same form over a socket whose user is NAMED in the file is taken.
+    Jen's CA and its records are set aside for it, so that a certificate issued would be the first, and put back. No stand-in: nothing is restarted."""
+    web = st.Web().login()
+    try:
+        st.dexec(st.JEN, "sh", "-c", S47_ASIDE, user="root")
+        before = _s47_state()
+        assert before["in Jen"] == "", f"the premise: Jen has issued nothing, and has no CA: {before['in Jen']}"
+        assert before["pid"] and [list(c) for s in before["sockets"] for c in s["authentication"]["clients"]] == [
+            ["password-file", "user-file"]
+        ], "the premise: the running daemon has one API user, whose name and password are in files"
+        for scheme in ("http", "https"):
+            r = web.post(
+                "/settings/infrastructure/direct-socket/1/dhcp4",
+                data={
+                    "scheme": scheme,
+                    "address": st.container_ip(st.KEA_A),
+                    "port": "8014",
+                    "user": "jen",
+                    "password": "sys47-another-password",
+                },
+                page="/settings/kea",
+            )
+            text = _plain_text(r.text)
+            assert r.status_code == 200 and "has a user whose name is in a file on the Kea host" in text, (
+                f"INVARIANT: the page says why the {scheme} socket is not set up: {r.status_code} {text[:1500]}"
+            )
+            assert "Nothing was changed." in text and "sys47-another-password" not in r.text, (
+                "INVARIANT: and that nothing was changed, without the password that was typed"
+            )
+            after = _s47_state()
+            changed = [what for what in before if after[what] != before[what]]
+            assert not changed, f"INVARIANT: a refused {scheme} setup changes nothing, and this changed: {changed}"
+            assert not st.kea_answers("kea-a", 8014), "INVARIANT: there is no second socket"
+    finally:
+        st.dexec(st.JEN, "sh", "-c", S47_BACK, user="root", check=False)

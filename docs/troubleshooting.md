@@ -147,6 +147,378 @@ sudo systemctl restart jen
 
 6. If Kea on this machine keeps its leases or reservations in that MySQL, restart it (`sudo systemctl restart isc-kea-dhcp4-server`, and kea-dhcp6 the same way if it runs). When Jen's pages show your data, remove the dump: `sudo rm /root/jen-db.sql`.
 
+**What state this leaves.** MySQL runs with its old data and Jen's database in it. MariaDB's server and client packages are removed and not purged (`rc` in `dpkg -l`), and a few packages that came with MariaDB stay installed (`galera-4` on all three releases; `libmariadb3` and `mariadb-common` on 22.04 and 24.04). MariaDB's settings stay under `/etc/mysql/mariadb.conf.d`, and the data MariaDB held stays in `/var/lib/mysql-mariadb` (22.04 and 24.04) or `/var/lib/mariadb` (26.04). Nothing uses them and nothing needs to be done with them.
+
+**A later install of Jen on that machine.** An installer of 7.4.3 read the removed package as "MariaDB is already installed" and, when it could not log in to the database, tried to start a MariaDB that was not there. From 7.4.4 it asks dpkg for the package's status and does not. A later install uses MySQL: where MySQL lets root in over its socket (`sudo mysql` works) the installer offers to create Jen's database on it, and an unattended run does it with `JEN_DB_INSTALL_LOCAL=yes`; where MySQL's root has a password the installer will not install MariaDB (apt would remove MySQL again), prints the SQL to create Jen's database, and you run it as MySQL's administrator (`sudo mysql -u root -p`) and give the installer that user and password.
+
+## An Install of 7.4.3 or earlier removed ISC's Kea and DHCP stopped (Ubuntu 26.04)
+
+**What happened.** On a Kea host that runs Ubuntu 26.04 with ISC's packages (`isc-kea-dhcp4`, `isc-kea-common`), the **Install** button for a missing daemon (Settings → Kea, card "Kea Package Status", or Author Kea Config) of Jen 7.4.3 or earlier ran `apt-get install -y kea-dhcp6-server`, the distribution's package. It conflicts with `isc-kea-common`, and apt 3 settles the conflict by removing ISC's packages. Every daemon of ISC's was stopped and removed (`kea-dhcp4`, and `kea-dhcp6`, the Control Agent and the DNS updater where they ran), the host answers no DHCPv4, the distribution's `kea-dhcp6` runs instead on a file that names no interface, and Jen said the install had worked. Ubuntu 22.04 and 24.04 are not affected: apt gives up there and changes nothing. From 7.4.4 (helper build 28) Install cannot do this.
+
+**How to tell.** On the Kea host, apt's log has the removal, and dpkg holds ISC's packages as removed with their configuration files kept (`deinstall ok config-files`) beside the distribution's:
+
+```bash
+zcat -f $(ls -rv /var/log/apt/history.log*) | grep -a -B3 -E '^Remove: .*isc-kea'
+dpkg-query -W -f '${Package} ${Status} ${Version}\n' 'isc-kea-*' 'kea-*'
+```
+
+The `Remove:` line carries the version that was removed, in parentheses after each name (for example `3.0.5-isc20261026134027`). Two lines above it, `Commandline:` is `/usr/bin/apt-get install -y kea-dhcp6-server` (or `kea-dhcp4-server`).
+
+**What is still there.** apt removed the packages and kept their configuration files and the account `_kea`: everything under `/etc/kea` is unchanged, and so are the lease files. One thing apt does take: **where `/var/lib/kea` or `/var/log/kea` was a link to another directory, the link is gone** and an empty directory of that name is in its place. The files are still where the link led. **Do not press Install for a daemon that is missing, and purge nothing, before you have used the script below.** An Install of kea-dhcp4 by Jen 7.4.3 or earlier on this host makes the distribution's package the owner of your `kea-dhcp4.conf`, and purging that package then deletes the file, also the one a link leads to. Jen 7.4.4 with helper build 28 refuses that Install and points here. If it was pressed already, the way back is the same.
+
+**The way back** is one script, so that no step can be left out and none can run before the check it depends on. It is started twice: the first time it only looks and tells, and changes nothing of Kea's. With `go` it downloads ISC's packages; stops the daemons and says so; copies the content of every file of `/etc/kea` and `/var/lib/kea`, through links, with its access list and attributes, and a record of every link, owner and mode, and compares the copy with the original by checksum; and only then removes the distribution's packages, and their AppArmor profiles from the running kernel. It installs ISC's packages at the version that was removed, puts back every link and every file, compares them with the record, and starts every one of ISC's daemons that was set to start on this host: `kea-dhcp4`, `kea-dhcp6`, the Control Agent and the DNS updater, as they apply. Where something is not as it should be it stops and says what, and the copy stays in `/root/kea-way-back`. Its last lines then say whether DHCP is down on this host and which command brings it back.
+
+1. Put the script on the Kea host. Copy the whole block into a terminal there (it ends with the line `END_OF_SCRIPT`):
+
+   ```bash
+   sudo tee /root/kea-way-back.sh > /dev/null <<'END_OF_SCRIPT'
+   #!/bin/bash
+   # Puts ISC's Kea back after an Install of Jen 7.4.3 or earlier removed it (docs/troubleshooting.md).
+   #   sudo bash /root/kea-way-back.sh        looks and tells; changes nothing of Kea's
+   #   sudo bash /root/kea-way-back.sh go     does it; after an interruption run the same command again
+   # Words that may follow, where it asks: leases=DIR (where a link /var/lib/kea led), leases=here, logs=DIR (the same for
+   # /var/log/kea), unused=dhcp6 (a daemon that has no configuration file and was not used), files=now or files=copy (where
+   # files of /etc/kea were changed after the copy was made). It deletes and overwrites nothing: what stands in the way goes to $B/kept
+   export LC_ALL=C DEBIAN_FRONTEND=noninteractive PATH=/usr/sbin:/usr/bin:/sbin:/bin
+   set -o pipefail
+   B=/root/kea-way-back ETC=/etc/kea LIB=/var/lib/kea LOG=/var/log/kea
+   KEEP="--refuse-confnew --force-confold"          # dpkg never takes a packaged file over one that is there
+   KEPT="--acls --xattrs"                           # the copy has these too
+   DAEMONS="kea-dhcp4-server kea-dhcp6-server kea-ctrl-agent kea-dhcp-ddns-server isc-kea-dhcp4-server isc-kea-dhcp6-server isc-kea-ctrl-agent isc-kea-dhcp-ddns-server"
+   S=$'\037'    # the separator in the records
+   say() { echo "   $*"; }
+   serves() { pgrep -x "kea-dhcp$1" >/dev/null && [ -n "$(ss -Hlun "sport = :$(($1 == 4 ? 67 : 547))")" ]; }
+   cares() { grep -q "^isc-$1=" <<<"$LIST" && [[ " $SKIP " != *" $1 "* ]]; }  # cares kea-dhcp6: it was here, and it has a configuration file of the operator's
+   dhcp() { local f; for f in 4 6; do ! cares kea-dhcp$f || echo $f; done; }  # every loop over the DHCP daemons reads this
+   began() { [ -e $B/purging ] || [ -e $B/put-back ] || [ -e $B/purging.again ]; }  # a removal was begun: from here the host is brought to its end, whatever state it is in
+   kept() { [ -z "$(ls -A "$1/kept" 2>/dev/null)" ] || echo "   Kept, not deleted: $1/kept has what stood where a file or a link of yours belongs."; }
+   stop() {  # the last lines say whether DHCP runs, and the command that brings it back
+       trap '' HUP INT TERM; echo; echo "STOPPED: $*"; local f then="Then go on with"
+       [ -z "$RAN" ] || began || { systemctl start $RAN; sleep 2; say "started again: $RAN"; }
+       kept $B; for f in $(dhcp); do
+           if serves $f; then say "kea-dhcp$f runs and listens"; else then="This brings DHCP back"; say "DHCPv$f IS DOWN on this host: kea-dhcp$f does not listen"; fi; done
+       [ -n "$(dhcp)" ] || serves 4 || serves 6 || { then="This brings DHCP back"; say "DHCP IS DOWN on this host: no Kea daemon listens"; }
+       ! compgen -G "$B/purging*" >/dev/null || say "No Kea daemon starts on this host, also not after a restart of the machine, until the command below has come past this."
+       [[ "$*" == *"nothing to do here" ]] || echo "   Put right what STOPPED names, if it names something. $then: sudo bash /root/kea-way-back.sh go${WORDS[*]:+$(printf ' %q' "${WORDS[@]}")}"; exit 1
+   }
+   aside() { PUT="$B/kept/$(tr / _ <<<"${1#/}").$(date +%s%N)"; [ ! -e "$1" ] && [ ! -L "$1" ] || mv -T -- "$1" "$PUT"; }
+
+   distribution() {  # the distribution's Kea packages dpkg has anything of
+       dpkg-query -W -f '${Package} ${db:Status-Abbrev}\n' kea kea-admin kea-common kea-ctrl-agent kea-dhcp4-server \
+           kea-dhcp6-server kea-dhcp-ddns-server 2>/dev/null | awk '$2 !~ /^.n/ {print $1}'
+   }
+   wanted() {  # ISC's packages to put back, name=version: the last removal in apt's log, or else what dpkg still knows
+       if [ -s $B/packages ]; then cat $B/packages; return; fi
+       local list
+       list=$(zcat -f $(ls -rv /var/log/apt/history.log* 2>/dev/null) </dev/null | grep -a '^Remove: .*isc-kea' | tail -n 1 |
+           tr ',' '\n' | sed -n 's/^.* \(isc-kea[a-z0-9-]*\):[a-z0-9]* (\([^)]*\)).*$/\1=\2/p')
+       grep -q '^isc-kea-dhcp[46]=' <<<"$list" ||
+           list=$(dpkg-query -W -f '${db:Status-Abbrev} ${Package}=${Version}\n' 'isc-kea-*' 2>/dev/null | sed -n 's/^[a-z][a-mo-zA-Z][^ ]*  *\(.*=..*\)$/\1/p')
+       echo "$list"
+   }
+   missing() {  # those of them that are not installed at that version; once a removal was begun another version counts too: a person installed it since
+       local p n; for p in $LIST; do n=$(dpkg-query -W -f '${db:Status-Abbrev}${Version}' "${p%%=*}" 2>/dev/null)
+           [ "$n" = "ii ${p#*=}" ] || { began && [[ $n == ii* ]]; } || echo "$p"
+       done
+   }
+
+   lease_file() {  # lease_file 4|6: the lease file's name in /var/lib/kea; nothing for a database, or a file kept elsewhere
+       local db name c=$B/copy/etc-kea/kea-dhcp$1.conf; { [ -e $B/purging ] && ! stays "./kea-dhcp$1.conf"; } || c=$ETC/kea-dhcp$1.conf  # the file as it will be: the purge may have taken it
+       [ -e "$c" ] || return 0; db=$(sed 's/^[[:space:]]*\(#\|\/\/\).*//' "$c" | tr '\n' ' ' | grep -o '"lease-database"[^}]*')
+       if [ -n "$db" ] && ! grep -q memfile <<<"$db"; then return 0; fi
+       name=$(sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' <<<"$db"); name=${name:-$LIB/kea-leases$1.csv}
+       case $name in $LIB/*) echo "${name#"$LIB"/}";; */*) ;; *) echo "$name";; esac
+   }
+   running() { ls -rv "$1" "$1".[0-9]* "$1".completed 2>/dev/null | while IFS= read -r f; do cat -- "$f"; done; }  # a lease file with its rotated ones, the newest line last
+   lost() {  # lost NAME: the running leases in the copy of a lease file that the one under /var/lib/kea does not have
+       running "$B/copy/var-lib-kea/$1" | awk -F, -v now="$(date +%s)" '$1 == "address" {for (i = 1; i <= NF; i++) if ($i == "expire") c = i; next}
+           {e[$1] = ($c > now)} END {for (a in e) if (e[a]) print a}' | sort | comm -23 - <(running "$LIB/$1" | cut -d, -f1 | sort -u)
+   }
+   between() {  # between DIR NAME: the running leases a daemon gave out into DIR, and whether the lease file under /var/lib/kea has the address for another client
+       { running "$LIB/$2"; echo =; running "$1/$2"; } | awk -F, -v w=0 -v now="$(date +%s)" '$1 == "=" {w = 1; next} $1 == "address" {for (i = 1; i <= NF; i++) h[$i] = i; next}
+           {c[w, $1] = ("duid" in h) ? $h["duid"] " iaid " $h["iaid"] : $h["hwaddr"] ($h["client_id"] == "" ? "" : " id " $h["client_id"]); e[w, $1] = $h["expire"]; if (w) o[$1]}
+           END {for (a in o) if (e[1, a] > now) print "      " a " to " c[1, a] (e[0, a] > now && c[0, a] != c[1, a] ? ": YOUR LEASE FILE HAS IT FOR ANOTHER CLIENT, " c[0, a] ". Renew the lease of the first, or two use one address" : "")}' | sort
+   }
+   lines() { cat "$1" "$1".[0-9]* "$1".completed 2>/dev/null | grep -avc '^address,'; }
+   led() {  # led WORD DIR GIVEN: has DIR to become a link to GIVEN? Never to DIR itself, to what is in it, or to what has it in it: such a link leads to itself
+       local r l
+       for r in "$(realpath -m -- "$3")" "$(realpath -ms -- "$3")"; do for l in $2 "$(realpath "${2%/*}")/kea"; do
+           [ "$r" != "$l" ] || { say "$1=$3 is what $2 is now: no link is made"; return 1; }
+           [[ ${r%/}/ != "$l"/* && $l/ != "${r%/}"/* ]] || stop "$1=$3 is in $2 or has $2 in it, and $2 cannot be a link to it. Give the directory the link led to, or leave $1= out"; done; done
+       [ -d "$3" ] || stop "$1=$3: there is no such directory. Give the directory the link led to, or leave $1= out"
+       [ ! "$3" -ef $2 ] || { say "$1=$3 is what $2 is now: no link is made"; return 1; }
+       ! mountpoint -q $2 || stop "$1=$3: $2 is a mounted disk and cannot become a link. Unmount it for good first, or leave $1= out"
+       [ $1 = logs ] || [ ! -e $B/purging ] || [ "$3" != "$(cat $B/copy/var-lib-kea.link)" ] || { say "$1=$3 is what the copy has: $2 comes back as that link"; return 1; }
+   }
+   starts_over_a_link() {  # asks this host's systemd with two names of the script's own. 0: it does. 1: it does not (238 and 240 are its own words for that). 2: it could not be asked, and WHY
+       local d=${1%/*}/kea-way-back.asks w=State no=238 r=2; [ "$1" = $LIB ] || { w=Logs; no=240; }; rm -rf $d $d.to; WHY=$( { mkdir $d.to && ln -s $d.to $d; } 2>&1) && { WHY=$(timeout 60 systemd-run -q --wait --collect -p ${w}Directory=${d##*/} true </dev/null 2>&1); r=$?; [ $r != 124 ] || WHY="no answer in a minute"; WHY="systemd-run: ${WHY:-it ended with $r}"; case $r in 0) ;; $no) r=1;; *) r=2;; esac; }; rm -rf $d $d.to; return $r; }
+   drop() { local i; for i in "${!WORDS[@]}"; do [[ ${WORDS[i]} != "$1="* ]] || unset "WORDS[i]"; done; }  # a word that was refused is not in the command that is printed
+   no_link() {  # no_link DIR FROM: a stop where DIR (/var/lib/kea, /var/log/kea) would be a link and this host's systemd starts nothing over one, or could not be asked
+       local r a="" u="" s="this machine's systemd starts no service whose $1 is a link (asked just now with a unit of its own), so Kea would not start unless its units were changed for that"; starts_over_a_link $1; r=$?; [ $r != 0 ] || return 0; [ $r = 1 ] || stop "this machine's systemd could not be asked whether it starts a service whose $1 is a link: ${WHY//$'\n'/ }. $(began || echo "Nothing was changed. ")Put that right and run the same command again"
+       [ ! -L $1 ] || a="sudo rm $1"; [ -n "$GONE$DIST" ] || u=$(units | xargs); u=${u:+ && (sudo systemctl reset-failed $u; sudo systemctl restart $u)}; [ $1 = $LIB ] || { drop logs; stop "$s.${LOGS:+ Leave logs= out.}${a:+ Take the link away: $a$u}"; }
+       [ -n "$a" ] || [ ! -e $1 ] || a="sudo mv -T $1 $1.$(date +%s)"; drop leases; WORDS+=(leases=here); r=$(realpath -m -- "$2"); stop "$s. Copy the leases there instead: ${a:+$a && }sudo cp -a ${r@Q} $1$u"; }
+   where_are_the_leases() {  # apt's removal of ISC's Kea deletes /var/lib/kea where that is a link, and the next daemon makes an empty directory of that name
+       local f name found="" none=""
+       [ -n "$LEASES" ] || ! began || return 0
+       if [ -n "$LEASES" ]; then
+           [ "$LEASES" = here ] && return
+           for f in $(dhcp); do name=$(lease_file $f); [ -n "$name" ] || continue
+               if [ -e "$LEASES/$name" ]; then found=1; say "leases of kea-dhcp$f: $LEASES/$name, $(lines "$LEASES/$name") lines"; else none="$none $name"; say "leases of kea-dhcp$f: $name is not in $LEASES (right if it never gave one out)"; fi; done
+           [ -n "$found" ] || [ -z "$none" ] || stop "leases=$LEASES:$none is not in it"
+           no_link $LIB "$LEASES"; say "/var/lib/kea becomes a link to $LEASES again"; return
+       fi
+       if [ -L $LIB ]; then say "leases: /var/lib/kea is a link to $(readlink $LIB)"; return; fi
+       for f in $(dhcp); do name=$(lease_file $f)
+           if [ -z "$name" ]; then say "leases of kea-dhcp$f: in a database, or not under /var/lib/kea; nothing to do"; continue; fi
+           say "leases of kea-dhcp$f: $LIB/$name, $(lines "$LIB/$name") lines"
+           mountpoint -q $LIB && continue
+           found=$(find / \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path "$B*" -o -path $LIB \) -prune -o -name "$name" -size +0 -printf '      %p  (changed %TY-%Tm-%Td %TH:%TM)\n' 2>/dev/null)
+           [ -z "$found" ] || { say "and a file of the same name in another place:"; echo "$found"; ASK=1; }
+           [ "$(lines "$LIB/$name")" != 0 ] || ASK=1
+       done
+       [ -z "$ASK" ] || say "WAS /var/lib/kea A LINK to another directory? Then its link is gone, and Kea would start with no leases." \
+           "Add leases=DIR (the directory it led to) to the command. If it was not, add leases=here."
+   }
+
+   packaged() {  # packaged FILE PACKAGE...: is the file the one a package brought, byte for byte?
+       local sums f=$1; shift; sums=$(dpkg-query -W -f '${Conffiles}\n' "$@" 2>/dev/null; cat $B/sums 2>/dev/null); grep -qF "$(md5sum < "$f" | cut -c1-32)" <<<"$sums"
+   }
+   changed() {  # files of /etc/kea that are neither the copy's nor a package's: a person changed or made them after the copy
+       ( cd $ETC/ 2>/dev/null && find -L . -type f ) | while IFS= read -r p; do case $p in *.dpkg-new|*.dpkg-dist|*.kea-way-back) continue;; esac
+           cmp -s -- "$B/copy/etc-kea/$p" "$ETC/$p" || packaged "$ETC/$p" 'kea-*' 'isc-kea-*' || echo "$p"; done
+   }
+   which_files() {  # what is there now, or the copy? go writes nothing before that is answered
+       local p; CHANGED=$(changed); [ -n "$CHANGED" ] || { [ -z "$FILES" ] || say "(files=$FILES changes nothing: no file of $ETC was changed after the copy)"; FILES=""; return; }
+       echo "CHANGED in $ETC after the copy was made ($(readlink $B/copy)):"; while IFS= read -r p; do p=${p#./}
+           if [ -e "$B/copy/etc-kea/$p" ]; then say "$p: sudo diff $B/copy/etc-kea/${p@Q} $ETC/${p@Q}"; else say "$p is new"; fi; done <<<"$CHANGED"
+       [ -n "$FILES" ] || { say "Add files=now to keep these as they are now, or files=copy to go back to the copy (these then go to $B/kept)."; ASK=1; }
+   }
+   configurations() {  # each daemon's file; a daemon without one of the operator's own is named, put on SKIP and not started
+       local p n f own="" set; SKIP=""
+       for p in $LIST; do n=${p%%=*}; n=${n#isc-}; case $n in kea-dhcp4|kea-dhcp6|kea-ctrl-agent|kea-dhcp-ddns) ;; *) continue;; esac
+           f=$ETC/$n.conf; set=$(compgen -G "/etc/systemd/system/*.wants/isc-$n*.service")
+           if [ -s "$f" ] && ! packaged "$f" "$n-server" "$n"; then
+               say "$f: look that this one is yours"; case $n in kea-dhcp[46]) own=1;; esac; continue; fi
+           if [ -s "$f" ]; then say "$f IS NOT YOURS: it is the file of the distribution's package"; else say "$f IS NOT THERE"; fi
+           say "   $n will not be started. If you used it, get your file back first (a backup, or Config history in Jen)"; SKIP="$SKIP$n "
+           case $n in kea-dhcp[46]) [ -z "$set" ] || [[ " $UNUSED " == *" ${n#kea-} "* ]] || { say "   If you did not use it, add unused=${n#kea-} to the command."; ASK=1; };; esac; done
+       [ -n "$own" ] || stop "there is no configuration file of a DHCP daemon of yours in $ETC: find it first (a backup, or Config history in Jen)"
+   }
+
+   records() {  # records DIR NAME: links, owners, modes, and a checksum of every file read through its links
+       ( cd "$1/" && find . -printf "%y$S%u$S%g$S%m$S%l$S%p\n" | sort > "$2.layout" &&
+           find -L . -type f -printf "%u$S%g$S%m$S%p\n" 2>/dev/null | sort > "$2.files" &&
+           find -L . -type f -print0 2>/dev/null | sort -z | xargs -0r sha256sum > "$2.sums" )
+   }
+   copy() {  # what every file holds, through whatever links lead to it, and a record of the links themselves
+       local d n t; rm -rf $B/copy.part
+       [ -d $LIB/ ] || [ -L $LIB ] || install -d -o _kea -g _kea -m 750 $LIB
+       for d in $ETC $LIB; do n=$B/copy.part/etc-kea; [ $d = $ETC ] || n=$B/copy.part/var-lib-kea
+           [ -d $d/ ] || stop "$d leads nowhere: is a disk not mounted?"; mkdir -p "$n" || stop "no room for a copy in $B"; readlink $d > "$n.link"; records $d "$n" || stop "$d could not be read"
+           ( cd $d/ && find -L . -type f -print0 2>/dev/null | tar -h $KEPT --null --no-recursion -T - -cf - ) | tar -C "$n" $KEPT -xpf - || stop "$d could not be copied"
+           ( cd "$n" && find . -type f -print0 | sort -z | xargs -0r sha256sum ) > "$n.copied"
+           diff "$n.sums" "$n.copied" || stop "the copy of $d is not the same as $d; nothing was removed"
+           say "$d: $(wc -l < "$n.sums") files copied and compared, $(du -sh "$n" | cut -f1)"
+       done
+       t=copy.$(date +%Y%m%d-%H%M%S.%N); mv -T $B/copy.part $B/$t && sync && ln -sfn $t $B/copy.link && mv -T $B/copy.link $B/copy && sync || stop "no room for a copy in $B"
+   }
+   stays() { [ "$FILES" = now ] && { [ -d "$1" ] || grep -qxF -- "$1" <<<"$CHANGED"; }; }
+   put_back() {  # put_back DIR NAME: (files=now: but for what is there) the links, owners and modes of the record, and every file that is missing or not the same
+       local d=$1 n=$B/copy/$2 link y u g m l p t; link=$(cat "$n.link")
+       [ "$(readlink "$d")" = "$link" ] || { aside "$d" && { [ -z "$link" ] || ln -s -- "$link" "$d"; }; } || return 1
+       mkdir -p "$(realpath -m "$d")"; cd "$d/" || return 1
+       find . -printf '%p\n' | sort > $B/now; sed "s/^.*$S//" "$n.layout" | sort | comm -13 - $B/now | while IFS= read -r p; do
+           [ "$d" = $LIB ] || [ "$FILES" = now ] || aside "$p"; done
+       while IFS=$S read -r y u g m l p; do case $y in
+           d) [ -d "$p" ] || mkdir -p -- "$p"; chown "$u:$g" -- "$p"; chmod "$m" -- "$p";;
+           l) [ "$(readlink -- "$p")" = "$l" ] || stays "$p" || { aside "$p"; ln -s -- "$l" "$p"; chown -h "$u:$g" -- "$p"; };; esac; done < "$n.layout"
+       while IFS=$S read -r u g m p; do t=$(realpath -m -- "$p")
+           # a lease file that is there is never written over, nor an older rotated one laid beside it: a daemon may have served since
+           if [ "$(head -c 8 -- "$n/$p")" = address, ] && { [ -s "$t" ] || { [[ "$p" =~ \.([0-9]+|completed)$ ]] && grep -qxF -- "${p%.*}" $B/now; }; }; then
+               [ -e "$t" ] || continue; elif stays "$p"; then continue
+           elif ! cmp -s -- "$n/$p" "$t"; then
+               aside "$t"; aside "$t.kea-way-back"; mkdir -p -- "$(dirname -- "$t")"; cp --preserve=all -- "$n/$p" "$t.kea-way-back" && mv -T -- "$t.kea-way-back" "$t" || return 1; fi
+           [ "$(stat -c '%U:%G %a' -- "$t")" = "$u:$g $m" ] || { chown "$u:$g" -- "$t"; chmod "$m" -- "$t"; }
+       done < "$n.files"
+   }
+
+   nothing() {  # the end where all of it is there. A daemon that should run and does not is said, and why, where that is a link
+       local d o r=0; o=$(daemons_run) || { r=1; grep "DOES NOT RUN" <<<"$o"; for d in $LIB $LOG; do [ ! -L $d ] || no_link $d $d; done; }; echo "Nothing to put back: ISC's Kea was not removed from this host, or it is back already."; exit $r; }
+   locks() { perl -MFcntl -e 'for (@ARGV) {open F, "+<", $_ or next; my $l = pack("ssx4qqix4", F_WRLCK, 0, 0, 0, 0); fcntl(F, F_SETLK, $l) or exit 1}' /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock; }  # are dpkg's locks free?
+   look() {
+       LIST=$(wanted); GONE=$(missing); DIST=$(distribution | tr '\n' ' ')
+       if [ ! -e $B ] && { [ -z "$LIST" ] || { [ -z "$GONE" ] && [ -z "$DIST" ]; }; }; then  # a word can still be new: the answer before was another
+           { [[ $LEASES == /* ]] && led leases $LIB "$LEASES"; } || { [ -n "$LOGS" ] && led logs $LOG "$LOGS"; } || nothing; fi
+       grep -q '^isc-kea-dhcp[46]=' <<<"$LIST" || stop "neither apt's log nor dpkg says which of ISC's packages were here. Write them into $B/packages, one name=version a line, and start again."
+       echo "ISC's packages to put back:"; for p in $LIST; do say "$p"; done
+       echo "The distribution's packages to remove: ${DIST:-none}"
+       [ -z "$(ls -A /var/lib/dpkg/updates 2>/dev/null)" ] || say "(dpkg was stopped half way; go finishes that first)"
+       echo "Your files:"; local d n; [[ $LEASES != /* ]] || led leases $LIB "$LEASES" || LEASES=""; for d in $ETC $LIB "$LEASES"; do [[ $d == /* ]] && { [ "$d" != "$LEASES" ] || [ -d "$d" ]; } || continue
+           [ ! -L "$d" ] || say "$d is a link to $(readlink "$d")"; ! mountpoint -q "$d" || say "$d is a mounted disk; it stays mounted"
+           [ -d "$d/" ] || { say "$d is not there"; [ -e $B/purging ] || { [ "$d" = $LIB ] && { [ ! -L $d ] || [ -n "$LEASES" ]; }; } ||
+               stop "$d is not there, or its link leads nowhere: find it first (is a disk not mounted?)"; continue; }
+           n=$(cd "$d/" && { find -L . -name $'*\n*' -o -name "*$S*"; find -L . -type f -exec cat -- {} + 2>&1 >/dev/null; }); [ -z "$n" ] || { [ -e $B/purging ] && [[ $LEASES != /* && -z "$LOGS" ]]; } ||  # another answer: all of it is read once more
+               stop "$d holds a file that cannot be read, a name with a line break or the byte 037 in it, or a link that leads back to itself; move it to another directory first: $n"
+           n=$(cd "$d/" && find -L . -type f 2>/dev/null | wc -l); say "$d: $n files, $(du -shL "$d/" 2>/dev/null | cut -f1)"
+           ( cd "$d/" && find . -type l -printf '      link %p -> %l\n'; find -L . -type l -printf '      LEADS NOWHERE already, kept as it is: %p -> %l\n' 2>/dev/null
+               find . -type f -links +1 -printf '      has another name too (a hard link), which is not put back: %p\n' ); done
+       if began; then SKIP=$(cat $B/skip); [ ! -e $B/purging ] || which_files; [[ $LEASES != /* ]] || where_are_the_leases
+           [[ $LEASES != here && -z "$UNUSED" ]] && { [ -z "$FILES" ] || [ -e $B/purging ]; } || say "(leases=here and unused= are for before the removal, files= for before your files are back: they change nothing now)"; else configurations; where_are_the_leases; fi
+       echo "Daemons that will be started (the ones set to start on this host):"; for p in $(units); do say "$p"; done
+       [ -z "$LOGS" ] || { led logs $LOG "$LOGS" && no_link $LOG "$LOGS" && say "$LOG becomes a link to $LOGS again"; } || LOGS=""; for d in $LIB $LOG; do [ ! -L $d ] || no_link $d $d; done
+       [ -e $B/purging.again ] || ! began || [[ $LEASES != /* && -z "$LOGS" ]] || NEW=purging.again  # a word that is another answer than before the removal: the files come back first, and then all of it is done once more
+       d=$LIB; [[ $LEASES != /* ]] || d=$LEASES; n=$(($(du -skLc $ETC/ $LIB/ "$d/" 2>/dev/null | tail -n 1 | cut -f 1) + 51200))
+       { [ -e $B/put-back ] && [ -z "$NEW" ]; } || [ "$(df -Pk ${B%/*} | awk 'END {print $4}')" -gt $n ] || stop "no room for the copy in ${B%/*}: it takes $((n / 1024)) MB with ISC's packages"
+       for p in $(pgrep -x 'kea-dhcp[46]'); do grep -q 'kea-dhcp[46]-server\.service' /proc/$p/cgroup || stop "a Kea daemon runs that systemd does not know: $(ps -o pid=,args= -p $p). Stop it first: sudo kill $p"; done
+       locks || stop "another apt or dpkg runs on this host: wait until it is done"
+       for p in $LIST; do n=$(dpkg-query -W -f '${db:Status-Abbrev}${Version}' "${p%%=*}" 2>/dev/null)
+           case $n in "ii ${p#*=}") ;; ii*) began && say "${p%%=*} was installed since as ${n#ii }, and stays" || stop "${p%%=*} is installed as ${n#ii }: ISC's Kea was put back already, in another way, and this script has nothing to do here";; esac
+           ls $B/debs/"${p%%=*}"_*.deb >/dev/null 2>&1 || apt-get download --print-uris "$p" >/dev/null 2>&1 ||
+           stop "apt cannot get $p. Put ISC's repository back into the host's sources and run apt-get update."; done
+   }
+   remove_the_distributions() {
+       dpkg -L $DIST 2>/dev/null | grep '^/etc/apparmor.d/' | while IFS= read -r p; do [ ! -f "$p" ] || apparmor_parser -N "$p" 2>/dev/null; done >> $B/profiles
+       local was; was=$(dpkg-query -W -f '${Package} ${db:Status-Abbrev}\n' $DIST 2>/dev/null); if [ -n "$DIST" ]; then echo "Removing: $DIST"
+           dpkg --purge --force-remove-reinstreq $DIST </dev/null > $B/purge.log 2>&1 || { tail -n 5 $B/purge.log
+               [ -z "$HELD" ] || [ "$was" != "$(dpkg-query -W -f '${Package} ${db:Status-Abbrev}\n' $DIST 2>/dev/null)" ] || { rm $B/purging; echo "Nothing was removed"; }  # as before go: stop starts again what ran
+               stop "dpkg did not remove them ($B/purge.log). Your files are in $B/copy."; }
+           [ -z "$(distribution)" ] || stop "dpkg still has $(distribution)"; fi
+       # the distribution's AppArmor profiles stay in the kernel and would hold ISC's daemons too: the ones that were in its packages' files, no other
+       local p; [ ! -s $B/profiles ] || sort -u $B/profiles | while IFS= read -r p; do printf %s "$p" > /sys/kernel/security/apparmor/.remove; done 2>/dev/null
+   }
+   install_iscs() {
+       [ -n "$(missing)" ] || return 0
+       echo "Installing ISC's packages"
+       dpkg -i $KEEP $B/debs/*.deb </dev/null > $B/install.log 2>&1 ||
+           apt-get install -y -f --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold </dev/null >> $B/install.log 2>&1
+       [ -z "$(missing)" ] || { tail -n 8 $B/install.log; stop "not installed: $(missing | tr '\n' ' ')($B/install.log). Your files are in $B/copy. Run the same command again."; }
+   }
+   units() {  # ISC's daemons that are set to start here, and that the script cares about
+       local u n; for u in $(compgen -G '/etc/systemd/system/*.wants/isc-kea-*.service' | sed 's/.*\///' | sort -u); do n=${u#isc-}; n=${n%.service}; ! cares "${n%-server}" || echo "$u"; done
+   }
+   daemons_run() {  # says of each daemon that is set to start whether it runs; not 0 where one with a file of the operator's does not
+       local u n r=0; for u in $(units); do if systemctl is-active -q "$u"; then say "$u runs"; continue; fi
+           n=${u%.service}; n=${n%-server}; if { [ ! -e $B ] && [ ! -s "$ETC/${n#isc-}.conf" ]; } || packaged "$ETC/${n#isc-}.conf" "$n" "${n#isc-}-server" "${n#isc-}"; then say "$u does not run, and its file is the one of the package: it was not in use"; else say "$u DOES NOT RUN: sudo journalctl -u $u -n 20"; r=1; fi; done; return $r; }
+   start_and_check() {
+       local u units bad="" f; rm -f /etc/systemd/system/*kea-*.service.d/kea-way-back.conf; rmdir /etc/systemd/system/*kea-*.service.d 2>/dev/null; systemctl daemon-reload
+       units=$(units); [ -n "$units" ] || stop "none of ISC's daemons is set to start: sudo systemctl enable --now isc-kea-dhcp4-server (or the one you ran)"
+       for u in $units; do f=${u#isc-kea-dhcp}; f=${f%%-*}  # what runs by now runs on the files that are back; a DHCP daemon that listens is not stopped again
+           if systemctl is-active -q "$u" && { [[ $f != [46] ]] || serves "$f"; }; then say "$u runs already and is left alone"; continue; fi
+           systemctl reset-failed "$u" 2>/dev/null; systemctl restart "$u"; done; sleep 5
+       echo "The daemons:"; daemons_run || bad=1
+       for f in $(dhcp); do grep -q "isc-kea-dhcp$f-server" <<<"$units" || continue
+           if serves $f; then say "kea-dhcp$f listens on port $((f == 4 ? 67 : 547))"; elif ! sed 's/^[[:space:]]*\(#\|\/\/\).*//' $ETC/kea-dhcp$f.conf | tr '\n' ' ' | grep -q '"interfaces"[[:space:]]*:[[:space:]]*\[[[:space:]]*"'; then
+               say "kea-dhcp$f listens on no address, and its file names none: it was not in use"; elif ! systemctl is-active -q "isc-kea-dhcp$f-server.service"; then bad=1; else say "kea-dhcp$f LISTENS ON NO ADDRESS: look at journalctl -u isc-kea-dhcp$f-server, at who may read its file, and at interfaces-config in it"; bad=1; fi; done
+       for u in $SKIP; do say "$u was not started: it has no configuration file of yours"; done
+       [ -z "$bad" ] || stop "a daemon does not run or does not listen (above). Until the reason is put right the command below ends here again. Your files are not touched any more. The copy is $B/copy."
+   }
+
+   hold() {  # no Kea daemon starts while $B/purging or purging.again is there, also not at a restart of the machine: until the files are back it would serve without your file or your leases
+       local d; for d in $DAEMONS; do d=/etc/systemd/system/$d.service.d
+           mkdir -p $d && printf '[Unit]\nConditionPathExistsGlob=!%s/purging*\n' $B > $d/kea-way-back.conf || stop "$d cannot be written"; done
+       dpkg-query -W -f '${Conffiles}\n' 'kea-*' 'isc-kea-*' > $B/sums 2>/dev/null; echo "$SKIP" > $B/skip
+       systemctl daemon-reload; sync; touch $B/purging; if [ -e $B/purging.again ]; then rm $B/purging.again; else HELD=1; fi; sync
+   }
+   check_the_leases() {  # every running lease of the copy is there: one that is not is added to the file that is
+       local p n f
+       while IFS= read -r p; do [ "$(head -c 8 "$B/copy/var-lib-kea/$p")" = address, ] && [[ ! "$p" =~ \.([0-9]+|completed)$ ]] || continue
+           f=$LIB/$p; [ -s "$f" ] || stop "/var/lib/kea is not as it was: $p is not there; your files are in $B/copy"
+           n=$(lost "$p" | wc -l); if [ "$n" != 0 ]; then say "$n running leases were only in the copy and are added to $f"; [ -z "$(tail -c 1 "$f")" ] || echo >> "$f"
+               lost "$p" > $B/lost; running "$B/copy/var-lib-kea/$p" | awk -F, 'NR == FNR {w[$1]; next} $1 in w' $B/lost - >> "$f"; fi
+           n=$(lost "$p" | wc -l); say "$f: $(lines "$f") lines, running leases of the copy that are missing: $n"
+           [ "$n" = 0 ] || stop "$f could not be completed; the leases are in $B/copy/var-lib-kea"; done < <(cd $B/copy/var-lib-kea && find . -type f -printf '%P\n')
+       for f in $(dhcp); do n=$(lease_file $f); [ -z "$n" ] || [ -n "$NEW" ] || [ "$(lines "$LIB/$n")" != 0 ] || say "KEA-DHCP$f STARTS WITH NO LEASES. If /var/lib/kea was a link, its leases are still where the link led: run this again with leases=DIR, also after DONE."; done
+   }
+
+   main() {
+       [ "$(id -u)" = 0 ] || { echo "STOPPED: run it with sudo"; exit 1; }
+       local a GO="" p d n; LOGS=""; LEASES=""; ASK=""; UNUSED=""; LIST=""; SKIP=""; RAN=""; WORDS=(); FILES=""; CHANGED=""; HELD=""; NEW=""
+       for a in "$@"; do case $a in
+           go) GO=1; continue;; leases=/*|leases=here) LEASES=${a#leases=};; logs=/*) LOGS=${a#logs=};; files=now|files=copy) FILES=${a#files=};; unused=dhcp[46]) UNUSED="$UNUSED ${a#unused=}";;
+           *) stop "what is $a? See the first lines of this script";; esac; WORDS+=("$a"); done
+       exec 9>/run/kea-way-back.lock; flock -n 9 || { echo "STOPPED: it runs already, or a dpkg it started still does. Wait for that one"; exit 1; }; rm -rf ${LIB%/*}/kea-way-back.asks* ${LOG%/*}/kea-way-back.asks*
+       trap 'stop "it was interrupted"' HUP INT TERM
+       for d in $LIB $LOG; do [[ $GO$(readlink $d)/ == 1$d/* ]] || continue  # a link to itself, made by an earlier text of this script: what it put away comes back
+           p=$(ls -d $B/kept/"$(tr / _ <<<"${d#/}")".* 2>/dev/null | tail -n 1); [ -z "$p" ] || { aside $d && mv -T "$p" $d && say "$d led to itself; it is what it was before again"; }; done
+       [ -e $B/put-back ] || { [ -n "$GO" ] && began; } || apt-get update -q >/dev/null 2>&1 || say "(apt-get update had an error)"
+       look
+       [ -z "$ASK" ] || { [ -z "$GO" ] || stop "answer what is asked above; nothing was changed"; echo; echo "Nothing was changed."; exit 0; }
+       [ -n "$GO" ] || { echo; echo "Nothing was changed. If all of this is right, run the same command again with go."; exit 0; }
+       echo; mkdir -p -m 700 $B; mkdir -p $B/kept $B/debs; [ -s $B/packages ] || { echo "$LIST" > $B/packages.part && mv $B/packages.part $B/packages; }
+       if [ ! -e $B/put-back ]; then
+           [ -e $B/purging ] || for p in $LIST; do ls $B/debs/"${p%%=*}"_*.deb >/dev/null 2>&1 && continue; rm -rf $B/debs.part; mkdir $B/debs.part
+               ( cd $B/debs.part && apt-get download -q "$p" >/dev/null 2>&1 ) && mv $B/debs.part/*.deb $B/debs/ || stop "$p could not be downloaded; nothing was changed"; done
+           say "ISC's packages are downloaded: $(ls $B/debs | wc -l)"
+           for d in $DAEMONS; do systemctl is-active -q $d || continue; RAN="$RAN $d"; p=${d#*dhcp}; p=${p%%-*}
+               [[ $p != [46] ]] || ! serves $p || say "$d SERVES NOW AND IS STOPPED: DHCPv$p is down until this is done"; done
+           [ -z "$RAN" ] || echo "Stopping:$RAN"
+           systemctl stop $DAEMONS 2>/dev/null; sleep 1
+           ! pgrep -x 'kea-dhcp[46]' >/dev/null || stop "a Kea daemon still runs that systemd does not know: $(pgrep -ax 'kea-dhcp[46]')"
+           if [ ! -e $B/purging ]; then
+               for p in "$LIB=$LEASES" "$LOG=$LOGS"; do d=${p%%=*}; a=${p#*=}; case $a in /*) ;; *) continue;; esac
+                   [ "$(readlink $d)" = "$a" ] || { ln -sfn "$a" $B/link && aside $d && mv -T $B/link $d; } || stop "$d could not be made a link to $a"; done
+               copy; hold
+           elif [ "$FILES" = now ]; then  # what a package took is put back beside what is there now, and that is copied
+               put_back $ETC etc-kea && put_back $LIB var-lib-kea || stop "a file could not be put back; your files are in $B/copy"; check_the_leases; copy
+           elif [ "$FILES" = copy ]; then while IFS= read -r p; do aside "$ETC/$p" || stop "$ETC/$p could not be moved to $B/kept"; done <<<"$CHANGED"; fi; FILES=""  # before the removal: it deletes a package's file whoever edited it
+           remove_the_distributions; install_iscs
+           put_back $ETC etc-kea && put_back $LIB var-lib-kea || stop "a file could not be put back; your files are in $B/copy"
+           records $ETC $B/after; diff $B/copy/etc-kea.sums $B/after.sums && diff $B/copy/etc-kea.layout $B/after.layout || stop "/etc/kea is not as it was (above); your files are in $B/copy"
+           say "/etc/kea: every file, link, owner and mode is as it was"
+           records $LIB $B/after
+           a=$(sort $B/copy/var-lib-kea.sums | comm -23 - <(sort $B/after.sums) | cut -c67- | while IFS= read -r p; do [ "$(head -c 8 "$B/copy/var-lib-kea/$p")" = address, ] || echo "$p"; done)
+           [ -z "$a" ] || stop "/var/lib/kea is not as it was: $a; your files are in $B/copy"; check_the_leases
+           say "/var/lib/kea: every file is as it was, or a lease file that has every running lease"; sync; mv $B/purging $B/${NEW:-put-back}; fi
+       [ -z "$NEW" ] || { [ -e $B/purging.again ] || { hold; mv $B/purging $B/purging.again; }; rm -f $B/put-back; echo "Once more, with the directory given now:"; main "$@"; exit; }
+       [ ! -L $LIB ] || for d in $(ls -d $B/kept/*var_lib_kea.* 2>/dev/null); do [ "$d" -ef $LIB ] || for p in $(dhcp); do n=$(lease_file $p); a=$([ -z "$n" ] || between "$d" "$n")
+           [ -z "$a" ] || { say "kea-dhcp$p gave out in the meantime (its file is $d/$n):"; echo "$a"; }; done; done  # here, where each run that finishes comes by
+       start_and_check
+       trap '' HUP INT TERM; d=$B.done-$(date +%Y%m%d-%H%M%S); mv -T $B "$d"
+       echo; kept "$d"; echo "DONE. Now renew the lease of one client. When everything works: sudo rm -r $d /root/kea-way-back.sh"
+   }
+   main "$@"
+   END_OF_SCRIPT
+   ```
+
+   Check that all of it arrived. The answer must be `/root/kea-way-back.sh: OK`:
+
+   ```bash
+   echo "2a158b1bf7ff4c7369099a69bb5ed17700f3413332a9b190b3b164ad934eff1e  /root/kea-way-back.sh" | sudo sha256sum -c
+   ```
+
+2. Let it look. This changes nothing of Kea's and removes nothing:
+
+   ```bash
+   sudo bash /root/kea-way-back.sh
+   ```
+
+   Read what it says before you go on:
+
+   - *ISC's packages to put back* must have `isc-kea-common` and every daemon that ran here. The list comes from apt's log, or from dpkg where the log no longer reaches back to the removal. dpkg forgets a removed package that had no configuration file (`isc-kea-hooks`, for example). To use a list of your own, write it to `/root/kea-way-back/packages`, one `name=version` a line, and start again. Do that before the first `go`: a version that was downloaded already is the one that is installed.
+   - *Daemons that will be started* must have every daemon that ran here. Set a missing one to start later, for example `sudo systemctl enable --now isc-kea-ctrl-agent`. Jen reaches this Kea through the Control Agent where the server's address in Jen is the Control Agent's.
+   - The configuration files it names must be yours (`sudo less /etc/kea/kea-dhcp4.conf`). If one is not, find it first: a backup, or Config history in Jen. A daemon whose file is not there (ISC's `isc-kea` installs all four daemons, and some hosts have the files of the unused ones deleted) is installed again and not started, and no file is made for it. For a DHCP daemon that was set to start it asks first: if you did not use it, add `unused=dhcp6` (or `unused=dhcp4`).
+   - The number of lines in the lease files must look right. Where it finds no leases, or a second lease file in another place, it asks whether `/var/lib/kea` was a link, and does not go on without an answer. If it was, add the directory it led to, for example `leases=/srv/kea-leases`; it says which lease files are in it. If it was not, add `leases=here`. If `/var/log/kea` was a link, add `logs=` with its directory in the same way. On Ubuntu 22.04 and 26.04 systemd starts no service whose `/var/lib/kea` or `/var/log/kea` is a link unless its unit was changed for that, so the script makes neither link there: it says so before it stops anything, and prints the command that copies the leases into `/var/lib/kea` instead and the one to go on with (addresses Kea gave out in the meantime are then not named; their lease file is in the directory the first command moves away). If you changed Kea's units so that they start over a link, copy the leases in as printed too, and make your link again by hand after `DONE`. A wrong answer can be put right: run the command again with the right `leases=` or `logs=`, also after an interruption and after `DONE`. A daemon that serves is stopped for it. The addresses it gave out in the meantime are named, each with its client, and their lease file stays in `kept`. Where your own lease file has such an address for another client, the script says so: renew the lease of the client named first, or two clients use one address. After `DONE` this works only with the version of ISC's Kea that was removed: where another one is installed by then, the script refuses the word, and Kea goes on serving.
+
+3. Do it, with the same words after it if it asked for any:
+
+   ```bash
+   sudo bash /root/kea-way-back.sh go
+   ```
+
+   It ends with a line that begins with `DONE`. Above that line it says for each daemon that it runs, and for each DHCP daemon that it listens on its port or that its file names no interface (Kea's packaged file names none, and a daemon on that file runs and answers nobody), and that no running lease of the copy is missing. Then renew the lease of one client of each daemon and see that it gets its address, and press **Check** for this server in Jen (Settings → Kea).
+
+**If it was interrupted,** by a lost connection, a restart of the machine, or an apt or dpkg that was killed, run the command of step 3 again. **From the moment it removes a package until your files are back, no Kea daemon starts on this host, also not when the machine is restarted or when you start one with `systemctl`:** without your file or your leases it would give clients wrong answers. So DHCP stays down until you have run that command again. It continues where it stopped, and it finishes or repairs a package that dpkg left half done (`iHR`, `iU` or `iF` in `dpkg -l`) from the packages it downloaded. A daemon that runs again on your files is left alone, and a lease file that a daemon wrote to since is never replaced: where a running lease is only in the copy, it is added. It deletes and overwrites nothing of yours: what stands where a file or a link belongs is moved to `kept` in the script's directory. Where somebody changed a file of `/etc/kea` after the script had made its copy, both runs name it with a `diff` command and go on only with an answer: `files=now` keeps what is in the files now, `files=copy` goes back to the copy. In both cases, and with no question, an owner or a mode that was changed after the copy is set back to the copy's, and a file that was deleted after the copy comes back. Change or delete it again after `DONE`. A file that cannot be deleted (`chattr +i`) stops the removal: `/root/kea-way-back/purge.log` names it; take the attribute off and run the same command again.
+
+If apt or dpkg was killed on this host before you used the script, and apt answers every command with "you must manually run 'sudo dpkg --configure -a'", the script needs nothing first; its own removal and install settle that.
+
+**If you put ISC's packages back by hand and Kea does not start,** look at `sudo journalctl -u isc-kea-dhcp4-server -n 20`. With `Unable to use interprocess sync lockfile (Permission denied)` it is AppArmor: the distribution's profile for `kea-dhcp4` stays in the running kernel after its package is purged, and it allows the distribution's paths and not ISC's. A restart of the machine ends that; the script above takes the profile out itself. With `ConditionPathExists=!/root/kea-way-back/purging` in `systemctl status` it is the script's own hold: it was interrupted after it removed a package, so run it again.
+
+**If `/etc/kea` or `/var/lib/kea` is a mounted disk,** it stays mounted and its files are treated like any others. Mount it before step 2 if it is not. A link that led nowhere before is kept as it was, and the script names it.
+
+**What state this leaves.** ISC's daemons run again on the files they had, with the leases they had (a client that held a lease gets the same address). The distribution's packages and their units are gone. What a package wrote in the place of a link or beside your files, and a changed file you did not want, is in `kept` in the script's directory, not deleted; that includes leases the distribution's daemon gave out in a new `/var/lib/kea` while the link was gone. Where a package removed or replaced a file that had a second name (a hard link), the second name is not put back: the file comes back as a file of its own, no longer the same as the one under the second name. The look names each such file. The script's directory has the copy, and its last line says its name and how to delete it when everything works.
+
+**The daemon Install was pressed for.** Where kea-dhcp6 did not run here before, none is installed now, and `/etc/kea/kea-dhcp6.conf` is the distribution's file, put back with the rest: nothing reads it (the same goes for kea-dhcp4 and `kea-dhcp4.conf` on a host that ran kea-dhcp6 only, and for a `radius` directory or a `kea-dhcpX.conf.dpkg-new` the distribution left). To install that daemon now, delete its file if you never edited it (`sudo rm /etc/kea/kea-dhcp6.conf`), update Jen to 7.4.4, press **Update helper** for that server (Settings → Kea, card "SSH to the Kea server") and then Install: it installs ISC's package at the version the host runs, beside the running daemon, and does not start it.
+
 ## Internal Server Error (500) in Browser
 
 **Check logs for the specific error:**
@@ -274,13 +646,13 @@ Check that SSH is running on your Kea server and the host/user in `[kea_ssh]` co
 
 **"<first server> was sent its configuration a moment ago and has not returned to its HA state; settle this one when it has".** Two servers of an HA pair each had a change to settle. A `config-set` puts a member of a pair in WAITING for about two seconds and its partner does not take over meanwhile, so Jen does not settle the second while the first is away: it asks the first server's `ha-heartbeat` for up to 15 seconds. Press **Settle it now** for the second server (or make the change again) a few seconds later.
 
-**The card says the config file does not match the running config.** Step 2 names the first path where they differ ("at Dhcp4.valid-lifetime: the file says 1, the daemon 2"; a value under a key that names a secret is not shown). Someone edited the file by hand and the daemon never loaded it, or a change was not persisted. Restart Kea there so the daemon loads the file, or - if the daemon's configuration is the one you want - tick that you tick *The config file has an edit the daemon never loaded; discard it* in step 3 before switching; Jen never overwrites it without that tick. A path that is only a spelling Kea reports differently (a list where the file has one object, a default left out) is a bug to report: it belongs in section 3.17's tables.
+**The card says the config file does not match the running config.** Step 2 names the first path where they differ ("at Dhcp4.valid-lifetime: the file says 1, the daemon 2"; a value under a key that names a secret is not shown). There are two causes. Someone edited the file by hand and the daemon never loaded it, or a change was not persisted: restart Kea there, and the daemon loads the file and the edit is kept. Or the file has an entry that Kea does not report the way the file has it, such as `only-in-additional-list: false` in a client class: then a restart changes nothing. For the second, and for the first if the daemon's configuration is the one you want, tick *The config file has an edit the daemon never loaded; discard it* in step 3 before switching. Kea then writes what it runs over the file, in its own format, and goes on running the same configuration; the file as it was stays in Config history, and Jen never overwrites it without that tick. An option whose bytes Kea does not report (a raw option 43) is a different sentence, "Kea does not report the bytes of option ...": neither a restart nor the tick gets past it, and nothing is written.
 
 **The card says the helper is older than build 19.** Step 1 is red and names the build the host has: press **Update helper** on the row. Until it answers, the check cannot say whether the file uses include or matches the running config, and the switch is held.
 
 **The readiness check says the config file uses include.** The daemon reports the merged configuration and `config-write` renders one flat file, so Jen does not recommend the API transport while an `<?include "...?>` directive is present; the card names the included file. Keep the server on the file path, or fold the included file into the main file first.
 
-**"the file on <host> was written at <time> and the daemon last loaded its configuration at <time>; the daemon has not loaded that edit" (7.0.0-beta.5).** Before Jen lets `config-write` render the daemon's configuration over the file on a Live API server's host, it asks the host and the daemon - not a model of Kea's defaults: was the file written before the daemon last loaded a configuration (the host's own clock, from `jen-kea-helper` build 22), is it Jen's own rendering of what the daemon runs, or is it the file this change was planned over? The sentence prints both times, in UTC, so you can see the order of events, and - best effort - the first path where the file and the daemon differ. Someone edited the file by hand after the daemon last loaded it (or a change was not persisted). Restart Kea there, or reload its configuration (`config-reload`), so the daemon loads the file - then the same change is accepted and the file becomes Kea's rendering of it - or discard the file's edit from the server's card (it stays in Config history). A `touch` of the file moves its time and is refused the same way: reload or discard. "the daemon's own load time needs helper build 22" means that host's helper is older: press **Update helper**; until then only a file Jen itself rendered is accepted. For kea-dhcp6 the sentence is "the daemon's own load time for kea-dhcp6 needs helper build 23": a helper at build 22 asks kea-dhcp4's control socket only and knows no load time of kea-dhcp6, so the same **Update helper** is the answer (and the sentence of a kea-dhcp6 name on the card, `<server> (kea-dhcp6)`, is the kea-dhcp6 block's own). "the daemon's own load time could not be read (the socket did not answer)" names the cause: the helper could not reach the daemon's control socket (an https socket, a unix socket outside Kea's directories, a credential file it will not read).
+**"the file on <host> was written at <time> and the daemon last loaded its configuration at <time>; the daemon has not loaded that edit" (7.0.0-beta.5).** Before Jen lets `config-write` render the daemon's configuration over the file on a Live API server's host, it asks the host and the daemon - not a model of Kea's defaults: was the file written before the daemon last loaded a configuration (the host's own clock, from `jen-kea-helper` build 22), is it Jen's own rendering of what the daemon runs, or is it the file this change was planned over? The sentence prints both times, in UTC, so you can see the order of events, and - best effort - the first path where the file and the daemon differ. Someone edited the file by hand after the daemon last loaded it (or a change was not persisted). Restart Kea there, or reload its configuration (`config-reload`), so the daemon loads the file - then the same change is accepted and the file becomes Kea's rendering of it - or discard the file's edit from the server's card (it stays in Config history). A `touch` of the file moves its time and is refused the same way: reload or discard. A file written less than a second before Kea started is not refused from helper build 28 on; with an older helper it is, and one more restart of Kea ends it. "the daemon's own load time needs helper build 22" means that host's helper is older: press **Update helper**; until then only a file Jen itself rendered is accepted. For kea-dhcp6 the sentence is "the daemon's own load time for kea-dhcp6 needs helper build 23": a helper at build 22 asks kea-dhcp4's control socket only and knows no load time of kea-dhcp6, so the same **Update helper** is the answer (and the sentence of a kea-dhcp6 name on the card, `<server> (kea-dhcp6)`, is the kea-dhcp6 block's own). "the daemon's own load time could not be read (the socket did not answer)" names the cause: the helper could not reach the daemon's control socket (an https socket, a unix socket outside Kea's directories, a credential file it will not read).
 
 **Trace says it needs the Kea host helper.** Trace (v5.49.0) is helper-only: it never falls back to the legacy `sudo tail` grant (which cannot serve 1000 lines). Settings → Kea → SSH → **Install helper** (needs the legacy grant present once — see *Legacy grant* in the admin guide), then try again.
 
@@ -386,6 +758,24 @@ The build-19 ops (`config-write-check`, `allow-config-write`, `deny-config-write
 **The logger went back more than a minute after the deadline.** The host's timer looks once a minute, so a logger is back within two minutes of its deadline. A timer unit written by helper build 24 or older could slide a further minute (systemd's default accuracy); build 25 writes `AccuracySec=1s` into it the next time logging is turned on.
 
 **"the Kea host would have no way to see whether kea-dhcp6 re-read its file" when turning investigation logging on for kea-dhcp6 (7.4.0-beta.4).** The helper refused to arm its self-restore (`no-evidence`, the paragraph above), Jen put the file back and nothing was turned on. Give kea-dhcp6 one of the two on that host and try again: a log file (an `output-options` entry of its `kea-dhcp6` logger whose `output` is a file under `/var/log/kea`), or a control socket with a full path (`control-socket` in `Dhcp6` with `socket-type` `unix` and a `socket-name` under `/run/kea` or `/var/run/kea`). **"Investigation logging for kea-dhcp6 needs IPv6 switched on in Jen"**: switch IPv6 on under Settings → Kea → Kea6 Control Plane; a kea-dhcp6 session that is already on is shown and put back whatever that switch says. **"must be build 24 or later to turn investigation logging on for kea-dhcp6"**: press Update helper for that host; kea-dhcp4 on the same host is not affected. **"is Read-only in Jen"**: turning logging on writes the daemon's file, which a Read-only server does not allow for either daemon; a session that was on before the server became Read-only is still put back by the host. **By hand, for kea-dhcp6**: the steps of item 5 below with `kea-dhcp6.conf` and the `kea-dhcp6` entry of `Dhcp6` → `loggers`; `sudo jen-kea-helper --self-restore --now` restores every session the host holds, and if the restore leaves `loggers` empty, delete the `loggers` key (Kea does not start on an empty list).
+
+**"the Kea host helper on <server> is build 27, and installing a Kea package needs build 28 or later, so Jen sent it nothing and nothing was run on the host" (7.4.4).** Install (Settings → Kea, card "Kea Package Status", or Author Kea Config) is safe from helper build 28 on, and Jen does not send it to an older helper: the older helper asks apt for the distribution's package name on every host, which on Ubuntu 26.04 beside ISC's packages removes ISC's Kea. Nothing was changed on that host. Do what the sentence says: Settings → Kea, card "SSH to the Kea server", table "Kea host helper", **Update helper** on the row of that server, then press Install again. A server that already has the daemon is not asked and shows "already there".
+
+**"nothing was installed: to install …, apt would remove …" or "… apt would change …" after Install (7.4.4).** The helper asked apt what the install would do, and apt's answer removes a package or changes one that is installed. Jen does not decide that for you, and nothing was changed. The sentence names the packages. If apt would remove a package that is not Kea's and that you do not need, remove it yourself (`sudo apt-get remove <the package named>`) and press Install again. Otherwise install by hand and read apt's answer first: the five commands are in the Admin Guide, "Kea host helper", under "Build 28".
+
+**"… was removed from this host and its configuration file /etc/kea/kea-dhcp4.conf was kept, and the distribution's Kea (…) is installed" after Install (7.4.4).** Nothing was run. This is the host that an Install of 7.4.3 or earlier left behind on Ubuntu 26.04, and the distribution's `kea-dhcp4-server` would take over the configuration file of the ISC daemon that was removed. Follow "An Install of 7.4.3 or earlier removed ISC's Kea and DHCP stopped" above; after it Install works. If you moved this host to the distribution's Kea on purpose, copy the file and install the package by hand (Admin Guide, "Kea host helper", under "Build 28"); apt asks whether to keep the file that is there, and keeping it is its default.
+
+**"dpkg has unfinished work on this host: …" after Install (7.4.4).** Nothing was installed. An earlier apt or dpkg run stopped before it was done, and the named package is unpacked or half configured. apt finishes such a package together with the next install, and finishing a Kea package restarts its daemon, so the helper does not start that for you. On the host run `sudo dpkg --configure -a` at a time when a restart of Kea is all right, then press Install again. If it ends with an error, `sudo dpkg --audit` names the package and what it needs.
+
+**"the helper could not read apt's dry run of installing … as an install of …" after Install (7.4.4).** Nothing was installed. apt answered, and its answer was not in the form the helper reads. The text after "apt said:" is apt's. The helper already asks apt for its full plain output whatever `quiet` or `APT::Output-Version` the host sets; look for something less usual under `/etc/apt/apt.conf.d`, or install by hand (Admin Guide, "Kea host helper", under "Build 28").
+
+**"apt-get update failed, so apt was not asked to install anything", "apt could not say what installing … would do, so nothing was installed", or "apt-get install … exited 100; dpkg says … is not installed" after Install (7.4.4).** Nothing was installed; apt's own last lines follow the sentence. The usual causes, by what apt says: *"Could not get lock"*: another apt or dpkg is running (an unattended upgrade, for one); wait until it is done and press Install again. *"Unable to locate package"* or *"Version … was not found"*: the repository the host's Kea came from is no longer in the host's sources, or no longer carries the version the host runs; put the repository back (for ISC's packages, the `kea-3-0` or `kea-3-2` repository at `dl.cloudsmith.io/public/isc`), or bring the host's Kea to a version the repository carries, and press Install again. *"no longer has a Release file"*, *"Could not resolve"*, *"Failed to fetch"*: the host cannot reach a repository; press Install again when it can. *"is not known on line … in source list"*: a file under `/etc/apt/sources.list.d` is broken; apt names it.
+
+**"Jen could not look for kea-dhcp6 on this host (…); nothing was run", or a daemon shown as "the server did not answer" (7.4.4).** Jen looks for the daemon's file over SSH before it installs anything, and a host that does not answer is neither "missing" nor "there": no Install button is offered for it and nothing is sent to it. Fix the SSH connection (Settings → Kea → SSH, **Check**), then press Check Installation.
+
+**"… so what apt did there is not known. Settings → Kea, card "Kea Package Status", "Check Installation" shows what is on it now" (7.4.4).** The connection ended, or the answer could not be read, after Jen had asked the host to install. apt may have finished, may still be running, or may not have started. Press Check Installation: a daemon that is there now was installed. If it is still missing after a few minutes, press Install again; a second Install on a host where apt is still running reads "Could not get lock" and changes nothing.
+
+**Install under the legacy grant (7.4.4).** A host without the helper installs a Kea package through `sudo python3`: Jen sends the shipped helper's own text and runs its `install-package` once, with the same checks and the same sentences as on a host that has the helper. The `apt-get` line that the grant had until 7.4.3 is no longer used: delete it from `/etc/sudoers.d/jen-kea`. It lets the SSH user run the command that removes ISC's Kea on Ubuntu 26.04. "the Kea host helper is not installed on this host and its legacy root grant did not run (…); nothing was installed" means `sudo python3` was refused: press **Test legacy grant** to read what sudo said, or install the helper, or install the package by hand (Admin Guide, "Kea host helper", "Build 28").
 
 **What a restore of investigation logging does under the legacy grant.** Turning logging on needs the helper, so this is only for a session still open on a host that has lost it. Jen restores the file and asks Kea to reload over its API. When the reload does not take, Jen asks `systemctl status` of the daemon's unit and sends `systemctl try-restart`, which starts nothing that is stopped, to a unit that runs. The documented line grants both for kea-dhcp6 (`systemctl *`) and neither for kea-dhcp4 (`systemctl restart` alone): sudo refuses, kea-dhcp4 is not restarted, and the session stays open as not proved. Install the helper, or on the host run `sudo systemctl try-restart isc-kea-dhcp4-server` (`kea-dhcp4-server` on the distribution's own package) and press Turn it off.
 
@@ -742,7 +1132,7 @@ These are refusals, not failures: nothing was written, and each message says wha
 
 **Cause.** A use bar, the pool lines of Reports, `jen_subnet6_pool_size` and the utilization and exhaustion alerts exist for a pool of a FINITE size: at most 1,048,576 addresses in the subnet's `pools`, or that many delegated prefixes in its `pd-pools`, counted separately. A /64 of addresses has no bar and no alert by design: no number of leases is a meaningful share of it. A pool Jen cannot read (a hand-edited range Kea itself would refuse) makes the subnet's size unknown and is treated the same way. Use counts the current leases that sit INSIDE the pools, so a reservation outside every pool does not count against the pool. **An alert about an IPv6 subnet reaches a channel limited to some subnets** only when the IPv6 subnet is paired with one of that channel's IPv4 subnets (`[subnets6]` in `jen.config`); an unpaired IPv6 subnet's alerts go to the channels that have no subnet limit.
 
-## "Kea does not report the bytes of option ... over its API" (7.4.1, rewritten in 7.4.2)
+## "Kea does not report the bytes of option ... over its API" (7.4.1, rewritten in 7.4.2, wider in 7.4.4)
 
 **Symptom.** A change to a server in Live API, or its switch to Live API, is refused with that sentence or with "Kea reports option ... with
 no value over its API", or the options table says "Kea shows no value for this option: it has none, or Kea does not report it."
@@ -756,6 +1146,115 @@ written since that start, has none there (this second way needs SSH and a helper
 has SSH it also refuses when the file has bytes that the write would replace. One marked `never-send` with no value is not refused. In every
 remaining case Jen refuses, and the refusal says what it lacks and names the restart of Kea after which it can tell. What the file says by
 itself is not proof: Kea's own `config-write` writes the empty value into it.
+
+**"Kea's file on ... was replaced, or its owner or mode was changed, at ..., after Kea started" (7.4.4).** The file has an old time, and it came to stand there after
+Kea started: an older copy put back with `cp -p`, `rsync -a` or `tar`, or a `chown` or `chmod`. Jen cannot tell which, so it does not take the file for the one Kea runs.
+Look at the file, and restart Kea on that host when it says what you want. **Not every way is seen.** Jen sees `cp -p`, `rsync -a`, a file unpacked by `tar` and moved into
+place, `touch -d`, a hard link and a rename (`sed -i` makes one). It does not see another directory moved into the place of `/etc/kea`, nor a file or a directory mounted over it
+(`mount --bind`): the file that stands there then was not touched. After doing one of these, restart Kea on that host before you change anything in Jen, or bytes
+that Kea serves and does not report can be erased by the next change.
+
+**"the daemon has not loaded that edit", right after you wrote the file and started Kea (7.4.4).** When both fall in one second, Jen tells which came first by Kea's own pid file, `/run/kea/<config name>.kea-dhcp4.pid`
+(`kea-dhcp6` for IPv6): Kea writes it before it opens its configuration. This needs helper build 28 and Kea's pid file in `/run/kea`, where ISC's packages put it, owned by Kea's account. With an older
+helper, or with `KEA_PIDFILE_DIR` set to another directory, Jen refuses in that case; restart Kea once more, a second or more after the file was written.
+
+**A `comment` on an option is lost, and nothing is refused for it.** Kea takes a `comment` key in an entry of `option-data` and does not give it
+back over its API (Kea 3.0.5, 3.2.1 and 3.3.4, both families), so the first change over the API leaves it out of Kea's file. The
+readiness check before a switch to Live API names it as a difference between the file and Kea (a path that ends in `.comment`). It is a note and no client
+ever gets it. Write it into the entry's `user-context`, which Kea does give back.
+
+**Sub-options beside the option are no proof either (7.4.4).** Kea sends an option's own bytes and its sub-options together: option 43
+written as `0104c0a8010a` with sub-option 6 beside it reaches a client as both. Until 7.4.4 Jen took a sub-option at the same level as the
+reason for the empty answer and sent the change, which erased the bytes. It now refuses there as well, and the sentence ends with "The
+sub-options beside it are reported and are not in question. Restart Kea on that host, which then runs what its file says, and try
+again." Do that. Do not delete the option: its sub-options would no longer be sent. (Where Kea's own file has bytes in that option, the
+sentence says that instead and names the two ways: File over SSH for that server, or the bytes taken out of the file by hand and a restart.) After that one restart the server takes
+changes, and it keeps taking them for as long as Jen is the only program that sets its configuration. A server with no SSH host cannot be
+vouched for by its file, so it is refused again after every restart of Kea: give it an SSH host under Settings, Kea.
+
+**How Jen knows that the last configuration was its own (7.4.4).** Right after a `config-set` of a configuration that holds such an option it asks Kea's `status-get` and keeps the
+process number and the difference of `uptime` and `reload`. (Kea's hook commands are the exception: `subnet4-*`, `subnet6-*`, `network4-*`, `network6-*`, `class-add` and `class-update` change the running
+configuration and move neither number. If a program of yours puts raw bytes into such an option with one of them on a Live API server, Jen's next change erases
+them. Write such an option through Jen or into Kea's file.) That pair stays the same until Kea takes another configuration, whatever
+the clock of Jen's host does and however late an answer comes. 7.4.3 compared a moment of Jen's own clock instead, and one answer three
+seconds late or a clock three seconds off locked the server until Kea restarted. The clock of the Kea host still matters in one case: when it
+is set back behind the moment Kea last took a configuration. Kea then counts ages below zero, the helper "could not say when Kea started", and
+Jen refuses until the clock has passed that moment. A restart of Kea alone does not end it, because Kea's file has a time that lies ahead of the
+clock too. Write the file again as it is, and then restart Kea: `sudo touch /etc/kea/kea-dhcp4.conf` on that host (the refusal prints the name of your
+file), then **Restart Kea** on the Servers page. A clock that is set forward, or back by less than that, changes nothing.
+
+**`statistic-reset` after a session of investigation logging (7.4.4).** Jen knows the reload that ended a session by the time of one of Kea's statistics (`subnet[1].total-addresses`
+or the like). If a program of yours sends Kea `statistic-reset` for it, or `statistic-reset-all`, after a session, Jen no longer knows that reload, and a server that shows an
+option with no value refuses its next change with the sentence above. Nothing is lost. Restart Kea on that host once. After Jen's next change the record has another
+name, and a reset no longer matters.
+
+**Records without Kea's numbers.** A record that has no numbers of Kea's (one 7.4.3
+left, or one of a configuration that held no such option) is compared by the clock as 7.4.3 compared it, until the first time it fits.
+When it does not fit, the refusal adds in brackets that the record "names that change by the clock, and it does not fit": either Kea
+has taken a configuration since (a reload, a restart, another program) or the two clocks differ, and Jen cannot tell which. The way
+out is the one the sentence before the brackets names.
+
+**"Kea wrote its file on ..., and Jen could not read it back" (7.4.4).** The change is live and in Kea's file, but SSH to the host failed in the moment after it. Jen
+therefore does not know that file as Kea's own, and the next change may be refused with "the daemon has not loaded that edit", although nobody edited anything. Check the SSH
+connection, and when that refusal comes, restart Kea on that host. Until 7.4.4 the change said success and nothing else.
+
+**"Another program gave Kea on ... a configuration while Jen was turning logging on" (7.4.4).** Jen compared Kea with its file, wrote the file, and then saw that what Kea runs had changed. It put
+the file back and did not make Kea read it, so the other program's change is still running. If that change is right, have the program write it to
+Kea's file (`config-write`) and turn logging on again. If the file is right, restart Kea on that host. Until then Jen refuses its own changes there too.
+
+**"Kea on ... runs what its file does not hold" (7.4.4).** Turning investigation logging on writes Kea's file and makes Kea read it. If another program changed Kea over its API
+(`config-set`, `subnet4-add` and the like) and never sent `config-write`, only the running Kea has that change, and reading the file would end it. The sentence names the places (never
+a value), and nothing is written. Choose one way:
+
+- **The file is right.** A superadmin finds a box beside the buttons (on Servers or Trace, once), with the same places. Tick it and press **Turn it on all the same**. Kea reads its file, what the box names is gone, and
+  Jen's audit log says so. The box stands for exactly what it shows: if Kea changes before it is pressed, nothing is written and the new list is shown.
+- **What Kea runs is right.** Where the sentence names a revision, open it on Servers → Config history and press **Restore**. It is what Kea runs at that moment. Kea is
+  given the same configuration again and writes it to its file; nothing is restarted. This needs a superadmin. Or let the program that made the change send `config-write`, and restart Kea once.
+
+A few healthy servers meet this too, where Kea answers another value than its file has: it adds an option to `relay-supplied-options`, turns `dhcp-queue-control` off when it runs more than one
+thread, or shows an empty `sender-ip` as 0.0.0.0. Restarting Kea changes nothing there. Tick the box: nothing is lost.
+
+**"Kea on ... runs a configuration that is not the one Jen last recorded for it", right after Set up direct socket.** On a Live API server the setup moves Kea to its new address, and Jen does not put on record what
+Kea runs there, in earlier releases too. Open that server's Edit Subnet page once (Jen then records what Kea runs) and turn logging on again, or tick the box.
+
+Until 7.4.4 the turn-on went ahead once a page of Jen's had recorded the change in Config history as "changed outside Jen", and the change was gone. Setting up or removing Kea's own control
+socket asks the same and has no box: it is refused only where the sentence names a revision to restore. The switch from Live API to
+File over SSH stops at the same difference and offers the box that has Kea write its file first. A program that changes Kea over its API should send `config-write` after it.
+After a `config-set` and a `config-write` of another program Jen's next change is still refused with "the daemon has not loaded that edit", because the file is newer than what Jen saw Kea load: restart or reload Kea on that host once.
+
+**Turning investigation logging on is refused with "makes Kea read its file again" (7.4.4).** Logging writes Kea's file and
+reloads it, and a reload makes Kea hold what its file says. Where Jen cannot tell what the running Kea holds (the same case as
+above), it writes nothing and names the option and the place: "its file has no value there" means that a value only the running Kea
+holds could end, and "its file has a value there" that the running one may be another and would be replaced. Until 7.4.4 logging went on,
+the line said so, and the running value was gone. Make Kea's file on that host say what you want at that place, restart Kea, and turn
+logging on again. If the file already says it (a value you want, or no value where none is meant to be), the restart alone is enough. Turning logging off is never refused, and neither is the Kea host's own timer.
+
+**While investigation logging is on, a Live API server that shows an option with no value refuses changes (7.4.4, and earlier releases
+too).** The sentence begins "Kea reports option ... with no value over its API" and says "Investigation logging is on for this Kea: a
+restart does not end it". Turning logging on made Kea read its file again over the API, where Jen cannot see whether another program gave
+Kea a configuration right after. Wait until the session ends, or restart Kea on that host now: Kea's file has the session in it, so Kea
+starts at DEBUG again, Jen knows what it started from, changes go, and the session still ends when you turn it off or at its time. Turning
+logging on again to make the session longer is refused in the same state, with the same way out. A server that shows every option with its
+value takes changes during a session.
+
+**A change made beside Jen during a session ends with it.** If another program changes Kea over its API while logging is on and does not send
+`config-write`, only the running Kea has that change, and the end of the session (Turn it off now, the deadline, the Kea host's timer) makes Kea read
+its file. The end of a session is never refused and does not say what it ended. A change made through Jen is in the file and stays.
+
+**After a session.** When it
+ends by a reload of Kea's file (Jen ended it, or the Kea host's timer did at the deadline), Jen records that reload and the server
+takes changes as before. After the Kea host's own timer that is so from Jen's next look at the host, at most about a minute later; a change in between is refused with "the daemon has not loaded that edit": try again in a minute. For a reload the Kea host made, that needs helper build 28, which says which reload was its own. **A Kea that
+logs to stdout (what ISC's packages set up) or at a level above INFO gets no record of whose its last configuration is**, because the helper
+counts the configurations Kea took in Kea's log file. What that costs: a server that shows an option with no value is refused after
+a session, with the sentence that begins "Kea reports option ... with no value over its API", until Kea is restarted, as in 7.4.3.
+Restart Kea on that host and try again. A server that shows every option with its value takes changes all the same. To lift it for the
+next session, give the `kea-dhcp4` (or `kea-dhcp6`) logger an output that is a file under `/var/log/kea`, with severity `INFO` and
+`flush` true, and restart Kea. With an older
+helper a refusal of the next change says "a session of investigation logging can end this way while the helper
+on that host is older than build 28": restart Kea for this one, and press **Update helper** on the row of that host (Settings → Kea, card "SSH to the Kea server") for the next (until 7.4.4 the next change was refused with "the daemon has not loaded that edit", because the file was
+written and loaded within one second; the ways out that sentence names still work if you meet it); where the Kea host had to restart Kea instead, the file is read as after any restart. This question is asked
+on a Live API server only: on File over SSH every save restarts Kea, and the switch to File over SSH says that a value which is in no
+file ends at the next restart or reload.
 
 **Fix, by what your file holds.** Each of these was given to Kea 3.0.5, 3.2.1 and 3.3.4 (kea-dhcp6 for 56). Check the file with `kea-dhcp4 -t <file>` before
 you restart Kea.
@@ -922,8 +1421,8 @@ not a bug. The config file on the host is different from what it was
 when you opened the form: another admin saved a change, or someone
 edited `kea-dhcp4.conf` directly. Reload the page (Jen re-reads the
 current config) and redo your edit. **Servers → Config history** shows
-what changed and who did it; an entry marked **external** is a hand edit
-Jen noticed rather than made.
+what changed and who did it; an entry marked **external** is a change
+Jen noticed rather than made (a hand edit of the file, or another program's change over Kea's API); Jen also notices when a page that reads Kea's configuration is only opened.
 
 If instead you see *"No atomic guard on <host>: helper v1 / legacy"*,
 the write went through on a best-effort check because that host is still
@@ -941,7 +1440,8 @@ Every sentence below comes before anything is written, except the last two, whic
 - **"Prefix delegation pool N: ..."** names the row. The prefix must be a network address of its length (no bits set past it), the delegated length not shorter than the prefix length, an excluded prefix inside the first delegated prefix of the pool (the prefix with the delegated length) and longer than the delegated length, and no two pools may overlap.
 - **"Adding an IPv6 subnet needs access to all subnets"** and the same for shared networks: those are for an administrator with every subnet. A restricted administrator can move and delete a subnet they may see.
 - **"No Kea server takes a change to kea-dhcp6"**: no server has an SSH host and a write mode that is not Read-only, and none has kea-dhcp6 on Live API. Give a server an SSH host (Settings → Kea → SSH), or switch its kea-dhcp6 to Live API on its Write mode card (the second block under the server's card, shown while IPv6 is on). A server set to Read-only is Read-only for both daemons.
-- **"kea-dhcp6.conf not found on this server"** stops the whole change: every target must have the file.
+- **"kea-dhcp6.conf not found on this server"** stops the whole change: every target must have the file. **"its config could not be read (...)"** is another case (7.4.4): Jen did not get
+  to look, and the brackets say why (SSH refused, the helper's own answer). Up to 7.4.3 both read "not found".
 - **"Jen could not record this change on its own side ... every server is being put back"** after Add or Delete: Jen's `[subnets6]` could not be written (a full disk, a name the writer refuses). Nothing changed on any server; fix the cause and try again.
 
 ### "🛑 ROLLBACK FAILED" after a multi-server change (v5.28.0, wording fixed v5.28.1)
@@ -1042,18 +1542,29 @@ confirm it looks right. From 7.4.0 Apply also refuses, and writes
 nothing, when the servers it would write are no longer the ones the
 preview showed ("You confirmed ..., and Jen would now write ..."),
 when a server's write mode changed, or when its address or
-configuration file changed. "These servers would not take the same
-import" means the servers would end differently. Jen compares, on every
-server against every other, what the file brings: client classes (and the
-order Kea tries them in), global options, shared networks, subnets and
-reservations, with what an imported subnet takes from its shared network
-and the global level (lifetimes, timers, DDNS and host name settings and
-the like, in the value in force), the options its clients are given, the
-definitions of those options, and what stands under `user-context`. The
-sentence names each, with each server's value and the level it comes from.
-A server set to Read-only is not written and not compared. Make the servers
-agree, or set all but one to Read-only, and preview again.
+configuration file changed. "These servers would not take the same import"
+means the servers would end differently. Jen compares every server with
+every other, whether or not the file brings the thing (7.4.4): every client
+class (and the order Kea tries them in), every option definition, every
+subnet of each shared network the import touches, what those subnets take from their shared network and
+the global level (lifetimes, timers, DDNS and host name settings, the relay
+and the like, in the value in force), the options their clients are given,
+what stands under `user-context`, and the server-wide settings that decide what a client is given
+(`host-reservation-identifiers`, `echo-client-id`,
+`decline-probation-period`, whether names are sent to D2). The sentence
+names each, with each server's value and the level it comes from; an option
+is named by its name and its code. A server set to Read-only is not written
+and not compared. There are two ways out, and the refusal ends with both:
+make what is named the same on those servers and preview again; or take a
+server out of this import by setting its Write mode to Read-only under
+Settings → Kea → Write mode, preview again, and bring that server in line
+afterward.
 
+- An option definition on one server that the next does not have, or has with
+  another name, code or type: Jen names it whether or not anything uses it,
+  because a server does not answer a client that sends an option which does
+  not fit its definition there. Make `option-def` the same on every server;
+  a definition nothing uses can be taken out instead.
 - Two orders of client classes: put the classes in one order in the
   `client-classes` list of each server's Kea configuration file and restart
   Kea there. The arrows on the Client Classes page move a class on every
@@ -1061,6 +1572,56 @@ agree, or set all but one to Read-only, and preview again.
 - "Jen got no Kea version from ...": Jen needs the version to know what Kea
   does with a setting the configuration does not state. Check that Kea
   answers Jen on that server (Settings, Kea, Probe) and preview again.
+- A class, a subnet or a setting the file does not name (7.4.4): a client of
+  an imported subnet is answered from every client class of the server, from
+  every subnet of its shared network and by the server-wide settings, so Jen
+  compares those too. Before 7.4.4 two servers that differed there took one
+  import and went on answering differently. Make the named thing the same on
+  the servers (on the Client Classes, Subnets or Options page where both
+  servers take the change, else in each server's Kea configuration file), or
+  take a server out with Read-only.
+- How a configuration is typed is no difference (7.4.4): Jen compares each
+  server's configuration as Kea reads it. An option written by its name
+  (`root-path`) and by its code (17), one value written as text and as hex
+  (`csv-format` false), a class test with more or fewer blanks, a relay
+  written at the shared network beside the same relay written there and
+  again in each of its subnets,
+  `ddns-use-conflict-resolution` beside `ddns-conflict-resolution-mode`, an
+  IPv6 address or prefix in capitals or with its zeros written out, a whole
+  number written as `64`, `+64` or `0x40`, the hex digits of a class test in
+  capitals, and a default Kea writes out beside a setting left out (also
+  where the Kea of one server is older and has no such setting) are each one
+  configuration. Where Jen does not read a value as Kea does, it compares
+  the value as it is written, so two spellings of it are named as a
+  difference and nothing is written. That is so for the options `v4-dnr`
+  (162) and `v6-dnr` (144), whose type only Kea's own parser reads; for an
+  option neither the configuration nor Jen's copy of Kea's list defines; for
+  a boolean written as `01` or `+1`; for a `psid` or an `ipv6-prefix`
+  written with blanks or a plus sign; and for a class test that says one
+  thing in other words (`option[60]` beside
+  `option[vendor-class-identifier]`). Write it one way on every server.
+- A setting at the shared network on one server and only in its subnets on
+  the next: Jen compares the shared network itself as well as each of its
+  subnets, so a lifetime, a relay or an option written at the network on one
+  server and only in each subnet on the next is named as a difference of the
+  shared network, though the subnets of today answer the same. A subnet
+  added to that network later would not. Write it at one level on every
+  server. An option marked `never-send` on one server and absent on the
+  next is named the same way: neither server sends it today, and the two
+  configurations are still not one.
+- What Jen does not compare (the preview says so too): the interface of a
+  subnet or shared network (and a subnet's 4o6-interface); a shared network
+  this import does not touch, and a subnet that is neither in such a network
+  nor in the file; the reservations of the global level while no compared
+  subnet has reservations-global on and no server has early-global-reservations-lookup
+  on; the hook libraries; the lease and host databases,
+  so reservations kept in a database; the interfaces, control sockets,
+  loggers, server tag, server identifier and data directory; the D2
+  connection of dhcp-ddns apart from enable-updates; multi-threading,
+  dhcp-queue-control, parked-packet-limit, expired-leases-processing,
+  sanity-checks, the statistics settings, config-control and dhcp4o6-port;
+  comments, and the user-context at the top of the configuration. Two
+  servers that differ only there take one import.
 
 ### "… answered config-get as the Control Agent, not kea-dhcp4" (v5.28.1)
 
@@ -1088,10 +1649,59 @@ reachable *from the Jen host*: a firewall on the Kea host, or a bind
 address on a network the Jen host isn't on (the form's default is the
 SSH host, which is usually right). Check `ss -ltnp | grep 8004` on the
 Kea host and the daemon's log for `HTTP server … listening`, then run
-the form again — the socket is already there, so it only re-probes.
+the same form again — the socket is already there, so it only re-probes.
 "Answered as the Control Agent" means the address:port you chose is
 the agent's own listener (`:8000`), not a daemon socket; pick the
 daemon's port (8004 / 8006 / 53001).
+
+### Kea does not start, or refuses a change: use of clear text (7.4.4)
+
+Kea 3.2 and later says one of these, in its log when it does not start and in
+Jen's message when a change is refused:
+
+- "use of clear text 'password' is NOT SECURE"
+- "use of clear text 'user' is NOT SECURE"
+- "use of clear text TSIG 'secret' is NOT SECURE"
+- "Unsecured HTTP control channel"
+
+The first three mean that the configuration has the user name or password of a
+control socket, or the secret of a TSIG key, written in it. The fourth means an
+`http` control socket with no `authentication`. Kea 3.0 accepts all of them, so a
+file that ran for months stops the daemon the day Kea is upgraded. Jen's "Set up
+direct socket", its starter configuration and its TSIG key form write the first
+three kinds.
+
+**Kea is down after an upgrade.** Nothing is lost: the configuration is whole and
+only the credential has to move. On the Kea host, follow "Credentials in files on
+the Kea host" in `docs/admin-guide.md` for the daemon that does not start. Its
+last commands check the file and start the daemon.
+
+If the check passes and the start still fails, systemd may be refusing it: it
+takes five starts in ten seconds, and it has just tried the old file again and
+again by itself. `systemctl` does not say so. It says that the control process
+exited with an error, as for a wrong file. The journal says "Start request
+repeated too quickly" (`sudo journalctl -u isc-kea-dhcp4-server -n 5`). Then run
+`sudo systemctl reset-failed isc-kea-dhcp4-server` and restart the daemon again.
+
+**Jen says it.** Nothing was written and the daemon was not restarted. Jen cannot
+write the credential as a file yet, so on Kea 3.2 and later the socket or the key
+is added by hand with the same steps. When the refused change was something else,
+an option or a subnet, the file already holds such a credential and Kea's check
+refuses every change to it until the credential is moved.
+
+**Before an upgrade**, the row **No credentials in clear text** in the Health
+Center's Kea 3.2 readiness group names each daemon this will happen to.
+
+### "[not shown]" in Kea's reason for a refusal (7.4.4)
+
+When Kea refuses a configuration it may quote a value of it, and that value
+can be a password. Jen shows Kea's sentence and the place, and writes
+`[not shown]` where a value stood:
+`Unsupported unicode escape in [not shown]`. It hides the option, subnet,
+class or library that Kea names as well. To see the value, open the
+daemon's file on the Kea host. A message that names a line and a column
+(`:29.27-43`, `:22:23`) gives the position in the configuration Jen sent,
+which Jen lays out itself, so the line can differ from the line in your file.
 
 ### "tlsmissing" / "config validation failed … /etc/kea/tls/…" during an https setup (v5.29.0)
 
@@ -1110,6 +1720,21 @@ The https option pushes certificate material through the helper's
 everything else, including the http option. **Settings → Kea → SSH →
 Update helper** (the legacy `python3` grant must be present for that
 one run, as for every helper install), then the option enables itself.
+
+### "Rotate refused" with "a rotation restarts Kea, and Kea then runs its file" (7.4.4)
+
+Rotate Kea CA gives every server a new certificate and restarts its Kea, and a restarted Kea runs its file. On a Live API server Jen therefore
+asks first, for every server the rotation will restart, whether Kea runs something its file does not hold. Where it does, or where Jen cannot
+tell, no server is touched and no certificate is issued. One line for each Kea names the places and the way out. Where the file is right, tick the box beside **Rotate Kea CA**: it names the places of every server,
+and the audit log keeps them. Where the running Kea is right, restore the revision the line names, then rotate again. An edit of the file that Kea has not read yet is loaded by this restart; where it changes a value Kea runs, the line names that place. An edit that only changes the order of a list, such as two client classes, is not named, and that order can decide which class's lifetime a client gets: it is loaded as 7.4.3 loaded it. If
+that edit is right, tick the box, or restart that Kea first. Until 7.4.4 the rotation
+went on, and a subnet another program had added over Kea's API was gone with "Kea CA rotated".
+
+- **"Jen could not read what the daemon on ... runs".** Kea has to answer before Jen can compare. Where it does not answer because its own certificate has expired, run **Set up direct socket** (https) for it again, then rotate.
+- **When the rotation replaces a damaged CA,** Jen may be unable to reach Kea for that very reason. A Kea that does not answer is then named in a warning and the rotation goes on. If another program changes that Kea over its API, look at its subnets afterward.
+- **"another program gave Kea a configuration after Jen had compared"** in "Rotate stopped at ...": the change came while the rotation was running. That server got no new certificate and was not restarted, and the servers before it are back on the current CA. Look at the change, and rotate again.
+
+Putting servers back after a rotation that failed is never refused. It restarts Kea too, and the line says so.
 
 ### "Rotate stopped at …" / "ROLLBACK FAILED on …" after Rotate Kea CA (v5.29.0)
 
@@ -1156,23 +1781,23 @@ the socket under Settings → Kea to drop it.
 
 **"*server* kea-*service* is parked and its daemon still runs a certificate from the CA Jen replaced"** (Health; "tls-superseded" on Servers) is what a Rotate leaves behind for a server that was not
 an https endpoint when it ran: the daemon keeps the certificate it had, from the CA Jen no longer trusts. Nothing is wrong until it is dialed over https again; then the setup says "the socket is there
-but its certificate is from a CA Jen no longer trusts" - remove the direct socket and set it up again. Removing the socket ends the note.
+but its certificate is from a CA Jen no longer trusts" - remove the direct socket and set it up again (on Kea 3.2 and later: "Changing a socket by hand" in `docs/admin-guide.md`). Removing the socket ends the note.
 
 **"a rotation's bookkeeping for *server* kea-*service* is unfinished"** (Health; "rotation-pending" on Servers) means a CA rotation changed what that server's daemon depends on and Jen could not yet write the final note (the database refused it). The rotation itself finished. Health names it; the next Rotate, or Forget stale records, finishes the note from Jen's files once the database answers. Nothing is for you to do except fix the database if it stays down.
 
-**"Jen holds *files* for *server* kea-*service* but no certificate that says which machine they belong to"** (the refusal of a recovery) means files remain for a record whose certificate is gone, so Jen cannot tell which machine they belong to and will not make the server a rotation target on a guess. Remove the direct socket and set it up again, or restore the previous host.
+**"Jen holds *files* for *server* kea-*service* but no certificate that says which machine they belong to"** (the refusal of a recovery) means files remain for a record whose certificate is gone, so Jen cannot tell which machine they belong to and will not make the server a rotation target on a guess. Remove the direct socket and set it up again (on Kea 3.2 and later: "Changing a socket by hand" in `docs/admin-guide.md`), or restore the previous host.
 
 **"Jen's record for *server* kea-*service* was forgotten on the operator's word"** (Health; "record-forgotten" on Servers) means someone ticked the box on Forget stale records for a parked record. Jen no longer
 watches that certificate's expiry while the daemon may still present it. A later setup of the socket, or its removal, ends the note.
 
 **"Jen holds files but no certificate record for *server* kea-*service*"** is a group of Jen's own record files with no live certificate and key pair (an interrupted cleanup, a partial restore). Forget stale
-records removes it; or set the socket up again. A file in the folder whose name Jen does not write is named and never touched.
+records removes it; or set the socket up again (on Kea 3.2 and later by hand). A file in the folder whose name Jen does not write is named and never touched.
 
 **"its certificate names *name* as the machine it was installed on; this record's SSH host is now *host*, a different machine"** or **"... this record's address is now *host*, a different daemon"** (in the refusal of a Rotate, and Health)
 means the certificate Jen kept does not name the SSH host Jen logs into (it must be the certificate's last name), or the address it dials (any name the certificate carries), as the server record has them now. Jen keeps the record.
-Remove the direct socket and set it up again on the new machine, or restore the previous SSH host or address.
+Remove the direct socket and set it up again on the new machine (on Kea 3.2 and later: "Changing a socket by hand" in `docs/admin-guide.md`), or restore the previous SSH host or address.
 
-**"its saved certificate names no address and no machine"** means the certificate Jen signed for this server has no DNS or IP name Jen can read (no subject alternative name, an e-mail or URI one only, or one that does not parse), so it proves nothing about which daemon it was installed on. Remove the direct socket and set it up again, or restore the certificate Jen issued. Nothing is changed on any host. A certificate's DNS names are the ones a TLS verifier's own parser accepts (an underscore, a trailing dot, a tab, a wildcard, a label over 63 characters is none), so a certificate whose only DNS name is one of those reads the same way.
+**"its saved certificate names no address and no machine"** means the certificate Jen signed for this server has no DNS or IP name Jen can read (no subject alternative name, an e-mail or URI one only, or one that does not parse), so it proves nothing about which daemon it was installed on. Remove the direct socket and set it up again (on Kea 3.2 and later: "Changing a socket by hand" in `docs/admin-guide.md`), or restore the certificate Jen issued. Nothing is changed on any host. A certificate's DNS names are the ones a TLS verifier's own parser accepts (an underscore, a trailing dot, a tab, a wildcard, a label over 63 characters is none), so a certificate whose only DNS name is one of those reads the same way.
 
 **"an IPv4-mapped IPv6 address is a different name from the IPv4 address it wraps"** (v5.69.4) means a server's SSH host, Kea API address or https bind address is spelled `::ffff:10.0.0.9`. A TLS client that dials `10.0.0.9` does not accept a certificate for the mapped spelling, and the reverse, so Jen refuses the spelling where it would issue a certificate for it, and refuses a record saved earlier with one at the https setup and at Rotate Kea CA (nothing is changed on any host). Use the IPv4 address spelled as itself under Settings -> Kea. Passwords are not affected: for a password the two spellings are still one place.
 
@@ -1191,7 +1816,7 @@ superadmin; it changes nothing on any host). If the certificate folder cannot be
 **"Jen holds no record of the certificate this socket should present"** after a setup re-run means the socket is in the
 daemon's config but Jen has no copy of the certificate for it (it was forgotten, or never kept). Jen records
 "remote-unknown" - it cannot say which certificate the host holds - and the fix is to remove the direct socket and set it up
-again, so Jen issues and keeps one.
+again (on Kea 3.2 and later: "Changing a socket by hand" in `docs/admin-guide.md`), so Jen issues and keeps one.
 
 **"the prepared CA's name constraints do not permit *name*: discard the prepared CA ..."** means a CA you prepared (or
 placed) refuses a host and every rotation reuses it. Discard it under Settings → Kea and rotate again (Jen stages its own CA),
@@ -1308,6 +1933,25 @@ needed; it happens once per server/service, right after the upgrade.
 Jen installs each release into `/opt/jen/releases/<X.Y.Z>/` and points
 `/opt/jen/current` at the live one. `sudo journalctl -u jen-update.service`
 has the in-app updater's output.
+
+**"E: Packages need to be removed but remove is disabled." (7.4.3).** The
+updater installs an operating-system package in two places: `python3-venv`
+and `python3-full` when it cannot build the new release's virtualenv, and
+the packages a plugin needs. Both run `apt-get install --no-remove`, so
+where apt could install them only by removing a package that is on the
+machine, apt refuses with that sentence, installs and removes nothing, and
+Jen stays on the version it runs. apt does not say there which package is
+in the way. Ask it with a dry run, which changes nothing and needs no
+`sudo` (for a plugin's package, which is one of `nmap`, `iputils-ping` and
+`snmp`, put its name in place of the two):
+
+```bash
+apt-get -s install python3-venv python3-full
+```
+
+The package in the way is under "The following packages will be REMOVED:",
+and on the lines that begin `Remv`. What to do with that package is yours to
+decide; once it is gone or the conflict is settled, press Update again.
 
 **"ERROR: no release signature published for vX.Y.Z" or "release
 signature verification failed" (v5.26.0+).** Every release from

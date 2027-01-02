@@ -46,6 +46,8 @@ import logging
 import re
 from dataclasses import dataclass
 
+from jen.services import kea_names as _keys
+
 logger = logging.getLogger(__name__)
 
 NEWEST = 50  # revisions compared per (server, service): the newest NEWEST, each against its predecessor
@@ -55,7 +57,8 @@ _SERVICES = {
     "dhcp4": {"root": "Dhcp4", "subnets": "subnet4", "address_key": "ip-address"},
     "dhcp6": {"root": "Dhcp6", "subnets": "subnet6", "address_key": "ip-addresses"},
 }
-_CLASS_KEYS = ("client-class", "client-classes", "require-client-classes", "evaluate-additional-classes")
+#: a key Kea renamed is one key to the client it decides for
+_RENAMED = (_keys.GUARD, _keys.ADDITIONAL, _keys.ONLY, _keys.CONFLICT_MODE)
 
 # The global settings that decide what a client is given, in either service (a key a service does not have is simply absent):
 # global options; lifetimes and timers (valid / preferred with their min and max, T1 and T2 and how they are derived); how
@@ -210,13 +213,13 @@ def _reservation_matches(res: dict, path: ClientPath) -> bool:
 def _classes_named(element: dict) -> set:
     names = set()
     if isinstance(element, dict):
-        for key in _CLASS_KEYS:
-            names |= {str(c) for c in _as_list(element.get(key)) if c}
+        for key in (_keys.GUARD, _keys.ADDITIONAL):
+            names |= {str(c) for c in _as_list(_keys.get(element, key)) if c}
     return names
 
 
 def _without(element: dict, *keys) -> dict:
-    return {k: v for k, v in element.items() if k not in keys}
+    return _keys.renamed({k: v for k, v in element.items() if k not in keys}, _RENAMED)
 
 
 def extract(cfg, path: ClientPath) -> dict:
@@ -254,7 +257,7 @@ def extract(cfg, path: ClientPath) -> dict:
                 inside = _pool_contains(text, path.addresses) if path.addresses and pool_key == "pools" else None
                 if inside is False:
                     continue  # a pool the client's addresses are not in (None = cannot tell, or no address yet: keep it)
-                out[f"pool {text}"] = pool
+                out[f"pool {text}"] = _without(pool or {})
                 referenced |= _classes_named(pool)
         for res in subnet.get("reservations") or []:
             if _reservation_matches(res, path):
@@ -276,7 +279,7 @@ def extract(cfg, path: ClientPath) -> dict:
 
     for definition in inner.get("client-classes") or []:
         if isinstance(definition, dict) and definition.get("name") in referenced:
-            out[f"class {definition['name']}"] = definition
+            out[f"class {definition['name']}"] = _without(definition)
     return out
 
 

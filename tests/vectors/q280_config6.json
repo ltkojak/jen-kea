@@ -287,7 +287,8 @@
               "prefix-len": 48,
               "delegated-len": 60
             }
-          ]
+          ],
+          []
         ],
         "kwargs": {}
       }
@@ -325,7 +326,8 @@
               "excluded-prefix": "2001:db8:6000:1::",
               "excluded-prefix-len": 64
             }
-          ]
+          ],
+          []
         ],
         "kwargs": {}
       }
@@ -355,6 +357,7 @@
         "function": "set_pd_pools6",
         "args": [
           5,
+          [],
           []
         ],
         "kwargs": {}

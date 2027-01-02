@@ -4,7 +4,9 @@
 <div class="page-header">
     <h1>{{ icon(src.icon, "ico-lg") }} Preview Import</h1>
     <p>{{ 'What this import would do to' if blocked else 'This is exactly what would be applied to' }} {{ import_target_name }}. Nothing has been written yet.</p>
-    {% if import_target_count > 1 %}<p class="form-hint">The import is added to each server's own configuration. The lines and the changes of every server are shown below.</p>{% endif %}
+    {% if import_target_count > 1 %}<p class="form-hint">The import is added to each server's own configuration. The lines and the changes of every server are shown below.</p>
+    {# (Q291, D-I8) the one sentence of what the check of the servers compared and what it did not #}
+    <p class="form-hint">{{ what_was_compared }}</p>{% endif %}
 </div>
 
 <div class="card u-87c136">

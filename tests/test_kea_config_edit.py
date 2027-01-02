@@ -372,9 +372,13 @@ class TestRemoveOption4:
         _cfg, code = edit.remove_option4({"Dhcp4": {"subnet4": [{"id": 10}]}}, "subnet", 10, 42)
         assert code == "notfound"
 
-    def test_managed_codes_refused_at_subnet_level(self):
-        _cfg, code = edit.remove_option4(_NESTED, "subnet", 10, 3)
-        assert code == "managed"
+    def test_the_codes_of_the_edit_subnet_form_are_removed_at_subnet_level_too(self):
+        """(Q291, B2-F13) That form has no way to take them out, so the refusal sent the operator round in a circle."""
+        for code_num in (3, 6):
+            cfg = {"Dhcp4": {"subnet4": [{"id": 10, "option-data": [{"code": code_num, "data": "10.0.10.9"}]}]}}
+            after, code = edit.remove_option4(cfg, "subnet", 10, code_num)
+            assert (after["Dhcp4"]["subnet4"][0]["option-data"], code) == ([], "ok")
+            assert edit.remove_option4(after, "subnet", 10, code_num)[1] == "notfound"
 
     def test_input_config_is_not_mutated(self):
         cfg_before = copy.deepcopy(self._WITH_OPTION)
@@ -528,79 +532,50 @@ class TestAttachClass4:
     _SIMPLE = {"Dhcp4": {"subnet4": [{"id": 10}], "shared-networks": [{"name": "guest", "subnet4": []}]}}
 
     def test_guard_attach_new_spelling(self):
-        cfg, code = edit.attach_class4(
-            copy.deepcopy(self._SIMPLE), "pxe", "subnet", 10, mode="guard", version=(3, 0, 0)
-        )
+        cfg, code = edit.attach_class4(copy.deepcopy(self._SIMPLE), "pxe", "subnet", 10, mode="guard")
         assert code == "ok"
         assert cfg["Dhcp4"]["subnet4"][0]["client-classes"] == ["pxe"]
 
-    def test_guard_attach_old_spelling_is_a_singular_string(self):
-        cfg, code = edit.attach_class4(
-            copy.deepcopy(self._SIMPLE), "pxe", "subnet", 10, mode="guard", version=(2, 6, 0)
-        )
-        assert code == "ok"
-        assert cfg["Dhcp4"]["subnet4"][0]["client-class"] == "pxe"
-
     def test_guard_reattach_is_idempotent_new_spelling(self):
-        once, _ = edit.attach_class4(copy.deepcopy(self._SIMPLE), "pxe", "subnet", 10, mode="guard", version=(3, 0, 0))
-        twice, code = edit.attach_class4(once, "pxe", "subnet", 10, mode="guard", version=(3, 0, 0))
+        once, _ = edit.attach_class4(copy.deepcopy(self._SIMPLE), "pxe", "subnet", 10, mode="guard")
+        twice, code = edit.attach_class4(once, "pxe", "subnet", 10, mode="guard")
         assert code == "ok"
         assert twice["Dhcp4"]["subnet4"][0]["client-classes"] == ["pxe"]
 
     def test_guard_detach_new_spelling_removes_the_key_when_empty(self):
-        attached, _ = edit.attach_class4(
-            copy.deepcopy(self._SIMPLE), "pxe", "subnet", 10, mode="guard", version=(3, 0, 0)
-        )
-        detached, code = edit.attach_class4(
-            attached, "pxe", "subnet", 10, mode="guard", attach=False, version=(3, 0, 0)
-        )
+        attached, _ = edit.attach_class4(copy.deepcopy(self._SIMPLE), "pxe", "subnet", 10, mode="guard")
+        detached, code = edit.attach_class4(attached, "pxe", "subnet", 10, mode="guard", attach=False)
         assert code == "ok"
         assert "client-classes" not in detached["Dhcp4"]["subnet4"][0]
 
     def test_guard_detach_old_spelling(self):
-        attached, _ = edit.attach_class4(
-            copy.deepcopy(self._SIMPLE), "pxe", "subnet", 10, mode="guard", version=(2, 6, 0)
-        )
-        detached, code = edit.attach_class4(
-            attached, "pxe", "subnet", 10, mode="guard", attach=False, version=(2, 6, 0)
-        )
+        held = {"Dhcp4": {"subnet4": [{"id": 10, "client-class": "pxe"}]}}
+        detached, code = edit.attach_class4(held, "pxe", "subnet", 10, mode="guard", attach=False)
         assert code == "ok"
-        assert "client-class" not in detached["Dhcp4"]["subnet4"][0]
+        assert detached["Dhcp4"]["subnet4"][0] == {"id": 10}
 
     def test_additional_attach_and_detach(self):
-        attached, code = edit.attach_class4(
-            copy.deepcopy(self._SIMPLE), "acct", "subnet", 10, mode="additional", version=(3, 0, 0)
-        )
+        attached, code = edit.attach_class4(copy.deepcopy(self._SIMPLE), "acct", "subnet", 10, mode="additional")
         assert code == "ok"
         assert attached["Dhcp4"]["subnet4"][0]["evaluate-additional-classes"] == ["acct"]
-        detached, code = edit.attach_class4(
-            attached, "acct", "subnet", 10, mode="additional", attach=False, version=(3, 0, 0)
-        )
+        detached, code = edit.attach_class4(attached, "acct", "subnet", 10, mode="additional", attach=False)
         assert code == "ok"
         assert "evaluate-additional-classes" not in detached["Dhcp4"]["subnet4"][0]
 
     def test_attach_to_a_shared_network(self):
-        cfg, code = edit.attach_class4(
-            copy.deepcopy(self._SIMPLE), "pxe", "shared-network", "guest", mode="guard", version=(3, 0, 0)
-        )
+        cfg, code = edit.attach_class4(copy.deepcopy(self._SIMPLE), "pxe", "shared-network", "guest", mode="guard")
         assert code == "ok"
         assert cfg["Dhcp4"]["shared-networks"][0]["client-classes"] == ["pxe"]
 
     def test_attach_to_a_pool(self):
         cfg_with_pool = {"Dhcp4": {"subnet4": [{"id": 10, "pools": [{"pool": "a-b"}]}]}}
-        cfg, code = edit.attach_class4(cfg_with_pool, "pxe", "pool", (10, "a-b"), mode="guard", version=(3, 0, 0))
+        cfg, code = edit.attach_class4(cfg_with_pool, "pxe", "pool", (10, "a-b"), mode="guard")
         assert code == "ok"
         assert cfg["Dhcp4"]["subnet4"][0]["pools"][0]["client-classes"] == ["pxe"]
 
     def test_missing_scope_is_notfound(self):
         _cfg, code = edit.attach_class4(copy.deepcopy(self._SIMPLE), "pxe", "subnet", 999, mode="guard")
         assert code == "notfound"
-
-    def test_existing_spelling_anywhere_in_the_config_wins_even_with_no_version(self):
-        cfg = {"Dhcp4": {"subnet4": [{"id": 10, "client-classes": ["other"]}, {"id": 20}]}}
-        result, code = edit.attach_class4(cfg, "pxe", "subnet", 20, mode="guard", version=None)
-        assert code == "ok"
-        assert result["Dhcp4"]["subnet4"][1]["client-classes"] == ["pxe"]
 
 
 class TestClassOptionData:

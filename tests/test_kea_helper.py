@@ -15,6 +15,7 @@ import base64
 import importlib.util
 import io
 import json
+import math
 import os
 import pathlib
 import re
@@ -138,21 +139,14 @@ class TestD2Support:
         code, out, _ = _run(helper, "read-config", {"service": "d2", "path": str(p)})
         assert out["ok"] is True and out["config"] == {"DhcpDdns": {}}
 
-    def test_install_package_uses_the_dhcp_ddns_server_package(self, helper, monkeypatch):
-        calls = []
-
-        class Proc:
-            returncode, stdout, stderr = 0, "installed ok\n", ""
-
-        def fake_run(argv, **kw):
-            calls.append(argv)
-            return Proc()
-
-        monkeypatch.setattr(helper, "_find_bin", lambda name: name)
-        monkeypatch.setattr(helper.subprocess, "run", fake_run)
-        code, out, _ = _run(helper, "install-package", {"service": "d2"})
-        assert out["ok"] is True
-        assert calls[1] == ["apt-get", "install", "-y", "kea-dhcp-ddns-server"]
+    def test_install_package_uses_the_dhcp_ddns_server_package(self, helper):
+        """(Q291, build 28) The package is the one of the family the host runs: `kea-dhcp-ddns-server` beside the distribution's Kea or no Kea,
+        `isc-kea-dhcp-ddns` beside ISC's. What the op runs for it is tests/test_q291_u_install_package.py."""
+        assert helper._KEA_PACKAGES["distribution"]["d2"] == "kea-dhcp-ddns-server"
+        assert helper._KEA_PACKAGES["isc"]["d2"] == "isc-kea-dhcp-ddns"
+        assert helper._install_plan("d2", {})["target"] == "kea-dhcp-ddns-server"
+        isc = {"isc-kea-common": "3.0.5-isc20261026134027", "isc-kea-dhcp4": "3.0.5-isc20261026134027"}
+        assert helper._install_plan("d2", isc)["target"] == "isc-kea-dhcp-ddns=3.0.5-isc20261026134027"
 
 
 class TestProtocolMisuse:
@@ -203,7 +197,7 @@ class TestVersion:
         assert code == 0
         assert out["ok"] is True
         assert out["helper_version"] == helper.HELPER_VERSION == 7
-        assert out["helper_build"] == helper.HELPER_BUILD == 27
+        assert out["helper_build"] == helper.HELPER_BUILD == 28
         assert out["python"].count(".") == 2
         assert err.startswith("jen-kea-helper: version ok")
 
@@ -644,6 +638,199 @@ class TestConfigLoadedOp:
         assert out["daemon"] == {"pid": 321, "uptime": 900, "reload": 40} and out["socket_note"] == ""
         assert isinstance(out["now"], int) and abs(out["now"] - int(__import__("time").time())) < 5
 
+    PUT = {
+        "cp -p": "cp -p {old} {conf}",
+        "tar x and mv": "tar cf {old}.tar -C {dir} old.conf && mkdir {dir}/x && tar xf {old}.tar -C {dir}/x && mv {dir}/x/old.conf {conf}",
+        "touch -d": "cat {old} > {conf} && touch -r {old} {conf}",
+        "a hard link": "ln -f {old} {conf}",
+        "a rename, as sed -i does": "cat {old} > {conf}.n && touch -r {old} {conf}.n && mv {conf}.n {conf}",
+        "the directory swapped under it": "mv {etc} {etc}.new && mv {etc}.old {etc}",
+    }
+
+    @pytest.mark.parametrize("way", sorted(PUT))
+    def test_which_ways_of_putting_an_older_file_there_are_seen(self, helper, tmp_path, monkeypatch, way):
+        """(Q291, E19; reader B1) On a real filesystem: Kea started, and then an older file with its old time comes to stand where Kea's file is. `ctime` is the time of the INODE, so every way that
+        touches the file itself moves it. A directory moved under the file, or a mount over either, does not: the limit CFG-017 names, with the restart of Kea that ends it."""
+        import subprocess
+        import time
+
+        etc = tmp_path / "kea"
+        etc.mkdir()
+        monkeypatch.setattr(helper, "_ALLOWED_CONF_DIRS", (str(etc),))
+        old, conf = tmp_path / "old.conf", etc / "kea-dhcp4.conf"
+        for p in (old, conf):
+            p.write_text(json.dumps({"Dhcp4": {"valid-lifetime": 1}}))
+            os.utime(p, (1_700_000_000, 1_700_000_000))
+        subprocess.run(["cp", "-a", str(etc), f"{etc}.old"], check=True)
+        time.sleep(0.05)
+        conf.write_text(json.dumps({"Dhcp4": {"valid-lifetime": 2}}))
+        time.sleep(0.05)
+        started_ns = time.time_ns()
+        time.sleep(0.05)
+        subprocess.run(self.PUT[way].format(old=old, conf=conf, dir=tmp_path, etc=etc), shell=True, check=True)
+        _code, out, _err = _run(helper, "config-loaded", {"service": "dhcp4", "path": str(conf)})
+        assert out["config"] == {"Dhcp4": {"valid-lifetime": 1}} and out["mtime"] == 1_700_000_000
+        seen = out["file_ns"] > started_ns
+        assert seen is (way != "the directory swapped under it")
+
+    def _kea(self, name="kea-dhcp4"):
+        """A real process that carries a daemon's name, as `/proc` shows it."""
+        import subprocess
+        import sys
+
+        code = f"import ctypes, sys, time; ctypes.CDLL(None).prctl(15, {name.encode()!r}); print('up', flush=True); time.sleep(60)"
+        p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE)
+        assert p.stdout.readline() == b"up\n"
+        return p
+
+    needs_proc = pytest.mark.skipif(not os.path.exists("/proc/self/status"), reason="needs /proc")
+
+    @pytest.fixture
+    def started(self, helper, tmp_path, monkeypatch):
+        """A real process named kea-dhcp4 that answers `status-get`, and the pid file it wrote: `(ask, pid file, its process, kea-dhcp4.conf)`."""
+        run = tmp_path / "run"
+        run.mkdir()
+        monkeypatch.setattr(helper, "_PID_DIRS", (str(tmp_path / "nothing"), str(run)))
+        p, _raw = self._file(helper, tmp_path, monkeypatch, mtime=1_000_000_000)
+        kea = self._kea()
+        pid_file = run / "kea-dhcp4.kea-dhcp4.pid"
+        pid_file.write_text(f"{kea.pid}\n")
+        pid_file.chmod(0o644)
+        numbers = {"pid": kea.pid, "uptime": 1, "reload": 1}
+        monkeypatch.setattr(helper, "_ask_daemon", lambda spec, command: {"result": 0, "arguments": numbers})
+
+        def ask():
+            _code, out, _ = _run(helper, "config-loaded", {"service": "dhcp4", "path": str(p)})
+            assert out["ok"] is True
+            return out
+
+        try:
+            yield ask, pid_file, kea, p
+        finally:
+            kea.kill()
+            kea.wait()
+
+    @needs_proc
+    def test_the_file_and_the_start_have_exact_times(self, started):
+        """(Q291, E19 and E21, build 28) `ctime`, which a copy that keeps the old time does not set back; and the two moments that order a file and a start inside one second."""
+        ask, pid_file, _kea, p = started
+        out, st = ask(), os.stat(p)
+        assert out["mtime"] == 1_000_000_000, "the file keeps the time it was given"
+        assert out["ctime"] == math.ceil(st.st_ctime) and out["file_ns"] == st.st_ctime_ns
+        assert out["started_ns"] == os.stat(pid_file).st_mtime_ns
+        assert out["file_ns"] < out["started_ns"]
+        time.sleep(0.05)
+        p.write_text(p.read_text())  # an edit after the start, in the same second or not
+        out = ask()
+        assert out["file_ns"] > out["started_ns"]
+        os.utime(p, ns=(4 * 10**18, 4 * 10**18))
+        assert ask()["file_ns"] == 4 * 10**18, "the later of the two"
+
+    @needs_proc
+    def test_the_pid_files_mtime_alone(self, started):
+        """A `chown` or a `chmod` long after the start moves its `ctime`: taken for the start, an edit made in between would read as one Kea had read."""
+        ask, pid_file, _kea, _p = started
+        os.utime(pid_file, ns=(5 * 10**17, 5 * 10**17))
+        assert os.stat(pid_file).st_ctime_ns > 10**18 and ask()["started_ns"] == 5 * 10**17
+
+    @needs_proc
+    @pytest.mark.parametrize(
+        "what",
+        [
+            "of-another-process",
+            "with-more-in-it",
+            "empty",
+            "a-link",
+            "a-fifo",
+            "others-write",
+            "the-group-writes",
+            "gone",
+        ]
+        + ["of-another-config", "of-the-other-daemon", "elsewhere"],
+    )
+    def test_a_pid_file_that_is_not_keas_own_says_nothing(self, helper, started, tmp_path, monkeypatch, what):
+        ask, pid_file, kea, _p = started
+        assert ask()["started_ns"] is not None
+        if what == "of-another-process":  # an earlier Kea's, too
+            pid_file.write_text(f"{kea.pid + 1}\n")
+        elif what == "with-more-in-it":
+            pid_file.write_text(f"{kea.pid} 1\n")
+        elif what == "empty":
+            pid_file.write_text("")
+        elif what == "a-link":
+            pid_file.rename(tmp_path / "real.pid")
+            pid_file.symlink_to(tmp_path / "real.pid")
+        elif what == "a-fifo":
+            pid_file.unlink()
+            os.mkfifo(pid_file, 0o644)
+            fd = os.open(pid_file, os.O_RDWR)  # with the right number waiting in it
+            os.write(fd, f"{kea.pid}\n".encode())
+        elif what in ("others-write", "the-group-writes"):
+            pid_file.chmod(0o646 if what == "others-write" else 0o664)
+        elif what == "gone":
+            pid_file.unlink()
+        elif what == "of-another-config":
+            pid_file.rename(pid_file.with_name("kea-dhcp4-old.kea-dhcp4.pid"))
+        elif what == "of-the-other-daemon":
+            pid_file.rename(pid_file.with_name("kea-dhcp4.kea-dhcp6.pid"))
+        else:  # KEA_PIDFILE_DIR
+            monkeypatch.setattr(helper, "_PID_DIRS", (str(tmp_path / "nothing"),))
+        out = ask()
+        assert out["started_ns"] is None and isinstance(out["file_ns"], int) and out["daemon"]["pid"] == kea.pid
+
+    @needs_proc
+    def test_a_pid_file_of_another_account_says_nothing(self, helper, started, tmp_path, monkeypatch):
+        """The daemon's account is the EFFECTIVE one of its process, and the pid file is its own."""
+        ask, pid_file, kea, _p = started
+        proc = tmp_path / "proc" / str(kea.pid)
+        proc.mkdir(parents=True)
+        mine = os.getuid()
+        monkeypatch.setattr(helper, "_PROC_DIR", str(tmp_path / "proc"))
+        for ids, right in ((f"{mine + 1} {mine} 7 7", True), (f"{mine} {mine + 1} {mine} {mine}", False)):
+            (proc / "status").write_text(f"Name:\tkea-dhcp4\nUid:\t{ids}\n")
+            assert (ask()["started_ns"] is not None) is right
+        (proc / "status").write_text("Name:\tkea-dhcp4\n")
+        assert ask()["started_ns"] is None
+
+    @needs_proc
+    def test_a_process_that_is_not_the_daemon_has_no_start(self, helper, started):
+        ask, pid_file, kea, p = started
+        other = pid_file.with_name("kea-dhcp4.kea-dhcp6.pid")
+        other.write_text(f"{kea.pid}\n")
+        other.chmod(0o644)
+        kea6 = self._kea("kea-dhcp6")
+        try:
+            own = pid_file.with_name("kea-dhcp6.kea-dhcp6.pid")
+            own.write_text(f"{kea6.pid}\n")
+            own.chmod(0o644)
+            assert helper._pid_file_ns(kea6.pid, "dhcp6", "/etc/kea/kea-dhcp6.conf") == os.stat(own).st_mtime_ns
+        finally:
+            kea6.kill()
+            kea6.wait()
+        assert helper._pid_file_ns(kea.pid, "dhcp4", str(p)) is not None
+        assert helper._pid_file_ns(kea.pid, "dhcp6", str(p)) is None, "not that daemon's process"
+        kea.kill()
+        kea.wait()
+        assert ask()["started_ns"] is None, "no process"
+
+    @pytest.mark.parametrize("pid", [None, True, 0, -1, 2**31, "1", 1.0])
+    def test_a_number_that_is_no_process_has_no_start(self, helper, tmp_path, monkeypatch, pid):
+        monkeypatch.setattr(helper, "_PID_DIRS", (str(tmp_path),))
+        monkeypatch.setattr(helper, "_PROC_DIR", str(tmp_path / "proc"))
+        proc = tmp_path / "proc" / str(pid)
+        proc.mkdir(parents=True)
+        me = os.getuid() if hasattr(os, "getuid") else 0
+        (proc / "status").write_text(f"Name:\tkea-dhcp4\nUid:\t{me} {me} {me} {me}\n")
+        (tmp_path / "kea-dhcp4.kea-dhcp4.pid").write_text(str(pid))
+        (tmp_path / "kea-dhcp4.kea-dhcp4.pid").chmod(0o644)
+        assert helper._pid_file_ns(pid, "dhcp4", "/etc/kea/kea-dhcp4.conf") is None
+
+    def test_a_daemon_that_did_not_answer_has_no_start(self, helper, tmp_path, monkeypatch):
+        p, _raw = self._file(helper, tmp_path, monkeypatch)
+        monkeypatch.setattr(helper, "_ask_daemon", lambda spec, command: None)
+        _code, out, _ = _run(helper, "config-loaded", {"service": "dhcp4", "path": str(p)})
+        assert out["started_ns"] is None and isinstance(out["file_ns"], int)
+
     def test_a_file_with_no_socket_is_daemon_null_with_the_note(self, helper, tmp_path, monkeypatch):
         p, _raw = self._file(helper, tmp_path, monkeypatch, config={"Dhcp4": {}})
         _code, out, _ = _run(helper, "config-loaded", {"service": "dhcp4", "path": str(p)})
@@ -725,7 +912,7 @@ class TestConfigLoadedOp:
 
     def test_the_op_is_in_the_table_and_the_build_is_24(self, helper):
         assert helper._OPS["config-loaded"] is helper.op_config_loaded
-        assert helper.HELPER_BUILD == 27 and len(helper._OPS) == 18
+        assert helper.HELPER_BUILD == 28 and len(helper._OPS) == 18
 
 
 class TestConfigLoadedForKeaDhcp6:
@@ -966,7 +1153,7 @@ class TestNoPathTrust:
         evil = tmp_path / "evil-bin"
         evil.mkdir()
         markers = {}
-        for name in ("python3", "ssh-keygen", "systemctl", "apt-get", "kea-dhcp4"):
+        for name in ("python3", "ssh-keygen", "systemctl", "apt-get", "dpkg-query", "kea-dhcp4"):
             marker = tmp_path / f"{name}.touched"
             markers[name] = marker
             script = evil / name
@@ -1810,34 +1997,76 @@ class TestTailLog:
 
 
 class TestInstallPackage:
-    """v5.66.0-beta.2 (Q104) — op_install_package resolves "apt-get" through _find_bin now;
-    both tests stub it to return the name unchanged so the exact-argv assertions still hold."""
+    """v5.66.0-beta.2 (Q104) — op_install_package resolves "apt-get" through _find_bin; both tests stub it to return the name unchanged so the
+    exact-argv assertions hold. (Q291, build 28) The op asks dpkg first, asks apt for a dry run before the install, and the install carries
+    `--no-remove`; every case of it is tests/test_q291_u_install_package.py. These two keep the argument lists and the oldest reader's two keys."""
 
-    def test_argv_and_output_tail(self, helper, monkeypatch):
+    DRY = (
+        "The following NEW packages will be installed:\n  kea-dhcp6-server\n0 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.\n"
+        "Inst kea-dhcp6-server (2.4.1-3ubuntu0.2 Ubuntu:24.04/noble-updates [amd64])\nConf kea-dhcp6-server (2.4.1-3ubuntu0.2 Ubuntu:24.04/noble-updates [amd64])\n"
+    )
+
+    def test_argv_and_output_tail(self, helper, monkeypatch, tmp_path):
         calls = []
-
-        class Proc:
-            returncode, stdout, stderr = 0, "installed ok\n", ""
+        installed = []
 
         def fake_run(argv, **kw):
             calls.append(argv)
+
+            class Proc:
+                returncode, stdout, stderr = 0, "", ""
+
+            if argv[0] == "dpkg-query":
+                Proc.returncode = 0 if installed else 1
+                Proc.stdout = "kea-common\tinstall ok installed\t2.4.1-3ubuntu0.2\n" + "".join(installed)
+            elif "-s" in argv:
+                Proc.stdout = self.DRY
+            elif argv[1] == "install":
+                installed.append("kea-dhcp6-server\tinstall ok installed\t2.4.1-3ubuntu0.2\n")
+                (tmp_path / "kea-dhcp6").write_text("")
             return Proc()
 
         monkeypatch.setattr(helper, "_find_bin", lambda name: name)
         monkeypatch.setattr(helper.subprocess, "run", fake_run)
+        monkeypatch.setattr(helper, "_PACKAGE_BIN_DIRS", (str(tmp_path),))
+        monkeypatch.setattr(helper, "_resolve_unit", lambda service: None)
+        monkeypatch.setattr(helper, "_daemon_pids", lambda service: [])
         code, out, _ = _run(helper, "install-package", {"service": "dhcp6"})
-        assert out["ok"] is True
-        assert calls[0] == ["apt-get", "update", "-qq"]
-        assert calls[1] == ["apt-get", "install", "-y", "kea-dhcp6-server"]
+        assert out["ok"] is True and out["result"] == "installed" and out["output"] == out["detail"]
+        readable = ["-o", "quiet=0", "-o", "APT::Output-Version=0"]
+        keep = ["-o", "APT::Get::AutomaticRemove=false"]
+        apt = [c for c in calls if c[0] == "apt-get"]
+        assert apt[0] == ["apt-get", "update", "-qq"]
+        assert apt[1] == ["apt-get", "-s", "install", "-y", *readable, *keep, "kea-dhcp6-server=2.4.1-3ubuntu0.2"]
+        assert apt[2] == [
+            "apt-get",
+            "install",
+            "-y",
+            "--no-remove",
+            *keep,
+            "-o",
+            "Dpkg::Options::=--refuse-confnew",
+            "-o",
+            "Dpkg::Options::=--force-confold",
+            "kea-dhcp6-server=2.4.1-3ubuntu0.2",
+        ]
+        assert len(apt) == 3
 
     def test_failure_reported(self, helper, monkeypatch):
-        class Proc:
-            returncode, stdout, stderr = 100, "", "E: Unable to locate package\n"
+        def fake_run(argv, **kw):
+            class Proc:
+                returncode, stdout, stderr = 100, "", "E: Unable to locate package\n"
+
+            if argv[0] == "dpkg-query":
+                Proc.returncode, Proc.stderr = 1, ""
+            elif argv[1] == "update":
+                Proc.returncode, Proc.stderr = 0, ""
+            return Proc()
 
         monkeypatch.setattr(helper, "_find_bin", lambda name: name)
-        monkeypatch.setattr(helper.subprocess, "run", lambda *a, **k: Proc())
+        monkeypatch.setattr(helper.subprocess, "run", fake_run)
         code, out, _ = _run(helper, "install-package", {"service": "dhcp4"})
-        assert out["ok"] is False and "Unable to locate" in out["output"]
+        assert out["ok"] is False and "Unable to locate" in out["output"] and out["result"] == "unreadable"
 
 
 # ── v4 (v5.29.0, Q29): install-tls ──────────────────────────────────────────
@@ -2707,7 +2936,7 @@ class TestConcurrentOpsOnOnePath:
         results = {}
 
         def run(marker):
-            results[marker] = _run(helper, "test-config", {"service": "dhcp4", "path": p, "config": {"m": marker}})[1]
+            results[marker] = _run(helper, "test-config", {"service": "dhcp4", "path": p, "config": {marker: 1}})[1]
 
         threads = [threading.Thread(target=run, args=(m,)) for m in ("MARKER-A", "MARKER-B")]
         for t in threads:

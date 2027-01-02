@@ -53,6 +53,7 @@ import re
 from jen.services import dhcp_options as _opts
 from jen.services import kea_classes as _classes
 from jen.services import kea_config_view as _view
+from jen.services import kea_names as _keys
 from jen.services import pools6 as _pools6
 from jen.services.dhcp_explain import DROP_SENTENCE, HIDDEN_SIBLING, _and, _or, reservation_flags
 from jen.services.reltime import plural as _plural
@@ -1335,7 +1336,7 @@ def _others_book(cfg: dict, client: dict, subnet_ids, reserved_in, visible, mine
             complete = False
             continue
         stored.extend(_given_rows(got))
-    if reserved_in is None and any(cfg.get(k) for k in ("hosts-database", "hosts-databases")):
+    if reserved_in is None and _keys.get(cfg, _keys.HOST_STORES):
         complete = False
     for row in stored + _config_rows(cfg, visible):
         key = (row["subnet_id"], row["id_name"], row["identifier_hex"])
@@ -2012,7 +2013,7 @@ def explain6(
 
     def judge(c, phase_members, additional_ok=False):
         name, test = c["name"], c.get("test") or c.get("template-test") or ""
-        only_additional = bool(c.get(_classes.NEW_ONLY) or c.get(_classes.OLD_ONLY))
+        only_additional = bool(_keys.get(c, _keys.ONLY))
         kind, body = parsed[name]
         row = {
             "name": name,
@@ -2633,7 +2634,7 @@ def explain6(
         if homes[answer["kind"]]:
             additional |= set(_classes.additional_classes(homes[answer["kind"]]["dict"]))
     for c in class_cfg:
-        if (c.get(_classes.NEW_ONLY) or c.get(_classes.OLD_ONLY)) and c["name"] in additional:
+        if _keys.get(c, _keys.ONLY) and c["name"] in additional:
             judge(c, members, additional_ok=True)
     class_rows = [rows_by_name[c["name"]] for c in class_cfg if c["name"] in rows_by_name]
     matched_names = [r["name"] for r in class_rows if r["matched"] is True]

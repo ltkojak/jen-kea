@@ -232,6 +232,13 @@ class TestTheFileKeaWroteIsNoWitness:
         kea.running["valid-lifetime"] = 999
         assert "does not run what its file says" in asked(server)
 
+    def test_what_only_the_daemon_runs_ends_the_files_word_too(self, kea, server):
+        """(Q291) Another program's `config-set` in the first seconds after Kea's start brought an option of its own beside the bytes: everything the file says was still in the daemon, the file passed
+        for what Kea holds, and the next change replaced the bytes with nothing and said success. Whole entries only: a single value more is read as in 7.4.3 (registered, CFG-017)."""
+        kea.running.setdefault("option-data", []).append({"code": 42, "space": "dhcp4", "data": "10.0.0.9"})
+        said = asked(server)
+        assert "runs what its file does not hold (option 42)" in said, said
+
     def test_the_file_the_daemon_started_from_has_bytes(self, kea, server):
         kea.truth.hand_edit(BYTES)
         kea.truth.restart()
@@ -243,6 +250,19 @@ class TestTheFileKeaWroteIsNoWitness:
         said = asked(server)
         assert "did not say when Kea started (that needs helper build 22)" in said
         assert "or update the helper on that host (Settings, Kea, SSH) and restart Kea there" in said
+
+    def test_a_helper_that_is_new_enough_is_not_called_too_old(self, kea, server):
+        """(Q291; reader A1, row A1-5) The helper answers no daemon numbers when Kea does not answer it, and when Kea's ages are below zero (its host's clock was set back). Neither is an
+        old helper, and "that needs helper build 22" sent the operator to update one that was current."""
+        clock = kea.host["clock"]
+        clock.daemon, clock.helper_build = False, 28
+        said = asked(server)
+        assert said.startswith(NOBODY) and "that needs helper build" not in said
+        assert "could not say when Kea started (Kea did not answer it, or the clock of that host was set back" in said
+        assert (
+            "update the helper" not in said
+            and "or restart Kea on that host, which then runs what its file says" in said
+        )
 
     def test_kea_dhcp6_needs_the_helper_that_reads_its_clock(self, kea, server, monkeypatch):
         """Build 22 answers kea-dhcp4's clock for a kea-dhcp6 file (Q282, T4): it is not kea-dhcp6's start."""
@@ -327,17 +347,28 @@ class TestJensOwnSetIsTheWitness:
         monkeypatch.setattr(api, "_committed_at", lambda s, svc: 1000.0 + apart)
         assert (api._Witness(server, "dhcp4", cfg, digest)() is True) is same
 
-    def test_a_refusal_over_another_programs_set_stays_one(self, kea, server, monkeypatch):
-        """QW (`pass/q290/O/GATE-2.md` item 3, on real Kea). `reload` is whole seconds, so the reading of one commit moves by up to a second from one press to the next: a change refused
-        over another program's set was let through on a later press and erased the value. The first reading that says the daemon committed after the record takes the record away."""
+    def test_a_refusal_over_another_programs_set_stays_one(self, kea, server):
+        """QW (`pass/q290/O/GATE-2.md` item 3, on real Kea): a change refused over another program's set was let through on a later press and erased the value, because the reading of a commit
+        by the clock moves by up to a second. (Q291, RF) A record 7.4.4 writes names the commit by Kea's own numbers, which do not move: every press is refused, and the record is gone."""
+        assert jen_changes(server, kea) == ""
+        kea.truth.another_program_sets(BYTES)
+        for _press in range(3):
+            assert jen_changes(server, kea).startswith(NOBODY)
+        assert api.stored_vouch(SID) is None and kea.truth.hidden == BYTES and kea.truth.erased == 0
+
+    def test_a_reading_later_than_a_record_with_no_numbers_of_keas_takes_it_away(self, kea, server, monkeypatch):
+        """(Q291, RF; reader A1, row A1-1) A record 7.4.3 wrote has only a moment of Jen's clock, and is compared as 7.4.3 compared it: a reading LATER than the slack is a commit since, and
+        the record goes, so that the next reading (which can move by a second) cannot let through what this one refused. The refusal says what Jen read and that it cannot tell a commit
+        from a clock."""
         server.pop("ssh_host")
         cfg, digest = api.read(server, "dhcp4", capture=False)
         api._store_vouch(server, "dhcp4", digest, 1000.0, "set")
-        readings = iter([1000.0 + api.VOUCH_SLACK_SECONDS + 0.3, 1000.0 + api.VOUCH_SLACK_SECONDS - 0.3])
+        readings = iter([1000.0 + api.VOUCH_SLACK_SECONDS + 1.3, 1000.0])
         monkeypatch.setattr(api, "_committed_at", lambda s, svc: next(readings))
-        assert api._Witness(server, "dhcp4", cfg, digest)() is None
+        first = api._Witness(server, "dhcp4", cfg, digest)
+        assert first() is None and "Jen cannot tell which" in first.why_not
         assert api.stored_vouch(SID) is None
-        assert api._Witness(server, "dhcp4", cfg, digest)() is None, "the second press is refused too"
+        assert api._Witness(server, "dhcp4", cfg, digest)() is None
 
     def test_control_a_slow_answer_to_jens_own_set_keeps_the_record(self, kea, server, monkeypatch):
         """QW's control: a reading EARLIER than the record is Jen's own set answered late. It is refused, and the record stays for the reading that agrees."""
@@ -351,12 +382,11 @@ class TestJensOwnSetIsTheWitness:
         assert api._Witness(server, "dhcp4", cfg, digest)() is True
 
     def test_through_the_guard_the_second_press_is_refused_too(self, kea, server, monkeypatch):
-        """QW through the road a page takes: Jen's change, another program's bytes, a press that reads the commit outside the slack and one that would read it inside."""
+        """QW through the road a page takes: Jen's change, another program's bytes, and presses on which the clock would read the commit inside the slack. (Q291, RF) The clock is not asked."""
         assert jen_changes(server, kea) == ""
         record = api.stored_vouch(SID)["committed"]
-        kea.truth.hidden = BYTES
-        readings = iter([record + api.VOUCH_SLACK_SECONDS + 0.2, record + api.VOUCH_SLACK_SECONDS - 0.2, record])
-        monkeypatch.setattr(api, "_committed_at", lambda s, svc: next(readings))
+        kea.truth.another_program_sets(BYTES)
+        monkeypatch.setattr(api, "_committed_at", lambda s, svc: record)
         for _press in range(3):
             assert jen_changes(server, kea).startswith(NOBODY)
         assert kea.truth.hidden == BYTES and kea.truth.erased == 0
@@ -604,8 +634,8 @@ class TestTheWalk:
         walk(kea, server, seed)
 
     def test_it_goes_red_without_the_commit_time(self, kea, server, monkeypatch):
-        """The mutation check: a vouch that is believed whenever the digest agrees erases another program's bytes on some walk."""
-        monkeypatch.setattr(api, "VOUCH_SLACK_SECONDS", 10**9)
+        """The mutation check: a vouch that is believed whenever the digest agrees erases another program's bytes on some walk. (Q291, RF) The commit is named by Kea's own numbers."""
+        monkeypatch.setattr(api, "_same_commit", lambda record, status: status is not None)
         with pytest.raises(AssertionError, match="I1|I2"):
             for seed in range(40):
                 kea.truth.restart()

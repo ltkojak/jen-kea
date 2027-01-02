@@ -101,7 +101,13 @@ VALUES = {
     "boot-file-name": "boot.0",
     "match-client-id": False,
     "authoritative": True,
+    # (Q291) Kea 3.2's and 3.3's settings, and the relay a shared network gives its subnets
+    "adaptive-lease-time-threshold": 0.5,
+    "ddns-reverse-zone": "rev.example",
+    "relay": {"ip-addresses": ["10.0.0.254"]},
 }
+# what cannot be said at the global level: the shared network says it
+NETWORK_ONLY = ("rapid-commit", "relay")
 EVERY = [("dhcp4", key) for key in ic.INHERITED4] + [("dhcp6", key) for key in ic.INHERITED6]
 
 
@@ -123,7 +129,7 @@ class TestAnInheritedValueIsJudgedInForce:
         both = {"preferred-lifetime": 400} if key.endswith("-preferred-lifetime") else {}
         ours = (
             _server(net={key: value}, service=service)
-            if key == "rapid-commit"
+            if key in NETWORK_ONLY
             else _server(dict(both, **{key: value}), service=service)
         )
         for pair in ((ours, _server(both, service=service)), (_server(both, service=service), ours)):
@@ -137,11 +143,11 @@ class TestAnInheritedValueIsJudgedInForce:
         value = _value(service, key)
         ours = (
             _server(net={key: value}, service=service)
-            if key == "rapid-commit"
+            if key in NETWORK_ONLY
             else _server({key: value}, service=service)
         )
         theirs = _server(
-            None if key == "rapid-commit" else {key: value}, net={key: value}, sub={key: value}, service=service
+            None if key in NETWORK_ONLY else {key: value}, net={key: value}, sub={key: value}, service=service
         )
         assert _import(ours, theirs, service=service) == []
 
@@ -195,7 +201,10 @@ class TestAnInheritedValueIsJudgedInForce:
         assert _import(ours, theirs) == []
 
     def test_PJ_a_setting_kea_does_not_hand_down_is_not_compared(self):
-        ours = _server({"server-tag": "a", "decline-probation-period": 1})
+        """(Q291, RM) `server-tag` names the host and is on `NOT_COMPARED`. Until 7.4.3 this test also held `decline-probation-period` on one
+        server only: that decides how long a declined address is kept from every client, and is compared from 7.4.4
+        (`tests/test_q291_i_everything.py`)."""
+        ours = _server({"server-tag": "a"})
         assert _import(ours, _server({"server-tag": "b"})) == []
 
 
@@ -324,11 +333,22 @@ class TestTheOrderOfTheClasses:
         assert [key for key, _ in found] == [("class-order", None)], found
         assert _said(found) == "the order of the client classes (kea-a: voip, then pxe; kea-b: pxe, then voip)"
 
-    def test_PP_control_a_class_the_file_does_not_bring_may_stand_anywhere(self):
+    def test_RM_a_class_the_file_does_not_bring_stands_in_the_order_too(self):
+        """(Q291, RM, D-I6) Until 7.4.3 a class the file did not bring could stand anywhere, and this test said so; a real kea-dhcp4 gives a client
+        that is in two classes the option of the one standing first, whether or not a file brought it."""
         brought = [self.VOIP, self.PXE]
         ours = _server(classes=[self.OWN, self.VOIP, self.PXE])
         theirs = _server(classes=[self.VOIP, self.PXE, self.OWN])
-        assert _import(ours, theirs, classes=brought) == []
+        found = _import(ours, theirs, classes=brought)
+        assert [key for key, _ in found] == [("class-order", None)], found
+        assert _said(found) == (
+            "the order of the client classes (kea-a: own, then voip, then pxe; kea-b: voip, then pxe, then own)"
+        )
+
+    def test_RM_control_the_same_order_with_a_class_the_file_does_not_bring(self):
+        brought = [self.VOIP, self.PXE]
+        ours = _server(classes=[self.OWN, self.VOIP, self.PXE])
+        assert _import(ours, copy.deepcopy(ours), classes=brought) == []
 
 
 class TestTheWords:
@@ -372,7 +392,7 @@ class TestTheWords:
         held = {"code": 43, "csv-format": False, "data": "0104c0a80001"}
         found = _import(_server({"option-data": [empty]}), _server({"option-data": [held]}))
         said = _said(found, over_api=[True, False])
-        assert "kea-a: bytes Kea does not report" in said and "kea-a: not set" not in said, said
+        assert "kea-a: no value that Kea reports" in said and "kea-a: not set" not in said, said
         assert "kea-a: no value" in _said(found, over_api=[False, False])
 
     def test_PR_one_setting_many_subnets_inherit_is_said_once(self):
@@ -469,7 +489,14 @@ class TestTheCharactersKeaTakesOffAText:
     def test_QN_control_what_kea_takes_off_is_no_difference(self, service, level, other):
         assert _two_texts(level, "abc", other, service) == [] and _two_texts(level, other, "abc", service) == []
 
+    RECORD = [{"name": "foo", "code": 230, "space": "dhcp4", "type": "record", "record-types": "uint8, string"}]
+
+    def _record(self, data):
+        return _server({"option-def": self.RECORD, "option-data": [{"code": 230, "data": data}]})
+
     def test_QN_after_a_comma_too(self):
-        """QN: a record's text field keeps a no-break space after its comma (`5,\\xa0abc` is sent with it)."""
-        assert _two_texts("subnet", "5,abc", "5,\u00a0abc", "dhcp4")
-        assert _two_texts("subnet", "5,abc", "5, \n\tabc", "dhcp4") == []
+        """QN: a record's text field keeps a no-break space after its comma (`5,\\xa0abc` is sent with it). (Q291, RN) Until 7.4.3 this test gave
+        the two values to tftp-server-name, ONE text: Kea sends what stands before the first comma of that and nothing after it (asked on the wire,
+        `tests/test_q291_i_wire.py`), so it is held with a record now, which is what it describes."""
+        assert _import(self._record("5,abc"), self._record("5,\u00a0abc"))
+        assert _import(self._record("5,abc"), self._record("5, \n\tabc")) == []

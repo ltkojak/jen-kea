@@ -143,8 +143,9 @@ def config_add6(items, summary: str):
     return _apply(lambda cfg: kea_config_edit.add_reservations6(cfg, wanted), summary)
 
 
-def config_replace6(row: dict, new: dict, summary: str):
-    """Put `new` in the place of the configuration file's reservation `row` (a row of `host6`). `(applied, lines, code)`."""
+def config_replace6(row: dict, new, summary: str):
+    """Put `new` in the place of the configuration file's reservation `row` (a row of `host6`). `(applied, lines, code)`.
+    (Q291, B2-F8) `new` is a function where only some of it changes: it is given the reservation as each server holds it."""
     from jen.services import kea_config_edit
 
     return _apply(
@@ -198,8 +199,8 @@ def reservation6(id_name: str, identifier_hex: str, hostname: str, addresses, pr
     return out
 
 
-def edited6(raw: dict, hostname: str, addresses, prefixes) -> dict:
-    """Kea's own reservation `raw` with the three things the edit form changes: its hostname, its addresses and its prefixes.
+def edited6(raw: dict, hostname: str | None, addresses, prefixes) -> dict:
+    """Kea's own reservation `raw` with the three things the edit form changes: its hostname, its addresses and its prefixes (None leaves one as it is).
     Everything else it carries (its identifier, classes, options, user context) is kept as it is. A reservation that carries
     `excluded-prefixes` keeps its `prefixes` as they are (Kea pairs the two lists by position): the form refuses a change of them
     before it calls this. `subnet-id` is dropped: the caller puts it back for a database reservation."""
@@ -207,13 +208,13 @@ def edited6(raw: dict, hostname: str, addresses, prefixes) -> dict:
     out.pop("subnet-id", None)
     if hostname:
         out["hostname"] = hostname
-    else:
+    elif hostname is not None:
         out.pop("hostname", None)
     if addresses:
         out["ip-addresses"] = list(addresses)
-    else:
+    elif addresses is not None:
         out.pop("ip-addresses", None)
-    if not out.get("excluded-prefixes"):
+    if prefixes is not None and not out.get("excluded-prefixes"):
         if prefixes:
             out["prefixes"] = list(prefixes)
         else:

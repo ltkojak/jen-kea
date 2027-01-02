@@ -89,7 +89,7 @@
                 {% for r in effective %}
                 <tr style="border-top:1px solid var(--border);{% if r.is_here %}font-weight:600;{% endif %}">
                     <td  class="mono u-492c8f">{{ r.code if r.code is not none else '—' }}</td>
-                    <td class="u-492c8f">{{ r.name }}</td>
+                    <td class="u-492c8f">{{ r.name }}{% if r.classes is defined %} <span class="muted">only class {{ r.classes|join(', ') }}</span>{% endif %}</td>
                     <td  class="mono u-6259b6">{{ r.data }}{% if r.unreported %}<span class="muted" title="Kea shows no value for this option: it has none, or Kea does not report it.">Kea shows no value</span>{% endif %}</td>
                     <td class="u-492c8f"><span class="badge u-851d78">{{ r.source }}</span></td>
                     <td style="padding:6px;font-size:12px;color:var(--text-muted);">

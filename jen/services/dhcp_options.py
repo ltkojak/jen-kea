@@ -14,17 +14,25 @@ Precedence for a lease (most specific wins): pool > subnet >
 shared-network > global. Client classes and reservations are out of
 scope here (Q13 / the existing DNS-only reservation field).
 
-Pure — no I/O. `dhcp4_cfg` is the inner `Dhcp4` map.
+Pure — no I/O but one read at import: Kea's own table of standard option
+names (`jen/data/kea_standard_options.json`, Q291; a file that cannot be read
+is logged once and Jen goes on with no table, `_load_standard`). `dhcp4_cfg`
+is the inner `Dhcp4` map.
 """
 
 from __future__ import annotations
 
 import copy
 import ipaddress
+import json
+import logging
+import pathlib
 import re
 from typing import NamedTuple
 
 from jen.services.text import whole
+
+logger = logging.getLogger(__name__)
 
 # code -> {name, type, multi}. Names are Kea's canonical dhcp4-space names.
 # Lease timers (51/58/59) are NOT option-data in Kea — deliberately absent.
@@ -93,14 +101,14 @@ def pool_range(text):
     """(Q281, FACTS A2) `(first, last)` as integers for an address pool written as a range (`a-b`, spaces allowed) or as a prefix (`a/len`), else None.
     Kea holds a range as a prefix when it is one (`2001:db8:5::300-2001:db8:5::3ff` is `2001:db8:5::300/120` in `config-get`), while the FILE keeps what
     the operator wrote: two spellings of one pool are the same pool, so a pool is matched by its range and never by its text."""
-    t = str(text or "").strip()
+    t = "".join(str(text or "").split())  # Kea takes blanks around the dash and around the slash
     try:
         if "/" in t:
             net = ipaddress.ip_network(t, strict=False)
             return int(net.network_address), int(net.broadcast_address)
         if "-" in t:
             a, _, b = t.partition("-")
-            return int(ipaddress.ip_address(a.strip())), int(ipaddress.ip_address(b.strip()))
+            return int(ipaddress.ip_address(a)), int(ipaddress.ip_address(b))
     except ValueError:
         return None
     return None
@@ -117,6 +125,140 @@ def same_pool(stored, wanted) -> bool:
 def _tables(family):
     """(code -> entry, name -> code) of `family` ("v6" or anything else = IPv4)."""
     return (V6_OPTIONS, NAME_TO_CODE6) if family == "v6" else (V4_OPTIONS, NAME_TO_CODE)
+
+
+# ── Kea's own standard options (Q291, RL) ─────────────────────────────────────
+#
+# Kea takes an option by its NAME alone, for every option it has a definition of, and answers it with its code. The catalogs above name the
+# options Jen's pages offer; this is Kea's whole table (`std_option_defs.h` and `docsis3_option_defs.h` at 3.0.5, 3.2.1 and 3.3.4), kept per Kea
+# minor in `jen/data/kea_standard_options.json`: {minor: {"dhcp4" | "dhcp6": {space: {name: [code, type, array, record types, encapsulates]}}}}.
+# Every name of it was given ALONE to the real daemons and the code each answered is the table's (`tests/vectors/q291_standard_options.json`,
+# `tests/kea_compat/test_q291_standard_options.py`; `tests/test_q291_i_standard_options.py` holds the file to the recording).
+# It is for RESOLVING a name. It adds no option to any page's list.
+KEA_STANDARD_FILE = pathlib.Path(__file__).resolve().parent.parent / "data" / "kea_standard_options.json"
+_SERVICE_OF = {"v4": "dhcp4", "v6": "dhcp6"}
+
+
+def _standard_tables(path=KEA_STANDARD_FILE) -> dict:
+    """`{family: (codes, names, types)}`: `codes[(space, name)]` a code, `names[(space, code)]` a name, `types[(space, code)]` `(type, array,
+    record types)`. The three Kea minors agree on every name's code (a test holds it), so one answer serves them all; a TYPE the minors do not
+    agree on is left out, and a value of that option is compared as it is written. Raises for a file that is not there, cannot be read or is
+    not of this shape (`_load_standard` is what the product calls)."""
+    with open(path, encoding="utf-8") as handle:
+        recorded = json.load(handle)
+    if not isinstance(recorded, dict) or not recorded:
+        raise ValueError("the table is not `{minor: {dhcp4, dhcp6}}`")
+    out = {}
+    for family, service in _SERVICE_OF.items():
+        codes: dict = {}
+        names: dict = {}
+        types: dict = {}
+        unsure = set()
+        for minor in sorted(recorded):
+            for space, table in recorded[minor][service].items():
+                for name, (code, kind, array, record, _encapsulates) in table.items():
+                    if type(code) is not int or not isinstance(kind, str) or not isinstance(record, list):
+                        raise ValueError(
+                            f"the entry {space}:{name} is not `[code, type, array, record types, encapsulates]`"
+                        )
+                    codes.setdefault((space, name), code)
+                    names.setdefault((space, code), name)
+                    spec = (kind, bool(array), tuple(record))
+                    if types.setdefault((space, code), spec) != spec:
+                        unsure.add((space, code))
+        for key in unsure:
+            del types[key]
+        out[family] = (codes, names, types)
+    return out
+
+
+def _load_standard(path=KEA_STANDARD_FILE) -> dict:
+    """(Q291, reader A2 F6) `_standard_tables(path)`, or NO table where the file is not there, is empty, is cut short or is of another shape:
+    Jen starts all the same, as it does on a defaults vector it cannot read (`kea_api_config.load_vector`), and says so once, in the log. With no
+    table a name means what it meant until 7.4.3 (Jen's own catalog), and an option value Jen then knows no type for is compared as it is
+    written, so an import check that cannot tell refuses."""
+    try:
+        return _standard_tables(path)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        logger.error(
+            "dhcp_options: Kea's table of standard option names (%s) cannot be read (%s: %s). Jen goes on without it: an option written by a "
+            "name that is not in Jen's own catalog is not recognized, and an import into more than one server may be refused over it. "
+            "Reinstall Jen to put the file back.",
+            path,
+            type(error).__name__,
+            error,
+        )
+        return {family: ({}, {}, {}) for family in _SERVICE_OF}
+
+
+KEA_STANDARD = _load_standard()
+
+
+def _family_of(family) -> str:
+    return "v6" if family == "v6" else "v4"
+
+
+def standard_code(name, family="v4", space=None):
+    """The code Kea itself gives the option `name` of `space` (the family's own when None), or None: Kea has no standard option of that name there.
+    Names are Kea's, to the letter (it refuses `ROUTERS`)."""
+    family = _family_of(family)
+    if not isinstance(name, str):
+        return None
+    return KEA_STANDARD[family][0].get((space or SPACE[family], name))
+
+
+def standard_name(code, family="v4", space=None):
+    """Kea's own name of option `code` in `space`, or None."""
+    family = _family_of(family)
+    return KEA_STANDARD[family][1].get((space or SPACE[family], code))
+
+
+def standard_type(code, family="v4", space=None):
+    """`(type, array, record types)` of Kea's own definition of option `code` in `space`, or None: Kea has none, or its minors do not agree."""
+    family = _family_of(family)
+    return KEA_STANDARD[family][2].get((space or SPACE[family], code))
+
+
+def _defined(definitions) -> list:
+    """Every definition of some `option-def` lists, in their order."""
+    return [entry for held in definitions if isinstance(held, list) for entry in held if isinstance(entry, dict)]
+
+
+def option_code(name, family="v4", space=None, *definitions):
+    """(Q291, RL, D-I2) THE answer to "what code does this name mean, in this family and space": the configuration's own definitions first (each of
+    `definitions` an `option-def` list, a client class's own before the section's, the order Kea reads them in), then Kea's table of standard
+    options, then the name Jen's catalog writes for an option Kea has no definition of (`tftp-servers`, 150). None when nobody knows the name.
+
+    Measured on real kea-dhcp4 and kea-dhcp6 3.0.5, 3.2.1 and 3.3.4: Kea refuses a definition that takes a standard option's name or code in its
+    space, and two definitions of one name in one space, so within one space a name never means two codes and the order here decides nothing."""
+    family = _family_of(family)
+    space = space or SPACE[family]
+    if not isinstance(name, str) or not name:
+        return None
+    for entry in _defined(definitions):
+        if (
+            entry.get("name") == name
+            and (entry.get("space") or SPACE[family]) == space
+            and entry.get("code") is not None
+        ):
+            return entry["code"]
+    found = standard_code(name, family, space)
+    if found is None and space == SPACE[family]:
+        found = _tables(family)[1].get(name)
+    return found
+
+
+def option_name(code, family="v4", space=None, *definitions):
+    """The name of option `code` in `space`: the configuration's own definition's, else Kea's, else the catalog's; None when it has none."""
+    family = _family_of(family)
+    space = space or SPACE[family]
+    for entry in _defined(definitions):
+        if entry.get("code") == code and (entry.get("space") or SPACE[family]) == space and entry.get("name"):
+            return entry["name"]
+    found = standard_name(code, family, space)
+    if found is None and space == SPACE[family]:
+        found = (_tables(family)[0].get(code) or {}).get("name")
+    return found
 
 
 TYPES = frozenset(
@@ -139,7 +281,7 @@ TYPES = frozenset(
     }
 )
 
-# codes 3 and 6 at SUBNET level belong to the Edit Subnet form
+# codes 3 and 6 at SUBNET level are SET on the Edit Subnet form; the Options page removes them (Q291, B2-F13)
 MANAGED_AT_SUBNET = frozenset({3, 6})
 # (Q281, D4) code 23 (dns-servers) at SUBNET level of an IPv6 subnet is the Edit page's field
 MANAGED_AT_SUBNET6 = frozenset({23})
@@ -745,6 +887,7 @@ class Loss(NamedTuple):
     empty_type: bool = False  # is the option defined with the type `empty` where it stands: Kea would not report bytes saved there either
     subnet: object = None  # the id of the subnet the place is in, None for one that is in none
     family: str = "v4"  # "v4" or "v6": which numbering `subnet` is in
+    with_subs: bool = False  # (Q291, RJ) sub-options of this option stand at the same level: Kea reports those, and they stay whatever becomes of the bytes
 
     @property
     def prior(self) -> bool:
@@ -771,17 +914,37 @@ def losses(running, candidate, family="v4", file=None) -> list[Loss]:
     answer where Jen sent the very document it runs), never a file Kea wrote from the answer that hides the bytes; for a `config-write` it is the file as it stands, whose bytes the write replaces.
 
     `config-get` answers `data` "" both for an option that has no value and for one whose bytes it does not report, so an empty holder (`_sub_space`) is judged in this order: a `never-send` one
-    with no value has none; the witness's own entry at the same place says whether there are bytes; with no witness, sub-options at the holder's OWN level account for the empty answer (Kea
-    sends only those of the level the option is taken from); else nobody can say, and it counts as lost. The same when only one of the two maps has the definition that makes Kea report it: a
-    definition the candidate only now adds does not bring the bytes back."""
+    with no value has none; the witness's own entry at the same place says whether there are bytes; with no witness nobody can say, and it counts as lost. The same when only one of the two
+    maps has the definition that makes Kea report it: a definition the candidate only now adds does not bring the bytes back.
+
+    (Q291, RJ) Where the DAEMON shows that option with no value at that place (`running` has such an entry there), sub-options at the same level account for nothing: Kea serves the holder's own
+    bytes and its sub-options together (option 43 `0104c0a8010a` beside sub-option 6 reached a client as `0104c0a8010a060108`; 82 and, on kea-dhcp6, 94 the same; real Kea 3.0.5, 3.2.1 and
+    3.3.4). Until 7.4.4 such a level was passed where nobody knew, and the bytes were erased by the next change with success reported. Sub-options still account for an empty holder at a place
+    where the daemon shows NO such option with no value: the layout is being written there (the Options page, an import), the daemon has nothing at that place to lose, and Kea sends only the
+    sub-options of the level the option is taken from. `Loss.with_subs` says that such sub-options stand beside a loss, for the words of a way out and for nothing else."""
     lost: list[Loss] = []
     if not isinstance(candidate, dict):
         return lost
-    running = running if isinstance(running, dict) else {}
+    known = isinstance(running, dict)
+    running = running if known else {}
     own_space = SPACE["v6" if family == "v6" else "v4"]
     wide, was_wide = _definitions(candidate), _definitions(running)
     was_class = {c.get("name"): c for c in _named(running, "client-classes")}
     asked: list = []  # [(places, the file's own definitions)] once the file has been asked
+    shown: list = []  # [the (place, key) pairs the daemon shows with no value; None when `running` was not read] once it is needed
+
+    def shown_empty(node, kind, subnet, key) -> bool:
+        """Does the daemon show option `key` with no value at this place? True where that cannot be said (`running` was not read, or nothing names the place): the witness decides then."""
+        if not shown:
+            found: set | None = set() if known else None
+            for n, _words, k, s in _scopes(running, family) if known else ():
+                mine = _definitions(n) if k == "class" else {}
+                for entry in _opts(n):
+                    if not entry.get("data") and not _never_sent(entry):
+                        found.add((_place(n, k, s), _coded(entry, mine, was_wide, family)))
+            shown.append(found)
+        place = _place(node, kind, subnet)
+        return shown[0] is None or place is None or (place, key) in shown[0] or (None, key) in shown[0]
 
     def in_the_file(node, kind, subnet, key):
         if not asked:
@@ -820,9 +983,14 @@ def losses(running, candidate, family="v4", file=None) -> list[Loss]:
             if sub is None or _never_sent(o):
                 continue
             held = in_the_file(node, kind, subnet, key)
-            if held is False or (held is None and any(x.get("space") == sub for x in here)):
+            if held is False:
                 continue
-            lost.append(Loss(o, where, name, kind, "held" if held else "unknown", definition is not None, *at))
+            with_subs = any(x.get("space") == sub for x in here)
+            if held is None and with_subs and not shown_empty(node, kind, subnet, key):
+                continue
+            lost.append(
+                Loss(o, where, name, kind, "held" if held else "unknown", definition is not None, *at, with_subs)
+            )
     return lost
 
 
@@ -962,27 +1130,100 @@ def hex_text(o: dict, family="v4") -> str | None:
 
 def entry_key(o: dict, family="v4") -> tuple:
     """(space, code-or-name) for an option-data entry. Code wins when
-    present; a name-only entry resolves through the catalog; otherwise
-    the bare name is the key. (Q281) `family="v6"` reads the dhcp6 space and catalog."""
+    present; a name-only entry resolves through `option_code` (Q291, RL: Kea's own table of standard names, in the entry's own space, then the
+    catalog; before it only the catalog was asked, so `root-path` written by name was another option than 17); otherwise
+    the bare name is the key. (Q281) `family="v6"` reads the dhcp6 space and catalog. A name only a definition of the configuration knows is
+    resolved by the caller that holds the definitions (`option_code` with them, `_coded`)."""
     default_space = SPACE["v6" if family == "v6" else "v4"]
     if not isinstance(o, dict):
         return (default_space, None)
-    names = _tables(family)[1]
     space = o.get("space") or default_space
     code = o.get("code")
-    if code is None and o.get("name") in names:
-        code = names[o["name"]]
+    if code is None:
+        code = option_code(o.get("name"), family, space)
     return (space, code if code is not None else o.get("name"))
 
 
+def only_for(o) -> list[str]:
+    """(Q291, E13) The classes an option entry is for, [] for an entry that is for every client. Kea 3 takes `client-classes` (a list) on an entry of
+    `option-data` and refuses the older `client-class` there; a row of a hosts database holds the same list as text in `client_classes`. Kea sends such
+    an entry to a client in one of the classes whatever stands before or after it, and sends the untagged entry of the same option to every one else
+    (measured: kea-dhcp4 and kea-dhcp6 3.0.5, 3.2.1 and 3.3.4, `pass/q291/I/cells/order5.py`)."""
+    held = o.get("client-classes") if isinstance(o, dict) else None
+    if held is None and isinstance(o, dict):
+        held = o.get("client_classes")
+    if isinstance(held, str):
+        try:
+            held = json.loads(held or "[]")
+        except ValueError:
+            held = [held]
+    return [str(name) for name in held] if isinstance(held, list) else []
+
+
+def is_option(o, code, family="v4", space=None, *definitions) -> bool:
+    """(Q291, RT) Is the option-data entry `o` option `code` of option space `space` (left out: the family's own, `dhcp4` or `dhcp6`)? THE one answer
+    for everything that looks for an option in a list to read, change or remove it: an entry is its space AND its code, so sub-option 6 of
+    `vendor-encapsulated-options-space` is never the DNS servers (6) beside it. An entry with no `space` is in the family's own (measured: Kea
+    3.0.5, 3.2.1 and 3.3.4 answer it with the space written out). A name-only entry has the code its name means (`option_code`, with `definitions`).
+    (Q291, E13) An entry for the clients of named classes (`only_for`) is never the answer: Jen has no field for it, so it is kept as it is, and what
+    Jen sets for the option is an entry of its own beside it."""
+    own = SPACE[_family_of(family)]
+    space = space or own
+    if not isinstance(o, dict) or (o.get("space") or own) != space or only_for(o):
+        return False
+    held = o.get("code")
+    return (option_code(o.get("name"), family, space, *definitions) if held is None else held) == code
+
+
+def other_space(o, family="v4") -> dict:
+    """(Q288, LP) `{"space": ...}` for an entry, or a row of a reservation's option, of another space than the family's own, else nothing."""
+    space = o.get("space")
+    return {"space": space} if space and space != SPACE[_family_of(family)] else {}
+
+
+def value_at(container, code, family="v4") -> str:
+    """(Q291, RT) The value of the family's own option `code` in the `option-data` of `container`, "" when it is not there. The first entry, the one
+    Kea sends when an option is written twice (measured with kea-dhcp4). As written: it is asked for lists of addresses, never for a text option."""
+    return next((o.get("data") or "" for o in _opts(container) if is_option(o, code, family)), "")
+
+
+def with_value(entry: dict, data) -> dict:
+    """(Q291, E16) The option-data entry `entry` with the value `data`, typed in a field that takes text: every other key of it is kept (`always-send`,
+    `never-send`, `user-context`). The value it has already is no change. `csv-format` says how `data` is written, so an entry that held
+    bytes says so no longer when its value is replaced by text."""
+    if entry.get("data") == data:
+        return entry
+    out = {**entry, "data": data}
+    if out.get("csv-format") is False:
+        out["csv-format"] = True
+    return out
+
+
+def with_dns(options, dns: str) -> list:
+    """(Q291, E16) A reservation's `option-data` with the DNS field's value: the list with its option 6 of dhcp4 set to `dns` where it stands
+    (`with_value`), added at the end where it has none, and taken out for "". Every other entry is kept as it is, and so is an option 6 that shows no
+    value (`never-send` alone) while the field is empty."""
+    out = []
+    for o in options or []:
+        if not is_option(o, 6) or not (dns or o.get("data")):
+            out.append(o)
+        elif dns:
+            out.append(with_value(o, dns))
+            dns = ""
+    if dns:
+        out.append({"name": "domain-name-servers", "data": dns})
+    return out
+
+
 def _display(o: dict, family="v4") -> tuple[int | None, str]:
-    """(code, name) for display, filling either from the catalog."""
-    table, names = _tables(family)
-    code = o.get("code")
+    """(code, name) for display, filling either from the catalog; (Q291, RL) the code of an option written by name alone is `entry_key`'s, so a
+    page never shows one option under two keys. (Q291, RT) The catalog is the family's own space: an entry of another space takes neither a code nor a
+    name from it (a sub-option named `routers` is not 3, and sub-option 6 is not `domain-name-servers`)."""
+    table, _names = _tables(family)
+    space, code = entry_key(o, family)
+    code = o.get("code") if o.get("code") is not None or not isinstance(code, int) else code
     name = o.get("name")
-    if code is None and name in names:
-        code = names[name]
-    if name is None and code in table:
+    if name is None and space == SPACE[_family_of(family)] and code in table:
         name = table[code]["name"]
     return code, name or (f"code {code}" if code is not None else "?")
 
@@ -1015,11 +1256,7 @@ def _levels_for(dhcp4_cfg, subnet_id, pool=None, family="v4") -> list[tuple[str,
     levels.append(("subnet", _opts(subnet)))
     if pool is not None:
         p = next(
-            (
-                p
-                for p in (subnet.get("pools") or [])
-                if isinstance(p, dict) and (same_pool(p.get("pool"), pool) if family == "v6" else p.get("pool") == pool)
-            ),
+            (p for p in (subnet.get("pools") or []) if isinstance(p, dict) and same_pool(p.get("pool"), pool)),
             None,
         )
         levels.append(("pool", _opts(p)))
@@ -1034,8 +1271,13 @@ def effective_options(dhcp4_cfg, subnet_id, pool=None, family="v4") -> list[dict
     winners: dict[tuple, dict] = {}
     hidden = _shown_empty(dhcp4_cfg, family)
     for source, opts in _levels_for(dhcp4_cfg, subnet_id, pool, family):
+        everyone = {entry_key(o, family) for o in opts if not only_for(o)}
+        for k in [k for k in winners if k[2:] and k[:2] in everyone]:
+            # (Q291, E13) a value for every client at a level hides the class's value of a wider one, for that class too
+            del winners[k]
         for o in opts:
-            k = entry_key(o, family)
+            classes = only_for(o)
+            k = entry_key(o, family) + ((tuple(classes),) if classes else ())
             code, name = _display(o, family)
             prev = winners.get(k)
             row = {
@@ -1047,10 +1289,14 @@ def effective_options(dhcp4_cfg, subnet_id, pool=None, family="v4") -> list[dict
             }
             if id(o) in hidden:
                 row["unreported"] = True  # (Q288) the key is there only then
+            if k[0] != SPACE[_family_of(family)]:
+                row["space"] = k[0]  # (Q291, RT) the key is there only for an entry of another option space
+            if classes:
+                row["classes"] = classes  # (Q291, E13) the key is there only for an entry of named classes
             winners[k] = row
 
     def _sort(kv):
-        (_space, key), _row = kv
+        (_space, key, *_classes), _row = kv
         return (0, key) if isinstance(key, int) else (1, str(key))
 
     return [row for _k, row in sorted(winners.items(), key=_sort)]
@@ -1082,9 +1328,7 @@ def _container_for_level(dhcp4_cfg, level, key, family="v4"):
         if found is None:
             return None, "notfound"
         for p in found[0].get("pools") or []:
-            if isinstance(p, dict) and (
-                same_pool(p.get("pool"), pool_str) if family == "v6" else p.get("pool") == pool_str
-            ):
+            if isinstance(p, dict) and same_pool(p.get("pool"), pool_str):
                 return p, "ok"
         return None, "notfound"
     if level == "class":
@@ -1100,7 +1344,8 @@ def options_at(dhcp4_cfg, level, key, family="v4") -> list[dict]:
     """The option-data entries physically stored at `level`/`key` — NOT
     the effective view — as display rows: {code, name, data,
     csv_format}. Empty when the level/key doesn't exist in this config.
-    (Q281) For `family="v6"` each row also carries its `space`: an entry in a space other than dhcp6 is shown and never edited."""
+    (Q281) For `family="v6"` each row also carries its `space`: an entry in a space other than dhcp6 is shown and never edited. (Q291, RT) For
+    `family="v4"` a row carries `space` only when it is another space than dhcp4: the page removes such an entry by its space and code."""
     container, status = _container_for_level(dhcp4_cfg, level, key, family)
     if status != "ok":
         return []
@@ -1120,8 +1365,17 @@ def options_at(dhcp4_cfg, level, key, family="v4") -> list[dict]:
             row["bare_comma"] = True
         if id(o) in hidden:
             row["unreported"] = True
-        if family == "v6":
+        if family == "v6" or (o.get("space") or SPACE["v4"]) != SPACE["v4"]:
             row["space"] = o.get("space") or SPACE["v6"]
+        if only_for(o):
+            row["classes"] = only_for(
+                o
+            )  # (Q291, E13) shown with its classes and never changed; the key is there only then
+        for flag in ("always-send", "never-send"):
+            if o.get(flag) is True:
+                row[flag.replace("-", "_")] = (
+                    True  # (Q291) read-only on the page, which keeps it; the key is there only then
+                )
         rows.append(row)
     return rows
 

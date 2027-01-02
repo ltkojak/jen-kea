@@ -168,7 +168,10 @@ def wire(monkeypatch, caplog):
     monkeypatch.setattr(
         infra,
         "_api_sockets_of",
-        lambda s, svc, errors=None: [x for x in ed.control_sockets(log["host"], svc) if ed._is_api_socket(x)],
+        lambda s, svc, errors=None, read=None: (
+            read.update(cfg=log["host"]) if read is not None else None,  # the configuration as it is at the read
+            [x for x in ed.control_sockets(log["host"], svc) if ed._is_api_socket(x)],
+        )[1],
     )
 
     def fresh_parser():
@@ -379,7 +382,7 @@ class TestALateRefusalOnSetupPutsTheHostBack:
 
     def test_a_second_socket_that_appears_after_the_check_aborts_the_plan_not_the_file(self, wire, monkeypatch):
         """The pre-read said one, the plan sees two (a hand edit between): `set_control_socket` answers `multiple` and the change set aborts before any write."""
-        monkeypatch.setattr(infra, "_api_sockets_of", lambda s, svc, errors=None: [])
+        monkeypatch.setattr(infra, "_api_sockets_of", lambda s, svc, errors=None, read=None: [])
         wire["host"] = {
             "Dhcp4": {"control-sockets": [copy.deepcopy(UNIX), copy.deepcopy(SOCKET), copy.deepcopy(CLIENT_SOCKET)]}
         }
@@ -1152,14 +1155,14 @@ class TestAnUnreadableConfigIsNotNoSocketUsesJensFiles:
     FORM_B = TestTheTlsMaterialIsPartOfTheSnapshot.FORM_B
 
     def test_the_https_path_refuses_before_the_install_when_the_pre_read_is_none(self, tls_world, monkeypatch):
-        monkeypatch.setattr(infra, "_api_sockets_of", lambda s, svc, errors=None: None)
+        monkeypatch.setattr(infra, "_api_sockets_of", lambda s, svc, errors=None, read=None: None)
         _post(_inner(infra.setup_direct_socket), **self.FORM_B)
         assert tls_world["tls"]["installed"] == [] and tls_world["applies"] == []
         assert "could not read" in " ".join(t for _s, t in tls_world["flashes"])
 
     def test_the_http_path_is_unchanged(self, wire, monkeypatch):
         """(the observation matters where files at fixed paths are replaced)"""
-        monkeypatch.setattr(infra, "_api_sockets_of", lambda s, svc, errors=None: None)
+        monkeypatch.setattr(infra, "_api_sockets_of", lambda s, svc, errors=None, read=None: None)
         monkeypatch.setattr(infra, "_write_direct_socket_config", lambda *a, **k: "url written")
         _post(_inner(infra.setup_direct_socket), **PROBE_FORM)
         assert len(wire["applies"]) == 1

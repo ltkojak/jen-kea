@@ -30,6 +30,8 @@ REVIEWED = {
     "jen/services/auth.py::_last_prune": "a prune stamp; nothing is fetched",
     "jen/services/capabilities.py::_CACHE_TTL_S": "a constant: the version cache's lifetime",
     "jen/services/capabilities.py::_version_cache": "reset: _reset_capabilities_cache",
+    "jen/services/kea_credentials.py::_daemon_cache": "reset: _reset_kea_credentials",
+    "jen/services/kea_credentials.py::_file_cache": "reset: _reset_kea_credentials",
     "jen/services/events.py::_current_started_at": "the dispatcher's liveness stamp",
     "jen/services/events.py::_last_dispatch_at": "the dispatcher's liveness stamp",
     "jen/services/events.py::_last_drop_log": "a log throttle",
@@ -40,6 +42,7 @@ REVIEWED = {
     "jen/services/kea.py::_LAST_HA6": "reset: _reset_kea_health_cache (Q282, H11) - 90 s, what the alert loop last learned of each server's kea-dhcp6 HA state; written only by alerts.check_ha6_in_the_loop, read by get_all_server_status, which sends nothing",
     "jen/services/kea_ha.py::_LAST_LOOK": "reset: _reset_kea_health_cache (Q284, FI, FZ) - 90 s, what the alert loop last learned of each daemon's partner (unavailable, who is answered, the looks counted); written only by kea_ha.look and forget_look, read by kea_ha.reading, which sends nothing",
     "jen/services/kea_api_config.py::_LAST_SETTLEMENT_SET": "reset: _reset_kea_health_cache (Q284, S8) - 60 s, the server a settlement's config-set was last sent to, per daemon kind; read only by a settlement of ANOTHER server, which asks that one's ha-heartbeat first",
+    "jen/services/kea_only_running.py::rows": "an lru_cache over the shipped data files (Q291, E26): one process's answer, no Kea, no clock",
     "jen/services/kea_store/host6.py::_config_cache": "reset: _config_reservations_are_inert (Q277) - 10 s, the reservations of kea-dhcp6's configuration; forgotten before and after every test, inert on the SQL engine in a unit test that does not carry real_config_reservations",
     "jen/services/kea_store/host_set.py::_config_cache": "reset: _config_reservations_are_inert (Q268) - 10 s, the reservations of Kea's configuration; inert in a unit test that does not carry real_config_reservations",
     "jen/services/log_tail.py::_cache": "reset: _reset_log_tail",
@@ -83,6 +86,7 @@ class TestEveryModuleLevelCacheIsReviewed:
             "_reset_log_tail",
             "_invalidate_settings_cache",
             "_reset_kea_health_cache",
+            "_reset_kea_credentials",
         ):
             assert name in conftest, name
 

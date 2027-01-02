@@ -315,6 +315,27 @@ file): somebody started it by hand, and Jen does not call such a daemon stopped.
 restore issues no `try-restart` to a unit that does not run, and one the unit stopped under is not counted: the one restart of a record is spent only on a restart that could act.
 Builds 26 and 27 answer every op the same for a daemon that runs under its unit. `HELPER_VERSION` stays 7.
 
+Build 28 (v7.4.4, Q291) - `install-package` never removes or changes a Kea that is there (row RK of the pass on 7.4.3). No new op, no sudoers byte, no new file. Builds up to 27 ran
+`apt-get install -y kea-<service>-server`, the DISTRIBUTION's name, on every host: beside ISC's packages (where Kea 3 comes from) that name conflicts with `isc-kea-common`, apt 2
+(Ubuntu 22.04, 24.04) gave up, and apt 3 (Ubuntu 26.04) settled the conflict by removing ISC's Kea and reported success, so DHCPv4 stopped. The op now (1) asks dpkg which Kea
+packages are installed (a package is installed when dpkg's state word is `installed` and its error word `ok`; one removed with its settings kept is not) and answers
+`already-installed`, running nothing, where the daemon's package is; (2) asks for the package of the family the host runs - `isc-kea-dhcp4`, `isc-kea-dhcp6`, `isc-kea-dhcp-ddns`
+beside ISC's packages, the distribution's names beside the distribution's or beside no Kea at all - at exactly the version of the family's common package, so nothing that runs is
+upgraded; (3) runs apt's own dry run first and installs only when apt would remove nothing and would upgrade, downgrade or reinstall nothing that is installed: anything else, a dry
+run it cannot read (its summary line must agree with its `Inst` and `Remv` lines) or an apt that does not answer installs nothing, and the answer names what apt would have done;
+(4) runs the install with `--no-remove`, `--refuse-confnew` and `--force-confold` (a configuration file already on the host stays, and dpkg has no question for a terminal that is not there: without
+it a `kea-dhcp6.conf` written before the package left the package half installed); (5) answers `installed` only when dpkg says so afterward and the daemon's binary is there, with
+the state of the new unit and any Kea process whose pid changed. The request is unchanged (`{"service"}`) and the reply keeps `ok` and `output`, which is all an earlier Jen reads;
+`result`, `package`, `version`, `family`, `would_remove`, `would_change`, `unit`, `unit_state` and `processes_changed` are new values inside the envelope. `HELPER_VERSION` stays 7.
+Beside it (the gate of the same Q, finding H1): a restore of investigation logging says WHICH commit of the daemon its own reload was. Jen records that reload so that its next change over
+the API is not refused, and read the number itself, over SSH and seconds later, when another program could have given Kea a configuration in between: that program's commit was recorded
+as the reload, and an option value only it had brought was erased by Jen's next change. Where this helper sent the SIGHUP and the daemon's own `config-get` proved it, the state now has
+`commit` (`{"pid", "uptime", "reload", "now", "stat": {"name", "time"}}`) beside `restored_at`, and `investigation-status` and `investigation-disarm` answer it: one `status-get` on the
+same socket right after the proof, the microsecond at which Kea last set a statistic it sets at every commit, exactly one `CONFIG_COMPLETE` line in Kea's log since before the signal, and the
+loggers still the file's after all of it. Where the numbers came and the rest did not (a daemon that logs to no file, a level that hides that line, a log that may have lost one, a second
+configuration, a file with no subnet) `commit` has `"author": false` in the place of `stat`: the daemon has read this file, and whose the last configuration is, nobody can say. After anything
+else (evidence from the log or the process, a restart, no signal sent, no answer) there is no such key, and no reply or record is otherwise changed. What is restored, when, and what counts as evidence are build 27's.
+
 Build 24 (v7.4.0-beta.4, Q283) - investigation logging for kea-dhcp6. The three ops (`investigation-arm`, `-disarm`, `-status`) and `--self-restore [--now]` take `service` `dhcp4` OR
 `dhcp6`; anything else is refused as before. NO new op, no sudoers byte, no new file outside `/var/lib/jen-kea-helper/`: kea-dhcp6's record is `investigation-dhcp6.json` beside
 `investigation-dhcp4.json`, and the ONE timer (`jen-kea-investigation`, its two unit files unchanged byte for byte) restores every armed record whose own deadline has passed. Each
@@ -379,7 +400,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 HELPER_VERSION = 7
-HELPER_BUILD = 27
+HELPER_BUILD = 28
 # v5.66.0-beta.2 (Q104) — HELPER_BUILD is bumped on EVERY change to this file, never by
 # HELPER_VERSION alone; op_update's own _HELPER_BUILD_RE parses "^HELPER_BUILD = (\d+)$" out
 # of a candidate's raw bytes, so this line (like HELPER_VERSION's own, just above) must never
@@ -1017,6 +1038,103 @@ def _locked(path, wait_s=None, old_lock=True):
             os.close(fd)
 
 
+# ── What Kea says of a configuration, without the configuration ──────────────
+
+
+# -- without_values: the same text in jen-kea-helper --
+_NOT_SHOWN = "[not shown]"
+# a file's `loggers` and `space` keys hold these, and so does every line of Kea's log: Kea's own words, no one's secret
+_KEAS_OWN = frozenset(
+    (
+        "kea-dhcp4",
+        "kea-dhcp6",
+        "kea-dhcp-ddns",
+        "dhcp4",
+        "dhcp6",
+        "FATAL",
+        "ERROR",
+        "WARN",
+        "INFO",
+        "DEBUG",
+        "string",
+        "binary",
+        "boolean",
+        "mysql",
+        "postgresql",
+        "memfile",
+    )
+)
+# the directories Kea was built with, which it names where a path is refused: "invalid path specified: '...', supported path is '/var/log/kea'"
+_KEAS_DIRECTORY = re.compile(r"(?:/var/(?:lib|log|run)|/run|/etc)/kea|/usr/lib/(?:[a-z0-9_]+-linux-gnu/)?kea/hooks")
+_A_KEYS_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+_QUOTED = re.compile(r"\"(?:\\.|[^\"\\\n])*(?:\"|$)|(?<![A-Za-z0-9])'[^'\n]*(?:'|$)", re.M)
+_PLACE_AT_THE_END = re.compile(r"(?: ?\([^()\s]*:\d+:\d+\))+$")
+
+
+def _strings_of(document):
+    """(every string value, every key) of a document, at any depth. A string of a database entry also counts word by word: Kea makes one line of `name=value` words
+    of the entry and reads that again, so its refusal can quote one word of a password."""
+    values, keys, left = set(), set(), [(document, False)]
+    while left:
+        item, of_a_database = left.pop()
+        if isinstance(item, dict):
+            keys.update(k for k in item if isinstance(k, str))
+            left.extend((held, of_a_database or "database" in str(k)) for k, held in item.items())
+        elif isinstance(item, (list, tuple)):
+            left.extend((held, of_a_database) for held in item)
+        elif isinstance(item, str):
+            values.add(item)
+            values.update(item.split() if of_a_database else ())
+    return values, keys
+
+
+def _as_written(value):
+    """The forms one string has in a message: itself, as JSON writes it (Kea's reader quotes the file), and each of its lines, or its part before a NUL (a C++
+    message ends there), on its own, and what stands between two colons of it: Kea reads a TSIG secret as `name:secret:algorithm:bits` and names the piece it does not take."""
+    forms = {value, json.dumps(value)[1:-1], json.dumps(value, ensure_ascii=False)[1:-1]}
+    # Kea holds bytes: U+0080 to U+00FF is ONE byte to it, which a reader of its output takes for no UTF-8, and over its API it answers every byte as a character
+    forms.add(value.encode("latin-1", "replace").decode("utf-8", "replace"))
+    forms.add(value.encode("utf-8", "replace").decode("latin-1"))
+    for part in [value, *re.split(r"[\x00-\x1f\x7f]", value)]:
+        forms.update((part, part.strip(), part.replace(" ", "")))  # a subnet is quoted without its spaces
+    forms |= {piece for form in tuple(forms) for piece in form.split(":")}
+    return {f for f in forms if len(f) >= 4}
+
+
+def without_values(text, document=None):
+    """`text` with no value of `document` and no quoted text in it, but the name of a key of it."""
+    text = str(text or "")
+    values, keys = _strings_of(document)
+    forms = set()
+    for value in values | {k for k in keys if not _A_KEYS_NAME.fullmatch(k)}:
+        forms |= _as_written(value)
+    for form in sorted(forms - _KEAS_OWN, key=lambda f: (-len(f), f)):
+        if form in text:
+            # a short one only where it stands alone: "pool" is a word of Kea's as well as the name of a class
+            alone = len(form) < 8
+            before = r"(?<![A-Za-z0-9_-])" if alone and form[0].isalnum() else ""
+            after = r"(?![A-Za-z0-9_-])" if alone and form[-1].isalnum() else ""
+            text = re.sub(before + re.escape(form) + after, lambda _m: _NOT_SHOWN, text)
+
+    def quoted(found):
+        run = found.group(0)
+        name = run[1:-1]
+        if len(run) > 2 and run[-1] == run[0]:
+            if _KEAS_DIRECTORY.fullmatch(name):
+                return run
+            return run if name in keys and name not in values and _A_KEYS_NAME.fullmatch(name) else _NOT_SHOWN
+        # a quote that is never closed takes the rest of its line, and leaves the place and a key's name it opens with
+        place, name = _PLACE_AT_THE_END.search(run), _A_KEYS_NAME.match(run, 1)
+        named = name is not None and name.group(0) in keys and name.group(0) not in values
+        return (name.group(0) + " " if named else "") + _NOT_SHOWN + (place.group(0) if place else "")
+
+    text = _QUOTED.sub(quoted, text)
+    return re.sub(r"(?:\[not shown\][\s.:/]*){2,}", _NOT_SHOWN + " ", text).strip()
+
+
+# -- end of without_values --
+
+
 # ── Kea config test (shared by test-config and apply-config) ─────────────────
 
 
@@ -1067,13 +1185,19 @@ def _run_kea_test(service, path, config, tls_paths, timeout=None):
             # the daemon's own identity - account, Group= and SupplementaryGroups= - what `kea-dhcpX` itself runs as on every start
             kw = {"user": found["user"], "group": found["group"], "extra_groups": list(found.get("extra_groups") or [])}
         try:
-            proc = subprocess.run([binary, "-t", tmp], capture_output=True, text=True, env=_CLEAN_ENV, timeout=timeout, **kw)  # nosec B603
+            # a value Kea quotes can hold a byte that is no UTF-8: read as U+FFFD, never an exception in place of Kea's answer
+            proc = subprocess.run(  # nosec B603
+                [binary, "-t", tmp], capture_output=True, encoding="utf-8", errors="replace", env=_CLEAN_ENV, timeout=timeout, **kw
+            )
         except subprocess.TimeoutExpired:
             return False, {"ok": False, "error": "testerror", "detail": f"{name} -t did not finish in {int(timeout)} s and was stopped"}
         combined = (proc.stdout or "") + (proc.stderr or "")
         if proc.returncode != 0 or "ERROR" in combined:
-            lines = [ln for ln in combined.splitlines() if "ERROR" in ln or "Error" in ln]
-            return False, {"ok": False, "error": "testerror", "detail": " | ".join(lines[:3])}
+            # build 28 (Q291): Kea says a syntax error without the word this looked for ("Syntax check failed with: ..."): then its last lines are the reason, and there always is one.
+            # What it quotes of the configuration is taken out of the WHOLE text first: a value may hold a line break, and a line of it may hold the word this looks for
+            lines = [ln.strip() for ln in without_values(combined, config).splitlines() if ln.strip()]
+            detail = " | ".join([ln for ln in lines if "ERROR" in ln or "Error" in ln][:3]) or " | ".join(lines[-5:])[-600:]
+            return False, {"ok": False, "error": "testerror", "detail": detail or f"{name} -t ended with exit code {proc.returncode} and said nothing"}
         return True, {"ok": True}
     finally:
         with contextlib.suppress(OSError):
@@ -1093,6 +1217,21 @@ def op_version(_payload):
     }, None
 
 
+def _kea_document(raw):
+    """(build 28, Q291) THE one reading of a Kea configuration's bytes. Kea's strings are bytes: it keeps a raw byte as it is, reads `\\u00XX` as ONE byte, refuses `\\u0100` and up, and `config-get`
+    answers each byte of 0x80 and above as `\\u00XX` (3.0.5, 3.2.1 and 3.3.4). Read as Latin-1, every byte is one character and `json.dumps` writes back what Kea holds. As UTF-8 a raw e-acute
+    (C3 A9) came back as the one byte E9: a database password Kea had been using was another one after a save of anything."""
+    return json.loads(raw.decode("latin-1"))
+
+
+def _kea_path(name):
+    """The file a string of `_kea_document` names on this host: its characters are the name's bytes."""
+    try:
+        return os.fsdecode(name.encode("latin-1"))
+    except UnicodeEncodeError:  # a file Kea has not taken (`config-loaded` reads one): no path of Kea's
+        return name
+
+
 def op_read_config(payload):
     service = payload.get("service")
     path = payload.get("path")
@@ -1107,9 +1246,42 @@ def op_read_config(payload):
     except OSError as e:
         return {"ok": False, "error": "unreadable", "detail": str(e)}, path
     try:
-        return {"ok": True, "config": json.loads(raw), "sha256": hashlib.sha256(raw).hexdigest()}, path
+        return {"ok": True, "config": _kea_document(raw), "sha256": hashlib.sha256(raw).hexdigest()}, path
     except (ValueError, RecursionError) as e:
         return {"ok": False, "error": "invalid-json", "detail": str(e)}, path
+
+
+def _pid_file_ns(pid, service, path):
+    """Build 28 (Q291, E21): the moment Kea wrote its pid file, in nanoseconds, or None. Kea's `main()` writes it (`createPIDFile`) before it opens its configuration file (`init(config_file)`), once in
+    the life of a process: a reload does not touch it (the source of 3.0.5, 3.2.1 and 3.3.4, both daemons). So a configuration file that last changed BEFORE this moment is the one Kea opened.
+
+    Only from the file Kea itself names for this configuration (`<config name>.<binary>.pid` in `_PID_DIRS`), and only where it is a regular file, not a link, of the account the daemon runs as, that
+    nobody else may write; where it holds the pid that answered `status-get`; and where that process is this daemon. Anything else, a Kea whose `KEA_PIDFILE_DIR` is elsewhere too, is None, and the whole
+    seconds decide. The `mtime` alone, not the later of it and the `ctime`: a LATER moment would take an edit Kea never read for one it did, and `ctime` moves with a `chown` or a `chmod` long after
+    the start. A pid file that is too old, one an earlier process left, refuses and never allows."""
+    if isinstance(pid, bool) or not isinstance(pid, int) or not 0 < pid < 2**31:
+        return None
+    binary = _SERVICE_BINARY[service]
+    name = f"{os.path.splitext(os.path.basename(path))[0]}.{binary}.pid"
+    for directory in _PID_DIRS:
+        try:
+            with open(os.path.join(_PROC_DIR, str(pid), "status"), "rb") as fh:
+                process = dict(line.split(b":", 1) for line in fh.read(65536).splitlines() if b":" in line)
+            if process[b"Name"].strip() != binary.encode("ascii"):
+                return None
+            account = int(process[b"Uid"].split()[1])  # the effective one: whose files the process writes
+            fd = os.open(os.path.join(directory, name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC)
+        except (OSError, ValueError, KeyError, IndexError):
+            continue
+        try:
+            st = os.fstat(fd)
+            if stat.S_ISREG(st.st_mode) and st.st_uid == account and not st.st_mode & 0o022 and os.read(fd, 32).strip() == str(pid).encode("ascii"):
+                return st.st_mtime_ns
+        except OSError:
+            continue
+        finally:
+            os.close(fd)
+    return None
 
 
 def op_config_loaded(payload):
@@ -1118,7 +1290,12 @@ def op_config_loaded(payload):
     before the daemon last loaded a configuration. `now` is taken BEFORE the daemon is asked and `mtime` rounds UP (`math.ceil`): both
     errors are in the fail-closed direction, but `reload` is whole seconds, so the named limit is an edit within about a second AFTER the commit (the next `config-write` replaces it; the capturing read has
     already put it in Config history). No control socket, no answer, or an answer without `reload` is `daemon: null` with `socket_note`
-    saying which - never a guess. The errors are `read-config`'s."""
+    saying which - never a guess. The errors are `read-config`'s.
+
+    Build 28 (Q291) answers three times more, each of which an older Jen does not read. `ctime` (rounded up, as `mtime`): when the file's content, name, owner or mode last changed. No copy can set it
+    back, so an older copy put in the file's place with its old time (`cp -p`, `rsync -a`) shows there; so does a `chown` that changed no content, which is why it is a key of its own. `file_ns`: the later of
+    the two, exact. `started_ns`: when the daemon that answered wrote its pid file, which it does before it opens its configuration (`_pid_file_ns`), or null. A file whose `file_ns` is before `started_ns` is
+    the one that daemon opened."""
     service = payload.get("service")
     path = payload.get("path")
     if not _valid_service(service) or not _allowed_conf_path(path):
@@ -1132,7 +1309,7 @@ def op_config_loaded(payload):
     except OSError as e:
         return {"ok": False, "error": "unreadable", "detail": str(e)}, path
     try:
-        config = json.loads(raw)
+        config = _kea_document(raw)
     except (ValueError, RecursionError) as e:
         return {"ok": False, "error": "invalid-json", "detail": str(e)}, path
     now = int(time.time())
@@ -1161,6 +1338,9 @@ def op_config_loaded(payload):
         "sha256": hashlib.sha256(raw).hexdigest(),
         "size": len(raw),
         "mtime": math.ceil(st.st_mtime),
+        "ctime": math.ceil(st.st_ctime),
+        "file_ns": max(st.st_mtime_ns, st.st_ctime_ns),
+        "started_ns": _pid_file_ns(daemon["pid"], service, path) if daemon else None,
         "now": now,
         "daemon": daemon,
         "socket_note": socket_note,
@@ -1473,28 +1653,334 @@ def op_tail_log(payload):
     return {"ok": True, "lines": content}, path
 
 
+# ── install-package (build 28, Q291 row RK) ─────────────────────────────────
+#
+# Up to build 27 this op ran `apt-get install -y kea-<service>-server`: the DISTRIBUTION's package name, whatever the host runs. On a host with ISC's packages
+# that name conflicts with `isc-kea-common`; apt 2 (Ubuntu 22.04, 24.04) gives up, and apt 3 (Ubuntu 26.04) settles the conflict by REMOVING ISC's Kea, so one
+# press of "Install" beside kea-dhcp6 took kea-dhcp4 off the host and reported success. Build 28 asks dpkg what is installed, asks for the package of the
+# family the host already runs at the version it runs, asks apt what that would do before it does anything, and installs only when apt would remove nothing
+# and change nothing that is installed. It also stops where dpkg has unfinished work (apt would finish it on the way, and that can restart a DHCP daemon
+# nobody asked about), and where the distribution's package would take over the configuration file of an ISC daemon that was removed from this host. Every name apt is given comes from the table below; a version comes from dpkg's own answer and is checked for shape.
+
+#: family -> the package that every Kea package of the family depends on (`common`), and the package that carries each daemon
+_KEA_PACKAGES = {
+    "isc": {"common": "isc-kea-common", "dhcp4": "isc-kea-dhcp4", "dhcp6": "isc-kea-dhcp6", "d2": "isc-kea-dhcp-ddns"},
+    "distribution": {"common": "kea-common", "dhcp4": "kea-dhcp4-server", "dhcp6": "kea-dhcp6-server", "d2": "kea-dhcp-ddns-server"},
+}
+#: where a Kea package of either family puts its daemon; the file's owner is not judged here (ISC's is `_kea:_kea` 0750), only that it is there
+_PACKAGE_BIN_DIRS = ("/usr/sbin", "/usr/bin")
+_PACKAGE_CONF_DIR = "/etc/kea"
+_WAY_BACK_SECTION = "An Install of 7.4.3 or earlier removed ISC's Kea and DHCP stopped"
+_DEB_VERSION_RE = re.compile(r"[0-9][0-9A-Za-z.+~:-]{0,127}")  # used with fullmatch: what may follow `=` on apt's command line
+_DPKG_QUERY_FORMAT = "${Package}\\t${Status}\\t${Version}\\n"  # dpkg-query turns `\t` and `\n` into the characters itself
+_DPKG_TIMEOUT_S = 30.0
+_APT_UPDATE_TIMEOUT_S = 180.0  # a question to the network; stopping it changes no package
+_APT_PLAN_TIMEOUT_S = 120.0  # the dry run; it changes nothing. The install itself has NO timeout: a dpkg stopped half way is a broken host
+_APT_ENV = {**_CLEAN_ENV, "DEBIAN_FRONTEND": "noninteractive", "LC_ALL": "C", "LANG": "C"}
+_APT_INST_RE = re.compile(r"Inst (\S+) (?:\[([^\]]*)\] )?\((\S+)")
+_APT_REMV_RE = re.compile(r"(?:Remv|Purg) (\S+)")
+_APT_CONF_RE = re.compile(r"Conf (\S+)")
+_APT_UNFINISHED_RE = re.compile(r"(\d+) not fully installed or removed\.")
+#: the host's own apt settings (/etc/apt/apt.conf.d) can hide the lines read here (`quiet "2"`) or word them differently (`APT::Output-Version "30"`)
+_APT_READABLE = ("-o", "quiet=0", "-o", "APT::Output-Version=0")
+#: with `APT::Get::AutomaticRemove "true"` in those settings apt refuses every line that carries --no-remove, also where nothing would be removed
+_APT_KEEP = ("-o", "APT::Get::AutomaticRemove=false")
+# (Q291, A6-3) A configuration file that is on the host stays, whatever the host's own dpkg settings say. --force-confold alone does not do that: where
+# /etc/dpkg/dpkg.cfg.d (or apt's Dpkg::Options) has force-confnew, dpkg takes the packaged file. --refuse-confnew takes that word back first.
+_DPKG_KEEP = ("-o", "Dpkg::Options::=--refuse-confnew", "-o", "Dpkg::Options::=--force-confold")
+_APT_COUNT_RE = re.compile(
+    r"(\d+) upgraded, (\d+) newly installed, (?:(\d+) reinstalled, )?(?:(\d+) downgraded, )?(\d+) to remove and \d+ not upgraded\."
+)
+
+
+def _dpkg_installed(text, names):
+    """dpkg-query's own answer (`_DPKG_QUERY_FORMAT`) -> `{name: version}` of the packages that ARE installed: the state word of `${Status}` is `installed` and
+    its error word is `ok`, whatever the selection word says (a package on hold reads `hold ok installed`, and it is installed). A package that was removed
+    with its settings kept (`deinstall ok config-files`), one that is half installed and one dpkg does not know are not installed. None when a line is not in
+    the form that was asked for: an answer that cannot be read is no answer, never "nothing is installed"."""
+    out = {}
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        parts = line.split("\t")
+        if len(parts) != 3 or parts[0] not in names:
+            return None
+        words = parts[1].split()
+        if len(words) != 3:
+            return None
+        if words[1] == "ok" and words[2] == "installed":
+            if not _DEB_VERSION_RE.fullmatch(parts[2]):
+                return None
+            out[parts[0]] = parts[2]
+    return out
+
+
+def _dpkg_not_installed(text):
+    """The same answer -> `{name: status}` of the packages dpkg knows and does not call installed (`deinstall ok config-files`, `install ok unpacked`)."""
+    rows = [line.split("\t") for line in text.splitlines() if line.strip()]
+    return {row[0]: row[1] for row in rows if row[1].split()[1:] != ["ok", "installed"]}
+
+
+def _unfinished(status):
+    """dpkg has work left on this package: it is neither installed, nor removed with its settings kept, nor absent."""
+    return status.split()[1:] not in (["ok", "installed"], ["ok", "config-files"], ["ok", "not-installed"])
+
+
+def _kea_packages_installed():
+    """`({name: version}, {name: status}, "")` for the Kea packages of both families: the ones dpkg says are installed, and the ones it knows in any
+    other state. `(None, {}, why)` when dpkg could not be asked or read."""
+    names = [name for family in _KEA_PACKAGES.values() for name in family.values()]
+    binary = _find_bin("dpkg-query")
+    if binary is None:
+        return None, {}, "dpkg-query was not found under the helper's fixed directories"
+    try:
+        proc = subprocess.run(  # nosec B603
+            [binary, "-W", "-f", _DPKG_QUERY_FORMAT, *names], capture_output=True, text=True, env=_APT_ENV, timeout=_DPKG_TIMEOUT_S
+        )
+    except subprocess.TimeoutExpired:
+        return None, {}, f"dpkg-query did not answer in {int(_DPKG_TIMEOUT_S)} s"
+    except OSError as e:
+        return None, {}, f"dpkg-query could not be run: {e}"
+    # 1 is dpkg-query's "a name you asked for is not known here", with the known ones still printed; anything else is a failure
+    if proc.returncode not in (0, 1):
+        said = " ".join((proc.stderr or proc.stdout or "").split())[:300]
+        return None, {}, f"dpkg-query exited {proc.returncode}: {said}"
+    installed = _dpkg_installed(proc.stdout or "", names)
+    if installed is None:
+        return None, {}, "dpkg-query's answer was not in the form the helper asked for"
+    return installed, _dpkg_not_installed(proc.stdout or ""), ""
+
+
+def _install_plan(service, installed, known=None):
+    """What to ask apt for, from dpkg's own answer: `{"family", "package", "target", "version", "already"}`, or `{"refuse": why}`, with `"result"` where
+    the refusal is not "could not tell".
+
+    The family is the one the host already runs: ISC's where a package of ISC's is installed, the distribution's where one of the distribution's is, and the
+    distribution's (as every earlier build asked) where no Kea package is installed at all. On a host that has Kea, the package is asked for at EXACTLY the
+    version of the family's common package (`name=version`), so that apt has no reason to upgrade what runs.
+
+    `known` is what dpkg knows and does not call installed. ISC's package of the daemon asked for, removed with its configuration file kept, on a host that
+    runs the distribution's Kea, is the host an Install of a build up to 27 left behind on Ubuntu 26.04: the distribution's package would take over
+    ISC's file, start on it or fail on it, and delete it when it is purged. Which Kea belongs there is a person's answer."""
+    families = [f for f, names in _KEA_PACKAGES.items() if any(n in installed for n in names.values())]
+    if len(families) > 1:
+        both = ", ".join(sorted(installed))
+        return {"refuse": f"packages of ISC's Kea and of the distribution's Kea are both installed on this host ({both}), so the helper cannot tell which to add to"}
+    family = families[0] if families else "distribution"
+    package = _KEA_PACKAGES[family][service]
+    isc = _KEA_PACKAGES["isc"][service]
+    if families == ["distribution"] and package not in installed and (known or {}).get(isc, "").endswith(" config-files"):
+        have = ", ".join(sorted(installed))
+        return {
+            "result": "refused",
+            "refuse": f"{isc} was removed from this host and its configuration file /etc/kea/{_SERVICE_BINARY[service]}.conf was kept, and the distribution's "
+            f"Kea ({have}) is installed. {package} would take that file over. If an Install by Jen 7.4.3 or earlier removed ISC's Kea here, "
+            f"docs/troubleshooting.md has the way back: \"{_WAY_BACK_SECTION}\". If this host is meant to run the distribution's Kea, keep a copy of "
+            f"the file and install {package} by hand (Admin Guide, \"Build 28\")",
+        }
+    plan = {"family": family, "package": package, "target": package, "version": installed.get(package, ""), "already": package in installed}
+    if families and not plan["already"]:
+        common = _KEA_PACKAGES[family]["common"]
+        version = installed.get(common)
+        if version is None:
+            have = ", ".join(sorted(installed))
+            return {"refuse": f"{common} is not installed although {have} is, so the helper cannot tell which version of {package} belongs beside it"}
+        plan["target"] = f"{package}={version}"
+        plan["version"] = version
+    return plan
+
+
+def _apt_plan(text):
+    """apt's own simulation (`apt-get -s install`, `LC_ALL=C`) -> `{"install": [name], "change": ["name (old to new)"], "remove": [name],
+    "finish": [name], "unfinished": count}`: the packages apt would newly install, the INSTALLED packages it would upgrade, downgrade or reinstall, the
+    packages it would remove, and the packages it would only configure (dpkg unpacked them earlier and did not finish), with apt's own count of those.
+    None when the text cannot be read: it has no summary line, or the summary's counts are not the counts of its own `Inst` and `Remv` lines. Two
+    readings that disagree are no answer."""
+    install, change, remove, configure, counts, unfinished = [], [], [], [], None, 0
+    for line in text.splitlines():
+        m = _APT_INST_RE.match(line)
+        if m:
+            if m.group(2) is None:
+                install.append(m.group(1))
+            else:
+                change.append(f"{m.group(1)} ({m.group(2)} to {m.group(3)})")
+            continue
+        m = _APT_REMV_RE.match(line)
+        if m:
+            remove.append(m.group(1))
+            continue
+        m = _APT_CONF_RE.match(line)
+        if m:
+            configure.append(m.group(1))
+            continue
+        m = _APT_UNFINISHED_RE.match(line)
+        if m:
+            unfinished = int(m.group(1))
+            continue
+        m = _APT_COUNT_RE.match(line)
+        if m:
+            if counts is not None:
+                return None
+            counts = [int(g or 0) for g in m.groups()]
+    if counts is None:
+        return None
+    upgraded, newly, reinstalled, downgraded, removing = counts
+    if (upgraded + reinstalled + downgraded, newly, removing) != (len(change), len(install), len(remove)):
+        return None
+    unpacked_now = set(install) | {entry.split(" ", 1)[0] for entry in change}
+    finish = [name for name in configure if name not in unpacked_now]
+    return {"install": install, "change": change, "remove": remove, "finish": finish, "unfinished": unfinished}
+
+
+def _apt_said(text, limit=6):
+    """apt's own words for a person: its `E:` and `W:` lines and the unmet dependencies above them, else its last lines."""
+    lines = [ln.rstrip() for ln in (text or "").splitlines() if ln.strip()]
+    said = [ln for ln in lines if re.match(r"(E:|W:| \S+ : )", ln)]
+    return "\n".join((said or lines)[-limit:])
+
+
+def _kea_binary_there(service):
+    name = _SERVICE_BINARY[service]
+    return any(os.path.isfile(os.path.join(d, name)) for d in _PACKAGE_BIN_DIRS)
+
+
+def _kea_processes():
+    """`{binary name: sorted pids}` of every Kea daemon that runs on this host now (None for one that could not be looked for)."""
+    out = {}
+    for service in _ALLOWED_SERVICES:
+        pids = _daemon_pids(service)
+        out[_SERVICE_BINARY[service]] = None if pids is None else sorted(pids)
+    return out
+
+
+def _install_reply(ok, result, detail, plan=None, **more):
+    """One answer shape for every end of `install-package`. `output` is what Jen up to 7.4.3 shows; `result` is what Jen reads from 7.4.4 on."""
+    reply = {"ok": ok, "result": result, "detail": detail, "output": detail}
+    if not ok:
+        reply["error"] = result
+    if plan and "package" in plan:
+        reply.update({"family": plan["family"], "package": plan["package"], "version": plan.get("version") or ""})
+    reply.update(more)
+    return reply
+
+
+def _finish_first(packages):
+    return (
+        f"dpkg has unfinished work on this host: {', '.join(packages)}. apt would finish it together with this install, and that can restart a DHCP daemon "
+        "nobody asked about, so nothing was installed. Finish it yourself (sudo dpkg --configure -a; sudo dpkg --audit names what is left), "
+        "at a time when a restart of Kea on this host is all right, and press Install again"
+    )
+
+
 def op_install_package(payload):
+    """Install the package of one Kea daemon beside the Kea that is there. Nothing that is installed is removed, upgraded or downgraded: where apt would do
+    any of that, or cannot say, nothing is installed and the answer says what apt said. `result` is `installed`, `already-installed`, `refused` (apt would
+    remove or change something, dpkg has unfinished work, or ISC's removed daemon left its file on a host that runs the distribution's Kea), `unreadable`
+    (dpkg or apt gave no answer the helper can read), `failed` (apt's own run failed) or `broken` (dpkg and the file system disagree)."""
     service = payload.get("service")
     if not _valid_service(service):
         return {"ok": False, "error": "not-allowed"}, None
-    package = f"kea-{_SERVICE_UNIT_FAM.get(service, 'dhcp6')}-server"
-    apt_env = {**_CLEAN_ENV, "DEBIAN_FRONTEND": "noninteractive"}
-    out = []
-    ok = True
-    for args in (["update", "-qq"], ["install", "-y", package]):
-        binary = _find_bin("apt-get")
-        if binary is None:
-            return {"ok": False, "output": "apt-get not found under _BIN_DIRS"}, package
-        try:
-            proc = subprocess.run([binary, *args], capture_output=True, text=True, env=apt_env)  # nosec B603
-        except OSError as e:
-            return {"ok": False, "output": str(e)}, package
-        out.append((proc.stdout or "") + (proc.stderr or ""))
-        if proc.returncode != 0:
-            ok = False
-            break
-    tail = "\n".join("".join(out).strip().splitlines()[-15:])
-    return {"ok": ok, "output": tail}, package
+    binary_name = _SERVICE_BINARY[service]
+    installed, known, why = _kea_packages_installed()
+    if installed is None:
+        return _install_reply(False, "unreadable", f"{why}; nothing was run"), None
+    plan = _install_plan(service, installed, known)
+    halfway = [f"{name} ({status})" for name, status in sorted(known.items()) if _unfinished(status)]
+    if halfway and not plan.get("already") and plan.get("result") != "refused":  # the way back is the answer there, and not `dpkg --configure -a`
+        return _install_reply(False, "refused", _finish_first(halfway)), None
+    if "refuse" in plan:
+        return _install_reply(False, plan.get("result", "unreadable"), f"{plan['refuse']}; nothing was run"), None
+    package, target = plan["package"], plan["target"]
+    if plan["already"]:
+        if not _kea_binary_there(service):
+            detail = f"dpkg says {package} {plan['version']} is installed and {binary_name} is in neither of {', '.join(_PACKAGE_BIN_DIRS)}; nothing was run"
+            return _install_reply(False, "broken", detail, plan), package
+        return _install_reply(True, "already-installed", f"{package} {plan['version']} is already installed; nothing was run", plan), package
+
+    apt = _find_bin("apt-get")
+    if apt is None:
+        return _install_reply(False, "unreadable", "apt-get was not found under the helper's fixed directories; nothing was run", plan), package
+    try:
+        update = subprocess.run([apt, "update", "-qq"], capture_output=True, text=True, env=_APT_ENV, timeout=_APT_UPDATE_TIMEOUT_S)  # nosec B603
+    except subprocess.TimeoutExpired:
+        detail = f"apt-get update did not finish in {int(_APT_UPDATE_TIMEOUT_S)} s and was stopped; nothing was installed"
+        return _install_reply(False, "unreadable", detail, plan), package
+    except OSError as e:
+        return _install_reply(False, "unreadable", f"apt-get could not be run ({e}); nothing was installed", plan), package
+    if update.returncode != 0:
+        said = _apt_said((update.stdout or "") + (update.stderr or ""))
+        return _install_reply(False, "unreadable", f"apt-get update failed, so apt was not asked to install anything:\n{said}", plan), package
+
+    # apt is asked first. The dry run carries no --no-remove, so that apt NAMES what it would remove; the real line below carries it.
+    try:
+        dry = subprocess.run([apt, "-s", "install", "-y", *_APT_READABLE, *_APT_KEEP, target], capture_output=True, text=True, env=_APT_ENV, timeout=_APT_PLAN_TIMEOUT_S)  # nosec B603
+    except subprocess.TimeoutExpired:
+        detail = f"apt's dry run of installing {target} did not finish in {int(_APT_PLAN_TIMEOUT_S)} s and was stopped; nothing was installed"
+        return _install_reply(False, "unreadable", detail, plan), package
+    except OSError as e:
+        return _install_reply(False, "unreadable", f"apt-get could not be run ({e}); nothing was installed", plan), package
+    dry_text = (dry.stdout or "") + (dry.stderr or "")
+    if dry.returncode != 0:
+        detail = f"apt could not say what installing {target} would do, so nothing was installed. apt-get -s install {target}:\n{_apt_said(dry_text)}"
+        return _install_reply(False, "unreadable", detail, plan), package
+    would = _apt_plan(dry_text)
+    if would is not None and (would["finish"] or would["unfinished"]):
+        return _install_reply(False, "refused", _finish_first(would["finish"] or [f"{would['unfinished']} not named by apt"]), plan), package
+    if would is None or package not in would["install"]:
+        lacks = "no summary line, or one that does not fit its own lines" if would is None else f"no line that installs {package}"
+        detail = (
+            f"the helper could not read apt's dry run of installing {target} as an install of {package}, so nothing was installed: the answer has {lacks}. "
+            f"A setting under /etc/apt/apt.conf.d that changes what apt prints can do that. apt said:\n{_apt_said(dry_text)}"
+        )
+        return _install_reply(False, "unreadable", detail, plan, apt=_apt_said(dry_text)), package
+    if would["remove"] or would["change"]:
+        parts = []
+        if would["remove"]:
+            parts.append("apt would remove " + ", ".join(would["remove"]))
+        if would["change"]:
+            parts.append("apt would change " + ", ".join(would["change"]))
+        detail = f"nothing was installed: to install {target}, {' and '.join(parts)}"
+        return _install_reply(False, "refused", detail, plan, would_remove=would["remove"], would_change=would["change"]), package
+
+    before = _kea_processes()
+    # --no-remove once more: the packages of the host can change between the dry run and this line. _DPKG_KEEP: a Kea configuration file that is
+    # already on the host stays as it is, and dpkg has no question to ask a terminal that is not there.
+    try:
+        proc = subprocess.run(  # nosec B603
+            [apt, "install", "-y", "--no-remove", *_APT_KEEP, *_DPKG_KEEP, target], capture_output=True, text=True, env=_APT_ENV
+        )
+    except OSError as e:
+        return _install_reply(False, "failed", f"apt-get could not be run ({e}); nothing was installed", plan), package
+    real_text = (proc.stdout or "") + (proc.stderr or "")
+    after_installed, _known, why = _kea_packages_installed()
+    there = after_installed is not None and package in after_installed
+    if proc.returncode != 0 or not there or not _kea_binary_there(service):
+        if after_installed is None:
+            state = f"dpkg could not be asked afterward ({why})"
+        elif not there:
+            state = f"dpkg says {package} is not installed"
+        else:
+            state = f"dpkg says {package} is installed" + ("" if _kea_binary_there(service) else f" and {binary_name} is not there")
+        detail = f"apt-get install {target} exited {proc.returncode}; {state}. apt:\n{_apt_said(real_text)}"
+        return _install_reply(False, "failed", detail, plan), package
+    plan["version"] = after_installed[package]
+    after = _kea_processes()
+    changed = [
+        f"{name} (process {', '.join(map(str, pids))} before, {', '.join(map(str, after.get(name) or [])) or 'none'} after)"
+        for name, pids in sorted(before.items())
+        if pids and after.get(name) is not None and after.get(name) != pids
+    ]
+    unit = _resolve_unit(service)
+    unit_state = _unit_state(unit) if unit else "unknown"
+    detail = f"installed {package} {plan['version']}; apt removed nothing and changed no installed package"
+    # A file that was deleted while a Kea package was there stays deleted (dpkg). The unit says `active` for the moment such a daemon needs to find that out.
+    conf = f"{_PACKAGE_CONF_DIR}/{binary_name}.conf"
+    conf_there = os.path.isfile(conf)
+    if not conf_there:
+        detail += f". There is no {conf} on this host (a file that was deleted is not put back), so this daemon does not run until there is one"
+    return _install_reply(
+        True, "installed", detail, plan, config_there=conf_there, also_installed=[n for n in would["install"] if n != package], unit=unit or "", unit_state=unit_state, processes_changed=changed
+    ), package
 
 
 def _pem_ok(name, body):
@@ -2205,6 +2691,7 @@ def _file_log_path(config, service="dhcp4"):
     entry = _logger_entry(config, service) or {}
     for option in entry.get("output-options") or []:
         out = option.get("output") if isinstance(option, dict) else None
+        out = _kea_path(out) if isinstance(out, str) else None
         if _allowed_log_path(out):
             return out
     return None
@@ -2256,7 +2743,7 @@ def _read_credential(directory, name, strict=False, service="dhcp4"):
         return None
     try:
         try:
-            fd = os.open(name, _READ_FLAGS, dir_fd=dir_fd)
+            fd = os.open(_kea_path(name), _READ_FLAGS, dir_fd=dir_fd)
         except OSError:
             return None
         try:
@@ -2335,6 +2822,7 @@ def _control_socket(config, strict=False, service="dhcp4"):
     for entry in entries:
         name = entry.get("socket-name")
         if str(entry.get("socket-type") or "").lower() == "unix" and isinstance(name, str) and name.startswith("/"):
+            name = _kea_path(name)
             if _socket_path_ok(name):
                 return ("unix", name), ""
             notes.append(_NOTE_UNIX_WALL)
@@ -2364,11 +2852,11 @@ def _inv_socket(service, config):
     return _control_socket(config, service=service)
 
 
-def _ask_daemon(sock_spec, command):
+def _ask_daemon(sock_spec, command, arguments=None):
     """One command to the daemon's own control socket -> the reply dict, or None (no socket, refused, timeout, not JSON, not an object). Never raises. The reply is read until it parses as
     JSON (Kea may keep the connection open), bounded by `_SOCKET_WAIT_S` and `_SOCKET_READ_MAX`; a list reply (the Control Agent's wrapping) is unwrapped."""
     kind, where = sock_spec
-    body = json.dumps({"command": command}).encode("utf-8")
+    body = json.dumps({"command": command} if arguments is None else {"command": command, "arguments": arguments}).encode("utf-8")
     s = None
     try:
         if kind == "unix":
@@ -2424,13 +2912,22 @@ def _daemon_logger_now(sock_spec, service="dhcp4"):
     """What the RUNNING daemon of `service` says its root logger is (kea-dhcp4's `kea-dhcp4` in `Dhcp4`; kea-dhcp6's `kea-dhcp6` in `Dhcp6`: an answer without the service's own section is
     not an answer, so a socket that turned out to be the other daemon's can never verify): {"present", "severity", "debuglevel", "marker"} - the port of Jen's `daemon_logger` - or None when it could not be asked.
     None is "could not see", never "restored"."""
+    section = _daemon_section(sock_spec, service)
+    return None if section is None else _logger_in(section, service)
+
+
+def _daemon_section(sock_spec, service="dhcp4"):
+    """The daemon's own section of ONE `config-get`, or None when it could not be asked."""
     reply = _ask_daemon(sock_spec, "config-get")
     if reply is None or reply.get("result") != 0:
         return None
     arguments = reply.get("arguments")
     section = arguments.get(_INV_SECTIONS[service]) if isinstance(arguments, dict) else None
-    if not isinstance(section, dict):
-        return None
+    return section if isinstance(section, dict) else None
+
+
+def _logger_in(section, service="dhcp4"):
+    """`_daemon_logger_now` of a section that has been read."""
     loggers = section.get("loggers")
     loggers = [] if loggers is None else loggers
     if not isinstance(loggers, list):
@@ -2448,6 +2945,131 @@ def _inv_logger_now(service, sock_spec):
     if service == "dhcp4":
         return _daemon_logger_now(sock_spec)
     return _daemon_logger_now(sock_spec, service)
+
+
+def _whole(value):
+    """A whole number of seconds (or a process id) from Kea's answer or from a state file, as `config-loaded` takes one: no bool, not below zero, not past all sense."""
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 4_000_000_000
+
+
+# build 28 (Q291): the statistic whose own time names a commit below the second. `CfgMgr::commit()` takes the statistics of every subnet away and sets them again, so this one has a new
+# microsecond after every commit and after nothing else that leaves the configuration alone (`statistic-reset` moves it too: the name is then of no commit, and nothing is recorded)
+_STAT_TOTALS = {"dhcp4": ("subnet4", "total-addresses"), "dhcp6": ("subnet6", "total-nas")}
+_STAT_NAME_RE = re.compile(r"subnet\[[1-9][0-9]{0,9}\]\.total-(?:addresses|nas)")
+_STAT_TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?")
+_COMPLETE_IDS = {"dhcp4": ("DHCP4_CONFIG_COMPLETE",), "dhcp6": ("DHCP6_CONFIG_COMPLETE",)}
+# Kea's subnet commands (`subnet4-update` and its like) change the running configuration and set the statistics again with NO commit: the statistic's time is then not a commit's
+_SUBNET_CMDS_RE = re.compile(r"\bSUBNET_CMDS_(?:SUBNET|NETWORK)_")
+
+
+def _stat_view(stat_said):
+    """`{"name", "time"}` of the statistic in a `commit`, or None when it is not one: Kea's own words for both, as Kea wrote them."""
+    if not isinstance(stat_said, dict):
+        return None
+    name, when = stat_said.get("name"), stat_said.get("time")
+    if not isinstance(name, str) or not _STAT_NAME_RE.fullmatch(name) or not isinstance(when, str) or not _STAT_TIME_RE.fullmatch(when):
+        return None
+    return {"name": name, "time": when}
+
+
+def _commit_view(commit):
+    """The `commit` of a state as it may be shown: its four whole numbers and its statistic, or `"author": False` in the statistic's place, or None. A record with another shape there loses
+    that key and nothing else: it is display to the restore."""
+    keys = ("pid", "uptime", "reload", "now")
+    if not isinstance(commit, dict) or not all(_whole(commit.get(k)) for k in keys):
+        return None
+    numbers = {k: commit[k] for k in keys}
+    if "stat" not in commit:
+        return dict(numbers, author=False) if commit.get("author") is False else None
+    said = _stat_view(commit["stat"])
+    return None if said is None else dict(numbers, stat=said)
+
+
+def _lowest_stat(service, config):
+    """The name of the statistic of the lowest subnet id in the FILE (its own list and every shared network's), or None: a file with no subnet has none."""
+    key, total = _STAT_TOTALS[service]
+    section = config.get(_INV_SECTIONS[service]) if isinstance(config, dict) else None
+    if not isinstance(section, dict):
+        return None
+    networks = section.get("shared-networks")
+    holders = [section, *(n for n in (networks if isinstance(networks, list) else []) if isinstance(n, dict))]
+    subnets = [s for h in holders for s in (h.get(key) if isinstance(h.get(key), list) else [])]
+    ids = [s["id"] for s in subnets if isinstance(s, dict) and _whole(s.get("id")) and s["id"] > 0]
+    return f"subnet[{min(ids)}].{total}" if ids else None
+
+
+def _loggers_of(section):
+    """What decides whether, where and when a line of Kea's log is written, for every logger of a configuration section: its name, severity (Kea's default INFO), and each output with its
+    pattern and whether it is flushed at once. Sorted, so two sections that say the same compare equal. None when it is not a list of loggers."""
+    loggers = section.get("loggers") if isinstance(section, dict) else None
+    loggers = [] if loggers is None else loggers
+    if not isinstance(loggers, list) or not all(isinstance(x, dict) for x in loggers):
+        return None
+    shown = []
+    for entry in loggers:
+        outputs = entry.get("output-options", entry.get("output_options")) or []
+        if not isinstance(outputs, list) or not all(isinstance(o, dict) for o in outputs):
+            return None
+        said = [[str(o.get("output")), str(o.get("pattern") or ""), o.get("flush") is not False] for o in outputs]
+        shown.append([str(entry.get("name")), str(entry.get("severity") or "INFO").upper(), sorted(said)])
+    return sorted(shown)
+
+
+def _completions_are_written(service, loggers, path):
+    """Does a daemon with these `loggers` write each completion line to `path`, at once? The line is Kea's INFO message of its own logger (`kea-dhcp4.dhcp4`), which an entry of that name
+    governs and the root logger's otherwise. An output that is not flushed holds lines back, and then no count of them says anything."""
+    root = _INV_LOGGERS[service]
+    by_name = {name: (severity, outputs) for name, severity, outputs in loggers}
+    # Kea takes two entries of one name, and writes by the first of two of the root logger and by the last of two of another (3.0.5, 3.2.1, 3.3.4): no count of either file says anything
+    if len(by_name) != len(loggers) or root not in by_name:
+        return False
+    severity, outputs = by_name.get(f"{root}.{service}", by_name[root])
+    outputs = outputs or by_name[root][1]
+    return severity in ("INFO", "DEBUG") and any(out == path and flushed for out, _pattern, flushed in outputs)
+
+
+def _commit_of_the_reload(service, sock_spec, file_entry, config, cursor):
+    """Build 28 (Q291): WHICH commit the reload just seen was, for the caller that would record it: `{"pid", "uptime", "reload", "now", "stat": {"name", "time"}}`; the four numbers with
+    `"author": False` instead of `stat` where nobody can say that the reload was the only configuration Kea took; or None. Only the one who made the reload can say it: whoever reads the
+    daemon later may read another program's commit. Asked at once after `_await_reload`, on the same socket, in this order:
+
+    1. `status-get`: Kea's own number of its last commit, a whole second (`now` is read BEFORE it, as in `config-loaded`);
+    2. `statistic-get` of one statistic Kea sets at every commit: its own time, in microseconds, is the IDENTITY of that commit;
+    3. the completion lines in Kea's log since before the signal: exactly ONE, or the commit is not known to be this helper's (AUTHORSHIP). Kea writes the line before it commits
+       (`configureDhcp4Server` before `CfgMgr::commit()`), so a commit that (2) can show has its line in the log already: more than one is another program's too, none is a level that hides it;
+    4. `config-get`: the daemon still shows the file's logger, or nothing at all is said; and its loggers are the file's, all of them. Kea writes the line through the loggers of the
+       configuration that is COMING, so another program could have given a configuration that hides its own.
+
+    `"author": False` (a log in no file, a level that hides the line, a line that may be lost, a second configuration, a subnet command of Kea's: `completions`, a file with no subnet, a
+    statistic that did not come) still says one thing: the daemon has read this file, at this commit or before it. The restore is done either way."""
+    name = _lowest_stat(service, config)
+    loggers = _loggers_of(config.get(_INV_SECTIONS[service]) if isinstance(config, dict) else None)
+    countable = name is not None and cursor is not None and loggers is not None and _completions_are_written(service, loggers, cursor.path)
+    now = int(time.time())
+    reply = _ask_daemon(sock_spec, "status-get")
+    if reply is None or isinstance(reply.get("result"), bool) or reply.get("result") != 0 or not isinstance(reply.get("arguments"), dict):
+        return None
+    commit = dict({k: reply["arguments"].get(k) for k in ("pid", "uptime", "reload")}, now=now, author=False)
+    when = _stat_time_now(sock_spec, name) if countable else None
+    alone = when is not None and cursor.completions(_COMPLETE_IDS[service]) == 1
+    section = _daemon_section(sock_spec, service)
+    if section is None or not _daemon_matches(_logger_in(section, service), file_entry):
+        return None
+    if alone and _loggers_of(section) == loggers:
+        del commit["author"]
+        commit["stat"] = {"name": name, "time": when}
+    return _commit_view(commit)
+
+
+def _stat_time_now(sock_spec, name):
+    """When Kea last set the statistic `name` (its newest sample's own time, as Kea wrote it), or None when it did not say."""
+    reply = _ask_daemon(sock_spec, "statistic-get", {"name": name})
+    if reply is None or isinstance(reply.get("result"), bool) or reply.get("result") != 0 or not isinstance(reply.get("arguments"), dict):
+        return None
+    samples = reply["arguments"].get(name)
+    newest = samples[0] if isinstance(samples, list) and samples else None
+    said = _stat_view({"name": name, "time": newest[1]}) if isinstance(newest, list) and len(newest) == 2 else None
+    return None if said is None else said["time"]
 
 
 def _daemon_matches(seen, file_entry):
@@ -2475,6 +3097,7 @@ class _LogCursor:
 
     def __init__(self, path):
         self.path, self.scanned, self.exhausted, self.partial = path, 0, False, b""
+        self.lines, self.gap = [], False  # (build 28) every line given so far, for `completions`; and whether some may have been missed
         st = self._stat(path)
         self.usable = st is not None
         self.ident = (st.st_dev, st.st_ino) if st else None
@@ -2514,7 +3137,26 @@ class _LogCursor:
             self.partial = b""
         return [p.decode("utf-8", "replace").rstrip("\r") for p in pieces]
 
+    def completions(self, ids):
+        """(build 28) How many lines since the cursor was made carry one of `ids`, or None when they cannot be counted: the log cannot be read, was truncated, was rotated away more than
+        once, is past the bound, or ends in a line that is not finished; and None when one of Kea's subnet commands is among them. A line that was missed must never read as a line that was
+        not written."""
+        if self.new_lines() is None or self.exhausted or self.gap or self.partial:
+            return None
+        if any(_SUBNET_CMDS_RE.search(line) for line in self.lines):
+            return None
+        return sum(1 for line in self.lines if _find_id([line], ids))
+
     def new_lines(self):
+        """`_new_lines`, kept for `completions`."""
+        lines = self._new_lines()
+        if lines is None:
+            self.gap = True
+        else:
+            self.lines += [x for x in lines if "_CONFIG_COMPLETE" in x or "SUBNET_CMDS_" in x]
+        return lines
+
+    def _new_lines(self):
         """The lines written since the last call (all of them, in as many reads as it takes). None when the log cannot be read. Once `_LOG_SCAN_MAX` bytes have been scanned `exhausted`
         is True and nothing more is returned: the verification is then unconfirmed, never guessed."""
         if self.exhausted:
@@ -2527,10 +3169,14 @@ class _LogCursor:
             # rotated by rename (logrotate; Kea's own maxsize/maxver): the file we were reading is now `<path>.1` - finish it from where we were, then the new file from its start
             old = self._stat(self.path + ".1")
             rest = b""
-            if old is not None and (old.st_dev, old.st_ino) == self.ident:
+            if old is None or (old.st_dev, old.st_ino) != self.ident:
+                self.gap = True  # (build 28) the file we were reading is not `.1`: what it had after our place is not read
+            else:
                 at = self.pos
                 while True:
                     chunk, n = self._read(self.path + ".1", at)
+                    if chunk is None:
+                        self.gap = True
                     if not chunk:
                         break
                     rest += chunk
@@ -2541,7 +3187,7 @@ class _LogCursor:
             self.ident, self.pos = (st.st_dev, st.st_ino), 0
         elif st.st_size < self.pos:
             lines += self._split(b"", final=True)
-            self.pos = 0  # truncated in place (copytruncate)
+            self.pos, self.gap = 0, True  # truncated in place (copytruncate): what was written between our last read and the cut is gone
         while True:
             chunk, n = self._read(self.path, self.pos)
             if chunk is None:
@@ -2611,9 +3257,11 @@ def _reload_daemon(service, state, config, patient=True):
     person changed since is verified too. The proof, in order: the running daemon's own `config-get` shows the file's logger; Kea's completion id past the pre-signal position (only when no
     socket answered); after the ONE restart, a NEW active process. A daemon that already runs the file is accepted without a signal. Build 25: a daemon that is NOT RUNNING
     (`_not_running`) is left stopped - ("nothing", "not-running", None), nothing signalled and nothing started; and with `patient` False the one restart is not issued here: `_Later` is
-    raised instead, and the tick comes back for it when its other records have been worked."""
+    raised instead, and the tick comes back for it when its other records have been worked. Build 28: where a SIGHUP was sent and the daemon's own `config-get` proved it, the state
+    also says which commit of the daemon that reload was (`commit`: `_commit_of_the_reload`); after anything else it has no such key."""
     unit = _resolve_unit(service)
     state.pop("unit_state", None)
+    state.pop("commit", None)
 
     def left_stopped(unit_state):
         state["signalled"] = False  # nothing was sent: there is no daemon to send it to, and the helper does not start one
@@ -2661,9 +3309,13 @@ def _reload_daemon(service, state, config, patient=True):
         else:
             verdict, evidence, extra = _await_reload(sock, cursor, file_entry, service)
             if verdict == "ok":
+                if evidence == "config-get":
+                    commit = _commit_of_the_reload(service, sock, file_entry, config, cursor)
+                    if commit is not None:
+                        state["commit"] = commit
                 return "reload", evidence, None
             if verdict == "fail":
-                return None, None, f"Kea refused the restored config: {extra}"[:400]
+                return None, None, f"Kea refused the restored config: {without_values(extra, config)}"[:400]
             started = extra  # quoted below, never evidence
     note = f"; the reload started ({started.strip()[:160]}) and nothing shows it completed" if started else ""
     # (build 26) asked AGAIN, now, before the restart budget is touched: the first answer is as old as the wait for the SIGHUP, and a person may have stopped the daemon in it
@@ -2704,7 +3356,7 @@ def _reload_daemon(service, state, config, patient=True):
         # nothing: not the record's one restart. A start Kea refused IS the restart, and is said so below
         refused = _find_id(cursor.new_lines() or [], _inv_ids(service, "start_fail")) if cursor is not None else None
         if refused:
-            return None, None, f"restarted, but Kea refused the restored config: {refused}"[:400]
+            return None, None, f"restarted, but Kea refused the restored config: {without_values(refused, config)}"[:400]
         state["restarts"] -= 1
         with contextlib.suppress(OSError):
             _save_state(service, state)
@@ -2714,7 +3366,7 @@ def _reload_daemon(service, state, config, patient=True):
     if verdict == "ok":
         return "restart", evidence, None
     if verdict == "fail":
-        return None, None, f"restarted, but Kea refused the restored config: {extra}"[:400]
+        return None, None, f"restarted, but Kea refused the restored config: {without_values(extra, config)}"[:400]
     return None, None, "restarted, but neither Kea's own answer, its log nor a fresh active process shows the restored file running" + note
 
 
@@ -2761,7 +3413,7 @@ def _restore_locked(service, state, path, patient=True, due_only=False):
     state = fresh
     try:
         raw, st = _open_conf(path)
-        config = json.loads(raw.decode("utf-8"))
+        config = _kea_document(raw)
     except _ConfLink:
         return _restore_failed(service, state, "the config is a symlink or not a regular file: it is not followed")
     except (OSError, ValueError, RecursionError) as e:
@@ -2870,7 +3522,7 @@ def _arm_locked(state, path):
     service = state["service"]
     try:
         raw, _st = _open_conf(path)
-        config = json.loads(raw.decode("utf-8"))
+        config = _kea_document(raw)
     except _ConfLink:
         return {"ok": False, "error": "symlink", "path": path}, path
     except (OSError, ValueError, RecursionError):
@@ -2944,7 +3596,7 @@ def op_investigation_disarm(payload):
     if state["path"] != path:
         return {"ok": False, "error": "bad-state", "detail": "the state file is not one this helper wrote for this config"}, path
     if state.get("restored_at"):
-        return {"ok": True, "restored": False, "how": state.get("how") or "nothing", "detail": "already restored"}, path
+        return _with_commit({"ok": True, "restored": False, "how": state.get("how") or "nothing", "detail": "already restored"}, state), path
     ok, how, detail = _restore_state(service, state)
     if not ok:
         return {"ok": False, "error": "restore-failed", "detail": detail}, path
@@ -2961,7 +3613,15 @@ def op_investigation_disarm(payload):
             "unit_state": after.get("unit_state") if kind == "ok" else None,
             "detail": "the daemon was not running and was left stopped",
         }, path
-    return {"ok": True, "restored": True, "how": how, "signalled": signalled, "detail": ""}, path
+    return _with_commit({"ok": True, "restored": True, "how": how, "signalled": signalled, "detail": ""}, after if kind == "ok" else {}), path
+
+
+def _with_commit(reply, state):
+    """(build 28) `reply` with the `commit` of a restore that is done, where the record has one. Without one every reply is the keys build 27 sent."""
+    commit = _commit_view(state.get("commit")) if state.get("restored_at") else None
+    if commit is not None:
+        reply["commit"] = commit
+    return reply
 
 
 def _timer_status():
@@ -3015,7 +3675,7 @@ def _status_view(state):
     }
     if state.get("evidence") == _EVIDENCE_NOT_RUNNING and state.get("unit_state") in ("inactive", "failed"):
         view["unit_state"] = state["unit_state"]  # (build 25) only beside `not-running`: every other reply is the keys build 24 sent
-    return view
+    return _with_commit(view, state)
 
 
 def op_investigation_status(payload):
@@ -3060,7 +3720,7 @@ def _reverify(service, state, patient=True):
         return None
     try:
         raw, _st = _open_conf(state["path"])
-        config = json.loads(raw.decode("utf-8"))
+        config = _kea_document(raw)
     except (_ConfLink, OSError, ValueError, RecursionError):
         return None
     if not isinstance(config, dict):
@@ -3080,7 +3740,7 @@ def _reverify(service, state, patient=True):
         return None
     again = dict(state)
     again["re_restores"] = int(state.get("re_restores") or 0) + 1
-    for key in ("restored_at", "how", "evidence", "verified_by_build", "unit_state"):
+    for key in ("restored_at", "how", "evidence", "verified_by_build", "unit_state", "commit"):
         again.pop(key, None)
     again["restored_at"] = None
     try:

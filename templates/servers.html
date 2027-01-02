@@ -67,7 +67,7 @@
     {% endif %}
     {{ ca.detail }}
     {% if ca.category == 'config-restart-failed' and current_user.role in ('admin', 'superadmin') and (ca.service == 'dhcp4' or (ca.service == 'dhcp6' and ipv6_enabled)) %}
-    <form method="POST" action="/servers/restart/{{ ca.server_id }}" class="u-8a77e5" data-confirm="Restart kea-{{ ca.service }} on {{ ca.server_name or ("server " ~ ca.server_id) }}? DHCP will be briefly unavailable.">
+    <form method="POST" action="/servers/restart/{{ ca.server_id }}" class="u-8a77e5" data-confirm="Restart kea-{{ ca.service }} on {{ ca.server_name or ("server " ~ ca.server_id) }}? DHCP will be briefly unavailable. Kea then runs what its file says: a change another program made over Kea's API and did not write to the file is gone.">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="service" value="{{ ca.service }}">
         <button type="submit" class="btn btn-sm btn-secondary">Restart kea-{{ ca.service }}</button>
@@ -262,13 +262,13 @@
     {% if current_user.role in ('superadmin','admin') and s.server.ssh_host %}
     <div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         <form method="POST" action="/servers/restart/{{ s.server.id }}" class="u-cccfa4"
-              data-confirm="Restart Kea on {{ s.server.name }}? DHCP will be briefly unavailable."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              data-confirm="Restart Kea on {{ s.server.name }}? DHCP will be briefly unavailable. Kea then runs what its file says: a change another program made over Kea's API and did not write to the file is gone."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="btn btn-secondary">{{ icon("refresh-cw") }} Restart Kea</button>
         </form>
-        {% if history_allowed and (investigation_logging_enabled or investigation.get(s.server.id|string, {}).get("dhcp4")) %}<span class="form-hint">Investigation logging:</span> {{ investigation_controls(s.server, investigation.get(s.server.id|string, {}).get("dhcp4"), "servers") }}{% endif %}
+        {% if history_allowed and (investigation_logging_enabled or investigation.get(s.server.id|string, {}).get("dhcp4")) %}<span class="form-hint">Investigation logging:</span> {{ investigation_controls(s.server, investigation.get(s.server.id|string, {}).get("dhcp4"), "servers", box=ends_box) }}{% endif %}
         {#- (Q283) kea-dhcp6 of the same server: its own block, drawn while IPv6 is on in Jen (and the switch is, and the server has SSH and a kea-dhcp6 address) or while its session exists -#}
         {%- if history_allowed and (investigation.get(s.server.id|string, {}).get("dhcp6") or (investigation_logging_enabled and ipv6_enabled and s.server.ssh_host and s.server.api6_url)) %}
-        <span class="form-hint">Investigation logging (kea-dhcp6):</span> {{ investigation_controls(s.server, investigation.get(s.server.id|string, {}).get("dhcp6"), "servers", service="dhcp6") }}{% endif %}
+        <span class="form-hint">Investigation logging (kea-dhcp6):</span> {{ investigation_controls(s.server, investigation.get(s.server.id|string, {}).get("dhcp6"), "servers", service="dhcp6", box=ends_box) }}{% endif %}
         {% if history_allowed %}
         <a href="{{ url_for('servers.config_history', server_id=s.server.id) }}" class="btn btn-secondary">{{ icon("file-clock") }} Config history ({{ history_counts.get(s.server.id, 0) }})</a>
         {% endif %}
@@ -358,13 +358,13 @@
     {% if current_user.role in ('superadmin','admin') and s.server.ssh_host %}
     <div class="u-56f435">
         <form method="POST" action="/servers/restart/{{ s.server.id }}" class="u-cccfa4"
-              data-confirm="Restart Kea on {{ s.server.name }}?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              data-confirm="Restart Kea on {{ s.server.name }}? DHCP will be briefly unavailable. Kea then runs what its file says: a change another program made over Kea's API and did not write to the file is gone."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="btn btn-sm btn-secondary">{{ icon("refresh-cw") }} Restart</button>
         </form>
-        {% if history_allowed and (investigation_logging_enabled or investigation.get(s.server.id|string, {}).get("dhcp4")) %}<span class="form-hint">Investigation logging:</span> {{ investigation_controls(s.server, investigation.get(s.server.id|string, {}).get("dhcp4"), "servers") }}{% endif %}
+        {% if history_allowed and (investigation_logging_enabled or investigation.get(s.server.id|string, {}).get("dhcp4")) %}<span class="form-hint">Investigation logging:</span> {{ investigation_controls(s.server, investigation.get(s.server.id|string, {}).get("dhcp4"), "servers", box=ends_box) }}{% endif %}
         {#- (Q283) kea-dhcp6 of the same server: its own block, drawn while IPv6 is on in Jen (and the switch is, and the server has SSH and a kea-dhcp6 address) or while its session exists -#}
         {%- if history_allowed and (investigation.get(s.server.id|string, {}).get("dhcp6") or (investigation_logging_enabled and ipv6_enabled and s.server.ssh_host and s.server.api6_url)) %}
-        <span class="form-hint">Investigation logging (kea-dhcp6):</span> {{ investigation_controls(s.server, investigation.get(s.server.id|string, {}).get("dhcp6"), "servers", service="dhcp6") }}{% endif %}
+        <span class="form-hint">Investigation logging (kea-dhcp6):</span> {{ investigation_controls(s.server, investigation.get(s.server.id|string, {}).get("dhcp6"), "servers", service="dhcp6", box=ends_box) }}{% endif %}
         {% if history_allowed %}
         <a href="{{ url_for('servers.config_history', server_id=s.server.id) }}" class="btn btn-sm btn-secondary">{{ icon("file-clock") }} History ({{ history_counts.get(s.server.id, 0) }})</a>
         {% endif %}

@@ -460,7 +460,7 @@ class TestUnverifiedIsNotUndone:
         server["ssh_host"] = "10.0.0.9"
         self._file_reads(monkeypatch, fake, lambda f: (None, None))
         result, _c, _d = _apply(server)
-        assert result["ok"] and result["code"] == "ok" and "could not be read back" in result["note"]
+        assert result["ok"] and result["code"] == "ok" and result["note"] == api.FILE_NOT_READ_BACK.format(host="kea-a")
         assert not result.get("needs_hands") and not any(r["hash_kind"] == "raw" for r in store.rows)
 
         self._file_reads(monkeypatch, fake, lambda f: ({"Dhcp4": {"stale": True}}, "r" * 64))
@@ -1077,12 +1077,16 @@ class TestTheModuleIsTheOneSender:
         Q224 AJ2 asks THAT question both ways, of two renderings, through `mirrors` - its one caller is the rollback branch of `apply`.) Q290 (PN): the witness of what a daemon holds asks it
         too, in `_Witness._ask`, of the file as Kea would report it - a daemon that does not show what its file says did not start from that file, so the file says nothing of the bytes it
         holds. (Q290, PU) `file_once_settled`, the switch's question before it sends, asks it too and writes nothing on it. Four functions; `mirrors`, one."""
-        assert self._callers("file_in_daemon") == [
-            "kea_api_config:_ask",
-            "kea_api_config:apply",
-            "kea_api_config:file_once_settled",
-            "kea_api_config:file_proof",
-        ]
+        assert (
+            self._callers("file_in_daemon")
+            == [
+                "kea_api_config:_ask",
+                "kea_api_config:apply",
+                "kea_api_config:file_once_settled",
+                "kea_api_config:file_proof",
+                "kea_api_config:note_the_reload",  # (Q291, RE) a reload of Jen's is vouched only where the file is what the daemon shows
+            ]
+        )
         assert self._callers("mirrors") == ["kea_api_config:apply"]
 
     def test_file_proof_has_exactly_these_callers_and_fails_on_a_seventh(self):
@@ -1141,6 +1145,8 @@ class TestTheModuleIsTheOneSender:
             "jen.services.kea",
             "jen.services.kea_config_edit",  # (Q269, BR4) the ONE reading of a reservation's identifier as bytes; a pure module that opens nothing
             "jen.services.kea_host",
+            "jen.services.kea_only_running",  # (Q291, E26) what the running Kea has and its file does not; a pure module that reads recorded rows
+            "jen.services.kea_names",  # (Q291, B2-F9) both names of a key Kea renamed; a pure module that imports nothing of Jen
             "jen.services.kea_authoring",
             "jen.services.kea_tls",
             "jen.services.investigation_logging",  # the host's restore window (lazy: that module imports the change set)
@@ -1151,6 +1157,10 @@ class TestTheModuleIsTheOneSender:
             "jen.models.user",  # the stored probe is a settings row (lazy)
             "time",  # (Q284, S8) the monotonic clock of the wait between two settlements on one HA pair
             "jen.services.kea_changeset",  # (Q284, S8) `HA_RESTING_STATES`, the tree's one list of the states an HA member rests in (lazy: that module imports this one)
+            "jen.services.kea_readiness.NOT_A_BYTE_WAY_OUT",  # (Q291, CFG-027) a character Kea has no byte for is said before it is sent; the same pure module
+            "jen.services.kea_readiness.place_of_a_character",
+            "jen.services.kea_readiness.with_way_out",  # (Q291) the way out after Kea's refusal of a credential in clear text; a pure module that opens nothing (lazy)
+            "jen.services.kea_says.without_values",  # (Q291, C2-G1) Kea's refusal without the values of the document it refused; a pure module that opens nothing
             "jen.services.write_mode",  # (Q223, AH4) the label of the discard box, as the card prints it (lazy; a module of words with no imports of its own)
         }
         assert imported <= allowed, imported - allowed
@@ -1348,8 +1358,8 @@ class TestTheFirstDifferenceIsNamed:
         )
 
     def test_a_leaf_is_cut_to_sixty_characters(self):
-        file_cfg = {"Dhcp4": {"user-context": {"note": "x" * 200}}}
-        live = {"Dhcp4": {"user-context": {"note": "y" * 200}}}
+        file_cfg = {"Dhcp4": {"boot-file-name": "x" * 200}}
+        live = {"Dhcp4": {"boot-file-name": "y" * 200}}
         text = api.difference_text(file_cfg, live, "dhcp4")
         assert "x" * 60 not in text and "…" in text
 
@@ -2973,9 +2983,21 @@ class TestFileProofOrder:
         world_.start(world_.ad1_running(fake.running))
         return world_
 
-    KEYS = {"ok", "how", "sha256", "mtime", "loaded_at", "started_at", "where", "why"}
+    KEYS = {
+        "ok",
+        "how",
+        "sha256",
+        "mtime",
+        "loaded_at",
+        "started_at",
+        "where",
+        "why",
+        "loaded_since",
+        "status",
+        "document",
+    }
 
-    def test_the_eight_keys_and_the_values_of_a_loaded_file(self, w):
+    def test_the_eleven_keys_and_the_values_of_a_loaded_file(self, w):
         proof = api.file_proof(w.server, "dhcp4")
         assert set(proof) == self.KEYS and proof["ok"] and proof["how"] == "loaded"
         assert isinstance(proof["mtime"], int) and isinstance(proof["loaded_at"], int)
@@ -2990,6 +3012,24 @@ class TestFileProofOrder:
         monkeypatch.setattr(host, "read_config_proof", lambda *a, **k: (None, None, None))
         out = api.file_proof(w.server, "dhcp4")
         assert not out["ok"] and out["how"] == "unreadable" and "could not be read" in out["why"]
+
+    def test_a_rendering_row_answers_for_its_own_file_only(self, w, fake, store):
+        """(Q291, reader B1's B27) Kea wrote a file after a change of Jen's, and somebody edited it since. While a `rendering` row exists, ANY file was the rendering for all this suite could say: the sha256
+        decides, and the change that comes next is refused before anything is sent, with the edit still in the file."""
+        was = copy.deepcopy(fake.file)
+        store.record(
+            SID, "dhcp4", {"Dhcp4": was}, w.seen["sha"]({"Dhcp4": was}), "rendered", hash_kind="raw", source="rendering"
+        )
+        assert api.file_proof(w.server, "dhcp4")["how"] == "rendering", "the control"
+        edited = copy.deepcopy(was)
+        edited["valid-lifetime"] = 1234
+        w.hand_edit(edited)
+        proof = api.file_proof(w.server, "dhcp4")
+        assert proof["how"] == "none" and proof["ok"] is False and "has not loaded that edit" in proof["why"]
+        refused = api.write_file(w.server, "dhcp4")
+        assert refused["code"] == "unloaded-edit" and w.writes() == 0 and fake.file == edited
+        refusal, _asked = api._ask_the_file(w.server, "dhcp4", planned_sha="0" * 64)
+        assert refusal is not None, "and step (6) of a change planned over another file"
 
     def test_the_order_is_rendering_then_planned_then_loaded(self, w, fake, store):
         edited = world.without(fake.file, "subnet4", 0, "valid-lifetime")
@@ -3072,9 +3112,9 @@ class TestSecondPassRowsOfBeta5:
             server["id"],
             {**probes, "agree": False, "agree_at": "at Dhcp4.subnet4[0].valid-lifetime", "consents": self.CONSENTS},
         )
-        assert "carries a configuration the daemon is not running" in api.probe_gate(server)
+        assert "the configuration the daemon runs are not the same" in api.probe_gate(server)
         w.reload()  # the operator did what the sentence said
-        assert "carries a configuration the daemon is not running" in api.probe_gate(server), (
+        assert "the configuration the daemon runs are not the same" in api.probe_gate(server), (
             "the gate is a read: it answers from the stored result"
         )
         assert api.stored_probe(server["id"])["agree"] is False
@@ -3091,7 +3131,7 @@ class TestSecondPassRowsOfBeta5:
         w.hand_edit(world.without(fake.file, "subnet4", 0, "valid-lifetime"))
         api.store_probe(server["id"], {**probes, "agree": False, "consents": self.CONSENTS})
         assert api.refresh_if_stale(server) is True  # read again, and the answer is still no
-        assert "daemon is not running" in api.probe_gate(server)
+        assert "the configuration the daemon runs are not the same" in api.probe_gate(server)
         stored = api.stored_probe(server["id"])
         assert stored["agree"] is False and stored["proof"] == "none"
 

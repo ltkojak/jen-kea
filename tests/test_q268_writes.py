@@ -297,16 +297,14 @@ class TestEdited:
         expected = copy.deepcopy(self.RAW)
         expected.pop("subnet-id")
         expected["hostname"] = "alpha-2"
-        expected["option-data"] = [
-            {"name": "tftp-server-name", "data": "tftp"},
-            {"name": "domain-name-servers", "data": "10.0.0.2"},
-        ]
+        # (Q291, E16) the DNS entry stays where it stands: `option-data` is RAW's own
         assert out == expected
 
     def test_the_dns_option_is_replaced_whatever_it_was_called(self):
         raw = {**self.RAW, "option-data": [{"code": 6, "data": "10.9.9.9"}, {"code": 66, "data": "x"}]}
         out = host_writes.edited(raw, "alpha", "10.1.1.1")
-        assert out["option-data"] == [{"code": 66, "data": "x"}, {"name": "domain-name-servers", "data": "10.1.1.1"}]
+        # (Q291, E16) the entry keeps its own spelling and its place; until 7.4.3 it was taken out and one by name was added at the end
+        assert out["option-data"] == [{"code": 6, "data": "10.1.1.1"}, {"code": 66, "data": "x"}]
 
     def test_an_empty_dns_removes_the_option_and_keeps_the_others(self):
         out = host_writes.edited(self.RAW, "alpha", "")

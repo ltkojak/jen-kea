@@ -1,0 +1,24 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Solving dependencies...
+The following additional packages will be installed:
+  kea-common libmysqlclient24 libpq5 mysql-common
+Suggested packages:
+  kea-doc libpq-oauth
+The following packages will be REMOVED:
+  isc-kea-common isc-kea-dhcp4
+The following NEW packages will be installed:
+  kea-common kea-dhcp6-server libmysqlclient24 libpq5 mysql-common
+0 upgraded, 5 newly installed, 2 to remove and 0 not upgraded.
+Remv isc-kea-dhcp4 [3.0.5-isc20261026134027]
+Inst mysql-common (5.8+1.1.1ubuntu2 Ubuntu:26.04/resolute [all])
+Inst libmysqlclient24 (8.4.13.1-0ubuntu0.26.04.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst libpq5 (18.7-0ubuntu0.26.04.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Inst kea-common (3.0.3-1 Ubuntu:26.04/resolute [amd64])
+Inst kea-dhcp6-server (3.0.3-1 Ubuntu:26.04/resolute [amd64])
+Conf mysql-common (5.8+1.1.1ubuntu2 Ubuntu:26.04/resolute [all])
+Conf libmysqlclient24 (8.4.13.1-0ubuntu0.26.04.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf libpq5 (18.7-0ubuntu0.26.04.1 Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute-security [amd64])
+Conf kea-common (3.0.3-1 Ubuntu:26.04/resolute [amd64])
+Conf kea-dhcp6-server (3.0.3-1 Ubuntu:26.04/resolute [amd64])

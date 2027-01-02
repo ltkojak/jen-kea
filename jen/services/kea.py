@@ -538,7 +538,7 @@ def kea_command(
                         f"{_shown(url)} answered config-get as {found or 'an unknown daemon'}, not kea-{service} — "
                         "direct mode needs each daemon's own http control socket (conventionally :8004 for "
                         "dhcp4, :8006 for dhcp6), not the Control Agent (:8000). Settings → Kea → Probe, "
-                        'or let Jen add the socket: Settings → Kea → "Set up direct socket".'
+                        'or let Jen add the socket: Settings → Kea → "Set up direct socket" (on Kea 3.2 and later by hand: "Credentials in files on the Kea host" in the admin guide).'
                     ),
                 }
         return reply

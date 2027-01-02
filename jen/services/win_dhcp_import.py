@@ -1096,11 +1096,6 @@ def class_option_notes(classes: list[tuple], subnets: list[tuple], other: str, w
 # ── top-level mapping ────────────────────────────────────────────────────────
 
 
-#: (Q286) the oldest Kea Jen supports: it reads the new attachment names (`client-classes`), and kea-dhcp4 3.3 refuses the old ones. An importer
-#: cannot ask the daemon which it runs; a configuration that already uses the old names keeps them (`kea_classes.attachment_keys`).
-OLDEST_KEA = (3, 0, 0)
-
-
 def to_kea(plan: Plan, existing_dhcp4_cfg: dict | None, subnet_names: dict, selections: dict):
     """The Plan, filtered by the review page's choices, onto a new
     Dhcp4 config. Returns (new_cfg, reservations, subnets_to_declare, report):
@@ -1133,7 +1128,7 @@ def _to_kea(plan: Plan, cfg: dict, subnet_names: dict, selections: dict):
     reservations: list[dict] = []
     subnets_to_declare: dict[int, dict] = {}
 
-    existing_cidrs = {s.get("subnet") for s, _sn in _view.iter_subnet4(cfg["Dhcp4"])}
+    existing_cidrs = {_view.prefix_text(s.get("subnet")) for s, _sn in _view.iter_subnet4(cfg["Dhcp4"])}
     # (Q288, MG) Kea's own classes, as they were before this import: one of them is never replaced. (LR) `usable`: the class names a guard may
     # name (written by this import, or Kea's own under a name the file maps). (LM) the configuration's `option-def` list decides how 43 and 150 are written
     held = {c.get("name"): c for c in cfg["Dhcp4"].get("client-classes") or [] if isinstance(c, dict)}
@@ -1182,7 +1177,7 @@ def _to_kea(plan: Plan, cfg: dict, subnet_names: dict, selections: dict):
         )
         existing = cfg["Dhcp4"].setdefault("option-data", [])
         # (Q288, LJ) by space and option, not by code alone: the file may hold the option by NAME, and a vendor space's code is another option
-        held_keys = {_opts.entry_key(e) for e in existing if isinstance(e, dict)}
+        held_keys = {_opts.entry_key(e) for e in existing if isinstance(e, dict) and not _opts.only_for(e)}
         for e in entries:
             if _opts.entry_key(e) in held_keys:
                 report.append(f"server option {e['code']} already present at global level — kept as-is")
@@ -1245,15 +1240,14 @@ def _to_kea(plan: Plan, cfg: dict, subnet_names: dict, selections: dict):
         mapped = scope_to_subnet(scope, jen_id, taken)
         report.extend(mapped.warnings)
 
-        if mapped.subnet["subnet"] in existing_cidrs:
+        cidr = _view.prefix_text(mapped.subnet["subnet"])
+        if cidr in existing_cidrs:
             taken = before
-            where = (
-                "is declared twice in the file" if mapped.subnet["subnet"] in file_cidrs else "already exists in Kea"
-            )
+            where = "is declared twice in the file" if cidr in file_cidrs else "already exists in Kea"
             report.append(f"scope {scope.name}: CIDR {mapped.subnet['subnet']} {where} — skipped")
             continue
-        existing_cidrs.add(mapped.subnet["subnet"])
-        file_cidrs.add(mapped.subnet["subnet"])
+        existing_cidrs.add(cidr)
+        file_cidrs.add(cidr)
 
         mapped.subnet["option-data"] = [_opts.kea_form(e, option_defs) for e in mapped.subnet["option-data"]]
         cfg, code = _edit.add_subnet4(cfg, mapped.subnet, shared_network=network_for_scope.get(scope.scope_id))
@@ -1279,7 +1273,7 @@ def _to_kea(plan: Plan, cfg: dict, subnet_names: dict, selections: dict):
                     f"scope {scope.name}: subnet imported unguarded - class {class_name!r} names a class that was not imported"
                 )
                 continue
-            cfg, code = _edit.attach_class4(cfg, class_name, "subnet", jen_id, mode="guard", version=OLDEST_KEA)
+            cfg, code = _edit.attach_class4(cfg, class_name, "subnet", jen_id, mode="guard")
             if code != "ok":
                 report.append(f"scope {scope.name}: could not attach class {class_name!r} to the subnet ({code})")
 
@@ -1289,9 +1283,7 @@ def _to_kea(plan: Plan, cfg: dict, subnet_names: dict, selections: dict):
                     f"scope {scope.name}: pool {pool_str} imported unguarded - class {class_name!r} names a class that was not imported"
                 )
                 continue
-            cfg, code = _edit.attach_class4(
-                cfg, class_name, "pool", (jen_id, pool_str), mode="guard", version=OLDEST_KEA
-            )
+            cfg, code = _edit.attach_class4(cfg, class_name, "pool", (jen_id, pool_str), mode="guard")
             if code != "ok":
                 report.append(f"scope {scope.name}: could not attach class {class_name!r} to its pool ({code})")
 

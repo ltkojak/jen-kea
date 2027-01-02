@@ -431,7 +431,11 @@ class TestFileModeSaysWhatIsInNoFile:
         clock.started = clock.loaded_at - 3600
         res = switch.switch(server, "file")
         assert res["ok"] and f"option {code} at subnet 1 with no value" in res["line"], res
-        assert res["line"].endswith("which the next save on File over SSH makes" + ending), res
+        # (Q291; reader A1, row A1-12) a reload ends it too, and on File over SSH nothing asks before one
+        assert res["line"].endswith(
+            "ends at its next restart or reload, which the next save on File over SSH and turning investigation logging on make"
+            + ending
+        ), res
         assert "Jen cannot save a value there" not in res["line"]
 
     def test_with_two_of_them_the_first_save_is_told(self, held, server, store, quiet):

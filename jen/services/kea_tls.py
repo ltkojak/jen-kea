@@ -234,7 +234,7 @@ def _build_ca(key, cn: str):
 #: these two and nothing that the damaged gate itself refuses.
 DAMAGED_CA_ADVICE = (
     "restore the CA files from a backup, or replace the CA with Rotate Kea CA and tick the acknowledgment "
-    "(a server that fails part-way cannot be put back on a damaged CA and would need its socket set up again)"
+    "(a server that fails part-way cannot be put back on a damaged CA and would need a new certificate on its socket)"
 )
 
 #: Q193 second pass (finding 4): what to do about an https endpoint Jen cannot classify while its CA is damaged. The https setup is refused until the CA is replaced, so "set it up again" is not on
@@ -1941,7 +1941,14 @@ def _certificate_names(cert) -> list:
     return names
 
 
-def _names_nothing_sentence(cert) -> str:
+def _again(server, tail: str = "") -> str:
+    """(Q291, C2-G6) the action that gives this server's socket a certificate Jen holds: by hand where its Kea takes no socket from the form (`kea_credentials.socket_again`)."""
+    from jen.services import kea_credentials
+
+    return kea_credentials.socket_again(server, tail=tail)
+
+
+def _names_nothing_sentence(cert, server=None) -> str:
     """Q202 (AR2): the sentence for a Jen-signed certificate that names no address and no machine - no SAN extension, a SAN extension with no DNS or IP name (an e-mail or URI name only), or a SAN
     extension that does not parse. Jen's issuer always writes at least the bind address, so such a record was placed by hand, restored from elsewhere or damaged; it proves nothing about which daemon
     it was installed on, and a role is never judged "fine" because there is nothing to compare."""
@@ -1957,7 +1964,7 @@ def _names_nothing_sentence(cert) -> str:
     except (x509.DuplicateExtension, ValueError):
         why = "its subject alternative names do not parse"
     return (
-        f"its saved certificate names no address and no machine ({why}), so Jen cannot tell which daemon it was installed on - remove the direct socket and set it up again, "
+        f"its saved certificate names no address and no machine ({why}), so Jen cannot tell which daemon it was installed on - {_again(server)}, "
         "or restore the certificate Jen issued"
     )
 
@@ -1971,11 +1978,11 @@ def ssh_host_refusal(cert, server) -> str:
     ssh = ((server or {}).get("ssh_host") or "").strip()
     _bind_name, ssh_name = _certificate_roles(cert)
     if ssh and ssh_name is None:
-        return _names_nothing_sentence(cert)  # (Q202 AR2: the absence of evidence is never evidence)
+        return _names_nothing_sentence(cert, server)  # (Q202 AR2: the absence of evidence is never evidence)
     if not ssh or names_match(ssh_name, ssh):  # (identical text is one name whether or not `same_host` can parse it)
         return ""
     return (
-        f"its certificate names {ssh_name} as the machine it was installed on; this record's SSH host is now {ssh}, a different machine - remove the direct socket and set it up again on it, "
+        f"its certificate names {ssh_name} as the machine it was installed on; this record's SSH host is now {ssh}, a different machine - {_again(server, ' on it')}, "
         "or restore the previous SSH host"
     )
 
@@ -2060,12 +2067,12 @@ def _destination_refusal(cert, server, url) -> str:
     except ValueError:
         url_host = ""
     if url_host and bind_name is None:
-        return _names_nothing_sentence(cert)  # (Q202 AR2)
+        return _names_nothing_sentence(cert, server)  # (Q202 AR2)
     if url_host and not any(names_match(name, url_host) for name in _certificate_names(cert)):
         # (Q202 AR5: the URL half is judged as the TLS stack judges it - ANY name the certificate carries is a name it answers to; the SSH half above stays all of its own, the LAST name)
         also = f" (and {ssh_name} as the machine it was installed on)" if ssh_name != bind_name else ""
         return (
-            f"its certificate names {bind_name} as the address it serves{also}; this record's address is now {url_host}, a different daemon - remove the direct socket and set it up again, "
+            f"its certificate names {bind_name} as the address it serves{also}; this record's address is now {url_host}, a different daemon - {_again(server)}, "
             "or restore the previous address"
         )
     return ""
@@ -2089,7 +2096,7 @@ def record_group_refusal(server_id, service: str, server, url: str, label: str) 
     if cert is None:
         if files:
             return (
-                f"Jen holds {', '.join(files)} for {label} but no certificate that says which machine they belong to; remove the direct socket and set it up again, "
+                f"Jen holds {', '.join(files)} for {label} but no certificate that says which machine they belong to; {_again(server)}, "
                 "or restore the previous host, before rotating"
             )
         return ""
@@ -2256,7 +2263,7 @@ def rotation_inventory(servers, url_for=None, recovery: bool = False, prove_stor
                             + (
                                 f"{RECOVERY_OWN_CA_FIX}, before rotating"
                                 if recovery
-                                else "set the CA bundle under Settings → Kea to Jen's CA, then remove the direct socket and set it up again so Jen holds its certificate (or point Jen at a socket that is not on its CA), before rotating"
+                                else f"set the CA bundle under Settings → Kea to Jen's CA, then {_again(server)} so Jen holds its certificate (or point Jen at a socket that is not on its CA), before rotating"
                             )
                         )
                 elif bundle is None:
@@ -2272,7 +2279,7 @@ def rotation_inventory(servers, url_for=None, recovery: bool = False, prove_stor
                         + (
                             f"{RECOVERY_OWN_CA_FIX}, before rotating"
                             if recovery
-                            else "remove the direct socket and set it up again so Jen issues and keeps a certificate for it, or give Jen a bundle that names one, before rotating"
+                            else f"{_again(server)} so Jen keeps a certificate for it, or give Jen a bundle that names one, before rotating"
                         )
                     )
                 elif bundle[0]:
@@ -2281,7 +2288,7 @@ def rotation_inventory(servers, url_for=None, recovery: bool = False, prove_stor
                         + (
                             f"{RECOVERY_OWN_CA_FIX}, before rotating"
                             if recovery
-                            else "remove the direct socket and set it up again so Jen issues and keeps a certificate for it, before rotating"
+                            else f"{_again(server)} so Jen keeps a certificate for it, before rotating"
                         )
                     )
                 else:
@@ -2303,9 +2310,9 @@ def rotation_inventory(servers, url_for=None, recovery: bool = False, prove_stor
                         else f"{twin} already manages the same daemon: remove one of the two records, or re-point it at its own host (the setup is refused while two records share a daemon), before rotating"
                         if twin
                         else "before rotating"
-                        if "set it up again"
+                        if _again(server)
                         in why  # (the reason already names the remedy: one sentence, never two - second pass)
-                        else "remove the direct socket and set it up again so Jen issues and keeps a certificate for it, or point Jen at a socket that is not on its CA, before rotating"
+                        else f"{_again(server)} so Jen keeps a certificate for it, or point Jen at a socket that is not on its CA, before rotating"
                     )
                 )
     # Q196 (AL2): ONE DAEMON IS ONE TARGET. Two records with the same SSH host and service are two targets whose installs land on the SAME fixed remote paths - the second over the first - with two local

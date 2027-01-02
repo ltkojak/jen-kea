@@ -16,6 +16,7 @@ writing it back go through jen/services/kea_host.py.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import ipaddress
 
@@ -31,10 +32,21 @@ def _find_domain(domains: list, name: str):
     return next((i for i, d in enumerate(domains) if isinstance(d, dict) and d.get("name") == name), None)
 
 
+def _server_of(server: dict):
+    """(address, port) of a `dns-servers` entry; Kea's port is 53 where none is written."""
+    text = str(server.get("ip-address") or "")
+    with contextlib.suppress(ValueError):
+        text = str(ipaddress.ip_address(text))
+    return text, server.get("port", 53)
+
+
 def add_ddns_domain(cfg: dict, direction: str, name: str, key_name: str | None, servers: list[tuple[str, int]]):
     """Insert a new domain, or replace an existing one matched by name —
     same upsert shape as kea_config_edit.upsert_class4. `servers` is a
-    list of (ip, port) pairs. Returns (new_cfg, "ok")."""
+    list of (ip, port) pairs. Returns (new_cfg, "ok"). (Q291, E16) A domain
+    that is there keeps what the form has no field for (`user-context`), and
+    so does each of its servers that is posted again (a server may carry a
+    `key-name` of its own)."""
     cfg = copy.deepcopy(cfg)
     domains = _domains_of(cfg, direction)
     entry: dict = {
@@ -45,7 +57,10 @@ def add_ddns_domain(cfg: dict, direction: str, name: str, key_name: str | None, 
         entry["key-name"] = key_name
     idx = _find_domain(domains, name)
     if idx is not None:
-        domains[idx] = entry
+        held = domains[idx]
+        before = {_server_of(s): s for s in held.get("dns-servers") or [] if isinstance(s, dict)}
+        entry["dns-servers"] = [before.get(_server_of(s), s) for s in entry["dns-servers"]]
+        domains[idx] = {**entry, **{k: v for k, v in held.items() if k not in ("name", "dns-servers", "key-name")}}
     else:
         domains.append(entry)
     return cfg, "ok"
@@ -75,13 +90,20 @@ def set_tsig_key(cfg: dict, name: str, algorithm: str, secret: str):
     the secret is write-only and never re-displayed, so an "edit" that
     didn't also re-supply the secret would have nothing sensible to keep
     it as; the UI only ever offers Add + Remove, matching this. Returns
-    (new_cfg, "ok")."""
+    (new_cfg, "ok"). (Q291, E16) A key of that name that is there keeps what
+    the form has no field for (`user-context`). `secret-file` goes, since the
+    secret given takes its place, and so does `digest-bits` when the
+    algorithm changes, whose length it was."""
     cfg = copy.deepcopy(cfg)
     keys = _tsig_keys_of(cfg)
     entry = {"name": name, "algorithm": algorithm, "secret": secret}
     idx = _find_tsig_key(keys, name)
     if idx is not None:
-        keys[idx] = entry
+        held = keys[idx]
+        replaced = ["name", "algorithm", "secret", "secret-file"]
+        if str(held.get("algorithm", "")).lower() != algorithm.lower():
+            replaced.append("digest-bits")
+        keys[idx] = {**entry, **{k: v for k, v in held.items() if k not in replaced}}
     else:
         keys.append(entry)
     return cfg, "ok"

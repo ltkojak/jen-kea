@@ -142,7 +142,7 @@ class TestTheGateAnswersFromTheStoredResult:
     def test_a_stored_no_refuses_and_nothing_is_asked_or_written(self, monkeypatch, tripwires):
         monkeypatch.setattr(api, "stored_probe", lambda sid: _stored(agree=False))
         gate = api.probe_gate(SSH)
-        assert "the file on the host carries a configuration the daemon is not running" in gate
+        assert "the file on the host and the configuration the daemon runs are not the same" in gate
 
     def test_a_stored_yes_is_open_and_nothing_is_asked_or_written(self, monkeypatch, tripwires):
         monkeypatch.setattr(api, "stored_probe", lambda sid: _stored())
@@ -153,7 +153,7 @@ class TestTheGateAnswersFromTheStoredResult:
 
         monkeypatch.setattr(api, "stored_probe", lambda sid: _stored(agree=False))
         caps = capabilities.write_gate_for(SSH)
-        assert caps.transport_blocked and "not running" in caps.transport_why()
+        assert caps.transport_blocked and "are not the same" in caps.transport_why()
 
 
 class TestTheWritePathRefreshesBeforeItAsks:

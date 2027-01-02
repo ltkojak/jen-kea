@@ -151,7 +151,9 @@ class TestTheClientThatIsThereIsUsed:
         )
         assert "tested" in r.stdout and "probed" in r.stdout and "created" in r.stdout, r.stdout + r.stderr
         lines = calls.read_text(encoding="utf-8").splitlines()
-        assert len(lines) == 3 and all(x.startswith(used + " ") for x in lines), lines
+        # (Q291, RX) four since 7.4.4: before it creates, the installer asks the server which hosts a user of that name already has
+        assert len(lines) == 4 and all(x.startswith(used + " ") for x in lines), lines
+        assert "FROM mysql.user" in lines[2] and lines[3] == used + " -u root", lines
 
     def test_with_neither_the_test_says_so_with_its_own_code(self, tmp_path):
         prelude, calls = _box(tmp_path, [])
@@ -176,7 +178,7 @@ class TestWithNoClientNothingSaysUnreachable:
         )
         out = r.stdout + r.stderr
         assert r.returncode != 0 and "no database client on this machine (neither mysql nor mariadb)" in out, out
-        assert f"sudo apt-get install --no-remove {package}" in out, out
+        assert f"sudo apt-get install --no-remove -o APT::Get::AutomaticRemove=false {package}" in out, out
         assert "Could not reach" not in out and "No usable database answered" not in out, out
 
     @pytest.mark.parametrize(

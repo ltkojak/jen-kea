@@ -94,7 +94,8 @@ capability shipped in. What Jen is for, in five sentences, is the README's
 - **Exhaustion forecast** — which pools run out, and when, from lease
   history (v5.36.0)
 - **Kea 3.2 readiness** — what to change before the Control Agent goes away
-  (v5.38.0)
+  (v5.38.0), and which daemon would not start for a credential written in its
+  configuration (7.4.4)
 - **Per-server capabilities** — one place that knows what each Kea server can
   do (its Kea version, connection mode, host helper and hooks), with one plain
   sentence for anything that is off; shown as a Health Center row (v5.64.0)
@@ -114,7 +115,7 @@ capability shipped in. What Jen is for, in five sentences, is the README's
 - One page of read-only checks — server reachability, Kea version, HA
   state, hooks, clock sync, config drift, pool utilization, DDNS, TLS
   certificate expiry, database and schema, the Kea host helper
-- No SSH at render time; safe to leave open and poll, auto-refreshes
+- No SSH at render time (an admin's Refresh reads Kea's files); safe to leave open and poll, auto-refreshes
 - Each check links to the page that fixes it; JSON endpoint for scripts
 
 ## IPv6 (DHCPv6)

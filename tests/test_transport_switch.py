@@ -148,6 +148,15 @@ class TestToApi:
         server = srv(daemon, ssh=True, transport="file")
         r = sw.switch(server, "api", consents=ALL)
         assert not r["ok"] and r["needs"] == "discard_file_edit" and "restart Kea first" in r["line"] and written == []
+        # (Q291, B2-F11) a restart does not end every difference, and the sentence says what does
+        assert (
+            "If they still differ, Kea does not report" in r["line"]
+            and "Kea writes what it runs over the file" in r["line"]
+        )
+        assert (
+            len(api.consent_gap("n" * 40, {"config_api": True, "agree": False}, ALL, has_ssh=True, strict=False)[0])
+            <= 400
+        ), "the card shows 400 characters of it"
         assert "config-write" not in daemon.commands  # nothing was destroyed
         r = sw.switch(server, "api", consents=ALL | {"discard_file_edit"})
         assert r["ok"]
@@ -204,7 +213,7 @@ class TestToApi:
         probes[5] = stored
         host(monkeypatch, daemon, raw="e" * 64)  # (Q219 E1) the hand edit: other bytes than Jen's rendering ...
         world.proof_follows_the_read(monkeypatch, loaded=False)  # ... written after the daemon's last load
-        assert "carries a configuration the daemon is not running" in api.probe_gate(
+        assert "the configuration the daemon runs are not the same" in api.probe_gate(
             dict(server, config_transport="api")
         )
 

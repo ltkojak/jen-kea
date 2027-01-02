@@ -670,7 +670,7 @@ jobs:
           KEA_COMPAT_PASS: jen_api_pw
           KEA_COMPAT_VERSION: ${{ matrix.kea }}-write
           KEA_COMPAT_RESULTS: ${{ github.workspace }}/results/${{ matrix.tag }}-write.json
-        run: python -m pytest tests/kea_compat/test_q282_writes.py tests/kea_compat/test_q282_helper6.py tests/kea_compat/test_q282_defaults6.py -m kea_write -v
+        run: python -m pytest tests/kea_compat/test_q282_writes.py tests/kea_compat/test_q282_helper6.py tests/kea_compat/test_q282_defaults6.py tests/kea_compat/test_q291_standard_options.py -m kea_write -v
 
       # (Q283) jen-kea-helper build 24's investigation ops for a kea-dhcp6 file against the REAL daemon (`kea6w`): arm, status, the timer's routine (`--self-restore --now`) and disarm, the daemon's own `config-get`
       # as the witness of every restore, with the build-23 reading (kea-dhcp4 only) as the control; and a file that had no `loggers` key ending as it began, accepted by the daemon's own `-t`, on `kea6w` and on
@@ -821,6 +821,41 @@ jobs:
         run: |
           echo "::error::the kea-dhcp6 HA pair ${{ matrix.kea }} did not start in this leg (step 'Start a kea-dhcp6 HA pair'): Jen's HA readers were not run against a pair, not proven."
           exit 1
+
+  # Q291 (row RK): the Kea host helper's `install-package` beside ISC's packages, with real apt and dpkg, on a bare image of each Ubuntu release Jen
+  # supports. Up to helper build 27 the op asked apt for the distribution's package name on every host; beside ISC's packages apt 2 (22.04, 24.04)
+  # gives up and apt 3 (26.04) removes ISC's Kea. The script installs ISC's kea-dhcp4, asks the tree's helper for kea-dhcp6 and fails unless
+  # `isc-kea-dhcp6` was installed at the version of `isc-kea-common`, nothing was removed, no version changed and kea-dhcp4's file is still there;
+  # its control is the old line as a dry run of the same apt. No daemon is started. It is a job of its own: nothing of `compat` waits for it.
+  install-beside-isc:
+    name: Install beside ISC's Kea on Ubuntu ${{ matrix.ubuntu }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ['22.04', '24.04', '26.04']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: The helper's install-package beside ISC's kea-dhcp4
+        run: docker run --rm -v "$PWD":/src:ro "ubuntu:${{ matrix.ubuntu }}" bash /src/tests/kea_compat/q291_install_beside_isc.sh
+
+  way-back:
+    name: The way back of the troubleshooting page on Ubuntu ${{ matrix.ubuntu }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ['22.04', '24.04', '26.04']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: The page's script with real apt, dpkg, systemd and Kea
+        run: bash tests/kea_compat/q291_way_back.sh "${{ matrix.ubuntu }}"
 
   summary:
     name: Version x check table

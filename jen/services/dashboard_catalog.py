@@ -136,7 +136,7 @@ def readiness_widget(checks) -> dict | None:
     own run_checks() result (v5.56.1, Q68k — shared with ddns_errors_widget
     rather than each calling run_checks() itself); None if that call failed,
     or if the group produced no checks at all (never happens in practice;
-    the five readiness checks always run)."""
+    the readiness checks always run)."""
     if not checks:
         return None
     group_checks = [c for c in checks if c.group == "readiness"]

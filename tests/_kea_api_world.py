@@ -214,19 +214,41 @@ def install_vouches(monkeypatch):
     def stored(server_id, service="dhcp4"):
         return copy.deepcopy(held.get((server_id, service)))
 
-    def store(server, service, digest, committed, way, sent=None):
+    def store(server, service, digest, committed, way, sent=None, status=None, started=None, stat=None):
         record = {"digest": digest, "committed": committed, "way": way, "at": "t"}
         if sent is not None:
             record["sent"] = min(sent, committed)  # as the real one writes it (`TestTheRecordItself`)
+        if status is not None:
+            record["pid"], record["commit"] = status["pid"], status["commit"]  # (Q291, RF) Kea's own numbers
+            if started is not None:
+                record["started"] = started  # (Q291, A1-2) the second the daemon started, by the Kea host's clock
+            if stat is not None:
+                record["stat"] = copy.deepcopy(stat)  # (Q291, H1) the record of a reload: its commit below the second
         held[(server.get("id"), service)] = record
         return True
 
     def forget(server, service):
         held.pop((server.get("id"), service), None)
 
+    def loaded(server_id, service="dhcp4"):
+        return copy.deepcopy(held.get((server_id, service, "loaded")))
+
+    def store_loaded(server, service, sha, status, started):
+        # (Q291, RE) the file Jen read in the daemon after a reload logging caused: beside the vouches, under a key of its own
+        held[(server.get("id"), service, "loaded")] = {
+            "sha256": sha,
+            "pid": status["pid"],
+            "commit": status["commit"],
+            "started": started,
+            "at": "t",
+        }
+        return True
+
     monkeypatch.setattr(api, "stored_vouch", stored)
     monkeypatch.setattr(api, "_store_vouch", store)
     monkeypatch.setattr(api, "_forget_vouch", forget)
+    monkeypatch.setattr(api, "stored_loaded", loaded)
+    monkeypatch.setattr(api, "_store_loaded", store_loaded)
     return held
 
 
@@ -299,6 +321,10 @@ def host_reads_the_fakes_file(monkeypatch, fake, store=None, server_id=None):
                 "result": 0,
                 "arguments": {"pid": fake.pid, "uptime": clock.t - clock.started, "reload": clock.t - clock.loaded_at},
             }
+        if command == "statistic-get":
+            # (Q291, H1) Kea sets this statistic at every commit: its time names the commit below the second
+            name = (arguments or {}).get("name")
+            return {"result": 0, "arguments": {name: [[90, clock.stat_time()]]} if name else {}}
         if command == "config-set":
             clock.observe()
         reply = answer(command, arguments)
@@ -328,6 +354,7 @@ def host_reads_the_fakes_file(monkeypatch, fake, store=None, server_id=None):
     monkeypatch.setattr(
         _real_api, "_now", lambda: float(clock.t)
     )  # (Q290) Jen reads the same clock the daemon answers from
+    monkeypatch.setattr(_real_api, "_mono", lambda: float(clock.t))  # (Q291, RF) and counts a command's age by it
     monkeypatch.setattr(host, "read_config_versioned", read)
     monkeypatch.setattr(host, "read_config_proof", read_proof)
     seen["sha"] = sha_of
@@ -347,6 +374,7 @@ class HostClock:
 
     def __init__(self, fake):
         self.fake = fake
+        self.commits = 0
         self.t = TIME_ZERO
         self.started = self.t - 3600
         self.loaded_at = self.t - 50  # the daemon loaded its configuration long after the file was written ...
@@ -357,7 +385,25 @@ class HostClock:
         self.reload_field = True
         self.socket_note = "the socket did not answer"
         self.reads = 0
+        self.ctime = None  # (Q291, E19) when the file came to be what it is, as a helper of build 28 says beside `mtime`. None: an older helper, whose reply has none of the three
+        self.exact = (
+            None  # (Q291, E21) `(file_ns, started_ns)` of such a helper: the file's last change, and Kea's pid file
+        )
         self.helper_build = None  # (Q282) the build the helper's reply names; kea-dhcp6's proof reads it (`kea_host.helper_reads_dhcp6_clock`). None: the reply carries none, as the older worlds' never did
+
+    @property
+    def loaded_at(self):
+        return self._loaded_at
+
+    @loaded_at.setter
+    def loaded_at(self, second):
+        """The daemon committed in that second: one more commit, whether or not the second is another one."""
+        self._loaded_at = second
+        self.commits += 1
+
+    def stat_time(self) -> str:
+        """The time of the statistic Kea sets at every commit, in Kea's own words: another one after every commit, in the same second too."""
+        return f"2026-12-31 07:18:27.{self.commits:06d}"
 
     def tick(self, seconds=10):
         self.t += seconds
@@ -407,7 +453,10 @@ class HostClock:
         now = self.tick(1)
         daemon = None
         if self.daemon:
-            daemon = {"pid": 4242, "uptime": now - self.started}
+            daemon = {
+                "pid": getattr(self.fake, "pid", 4242),
+                "uptime": now - self.started,
+            }  # (Q291, RF) the pid `status-get` answers
             if self.reload_field:
                 daemon["reload"] = now - self.loaded_at
         note = (
@@ -422,6 +471,10 @@ class HostClock:
             "daemon": daemon if daemon and "reload" in daemon else None,
             "socket_note": note,
         }
+        if self.ctime is not None:
+            out["ctime"] = self.ctime
+        if self.exact is not None:
+            out["file_ns"], out["started_ns"] = self.exact
         if self.helper_build is not None:
             out["helper_build"] = self.helper_build
         return out

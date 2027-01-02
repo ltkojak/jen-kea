@@ -4,7 +4,8 @@ tests/test_q290_x_apt.py
 (Q290, row QM of the pass on 7.4.2) The root updater installed `python3-venv` and a plugin's OS packages with `apt-get install -y -qq`, so apt was free to
 remove a package to make room. Every `apt-get install` that Jen's own box runs as root now either carries `--no-remove` or is the one reviewed exception:
 `install.sh`'s local MariaDB install, which asks apt first and refuses in a `DPkg::Pre-Install-Pkgs` hook (INSTALL-002).
-The installs a KEA HOST runs (the helper's `install-package` and the legacy path in `kea_host.py`) are not Jen's box and are not judged here.
+The install a KEA HOST runs (the helper's `install-package`, which the legacy grant runs too since Q291) is not Jen's box and is judged by
+tests/test_q291_u_install_package.py.
 """
 
 import ast
@@ -22,7 +23,6 @@ APT = {"apt-get", "/usr/bin/apt-get", "apt", "/usr/bin/apt"}
 #: strings naming an apt install that Jen's box does not run: advice to a person, a log line, or a command for a KEA HOST
 REVIEWED_STRINGS = {
     "jen/routes/plugins.py": "advice flashed to the operator: (needed: sudo apt install ...)",
-    "jen/services/kea_host.py": "the legacy install on a KEA HOST (install_package), out of this rule's reach",
     "jen-update-root.py": "log lines and result sentences naming the apt-get install that failed",
 }
 
@@ -117,6 +117,13 @@ def test_qm_every_apt_install_in_the_shell_refuses_to_remove_or_is_the_reviewed_
             else:
                 raise AssertionError(f"{script.name}: an apt install that may remove a package: {command}")
     assert [len(seen[k]) for k in ("no-remove", "simulation", "guarded")] == [1, 1, 1], seen
+    # (Q291, A3-3) a machine with APT::Get::AutomaticRemove "true": apt refuses every --no-remove, and the installer stopped at its first package
+    # and its local MariaDB install was refused on 26.04, where apt would then also remove two libraries nobody needs
+    for kind, commands in seen.items():
+        assert "-o APT::Get::AutomaticRemove=false" in commands[0], kind
+        # (Q291, A6-3) a configuration file on the machine stays, also with force-confnew in dpkg's own settings; the dry run changes nothing
+        keeps = [w in commands[0] for w in ("Dpkg::Options::=--refuse-confnew", "Dpkg::Options::=--force-confold")]
+        assert keeps == [kind != "simulation"] * 2, kind
 
 
 @pytest.fixture(scope="module")

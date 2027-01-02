@@ -32,9 +32,13 @@ import jen.services.kea as __kea
 import jen.services.kea6 as __kea6
 import jen.services.kea_changeset as __changeset
 import jen.services.kea_config_edit as __edit
+import jen.services.kea_credentials as __creds
 import jen.services.kea_ddns as __d2
 import jen.services.kea_host as __host
+import jen.services.kea_names as __keys
+import jen.services.kea_readiness as __kr
 import jen.services.kea_store as __store
+import jen.services.opened_form as __opened
 from jen import extensions
 from jen.services.access import accessible_subnet6_map, diagnostic_surface, scope_for_user
 from jen.services.access import add_subnet_restriction as _add_subnet_restriction
@@ -469,12 +473,68 @@ _NAMING_DEFAULTS = {
 }
 
 
+def _naming_of(section: dict, v6: bool) -> dict:
+    """The global naming knobs as a daemon's section has them, Kea's defaults where it has none."""
+    naming = {k: section.get(k, _NAMING_DEFAULTS[k]) for k in __edit.DDNS_NAMING_KEYS}
+    # (Q281, FACTS C3; Q291, B2-F10: IPv4 too) a file may hold the mode under its older name, as true or false
+    mode = __keys.CONFLICT_MODE
+    return {**naming, mode: __keys.get(section, mode, _NAMING_DEFAULTS[mode])}
+
+
+#: the lists of the Naming form: a value that is not in one shows as its first
+_REPLACE_NAME = ("never", "always", "when-present", "when-not-present")
+#: the checkboxes of the Naming form
+_NAMING_BOXES = (
+    "enable-updates",
+    "ddns-send-updates",
+    "ddns-override-no-update",
+    "ddns-override-client-update",
+    "ddns-update-on-renew",
+)
+
+
+def _naming_posted(get) -> dict:
+    """The values of a Naming form as Kea is given them, from `get(name, default)`: a post's own `form.get`, or `_naming_view`'s."""
+    values = {name: get(name, "") == "1" for name in _NAMING_BOXES}
+    port = get("server-port", "").strip() or "53001"
+    values.update(
+        {
+            "server-ip": get("server-ip", "").strip() or "127.0.0.1",
+            # (Q282, C8) the one whole-number test of the tree: `+53001`, `53_001` and a digit that is not ASCII are refused as `+5` is
+            "server-port": whole(port),
+            "ncr-protocol": get("ncr-protocol", "UDP"),
+            "ncr-format": get("ncr-format", "JSON"),
+            "ddns-replace-client-name": get("ddns-replace-client-name", "never"),
+            "ddns-generated-prefix": get("ddns-generated-prefix", "").strip() or "myhost",
+            "ddns-qualifying-suffix": get("ddns-qualifying-suffix", "").strip(),
+            "ddns-conflict-resolution-mode": get("ddns-conflict-resolution-mode", "check-with-dhcid"),
+            "hostname-char-set": get("hostname-char-set", "").strip() or "[^A-Za-z0-9.-]",
+            "hostname-char-replacement": get("hostname-char-replacement", "x"),
+        }
+    )
+    if values["ddns-replace-client-name"] not in _REPLACE_NAME:
+        values["ddns-replace-client-name"] = "never"
+    return values
+
+
+def _naming_view(cfg, v6: bool) -> dict:
+    """(Q291, B2-F7) What the Naming form of a server with this configuration posts when nobody touches it."""
+    section = (cfg or {}).get("Dhcp6" if v6 else "Dhcp4") or {}
+    block = section.get("dhcp-ddns") or {}
+    held = {**_naming_of(section, v6), **block}
+    shown = {k: ("1" if v is True else "" if v is False else str(v)) for k, v in held.items()}
+    if v6 or shown.get("ncr-protocol") not in ("UDP", "TCP"):
+        shown["ncr-protocol"] = "UDP"  # (kea-dhcp6 has no TCP: its form lists the one)
+    shown.pop("ncr-format", None)  # the form has no such field
+    if shown.get("ddns-conflict-resolution-mode") not in _CONFLICT_MODES:
+        shown["ddns-conflict-resolution-mode"] = _CONFLICT_MODES[0]
+    return _naming_posted(lambda name, default="": shown.get(name, default))
+
+
 def _naming_tab_context(family="v4"):
-    """The Naming tab reads from the active server — every SSH-reachable
-    server is kept in sync by _save_ddns4 below, so any one of them is
-    representative to display from. The save itself re-reads and guards
-    each server by its OWN sha (Q11) at write time, so there's no
-    meaningful single "as of" sha to round-trip through this form.
+    """The Naming tab shows the active server. (Q291, B2-F7) A save goes to every
+    server and writes only what was changed on the page, over the
+    configuration each server had when the page was opened.
     (Q281) `family` "v6" reads kea-dhcp6.conf the same way and the page is one block of settings of THAT daemon; with no server that takes a
     change to kea-dhcp6.conf the form is shown read-only with the Subnets page's sentence."""
     v6 = family == "v6"
@@ -483,16 +543,18 @@ def _naming_tab_context(family="v4"):
     cfg = __host.read_via_transport(server, service)[0] if __host.read_kind(server, service) else None
     section = (cfg or {}).get(daemon, {})
     block = section.get("dhcp-ddns", {})
-    naming = {k: section.get(k, _NAMING_DEFAULTS[k]) for k in __edit.DDNS_NAMING_KEYS}
+    naming = _naming_of(section, v6)
     # (Q282, R2) the address Kea holds for a block that leaves `server-ip` out is 127.0.0.1 in both families, with `enable-updates` true too (`pass/q281/s/out/<version>/C.jsonl`,
     # document `C-block-enable-only`: `held_delta` is `{'/dhcp-ddns/enable-updates': True}` alone on 3.0.5, 3.2.1 and 3.3.4)
     server_ip = block.get("server-ip", "127.0.0.1")
-    # (Q281, FACTS C3) a file that has the older `ddns-use-conflict-resolution` (and not the mode) is held as the mode that key means: `false` is `no-check-with-dhcid`
-    if v6 and "ddns-conflict-resolution-mode" not in section and section.get(__edit._OLD_CONFLICT_KEY) is False:
-        naming["ddns-conflict-resolution-mode"] = "no-check-with-dhcid"
     from jen.routes import subnets as _subnets
 
+    # (Q291, B2-F7) the page shows ONE server and a save goes to every one: what each field showed, and each server's configuration as it was then (`opened_form`)
+    shown = _naming_view(cfg, v6)
+    writes = cfg is not None and current_user.all_subnets and not (v6 and _no_dhcp6_target())
     return {
+        "base_shas": _subnets._config_shas(service) if writes else {},
+        "opened": json.dumps(shown, sort_keys=True),
         "family": family,
         "write_modes": _subnets._write_modes(service),  # (Q290, QQ)
         "server_ip_shown": server_ip,
@@ -517,6 +579,12 @@ def _naming_tab_context(family="v4"):
     }
 
 
+def _opened_shas():
+    from jen.routes import subnets as _subnets
+
+    return _subnets._opened_shas()
+
+
 #: (Q282, C4) the refusal of a save that turns updates on over a `max-queue-size` of 0: the daemon does not start with it (`pass/q282/s1/out/<version>/C6.jsonl`, `C4.jsonl`)
 QUEUE_ZERO_SENTENCE = (
     "DDNS updates cannot be turned on: the dhcp-ddns block of {conf} on {server} holds max-queue-size 0, and {daemon} does not start with it. "
@@ -524,29 +592,36 @@ QUEUE_ZERO_SENTENCE = (
 )
 
 
-def _with_the_server_named(edit_fn, values: dict, conf: str, daemon: str):
+def _with_the_server_named(edit_fn, values: dict, conf: str, daemon: str, old_page=None):
     """(Q282, C4) The `candidate_for` of a DDNS save: `edit_fn(cfg, values)` for the server's OWN document, and when the engine refuses it for a `max-queue-size` of 0 the refusal
     is the sentence with THIS server in it. The change set writes no server when any one answers with a code it does not skip (the sentence is the code: the change set prints
-    `code_messages.get(code, code)`)."""
+    `code_messages.get(code, code)`). (Q291, B2-F7) `old_page` (`opened_form.Alike`) is there when the post does not say what its page showed; a server that already has
+    every value is not written and not restarted."""
 
     def candidate(server, cfg):
+        if old_page is not None and old_page.differs(cfg):
+            return cfg, __opened.OLD_PAGE
         after, code = edit_fn(cfg, values)
         if code == __edit.QUEUE_SIZE_ZERO:
             name = server.get("name") or server.get("ssh_host") or f"Server {server.get('id')}"
             return cfg, QUEUE_ZERO_SENTENCE.format(conf=conf, server=name, daemon=daemon)
+        if after == cfg:
+            return cfg, "nochange"
         return after, code
 
     return candidate
 
 
-def _save_ddns6(values: dict):
+def _save_ddns6(values: dict, old_page=None):
     """(Q281) `_save_ddns4` for kea-dhcp6.conf: the same change set, the same per-server guard. Returns True when it applied."""
     result = __changeset.apply_change(
         "dhcp6",
         lambda cfg: __edit.set_ddns6(cfg, values),
         "IPv6 DDNS naming updated",
+        code_messages={"nochange": "nothing to change"},
+        expected_sha_for=_opened_shas(),
         conflict_phrase=lambda name: "the config on this server changed since you opened the form",
-        candidate_for=_with_the_server_named(__edit.set_ddns6, values, "kea-dhcp6.conf", "kea-dhcp6"),
+        candidate_for=_with_the_server_named(__edit.set_ddns6, values, "kea-dhcp6.conf", "kea-dhcp6", old_page),
     )
     if result.status == "noservers":
         flash(_no_dhcp6_target() or "No Kea server takes a change to kea-dhcp6.", "error")
@@ -556,23 +631,19 @@ def _save_ddns6(values: dict):
     return result.status == "ok"
 
 
-def _save_ddns4(values: dict):
-    """Push the dhcp-ddns block + naming knobs to every SSH-reachable Kea
-    server, guarded by each server's OWN freshly-read sha (Q11) — same
-    read/mutate/apply/restart shape as subnets.py's _apply_dhcp4_change,
-    slimmed down since set_ddns4 has no managed/notfound outcome to
-    branch on. There's no single "the" base_sha to check against up
-    front — the Naming tab reflects one representative server, but a
-    save touches all of them — so each server's own guard is what
-    actually protects it, not a value read from a possibly-different
-    server's form. v5.28.0 (Q24, C2) — a thin wrapper over
-    kea_changeset.apply_change()."""
+def _save_ddns4(values: dict, old_page=None):
+    """Write the `values` a person changed to every Kea server that takes
+    changes, each guarded by its OWN sha as the page was opened
+    (`subnets._form_base_sha`, as Edit Subnet). v5.28.0 (Q24, C2) — a thin
+    wrapper over kea_changeset.apply_change()."""
     result = __changeset.apply_change(
         "dhcp4",
         lambda cfg: __edit.set_ddns4(cfg, values),
         "DDNS naming updated",
+        code_messages={"nochange": "nothing to change"},
+        expected_sha_for=_opened_shas(),
         conflict_phrase=lambda name: "the config on this server changed since you opened the form",
-        candidate_for=_with_the_server_named(__edit.set_ddns4, values, "kea-dhcp4.conf", "kea-dhcp4"),
+        candidate_for=_with_the_server_named(__edit.set_ddns4, values, "kea-dhcp4.conf", "kea-dhcp4", old_page),
     )
     if result.status == "noservers":
         flash("No Kea server has SSH configured.", "error")
@@ -790,47 +861,29 @@ def ddns_naming_save():
     # v5.28.0 (Q24, D3) — server-ip/server-port used to reach Kea
     # unvalidated: a non-numeric server-port raised ValueError (a raw
     # 500), and any string at all was accepted as server-ip.
-    server_ip = request.form.get("server-ip", "").strip() or "127.0.0.1"
-    if not __auth.valid_ip(server_ip):
+    values = _naming_posted(request.form.get)
+    if not __auth.valid_ip(values["server-ip"]):
         flash("DDNS server address must be an IPv4 or IPv6 address.", "error")
         return redirect(back)
-    server_port_raw = request.form.get("server-port", "").strip() or "53001"
-    # (Q282, C8) the one whole-number test of the tree: `+53001`, `53_001` and a digit that is not ASCII are refused as `+5` is
-    server_port = whole(server_port_raw)
-    if server_port is None or not (1 <= server_port <= 65535):
+    if values["server-port"] is None or not (1 <= values["server-port"] <= 65535):
         flash("DDNS server port must be 1-65535.", "error")
         return redirect(back)
-
-    values = {
-        "enable-updates": request.form.get("enable-updates") == "1",
-        "server-ip": server_ip,
-        "server-port": server_port,
-        "ncr-protocol": request.form.get("ncr-protocol", "UDP"),
-        "ncr-format": request.form.get("ncr-format", "JSON"),
-        "ddns-send-updates": request.form.get("ddns-send-updates") == "1",
-        "ddns-override-no-update": request.form.get("ddns-override-no-update") == "1",
-        "ddns-override-client-update": request.form.get("ddns-override-client-update") == "1",
-        "ddns-replace-client-name": request.form.get("ddns-replace-client-name", "never"),
-        "ddns-generated-prefix": request.form.get("ddns-generated-prefix", "").strip() or "myhost",
-        "ddns-qualifying-suffix": request.form.get("ddns-qualifying-suffix", "").strip(),
-        "ddns-update-on-renew": request.form.get("ddns-update-on-renew") == "1",
-        "ddns-conflict-resolution-mode": request.form.get("ddns-conflict-resolution-mode", "check-with-dhcid"),
-        "hostname-char-set": request.form.get("hostname-char-set", "").strip() or "[^A-Za-z0-9.-]",
-        "hostname-char-replacement": request.form.get("hostname-char-replacement", "x"),
-    }
-    if values["ddns-replace-client-name"] not in ("never", "always", "when-present", "when-not-present"):
-        values["ddns-replace-client-name"] = "never"
-    if server_ip == request.form.get("opened-server-ip", "").strip():
-        # (Q282, R2) the address the page opened with is the one posted back: the operator did not change it, so it is written to no server (a file that leaves `server-ip`
-        # out keeps leaving it out). A post with no `opened-server-ip`, or another one, is the earlier meaning: the posted address is written.
-        del values["server-ip"]
     if v6:
         values["ncr-protocol"] = values["ncr-protocol"].strip().upper()
         values["ncr-format"] = values["ncr-format"].strip().upper()
-    refusal = _naming_refusal(values, v6)
+    # (Q291, B2-F7) a field left as the page showed it is written to no server, and is not held to the form's rules: another server may hold another value there
+    opened = __opened.read(request.form)
+    new = {name: values[name] for name in __opened.changed(values, opened)}
+    if opened:
+        new.pop("ncr-format", None)  # (the form has no field for it)
+    elif values["server-ip"] == request.form.get("opened-server-ip", "").strip():
+        # (Q282, R2) a page of 7.4.0 to 7.4.3 says this much: the address it opened with is no change
+        del new["server-ip"]
+    refusal = _naming_refusal({**_naming_view({}, v6), **new}, v6)
     if refusal:
         flash(refusal, "error")
         return redirect(back)
+    old_page = None if opened else __opened.Alike(lambda cfg: _naming_view(cfg, v6))
     # v5.69.0-beta.7 (Q176): is a run_script hook loaded? Asked of the active server's own file before the save; a config that cannot be read is "not known", which warns nothing
     hook = False
     if values["enable-updates"]:
@@ -843,7 +896,7 @@ def ddns_naming_save():
             else None
         )
         hook = __writers.hook_loaded((current or {}).get(daemon, {}))
-    saved = _save_ddns6(values) if v6 else _save_ddns4(values)
+    saved = _save_ddns6(new, old_page) if v6 else _save_ddns4(new, old_page)
     if saved and v6:
         # (Q281) the audit row of the IPv6 half: the IPv4 noun with a 6; no secret is in this form
         __user.audit(
@@ -891,6 +944,10 @@ def _d2config_tab_context():
         "reverse_domains": d2cfg.get("reverse-ddns", {}).get("ddns-domains", []),
         "tsig_keys": tsig_keys,
         "tsig_algorithms": __d2.TSIG_ALGORITHMS,
+        # (Q291) Kea 3.2 takes no secret written in its configuration, and that is what the form writes
+        "clear_secret_refused_on": __creds.refusing_servers(),
+        "credential_guide_url": __kr.CREDENTIAL_GUIDE_URL,
+        "credential_guide_title": __kr.CREDENTIAL_GUIDE_TITLE,
         "reverse_zone_hints": reverse_hints,
     }
 

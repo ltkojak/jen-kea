@@ -16,7 +16,7 @@
     <div class="card-header"><span class="card-title">{{ icon("pencil") }} DDNS Naming</span></div>
     <div class="form-hint u-da12f2">
         Whether {{ dn }} tells D2 about a lease, and how the hostname it sends is built.
-        Saved here and written to every Kea server that takes changes. {{ restarts.restart_words(write_modes, 'kea-dhcp6' if family == 'v6' else 'Kea') }}
+        A field you leave as it is is written to no server; one you change is written to every Kea server that takes changes. {{ restarts.restart_words(write_modes, 'kea-dhcp6' if family == 'v6' else 'Kea') }}
     </div>
     {% if read_only_reason %}
     <div class="alert alert-warning">{{ icon("triangle-alert") }} {{ read_only_reason }}</div>
@@ -30,7 +30,7 @@
     {% if config_unavailable %}
     <div class="alert alert-error">Could not read {{ daemon_conf }} from the active server — check SSH configuration in Settings → Kea.</div>
     {% else %}
-    <form data-guard-unsaved method="POST" action="/ddns/naming/save"{% if hook_loaded and not ddns_block.get('enable-updates') %} data-confirm="{{ two_writers_sentence }} Save anyway?"{% endif %}><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if family == 'v6' %}<input type="hidden" name="family" value="v6">{% endif %}{% if read_only_reason or needs_all_subnets %}<fieldset disabled class="fieldset-plain">{% endif %}<input type="hidden" name="opened-server-ip" value="{{ server_ip_shown }}">
+    <form data-guard-unsaved method="POST" action="/ddns/naming/save"{% if hook_loaded and not ddns_block.get('enable-updates') %} data-confirm="{{ two_writers_sentence }} Save anyway?"{% endif %}><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if family == 'v6' %}<input type="hidden" name="family" value="v6">{% endif %}{% if read_only_reason or needs_all_subnets %}<fieldset disabled class="fieldset-plain">{% endif %}<input type="hidden" name="opened-server-ip" value="{{ server_ip_shown }}">{% from "_opened.html" import opened_fields %}{{ opened_fields(base_shas, opened) }}
         <div class="form-row">
             <div class="form-group">
                 <label>
@@ -279,7 +279,12 @@
         {% endfor %}
         </tbody>
     </table>
-    {% if not needs_all_subnets %}<form method="POST" action="/ddns/d2config/tsig/add">
+    {# (Q291) what Kea 3.2 makes of a secret in its configuration, said before the save #}
+    {% if not needs_all_subnets %}<div class="alert alert-warning" data-credential-note>{{ icon("triangle-alert") }}
+        {% if clear_secret_refused_on %}{{ clear_secret_refused_on|join(', ') }}: Kea 3.2 or later runs there, which takes no TSIG secret written in its configuration. This form writes the secret there, and Jen cannot write it as a file on the Kea host yet, so Kea's own check refuses the change on every server. Add the key by hand on the Kea host.
+        {% else %}This writes the secret into <code>kea-dhcp-ddns.conf</code> in clear text. Kea 3.0 runs that. On Kea 3.2 and later kea-dhcp-ddns does not start on it: before you upgrade Kea, move the secret into a file on the Kea host.{% endif %}
+        The steps: <a href="{{ credential_guide_url }}" target="_blank" rel="noopener noreferrer">{{ credential_guide_title }}</a> in the admin guide.</div>
+    <form method="POST" action="/ddns/d2config/tsig/add">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-row">
             <div class="form-group">

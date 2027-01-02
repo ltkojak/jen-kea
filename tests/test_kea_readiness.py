@@ -2,7 +2,7 @@
 tests/test_kea_readiness.py
 ───────────────────────────
 v5.38.0 (Q37) — the Kea 3.2 readiness group: the pure scanner in
-jen/services/kea_readiness.py (runs with --noconftest) and the five
+jen/services/kea_readiness.py (runs with --noconftest) and the
 `kea32_*` checks in jen/services/health.py (which read Jen's config
 globals and a fabricated ctx, no Kea, no DB beyond the autouse fixture).
 """
@@ -70,9 +70,14 @@ class TestScanRemovedKeys:
         ok = health.Check("a", "a", "readiness", "ok")
         warn = health.Check("b", "b", "readiness", "warn")
         skip = health.Check("c", "c", "readiness", "skip")
-        assert kr.summarize([ok, skip]) == {"ready": True, "actions": 0, "checked": 1}
-        assert kr.summarize([ok, warn]) == {"ready": False, "actions": 1, "checked": 2}
-        assert kr.summarize([skip, skip]) == {"ready": False, "actions": 0, "checked": 0}
+        read = health.Check(kr.CREDENTIAL_CHECK_ID, "r", "readiness", "ok")
+        assert kr.summarize([ok, skip, read]) == {"ready": True, "actions": 0, "checked": 2, "unread": False}
+        assert kr.summarize([ok, warn, read]) == {"ready": False, "actions": 1, "checked": 3, "unread": False}
+        assert kr.summarize([skip, skip]) == {"ready": False, "actions": 0, "checked": 0, "unread": True}
+        # (Q291) never ready while Kea's configuration was not read for credentials Kea 3.2 refuses
+        for status in ("skip", "warn"):
+            assert kr.summarize([ok, health.Check(kr.CREDENTIAL_CHECK_ID, "r", "readiness", status)])["ready"] is False
+        assert kr.summarize([ok])["ready"] is False
 
 
 # ── the checks ───────────────────────────────────────────────────────────────
@@ -103,7 +108,7 @@ def single_ca(monkeypatch):
 
 
 class TestRegistration:
-    def test_five_checks_in_the_readiness_group_at_the_end(self):
+    def test_six_checks_in_the_readiness_group_at_the_end(self):
         ids = [i for i in health.CHECK_IDS if i.startswith("kea32_")]
         assert ids == [
             "kea32_control_transport",
@@ -111,6 +116,7 @@ class TestRegistration:
             "kea32_removed_keys",
             "kea32_ha_versions_match",
             "kea32_d2_socket",
+            "kea32_clear_credentials",
         ]
         assert all(health._CHECK_META[i][1] == "readiness" for i in ids)
         assert health.GROUP_ORDER[-1] == "readiness" and "3.2" in health.GROUP_LABELS["readiness"]
@@ -257,7 +263,7 @@ class TestPageAndSettingsLine:
 
     def test_readiness_checks_helper_returns_only_the_group(self, mock_kea):
         checks = health.readiness_checks()
-        assert checks and all(c.group == "readiness" for c in checks) and len(checks) == 5
+        assert checks and all(c.group == "readiness" for c in checks) and len(checks) == 6
 
     def test_settings_kea_shows_the_one_liner(self, logged_in_client, mock_kea):
         body = logged_in_client.get("/settings/kea").data.decode()

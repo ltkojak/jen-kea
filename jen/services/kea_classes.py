@@ -16,6 +16,8 @@ import copy
 import ipaddress
 import re
 
+from jen.services import kea_names as _keys
+
 # ── Built-in classes (never authored) ───────────────────────────────────────
 
 _BUILTIN_EXACT = frozenset({"ALL", "KNOWN", "UNKNOWN", "DROP", "BOOTP"})
@@ -44,14 +46,14 @@ def is_builtin(name: str, family: str = "v4") -> bool:
 # "only-in-additional-list" (2.7.4+) / "only-if-required" (older) — a
 # class-level flag, independent of the two above but renamed at the same
 # Kea version, so it's tracked as the same spelling-family here.
+#
+# Both spellings are READ everywhere, through `kea_names` (Q291, B2-F9), which
+# holds every such pair. (Q281 for IPv6; Q291, B2-F1 for IPv4) Only the newer
+# ones are WRITTEN: every Kea Jen supports takes them at a subnet, a pool, a shared
+# network and a class, in a file that has the older ones elsewhere too, and
+# Kea 3.3 refuses the older ones.
 
-NEW_GUARD, OLD_GUARD = "client-classes", "client-class"
-NEW_ADDITIONAL, OLD_ADDITIONAL = "evaluate-additional-classes", "require-client-classes"
-NEW_ONLY, OLD_ONLY = "only-in-additional-list", "only-if-required"
-
-
-def _has_any(containers, *keys) -> bool:
-    return any(isinstance(c, dict) and any(k in c for k in keys) for c in containers)
+NEW_ONLY = _keys.ONLY
 
 
 def _scope_containers(dhcp4_cfg: dict, family: str = "v4") -> list[dict]:
@@ -77,52 +79,42 @@ def _scope_containers(dhcp4_cfg: dict, family: str = "v4") -> list[dict]:
     return out
 
 
-def attachment_keys(dhcp4_cfg: dict, version: tuple | None = None, family: str = "v4") -> dict:
-    """{"guard", "additional", "only"} — the key names to WRITE. Reading
-    always checks both spellings (see guard_classes/additional_classes
-    below); this only decides which one a *write* uses: whichever
-    spelling the config already has anywhere (subnets, pools, shared
-    networks, classes) wins; if the config uses neither, write the new
-    names when `version >= (2, 7, 4)`, else the old ones. `version` is
-    an (X, Y, Z) tuple (kea.parse_kea_version()'s return shape) or None
-    when the running Kea's version couldn't be determined — treated
-    conservatively as "assume old", the widest-compatible choice."""
-    if family == "v6":
-        # (Q281, FACTS B4) kea-dhcp6 3.3.4 REFUSES client-class, require-client-classes and only-if-required, and 3.0.5 and 3.2.1 accept the new names
-        # and hold them as written: the IPv6 half writes the new names whatever the file or the version says.
-        return {"guard": NEW_GUARD, "additional": NEW_ADDITIONAL, "only": NEW_ONLY}
-    containers = _scope_containers(dhcp4_cfg, family)
-    classes = [c for c in (dhcp4_cfg.get("client-classes") or []) if isinstance(c, dict)]
-
-    new_seen = _has_any(containers, NEW_GUARD, NEW_ADDITIONAL) or _has_any(classes, NEW_ONLY)
-    old_seen = _has_any(containers, OLD_GUARD, OLD_ADDITIONAL) or _has_any(classes, OLD_ONLY)
-
-    if new_seen and not old_seen:
-        use_new = True
-    elif old_seen and not new_seen:
-        use_new = False
-    elif old_seen and new_seen:
-        use_new = True  # mixed config — prefer the forward-compatible spelling
-    else:
-        use_new = version is not None and version >= (2, 7, 4)
-
-    return (
-        {"guard": NEW_GUARD, "additional": NEW_ADDITIONAL, "only": NEW_ONLY}
-        if use_new
-        else {"guard": OLD_GUARD, "additional": OLD_ADDITIONAL, "only": OLD_ONLY}
-    )
-
-
 def guard_classes(container: dict) -> list[str]:
     """Class names this container guards on, reading BOTH spellings
     regardless of which one is actually present."""
     if not isinstance(container, dict):
         return []
-    v = container.get(NEW_GUARD)
-    if isinstance(v, list):
-        return [c for c in v if isinstance(c, str)]
-    v2 = container.get(OLD_GUARD)
-    return [v2] if isinstance(v2, str) else []
+    v = _keys.get(container, _keys.GUARD)
+    return [c for c in v if isinstance(c, str)] if isinstance(v, list) else []
+
+
+#: what an address pool and a prefix-delegation pool have a field for on the Edit Subnet pages
+POOL_FIELDS = ("pool",)
+PD_POOL_FIELDS = ("prefix", "prefix-len", "delegated-len", "excluded-prefix", "excluded-prefix-len")
+
+
+def also_holds(pool, fields=POOL_FIELDS) -> str:
+    """(Q291, E16) What a pool of Kea's holds beside the keys the page has a field for, in words: `2 options, client class phones, pool id 7 and 1 more
+    setting`; "" for a pool that holds nothing else. An empty list and pool id 0 are what Kea answers for a key nobody set."""
+    from jen.services.reltime import plural
+
+    if not isinstance(pool, dict):
+        return ""
+    parts = []
+    options = pool.get("option-data")
+    if isinstance(options, list) and options:
+        parts.append(plural(len(options), "option"))
+    classes = guard_classes(pool)
+    if classes:
+        parts.append(f"client {'class' if len(classes) == 1 else 'classes'} {', '.join(classes)}")
+    if pool.get("pool-id"):
+        parts.append(f"pool id {pool['pool-id']}")
+    named = (*fields, "option-data", _keys.GUARD, _keys.OLDER[_keys.GUARD], "pool-id")
+    more = sum(1 for key, value in pool.items() if key not in named and value not in (None, "", [], {}))
+    said = ", ".join(parts)
+    if more:
+        said += f"{' and ' if said else ''}{plural(more, 'more setting')}"
+    return said
 
 
 def additional_classes(container: dict) -> list[str]:
@@ -130,11 +122,8 @@ def additional_classes(container: dict) -> list[str]:
     both spellings — always a list under either name."""
     if not isinstance(container, dict):
         return []
-    for key in (NEW_ADDITIONAL, OLD_ADDITIONAL):
-        v = container.get(key)
-        if isinstance(v, list):
-            return [c for c in v if isinstance(c, str)]
-    return []
+    v = _keys.get(container, _keys.ADDITIONAL)
+    return [c for c in v if isinstance(c, str)] if isinstance(v, list) else []
 
 
 def attached_as_additional(dhcp4_cfg: dict, class_name: str, family: str = "v4") -> bool:
@@ -539,6 +528,20 @@ def build_expression(rules: list[dict], combinator: str = "all", negate: bool = 
 # ── Assembling a class dict for kea_config_edit.upsert_class4 ───────────────
 
 
+def form_fields(held: dict | None, family: str = "v4") -> dict:
+    """(Q291, B2-F8) The fields of the class form (its rules aside) as a class of Kea's configuration has them: what the page shows, and what a save compares."""
+    c = held if isinstance(held, dict) else {}
+    out = {"test": str(c.get("test") or "").strip(), "only_additional": bool(_keys.get(c, _keys.ONLY))}
+    if family != "v6":
+        out.update(
+            {
+                k.replace("-", "_"): str(c.get(k) or "").strip()
+                for k in ("next-server", "server-hostname", "boot-file-name")
+            }
+        )
+    return out
+
+
 def merge_class_fields(
     existing: dict | None,
     name: str,
@@ -550,29 +553,30 @@ def merge_class_fields(
     only_key: str | None = None,
     only_additional: bool = False,
     family: str = "v4",
+    keep=frozenset(),
 ) -> dict:
     """Build the complete class dict to hand to upsert_class4 — carrying
     forward `existing`'s fields the class-edit form doesn't own (its
     option-data, principally) while replacing everything the form does
-    own. `existing` is None for a brand-new class."""
-    merged = copy.deepcopy(existing) if isinstance(existing, dict) else {}
+    own. `existing` is None for a brand-new class.
+    (Q291, B2-F8) `keep`: the names of `form_fields` the save leaves as THIS server holds them. The guided rules go with the expression: with "test" kept they
+    are written only where the class's expression is the one they make, and with "builder" kept too, nowhere."""
+    held = existing if isinstance(existing, dict) else {}
+    merged = copy.deepcopy(held)
     merged["name"] = name
-    merged["test"] = test
-    if family == "v6":
-        # (Q281, FACTS B2) kea-dhcp6 holds a class's `comment` under `user-context`, so the form owns only the "jen" key of it
-        kept = (
-            {k: v for k, v in (merged.get("user-context") or {}).items() if k != "jen"}
-            if isinstance(merged.get("user-context"), dict)
-            else {}
-        )
-        if user_context is not None:
-            kept.update(user_context)
-        if kept:
-            merged["user-context"] = kept
-        else:
-            merged.pop("user-context", None)
-    elif user_context is not None:
-        merged["user-context"] = user_context
+    if "test" not in keep:
+        merged["test"] = test
+    rules_stay = "test" in keep and ("builder" in keep or held.get("test", "") != test)
+    # (Q281, FACTS B2; Q291, E16: IPv4 too) Kea holds a class's `comment` under `user-context`, so the form owns only the "jen" key of it
+    kept = (
+        {k: v for k, v in (merged.get("user-context") or {}).items() if k != "jen" or rules_stay}
+        if isinstance(merged.get("user-context"), dict)
+        else {}
+    )
+    if user_context is not None and not rules_stay:
+        kept.update(user_context)
+    if kept:
+        merged["user-context"] = kept
     else:
         merged.pop("user-context", None)
     # (Q281) kea-dhcp6 has no next-server, server-hostname or boot-file-name: a value is ignored and a key the class already has is kept as it is
@@ -583,13 +587,15 @@ def merge_class_fields(
     ):
         if family == "v6":
             break
+        if field.replace("-", "_") in keep:
+            continue
         if value:
             merged[field] = value
         else:
             merged.pop(field, None)
-    if only_key:
-        merged.pop(NEW_ONLY, None)
-        merged.pop(OLD_ONLY, None)
+    if only_key and "only_additional" not in keep:
         if only_additional:
-            merged[only_key] = True
+            _keys.put(merged, only_key, True)
+        else:
+            _keys.drop(merged, only_key)
     return merged

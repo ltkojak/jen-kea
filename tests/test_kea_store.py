@@ -1152,7 +1152,9 @@ class TestTheDoorIsTheOnlyWayToKeasDatabase:
         # (Q272) 103: the current leases of several hardware addresses in one statement (`active_leases_of_macs`)
         # (Q276) 108: `lease6_rows` (one) went; `lease6_page` came with four (the fragment read, the count, the expiring-soon count and the page),
         # `lease6_to_release` with one and `release_lease6` with one
-        assert _tree_counts(kea_sql_statements).pop(ENGINE) == 108
+        # (Q291) 109: `reservation_dns_entries`, every DNS servers entry of one reservation with the classes it is for, so that the edit form can
+        # say what its one field does not show (`reservations_edit_reservation_1` reads the one value the field draws, and stays)
+        assert _tree_counts(kea_sql_statements).pop(ENGINE) == 109
 
     def test_no_file_gained_a_statement_over_keas_tables(self):
         found = _tree_counts(kea_sql_statements)

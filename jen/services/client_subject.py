@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 
 import jen.models.db as __db
 from jen.services import device_duids as _duids
+from jen.services import dhcp_options as _opts
 from jen.services import kea_store as _store
 from jen.services import leases_sql as _leases_sql
 from jen.services.kea_log_trace6 import canon6
@@ -389,12 +390,14 @@ def load_reservations4(hw_hex: str = "", cid_hex: str = "") -> list[dict]:
                 from_file = r.get("source") == "config"
                 options = [
                     # (Q283, E6) a value Kea holds as bytes is marked as one (`csv-format` false), so `_merge_options` shows a text held that way as the text
-                    {"code": o["code"], "data": o["formatted_value"]}
+                    # (Q291, RT) the option space of an option that is not dhcp4's: a vendor's code is not the DHCPv4 option of that number
+                    {"code": o["code"], "data": o["formatted_value"], **_opts.other_space(o)}
                     if o["formatted_value"]
                     else {
                         "code": o["code"],
                         "data": o["value_hex"] or "",
                         **({"csv-format": False} if o["value_hex"] else {}),
+                        **_opts.other_space(o),
                     }
                     for o in cur.fetchall()
                 ]

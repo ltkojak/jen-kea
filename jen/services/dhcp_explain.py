@@ -53,6 +53,7 @@ import re
 from jen.services import dhcp_options as _opts
 from jen.services import kea_classes as _classes
 from jen.services import kea_config_view as _view
+from jen.services import kea_names as _keys
 from jen.services import pools as _pools_mod
 from jen.services.reltime import plural as _plural
 
@@ -702,7 +703,7 @@ def explain(
         if not isinstance(c, dict) or not c.get("name"):
             continue
         name = c["name"]
-        additional_only = bool(c.get(_classes.NEW_ONLY) or c.get(_classes.OLD_ONLY))
+        additional_only = bool(_keys.get(c, _keys.ONLY))
         test = c.get("test")
         row = {
             "name": name,

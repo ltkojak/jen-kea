@@ -349,3 +349,37 @@ def test_a_reload_writes_the_ids_the_kea_host_reads_for_kea_dhcp6(findings6):
         assert (_ask("status-get").get("arguments") or {}).get("pid") == pid, "the same process"
     finally:
         _reload_onto(conf6.build("INFO"), lambda s: str(s["severity"]).upper() == "INFO" and s["debuglevel"] != 45)
+
+
+@pytest.mark.parametrize("between", ["nobody", "another-reload"])
+def test_the_kea_hosts_reload_is_named_only_when_the_log_has_it_alone(findings6, between, monkeypatch):
+    """(Q291) `jen-kea-helper` build 28 names the commit its reload was: Kea's numbers, the time of the statistic Kea sets at every commit, and exactly one completion line since the
+    signal. A second configuration in between has the same second and the same logger here, and names nothing: the control."""
+    helper = levels._load_helper()
+    at_info = lambda s: str(s["severity"]).upper() == "INFO" and s["debuglevel"] != 45  # noqa: E731
+    _reload_onto(conf6.build("DEBUG", 45), lambda s: s["debuglevel"] == 45)
+    time.sleep(1.0)
+    document = conf6.build("INFO")
+    inside = helper._file_log_path(document, "dhcp6")  # the log as the container names it; the runner reads it at LOG
+    real = helper._completions_are_written
+    monkeypatch.setattr(helper, "_completions_are_written", lambda svc, loggers, path: real(svc, loggers, inside))
+    # Kea makes its log 0640 for its own account; the helper's cursor opens the file itself (on a Kea host it is root)
+    if not os.access(LOG, os.R_OK):
+        subprocess.run(["sudo", "-n", "chmod", "a+r", LOG], capture_output=True, timeout=60, check=True)
+    assert os.access(LOG, os.R_OK), "the log cannot be read, so nothing below would be measured"
+    cursor = helper._LogCursor(LOG)
+    _reload_onto(document, at_info)
+    if between == "another-reload":
+        assert _ask("config-reload").get("result") == 0
+    named = helper._commit_of_the_reload(
+        "dhcp6", ("unix", SOCK), helper._logger_entry(document, "dhcp6"), document, cursor
+    )
+    findings6.setdefault("reload", {})[f"named-{between}"] = "stat" in named
+    if between == "another-reload":
+        assert named["author"] is False and "stat" not in named
+        return
+    now = _ask("status-get")["arguments"]
+    assert (named["pid"], named["uptime"] - named["reload"]) == (now["pid"], now["uptime"] - now["reload"])
+    name = named["stat"]["name"]
+    shown = helper._ask_daemon(("unix", SOCK), "statistic-get", {"name": name})["arguments"][name]
+    assert named["stat"]["time"] == shown[0][1], "and nothing has moved it since"

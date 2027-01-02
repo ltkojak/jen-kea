@@ -1,0 +1,616 @@
+{
+ "about": "Q291 row RK. What `apt-get -s install` printed (LC_ALL=C) in booted containers of Ubuntu 22.04 (apt 2.4.15), 24.04 (apt 2.8.4) and 26.04 (apt 3.2.2), byte for byte, with ISC's Kea 3.0 packages from ISC's own repository or the distribution's Kea. `plan` is what jen-kea-helper's `_apt_plan` must read from each file: the packages apt would newly install, the installed ones it would change, and the ones it would remove, with `finish` (packages apt would only configure, because dpkg unpacked them earlier and did not finish) and `unfinished` (apt's own count of them) where there are any; null where the text gives no plan (apt gave up, or the text contradicts itself). The files named synthetic-* are not apt's. Recorded on 2026-12-30 by pass/q291/U/scripts/facts.sh and facts2.sh; the -pending-, -quiet2- and -output30- files on 2026-12-31 by facts3.sh.",
+ "plans": [
+  {
+   "file": "22.04-isc4-isc6-pinned.txt",
+   "release": "22.04",
+   "apt": "2.4.15",
+   "asked": "apt-get -s install -y --no-remove isc-kea-dhcp6=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 3.0.5-isc20261026134027 running",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp6"
+    ],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "22.04-isc4-iscd2-pinned.txt",
+   "release": "22.04",
+   "apt": "2.4.15",
+   "asked": "apt-get -s install -y --no-remove isc-kea-dhcp-ddns=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 3.0.5-isc20261026134027 running",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp-ddns"
+    ],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "22.04-distro4-distro6.txt",
+   "release": "22.04",
+   "apt": "2.4.15",
+   "asked": "apt-get -s install -y --no-remove kea-dhcp6-server",
+   "host": "kea-dhcp4-server 2.0.2-1ubuntu0.1",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "kea-dhcp6-server"
+    ],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "22.04-nolists-distro6.txt",
+   "release": "22.04",
+   "apt": "2.4.15",
+   "asked": "apt-get -s install -y --no-remove kea-dhcp6-server",
+   "host": "no Kea, /var/lib/apt/lists emptied",
+   "exit": 100,
+   "plan": null
+  },
+  {
+   "file": "22.04-held-isc6-pinned.txt",
+   "release": "22.04",
+   "apt": "2.4.15",
+   "asked": "apt-get -s install -y isc-kea-dhcp6=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 and isc-kea-common 3.0.5-isc20261026134027 on hold",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp6"
+    ],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "22.04-held-isc4-again.txt",
+   "release": "22.04",
+   "apt": "2.4.15",
+   "asked": "apt-get -s install -y isc-kea-dhcp4=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 3.0.5-isc20261026134027 installed and on hold",
+   "exit": 0,
+   "plan": {
+    "install": [],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "24.04-isc4-isc6-pinned.txt",
+   "release": "24.04",
+   "apt": "2.8.4",
+   "asked": "apt-get -s install -y --no-remove isc-kea-dhcp6=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 3.0.5-isc20261026134027 running",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp6"
+    ],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "24.04-isc4-iscd2-pinned.txt",
+   "release": "24.04",
+   "apt": "2.8.4",
+   "asked": "apt-get -s install -y --no-remove isc-kea-dhcp-ddns=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 3.0.5-isc20261026134027 running",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp-ddns"
+    ],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "24.04-distro4-distro6.txt",
+   "release": "24.04",
+   "apt": "2.8.4",
+   "asked": "apt-get -s install -y --no-remove kea-dhcp6-server",
+   "host": "kea-dhcp4-server 2.4.1-3ubuntu0.2",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "kea-dhcp6-server"
+    ],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "24.04-nolists-distro6.txt",
+   "release": "24.04",
+   "apt": "2.8.4",
+   "asked": "apt-get -s install -y --no-remove kea-dhcp6-server",
+   "host": "no Kea, /var/lib/apt/lists emptied",
+   "exit": 100,
+   "plan": null
+  },
+  {
+   "file": "24.04-held-isc6-pinned.txt",
+   "release": "24.04",
+   "apt": "2.8.4",
+   "asked": "apt-get -s install -y isc-kea-dhcp6=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 and isc-kea-common 3.0.5-isc20261026134027 on hold",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp6"
+    ],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "24.04-held-isc4-again.txt",
+   "release": "24.04",
+   "apt": "2.8.4",
+   "asked": "apt-get -s install -y isc-kea-dhcp4=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 3.0.5-isc20261026134027 installed and on hold",
+   "exit": 0,
+   "plan": {
+    "install": [],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "26.04-isc4-isc6-pinned.txt",
+   "release": "26.04",
+   "apt": "3.2.2",
+   "asked": "apt-get -s install -y --no-remove isc-kea-dhcp6=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 3.0.5-isc20261026134027 running",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp6"
+    ],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "26.04-isc4-iscd2-pinned.txt",
+   "release": "26.04",
+   "apt": "3.2.2",
+   "asked": "apt-get -s install -y --no-remove isc-kea-dhcp-ddns=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 3.0.5-isc20261026134027 running",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp-ddns"
+    ],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "26.04-distro4-distro6.txt",
+   "release": "26.04",
+   "apt": "3.2.2",
+   "asked": "apt-get -s install -y --no-remove kea-dhcp6-server",
+   "host": "kea-dhcp4-server 3.0.3-1",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "kea-dhcp6-server"
+    ],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "26.04-nolists-distro6.txt",
+   "release": "26.04",
+   "apt": "3.2.2",
+   "asked": "apt-get -s install -y --no-remove kea-dhcp6-server",
+   "host": "no Kea, /var/lib/apt/lists emptied",
+   "exit": 100,
+   "plan": null
+  },
+  {
+   "file": "26.04-held-isc6-pinned.txt",
+   "release": "26.04",
+   "apt": "3.2.2",
+   "asked": "apt-get -s install -y isc-kea-dhcp6=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 and isc-kea-common 3.0.5-isc20261026134027 on hold",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp6"
+    ],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "26.04-held-isc4-again.txt",
+   "release": "26.04",
+   "apt": "3.2.2",
+   "asked": "apt-get -s install -y isc-kea-dhcp4=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 3.0.5-isc20261026134027 installed and on hold",
+   "exit": 0,
+   "plan": {
+    "install": [],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "22.04-isc4-distro6.txt",
+   "release": "22.04",
+   "apt": "2.4.15",
+   "asked": "apt-get -s install -y kea-dhcp6-server",
+   "host": "isc-kea-dhcp4 3.0.5-isc20261026134027 running",
+   "exit": 100,
+   "plan": null
+  },
+  {
+   "file": "24.04-isc4-distro6.txt",
+   "release": "24.04",
+   "apt": "2.8.4",
+   "asked": "apt-get -s install -y kea-dhcp6-server",
+   "host": "isc-kea-dhcp4 3.0.5-isc20261026134027 running",
+   "exit": 100,
+   "plan": null
+  },
+  {
+   "file": "26.04-isc4-distro6.txt",
+   "release": "26.04",
+   "apt": "3.2.2",
+   "asked": "apt-get -s install -y kea-dhcp6-server",
+   "host": "isc-kea-dhcp4 3.0.5-isc20261026134027 running",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "mysql-common",
+     "libmysqlclient24",
+     "libpq5",
+     "kea-common",
+     "kea-dhcp6-server"
+    ],
+    "change": [],
+    "remove": [
+     "isc-kea-dhcp4",
+     "isc-kea-common"
+    ]
+   }
+  },
+  {
+   "file": "26.04-isc4-distro6-noremove.txt",
+   "release": "26.04",
+   "apt": "3.2.2",
+   "asked": "apt-get -s install -y --no-remove kea-dhcp6-server",
+   "host": "isc-kea-dhcp4 3.0.5-isc20261026134027 running",
+   "exit": 100,
+   "plan": null
+  },
+  {
+   "file": "22.04-iscold4-isc6.txt",
+   "release": "22.04",
+   "apt": "2.4.15",
+   "asked": "apt-get -s install -y --no-remove isc-kea-dhcp6",
+   "host": "isc-kea-dhcp4 3.0.4-isc20260728182757 running, 3.0.5-isc20261026134027 in the repository",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp6"
+    ],
+    "change": [
+     "isc-kea-dhcp4 (3.0.4-isc20260728182757 to 3.0.5-isc20261026134027)",
+     "isc-kea-common (3.0.4-isc20260728182757 to 3.0.5-isc20261026134027)"
+    ],
+    "remove": []
+   }
+  },
+  {
+   "file": "22.04-iscold4-isc6-pinned.txt",
+   "release": "22.04",
+   "apt": "2.4.15",
+   "asked": "apt-get -s install -y --no-remove isc-kea-dhcp6=3.0.4-isc20260728182757",
+   "host": "isc-kea-dhcp4 3.0.4-isc20260728182757 running, 3.0.5-isc20261026134027 in the repository",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp6"
+    ],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "24.04-iscold4-isc6.txt",
+   "release": "24.04",
+   "apt": "2.8.4",
+   "asked": "apt-get -s install -y --no-remove isc-kea-dhcp6",
+   "host": "isc-kea-dhcp4 3.0.4-isc20260728182757 running, 3.0.5-isc20261026134027 in the repository",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp6"
+    ],
+    "change": [
+     "isc-kea-dhcp4 (3.0.4-isc20260728182757 to 3.0.5-isc20261026134027)",
+     "isc-kea-common (3.0.4-isc20260728182757 to 3.0.5-isc20261026134027)"
+    ],
+    "remove": []
+   }
+  },
+  {
+   "file": "24.04-iscold4-isc6-pinned.txt",
+   "release": "24.04",
+   "apt": "2.8.4",
+   "asked": "apt-get -s install -y --no-remove isc-kea-dhcp6=3.0.4-isc20260728182757",
+   "host": "isc-kea-dhcp4 3.0.4-isc20260728182757 running, 3.0.5-isc20261026134027 in the repository",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp6"
+    ],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "26.04-iscold4-isc6.txt",
+   "release": "26.04",
+   "apt": "3.2.2",
+   "asked": "apt-get -s install -y --no-remove isc-kea-dhcp6",
+   "host": "isc-kea-dhcp4 3.0.4-isc20260728182757 running, 3.0.5-isc20261026134027 in the repository",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp6"
+    ],
+    "change": [
+     "isc-kea-dhcp4 (3.0.4-isc20260728182757 to 3.0.5-isc20261026134027)",
+     "isc-kea-common (3.0.4-isc20260728182757 to 3.0.5-isc20261026134027)"
+    ],
+    "remove": []
+   }
+  },
+  {
+   "file": "26.04-iscold4-isc6-pinned.txt",
+   "release": "26.04",
+   "apt": "3.2.2",
+   "asked": "apt-get -s install -y --no-remove isc-kea-dhcp6=3.0.4-isc20260728182757",
+   "host": "isc-kea-dhcp4 3.0.4-isc20260728182757 running, 3.0.5-isc20261026134027 in the repository",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp6"
+    ],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "24.04-none-distro6.txt",
+   "release": "24.04",
+   "apt": "2.8.4",
+   "asked": "apt-get -s install -y --no-remove kea-dhcp6-server",
+   "host": "no Kea",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "liblog4cplus-2.0.5t64",
+     "mysql-common",
+     "libmysqlclient21",
+     "libpq5",
+     "kea-common",
+     "kea-dhcp6-server"
+    ],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "26.04-none-distro6.txt",
+   "release": "26.04",
+   "apt": "3.2.2",
+   "asked": "apt-get -s install -y --no-remove kea-dhcp6-server",
+   "host": "no Kea",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "liblog4cplus-2.0.5t64",
+     "mysql-common",
+     "libmysqlclient24",
+     "libpq5",
+     "kea-common",
+     "kea-dhcp6-server"
+    ],
+    "change": [],
+    "remove": []
+   }
+  },
+  {
+   "file": "22.04-pending-isc4-isc6.txt",
+   "release": "22.04",
+   "apt": "2.4.15",
+   "asked": "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 runs and is `install ok unpacked`: a dpkg run stopped before its configure step",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp6"
+    ],
+    "change": [],
+    "remove": [],
+    "finish": [
+     "isc-kea-dhcp4"
+    ],
+    "unfinished": 1
+   }
+  },
+  {
+   "file": "22.04-pending-foreign-isc6.txt",
+   "release": "22.04",
+   "apt": "2.4.15",
+   "asked": "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 runs; q291u-bad, a package of the test, is `install ok half-configured`",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp6"
+    ],
+    "change": [],
+    "remove": [],
+    "finish": [
+     "q291u-bad"
+    ],
+    "unfinished": 1
+   }
+  },
+  {
+   "file": "22.04-quiet2-isc6.txt",
+   "release": "22.04",
+   "apt": "2.4.15",
+   "asked": "apt-get -s install -y isc-kea-dhcp6=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 runs; `quiet \"2\";` in /etc/apt/apt.conf.d, asked without the helper's options",
+   "exit": 0,
+   "plan": null
+  },
+  {
+   "file": "24.04-pending-isc4-isc6.txt",
+   "release": "24.04",
+   "apt": "2.8.4",
+   "asked": "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 runs and is `install ok unpacked`: a dpkg run stopped before its configure step",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp6"
+    ],
+    "change": [],
+    "remove": [],
+    "finish": [
+     "isc-kea-dhcp4"
+    ],
+    "unfinished": 1
+   }
+  },
+  {
+   "file": "24.04-pending-foreign-isc6.txt",
+   "release": "24.04",
+   "apt": "2.8.4",
+   "asked": "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 runs; q291u-bad, a package of the test, is `install ok half-configured`",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp6"
+    ],
+    "change": [],
+    "remove": [],
+    "finish": [
+     "q291u-bad"
+    ],
+    "unfinished": 1
+   }
+  },
+  {
+   "file": "24.04-quiet2-isc6.txt",
+   "release": "24.04",
+   "apt": "2.8.4",
+   "asked": "apt-get -s install -y isc-kea-dhcp6=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 runs; `quiet \"2\";` in /etc/apt/apt.conf.d, asked without the helper's options",
+   "exit": 0,
+   "plan": null
+  },
+  {
+   "file": "26.04-pending-isc4-isc6.txt",
+   "release": "26.04",
+   "apt": "3.2.2",
+   "asked": "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 runs and is `install ok unpacked`: a dpkg run stopped before its configure step",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp6"
+    ],
+    "change": [],
+    "remove": [],
+    "finish": [
+     "isc-kea-dhcp4"
+    ],
+    "unfinished": 1
+   }
+  },
+  {
+   "file": "26.04-pending-foreign-isc6.txt",
+   "release": "26.04",
+   "apt": "3.2.2",
+   "asked": "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 runs; q291u-bad, a package of the test, is `install ok half-configured`",
+   "exit": 0,
+   "plan": {
+    "install": [
+     "isc-kea-dhcp6"
+    ],
+    "change": [],
+    "remove": [],
+    "finish": [
+     "q291u-bad"
+    ],
+    "unfinished": 1
+   }
+  },
+  {
+   "file": "26.04-quiet2-isc6.txt",
+   "release": "26.04",
+   "apt": "3.2.2",
+   "asked": "apt-get -s install -y isc-kea-dhcp6=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 runs; `quiet \"2\";` in /etc/apt/apt.conf.d, asked without the helper's options",
+   "exit": 0,
+   "plan": null
+  },
+  {
+   "file": "26.04-output30-isc6.txt",
+   "release": "26.04",
+   "apt": "3.2.2",
+   "asked": "apt-get -s install -y isc-kea-dhcp6=3.0.5-isc20261026134027",
+   "host": "isc-kea-dhcp4 runs; `APT::Output-Version \"30\";` in /etc/apt/apt.conf.d, asked without the helper's options",
+   "exit": 0,
+   "plan": null
+  },
+  {
+   "file": "synthetic-a-remv-line-is-missing.txt",
+   "release": "none",
+   "apt": "none",
+   "asked": "not apt's text: 26.04-isc4-distro6.txt with one Remv line taken out",
+   "host": "none",
+   "exit": 0,
+   "plan": null
+  },
+  {
+   "file": "synthetic-two-summary-lines.txt",
+   "release": "none",
+   "apt": "none",
+   "asked": "not apt's text: 26.04-isc4-distro6.txt with a second summary line",
+   "host": "none",
+   "exit": 0,
+   "plan": null
+  },
+  {
+   "file": "synthetic-the-same-summary-line-twice.txt",
+   "release": "none",
+   "apt": "none",
+   "asked": "not apt's text: 26.04-isc4-isc6-pinned.txt with its summary line a second time (both agree with the Inst lines: only the rule against two summaries refuses it)",
+   "host": "none",
+   "exit": 0,
+   "plan": null
+  }
+ ]
+}

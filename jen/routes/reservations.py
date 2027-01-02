@@ -119,6 +119,18 @@ def _dns_of(cur, row) -> str:
     return (found["formatted_value"] if found else "") or ""
 
 
+def _dns_undrawn(cur, row, drawn) -> dict:
+    """(Q291, A5-4) What of a reservation's DNS servers option the edit form's one field cannot show: `value` (it holds the option in a form that is not
+    text, or with no value, while the field is empty) and `classes` (the classes an entry of its own is for). An edit keeps both."""
+    if "dns_entries" in row:
+        entries = row["dns_entries"]
+    else:
+        cur.reservation_dns_entries(host_id=row["host_id"])
+        entries = cur.fetchall()
+    classes = list(dict.fromkeys(name for entry in entries for name in __opts.only_for(entry)))
+    return {"value": not drawn and any(not __opts.only_for(entry) for entry in entries), "classes": classes}
+
+
 def _JEN_VERSION():
     from jen import JEN_VERSION
 
@@ -953,6 +965,7 @@ def edit_reservation(res_key):
                 return redirect(url_for("reservations.reservations"))
             host["mac"] = _mac_of(host)
             host["dns_override"] = _dns_of(cur, host)
+            dns_undrawn = _dns_undrawn(cur, host, host["dns_override"])
             host["notes"] = __notes.of(jdb, res_key)
     except __store.SAID_WHY as e:
         flash(e.sentence, "error")
@@ -964,6 +977,7 @@ def edit_reservation(res_key):
     return render_template(
         "edit_reservation.html",
         host=host,
+        dns_undrawn=dns_undrawn,
         subnet_map=current_user.filter_subnet_map(extensions.SUBNET_MAP),
         # (Q268) what the form tells about a reservation Kea keeps in its configuration file, and what it drew (BQ8, BQ9)
         config_notice=__writes.notice_for_config() if _source_of(host) == __writes.CONFIG else "",
@@ -983,7 +997,8 @@ CHANGED_SINCE_DELETE = "This reservation was changed since this page was loaded.
 
 
 def _is_dns_option(option):
-    return isinstance(option, dict) and (option.get("name") == "domain-name-servers" or option.get("code") == 6)
+    """(Q291, RT) Option 6 of dhcp4, the form's field; sub-option 6 of a vendor's space is another option, carried through the edit as it is."""
+    return __opts.is_option(option, 6)
 
 
 def _carried(args):
@@ -1081,7 +1096,12 @@ def edit_reservation_post(res_key):
                 # (Q268) kept in Kea's configuration file: ONE in-place replace, in the change set (KEASTORE-016). "nothing to change" is a success
                 applied, lines, code = __writes.config_replace(
                     host,
-                    __writes.edited(host["raw"], hostname, dns_override),
+                    # (Q291, A5-4, B2-F8) a field left as it was drawn is no change, on any server: each keeps what it holds there
+                    lambda held: __writes.edited(
+                        held,
+                        None if hostname == (host["hostname"] or "") else hostname,
+                        None if dns_override == original_dns_value else dns_override,
+                    ),
                     f"reservation {host['ip']} changed",
                 )
                 if not applied and code == "notfound":
@@ -1198,10 +1218,14 @@ def _edit_in_database(host, res_key, id_type, identifier, hostname, dns_override
         # (Q269, BR39) the database has none: another admin deleted it. Nothing is sent
         flash(GONE_SINCE_EDIT, "error")
         return redirect(url_for("reservations.reservations"))
-    res = _with_options(
-        {"subnet-id": host["subnet_id"], id_type: identifier, "ip-address": ip, "hostname": hostname, **carried},
-        dns_override,
-    )
+    res = {"subnet-id": host["subnet_id"], id_type: identifier, "ip-address": ip, "hostname": hostname, **carried}
+    # (Q291, A5-4) a field left as it was drawn is no change of the options, whatever the field could show of them: Kea's table holds no text for bytes,
+    # so an option 6 stored with `csv-format` false is drawn as an empty field, and its own answer goes back as it came
+    options = [o for o in read.get("option-data") or [] if isinstance(o, dict)]
+    if dns_override != original_dns_value:
+        options = __opts.with_dns(options, dns_override)
+    if options:
+        res["option-data"] = options
     result = __writes.kea_update(res)
     if result.get("result") == 0:
         return None
@@ -1686,7 +1710,15 @@ def edit_reservation6_post(res_key):
                     flash(__writes6.NO_FILE_WRITE6, "error")
                     return again
                 applied, lines, code = __writes6.config_replace6(
-                    row, __writes6.edited6(row["raw"], hostname, addresses, prefixes), summary
+                    row,
+                    # (Q291, B2-F8) a field left as it was drawn is no change, on any server
+                    lambda held: __writes6.edited6(
+                        held,
+                        None if hostname == row["hostname"] else hostname,
+                        None if addresses == list(row["addresses"]) else addresses,
+                        None if prefixes == list(row["prefixes"]) else prefixes,
+                    ),
+                    summary,
                 )
                 if not applied and code == "notfound":
                     flash(GONE_SINCE_EDIT6, "error")

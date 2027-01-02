@@ -77,22 +77,38 @@ def _hex_of(value) -> str | None:
 
 
 def _is_dns(option) -> bool:
-    return isinstance(option, dict) and (option.get("code") == 6 or option.get("name") == "domain-name-servers")
+    """(Q291, RT) Option 6 of dhcp4: a vendor's sub-option 6, or one named like it, is another option and an edit keeps it."""
+    from jen.services import dhcp_options
+
+    return dhcp_options.is_option(option, 6)
 
 
-def _space_of(option) -> dict:
-    """(Q288, LP) {"space": ...} for an option of a space that is not DHCPv4's own, else nothing: a vendor's code is not the DHCPv4 option of that number."""
-    space = option.get("space")
-    return {"space": space} if space and space != "dhcp4" else {}
+def _dns_entries(options) -> list:
+    """(Q291, A5-4) Every option 6 of dhcp4 of a reservation, the ones for named classes too, as `reservation_dns_entries` gives them: `formatted_value`
+    and `client_classes` (a list here, the table's text there; `dhcp_options.only_for` reads both)."""
+    from jen.services import dhcp_options
+
+    out = []
+    for option in options or []:
+        if isinstance(option, dict) and _is_dns({k: v for k, v in option.items() if k not in _CLASS_KEYS}):
+            value = option["formatted_value"] if "formatted_value" in option else option.get("data")
+            out.append({"formatted_value": value, "client_classes": dhcp_options.only_for(option)})
+    return out
+
+
+#: what names the classes an option entry is for, in a configuration and in the table
+_CLASS_KEYS = ("client-classes", "client_classes")
 
 
 def _options_of(raw) -> list:
+    from jen.services import dhcp_options
+
     out = []
     for option in raw.get("option-data") or []:
         if not isinstance(option, dict):
             continue
         code = option.get("code")
-        if code is None and option.get("name") == "domain-name-servers":
+        if code is None and _is_dns(option):
             code = 6
         data = option.get("data")
         hexed = option.get("csv-format") is False
@@ -101,7 +117,7 @@ def _options_of(raw) -> list:
                 "code": code,
                 "formatted_value": None if hexed else data,
                 "value_hex": (str(data).replace(":", "").replace(" ", "").upper() if data else "") if hexed else None,
-                **_space_of(option),
+                **dhcp_options.other_space(option),
             }
         )
     return out
@@ -146,6 +162,7 @@ def row_of(raw, subnet_id, source) -> dict | None:
         "source": source,
         "key": key,
         "dns_override": str(dns or ""),
+        "dns_entries": _dns_entries(raw.get("option-data")),
         "options": _options_of(raw),
         "classes": ",".join(str(name) for name in classes) if isinstance(classes, list) else "",
         "raw": raw,
@@ -188,6 +205,8 @@ def rows_of_kea(hosts) -> list:
 
 def rows_of_table(db) -> list:
     """Every row of the `hosts` table, with its options, through the door's own statements on the holder's connection (`db`)."""
+    from jen.services import dhcp_options
+
     db.hosts_whole()
     hosts = list(db.fetchall())
     db.host_options_whole()
@@ -205,7 +224,7 @@ def rows_of_table(db) -> list:
                 key = reservation_key(int(subnet_id), IDENTIFIER_TYPES[host["id_type"]], hexed.lower())
             except ValueError:
                 key = None
-        dns = next((option["formatted_value"] for option in mine if option["code"] == 6), None)
+        dns = next((option["formatted_value"] for option in mine if _is_dns(option)), None)
         out.append(
             {
                 "host_id": host["host_id"],
@@ -218,12 +237,13 @@ def rows_of_table(db) -> list:
                 "source": DATABASE,
                 "key": key,
                 "dns_override": str(dns or ""),
+                "dns_entries": _dns_entries(mine),
                 "options": [
                     {
                         "code": o["code"],
                         "formatted_value": o["formatted_value"],
                         "value_hex": o["value_hex"],
-                        **_space_of(o),
+                        **dhcp_options.other_space(o),
                     }
                     for o in mine
                 ],

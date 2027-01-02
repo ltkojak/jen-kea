@@ -1,0 +1,10 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Suggested packages:
+  isc-kea-hooks isc-kea-doc
+The following NEW packages will be installed:
+  isc-kea-dhcp6
+0 upgraded, 1 newly installed, 0 to remove and 2 not upgraded.
+Inst isc-kea-dhcp6 (3.0.4-isc20260728182757 noble [amd64])
+Conf isc-kea-dhcp6 (3.0.4-isc20260728182757 noble [amd64])

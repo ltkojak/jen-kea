@@ -1473,7 +1473,7 @@ def api_v1_health_checks():
 
 @bp.route("/api/v1/health/readiness")
 def api_v1_health_readiness():
-    """v5.43.0 (Q44) — just the Kea 3.2 readiness group, the same five
+    """v5.43.0 (Q44) — just the Kea 3.2 readiness group, the same
     checks Settings → Kea's "ready for Kea 3.2?" line summarizes."""
     key = _api_auth()
     if not key:

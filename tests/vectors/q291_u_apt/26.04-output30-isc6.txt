@@ -1,0 +1,15 @@
+
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Solving dependencies...
+Installing:
+  isc-kea-dhcp6
+
+Suggested packages:
+  isc-kea-hooks  isc-kea-doc
+
+Summary:
+  Upgrading: 0, Installing: 1, Removing: 0, Not Upgrading: 0
+Inst isc-kea-dhcp6 (3.0.5-isc20261026134027 resolute [amd64])
+Conf isc-kea-dhcp6 (3.0.5-isc20261026134027 resolute [amd64])

@@ -22,6 +22,18 @@ no top-level `subnet4` key at all).
 
 from __future__ import annotations
 
+import ipaddress
+
+
+def prefix_text(text) -> str:
+    """(Q291, B2-F2) A subnet's prefix in the one spelling two are compared in: `10.0.0.0 / 24` in Kea's file is `10.0.0.0/24` in its answer, and
+    `2001:DB8::/64` is `2001:db8::/64`. "" for none; text that is no prefix is returned as it is."""
+    held = "".join(str(text or "").split())
+    try:
+        return str(ipaddress.ip_network(held, strict=False))
+    except ValueError:
+        return held
+
 
 def _subnets_of(container, key):
     subs = container.get(key) if isinstance(container, dict) else None

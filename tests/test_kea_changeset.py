@@ -301,7 +301,7 @@ class TestApplyChangeExpectedShaOverride:
 
 class TestApplyChangeExceptionHandling:
     def test_a_read_exception_aborts_with_the_exception_text_as_the_line(self, monkeypatch, fake):
-        def boom(server, service):
+        def boom(server, service, **_kwargs):
             raise RuntimeError("connection refused")
 
         monkeypatch.setattr(kea_host, "read_config_versioned", boom)
@@ -567,6 +567,20 @@ class TestTwoServersWithOneNameAreTwoTargets:
         assert result.status == "aborted" and result.last_code == "notfound-conf"
         assert any("kea-dhcp4-prod.conf not found on this server" in text for _k, text in result.lines)
         assert fake.payload_for("read-config")["path"] == "/etc/kea/kea-dhcp4-prod.conf"
+
+    def test_a_read_that_failed_is_not_a_file_that_is_not_there(self, fake, monkeypatch):
+        """(Q291, B1-6; seen while sshd dropped connections) SSH that failed read "kea-dhcp4.conf not found on this server"."""
+
+        def dropped(server, service, *, errors=None, **k):
+            if errors is not None:
+                errors.append("SSH to kea@10.0.0.1 failed: Connection reset by peer")
+            return None, None
+
+        monkeypatch.setattr(kea_host, "read_config_versioned", dropped)
+        result = cs.apply_change("dhcp4", _mutate_add_pool, "test change", servers=[self.A])
+        said = " ".join(text for _k, text in result.lines)
+        assert result.status == "aborted" and result.last_code == "error" and "not found" not in said
+        assert "its config could not be read (SSH to kea@10.0.0.1 failed: Connection reset by peer)" in said
 
     def test_an_ok_run_reports_the_ids_it_covered(self, fake):
         fake.responses["test-config"] = {"ok": True}

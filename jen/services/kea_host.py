@@ -34,6 +34,7 @@ from flask import flash, g, has_request_context
 
 import jen.services.kea6 as __kea6
 import jen.services.kea_authoring as __authoring
+import jen.services.kea_readiness as __readiness
 from jen.services.auth import valid_log_path
 from jen.services.reltime import plural as _plural
 
@@ -279,7 +280,7 @@ JEN_HELPER_SHIPPED_VERSION = 7  # v7 (v5.66.0-beta.2, Q104): PATH hardening + pr
 # A helper below v7 never reports a build at all (record_helper_status's "build" stays
 # whatever it last was, usually None) — comparisons that matter fall back to version alone
 # in that case; see install_helper()'s already-check and helper_version_label() below.
-JEN_HELPER_SHIPPED_BUILD = 27  # build 27 (Q286, 7.4.0-beta.5): the `service` op takes `try-restart` and waits for a slow stop; a daemon run by hand beside a stopped unit is `outside_unit`; a restart that would do nothing is not spent. Build 26 (Q285, 7.4.0-beta.4): try-restart, never restart; a masked or removed unit with no process is not running; `until` asked again under the lock. build 25 (Q284, 7.4.0-beta.4): the tick works each record under its own guard, most overdue first, and leaves a busy lock or the one restart until its other records are done; the restore's `-t` and restart have a timeout; a daemon that is not running is left stopped (evidence `not-running`); the timer unit has `AccuracySec=1s`; no op added and every other op as it was. Build 24 (Q283): the investigation-logging ops and `--self-restore` take `dhcp6` as well as `dhcp4` (kea-dhcp6 has its own state file and logger; one timer restores both); every other op is as it was. Build 23 (Q282, 7.4.0-beta.3): `config-loaded` asks the control socket of the SERVICE's own section (`Dhcp6` for kea-dhcp6) and takes a credential file from that service's unit account, so the proof of kea-dhcp6's file can rest on the daemon's own load time; every other op is as it was. Build 22 (Q219, beta.5): `config-loaded` - the file's size and mtime and the host's `now` from one clock, and the daemon's own `status-get` (pid, uptime, reload) on its control socket: the proof that a file is one the daemon has loaded. Build 21 (Q217, beta.3): the basename and state-file walls are `fullmatch`, so a trailing newline is refused. Build 20 (Q212, beta.2): the tick's re-verify reopens only the session whose marker it finds (a NEW session's marker is not a stray). Build 19 (Q212): `config-write-check`, `allow-config-write` and `deny-config-write` (who may write the daemon's own file), a backup that is never group-writable, and a timer tick that keeps verifying after a restore; build 18: v5.69.0-beta.1 (Q170): the walls (credentials, sockets, symlinks, descriptors, the bounded restore lock, the completion validator) around what the helper does as root; build 17: v5.68.0-beta.31 (Q168): a restore is recorded only on the daemon's own answer (config-get on its control socket), Kea's completion id read across rotation, or a NEW active process - a reload-start line is never evidence, an unreadable state file is never "no session"; build 16: v5.68.0-beta.30 (Q167): a restore is recorded only when Kea's own log shows the reload (build 16 also never overwrites an unresolved host record, reports its timer, exits 1 on a failed restore); build 15 (v5.68.0-beta.29, Q165): the Kea host owns the restore of investigation logging (investigation-arm / -disarm / -status, --self-restore, a systemd timer); build 14 (v5.68.0-beta.16, Q151): one identity resolver, a new config root:daemon-gid 0640 (never 0644), no swallowed chown, install-tls as a set commit; build 13 (Q150): every file the helper writes is private from its first byte, the lock is taken for every op, a daemon-owned binary needs u+x, and remove-config exists; build 12 (Q149): the unit is resolved BEFORE the binary is trusted, so a root-owned binary under User=_kea is validated as _kea (never root); build 11 (Q148): the validation copy is 0600 and the unit's own identity (Group=, SupplementaryGroups=) runs -t
+JEN_HELPER_SHIPPED_BUILD = 28  # build 28 (Q291, 7.4.4): `install-package` asks dpkg what the host runs, asks for the package of that family at that version, asks apt what it would do first and installs only when apt would remove nothing and change nothing installed. Build 27 (Q286, 7.4.0-beta.5): the `service` op takes `try-restart` and waits for a slow stop; a daemon run by hand beside a stopped unit is `outside_unit`; a restart that would do nothing is not spent. Build 26 (Q285, 7.4.0-beta.4): try-restart, never restart; a masked or removed unit with no process is not running; `until` asked again under the lock. build 25 (Q284, 7.4.0-beta.4): the tick works each record under its own guard, most overdue first, and leaves a busy lock or the one restart until its other records are done; the restore's `-t` and restart have a timeout; a daemon that is not running is left stopped (evidence `not-running`); the timer unit has `AccuracySec=1s`; no op added and every other op as it was. Build 24 (Q283): the investigation-logging ops and `--self-restore` take `dhcp6` as well as `dhcp4` (kea-dhcp6 has its own state file and logger; one timer restores both); every other op is as it was. Build 23 (Q282, 7.4.0-beta.3): `config-loaded` asks the control socket of the SERVICE's own section (`Dhcp6` for kea-dhcp6) and takes a credential file from that service's unit account, so the proof of kea-dhcp6's file can rest on the daemon's own load time; every other op is as it was. Build 22 (Q219, beta.5): `config-loaded` - the file's size and mtime and the host's `now` from one clock, and the daemon's own `status-get` (pid, uptime, reload) on its control socket: the proof that a file is one the daemon has loaded. Build 21 (Q217, beta.3): the basename and state-file walls are `fullmatch`, so a trailing newline is refused. Build 20 (Q212, beta.2): the tick's re-verify reopens only the session whose marker it finds (a NEW session's marker is not a stray). Build 19 (Q212): `config-write-check`, `allow-config-write` and `deny-config-write` (who may write the daemon's own file), a backup that is never group-writable, and a timer tick that keeps verifying after a restore; build 18: v5.69.0-beta.1 (Q170): the walls (credentials, sockets, symlinks, descriptors, the bounded restore lock, the completion validator) around what the helper does as root; build 17: v5.68.0-beta.31 (Q168): a restore is recorded only on the daemon's own answer (config-get on its control socket), Kea's completion id read across rotation, or a NEW active process - a reload-start line is never evidence, an unreadable state file is never "no session"; build 16: v5.68.0-beta.30 (Q167): a restore is recorded only when Kea's own log shows the reload (build 16 also never overwrites an unresolved host record, reports its timer, exits 1 on a failed restore); build 15 (v5.68.0-beta.29, Q165): the Kea host owns the restore of investigation logging (investigation-arm / -disarm / -status, --self-restore, a systemd timer); build 14 (v5.68.0-beta.16, Q151): one identity resolver, a new config root:daemon-gid 0640 (never 0644), no swallowed chown, install-tls as a set commit; build 13 (Q150): every file the helper writes is private from its first byte, the lock is taken for every op, a daemon-owned binary needs u+x, and remove-config exists; build 12 (Q149): the unit is resolved BEFORE the binary is trusted, so a root-owned binary under User=_kea is validated as _kea (never root); build 11 (Q148): the validation copy is 0600 and the unit's own identity (Group=, SupplementaryGroups=) runs -t
 # v5.66.0 (Q103) — the version whose "Update helper" click needs no legacy grant at all: at
 # or above this, install_helper() takes the signed path (helper_signature() + the `update`
 # op) instead of the pre-5.11.0 sudo-python3 engine. A host below this still gets one last
@@ -460,8 +461,8 @@ def _legacy_ssh(server: dict, command: str, timeout: int = 30) -> tuple[str, str
             ssh.close()
 
 
-def _parse_legacy_script_out(out: str, err: str, via: str, rc: int = 0) -> dict:
-    """Map the old script's stdout tokens onto a HostResult.
+def _parse_legacy_script_out(out: str, err: str, via: str, rc: int = 0, cfg: dict | None = None) -> dict:
+    """Map the old script's stdout tokens onto a HostResult. `cfg`: what Kea was given, whose values its refusal is not to repeat (Q291).
 
     v5.28.0 (Q24, B1) — an "ok"/"preview-ok" token is only trusted when
     the remote command's own exit status was actually 0. Before this,
@@ -484,7 +485,12 @@ def _parse_legacy_script_out(out: str, err: str, via: str, rc: int = 0) -> dict:
         b = out[len("missingbinary:") :]
         return {"ok": False, "code": "missingbinary", "binary": b, "detail": b, "via": via}
     if out.startswith("testerror:"):
-        return {"ok": False, "code": "testerror", "detail": out[len("testerror:") :], "via": via}
+        return {
+            "ok": False,
+            "code": "testerror",
+            "detail": __readiness.with_way_out(out[len("testerror:") :], cfg),
+            "via": via,
+        }
     if out.startswith("tlsmissing:"):
         p = out[len("tlsmissing:") :]
         return {"ok": False, "code": "tlsmissing", "path": p, "detail": p, "via": via}
@@ -494,7 +500,8 @@ def _parse_legacy_script_out(out: str, err: str, via: str, rc: int = 0) -> dict:
 # ── helper-response → HostResult ──────────────────────────────────────────
 
 
-def _from_helper_test(resp: dict, ok_code: str) -> dict:
+def _from_helper_test(resp: dict, ok_code: str, cfg: dict | None = None) -> dict:
+    """`cfg`: what Kea was given, whose values its refusal is not to repeat (Q291): a helper before build 28 sends Kea's own line."""
     if resp.get("ok"):
         out = {"ok": True, "code": ok_code, "via": "helper"}
         if "backup" in resp:
@@ -504,7 +511,13 @@ def _from_helper_test(resp: dict, ok_code: str) -> dict:
         return out
     err = resp.get("error")
     if err == "testerror":
-        return {"ok": False, "code": "testerror", "detail": resp.get("detail", ""), "via": "helper"}
+        # (Q291) a refusal of a credential in clear text says the way out, for every caller: Kea's own sentence names none
+        return {
+            "ok": False,
+            "code": "testerror",
+            "detail": __readiness.with_way_out(resp.get("detail", ""), cfg),
+            "via": "helper",
+        }
     if err == "missingbinary":
         b = resp.get("binary", "kea")
         # v5.68.0-beta.6 (Q141): build 10+ says WHY when the binary is there but the helper will not run it (`detail`); an older
@@ -807,7 +820,8 @@ def read_config_proof(
     server: dict, service: str, *, capture: bool = True
 ) -> tuple[dict | None, str | None, dict | None]:
     """`(cfg, sha256, times)` of the config file in ONE helper call - the read `kea_api_config.file_proof` makes and no other (Q219, BI1 b). `times` is the host's own answer to `config-loaded` (helper build
-    22): `{"mtime", "now", "size", "daemon": {"pid", "uptime", "reload"} | None, "socket_note"}`, all read on the HOST, so the file's age and the daemon's last load are one clock. A host below build 22
+    22): `{"mtime", "now", "size", "daemon": {"pid", "uptime", "reload"} | None, "socket_note"}`, all read on the HOST, so the file's age and the daemon's last load are one clock. From build 28 (Q291) also
+    `ctime`, `file_ns` and `started_ns` (None from an older helper): when the file last changed in any way, that moment exact, and when the daemon wrote its pid file, before it opened its configuration. A host below build 22
     (`unknown-op`) or with no helper at all answers through `read-config` / the legacy read with `times=None`: the legacy path does NOT assemble times from `stat` over SSH and `status-get` over the
     Control Agent - two clocks are not one - and the proof says the daemon's own load time needs build 22. The capture rule is `read_config_versioned`'s own: the content the proof reads is in Config
     history before anything can overwrite it. A transport error is a failed read, `(None, None, None)`, as `read_config_versioned` treats one."""
@@ -853,6 +867,10 @@ def _read_config_proof(
         else None,
         "mtime": resp["mtime"] if isinstance(resp.get("mtime"), int) and not isinstance(resp["mtime"], bool) else None,
         "now": resp["now"] if isinstance(resp.get("now"), int) and not isinstance(resp["now"], bool) else None,
+        **{
+            k: resp[k] if isinstance(resp.get(k), int) and not isinstance(resp[k], bool) else None
+            for k in ("ctime", "file_ns", "started_ns")
+        },
         "size": resp.get("size"),
         "daemon": daemon,
         "socket_note": str(resp.get("socket_note") or ""),
@@ -1015,6 +1033,9 @@ def test_config(server: dict, service: str, cfg: dict, tls_paths=(), helper_only
     """Validate `cfg` with the daemon's own `-t` on the host. `helper_only=True` (v5.68.0-beta.16, Q151) never falls back to the legacy
     `sudo python3` script: a host without the helper answers `HELPER_REQUIRED` instead. Author Kea Config uses it, because its all-or-nothing
     rollback (`remove-config`) exists only in the helper."""
+    refused = _text_an_older_helper_changes(server, service, cfg)
+    if refused:
+        return refused
     path = _conf_path(server, service)
     try:
         resp = helper_call(
@@ -1025,7 +1046,7 @@ def test_config(server: dict, service: str, cfg: dict, tls_paths=(), helper_only
         _record_from_resp(server.get("id"), resp)
         if service == "d2" and not resp.get("ok") and resp.get("error") == "not-allowed":
             return {"ok": False, "code": "error", "detail": _D2_NEEDS_HELPER, "via": "helper"}
-        return _from_helper_test(resp, "preview-ok")
+        return _from_helper_test(resp, "preview-ok", cfg)
     except HelperMissing:
         _flag_legacy(server)
         if helper_only:
@@ -1040,9 +1061,40 @@ def test_config(server: dict, service: str, cfg: dict, tls_paths=(), helper_only
             service, path, cfg, allow_overwrite=True, dry_run=True, tls_paths=list(tls_paths or [])
         )
         out, err, rc = _legacy_python3(server, script)
-        return _legacy_suffix(_parse_legacy_script_out(out, err, "legacy", rc))
+        return _legacy_suffix(_parse_legacy_script_out(out, err, "legacy", rc, cfg))
     except HelperError as e:
         return {"ok": False, "code": "error", "detail": str(e), "via": "helper"}
+
+
+EXACT_READ_MIN_HELPER_BUILD = 28  # (Q291) the helper that reads a byte of 0x80 and above in Kea's file as Kea does
+
+
+def _text_an_older_helper_changes(server: dict, service: str, cfg: dict) -> dict | None:
+    """(Q291) The refusal of a write over a file whose text Jen did not read exactly, or None. A helper before build 28 answers a raw e-acute and `\\u00e9` alike, and Kea holds two bytes for one
+    and one byte for the other, so a save would change the first, a database password too. Nothing tells them apart from here: a file that spells every such byte `\\u00XX` is refused as well.
+    A candidate without such a character carries none of it. Of one with it the file is asked: what an operator types now Jen knows exactly."""
+    if not __readiness.place_of_a_character(cfg, 0x7F):
+        return None
+    known = _known_build(server.get("id"))
+    ending_logging = _investigation_write(service) and not getattr(_investigation_writer, "compare", False)
+    if (isinstance(known, int) and known >= EXACT_READ_MIN_HELPER_BUILD) or ending_logging:
+        return None  # (turning logging ON is refused, before the file is written or the host armed; taking it off never is)
+    try:
+        resp = helper_call(server, "read-config", {"service": service, "path": _conf_path(server, service)})
+    except HelperMissing:
+        return None  # Jen reads such a host's file itself, and exactly
+    except HelperError as e:  # what the file holds is not known, and nothing was sent
+        return {"ok": False, "code": "error", "detail": str(e), "via": "helper"}
+    build, name = resp.get("helper_build"), server.get("name") or server.get("ssh_host")
+    exact = isinstance(build, int) and build >= EXACT_READ_MIN_HELPER_BUILD
+    place = "" if exact else __readiness.place_of_a_character(resp.get("config"), 0x7F)
+    if not place:
+        return None
+    detail = (
+        f"the Kea host helper on {name} is too old to read the text at {place} exactly, and this save could change it. Nothing was written. "
+        "Press Update helper under Settings → Kea → SSH, then save again"
+    )
+    return {"ok": False, "code": "error", "detail": detail, "via": "guard"}
 
 
 def _jen_side_conflict(server: dict, service: str, expected: str) -> dict | None:
@@ -1116,33 +1168,43 @@ _investigation_writer = threading.local()
 
 
 @contextlib.contextmanager
-def investigation_writer(compare: bool = False, service: str = "dhcp4"):
+def investigation_writer(compare: bool = False, service: str = "dhcp4", proved: dict | None = None):
     """The writes inside this block are investigation logging's own (turn on, turn off, the sweep's restore, the undo of an activation): they add and remove the
     marker on purpose. Nothing else may remove it - `apply_config` refuses a dhcp4 write that would, while an entry says Jen owes that server a restore. The flag is
     per thread (a change set commits sequentially on the calling thread) and restored on exit, so blocks nest.
 
     `compare` (v7.1.0-beta.4, Q214) is passed by ONE caller, turning logging ON: the write is still the investigation's own (it may add the marker), and on a server
     whose transport is the API it is ALSO asked the question every other file write there is asked - does the file carry what the daemon runs (`api_daemon_differs`).
+    (Q291) It is also the one write of logging's that is refused over a text the host's older helper misreads (`_text_an_older_helper_changes`).
     Turning logging on makes the daemon re-read its file; over a file that lacks a change the daemon runs, that reload took the change out of the daemon. Every write
     that takes the marker OUT (turn off, the sweep, a revert) leaves `compare` off: DEBUG 55 must always be able to come off, and the host's deadline waits on nothing.
 
     `service` (Q283) is the daemon whose file the block writes. The block is the writer of THAT daemon's marker and of no other: inside a kea-dhcp4 block a write of
     kea-dhcp6's file is asked everything any other writer is asked, and conversely (`_investigation_write`). A block nests in a block of the other daemon and each
-    is restored on exit."""
+    is restored on exit.
+
+    `proved` (Q291, E20) is a dict of the caller's: `api_daemon_differs` puts into it what it proved about the file this block replaces, for a turn-on that has to put the file back."""
     previous = (
         getattr(_investigation_writer, "on", False),
         getattr(_investigation_writer, "compare", False),
         getattr(_investigation_writer, "service", "dhcp4"),
+        getattr(_investigation_writer, "proved", None),
     )
-    _investigation_writer.on, _investigation_writer.compare, _investigation_writer.service = (
-        True,
-        bool(compare),
-        service,
-    )
+    (
+        _investigation_writer.on,
+        _investigation_writer.compare,
+        _investigation_writer.service,
+        _investigation_writer.proved,
+    ) = (True, bool(compare), service, proved)
     try:
         yield
     finally:
-        _investigation_writer.on, _investigation_writer.compare, _investigation_writer.service = previous
+        (
+            _investigation_writer.on,
+            _investigation_writer.compare,
+            _investigation_writer.service,
+            _investigation_writer.proved,
+        ) = previous
 
 
 def _investigation_write(service: str) -> bool:
@@ -1242,9 +1304,13 @@ def apply_config(
             service,
             restore=source == "restore",
             must_answer=_investigation_write(service) and getattr(_investigation_writer, "compare", False),
+            proved=getattr(_investigation_writer, "proved", None) if _investigation_write(service) else None,
         )
         if differs:
             return {"ok": False, "code": "error", "detail": differs, "via": "guard"}
+    refused = None if source == "rollback" else _text_an_older_helper_changes(server, service, cfg)
+    if refused:
+        return refused
     if expect_sha256 is not None and expect_sha256.startswith(_CANONICAL_SENTINEL_PREFIX):
         conflict = _jen_side_conflict(server, service, expect_sha256)
         if conflict is not None:
@@ -1268,7 +1334,7 @@ def apply_config(
         _record_from_resp(server.get("id"), resp)
         if service == "d2" and not resp.get("ok") and resp.get("error") == "not-allowed":
             return {"ok": False, "code": "error", "detail": _D2_NEEDS_HELPER, "via": "helper"}
-        result = _from_helper_test(resp, "ok")
+        result = _from_helper_test(resp, "ok", cfg)
     except HelperMissing:
         _flag_legacy(server)
         if helper_only:
@@ -1283,7 +1349,7 @@ def apply_config(
             service, path, cfg, allow_overwrite=allow_overwrite, dry_run=False, tls_paths=list(tls_paths or [])
         )
         out, err, rc = _legacy_python3(server, script)
-        result = _legacy_suffix(_parse_legacy_script_out(out, err, "legacy", rc))
+        result = _legacy_suffix(_parse_legacy_script_out(out, err, "legacy", rc, cfg))
     except HelperUnreachable as e:
         # no SSH session was opened: nothing was sent, and the file is what it was
         return {"ok": False, "code": "error", "detail": str(e), "via": "helper"}
@@ -1360,6 +1426,14 @@ def remove_config(server: dict, service: str, expect_sha256: str | None) -> dict
 
 CONFIG_LOADED_MIN_HELPER_BUILD = 22  # Q219: `config-loaded`; a host below it proves a file only when it is Jen's own rendering or the one the Plan proved, and the card says "press Update helper"
 CONFIG_LOADED6_MIN_HELPER_BUILD = 23  # (Q282, T4) `config-loaded` for kea-dhcp6: build 22 reads kea-dhcp4's `Dhcp4` section for the control socket and kea-dhcp4's account for a credential file, so it knows no load time of kea-dhcp6
+
+
+RELOAD_COMMIT_MIN_HELPER_BUILD = 28  # (Q291, RE) `investigation-disarm` and `-status` say WHICH commit of Kea the host's own reload was; after a session on an older helper Jen records no reload
+
+
+def helper_names_its_reload(build) -> bool:
+    """Does a helper at this build say which commit its own reload was? (An unreported build is no.)"""
+    return isinstance(build, int) and not isinstance(build, bool) and build >= RELOAD_COMMIT_MIN_HELPER_BUILD
 
 
 def helper_reads_dhcp6_clock(build) -> bool:
@@ -1516,16 +1590,22 @@ def investigation_timer(server: dict) -> dict:
 
 def investigation_disarm(server: dict, service: str = "dhcp4") -> dict:
     """Run the host's restore NOW (the same routine its timer runs): file, `-t`, and a SIGHUP to the daemon. `{"ok", "code", "detail", "restored", "how"}`.
-    From helper build 25 a daemon that is not running is left stopped: `how` is "nothing" beside `restored: True` and `evidence: "not-running"`."""
+    From helper build 25 a daemon that is not running is left stopped: `how` is "nothing" beside `restored: True` and `evidence: "not-running"`. From build 28 a restore by a reload
+    the daemon itself confirmed carries `commit` (`{"pid", "uptime", "reload", "now", "stat": {"name", "time"}}`, read right after it): which commit of Kea that reload was. `"author": false` in the
+    place of `stat` is "the daemon read this file, and whose its last configuration is I cannot say"; no key is "the host does not say"."""
     return _investigation_op(server, "investigation-disarm", {"service": service, "path": _conf_path(server, service)})
 
 
 def investigation_status(server: dict, service: str = "dhcp4") -> dict:
-    """What the host knows of its self-restore: `{"ok", "code", "detail", "armed", "until", "restored_at", "how", "last_error", ...}`."""
+    """What the host knows of its self-restore: `{"ok", "code", "detail", "armed", "until", "restored_at", "how", "last_error", ...}`; from helper build 28
+    `commit` beside `restored_at`, as in `investigation_disarm`."""
     return _investigation_op(server, "investigation-status", {"service": service})
 
 
 def _record_revision_after_apply(server, service, cfg, sha, summary, source):
+    from jen.services import kea_credentials as _creds
+
+    _creds.forget(server, service)  # (Q291) the file is another one now
     try:
         from jen.services import config_revisions as _rev
 
@@ -1660,6 +1740,10 @@ def service_action(server: dict, service: str, action: str) -> dict:
     v5.69.0-beta.19 (Q188, AD6): a transport exception (paramiko's `socket.timeout`, `EOFError`, `SSHException`, a reset socket) is a FAILED ANSWER, not an exception - the routes call this unwrapped, and
     the first step of a compensation is one: an escape abandoned the compensation, dropped every flash and left the working socket gone. The class stays in the detail, is logged, and `transport` is
     set so a caller that must tell a refusal from a lost channel can."""
+    if action in RESTART_ACTIONS:
+        from jen.services import kea_credentials as _creds
+
+        _creds.forget(server, service)  # (Q291) what the daemon ran before is not what it runs
     waited = _wait_for_a_start(server, service) if action in RESTART_ACTIONS else 0.0
     try:
         result = _service_action(server, service, action)
@@ -1915,34 +1999,185 @@ def _tail_log(server: dict, path: str, lines: int, timeout: int | None, helper_o
         }
 
 
-def install_package(server: dict, service: str) -> dict:
+#: (Q291, RK) `install-package` is sent only to a helper at this build or later. Up to build 27 the op asked apt for the DISTRIBUTION's package name whatever the
+#: host runs, and on Ubuntu 26.04 apt answered by removing ISC's Kea. An older helper is told nothing and the page says to update it.
+INSTALL_PACKAGE_MIN_HELPER_BUILD = 28
+_INSTALL_TIMEOUT_S = 900  # one answer at the end of `apt-get update`, apt's dry run and the install
+_KEA_DAEMON_SAYS = {"dhcp4": "kea-dhcp4", "dhcp6": "kea-dhcp6", "d2": "kea-dhcp-ddns"}
+#: where the page keeps the button the refusal of an old helper names (`templates/settings_kea.html`)
+#: where a person reads what IS on a host after an answer Jen could not read; the card and the button as the page names them (tests hold both)
+INSTALL_CHECK_PLACE = 'Settings → Kea, card "Kea Package Status", "Check Installation" shows what is on it now'
+HELPER_UPDATE_PLACE = 'Settings → Kea, card "SSH to the Kea server", table "Kea host helper"'
+
+
+def kea_daemon_presence(server: dict, service: str) -> dict:
+    """(Q291, RK) Is `service`'s daemon on the Kea host? `{"state": "there" | "missing" | "unknown", "package", "version", "note", "why"}`, asked as Jen's SSH
+    user with no root and no helper (`kea_authoring.detect_installed_kea_services`), so a host on any helper build answers. A connection that fails is
+    "unknown", never "missing": Install acts only where the host itself said the daemon is not there."""
     try:
-        resp = helper_call(server, "install-package", {"service": service}, timeout=300)
-        _record_from_resp(server.get("id"), resp)
+        ssh = __kea6._connect_ssh(server)
+        try:
+            found = __authoring.detect_installed_kea_services(ssh)
+        finally:
+            with contextlib.suppress(Exception):
+                ssh.close()
+    except Exception as e:
+        if not _is_transport_error(e):
+            raise  # a bug is not an SSH failure and is not reported as one
+        logger.warning(f"looking for the Kea daemons on {server.get('name')}: {type(e).__name__}: {e}")
         return {
-            "ok": bool(resp.get("ok")),
-            "code": "ok" if resp.get("ok") else "error",
-            "detail": resp.get("output", ""),
-            "output": resp.get("output", ""),
-            "via": "helper",
+            "state": "unknown",
+            "package": "",
+            "version": "",
+            "note": "",
+            "why": f"the connection failed ({type(e).__name__})",
         }
-    except HelperMissing:
-        _flag_legacy(server)
-        package = f"kea-{service}-server" if service in ("dhcp4", "dhcp6") else "kea-dhcp4-server"
-        out, err, rc = _legacy_ssh(
-            server,
-            f"sudo apt-get update -qq 2>&1 && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y {package} 2>&1",
-            timeout=300,
+    return found[service]
+
+
+def _install_result(ok: bool, state: str, detail: str, via: str) -> dict:
+    return {"ok": ok, "state": state, "code": "ok" if ok else state, "detail": detail, "output": detail, "via": via}
+
+
+def _install_answer(resp: dict, via: str) -> dict:
+    """The helper's answer to `install-package` (build 28) as one of Jen's states: `installed`, `already-there`, `refused` (apt would remove or change
+    something, dpkg has unfinished work, or ISC's removed daemon left its file beside the distribution's Kea), `unknown` (nothing could be read, so nothing was installed) or `failed`. Only the helper's own `result` word makes an install: `ok` alone,
+    which is all an older build sent, never reads as installed."""
+    result = resp.get("result")
+    detail = str(resp.get("detail") or resp.get("output") or resp.get("error") or "the helper gave no reason")
+    if resp.get("ok") and result == "installed":
+        unit, unit_state = resp.get("unit"), resp.get("unit_state")
+        if resp.get("config_there") is False:
+            pass  # the helper's own sentence says what is missing; what systemd says of the unit in that moment is no news
+        elif unit and unit_state == "active":
+            detail += f". The package started the unit {unit}; it runs on the configuration file that is on the host"
+        elif unit and unit_state == "inactive":
+            detail += f". The unit {unit} is not running: the package does not start it"
+        elif unit:
+            detail += f". The unit {unit} is {unit_state}"
+        changed = resp.get("processes_changed")
+        if changed:
+            detail += ". A Kea process of this host changed while apt ran: " + "; ".join(str(c) for c in changed)
+        return _install_result(True, "installed", detail, via)
+    if resp.get("ok") and result == "already-installed":
+        return _install_result(True, "already-there", detail, via)
+    if resp.get("ok"):
+        return _install_result(
+            False,
+            "unknown",
+            "the helper answered without saying what it did, so Jen does not say anything was installed",
+            via,
         )
-        combined = (out + "\n" + err).strip()
-        tail = "\n".join(combined.splitlines()[-15:])
-        # v5.28.0 (Q24, B1) — rc replaces the old "E:"/"Unable to
-        # locate" text sniffing (apt's own real exit status, not a
-        # guess at what its output looks like when it fails).
-        ok = rc == 0
-        return {"ok": ok, "code": "ok" if ok else "error", "detail": tail, "output": tail, "via": "legacy"}
+    if result == "refused":
+        return _install_result(False, "refused", detail, via)
+    if result == "unreadable":
+        return _install_result(False, "unknown", detail, via)
+    return _install_result(False, "failed", detail, via)
+
+
+def _legacy_install_script(service: str) -> str:
+    """The legacy grant's `install-package`: the shipped helper's own text, loaded as a module and asked the same op, so a host with no helper gets the same
+    questions to dpkg and apt and the same verdict as a host with one. The text travels base64 inside the script (`_legacy_python3` sends the script on
+    stdin), is never written to the host and installs no helper."""
+    import base64
+
+    source = base64.b64encode(_helper_source_bytes()).decode("ascii")
+    request = json.dumps({"service": service})
+    return (
+        "import base64, io, sys\n"
+        "_ns = {'__name__': 'jen_kea_helper_inline'}\n"
+        f"exec(compile(base64.b64decode({source!r}).decode('utf-8'), 'jen-kea-helper', 'exec'), _ns)\n"
+        f"sys.exit(_ns['main'](['jen-kea-helper', 'install-package'], io.StringIO({request!r})))\n"
+    )
+
+
+def _install_via_legacy(server: dict, service: str) -> dict:
+    try:
+        out, err, rc = _legacy_python3(server, _legacy_install_script(service), timeout=_INSTALL_TIMEOUT_S)
+    except Exception as e:
+        if not _is_transport_error(e):
+            raise
+        logger.warning(f"install-package through the legacy grant on {server.get('name')}: {type(e).__name__}: {e}")
+        why = f"the connection ended before the host answered ({type(e).__name__}), so what apt did there is not known. {INSTALL_CHECK_PLACE}"
+        return _install_result(False, "unknown", why, "legacy")
+    resp = None
+    lines = out.splitlines()
+    if lines:
+        try:
+            resp = json.loads(lines[-1])
+        except ValueError:
+            resp = None
+    if not isinstance(resp, dict):
+        said = " ".join((err or out or f"the command exited {rc}").split())[:300]
+        why = f"the Kea host helper is not installed on this host and its legacy root grant did not run ({said}); nothing was installed"
+        return _install_result(False, "unknown", why, "legacy")
+    return _install_answer(resp, "legacy")
+
+
+def install_package(server: dict, service: str) -> dict:
+    """(Q291, RK) Install the package of one Kea daemon on one host, beside the Kea that is there:
+    `{"ok", "state", "code", "detail", "output", "via"}` with `state` one of `installed`, `already-there`, `refused`, `helper-old`, `unknown`, `failed`.
+
+    Three questions, in this order, and the host is changed only after the third: (1) is the daemon there (`kea_daemon_presence`; a host that has it is
+    never sent anything, whatever its helper); (2) which helper build answers (`helper_build`; one older than `INSTALL_PACKAGE_MIN_HELPER_BUILD` is sent
+    nothing, because its `install-package` asks apt for a name that removes ISC's Kea on Ubuntu 26.04); (3) the helper's own `install-package`, which asks
+    dpkg and apt before it installs. A host with no helper runs the same helper text through the legacy root grant. "Could not look" is `unknown`, and
+    never reads as there or as installed."""
+    daemon = _KEA_DAEMON_SAYS.get(service, str(service))
+    name = server.get("name") or server.get("ssh_host") or "this host"
+    there = kea_daemon_presence(server, service)
+    if there["state"] == "there":
+        what = f" ({there['package']} {there['version']})" if there.get("package") else ""
+        note = f". {there['note']}" if there.get("note") else ""
+        return _install_result(
+            True, "already-there", f"{daemon} is already on this host{what}; nothing was run{note}", "none"
+        )
+    if there["state"] != "missing":
+        return _install_result(
+            False, "unknown", f"Jen could not look for {daemon} on this host ({there['why']}); nothing was run", "none"
+        )
+    asked = helper_build(server)
+    if asked["code"] == "missing":
+        _flag_legacy(server)
+        return _install_via_legacy(server, service)
+    if asked["code"] != "ok":
+        why = f"Jen could not ask the Kea host helper on this host ({asked['detail']}); nothing was run"
+        return _install_result(False, "unknown", why, "helper")
+    build = asked["build"]
+    if not isinstance(build, int) or isinstance(build, bool) or build < INSTALL_PACKAGE_MIN_HELPER_BUILD:
+        has = (
+            f"build {build}"
+            if isinstance(build, int) and not isinstance(build, bool)
+            else "a build that reports no number"
+        )
+        why = (
+            f"the Kea host helper on {name} is {has}, and installing a Kea package needs build {INSTALL_PACKAGE_MIN_HELPER_BUILD} or later, so Jen sent it "
+            f'nothing and nothing was run on the host. Update the helper first: {HELPER_UPDATE_PLACE}, "Update helper" on the row of {name}. '
+            "Then press Install again"
+        )
+        return _install_result(False, "helper-old", why, "helper")
+    try:
+        resp = helper_call(server, "install-package", {"service": service}, timeout=_INSTALL_TIMEOUT_S)
+    except HelperMissing as e:
+        # the helper answered `version` a moment ago and sudo refuses it now: nothing ran
+        return _install_result(
+            False, "unknown", f"the Kea host helper could not be run on this host ({e}); nothing was run", "helper"
+        )
+    except HelperUnreachable as e:
+        return _install_result(
+            False, "unknown", f"Jen could not reach this host to install ({e}); nothing was sent", "helper"
+        )
     except HelperError as e:
-        return {"ok": False, "code": "error", "detail": str(e), "output": str(e), "via": "helper"}
+        why = f"the helper's answer could not be read ({e}), so what apt did on this host is not known. {INSTALL_CHECK_PLACE}"
+        return _install_result(False, "unknown", why, "helper")
+    except Exception as e:
+        if not _is_transport_error(e):
+            raise
+        logger.warning(f"install-package on {name}: {type(e).__name__}: {e}")
+        why = f"the connection ended before the host answered ({type(e).__name__}), so what apt did there is not known. {INSTALL_CHECK_PLACE}"
+        return _install_result(False, "unknown", why, "helper")
+    _record_from_resp(server.get("id"), resp)
+    return _install_answer(resp, "helper")
 
 
 # ── helper deployment (used by the settings route) ────────────────────────

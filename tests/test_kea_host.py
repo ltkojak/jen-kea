@@ -301,25 +301,40 @@ class TestLegacyFallback:
             res = kea_host.service_action(SERVER, "dhcp4", "restart")
         assert res["ok"] is False
 
-    def test_install_package_legacy_uses_exit_status_not_text_sniffing(self, monkeypatch, app):
-        """v5.28.0 (Q24, B1) — "E:" in apt's own normal chatter no
-        longer looks like a failure; only a nonzero exit status does."""
+    _LOOK_MISSING4 = ("kea-dhcp4:MISSING\nkea-dhcp6:MISSING\nkea-dhcp-ddns:MISSING\ndpkg:begin\ndpkg:end\n", "")
+
+    def test_install_package_legacy_is_the_helpers_own_word_not_apts_text_or_exit_status(self, monkeypatch, app):
+        """v5.28.0 (Q24, B1) read apt's exit status in place of sniffing its text. (Q291, RK) The legacy path runs the shipped helper's own op through
+        the root grant, and the answer is that op's JSON `result`: text that is not it is never an install, whatever the exit status."""
         _connect_seq(
             monkeypatch,
+            [self._LOOK_MISSING4],
             [("", "sudo: a password is required")],
-            [("Reading package lists...\nE: this line looks scary but the command still succeeded", "", 0)],
+            [("Reading package lists...\nSetting up kea-dhcp4-server ...", "", 0)],
         )
         monkeypatch.setattr(kea_host, "_flag_legacy", lambda srv: None)
         with app.test_request_context("/"):
             res = kea_host.install_package(SERVER, "dhcp4")
-        assert res["ok"] is True
+        assert res["ok"] is False and res["state"] == "unknown" and res["via"] == "legacy"
 
-    def test_install_package_legacy_nonzero_exit_is_not_ok(self, monkeypatch, app):
-        _connect_seq(monkeypatch, [("", "sudo: a password is required")], [("some output", "", 100)])
+    def test_install_package_legacy_installed_is_the_ops_own_answer(self, monkeypatch, app):
+        reply = '{"ok": true, "result": "installed", "detail": "installed kea-dhcp4-server 2.4.1-3ubuntu0.2; apt removed nothing and changed no installed package"}'
+        made = _connect_seq(
+            monkeypatch, [self._LOOK_MISSING4], [("", "sudo: a password is required")], [(reply, "", 0)]
+        )
         monkeypatch.setattr(kea_host, "_flag_legacy", lambda srv: None)
         with app.test_request_context("/"):
             res = kea_host.install_package(SERVER, "dhcp4")
-        assert res["ok"] is False
+        assert res["ok"] is True and res["state"] == "installed" and res["via"] == "legacy"
+        assert made[2].calls == ["base64 -d | sudo python3"]
+
+    def test_install_package_legacy_a_refusal_is_not_ok_whatever_the_exit_status(self, monkeypatch, app):
+        reply = '{"ok": false, "result": "refused", "error": "refused", "detail": "nothing was installed: to install kea-dhcp4-server, apt would remove isc-kea-common"}'
+        _connect_seq(monkeypatch, [self._LOOK_MISSING4], [("", "sudo: a password is required")], [(reply, "", 0)])
+        monkeypatch.setattr(kea_host, "_flag_legacy", lambda srv: None)
+        with app.test_request_context("/"):
+            res = kea_host.install_package(SERVER, "dhcp4")
+        assert res["ok"] is False and res["state"] == "refused" and "apt would remove isc-kea-common" in res["detail"]
 
     def test_no_unconditional_trailing_marker_survives_in_the_module(self):
         """Source guard for the exact bug fixed above: the old
@@ -1565,11 +1580,25 @@ class TestReadConfigProof:
         assert times == {
             "helper_build": None,  # (Q282) the reply names none (the helper's own envelope does; this stub's does not)
             "mtime": 100,
+            "ctime": None,  # (Q291) a helper before build 28 sends none of the three
+            "file_ns": None,
+            "started_ns": None,
             "now": 200,
             "size": 33,
             "daemon": {"pid": 1, "uptime": 90, "reload": 30},
             "socket_note": "",
         }
+
+    @pytest.mark.parametrize("wrong", [None, "7", 7.0, True])
+    def test_the_three_times_of_build_28_are_passed_on_and_nothing_else_is_taken_for_one(self, monkeypatch, wrong):
+        said = {"ok": True, "config": self.FILE, "sha256": "a" * 64, "mtime": 100, "now": 200, "daemon": None}
+        exact = {"ctime": 101, "file_ns": 100_500_000_000, "started_ns": 150_000_000_000}
+        self._helper(monkeypatch, {**said, **exact})
+        times = kea_host.read_config_proof(SERVER, "dhcp4")[2]
+        assert {k: times[k] for k in exact} == exact
+        self._helper(monkeypatch, {**said, **dict.fromkeys(exact, wrong)})
+        times = kea_host.read_config_proof(SERVER, "dhcp4")[2]
+        assert {k: times[k] for k in exact} == dict.fromkeys(exact)
 
     def test_a_host_that_has_no_daemon_answer_says_so_with_its_note(self, monkeypatch):
         self._helper(
@@ -2477,7 +2506,7 @@ class TestMissingBinaryTellsTheRealReason:
         import re
 
         src = (pathlib.Path(__file__).resolve().parent.parent / "jen-kea-helper").read_text(encoding="utf-8")
-        assert int(re.search(r"^HELPER_BUILD = (\d+)$", src, re.M).group(1)) == kea_host.JEN_HELPER_SHIPPED_BUILD == 27
+        assert int(re.search(r"^HELPER_BUILD = (\d+)$", src, re.M).group(1)) == kea_host.JEN_HELPER_SHIPPED_BUILD == 28
 
 
 class TestReadConfigForAValueNotForHistory:

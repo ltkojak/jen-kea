@@ -320,4 +320,4 @@ Jen was built by Matthew Thibodeau, an IT engineer with over two decades of expe
 
 ## License
 
-GPL v3 — Copyright 2026 Matthew Thibodeau
+GPL v3 — Copyright 2026-2027 Matthew Thibodeau

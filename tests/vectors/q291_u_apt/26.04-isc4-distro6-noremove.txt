@@ -1,0 +1,14 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Solving dependencies...
+The following additional packages will be installed:
+  kea-common libmysqlclient24 libpq5 mysql-common
+Suggested packages:
+  kea-doc libpq-oauth
+The following packages will be REMOVED:
+  isc-kea-common isc-kea-dhcp4
+The following NEW packages will be installed:
+  kea-common kea-dhcp6-server libmysqlclient24 libpq5 mysql-common
+0 upgraded, 5 newly installed, 2 to remove and 0 not upgraded.
+E: Packages need to be removed but remove is disabled.

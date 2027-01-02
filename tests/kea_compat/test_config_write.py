@@ -1299,6 +1299,67 @@ def test_15_what_config_get_omits_at_its_default(facts):
     assert api._carries(arguments["Dhcp4"], said), facts["omits_raw_first_difference"]
 
 
+def test_16_a_commit_is_named_by_the_daemons_own_numbers(facts):
+    """Q291, RF (CFG-017): Jen knows that a daemon's last commit is its own `config-set` by two numbers of ONE `status-get`: `pid`, and `uptime - reload` (`kea_api_config._commit_of`). That is
+    only sound if the real daemon behaves as `pass/q291/k/FACTS.md` measured it on 3.0.5, 3.2.1 and 3.3.4. Four facts, each with its raw readings in `commit_steps`:
+      1. while nothing is committed the number does not move, reading after reading, and neither does `pid`;
+      2. a `config-set` the daemon answers 0 moves it, also of the very document it runs;  3. a `config-reload` moves it;
+      4. `config-test` and `config-write` do not (they commit nothing).
+    A fact that does not hold on a leg stops the release: a number that moves by itself would lock a server (row RF), and one that a commit does not move would vouch for another program's
+    configuration."""
+    from jen.services import kea_api_config as api
+
+    steps = {}
+
+    def read(name):
+        reply = __kea.kea_command("status-get")
+        named = api._commit_of(reply.get("arguments"))
+        assert named is not None, (name, _brief(reply))
+        steps.setdefault(name, []).append(named)
+        facts["commit_steps"] = steps
+        return named["pid"], named["commit"]
+
+    # 1 - nothing is committed: twelve readings over six seconds
+    time.sleep(2)  # the commit before this row is in an earlier second
+    still = []
+    for _ in range(12):
+        still.append(read("1_nothing_committed"))
+        time.sleep(0.5)
+    facts["commit_number_is_still_while_nothing_commits"] = len(set(still)) == 1
+    assert facts["commit_number_is_still_while_nothing_commits"], still
+    first = still[0]
+
+    # 2 - a config-set of the document the daemon runs
+    __real._ok(__kea.kea_command("config-set", arguments=_body(_get())))
+    after_set = read("2_config_set")
+    facts["config_set_moves_the_commit_number"] = after_set[0] == first[0] and after_set[1] != first[1]
+    assert facts["config_set_moves_the_commit_number"], (first, after_set)
+    assert steps["2_config_set"][0]["reload"] <= 2, steps[
+        "2_config_set"
+    ]  # read right after the answer: the commit is this one
+
+    # 4a - config-test commits nothing
+    time.sleep(2)
+    __real._ok(__kea.kea_command("config-test", arguments=_body(_get())))
+    after_test = read("4_config_test")
+    facts["config_test_leaves_the_commit_number"] = after_test == after_set
+    assert facts["config_test_leaves_the_commit_number"], (after_set, after_test)
+
+    # 4b - config-write commits nothing
+    __real._ok(__kea.kea_command("config-write"))
+    after_write = read("4_config_write")
+    facts["config_write_leaves_the_commit_number"] = after_write == after_set
+    assert facts["config_write_leaves_the_commit_number"], (after_set, after_write)
+
+    # 3 - a config-reload of the file Kea has just written
+    time.sleep(2)
+    reloaded = __kea.kea_command("config-reload")
+    assert reloaded.get("result") == 0, _brief(reloaded)
+    after_reload = read("3_config_reload")
+    facts["config_reload_moves_the_commit_number"] = after_reload[0] == first[0] and after_reload[1] != after_set[1]
+    assert facts["config_reload_moves_the_commit_number"], (after_set, after_reload)
+
+
 def test_90_restore_puts_the_original_back(facts):
     """The configuration the job started with goes back into the daemon, into the file, and then the original file's own bytes replace it."""
     assert ORIGINAL is not None, "test_01 did not record the original configuration"

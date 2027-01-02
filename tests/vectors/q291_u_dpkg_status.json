@@ -1,0 +1,144 @@
+{
+ "about": "Q291 rows RK and RX: what 'installed' means. `text` is dpkg-query's answer in the format '${Package}\\t${Status}\\t${Version}\\n'; `installed` is what jen-kea-helper's `_dpkg_installed` and Jen's `kea_authoring.dpkg_installed` must both make of it (null: no answer). `words` holds dpkg's three status words alone, for the shell's reading in install.sh. The first three texts are dpkg's own, from machine B; the others are typed.",
+ "names": [
+  "isc-kea-common",
+  "isc-kea-dhcp4",
+  "isc-kea-dhcp6",
+  "isc-kea-dhcp-ddns",
+  "kea-common",
+  "kea-dhcp4-server",
+  "kea-dhcp6-server",
+  "kea-dhcp-ddns-server"
+ ],
+ "texts": [
+  {
+   "name": "ISC's kea-dhcp4 (26.04, dpkg's own text)",
+   "text": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\nkea-common\tunknown ok not-installed\t\nkea-dhcp4-server\tunknown ok not-installed\t\n",
+   "installed": {
+    "isc-kea-common": "3.0.5-isc20261026134027",
+    "isc-kea-dhcp4": "3.0.5-isc20261026134027"
+   }
+  },
+  {
+   "name": "ISC's kea-dhcp6 removed and not purged (26.04, dpkg's own text)",
+   "text": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp6\tdeinstall ok config-files\t3.0.5-isc20261026134027\nkea-common\tunknown ok not-installed\t\nkea-dhcp4-server\tunknown ok not-installed\t\nkea-dhcp6-server\tunknown ok not-installed\t\n",
+   "installed": {
+    "isc-kea-common": "3.0.5-isc20261026134027",
+    "isc-kea-dhcp4": "3.0.5-isc20261026134027"
+   }
+  },
+  {
+   "name": "the distribution's kea-dhcp4 (24.04, dpkg's own text)",
+   "text": "kea-common\tinstall ok installed\t2.4.1-3ubuntu0.2\nkea-dhcp4-server\tinstall ok installed\t2.4.1-3ubuntu0.2\n",
+   "installed": {
+    "kea-common": "2.4.1-3ubuntu0.2",
+    "kea-dhcp4-server": "2.4.1-3ubuntu0.2"
+   }
+  },
+  {
+   "name": "no Kea package is known (dpkg prints nothing and exits 1)",
+   "text": "",
+   "installed": {}
+  },
+  {
+   "name": "on hold is installed",
+   "text": "isc-kea-common\thold ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\thold ok installed\t3.0.5-isc20261026134027\n",
+   "installed": {
+    "isc-kea-common": "3.0.5-isc20261026134027",
+    "isc-kea-dhcp4": "3.0.5-isc20261026134027"
+   }
+  },
+  {
+   "name": "unpacked and not configured is not installed",
+   "text": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp6\tinstall ok unpacked\t3.0.5-isc20261026134027\n",
+   "installed": {
+    "isc-kea-common": "3.0.5-isc20261026134027"
+   }
+  },
+  {
+   "name": "half-configured is not installed",
+   "text": "kea-dhcp6-server\tinstall ok half-configured\t2.4.1-3ubuntu0.2\n",
+   "installed": {}
+  },
+  {
+   "name": "an error word other than ok is not installed",
+   "text": "kea-dhcp6-server\tinstall reinstreq installed\t2.4.1-3ubuntu0.2\n",
+   "installed": {}
+  },
+  {
+   "name": "a name that was not asked for is no answer",
+   "text": "openssh-server\tinstall ok installed\t1:9.6p1-3ubuntu13\n",
+   "installed": null
+  },
+  {
+   "name": "two status words are no answer",
+   "text": "kea-common\tok installed\t2.4.1\n",
+   "installed": null
+  },
+  {
+   "name": "a line without tabs is no answer",
+   "text": "kea-common install ok installed 2.4.1\n",
+   "installed": null
+  },
+  {
+   "name": "an installed package with no version is no answer",
+   "text": "kea-common\tinstall ok installed\t\n",
+   "installed": null
+  },
+  {
+   "name": "a version that could not follow = on apt's command line is no answer",
+   "text": "kea-common\tinstall ok installed\t2.4.1 --allow-downgrades\n",
+   "installed": null
+  }
+ ],
+ "words": [
+  [
+   "install ok installed",
+   true
+  ],
+  [
+   "hold ok installed",
+   true
+  ],
+  [
+   "deinstall ok config-files",
+   false
+  ],
+  [
+   "purge ok config-files",
+   false
+  ],
+  [
+   "install ok unpacked",
+   false
+  ],
+  [
+   "install ok half-configured",
+   false
+  ],
+  [
+   "install ok half-installed",
+   false
+  ],
+  [
+   "install ok triggers-awaited",
+   false
+  ],
+  [
+   "install ok triggers-pending",
+   false
+  ],
+  [
+   "install reinstreq installed",
+   false
+  ],
+  [
+   "unknown ok not-installed",
+   false
+  ],
+  [
+   "",
+   false
+  ]
+ ]
+}

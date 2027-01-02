@@ -594,11 +594,15 @@ def build_spec(version: str, base_url: str = "") -> dict:
                 },
                 "ReadinessSummary": {
                     "type": "object",
-                    "description": "ready is true only once every non-skipped readiness check is ok.",
+                    "description": "ready is true only once every non-skipped readiness check is ok and Kea's configuration was read for credentials Kea 3.2 refuses.",
                     "properties": {
                         "ready": {"type": "boolean"},
                         "actions": {"type": "integer", "description": "warn + fail count"},
                         "checked": {"type": "integer", "description": "non-skipped check count"},
+                        "unread": {
+                            "type": "boolean",
+                            "description": "the credentials in Kea's configuration were not all read, so ready is false",
+                        },
                     },
                 },
                 "HealthReadinessResult": {

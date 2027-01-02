@@ -1,0 +1,35 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Solving dependencies...
+Suggested packages:
+  isc-kea-hooks isc-kea-doc
+The following NEW packages will be installed:
+  isc-kea-dhcp6
+0 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.
+Need to get 452 kB of archives.
+After this operation, 1494 kB of additional disk space will be used.
+Get:1 https://dl.cloudsmith.io/public/isc/kea-3-0/deb/ubuntu resolute/main amd64 isc-kea-dhcp6 amd64 3.0.5-isc20261026134027 [452 kB]
+Fetched 452 kB in 0s (3290 kB/s)
+Selecting previously unselected package isc-kea-dhcp6.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 26276 files and directories currently installed.)
+Preparing to unpack .../isc-kea-dhcp6_3.0.5-isc20261026134027_amd64.deb ...
+Unpacking isc-kea-dhcp6 (3.0.5-isc20261026134027) ...
+Setting up isc-kea-dhcp6 (3.0.5-isc20261026134027) ...
+
+Configuration file '/etc/kea/kea-dhcp6.conf'
+ ==> File on system created by you or by a script.
+ ==> File also in package provided by package maintainer.
+   What would you like to do about it ?  Your options are:
+    Y or I  : install the package maintainer's version
+    N or O  : keep your currently-installed version
+      D     : show the differences between the versions
+      Z     : start a shell to examine the situation
+ The default action is to keep your current version.
+*** kea-dhcp6.conf (Y/I/N/O/D/Z) [default=N] ? dpkg: error processing package isc-kea-dhcp6 (--configure):
+ end of file on stdin at conffile prompt
+Processing triggers for man-db (2.13.1-1build1) ...
+Not building database; man-db/auto-update is not 'true'.
+Errors were encountered while processing:
+ isc-kea-dhcp6
+E: Sub-process /usr/bin/dpkg returned an error code (1)

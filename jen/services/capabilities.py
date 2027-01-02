@@ -222,7 +222,8 @@ _LABELS = {
     "lease_cmds": "Lease commands",
     "host_cmds": "Reservation commands",
     "ddns": "DDNS updates",
-    "kea32_ready": "Kea 3.2 readiness",
+    # (Q291) the transport half only: whether Kea 3.2 starts on the configuration is the Health page's readiness group
+    "kea32_ready": "Kea 3.2 control transport",
     "config_api": "Configuration over the API",
 }
 
@@ -339,7 +340,7 @@ _WHY = {
         else "The daemon did not answer the last check - run the readiness check on the server's Write mode card."
     ),
     "kea32_ready": lambda c: (
-        "Not ready for Kea 3.2: "
+        "Jen's way to this server does not suit Kea 3.2: "
         + (
             "switch to direct mode (the Control Agent is removed)"
             if not c.direct_control

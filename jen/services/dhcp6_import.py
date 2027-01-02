@@ -445,14 +445,10 @@ def _to_kea6(plan, cfg: dict, subnet_names: dict, selections: dict):
     if selections.get("server_options") and plan.server_options:
         entries, warnings = options_to_kea6(plan.server_options, "server")
         report.extend(warnings)
-        held_codes = {
-            e.get("code")
-            for e in section.get("option-data") or []
-            if isinstance(e, dict) and e.get("space", "dhcp6") == "dhcp6"
-        }
-        held_names = {e.get("name") for e in section.get("option-data") or [] if isinstance(e, dict)}
+        # (Q291, RT) by space and option: a sub-option of a vendor's space with the same code or name is not the option
+        held = [e for e in section.get("option-data") or [] if isinstance(e, dict)]
         for entry in entries:
-            if entry["code"] in held_codes or entry["name"] in held_names:
+            if any(_opts.is_option(e, entry["code"], "v6") for e in held):
                 report.append(f"server option {entry['code']} already present at global level - kept as it is")
                 continue
             cfg, _code = _edit.set_option6(cfg, "global", None, entry["code"], entry["name"], entry["data"])

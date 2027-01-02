@@ -259,8 +259,9 @@ def _silent(name: str, why: str) -> str:
     return f"{name}: the daemon did not answer ({why}), so the file cannot be compared with it; nothing was changed"
 
 
-def _differ(server: dict, name: str, current: str, service: str, digest, raw, why: str, lost: str) -> dict:
-    """The refusal of a switch to File over SSH whose file and daemon differ and that was not told to discard the file's edit."""
+def _differ(server: dict, name: str, current: str, service: str, digest, raw, proof: dict, lost: str) -> dict:
+    """The refusal of a switch to File over SSH whose file and daemon differ and that was not told to discard the file's edit. (Q291, E26) Where only the running Kea has what differs, a restart
+    of Kea is no way out: it ends that, or, where Kea only answers another value than the file has, changes nothing."""
     overwrite = (
         "take the file as it is (it holds a value Kea does not report over its API, so it is not overwritten)"
         if lost
@@ -277,12 +278,30 @@ def _differ(server: dict, name: str, current: str, service: str, digest, raw, wh
             else f"select Live API on the server's card to show {_words.CHECK_ROW}, press {_words.CHECK_BUTTON}, select File over SSH again and tick '{_words.CONSENT_TEXTS['discard_file_edit']}' to {overwrite.format(it='the file')}"
         )
     )  # (Q223, AH4) the box is named by its label: the quoted name is the one the card prints
+    ways = (
+        f"{way_out}. A restart of Kea there ends what only the running Kea has"
+        if proof.get("only_running")
+        else f"restart Kea there, restore from Config history, or {way_out}"
+    )
     return _refuse(
-        f"{name}: the file and the daemon differ (the daemon {_short(digest)}, the file {_short(raw)}): {why}; they must agree before the file becomes the thing Jen edits - restart Kea there, restore from Config history, or {way_out}",
+        f"{name}: the file and the daemon differ (the daemon {_short(digest)}, the file {_short(raw)}): {proof['why']}; they must agree before the file becomes the thing Jen edits - {ways}",
         needs="discard_file_edit",
         before_hash=digest,
         after_hash=raw,
     )
+
+
+def _proof_for_the_file(server: dict, service: str, proof: dict, file_cfg: dict | None, live: dict | None) -> dict:
+    """(Q291, E24) `proof`, or - where it holds and what the daemon runs is still not what the file says - a proof that does not. From this switch on the file is what Jen edits and restarts
+    Kea on, so what another program set over Kea's API and never wrote would end at the first save with no word. A proof says what the FILE is (Jen's own last rendering, say), not that the
+    daemon still runs it."""
+    if not proof["ok"]:
+        return proof
+    places = _api.only_running(server, service, file_cfg, live)
+    if not places:
+        return proof
+    why = f"Kea runs what its file does not hold: {_api._places_in_words(places)}"
+    return dict(proof, ok=False, how="none", why=why, only_running=True)
 
 
 def _would_refuse(
@@ -312,11 +331,12 @@ def _would_refuse(
         else {"ok": True, "how": "no-file", "why": ""}
     )
     if target == "file":
+        proof = _proof_for_the_file(server, service, proof, file_cfg, live)
         if proof["ok"]:
             return None
         if "discard_file_edit" not in consents:
             lost = _api.unreported_guard(service, live, live, server, over="file")
-            return _differ(server, name, current, service, digest, raw, proof["why"], lost)
+            return _differ(server, name, current, service, digest, raw, proof, lost)
         blocked = _write_guard(server, name, live, service)
         return _refuse(blocked) if blocked else None
     blocked = _write_guard(server, name, live, service)
@@ -360,7 +380,11 @@ def _to_file(
     if file_cfg is None:
         return _refuse(_no_file(name))
     live, digest, why = _api._get(server, service)
-    proof = _api.file_proof(server, service) if live is not None else None
+    proof = (
+        _proof_for_the_file(server, service, _api.file_proof(server, service), file_cfg, live)
+        if live is not None
+        else None
+    )
     if proof is not None and not proof["ok"]:
         # (fix row 5, Q219) the proof FIRST: the file is not one the daemon has loaded or Jen rendered (a hand edit, or a change the daemon never wrote). Overwriting it is a named consent; a daemon that
         # was never granted the write (so `config-write` is refused) still leaves `api` once the proof holds, and it is asked again after the best-effort write
@@ -368,7 +392,7 @@ def _to_file(
             service, live, live, server, over="file"
         )  # (Q288) the file holds the bytes; the write would replace them with ""
         if "discard_file_edit" not in consents:
-            return _differ(server, name, current, service, digest, raw, proof["why"], lost)
+            return _differ(server, name, current, service, digest, raw, proof, lost)
         blocked = _write_guard(server, name, live, service)
         if blocked:
             return _refuse(blocked)
@@ -471,7 +495,7 @@ def _write_setting(server: dict, service: str, target: str) -> None:
 
 
 #: (Q290, PV) the end of the line of a switch to File over SSH
-FILE_MODE_UNKNOWN = "; Kea shows {what} with no value and its file has none there: a value the running Kea serves there is in no file and ends at its next restart, which the next save on File over SSH makes"
+FILE_MODE_UNKNOWN = "; Kea shows {what} with no value and its file has none there: a value the running Kea serves there is in no file and ends at its next restart or reload, which the next save on File over SSH and turning investigation logging on make"
 # what follows it: the way to keep the value, by whether the Options page can save one at every one of those places on File over SSH (`kea_api_config._may_save_on_file`). (Q290, QX) It read
 # "Jen cannot save a value there" for options 82 and 56, which the page does save on File over SSH (measured), in the mode the refusal over the API had sent the operator to for that
 FILE_MODE_SAVE = ". Save that option again on the Options page first to keep it"

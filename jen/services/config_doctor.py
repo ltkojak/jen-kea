@@ -29,6 +29,7 @@ from jen.services import kea_classes as _classes
 from jen.services import kea_config_edit as _edit
 from jen.services import kea_config_view as _view
 from jen.services import kea_log_trace as _klt
+from jen.services import kea_names as _keys
 from jen.services import kea_readiness as _readiness
 from jen.services import kea_settings_names as _names
 from jen.services import pools as _pools_mod
@@ -533,7 +534,8 @@ def _check_global_option_shadowed(dhcp4_cfg) -> list[Finding]:
     global_opts = _opts._opts(dhcp4_cfg)
     for o in global_opts:
         key = _opts.entry_key(o)
-        if all(any(_opts.entry_key(so) == key for so in _opts._opts(s)) for s in subnets):
+        # (Q291, E13) an entry for named classes hides the wider value from those classes only
+        if all(any(_opts.entry_key(so) == key and not _opts.only_for(so) for so in _opts._opts(s)) for s in subnets):
             code, name = _opts._display(o)
             out.append(
                 _finding(
@@ -560,13 +562,7 @@ def _check_shared_network_asymmetry(dhcp4_cfg) -> list[Finding]:
         lifetimes = {_effective(s, "valid-lifetime", dhcp4_cfg) for s in members}
         lifetimes.discard(None)
 
-        def _routers(s):
-            for o in _opts._opts(s):
-                if o.get("name") == "routers" or o.get("code") == 3:
-                    return o.get("data")
-            return None
-
-        routers = {_routers(s) for s in members}
+        routers = {_opts.value_at(s, 3) or None for s in members}
         routers.discard(None)
         if len(lifetimes) > 1:
             out.append(
@@ -740,7 +736,7 @@ def _check_logger_output(dhcp4_cfg) -> list[Finding]:
     entry = _dhcp4_logger(dhcp4_cfg)
     if entry is None:
         return []
-    options = [o for o in entry.get("output-options") or [] if isinstance(o, dict)]
+    options = [o for o in _keys.get(entry, _keys.OUTPUTS) or [] if isinstance(o, dict)]
     # a file Jen's reader would be given: absolute, a *.log under /var/log (kea_log_trace.host_log_path - the rule the host's helper applies). A file elsewhere is as good as none
     files = [o for o in options if isinstance(o.get("output"), str) and _klt.host_log_path(o["output"])]
     if not files:

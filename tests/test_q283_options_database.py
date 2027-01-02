@@ -369,8 +369,11 @@ REVIEWED_SENT = {
     ("jen/routes/reservations.py", "_edit_in_database"): {
         "calls": ["__writes.kea_add(original)", "__writes.kea_update(res)"],
         "made": [
+            'options=[oforoinread.get("option-data")or[]ifisinstance(o,dict)]',
             'original=({k:vfork,vinread.items()ifk!="host-id"}|{"subnet-id":host["subnet_id"]}ifstateelse_with_options({"subnet-id":host["subnet_id"],id_type:identifier,"ip-address":ip,"hostname":host["hostname"]or"",**carried},original_dns_value))',
-            'res=_with_options({"subnet-id":host["subnet_id"],id_type:identifier,"ip-address":ip,"hostname":hostname,**carried},dns_override)',
+            'res={"subnet-id":host["subnet_id"],id_type:identifier,"ip-address":ip,"hostname":hostname,**carried}',
+            # (Q291, E16, A5-4) Kea's own answer to `reservation-get`, sent back; `with_dns` writes DNS servers, a list of addresses (E6: no comma in one)
+            'res["option-data"]=options',
         ],
     },
     ("jen/routes/reservations.py", "add_reservation_post"): {

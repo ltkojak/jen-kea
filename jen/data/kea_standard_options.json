@@ -1,0 +1,6149 @@
+{
+ "3.0": {
+  "dhcp4": {
+   "cablelabs-client-conf": {
+    "kdc-server": [
+     10,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "tsp-ap-parameters": [
+     5,
+     "record",
+     false,
+     [
+      "uint32",
+      "uint32",
+      "uint32"
+     ],
+     ""
+    ],
+    "tsp-as-parameters": [
+     4,
+     "record",
+     false,
+     [
+      "uint32",
+      "uint32",
+      "uint32"
+     ],
+     ""
+    ],
+    "tsp-primary-server": [
+     1,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "tsp-provisioning-timer": [
+     8,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "tsp-realm": [
+     6,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "tsp-sct": [
+     9,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "tsp-secondary-server": [
+     2,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "tsp-use-tgt": [
+     7,
+     "boolean",
+     false,
+     [],
+     ""
+    ]
+   },
+   "dhcp-agent-options-space": {
+    "access-network-name": [
+     14,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "access-point-bssid": [
+     16,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "access-point-name": [
+     15,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "access-techno-type": [
+     13,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "auth": [
+     8,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "circuit-id": [
+     1,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "docsis-device-class": [
+     4,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "link-selection": [
+     5,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "operator-id": [
+     17,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "operator-realm": [
+     18,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "radius": [
+     7,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "relay-flags": [
+     10,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "relay-id": [
+     12,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "relay-port": [
+     19,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "remote-id": [
+     2,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "server-id-override": [
+     11,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "subscriber-id": [
+     6,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "vendor-specific-info": [
+     9,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "virtual-subnet-select": [
+     151,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "virtual-subnet-select-ctrl": [
+     152,
+     "empty",
+     false,
+     [],
+     ""
+    ]
+   },
+   "dhcp4": {
+    "all-subnets-local": [
+     27,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "arp-cache-timeout": [
+     35,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "associated-ip": [
+     92,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "authenticate": [
+     90,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "auto-config": [
+     116,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "base-time": [
+     152,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "bcms-controller-address": [
+     89,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "bcms-controller-names": [
+     88,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "boot-file-name": [
+     67,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "boot-size": [
+     13,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "broadcast-address": [
+     28,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "cablelabs-client-conf": [
+     122,
+     "empty",
+     false,
+     [],
+     "cablelabs-client-conf"
+    ],
+    "capwap-ac-v4": [
+     138,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "classless-static-route": [
+     121,
+     "internal",
+     false,
+     [],
+     ""
+    ],
+    "client-last-transaction-time": [
+     91,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "client-ndi": [
+     94,
+     "record",
+     false,
+     [
+      "uint8",
+      "uint8",
+      "uint8"
+     ],
+     ""
+    ],
+    "client-system": [
+     93,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "cookie-servers": [
+     8,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "data-source": [
+     157,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "default-ip-ttl": [
+     23,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "default-tcp-ttl": [
+     37,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-agent-options": [
+     82,
+     "empty",
+     false,
+     [],
+     "dhcp-agent-options-space"
+    ],
+    "dhcp-client-identifier": [
+     61,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-lease-time": [
+     51,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-max-message-size": [
+     57,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-message": [
+     56,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-message-type": [
+     53,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-option-overload": [
+     52,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-parameter-request-list": [
+     55,
+     "uint8",
+     true,
+     [],
+     ""
+    ],
+    "dhcp-rebinding-time": [
+     59,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-renewal-time": [
+     58,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-requested-address": [
+     50,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-server-identifier": [
+     54,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-state": [
+     156,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "domain-name": [
+     15,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "domain-name-servers": [
+     6,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "domain-search": [
+     119,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "extensions-path": [
+     18,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "finger-server": [
+     73,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "font-servers": [
+     48,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "fqdn": [
+     81,
+     "record",
+     false,
+     [
+      "uint8",
+      "uint8",
+      "uint8",
+      "fqdn"
+     ],
+     ""
+    ],
+    "geoconf-civic": [
+     99,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "host-name": [
+     12,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "ieee802-3-encapsulation": [
+     36,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "impress-servers": [
+     10,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "interface-mtu": [
+     26,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "ip-forwarding": [
+     19,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "irc-server": [
+     74,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "log-servers": [
+     7,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "lpr-servers": [
+     9,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "mask-supplier": [
+     30,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "max-dgram-reassembly": [
+     22,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "merit-dump": [
+     14,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "mobile-ip-home-agent": [
+     68,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "name-servers": [
+     5,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "name-service-search": [
+     117,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "nds-context": [
+     87,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "nds-servers": [
+     85,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "nds-tree-name": [
+     86,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "netbios-dd-server": [
+     45,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "netbios-name-servers": [
+     44,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "netbios-node-type": [
+     46,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "netbios-scope": [
+     47,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "netinfo-server-address": [
+     112,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "netinfo-server-tag": [
+     113,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "nis-domain": [
+     40,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "nis-servers": [
+     41,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "nisplus-domain-name": [
+     64,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "nisplus-servers": [
+     65,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "nntp-server": [
+     71,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "non-local-source-routing": [
+     20,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "ntp-servers": [
+     42,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "nwip-domain-name": [
+     62,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "nwip-suboptions": [
+     63,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "option-6rd": [
+     212,
+     "record",
+     true,
+     [
+      "uint8",
+      "uint8",
+      "ipv6-address",
+      "ipv4-address"
+     ],
+     ""
+    ],
+    "pana-agent": [
+     136,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "path-mtu-aging-timeout": [
+     24,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "path-mtu-plateau-table": [
+     25,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "pcode": [
+     100,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "perform-mask-discovery": [
+     29,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "policy-filter": [
+     21,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "pop-server": [
+     70,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "query-end-time": [
+     155,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "query-start-time": [
+     154,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "rdnss-selection": [
+     146,
+     "record",
+     true,
+     [
+      "uint8",
+      "ipv4-address",
+      "ipv4-address",
+      "fqdn"
+     ],
+     ""
+    ],
+    "resource-location-servers": [
+     11,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "root-path": [
+     17,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "router-discovery": [
+     31,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "router-solicitation-address": [
+     32,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "routers": [
+     3,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "sip-ua-cs-domains": [
+     141,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "slp-directory-agent": [
+     78,
+     "record",
+     true,
+     [
+      "boolean",
+      "ipv4-address"
+     ],
+     ""
+    ],
+    "slp-service-scope": [
+     79,
+     "record",
+     false,
+     [
+      "boolean",
+      "string"
+     ],
+     ""
+    ],
+    "smtp-server": [
+     69,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "start-time-of-state": [
+     153,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "static-routes": [
+     33,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "status-code": [
+     151,
+     "record",
+     false,
+     [
+      "uint8",
+      "string"
+     ],
+     ""
+    ],
+    "streettalk-directory-assistance-server": [
+     76,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "streettalk-server": [
+     75,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "subnet-mask": [
+     1,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "subnet-selection": [
+     118,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "swap-server": [
+     16,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "tcode": [
+     101,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "tcp-keepalive-garbage": [
+     39,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "tcp-keepalive-interval": [
+     38,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "tftp-server-name": [
+     66,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "time-offset": [
+     2,
+     "int32",
+     false,
+     [],
+     ""
+    ],
+    "time-servers": [
+     4,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "trailer-encapsulation": [
+     34,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "uap-servers": [
+     98,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "user-class": [
+     77,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "uuid-guid": [
+     97,
+     "record",
+     false,
+     [
+      "uint8",
+      "binary"
+     ],
+     ""
+    ],
+    "v4-access-domain": [
+     213,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "v4-captive-portal": [
+     114,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "v4-dnr": [
+     162,
+     "internal",
+     false,
+     [],
+     ""
+    ],
+    "v4-lost": [
+     137,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "v4-portparams": [
+     159,
+     "record",
+     false,
+     [
+      "uint8",
+      "psid"
+     ],
+     ""
+    ],
+    "v4-sztp-redirect": [
+     143,
+     "tuple",
+     true,
+     [],
+     ""
+    ],
+    "v6-only-preferred": [
+     108,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "vendor-class-identifier": [
+     60,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "vendor-encapsulated-options": [
+     43,
+     "empty",
+     false,
+     [],
+     "vendor-encapsulated-options-space"
+    ],
+    "vivco-suboptions": [
+     124,
+     "record",
+     false,
+     [
+      "uint32",
+      "binary"
+     ],
+     ""
+    ],
+    "vivso-suboptions": [
+     125,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "www-server": [
+     72,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "x-display-manager": [
+     49,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ]
+   },
+   "docsis3-v4": {
+    "oro": [
+     1,
+     "uint8",
+     true,
+     [],
+     ""
+    ],
+    "tftp-servers": [
+     2,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ]
+   },
+   "vendor-4491": {
+    "oro": [
+     1,
+     "uint8",
+     true,
+     [],
+     ""
+    ],
+    "tftp-servers": [
+     2,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ]
+   }
+  },
+  "dhcp6": {
+   "4o6": {
+    "4o6-interface": [
+     60000,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "4o6-source-address": [
+     60001,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "4o6-source-port": [
+     60002,
+     "uint16",
+     false,
+     [],
+     ""
+    ]
+   },
+   "dhcp6": {
+    "addr-reg-enable": [
+     148,
+     "empty",
+     false,
+     [],
+     ""
+    ],
+    "aftr-name": [
+     64,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "auth": [
+     11,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "bcmcs-server-addr": [
+     34,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "bcmcs-server-dns": [
+     33,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "bootfile-param": [
+     60,
+     "tuple",
+     true,
+     [],
+     ""
+    ],
+    "bootfile-url": [
+     59,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "capwap-ac-v6": [
+     52,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "client-arch-type": [
+     61,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "client-data": [
+     45,
+     "empty",
+     false,
+     [],
+     "dhcp6"
+    ],
+    "client-fqdn": [
+     39,
+     "record",
+     false,
+     [
+      "uint8",
+      "fqdn"
+     ],
+     ""
+    ],
+    "client-linklayer-addr": [
+     79,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "clientid": [
+     1,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "clt-time": [
+     46,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "dhcp4o6-server-addr": [
+     88,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "dhcpv4-message": [
+     87,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "dns-servers": [
+     23,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "domain-search": [
+     24,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "elapsed-time": [
+     8,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "ero": [
+     43,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "erp-local-domain-name": [
+     65,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "geoconf-civic": [
+     36,
+     "record",
+     false,
+     [
+      "uint8",
+      "uint16",
+      "binary"
+     ],
+     ""
+    ],
+    "ia-na": [
+     3,
+     "record",
+     false,
+     [
+      "uint32",
+      "uint32",
+      "uint32"
+     ],
+     ""
+    ],
+    "ia-pd": [
+     25,
+     "record",
+     false,
+     [
+      "uint32",
+      "uint32",
+      "uint32"
+     ],
+     ""
+    ],
+    "ia-ta": [
+     4,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "iaaddr": [
+     5,
+     "record",
+     false,
+     [
+      "ipv6-address",
+      "uint32",
+      "uint32"
+     ],
+     ""
+    ],
+    "iaprefix": [
+     26,
+     "record",
+     false,
+     [
+      "uint32",
+      "uint32",
+      "uint8",
+      "ipv6-address"
+     ],
+     ""
+    ],
+    "inf-max-rt": [
+     83,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "information-refresh-time": [
+     32,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "interface-id": [
+     18,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "ipv6-address-andsf": [
+     143,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "link-address": [
+     80,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "lq-client-link": [
+     48,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "lq-query": [
+     44,
+     "record",
+     false,
+     [
+      "uint8",
+      "ipv6-address"
+     ],
+     "dhcp6"
+    ],
+    "lq-relay-data": [
+     47,
+     "record",
+     false,
+     [
+      "ipv6-address",
+      "binary"
+     ],
+     ""
+    ],
+    "new-posix-timezone": [
+     41,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "new-tzdb-timezone": [
+     42,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "nii": [
+     62,
+     "record",
+     false,
+     [
+      "uint8",
+      "uint8",
+      "uint8"
+     ],
+     ""
+    ],
+    "nis-domain-name": [
+     29,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "nis-servers": [
+     27,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "nisp-domain-name": [
+     30,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "nisp-servers": [
+     28,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "ntp-server": [
+     56,
+     "empty",
+     false,
+     [],
+     "v6-ntp-server-suboptions"
+    ],
+    "oro": [
+     6,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "pana-agent": [
+     40,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "pd-exclude": [
+     67,
+     "ipv6-prefix",
+     false,
+     [],
+     ""
+    ],
+    "preference": [
+     7,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "rapid-commit": [
+     14,
+     "empty",
+     false,
+     [],
+     ""
+    ],
+    "rdnss-selection": [
+     74,
+     "record",
+     true,
+     [
+      "ipv6-address",
+      "uint8",
+      "fqdn"
+     ],
+     ""
+    ],
+    "reconf-accept": [
+     20,
+     "empty",
+     false,
+     [],
+     ""
+    ],
+    "reconf-msg": [
+     19,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "relay-id": [
+     53,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "relay-msg": [
+     9,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "relay-source-port": [
+     135,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "remote-id": [
+     37,
+     "record",
+     false,
+     [
+      "uint32",
+      "binary"
+     ],
+     ""
+    ],
+    "rsoo": [
+     66,
+     "empty",
+     false,
+     [],
+     "rsoo-opts"
+    ],
+    "s46-cont-lw": [
+     96,
+     "empty",
+     false,
+     [],
+     "s46-cont-lw-options"
+    ],
+    "s46-cont-mape": [
+     94,
+     "empty",
+     false,
+     [],
+     "s46-cont-mape-options"
+    ],
+    "s46-cont-mapt": [
+     95,
+     "empty",
+     false,
+     [],
+     "s46-cont-mapt-options"
+    ],
+    "serverid": [
+     2,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "sip-server-addr": [
+     22,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "sip-server-dns": [
+     21,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "sip-ua-cs-list": [
+     58,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "sntp-servers": [
+     31,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "solmax-rt": [
+     82,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "status-code": [
+     13,
+     "record",
+     false,
+     [
+      "uint16",
+      "string"
+     ],
+     ""
+    ],
+    "subscriber-id": [
+     38,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "unicast": [
+     12,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "user-class": [
+     15,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "v6-access-domain": [
+     57,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "v6-captive-portal": [
+     103,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "v6-dnr": [
+     144,
+     "internal",
+     false,
+     [],
+     ""
+    ],
+    "v6-lost": [
+     51,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "v6-sztp-redirect": [
+     136,
+     "tuple",
+     true,
+     [],
+     ""
+    ],
+    "vendor-class": [
+     16,
+     "record",
+     false,
+     [
+      "uint32",
+      "binary"
+     ],
+     ""
+    ],
+    "vendor-opts": [
+     17,
+     "uint32",
+     false,
+     [],
+     ""
+    ]
+   },
+   "docsis3-v6": {
+    "cmts-cm-mac": [
+     1026,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "config-file": [
+     33,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "device-id": [
+     36,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "device-type": [
+     2,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "oro": [
+     1,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "syslog-servers": [
+     34,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "tftp-servers": [
+     32,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "time-offset": [
+     38,
+     "int32",
+     false,
+     [],
+     ""
+    ],
+    "time-servers": [
+     37,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "vendor-type": [
+     10,
+     "string",
+     false,
+     [],
+     ""
+    ]
+   },
+   "s46-cont-lw-options": {
+    "s46-br": [
+     90,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "s46-v4v6bind": [
+     92,
+     "record",
+     false,
+     [
+      "ipv4-address",
+      "ipv6-prefix"
+     ],
+     "s46-v4v6bind-options"
+    ]
+   },
+   "s46-cont-mape-options": {
+    "s46-br": [
+     90,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "s46-rule": [
+     89,
+     "record",
+     false,
+     [
+      "uint8",
+      "uint8",
+      "uint8",
+      "ipv4-address",
+      "ipv6-prefix"
+     ],
+     "s46-rule-options"
+    ]
+   },
+   "s46-cont-mapt-options": {
+    "s46-dmr": [
+     91,
+     "ipv6-prefix",
+     false,
+     [],
+     ""
+    ],
+    "s46-rule": [
+     89,
+     "record",
+     false,
+     [
+      "uint8",
+      "uint8",
+      "uint8",
+      "ipv4-address",
+      "ipv6-prefix"
+     ],
+     "s46-rule-options"
+    ]
+   },
+   "s46-rule-options": {
+    "s46-portparams": [
+     93,
+     "record",
+     false,
+     [
+      "uint8",
+      "psid"
+     ],
+     ""
+    ]
+   },
+   "s46-v4v6bind-options": {
+    "s46-portparams": [
+     93,
+     "record",
+     false,
+     [
+      "uint8",
+      "psid"
+     ],
+     ""
+    ]
+   },
+   "v6-ntp-server-suboptions": {
+    "ntp-server-address": [
+     1,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "ntp-server-fqdn": [
+     3,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "ntp-server-multicast": [
+     2,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ]
+   },
+   "vendor-2495": {
+    "4o6-interface": [
+     60000,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "4o6-source-address": [
+     60001,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "4o6-source-port": [
+     60002,
+     "uint16",
+     false,
+     [],
+     ""
+    ]
+   },
+   "vendor-4491": {
+    "cmts-cm-mac": [
+     1026,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "config-file": [
+     33,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "device-id": [
+     36,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "device-type": [
+     2,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "oro": [
+     1,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "syslog-servers": [
+     34,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "tftp-servers": [
+     32,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "time-offset": [
+     38,
+     "int32",
+     false,
+     [],
+     ""
+    ],
+    "time-servers": [
+     37,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "vendor-type": [
+     10,
+     "string",
+     false,
+     [],
+     ""
+    ]
+   }
+  },
+  "kea": "3.0.5"
+ },
+ "3.2": {
+  "dhcp4": {
+   "cablelabs-client-conf": {
+    "kdc-server": [
+     10,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "tsp-ap-parameters": [
+     5,
+     "record",
+     false,
+     [
+      "uint32",
+      "uint32",
+      "uint32"
+     ],
+     ""
+    ],
+    "tsp-as-parameters": [
+     4,
+     "record",
+     false,
+     [
+      "uint32",
+      "uint32",
+      "uint32"
+     ],
+     ""
+    ],
+    "tsp-primary-server": [
+     1,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "tsp-provisioning-timer": [
+     8,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "tsp-realm": [
+     6,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "tsp-sct": [
+     9,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "tsp-secondary-server": [
+     2,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "tsp-use-tgt": [
+     7,
+     "boolean",
+     false,
+     [],
+     ""
+    ]
+   },
+   "dhcp-agent-options-space": {
+    "access-network-name": [
+     14,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "access-point-bssid": [
+     16,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "access-point-name": [
+     15,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "access-techno-type": [
+     13,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "auth": [
+     8,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "circuit-id": [
+     1,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "docsis-device-class": [
+     4,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "link-selection": [
+     5,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "operator-id": [
+     17,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "operator-realm": [
+     18,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "radius": [
+     7,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "relay-flags": [
+     10,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "relay-id": [
+     12,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "relay-port": [
+     19,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "remote-id": [
+     2,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "server-id-override": [
+     11,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "subscriber-id": [
+     6,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "vendor-specific-info": [
+     9,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "virtual-subnet-select": [
+     151,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "virtual-subnet-select-ctrl": [
+     152,
+     "empty",
+     false,
+     [],
+     ""
+    ]
+   },
+   "dhcp4": {
+    "all-subnets-local": [
+     27,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "arp-cache-timeout": [
+     35,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "associated-ip": [
+     92,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "authenticate": [
+     90,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "auto-config": [
+     116,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "base-time": [
+     152,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "bcms-controller-address": [
+     89,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "bcms-controller-names": [
+     88,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "boot-file-name": [
+     67,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "boot-size": [
+     13,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "broadcast-address": [
+     28,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "cablelabs-client-conf": [
+     122,
+     "empty",
+     false,
+     [],
+     "cablelabs-client-conf"
+    ],
+    "capwap-ac-v4": [
+     138,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "classless-static-route": [
+     121,
+     "internal",
+     false,
+     [],
+     ""
+    ],
+    "client-last-transaction-time": [
+     91,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "client-ndi": [
+     94,
+     "record",
+     false,
+     [
+      "uint8",
+      "uint8",
+      "uint8"
+     ],
+     ""
+    ],
+    "client-system": [
+     93,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "cookie-servers": [
+     8,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "data-source": [
+     157,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "default-ip-ttl": [
+     23,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "default-tcp-ttl": [
+     37,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-agent-options": [
+     82,
+     "empty",
+     false,
+     [],
+     "dhcp-agent-options-space"
+    ],
+    "dhcp-client-identifier": [
+     61,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-lease-time": [
+     51,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-max-message-size": [
+     57,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-message": [
+     56,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-message-type": [
+     53,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-option-overload": [
+     52,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-parameter-request-list": [
+     55,
+     "uint8",
+     true,
+     [],
+     ""
+    ],
+    "dhcp-rebinding-time": [
+     59,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-renewal-time": [
+     58,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-requested-address": [
+     50,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-server-identifier": [
+     54,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-state": [
+     156,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "domain-name": [
+     15,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "domain-name-servers": [
+     6,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "domain-search": [
+     119,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "extensions-path": [
+     18,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "finger-server": [
+     73,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "font-servers": [
+     48,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "fqdn": [
+     81,
+     "record",
+     false,
+     [
+      "uint8",
+      "uint8",
+      "uint8",
+      "fqdn"
+     ],
+     ""
+    ],
+    "geoconf-civic": [
+     99,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "host-name": [
+     12,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "ieee802-3-encapsulation": [
+     36,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "impress-servers": [
+     10,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "interface-mtu": [
+     26,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "ip-forwarding": [
+     19,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "irc-server": [
+     74,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "log-servers": [
+     7,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "lpr-servers": [
+     9,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "mask-supplier": [
+     30,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "max-dgram-reassembly": [
+     22,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "merit-dump": [
+     14,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "mobile-ip-home-agent": [
+     68,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "name-servers": [
+     5,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "name-service-search": [
+     117,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "nds-context": [
+     87,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "nds-servers": [
+     85,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "nds-tree-name": [
+     86,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "netbios-dd-server": [
+     45,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "netbios-name-servers": [
+     44,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "netbios-node-type": [
+     46,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "netbios-scope": [
+     47,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "netinfo-server-address": [
+     112,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "netinfo-server-tag": [
+     113,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "nis-domain": [
+     40,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "nis-servers": [
+     41,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "nisplus-domain-name": [
+     64,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "nisplus-servers": [
+     65,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "nntp-server": [
+     71,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "non-local-source-routing": [
+     20,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "ntp-servers": [
+     42,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "nwip-domain-name": [
+     62,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "nwip-suboptions": [
+     63,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "option-6rd": [
+     212,
+     "record",
+     true,
+     [
+      "uint8",
+      "uint8",
+      "ipv6-address",
+      "ipv4-address"
+     ],
+     ""
+    ],
+    "pana-agent": [
+     136,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "path-mtu-aging-timeout": [
+     24,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "path-mtu-plateau-table": [
+     25,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "pcode": [
+     100,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "perform-mask-discovery": [
+     29,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "policy-filter": [
+     21,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "pop-server": [
+     70,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "query-end-time": [
+     155,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "query-start-time": [
+     154,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "rdnss-selection": [
+     146,
+     "record",
+     true,
+     [
+      "uint8",
+      "ipv4-address",
+      "ipv4-address",
+      "fqdn"
+     ],
+     ""
+    ],
+    "resource-location-servers": [
+     11,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "root-path": [
+     17,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "router-discovery": [
+     31,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "router-solicitation-address": [
+     32,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "routers": [
+     3,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "sip-ua-cs-domains": [
+     141,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "slp-directory-agent": [
+     78,
+     "record",
+     true,
+     [
+      "boolean",
+      "ipv4-address"
+     ],
+     ""
+    ],
+    "slp-service-scope": [
+     79,
+     "record",
+     false,
+     [
+      "boolean",
+      "string"
+     ],
+     ""
+    ],
+    "smtp-server": [
+     69,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "start-time-of-state": [
+     153,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "static-routes": [
+     33,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "status-code": [
+     151,
+     "record",
+     false,
+     [
+      "uint8",
+      "string"
+     ],
+     ""
+    ],
+    "streettalk-directory-assistance-server": [
+     76,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "streettalk-server": [
+     75,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "subnet-mask": [
+     1,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "subnet-selection": [
+     118,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "swap-server": [
+     16,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "tcode": [
+     101,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "tcp-keepalive-garbage": [
+     39,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "tcp-keepalive-interval": [
+     38,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "tftp-server-name": [
+     66,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "time-offset": [
+     2,
+     "int32",
+     false,
+     [],
+     ""
+    ],
+    "time-servers": [
+     4,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "trailer-encapsulation": [
+     34,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "uap-servers": [
+     98,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "user-class": [
+     77,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "uuid-guid": [
+     97,
+     "record",
+     false,
+     [
+      "uint8",
+      "binary"
+     ],
+     ""
+    ],
+    "v4-access-domain": [
+     213,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "v4-captive-portal": [
+     114,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "v4-dnr": [
+     162,
+     "internal",
+     false,
+     [],
+     ""
+    ],
+    "v4-lost": [
+     137,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "v4-portparams": [
+     159,
+     "record",
+     false,
+     [
+      "uint8",
+      "psid"
+     ],
+     ""
+    ],
+    "v4-sztp-redirect": [
+     143,
+     "tuple",
+     true,
+     [],
+     ""
+    ],
+    "v6-only-preferred": [
+     108,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "vendor-class-identifier": [
+     60,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "vendor-encapsulated-options": [
+     43,
+     "empty",
+     false,
+     [],
+     "vendor-encapsulated-options-space"
+    ],
+    "vivco-suboptions": [
+     124,
+     "record",
+     false,
+     [
+      "uint32",
+      "binary"
+     ],
+     ""
+    ],
+    "vivso-suboptions": [
+     125,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "www-server": [
+     72,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "x-display-manager": [
+     49,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ]
+   },
+   "docsis3-v4": {
+    "oro": [
+     1,
+     "uint8",
+     true,
+     [],
+     ""
+    ],
+    "tftp-servers": [
+     2,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ]
+   },
+   "vendor-4491": {
+    "oro": [
+     1,
+     "uint8",
+     true,
+     [],
+     ""
+    ],
+    "tftp-servers": [
+     2,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ]
+   }
+  },
+  "dhcp6": {
+   "4o6": {
+    "4o6-interface": [
+     60000,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "4o6-source-address": [
+     60001,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "4o6-source-port": [
+     60002,
+     "uint16",
+     false,
+     [],
+     ""
+    ]
+   },
+   "dhcp6": {
+    "addr-reg-enable": [
+     148,
+     "empty",
+     false,
+     [],
+     ""
+    ],
+    "aftr-name": [
+     64,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "auth": [
+     11,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "bcmcs-server-addr": [
+     34,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "bcmcs-server-dns": [
+     33,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "bootfile-param": [
+     60,
+     "tuple",
+     true,
+     [],
+     ""
+    ],
+    "bootfile-url": [
+     59,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "capwap-ac-v6": [
+     52,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "client-arch-type": [
+     61,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "client-data": [
+     45,
+     "empty",
+     false,
+     [],
+     "dhcp6"
+    ],
+    "client-fqdn": [
+     39,
+     "record",
+     false,
+     [
+      "uint8",
+      "fqdn"
+     ],
+     ""
+    ],
+    "client-linklayer-addr": [
+     79,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "clientid": [
+     1,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "clt-time": [
+     46,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "dhcp4o6-server-addr": [
+     88,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "dhcpv4-message": [
+     87,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "dns-servers": [
+     23,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "domain-search": [
+     24,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "elapsed-time": [
+     8,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "ero": [
+     43,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "erp-local-domain-name": [
+     65,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "geoconf-civic": [
+     36,
+     "record",
+     false,
+     [
+      "uint8",
+      "uint16",
+      "binary"
+     ],
+     ""
+    ],
+    "ia-na": [
+     3,
+     "record",
+     false,
+     [
+      "uint32",
+      "uint32",
+      "uint32"
+     ],
+     ""
+    ],
+    "ia-pd": [
+     25,
+     "record",
+     false,
+     [
+      "uint32",
+      "uint32",
+      "uint32"
+     ],
+     ""
+    ],
+    "ia-ta": [
+     4,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "iaaddr": [
+     5,
+     "record",
+     false,
+     [
+      "ipv6-address",
+      "uint32",
+      "uint32"
+     ],
+     ""
+    ],
+    "iaprefix": [
+     26,
+     "record",
+     false,
+     [
+      "uint32",
+      "uint32",
+      "uint8",
+      "ipv6-address"
+     ],
+     ""
+    ],
+    "inf-max-rt": [
+     83,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "information-refresh-time": [
+     32,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "interface-id": [
+     18,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "ipv6-address-andsf": [
+     143,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "link-address": [
+     80,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "lq-client-link": [
+     48,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "lq-query": [
+     44,
+     "record",
+     false,
+     [
+      "uint8",
+      "ipv6-address"
+     ],
+     "dhcp6"
+    ],
+    "lq-relay-data": [
+     47,
+     "record",
+     false,
+     [
+      "ipv6-address",
+      "binary"
+     ],
+     ""
+    ],
+    "new-posix-timezone": [
+     41,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "new-tzdb-timezone": [
+     42,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "nii": [
+     62,
+     "record",
+     false,
+     [
+      "uint8",
+      "uint8",
+      "uint8"
+     ],
+     ""
+    ],
+    "nis-domain-name": [
+     29,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "nis-servers": [
+     27,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "nisp-domain-name": [
+     30,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "nisp-servers": [
+     28,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "ntp-server": [
+     56,
+     "empty",
+     false,
+     [],
+     "v6-ntp-server-suboptions"
+    ],
+    "oro": [
+     6,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "pana-agent": [
+     40,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "pd-exclude": [
+     67,
+     "ipv6-prefix",
+     false,
+     [],
+     ""
+    ],
+    "preference": [
+     7,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "rapid-commit": [
+     14,
+     "empty",
+     false,
+     [],
+     ""
+    ],
+    "rdnss-selection": [
+     74,
+     "record",
+     true,
+     [
+      "ipv6-address",
+      "uint8",
+      "fqdn"
+     ],
+     ""
+    ],
+    "reconf-accept": [
+     20,
+     "empty",
+     false,
+     [],
+     ""
+    ],
+    "reconf-msg": [
+     19,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "relay-id": [
+     53,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "relay-msg": [
+     9,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "relay-source-port": [
+     135,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "remote-id": [
+     37,
+     "record",
+     false,
+     [
+      "uint32",
+      "binary"
+     ],
+     ""
+    ],
+    "rsoo": [
+     66,
+     "empty",
+     false,
+     [],
+     "rsoo-opts"
+    ],
+    "s46-cont-lw": [
+     96,
+     "empty",
+     false,
+     [],
+     "s46-cont-lw-options"
+    ],
+    "s46-cont-mape": [
+     94,
+     "empty",
+     false,
+     [],
+     "s46-cont-mape-options"
+    ],
+    "s46-cont-mapt": [
+     95,
+     "empty",
+     false,
+     [],
+     "s46-cont-mapt-options"
+    ],
+    "serverid": [
+     2,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "sip-server-addr": [
+     22,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "sip-server-dns": [
+     21,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "sip-ua-cs-list": [
+     58,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "sntp-servers": [
+     31,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "solmax-rt": [
+     82,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "status-code": [
+     13,
+     "record",
+     false,
+     [
+      "uint16",
+      "string"
+     ],
+     ""
+    ],
+    "subscriber-id": [
+     38,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "unicast": [
+     12,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "user-class": [
+     15,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "v6-access-domain": [
+     57,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "v6-captive-portal": [
+     103,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "v6-dnr": [
+     144,
+     "internal",
+     false,
+     [],
+     ""
+    ],
+    "v6-lost": [
+     51,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "v6-sztp-redirect": [
+     136,
+     "tuple",
+     true,
+     [],
+     ""
+    ],
+    "vendor-class": [
+     16,
+     "record",
+     false,
+     [
+      "uint32",
+      "binary"
+     ],
+     ""
+    ],
+    "vendor-opts": [
+     17,
+     "uint32",
+     false,
+     [],
+     ""
+    ]
+   },
+   "docsis3-v6": {
+    "cmts-cm-mac": [
+     1026,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "config-file": [
+     33,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "device-id": [
+     36,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "device-type": [
+     2,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "oro": [
+     1,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "syslog-servers": [
+     34,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "tftp-servers": [
+     32,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "time-offset": [
+     38,
+     "int32",
+     false,
+     [],
+     ""
+    ],
+    "time-servers": [
+     37,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "vendor-type": [
+     10,
+     "string",
+     false,
+     [],
+     ""
+    ]
+   },
+   "s46-cont-lw-options": {
+    "s46-br": [
+     90,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "s46-v4v6bind": [
+     92,
+     "record",
+     false,
+     [
+      "ipv4-address",
+      "ipv6-prefix"
+     ],
+     "s46-v4v6bind-options"
+    ]
+   },
+   "s46-cont-mape-options": {
+    "s46-br": [
+     90,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "s46-rule": [
+     89,
+     "record",
+     false,
+     [
+      "uint8",
+      "uint8",
+      "uint8",
+      "ipv4-address",
+      "ipv6-prefix"
+     ],
+     "s46-rule-options"
+    ]
+   },
+   "s46-cont-mapt-options": {
+    "s46-dmr": [
+     91,
+     "ipv6-prefix",
+     false,
+     [],
+     ""
+    ],
+    "s46-rule": [
+     89,
+     "record",
+     false,
+     [
+      "uint8",
+      "uint8",
+      "uint8",
+      "ipv4-address",
+      "ipv6-prefix"
+     ],
+     "s46-rule-options"
+    ]
+   },
+   "s46-rule-options": {
+    "s46-portparams": [
+     93,
+     "record",
+     false,
+     [
+      "uint8",
+      "psid"
+     ],
+     ""
+    ]
+   },
+   "s46-v4v6bind-options": {
+    "s46-portparams": [
+     93,
+     "record",
+     false,
+     [
+      "uint8",
+      "psid"
+     ],
+     ""
+    ]
+   },
+   "v6-ntp-server-suboptions": {
+    "ntp-server-address": [
+     1,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "ntp-server-fqdn": [
+     3,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "ntp-server-multicast": [
+     2,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ]
+   },
+   "vendor-2495": {
+    "4o6-interface": [
+     60000,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "4o6-source-address": [
+     60001,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "4o6-source-port": [
+     60002,
+     "uint16",
+     false,
+     [],
+     ""
+    ]
+   },
+   "vendor-4491": {
+    "cmts-cm-mac": [
+     1026,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "config-file": [
+     33,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "device-id": [
+     36,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "device-type": [
+     2,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "oro": [
+     1,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "syslog-servers": [
+     34,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "tftp-servers": [
+     32,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "time-offset": [
+     38,
+     "int32",
+     false,
+     [],
+     ""
+    ],
+    "time-servers": [
+     37,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "vendor-type": [
+     10,
+     "string",
+     false,
+     [],
+     ""
+    ]
+   }
+  },
+  "kea": "3.2.1"
+ },
+ "3.3": {
+  "dhcp4": {
+   "cablelabs-client-conf": {
+    "kdc-server": [
+     10,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "tsp-ap-parameters": [
+     5,
+     "record",
+     false,
+     [
+      "uint32",
+      "uint32",
+      "uint32"
+     ],
+     ""
+    ],
+    "tsp-as-parameters": [
+     4,
+     "record",
+     false,
+     [
+      "uint32",
+      "uint32",
+      "uint32"
+     ],
+     ""
+    ],
+    "tsp-primary-server": [
+     1,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "tsp-provisioning-timer": [
+     8,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "tsp-realm": [
+     6,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "tsp-sct": [
+     9,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "tsp-secondary-server": [
+     2,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "tsp-use-tgt": [
+     7,
+     "boolean",
+     false,
+     [],
+     ""
+    ]
+   },
+   "dhcp-agent-options-space": {
+    "access-network-name": [
+     14,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "access-point-bssid": [
+     16,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "access-point-name": [
+     15,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "access-techno-type": [
+     13,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "auth": [
+     8,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "circuit-id": [
+     1,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "docsis-device-class": [
+     4,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "link-selection": [
+     5,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "operator-id": [
+     17,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "operator-realm": [
+     18,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "radius": [
+     7,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "relay-flags": [
+     10,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "relay-id": [
+     12,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "relay-port": [
+     19,
+     "empty",
+     false,
+     [],
+     ""
+    ],
+    "remote-id": [
+     2,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "server-id-override": [
+     11,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "subscriber-id": [
+     6,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "vendor-specific-info": [
+     9,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "virtual-subnet-select": [
+     151,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "virtual-subnet-select-ctrl": [
+     152,
+     "empty",
+     false,
+     [],
+     ""
+    ]
+   },
+   "dhcp4": {
+    "all-subnets-local": [
+     27,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "arp-cache-timeout": [
+     35,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "associated-ip": [
+     92,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "authenticate": [
+     90,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "auto-config": [
+     116,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "base-time": [
+     152,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "bcms-controller-address": [
+     89,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "bcms-controller-names": [
+     88,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "boot-file-name": [
+     67,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "boot-size": [
+     13,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "broadcast-address": [
+     28,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "cablelabs-client-conf": [
+     122,
+     "empty",
+     false,
+     [],
+     "cablelabs-client-conf"
+    ],
+    "capwap-ac-v4": [
+     138,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "classless-static-route": [
+     121,
+     "internal",
+     false,
+     [],
+     ""
+    ],
+    "client-last-transaction-time": [
+     91,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "client-ndi": [
+     94,
+     "record",
+     false,
+     [
+      "uint8",
+      "uint8",
+      "uint8"
+     ],
+     ""
+    ],
+    "client-system": [
+     93,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "cookie-servers": [
+     8,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "data-source": [
+     157,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "default-ip-ttl": [
+     23,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "default-tcp-ttl": [
+     37,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-agent-options": [
+     82,
+     "empty",
+     false,
+     [],
+     "dhcp-agent-options-space"
+    ],
+    "dhcp-client-identifier": [
+     61,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-lease-time": [
+     51,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-max-message-size": [
+     57,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-message": [
+     56,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-message-type": [
+     53,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-option-overload": [
+     52,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-parameter-request-list": [
+     55,
+     "uint8",
+     true,
+     [],
+     ""
+    ],
+    "dhcp-rebinding-time": [
+     59,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-renewal-time": [
+     58,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-requested-address": [
+     50,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-server-identifier": [
+     54,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "dhcp-state": [
+     156,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "domain-name": [
+     15,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "domain-name-servers": [
+     6,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "domain-search": [
+     119,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "extensions-path": [
+     18,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "finger-server": [
+     73,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "font-servers": [
+     48,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "fqdn": [
+     81,
+     "record",
+     false,
+     [
+      "uint8",
+      "uint8",
+      "uint8",
+      "fqdn"
+     ],
+     ""
+    ],
+    "geoconf-civic": [
+     99,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "host-name": [
+     12,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "ieee802-3-encapsulation": [
+     36,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "impress-servers": [
+     10,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "interface-mtu": [
+     26,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "ip-forwarding": [
+     19,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "irc-server": [
+     74,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "log-servers": [
+     7,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "lpr-servers": [
+     9,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "mask-supplier": [
+     30,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "max-dgram-reassembly": [
+     22,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "merit-dump": [
+     14,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "mobile-ip-home-agent": [
+     68,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "name-servers": [
+     5,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "name-service-search": [
+     117,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "nds-context": [
+     87,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "nds-servers": [
+     85,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "nds-tree-name": [
+     86,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "netbios-dd-server": [
+     45,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "netbios-name-servers": [
+     44,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "netbios-node-type": [
+     46,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "netbios-scope": [
+     47,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "netinfo-server-address": [
+     112,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "netinfo-server-tag": [
+     113,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "nis-domain": [
+     40,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "nis-servers": [
+     41,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "nisplus-domain-name": [
+     64,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "nisplus-servers": [
+     65,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "nntp-server": [
+     71,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "non-local-source-routing": [
+     20,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "ntp-servers": [
+     42,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "nwip-domain-name": [
+     62,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "nwip-suboptions": [
+     63,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "option-6rd": [
+     212,
+     "record",
+     true,
+     [
+      "uint8",
+      "uint8",
+      "ipv6-address",
+      "ipv4-address"
+     ],
+     ""
+    ],
+    "pana-agent": [
+     136,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "path-mtu-aging-timeout": [
+     24,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "path-mtu-plateau-table": [
+     25,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "pcode": [
+     100,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "perform-mask-discovery": [
+     29,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "policy-filter": [
+     21,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "pop-server": [
+     70,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "query-end-time": [
+     155,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "query-start-time": [
+     154,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "rdnss-selection": [
+     146,
+     "record",
+     true,
+     [
+      "uint8",
+      "ipv4-address",
+      "ipv4-address",
+      "fqdn"
+     ],
+     ""
+    ],
+    "resource-location-servers": [
+     11,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "root-path": [
+     17,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "router-discovery": [
+     31,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "router-solicitation-address": [
+     32,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "routers": [
+     3,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "sip-ua-cs-domains": [
+     141,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "slp-directory-agent": [
+     78,
+     "record",
+     true,
+     [
+      "boolean",
+      "ipv4-address"
+     ],
+     ""
+    ],
+    "slp-service-scope": [
+     79,
+     "record",
+     false,
+     [
+      "boolean",
+      "string"
+     ],
+     ""
+    ],
+    "smtp-server": [
+     69,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "start-time-of-state": [
+     153,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "static-routes": [
+     33,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "status-code": [
+     151,
+     "record",
+     false,
+     [
+      "uint8",
+      "string"
+     ],
+     ""
+    ],
+    "streettalk-directory-assistance-server": [
+     76,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "streettalk-server": [
+     75,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "subnet-mask": [
+     1,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "subnet-selection": [
+     118,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "swap-server": [
+     16,
+     "ipv4-address",
+     false,
+     [],
+     ""
+    ],
+    "tcode": [
+     101,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "tcp-keepalive-garbage": [
+     39,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "tcp-keepalive-interval": [
+     38,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "tftp-server-name": [
+     66,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "time-offset": [
+     2,
+     "int32",
+     false,
+     [],
+     ""
+    ],
+    "time-servers": [
+     4,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "trailer-encapsulation": [
+     34,
+     "boolean",
+     false,
+     [],
+     ""
+    ],
+    "uap-servers": [
+     98,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "user-class": [
+     77,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "uuid-guid": [
+     97,
+     "record",
+     false,
+     [
+      "uint8",
+      "binary"
+     ],
+     ""
+    ],
+    "v4-access-domain": [
+     213,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "v4-captive-portal": [
+     114,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "v4-dnr": [
+     162,
+     "internal",
+     false,
+     [],
+     ""
+    ],
+    "v4-lost": [
+     137,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "v4-portparams": [
+     159,
+     "record",
+     false,
+     [
+      "uint8",
+      "psid"
+     ],
+     ""
+    ],
+    "v4-sztp-redirect": [
+     143,
+     "tuple",
+     true,
+     [],
+     ""
+    ],
+    "v6-only-preferred": [
+     108,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "vendor-class-identifier": [
+     60,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "vendor-encapsulated-options": [
+     43,
+     "empty",
+     false,
+     [],
+     "vendor-encapsulated-options-space"
+    ],
+    "vivco-suboptions": [
+     124,
+     "record",
+     false,
+     [
+      "uint32",
+      "binary"
+     ],
+     ""
+    ],
+    "vivso-suboptions": [
+     125,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "www-server": [
+     72,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ],
+    "x-display-manager": [
+     49,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ]
+   },
+   "docsis3-v4": {
+    "oro": [
+     1,
+     "uint8",
+     true,
+     [],
+     ""
+    ],
+    "tftp-servers": [
+     2,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ]
+   },
+   "vendor-4491": {
+    "oro": [
+     1,
+     "uint8",
+     true,
+     [],
+     ""
+    ],
+    "tftp-servers": [
+     2,
+     "ipv4-address",
+     true,
+     [],
+     ""
+    ]
+   }
+  },
+  "dhcp6": {
+   "4o6": {
+    "4o6-interface": [
+     60000,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "4o6-source-address": [
+     60001,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "4o6-source-port": [
+     60002,
+     "uint16",
+     false,
+     [],
+     ""
+    ]
+   },
+   "dhcp6": {
+    "addr-reg-enable": [
+     148,
+     "empty",
+     false,
+     [],
+     ""
+    ],
+    "aftr-name": [
+     64,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "auth": [
+     11,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "bcmcs-server-addr": [
+     34,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "bcmcs-server-dns": [
+     33,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "bootfile-param": [
+     60,
+     "tuple",
+     true,
+     [],
+     ""
+    ],
+    "bootfile-url": [
+     59,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "capwap-ac-v6": [
+     52,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "client-arch-type": [
+     61,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "client-data": [
+     45,
+     "empty",
+     false,
+     [],
+     "dhcp6"
+    ],
+    "client-fqdn": [
+     39,
+     "record",
+     false,
+     [
+      "uint8",
+      "fqdn"
+     ],
+     ""
+    ],
+    "client-linklayer-addr": [
+     79,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "clientid": [
+     1,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "clt-time": [
+     46,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "dhcp4o6-server-addr": [
+     88,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "dhcpv4-message": [
+     87,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "dns-servers": [
+     23,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "domain-search": [
+     24,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "elapsed-time": [
+     8,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "ero": [
+     43,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "erp-local-domain-name": [
+     65,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "geoconf-civic": [
+     36,
+     "record",
+     false,
+     [
+      "uint8",
+      "uint16",
+      "binary"
+     ],
+     ""
+    ],
+    "ia-na": [
+     3,
+     "record",
+     false,
+     [
+      "uint32",
+      "uint32",
+      "uint32"
+     ],
+     ""
+    ],
+    "ia-pd": [
+     25,
+     "record",
+     false,
+     [
+      "uint32",
+      "uint32",
+      "uint32"
+     ],
+     ""
+    ],
+    "ia-ta": [
+     4,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "iaaddr": [
+     5,
+     "record",
+     false,
+     [
+      "ipv6-address",
+      "uint32",
+      "uint32"
+     ],
+     ""
+    ],
+    "iaprefix": [
+     26,
+     "record",
+     false,
+     [
+      "uint32",
+      "uint32",
+      "uint8",
+      "ipv6-address"
+     ],
+     ""
+    ],
+    "inf-max-rt": [
+     83,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "information-refresh-time": [
+     32,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "interface-id": [
+     18,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "ipv6-address-andsf": [
+     143,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "link-address": [
+     80,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "lq-client-link": [
+     48,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "lq-query": [
+     44,
+     "record",
+     false,
+     [
+      "uint8",
+      "ipv6-address"
+     ],
+     "dhcp6"
+    ],
+    "lq-relay-data": [
+     47,
+     "record",
+     false,
+     [
+      "ipv6-address",
+      "binary"
+     ],
+     ""
+    ],
+    "new-posix-timezone": [
+     41,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "new-tzdb-timezone": [
+     42,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "nii": [
+     62,
+     "record",
+     false,
+     [
+      "uint8",
+      "uint8",
+      "uint8"
+     ],
+     ""
+    ],
+    "nis-domain-name": [
+     29,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "nis-servers": [
+     27,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "nisp-domain-name": [
+     30,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "nisp-servers": [
+     28,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "ntp-server": [
+     56,
+     "empty",
+     false,
+     [],
+     "v6-ntp-server-suboptions"
+    ],
+    "oro": [
+     6,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "pana-agent": [
+     40,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "pd-exclude": [
+     67,
+     "ipv6-prefix",
+     false,
+     [],
+     ""
+    ],
+    "preference": [
+     7,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "rapid-commit": [
+     14,
+     "empty",
+     false,
+     [],
+     ""
+    ],
+    "rdnss-selection": [
+     74,
+     "record",
+     true,
+     [
+      "ipv6-address",
+      "uint8",
+      "fqdn"
+     ],
+     ""
+    ],
+    "reconf-accept": [
+     20,
+     "empty",
+     false,
+     [],
+     ""
+    ],
+    "reconf-msg": [
+     19,
+     "uint8",
+     false,
+     [],
+     ""
+    ],
+    "relay-id": [
+     53,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "relay-msg": [
+     9,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "relay-source-port": [
+     135,
+     "uint16",
+     false,
+     [],
+     ""
+    ],
+    "remote-id": [
+     37,
+     "record",
+     false,
+     [
+      "uint32",
+      "binary"
+     ],
+     ""
+    ],
+    "rsoo": [
+     66,
+     "empty",
+     false,
+     [],
+     "rsoo-opts"
+    ],
+    "s46-cont-lw": [
+     96,
+     "empty",
+     false,
+     [],
+     "s46-cont-lw-options"
+    ],
+    "s46-cont-mape": [
+     94,
+     "empty",
+     false,
+     [],
+     "s46-cont-mape-options"
+    ],
+    "s46-cont-mapt": [
+     95,
+     "empty",
+     false,
+     [],
+     "s46-cont-mapt-options"
+    ],
+    "serverid": [
+     2,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "sip-server-addr": [
+     22,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "sip-server-dns": [
+     21,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "sip-ua-cs-list": [
+     58,
+     "fqdn",
+     true,
+     [],
+     ""
+    ],
+    "sntp-servers": [
+     31,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "solmax-rt": [
+     82,
+     "uint32",
+     false,
+     [],
+     ""
+    ],
+    "status-code": [
+     13,
+     "record",
+     false,
+     [
+      "uint16",
+      "string"
+     ],
+     ""
+    ],
+    "subscriber-id": [
+     38,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "unicast": [
+     12,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "user-class": [
+     15,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "v6-access-domain": [
+     57,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "v6-captive-portal": [
+     103,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "v6-dnr": [
+     144,
+     "internal",
+     false,
+     [],
+     ""
+    ],
+    "v6-lost": [
+     51,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "v6-sztp-redirect": [
+     136,
+     "tuple",
+     true,
+     [],
+     ""
+    ],
+    "vendor-class": [
+     16,
+     "record",
+     false,
+     [
+      "uint32",
+      "binary"
+     ],
+     ""
+    ],
+    "vendor-opts": [
+     17,
+     "uint32",
+     false,
+     [],
+     ""
+    ]
+   },
+   "docsis3-v6": {
+    "cmts-cm-mac": [
+     1026,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "config-file": [
+     33,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "device-id": [
+     36,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "device-type": [
+     2,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "oro": [
+     1,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "syslog-servers": [
+     34,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "tftp-servers": [
+     32,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "time-offset": [
+     38,
+     "int32",
+     false,
+     [],
+     ""
+    ],
+    "time-servers": [
+     37,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "vendor-type": [
+     10,
+     "string",
+     false,
+     [],
+     ""
+    ]
+   },
+   "s46-cont-lw-options": {
+    "s46-br": [
+     90,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "s46-v4v6bind": [
+     92,
+     "record",
+     false,
+     [
+      "ipv4-address",
+      "ipv6-prefix"
+     ],
+     "s46-v4v6bind-options"
+    ]
+   },
+   "s46-cont-mape-options": {
+    "s46-br": [
+     90,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "s46-rule": [
+     89,
+     "record",
+     false,
+     [
+      "uint8",
+      "uint8",
+      "uint8",
+      "ipv4-address",
+      "ipv6-prefix"
+     ],
+     "s46-rule-options"
+    ]
+   },
+   "s46-cont-mapt-options": {
+    "s46-dmr": [
+     91,
+     "ipv6-prefix",
+     false,
+     [],
+     ""
+    ],
+    "s46-rule": [
+     89,
+     "record",
+     false,
+     [
+      "uint8",
+      "uint8",
+      "uint8",
+      "ipv4-address",
+      "ipv6-prefix"
+     ],
+     "s46-rule-options"
+    ]
+   },
+   "s46-rule-options": {
+    "s46-portparams": [
+     93,
+     "record",
+     false,
+     [
+      "uint8",
+      "psid"
+     ],
+     ""
+    ]
+   },
+   "s46-v4v6bind-options": {
+    "s46-portparams": [
+     93,
+     "record",
+     false,
+     [
+      "uint8",
+      "psid"
+     ],
+     ""
+    ]
+   },
+   "v6-ntp-server-suboptions": {
+    "ntp-server-address": [
+     1,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "ntp-server-fqdn": [
+     3,
+     "fqdn",
+     false,
+     [],
+     ""
+    ],
+    "ntp-server-multicast": [
+     2,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ]
+   },
+   "vendor-2495": {
+    "4o6-interface": [
+     60000,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "4o6-source-address": [
+     60001,
+     "ipv6-address",
+     false,
+     [],
+     ""
+    ],
+    "4o6-source-port": [
+     60002,
+     "uint16",
+     false,
+     [],
+     ""
+    ]
+   },
+   "vendor-4491": {
+    "cmts-cm-mac": [
+     1026,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "config-file": [
+     33,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "device-id": [
+     36,
+     "binary",
+     false,
+     [],
+     ""
+    ],
+    "device-type": [
+     2,
+     "string",
+     false,
+     [],
+     ""
+    ],
+    "oro": [
+     1,
+     "uint16",
+     true,
+     [],
+     ""
+    ],
+    "syslog-servers": [
+     34,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "tftp-servers": [
+     32,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "time-offset": [
+     38,
+     "int32",
+     false,
+     [],
+     ""
+    ],
+    "time-servers": [
+     37,
+     "ipv6-address",
+     true,
+     [],
+     ""
+    ],
+    "vendor-type": [
+     10,
+     "string",
+     false,
+     [],
+     ""
+    ]
+   }
+  },
+  "kea": "3.3.4"
+ }
+}

@@ -50,16 +50,18 @@ VARIANT = os.environ.get("SYS_VARIANT", "")
 
 
 def pytest_collection_modifyitems(config, items):
+    # (Q291) the MARKER is asked, never `"system" in item.keywords`: pytest puts the names of the directories there too, so every test of this directory was taken for a
+    # scenario, and the pure ones of test_log_collection.py were skipped in every CI job from 7.4.0-beta.1 to 7.4.3
     if not ENABLED:
         skip = pytest.mark.skip(reason="JEN_SYSTEM_TESTS not set - the system suite runs only in system-tests.yml")
         for item in items:
-            if "system" in item.keywords:
+            if item.get_closest_marker("system"):
                 item.add_marker(skip)
         return
     # (Q269, R51) two stacks, never up together: the scenarios of test_leasefile.py run on the lease-file stack (SYS_VARIANT=leasefile) and every other
     # scenario on the default one
     for item in items:
-        if "system" not in item.keywords:
+        if not item.get_closest_marker("system"):
             continue
         on_lease_file = item.module.__name__.rsplit(".", 1)[-1] == "test_leasefile"
         if on_lease_file and VARIANT != "leasefile":
@@ -148,7 +150,7 @@ def _reset(request):
     baseline config with sshd up, the resolver untouched and answering, and
     Jen healthy. A scenario breaks things on purpose; it must not leave them
     broken for the next."""
-    if "system" not in request.keywords or not ENABLED:
+    if not request.node.get_closest_marker("system") or not ENABLED:
         yield
         return
     st = request.getfixturevalue("stack")

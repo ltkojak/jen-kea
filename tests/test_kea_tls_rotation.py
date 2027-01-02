@@ -1176,6 +1176,160 @@ class TestAStaleCopyIsTheHostsPreviousPair:
         assert "was put back" not in lab.texts() and "no earlier copy to put back" in lab.texts(), lab.texts()
 
 
+class TestTheRestartOfARotationEndsNothingOnlyTheRunningKeaHas:
+    """(Q291, INV-016) A rotation restarts Kea, and Kea then runs its file. Real kea-dhcp4 and kea-dhcp6 3.0.5: a subnet another program had added with `subnet4-add` and written to no file was gone
+    with "Kea CA rotated", in 7.4.3 too. What the question answers is held by `tests/test_q291_o_reads_its_file.py`; here: who is asked, when, and what happens then. The Lab's teardown holds that a
+    refusal changed no file of Jen's and nothing on a host (T5)."""
+
+    SAID = "Kea on standby runs what its file does not hold: subnet 78 (10.78.0.0/24). Then try again"
+
+    @pytest.fixture
+    def asked(self, lab, monkeypatch):
+        """The two questions: what each was asked and where the lock was; the answers by server id."""
+        from jen.services import kea_api_config as api
+
+        world = types.SimpleNamespace(rows=[], first={}, last={}, staged=[], asks=set())
+
+        def differs(server, service, restore=False, must_answer=False, proved=None, words=None):
+            world.rows.append(("first", server["id"], service, must_answer, words, kea_changeset._CHANGE_LOCK.locked()))
+            proved["digest"] = f"digest-{server['id']}"
+            if server["id"] in world.asks:
+                proved["asks"] = {"places": [f"subnet {server['id']}7"], "token": f"token-{server['id']}"}
+            return world.first.get(server["id"], "")
+
+        def moved(server, service, proved):
+            if proved is None:  # a daemon that could not be asked: the product's own answer
+                return ""
+            world.rows.append(
+                ("last", server["id"], proved["digest"], lab.hosts[server["id"]]["calls"].get("install-tls", 0))
+            )
+            return world.last.get(server["id"], "")
+
+        real = kea_tls.stage_rotation
+        monkeypatch.setattr(api, "api_daemon_differs", differs)
+        monkeypatch.setattr(api, "moved_since", moved)
+        monkeypatch.setattr(kea_tls, "stage_rotation", lambda: world.staged.append(1) or real())
+        return world
+
+    def test_every_server_is_asked_before_anything_is_staged_and_one_refuses_the_whole_rotation(self, lab, asked):
+        from jen.services import kea_api_config as api
+
+        asked.first[2] = self.SAID
+        _rotate()
+        assert asked.rows == [("first", sid, "dhcp4", True, api.ROTATING, True) for sid in (1, 2)]
+        assert asked.staged == [] and lab.remote_actions() == 0
+        texts = lab.texts()
+        assert "Rotate refused" in texts and "No certificate was issued" in texts and "Kea CA rotated" not in texts
+        assert f"standby kea-dhcp4: {self.SAID}." in texts
+        assert any("refused: 1 daemon not shown to run its file" in str(a) for a in lab.audits)
+
+    def test_every_refusal_is_named_not_the_first(self, lab, asked):
+        asked.first.update({1: "the first", 2: "the second"})
+        _rotate()
+        assert "kea-a kea-dhcp4: the first." in lab.texts() and "standby kea-dhcp4: the second." in lab.texts()
+
+    def test_one_box_for_the_whole_rotation(self, lab, asked):
+        """(E26) Where the comparison alone stands in the way: one tick names every server's places, goes into the audit before the first restart, and stands for exactly those."""
+        asked.first.update({1: "said of 1", 2: "said of 2"})
+        asked.asks = {1, 2}
+        targets = [(s, "dhcp4", "") for s in infra.extensions.KEA_SERVERS]
+        refusals, _unasked, _proved, box = infra._rotation_would_end(targets, False)
+        assert len(refusals) == 2 and box["places"] == "kea-a kea-dhcp4: subnet 17; standby kea-dhcp4: subnet 27"
+        _rotate({"ends_only_running": "token-1"})
+        assert "Rotate refused" in lab.texts() and lab.remote_actions() == 0 and asked.staged == []
+        _rotate({"ends_only_running": box["token"]})
+        assert "Kea CA rotated" in lab.texts(), lab.texts()
+        ended = [a for a in lab.audits if "ROTATE_KEA_CA_ENDS" in str(a)]
+        assert len(ended) == 2 and "subnet 17" in str(ended[0]) and "subnet 27" in str(ended[1])
+
+    def test_the_box_of_many_servers_fits_the_cookie_it_waits_in(self, lab, monkeypatch):
+        from jen.services import kea_api_config as api
+
+        def differs(server, service, proved=None, **_kw):
+            proved["asks"] = {"places": [f"option {n} at subnet {n} (10.77.{n}.0/24)" for n in range(40)], "token": "t"}
+            return "said"
+
+        monkeypatch.setattr(api, "api_daemon_differs", differs)
+        targets = [({"id": n, "name": f"kea-{n}"}, "dhcp4", "") for n in range(1, 21)]
+        places = infra._rotation_would_end(targets, False)[3]["places"]
+        assert len(places) < 2000 and all(f"kea-{n} kea-dhcp4: option 0" in places for n in range(1, 21))
+        assert "and 39 more" in places
+
+    def test_no_box_where_one_server_is_refused_for_something_else(self, lab, asked):
+        asked.first.update({1: "an edit Kea has not loaded", 2: "said of 2"})
+        asked.asks = {2}
+        targets = [(s, "dhcp4", "") for s in infra.extensions.KEA_SERVERS]
+        assert infra._rotation_would_end(targets, False)[3] == {}
+
+    def test_servers_that_run_their_file_rotate_and_each_is_asked_once_more_before_its_install(self, lab, asked):
+        _rotate()
+        assert "Kea CA rotated" in lab.texts(), lab.texts()
+        assert [r for r in asked.rows if r[0] == "last"] == [
+            ("last", 1, "digest-1", 0),
+            ("last", 2, "digest-2", 0),
+        ]
+
+    def test_a_change_after_the_comparison_stops_it_before_that_server_is_touched(self, lab, asked):
+        asked.last[2] = "moved"
+        _rotate()
+        assert lab.hosts[2]["installs"] == [] and lab.hosts[2]["restarts"] == 0, (
+            "the server with the change is not restarted"
+        )
+        assert lab.hosts[1]["restarts"] == 2, "the one before it is put back"
+        assert "Rotate stopped at standby kea-dhcp4: another program gave Kea a configuration" in lab.texts()
+        _everyone_is_back_on_ca_a_and_answering(lab)
+
+    def test_the_roll_back_is_a_repair_and_is_not_asked(self, lab, asked, monkeypatch):
+        """Both servers are restarted again by the roll back; from the failure on, neither question is put."""
+
+        def refuse(staged):
+            asked.rows.append("failed")
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(kea_tls, "commit_rotation", refuse)
+        _rotate()
+        assert asked.rows[-1] == "failed" and [h["restarts"] for h in lab.hosts.values()] == [2, 2]
+        assert "Rolled back to the previous CA, restarted and answering" in lab.texts()
+
+    @pytest.mark.parametrize("answers", [True, False])
+    def test_the_recovery_of_a_damaged_ca_refuses_what_kea_says_and_goes_on_where_kea_cannot_be_asked(
+        self, lab, asked, monkeypatch, answers
+    ):
+        """Jen's own damaged CA can be the reason no daemon answers, and the rotation is the one way out of it: a silent daemon is named and goes on."""
+        from jen.services import kea_api_config as api
+
+        os.unlink(kea_tls.ca_paths()[1])
+        asked.first[2] = self.SAID
+        monkeypatch.setattr(api, "read", lambda *a, **k: ({"Dhcp4": {}}, "d") if answers else (None, None))
+        _rotate({"acknowledge_damaged_ca": "1"})
+        if answers:
+            assert "Rotate refused" in lab.texts() and lab.remote_actions() == 0
+        else:
+            assert "Kea CA rotated" in lab.texts(), lab.texts()
+            assert (
+                "standby kea-dhcp4: Kea did not answer Jen" in lab.texts()
+                and "kea-a kea-dhcp4: Kea did not" not in lab.texts()
+            )
+
+    def test_a_silent_kea_refuses_a_rotation_that_repairs_nothing(self, lab, asked, monkeypatch):
+        from jen.services import kea_api_config as api
+
+        asked.first[2] = "Jen could not read what the daemon on standby runs (no answer)"
+        monkeypatch.setattr(api, "read", lambda *a, **k: (None, None))
+        _rotate()
+        assert "Rotate refused" in lab.texts() and lab.remote_actions() == 0
+
+    def test_while_a_change_runs_nothing_is_asked(self, lab, asked, monkeypatch):
+        monkeypatch.setattr(kea_changeset, "CHANGE_WAIT_SECONDS", 0.01)
+        kea_changeset._CHANGE_LOCK.acquire()
+        try:
+            _rotate()
+        finally:
+            kea_changeset._CHANGE_LOCK.release()
+        assert asked.rows == [] and asked.staged == [] and lab.remote_actions() == 0
+        assert kea_changeset.BUSY_SENTENCE in lab.texts()
+
+
 class TestInventory:
     """Q189 (AE1): the rotation's targets are every https endpoint Jen DIALS, each with a complete record of its certificate - never the listing of local copy files. T5 (a refusal changes
     nothing) is checked by the fixture's teardown after every one of these."""

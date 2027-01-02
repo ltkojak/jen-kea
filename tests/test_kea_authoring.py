@@ -238,7 +238,7 @@ class TestBuildNewKeaConfig:
         assert "Dhcp6" in cfg
         section = cfg["Dhcp6"]
         assert section["interfaces-config"]["interfaces"] == ["eth0"]
-        assert section["control-socket"]["socket-name"] == "/run/kea/kea6.sock"
+        assert section["control-sockets"] == [{"socket-type": "unix", "socket-name": "/run/kea/kea6.sock"}]
         assert section["lease-database"]["password"] == "p"
         assert section["preferred-lifetime"] == 3000
         assert section["valid-lifetime"] == 7200
@@ -296,16 +296,16 @@ class TestBuildNewKeaConfig:
         ids = {s["id"] for s in cfg["Dhcp6"]["subnet6"]}
         assert ids == {1, 7}
 
-    def test_ca_mode_keeps_the_singular_control_socket_map(self):
-        """api_socket=None (the ca default) must produce exactly what
-        every prior release did: the singular control-socket map."""
+    def test_ca_mode_writes_the_list_of_one_unix_socket(self):
+        """api_socket=None (the ca default). Every release up to 7.4.3 wrote the older
+        `control-socket` map, which Kea 3.3 refuses (Q291, B2-F9): the list is taken by 3.0, 3.2 and 3.3."""
         from jen.services.kea_authoring import build_new_kea_config
 
         lease_db = {"host": "h", "user": "u", "password": "p", "name": "kea"}
         cfg = build_new_kea_config("dhcp4", ["eth0"], lease_db, "/run/kea/kea4.sock", {})
         section = cfg["Dhcp4"]
-        assert section["control-socket"] == {"socket-type": "unix", "socket-name": "/run/kea/kea4.sock"}
-        assert "control-sockets" not in section
+        assert section["control-sockets"] == [{"socket-type": "unix", "socket-name": "/run/kea/kea4.sock"}]
+        assert "control-socket" not in section
 
     def test_direct_http_socket_is_scheme_typed_with_no_tls_keys(self):
         from jen.services.kea_authoring import build_new_kea_config
@@ -1131,21 +1131,23 @@ class TestDetectInstalledKeaServices:
 
         ssh = FakeSSHClient([("kea-dhcp4:FOUND\nkea-dhcp6:FOUND\n", "")])
         result = detect_installed_kea_services(ssh)
-        assert result == {"dhcp4": True, "dhcp6": True}
+        # (Q291) three answers a daemon since 7.4.4: there, missing, unknown (tests/test_q291_u_install_package.py)
+        assert (result["dhcp4"]["state"], result["dhcp6"]["state"]) == ("there", "there")
 
     def test_only_dhcp4_present(self):
         from jen.services.kea_authoring import detect_installed_kea_services
 
         ssh = FakeSSHClient([("kea-dhcp4:FOUND\nkea-dhcp6:MISSING\n", "")])
         result = detect_installed_kea_services(ssh)
-        assert result == {"dhcp4": True, "dhcp6": False}
+        assert (result["dhcp4"]["state"], result["dhcp6"]["state"]) == ("there", "missing")
 
     def test_neither_present(self):
         from jen.services.kea_authoring import detect_installed_kea_services
 
         ssh = FakeSSHClient([("kea-dhcp4:MISSING\nkea-dhcp6:MISSING\n", "")])
         result = detect_installed_kea_services(ssh)
-        assert result == {"dhcp4": False, "dhcp6": False}
+        assert (result["dhcp4"]["state"], result["dhcp6"]["state"]) == ("missing", "missing")
+        assert result["d2"]["state"] == "unknown", "a daemon the host did not answer for is not missing"
 
     def test_command_falls_back_to_standard_sbin_paths_not_just_path_search(self):
         """v5.1.21 — the actual bug: `which` alone only searches $PATH,
@@ -1281,26 +1283,50 @@ class TestInstallKeaBinaryRoute:
         monkeypatch.setattr(extensions, "KEA_SERVERS", [server])
         import jen.services.kea6 as kea6_module
 
-        ssh = FakeSSHClient([('{"ok": true, "output": "Setting up kea-dhcp6-server ..."}', "")])
+        # (Q291) three round trips a host: is kea-dhcp6 there, which helper build answers, then the op (build 28 says `result`)
+        ssh = FakeSSHClient(
+            [
+                ("kea-dhcp4:FOUND\nkea-dhcp6:MISSING\nkea-dhcp-ddns:MISSING\ndpkg:begin\ndpkg:end\n", ""),
+                ('{"ok": true, "helper_version": 7, "helper_build": 28}', ""),
+                (
+                    '{"ok": true, "result": "installed", "detail": "installed kea-dhcp6-server 2.4.1-3ubuntu0.2", "output": "x"}',
+                    "",
+                ),
+            ]
+        )
         monkeypatch.setattr(kea6_module, "_connect_ssh", lambda s: ssh)
         resp = logged_in_client.post("/settings/infrastructure/install-kea-binary/dhcp6")
         assert resp.status_code == 200
         data = resp.get_json()
         assert data["ok"] is True
-        assert data["servers"][0]["ok"] is True
+        assert data["servers"][0]["ok"] is True and data["servers"][0]["state"] == "installed"
+        assert ssh.calls[1:] == [
+            "sudo -n /usr/local/sbin/jen-kea-helper version",
+            "sudo -n /usr/local/sbin/jen-kea-helper install-package",
+        ]
 
     def test_failed_install_reported(self, logged_in_client, monkeypatch):
         server = {"id": 1, "name": "theelders", "ssh_host": "1.2.3.4"}
         monkeypatch.setattr(extensions, "KEA_SERVERS", [server])
         import jen.services.kea6 as kea6_module
 
-        ssh = FakeSSHClient([('{"ok": false, "output": "E: Unable to locate package"}', "")])
+        ssh = FakeSSHClient(
+            [
+                ("kea-dhcp4:FOUND\nkea-dhcp6:MISSING\nkea-dhcp-ddns:MISSING\ndpkg:begin\ndpkg:end\n", ""),
+                ('{"ok": true, "helper_version": 7, "helper_build": 28}', ""),
+                (
+                    '{"ok": false, "result": "unreadable", "error": "unreadable", "detail": "E: Unable to locate package"}',
+                    "",
+                ),
+            ]
+        )
         monkeypatch.setattr(kea6_module, "_connect_ssh", lambda s: ssh)
         resp = logged_in_client.post("/settings/infrastructure/install-kea-binary/dhcp6")
         assert resp.status_code == 200
         data = resp.get_json()
         assert data["ok"] is False
-        assert data["servers"][0]["ok"] is False
+        assert data["servers"][0]["ok"] is False and data["servers"][0]["state"] == "unknown"
+        assert "Unable to locate package" in data["servers"][0]["output"]
 
 
 class TestKeaHelperRoutes:
@@ -2077,7 +2103,9 @@ class TestTheKeaPackageInstallAsksForARecentPassword:
         monkeypatch.setattr(
             kea_host,
             "install_package",
-            lambda server, service: calls.append((server["name"], service)) or {"ok": True, "output": "done"},
+            lambda server, service: (
+                calls.append((server["name"], service)) or {"ok": True, "state": "installed", "output": "done"}
+            ),
         )
         return calls
 
@@ -2116,7 +2144,11 @@ class TestTheKeaPackageInstallAsksForARecentPassword:
         r = logged_in_client.post("/settings/infrastructure/install-kea-binary/dhcp4")
         assert r.status_code == 200
         data = r.get_json()
-        assert data == {"ok": True, "servers": [{"name": "theelders", "ok": True, "output": "done"}]}
+        # (Q291) each row says what happened on that host: the state `kea_host.install_package` answered
+        assert data == {
+            "ok": True,
+            "servers": [{"name": "theelders", "ok": True, "state": "installed", "output": "done"}],
+        }
         assert calls == [("theelders", "dhcp4")]
 
     def test_a_partial_failure_is_reported_as_before(self, logged_in_client, monkeypatch):
@@ -2127,11 +2159,19 @@ class TestTheKeaPackageInstallAsksForARecentPassword:
             "KEA_SERVERS",
             [{"id": 1, "name": "a", "ssh_host": "1.1.1.1"}, {"id": 2, "name": "b", "ssh_host": "2.2.2.2"}],
         )
+        # (Q291) the stand-in answers as `kea_host.install_package` does: with the state. An answer that names none is never read as an install.
         monkeypatch.setattr(
-            kea_host, "install_package", lambda server, service: {"ok": server["name"] == "a", "output": server["name"]}
+            kea_host,
+            "install_package",
+            lambda server, service: {
+                "ok": server["name"] == "a",
+                "state": "installed" if server["name"] == "a" else "failed",
+                "output": server["name"],
+            },
         )
         data = logged_in_client.post("/settings/infrastructure/install-kea-binary/dhcp6").get_json()
         assert data["ok"] is False and [s["ok"] for s in data["servers"]] == [True, False]
+        assert [s["state"] for s in data["servers"]] == ["installed", "failed"]
 
     def test_jenfetch_follows_a_401_reauth_once_and_in_one_place(self):
         """A source row: `base.html`'s `jenFetch` navigates to the `reauth` URL of a 401 JSON, once (a flag), and nowhere else in `templates/` does."""

@@ -1053,6 +1053,126 @@ class TestHttpsFlow:
         assert b"valid, signed by this CA" in body
 
 
+def _https_socket(**more):
+    """What the https form makes of the default form's values, with what an operator added to it by hand."""
+    from jen.services.kea_authoring import build_control_socket
+    from jen.services.kea_tls import remote_tls_paths
+
+    s = build_control_socket("https", "10.0.0.5", 8004, "kea-api", "s3cret", tls=remote_tls_paths("dhcp4"))
+    s["authentication"]["clients"] += more.pop("clients", [])
+    return {**s, **more}
+
+
+class TestB2F4NoCertificateForASocketThatStaysAsItIs:
+    """(Q291, B2-F4) A certificate that replaces the one on the Kea host is loaded only when the daemon restarts. Until this fix a socket with a second API user, a header or a note was given
+    a new one on every run of the form while the daemon, not restarted, went on with the old one."""
+
+    ADDED = {
+        "a second API user": {"clients": [{"user": "prom", "password-file": "prom.pw"}]},
+        "a user whose name is in a file": {"clients": [{"user-file": "u", "password-file": "p"}]},
+        "a header": {"http-headers": [{"name": "X-Site", "value": "mine"}]},
+        "a note": {"user-context": {"n": 1}},
+        "nothing": {},
+    }
+
+    @pytest.fixture
+    def set_up(self, logged_in_client, db, isolated_config, fake, httpv, tls_env):
+        """The socket is there with a certificate Jen issued; `run(**added)` posts the same form over what the file then holds."""
+        httpv({"1.2.3.4:8000": _ok("3.0.4"), "10.0.0.5:8004": _ok("3.0.4")}, config_replies={"10.0.0.5:8004": DHCP4_OK})
+        assert b"answers directly at https://10.0.0.5:8004" in _setup(logged_in_client, scheme="https").data
+
+        def run(form=(), **added):
+            unix = {"socket-type": "unix", "socket-name": "/run/kea/kea4-ctrl-socket"}
+            fake.configs[(1, "dhcp4")]["Dhcp4"].pop("control-socket", None)
+            fake.configs[(1, "dhcp4")]["Dhcp4"]["control-sockets"] = [unix, _https_socket(**added)]
+            held = tls_env.fingerprint(tls_env.server_copy_path(1, "dhcp4"))
+            del fake.calls[:]
+            r = _setup(logged_in_client, scheme="https", **dict(form))
+            ops = [op for op in fake.ops() if op != "read-config"]
+            return ops, held == tls_env.fingerprint(tls_env.server_copy_path(1, "dhcp4")), r.get_data(as_text=True)
+
+        return run
+
+    @pytest.mark.parametrize("added", sorted(ADDED))
+    def test_the_same_form_again_sends_nothing(self, set_up, added):
+        for _run in (1, 2):
+            ops, same, page = set_up(**self.ADDED[added])
+            assert (ops, same) == ([], True)
+            assert "already has exactly this socket" in page and "answers directly at" in page
+        from jen.services import kea_changeset
+
+        assert kea_changeset.recovery_incidents() == []
+
+    @pytest.mark.parametrize("added", ["a second API user", "a header", "a note", "nothing"])
+    def test_a_change_gets_a_certificate_and_a_restart(self, set_up, added):
+        ops, same, _page = set_up({"password": "another"}, **self.ADDED[added])
+        assert (ops, same) == (["install-tls", "test-config", "apply-config", "service"], False)
+
+    def test_a_socket_written_by_somebody_between_the_read_and_the_change_gets_its_certificate_back(
+        self, set_up, fake, tls_env
+    ):
+        now = fake.responses["install-tls"]
+        put = []
+
+        def install(server, op, payload):
+            put.append(payload["files"]["server.crt"])
+            fake.configs[(1, "dhcp4")]["Dhcp4"]["control-sockets"][1]["authentication"]["clients"][0] = {
+                "user": "kea-api",
+                "password": "another",
+            }
+            return now(server, op, payload)
+
+        fake.responses["install-tls"] = install
+        before = pathlib.Path(tls_env.server_copy_path(1, "dhcp4")).read_text(encoding="utf-8")
+        ops, same, page = set_up({"password": "another"})
+        assert (ops, same) == (["install-tls", "install-tls"], True)
+        assert put[1] == before != put[0]
+        assert "Run this again." in page
+
+    def test_a_certificate_the_daemon_does_not_present_names_what_a_removal_takes(self, set_up, monkeypatch):
+        from jen.routes.settings import infrastructure as infra
+
+        monkeypatch.setattr(infra, "_presented_fingerprint", lambda url, client: "0" * 64)
+        said = "takes its further API users and settings out of kea-dhcp4.conf too"
+        assert said in set_up(**self.ADDED["a second API user"])[2]
+        assert said not in set_up()[2]
+
+
+class TestB2F5AUserWhoseNameIsInAFile:
+    """(Q291, B2-F5) Kea lets one name in with either of two passwords, so the posted user is never written beside one the configuration does not name."""
+
+    @pytest.mark.parametrize("scheme", ["http", "https"])
+    @pytest.mark.parametrize("nameless", [{"user-file": "u", "password-file": "p"}, {"password-file": "pair"}])
+    @pytest.mark.parametrize("others", [[], [{"user": "kea-api", "password": "old"}]])
+    def test_the_save_is_refused_with_nothing_sent(
+        self, logged_in_client, db, isolated_config, fake, httpv, tls_env, scheme, nameless, others
+    ):
+        held = {**_https_socket(), "authentication": {"type": "basic", "clients": [*others, nameless]}}
+        fake.configs[(1, "dhcp4")]["Dhcp4"]["control-sockets"] = [held]
+        fake.configs[(1, "dhcp4")]["Dhcp4"].pop("control-socket")
+        httpv({"1.2.3.4:8000": _ok("3.0.4")})
+        page = _setup(logged_in_client, scheme=scheme).get_data(as_text=True)
+        assert set(fake.ops()) == {"read-config"}
+        assert tls_env.ca_state()[0] == "none", "no certificate was made"
+        assert "has a user whose name is in a file on the Kea host" in page and "Nothing was changed." in page
+        assert "s3cret" not in page
+        assert _on_disk(isolated_config).get("kea", "api_url") == CA_URL
+
+    def test_a_change_that_leaves_the_users_as_they_are_is_made(self):
+        from jen.services import kea_config_edit as edit
+
+        clients = [{"user-file": "u", "password-file": "p"}, {"user": "kea-api", "password": "s3cret"}]
+        held = {**_https_socket(), "socket-port": 9000}
+        held["authentication"] = {**held["authentication"], "clients": clients}
+        after, code = edit.set_control_socket({"Dhcp4": {"control-sockets": [held]}}, "dhcp4", _https_socket())
+        assert code == "ok"
+        assert after["Dhcp4"]["control-sockets"] == [{**held, "socket-port": 8004}]
+        other = _https_socket()
+        other["authentication"]["clients"][0]["password"] = "another"
+        cfg = {"Dhcp4": {"control-sockets": [held]}}
+        assert edit.set_control_socket(cfg, "dhcp4", other) == (cfg, "userfile")
+
+
 class TestRotateKeaCa:
     @pytest.fixture
     def rotated_env(self, isolated_config, fake, httpv, tls_env):
@@ -1169,3 +1289,30 @@ class TestRotateKeaCa:
         r = logged_in_client.post("/settings/infrastructure/kea-ca/rotate", follow_redirects=True)
         assert b"No Jen-managed Kea CA exists yet" in r.data
         assert fake.calls == []
+
+
+class TestWhatKea32MakesOfTheForm:
+    """Q291 lane S: the page says before the save what Kea 3.2 does with a user name and a password written in its configuration, by the version of Kea on that server."""
+
+    @pytest.mark.parametrize(
+        "version, says, never",
+        [
+            ("3.0.5", "Kea 3.0 runs that. Kea 3.2 and later does not start on it", "This server runs Kea 3.2"),
+            ("3.2.1", "This server runs Kea 3.2 or later", "Kea 3.0 runs that"),
+        ],
+    )
+    def test_each_server_s_form_says_it_for_its_own_kea(
+        self, logged_in_client, db, isolated_config, mock_kea, monkeypatch, version, says, never
+    ):
+        from jen.services.kea_readiness import CREDENTIAL_GUIDE_URL
+
+        monkeypatch.setattr(
+            "jen.services.kea.kea_command",
+            lambda cmd, *a, **k: {"result": 0, "text": version, "arguments": {"extended": version, "Dhcp4": {}}},
+        )
+        monkeypatch.setattr(
+            "jen.services.kea.cached_kea_health", lambda *a, **k: {"up": True, "version": version, "checked_at": None}
+        )
+        body = " ".join(logged_in_client.get("/settings/kea").get_data(as_text=True).split())
+        assert body.count("data-credential-note") >= 3  # kea-dhcp4 of both servers and kea-dhcp-ddns
+        assert says in body and never not in body and CREDENTIAL_GUIDE_URL in body

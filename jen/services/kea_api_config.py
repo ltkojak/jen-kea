@@ -50,6 +50,9 @@ from jen.services import dhcp_options as _opts
 from jen.services import kea as _kea
 from jen.services import kea_config_edit as _edit
 from jen.services import kea_host as _host
+from jen.services import kea_names as _keys
+from jen.services import kea_only_running as _only
+from jen.services.kea_says import without_values
 
 logger = logging.getLogger(__name__)
 
@@ -191,7 +194,7 @@ def _section(cfg: dict | None, service: str) -> dict:
 
 # Kea renders some singular keys of a file as lists in `config-get` (docs/ARCHITECTURE.md 3.17: `hosts-database` comes back as `hosts-databases`, `control-socket` as `control-sockets`). The table's SOURCE is a
 # compat row (`tests/kea_compat/test_config_write.py::test_11_what_config_get_renames`, Q216 BF4): a row and this table that disagree are settled by the row, and the table is edited.
-RENAMED_KEYS = {"hosts-database": "hosts-databases", "control-socket": "control-sockets"}
+RENAMED_KEYS = {_keys.OLDER[new]: new for new in (_keys.HOST_STORES, _keys.SOCKETS)}
 
 # The ONE kind of string Kea re-renders: a pool "a - b" is reported as "a-b" (compat run 41712142556). The spacing rule is for a string AT one of these paths (indexes blanked; a shared network's
 # subnets are the same shape one level down) and nowhere else: a `user-context.pool` and a top-level `pool` compare exactly. A path the compat row reports that is not one of these is a new entry
@@ -652,7 +655,12 @@ def _option_key_derived(path: str, key: str, candidate: dict) -> bool:
 
 
 def _lacks(
-    running: object, candidate: object, defaults: frozenset, path: str = "", scope: tuple = (), empties: bool = False
+    running: object,
+    candidate: object,
+    defaults: frozenset,
+    path: str = "",
+    scope: tuple = (),
+    empties: bool = False,
 ):
     """THE reverse walk (Q217 AB6): `None` when everything the daemon RUNS is either in the file or one of Kea's own written-out defaults (`defaults`: key paths with indexes blanked, relative to the
     section), else `(path, _MISSING, running_leaf)` for the FIRST key the daemon runs that the file does not say - a key DELETED from the file (a `hooks-libraries` entry, a subnet's option) reads as
@@ -764,6 +772,15 @@ def _secret_path(path: str) -> bool:
     return any(is_secret_key(segment) for segment in re.split(r"[.\[\]]+", path) if segment)
 
 
+#: (Q291, C1) below these a person or a hook chose the names, or a header carries a credential (`Authorization`), and no list of secret names can know them: a sentence names the place only
+_PLACE_ONLY = ("parameters", "http-headers", "user-context")
+
+
+def _value_unsaid(path: str) -> bool:
+    """Is a value at `path` one that no sentence prints: a secret by its key, or below a hook's parameters, a socket's `http-headers` or a `user-context`?"""
+    return _secret_path(path) or any(segment in _PLACE_ONLY for segment in re.split(r"[.\[\]]+", path))
+
+
 def _is_container(value: object) -> bool:
     return isinstance(value, (dict, list))
 
@@ -817,7 +834,7 @@ def difference_text(
     if found is None:
         return ""
     path, mine, theirs = found
-    if _secret_path(path):
+    if _value_unsaid(path):
         return f"at {path}: the file and the daemon differ (the values are not shown)"
     key = re.split(r"[.\[\]]+", path)[-1] if path else ""
     if key in RENAMED_KEYS and isinstance(theirs, list) and mine is not _MISSING:
@@ -1063,6 +1080,11 @@ def read(
     return cfg, digest
 
 
+#: (Q291, B1-5) the same for a file Jen could not read after Kea wrote it (one lost SSH answer): it said nothing of the next change, and no page showed it
+FILE_NOT_READ_BACK = (
+    "Kea wrote its file on {host}, and Jen could not read it back (check the SSH connection), so it does not know that file as Kea's own: "
+    "the next change to this server may ask you to restart Kea there (or reload its configuration) first"
+)
 RENDERING_NOT_RECORDED = "the file Kea wrote on {host} could not be recorded in Config history, so the next change to it will ask you to restart Kea there (or reload its configuration) first"
 PROOF_HOWS = ("rendering", "planned", "loaded", "no-file", "unreadable", "none")
 NO_PLANNED_SENTENCE = (
@@ -1082,6 +1104,23 @@ def _utc(ts: int) -> str:
         return "an unreadable time"
 
 
+def _without_a_session(cfg: dict | None, service: str) -> dict | None:
+    """`cfg` as it is without a session of investigation logging: the logger the marker says to put back. A marker that cannot be read is left where it is, and is then a difference like any other."""
+    return _edit.clear_investigation_logging(cfg, service=service)[0] if isinstance(cfg, dict) else cfg
+
+
+def only_running(server: dict, service: str, file_cfg: dict | None, live: dict | None, entries: bool = False) -> list:
+    """(Q291, E26; INV-016) The places of what the daemon RUNS that its FILE does not hold, as `kea_only_running.places` names them: what ends when Kea reads that file. A session's own marker is no
+    difference on either side (`_without_a_session`). [] is never a permission: the older questions (`api_daemon_differs`) are asked first and decide for themselves. `entries`: only what the file has no entry for at all (a subnet, an option, a class)."""
+    return _only.places(
+        _section(_without_a_session(live, service), service),
+        _section(_without_a_session(file_cfg, service), service),
+        service,
+        _only.rows(daemon_version(server, service), service),
+        entries=entries,
+    )
+
+
 def _proof(
     ok: bool,
     how: str,
@@ -1092,7 +1131,12 @@ def _proof(
     started_at: int | None = None,
     where: str = "",
     why: str = "",
+    loaded_since: bool = False,
+    status: dict | None = None,
+    document: str = "",
 ) -> dict:
+    """`loaded_since`: did the daemon load a configuration after the file was written, by the host's own times. `status` and `document` (Q291, E20): the daemon's last commit (`_commit_of`, with the
+    second it `started`) and the file's content by `_document_of`, of the same one reading; for `note_the_put_back`."""
     return {
         "ok": ok,
         "how": how,
@@ -1102,7 +1146,15 @@ def _proof(
         "started_at": started_at,
         "where": where,
         "why": why,
+        "loaded_since": loaded_since,
+        "status": status,
+        "document": document,
     }
+
+
+def _document_of(cfg) -> str:
+    """The content of a configuration file, whoever wrote it and however it is laid out: two files with one answer hold the same document."""
+    return hashlib.sha256(json.dumps(cfg, sort_keys=True).encode()).hexdigest()
 
 
 def _int_or_none(value) -> int | None:
@@ -1110,16 +1162,77 @@ def _int_or_none(value) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 4_102_444_800 else None
 
 
-def file_proof(server: dict, service: str = "dhcp4", *, planned_sha: str | None = None, capture: bool = True) -> dict:
+def _came_to_be(times: dict | None) -> int | None:
+    """(Q291, E19) When the file on the Kea host came to be what it is, in whole seconds rounded up: the later of its `mtime` and its `ctime`. An older copy put in its place with its old time kept
+    (`cp -p`, `rsync -a`, `tar`) has the old `mtime`, and only `ctime` says that the daemon never read it. `ctime` also moves where only the owner or the mode changed (Jen's own "let Kea write
+    its file" does that), so it is asked where a wrong yes would lose a value (`_Witness`, `note_the_reload`) and not by `file_proof`, which compares what the file says with what the daemon
+    shows. A helper before build 28 sends no `ctime`: the `mtime` alone, as before."""
+    mtime, ctime = _int_or_none((times or {}).get("mtime")), _int_or_none((times or {}).get("ctime"))
+    return mtime if mtime is None or ctime is None else max(mtime, ctime)
+
+
+#: (Q291, E21) how far the second Kea's pid file was written may lie from the second Kea says it started: the file comes just before it, and two whole numbers can turn by one (measured -1 to 1 in 4,900
+#: starts). Wider, and a pid file somebody touched after the start would take an edit of the seconds between for one Kea read; within it that edit still is (CFG-004)
+PROCESS_SLACK_SECONDS = 2
+
+
+def _started_after_the_file(times: dict | None) -> bool | None:
+    """(Q291, E21) Was the file on the Kea host complete before the daemon that runs now opened it, and is the daemon's last commit its start? Then the daemon read this file. The whole seconds cannot say it for
+    a file written in the second Kea started: the file's is rounded up and Kea's is rounded down, so a healthy server was refused every change until it was restarted once more. The helper
+    (build 28) answers both moments exactly, by one clock and for the process of the SAME `status-get`: `file_ns`, the file's last change, and `started_ns`, when Kea wrote its pid file, which its
+    `main()` does before it opens its configuration (the helper's `_pid_file_ns`). An edit after that is not before `started_ns`, and is refused as any edit Kea has not loaded, also where Kea was quick
+    enough to read it. "Its start" is a commit within `BOOT_COMMIT_SECONDS` of it, as for the witness; and the pid file must be as old as Kea says it is itself, give or take `PROCESS_SLACK_SECONDS`.
+    None where the two times are not there (an older helper, a Kea that keeps its pid files elsewhere) or do not speak of that start: the whole seconds decide as before."""
+    times = times or {}
+    wrote, began, now = times.get("file_ns"), times.get("started_ns"), _int_or_none(times.get("now"))
+    if not all(isinstance(v, int) and not isinstance(v, bool) and v > 0 for v in (wrote, began)) or now is None:
+        return None
+    status = _commit_of(times.get("daemon"))
+    if status is None or status["commit"] > BOOT_COMMIT_SECONDS:
+        return None
+    if abs(began // 1_000_000_000 - (now - status["uptime"])) > PROCESS_SLACK_SECONDS:
+        return None
+    return wrote < began
+
+
+def _loaded_since(times: dict | None, mtime: int | None, loaded_at: int | None) -> bool:
+    """(L) of `file_proof`, its times: was the file written before the daemon last loaded a configuration? The whole seconds say yes up to the second of the load itself, and there they can be wrong: Kea
+    opens its file at the end of one second and commits in the next, and an edit that lands between, which it never read, rounds up to the second of that commit (4 of 779 such edits on real Kea). So
+    where the two are EQUAL and the exact times speak (the load is Kea's start: `_started_after_the_file`), they decide alone. Not where the file's owner or mode changed in a later second (`ctime` past
+    `mtime`): `file_ns` is then the moment of that change and says nothing of the content, and Jen's own `allow-config-write` does that to every server that is switched to Live API."""
+    if mtime is None or loaded_at is None:
+        return False
+    exact = _started_after_the_file(times)
+    if mtime == loaded_at and exact is not None and (times or {}).get("ctime") == mtime:
+        return exact
+    return mtime <= loaded_at or exact is True
+
+
+def file_proof(
+    server: dict,
+    service: str = "dhcp4",
+    *,
+    planned_sha: str | None = None,
+    capture: bool = True,
+    seen: dict | None = None,
+) -> dict:
     """THE one definition of "the file on the host is one the daemon has loaded, or Jen rendered, or the Plan proved" (Q219, CFG-004): the question every `config-write` asks before it replaces a file.
     It reads the file ONCE (`kea_host.read_config_proof`: the content, its sha256 and - from a helper at build 22 - the file's mtime and the host's `now` and the daemon's own `status-get`, all from the
     host's one clock), then, in this order, the first that holds decides:
       (R) `rendering` - the file's sha256 is the newest `rendering` row's: the file Kea itself wrote after a change over the API;
       (P) `planned`   - `planned_sha` is the file's sha256: byte for byte the file the Plan proved before any `config-set`;
       (L) `loaded`    - the daemon last loaded a configuration at or after the file was written (`mtime <= now - reload`), the file is in the daemon one way (a reload that did not take is not a
-                        load), and no `pending` change is on record (then the daemon's last commit is Jen's own `config-set` and the time proves nothing).
+                        load), and no `pending` change is on record (then the daemon's last commit is Jen's own `config-set` and the time proves nothing). (Q291, RE) The helper
+                        answers the file's time rounded UP and Kea counts from the whole second of its commit, so a file written and loaded within one second reads as
+                        written AFTER the load: every session of investigation logging ended that way (the Kea host writes the file and reloads Kea at once), and the next
+                        change was refused with "the daemon has not loaded that edit" until Kea restarted (real Kea, `pass/q291/O/GATE.md` N3; so in 7.4.3 and before). So the
+                        time is not asked where the file is, byte for byte, the one Jen read in the daemon right after a reload investigation logging caused, and the daemon
+                        has committed nothing since (`_reloaded`: the record `note_the_reload` writes). Nor where the file was complete before the daemon opened it
+                        (`_started_after_the_file`: the same rounding refused a file written in the second Kea started);
+                        and where the file's second IS the second of that start, those exact times decide alone (`_loaded_since`).
     A file that cannot be read is `unreadable` (never overwritten, CFG-005); a server with no SSH host has no file (`no-file`, ok). None of (R), (P), (L) is `none`, with the TIMES in `why` - and a path
-    in `where`, best effort, from the one walk that names it (`compare`): a model of Kea's defaults never decides. `capture=False` is for a caller that only reads."""
+    in `where`, best effort, from the one walk that names it (`compare`): a model of Kea's defaults never decides. `capture=False` is for a caller that only reads. `seen` (Q291, E24) is given the
+    file as it was read, for a caller that has a second question about it (`only_running`)."""
     if not _has_ssh(server) or service not in SERVICE_KEY:
         return _proof(True, "no-file")
     host = server.get("name") or server.get("ssh_host") or "the host"
@@ -1134,6 +1247,8 @@ def file_proof(server: dict, service: str = "dhcp4", *, planned_sha: str | None 
             "unreadable",
             why=f"the file on {host} could not be read, so a write cannot be proved against it (check the SSH connection)",
         )
+    if seen is not None:
+        seen["file"] = file_cfg
     sid = server.get("id")
     if (
         times is not None
@@ -1150,7 +1265,17 @@ def file_proof(server: dict, service: str = "dhcp4", *, planned_sha: str | None 
     uptime_s = _int_or_none((daemon or {}).get("uptime"))
     loaded_at = now - reload_s if now is not None and reload_s is not None else None
     started_at = now - uptime_s if now is not None and uptime_s is not None else None
-    facts = {"sha256": sha, "mtime": mtime, "loaded_at": loaded_at, "started_at": started_at}
+    loaded_since = _loaded_since(times, mtime, loaded_at)
+    status = _commit_of(daemon)
+    facts = {
+        "sha256": sha,
+        "mtime": mtime,
+        "loaded_at": loaded_at,
+        "started_at": started_at,
+        "loaded_since": loaded_since,
+        "status": None if status is None or started_at is None else {**status, "started": started_at},
+        "document": _document_of(file_cfg),
+    }
 
     rendering = _rev.latest_rendering(sid, service) if sid is not None else None  # (R)
     if rendering and sha and rendering.get("sha256") == sha:
@@ -1168,9 +1293,9 @@ def file_proof(server: dict, service: str = "dhcp4", *, planned_sha: str | None 
     if (
         mtime is not None
         and loaded_at is not None
-        and mtime <= loaded_at
         and pending_row is None
         and not pending_unreadable
+        and (loaded_since or _reloaded(sid, service, sha, times))
     ):
         live, digest, _why = _get_again(server, service)  # (Q286, JO) a proof that ends a change asks its read again
         # (Q289, OS) bytes Kea does not report are "" in its answer and never a difference: a file with such an option read as an edit the daemon had not loaded for as long as it was there
@@ -1208,7 +1333,7 @@ def file_proof(server: dict, service: str = "dhcp4", *, planned_sha: str | None 
         why = f"{written}; {need} on {host} - press Update helper{at}"
     elif daemon is None or loaded_at is None:
         why = f"{written}; the daemon's own load time could not be read on {host} ({(times or {}).get('socket_note') or 'no answer'}){at}"
-    elif planned_sha and mtime is not None and mtime <= loaded_at:
+    elif planned_sha and loaded_since:
         # (Q290, QC) the daemon HAS taken a configuration since the file was written (a hand edit and a restart while the change waited, or Jen's own set): "has not loaded that edit" was
         # not true there. What is true: while the change waits, a load time cannot say whether the daemon runs the file
         why = (
@@ -1230,8 +1355,10 @@ def file_proof(server: dict, service: str = "dhcp4", *, planned_sha: str | None 
             f"{written} and the daemon last loaded its configuration at {_utc(loaded_at)}; an earlier change on {host} is unresolved, so the daemon's load time proves nothing - "
             f"settle it first (Settle it now on the server's Write mode card)"
         )
-    elif mtime is not None and mtime > loaded_at:
+    elif mtime is not None and not loaded_since:
         why = f"{written} and the daemon last loaded its configuration at {_utc(loaded_at)}; the daemon has not loaded that edit{at} - {way_out}"
+        why += _file_ahead(server, service, mtime, now)
+        why += _old_helper_note(host, times, loaded_at - mtime, live, service)
         why += _restart_ends(server, service, live, digest, file_cfg, times)
     elif mtime is None:
         # (Q223, AH11) the host answered a time that is no time (out of range, or not an integer): the proof says so instead of placing the write before a load it cannot place
@@ -1311,12 +1438,21 @@ def test(server: dict, service: str, cfg: dict) -> dict:
     """`config-test` of a candidate (advisory: Kea's own validation before anything is set). `ok`, `testerror` (Kea's words) or `noanswer`."""
     if service not in SERVICE_KEY:
         return _result(False, "noservice", f"{service} is not configured over the API")
+    from jen.services.kea_readiness import NOT_A_BYTE_WAY_OUT, place_of_a_character, with_way_out
+
+    # (Q291) Kea cannot read a request with a character above U+00FF and answers no reply to show: said here, before it is sent
+    place = place_of_a_character(cfg, 0xFF)
+    if place:
+        return _result(False, "testerror", NOT_A_BYTE_WAY_OUT.format(where=f" at {place}"))
     reply = _cmd(server, service, "config-test", _body(cfg, service))
     if _ok(reply):
         return _result(True, "ok")
     if not _answered(reply):
         return _result(False, "noanswer", _text(reply))
-    return _result(False, "testerror", _text(reply) or "config-test refused the configuration")
+
+    # (Q291) the values of the document are taken out of Kea's WHOLE text, before any cut to a length: a value cut in two would not be found
+    said = with_way_out(reply.get("text"), cfg).strip()[:1000]
+    return _result(False, "testerror", said or "config-test refused the configuration")
 
 
 # ── the API-only guard (step 2) ───────────────────────────────────────────────────────────────────────────────────────
@@ -1362,7 +1498,7 @@ def _host_material_guard(service: str, running: dict | None, candidate: dict) ->
     from jen.services import kea_tls as _tls
 
     before, after = _section(running, service), _section(candidate, service)
-    for key in ("control-sockets", "control-socket"):
+    for key in (_keys.SOCKETS, _keys.OLDER[_keys.SOCKETS]):
         if (before.get(key) or None) != (after.get(key) or None):
             return GUARD_SENTENCE
     if _hooks(before) != _hooks(after):
@@ -1403,10 +1539,31 @@ RENDERED_WHOLE = " (no option value was left out)"
 #     `config-test`, `config-get` or a set it refused. So "now less `reload`" names the daemon's last commit, and it moves when anybody commits anything.
 # What a daemon holds is the last document committed to it. Jen therefore knows it in two cases and in no other (`_Witness`): the daemon's last commit is a `config-set` of a document Jen itself
 # sent, which brought no such bytes (the VOUCH, recorded by THE sender of `config-set`); or the daemon has committed nothing since it started, and its file is older than that start.
+#
+# (Q291, RF; measured on kea-dhcp4 and kea-dhcp6 3.0.5, 3.2.1 and 3.3.4: `pass/q291/k/FACTS.md`) HOW A COMMIT IS NAMED. 7.4.3 named it by a moment of JEN's clock ("now less `reload`") and held two
+# readings equal within two seconds: one answer three seconds late, or two hosts whose clocks moved three seconds apart, read as somebody else's commit, the record was deleted, and the server
+# took no change until Kea restarted. A commit is now named by Kea's own numbers, from ONE `status-get`: the daemon's `pid` and `uptime - reload` (`_commit_of`). Kea computes both ages from one
+# reading of its clock, so the difference is one integer for as long as the daemon commits nothing: it did not move in 5,400 readings, under an answer held four seconds, or under 48 steps of the
+# host's clock, and Jen's clock plays no part in it. What the name does NOT tell (registered, CFG-017): two commits inside one second of the Kea host's clock; and a commit after that clock was
+# set back by exactly the time since the commit before.
+#
+# (Q291; reader A1, row A1-2) THE START. Inside a container a daemon's `pid` repeats at every restart, and the number of a start is small (0 or 1; with a slow lease database up to
+# `BOOT_COMMIT_SECONDS`). So a record whose number is that small - every record of a START, and a record of a set or a reload that came within those seconds of the start - names a commit
+# that the NEXT start of the same container would have too. Such a record (`_ambiguous`) also carries the second the daemon STARTED, by the Kea host's own clock (the helper's `now` less the
+# daemon's `uptime`, one reading on that host: `_started_of`), and is believed only when the daemon asked now started in that same second, give or take `START_SLACK_SECONDS`. Both are
+# readings of ONE clock, the Kea host's. Where nobody can read it (no SSH host), a record of a start is not believed, and a record of a set that close to a start is believed by its numbers
+# alone (registered: a container restarted from a file changed by hand, within seconds of a set made right after the start before).
 VOUCH_KEY = "kea_unreported_vouch:{}:{}"
-#: one commit is read twice, by two requests, and `reload` is whole seconds: this far apart is the same commit. A `config-set` by another program inside it is not seen, and one up to a
-#: second later may not be (a reading moves by up to a second): registered as three seconds after the answer to Jen's own set, CFG-017
+#: (Q291, RF) ONLY for a record that names no commit of Kea's own: one 7.4.3 wrote, or one whose question after the set was not asked or not answered. Such a record is a moment of Jen's clock
+#: and is compared as 7.4.3 compared it, with "now less `reload`" within this many seconds (`_Witness._by_the_clock`): it is given Kea's numbers the first time it fits, and a reading that says
+#: the daemon committed LATER takes it away, as in 7.4.3 (reader A1, row A1-1: kept, it was refused at one press and believed at the next).
 VOUCH_SLACK_SECONDS = 2
+#: (Q291, RF) a reading of "now less `reload`" whose answer took longer than this many seconds says nothing exact, and never takes a record away
+PROMPT_ANSWER_SECONDS = 1
+#: (Q291, A1-2) how far two readings of the second a daemon started may lie apart and be the same start: the helper reads the host's clock before it asks the daemon, on a loaded host seconds before
+START_SLACK_SECONDS = 5
+#: (Q291, RF) how often the daemon is asked `status-get` for the numbers of a commit of Jen's before the record is written without them
+STATUS_ATTEMPTS = 3
 #: how long after its start a daemon's first commit may come and still be its start (a slow lease database). A `config-set` by another program inside it is seen only where it changed something
 #: Kea reports (the file must still be what the daemon shows)
 BOOT_COMMIT_SECONDS = 10
@@ -1422,12 +1579,113 @@ def _now() -> float:
     return time.time()
 
 
-def _committed_at(server: dict, service: str) -> float | None:
-    """When the daemon last took a configuration, by JEN's clock: now less the `reload` of the daemon's own `status-get`. None when it did not say."""
+def _mono() -> float:
+    """Jen's own monotonic clock, for a DURATION on Jen's side (how long ago a command went out). One name, which the tests replace. Never compared with a moment of another host."""
+    return time.monotonic()
+
+
+def _commit_of(args) -> dict | None:
+    """(Q291, RF) The numbers that name a daemon's last commit, from the `arguments` of ONE `status-get` (or the same map as the Kea host's helper read it beside the file):
+    `{"pid", "uptime", "reload", "commit"}`, or None when one of the three is missing or is not a plausible age (a negative one is what Kea answers after its host's clock was set back).
+    `commit` is `uptime - reload`: the second of the daemon's last commit less the second of its start, by Kea's own clock."""
+    if not isinstance(args, dict):
+        return None
+    pid, uptime, since = (_int_or_none(args.get(k)) for k in ("pid", "uptime", "reload"))
+    if pid is None or uptime is None or since is None:
+        return None
+    return {"pid": pid, "uptime": uptime, "reload": since, "commit": uptime - since}
+
+
+def _status(server: dict, service: str) -> dict | None:
+    """`_commit_of` one `status-get` of the daemon; None when it did not answer or did not say."""
     reply = _cmd(server, service, "status-get")
-    args = reply.get("arguments") if _ok(reply) else None
-    since = _int_or_none(args.get("reload")) if isinstance(args, dict) else None
-    return None if since is None or since < 0 else _now() - since
+    return _commit_of(reply.get("arguments") if _ok(reply) else None)
+
+
+#: (Q291, the gate's H1) the statistic whose own time names a commit below the second. `status-get` counts whole seconds, so two commits within one have one number. Kea's `CfgMgr::commit()`
+#: takes the statistics of every subnet away and sets them again, so this one has a new time, in microseconds, after every commit: measured on 3.0.5, 3.2.1 and 3.3.4, both daemons
+#: (`pass/q291/O2/REPORT.md`). `statistic-reset` moves it too, which only costs a record.
+_STAT_NAME = re.compile(r"subnet\[[1-9][0-9]{0,9}\]\.total-(?:addresses|nas)")
+_STAT_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?")
+
+
+def _list_of(value) -> list:
+    return value if isinstance(value, list) else []
+
+
+def _stat_of(said) -> dict | None:
+    """`{"name", "time"}` as a record or the Kea host's helper has it, or None when it is not one."""
+    if not isinstance(said, dict):
+        return None
+    name, when = said.get("name"), said.get("time")
+    if not isinstance(name, str) or not _STAT_NAME.fullmatch(name):
+        return None
+    return {"name": name, "time": when} if isinstance(when, str) and _STAT_TIME.fullmatch(when) else None
+
+
+def _stat_time(server: dict, service: str, name: str) -> str | None:
+    """When Kea last set the statistic `name`, in Kea's own words (`statistic-get`: the newest sample's time), or None when it did not say."""
+    reply = _cmd(server, service, "statistic-get", {"name": name})
+    held = reply.get("arguments") if _ok(reply) else None
+    samples = _list_of(held.get(name)) if isinstance(held, dict) else []
+    newest = _list_of(samples[0]) if samples else []
+    stat = _stat_of({"name": name, "time": newest[1]}) if len(newest) == 2 else None
+    return None if stat is None else stat["time"]
+
+
+def _same_commit(record: dict, status: dict | None) -> bool:
+    return status is not None and (status["pid"], status["commit"]) == (record.get("pid"), record.get("commit"))
+
+
+def _ambiguous(record: dict) -> bool:
+    """(Q291, A1-2) Could the NEXT start of the same daemon have this record's numbers? Every record of a start, and one whose commit came within `BOOT_COMMIT_SECONDS` of the start."""
+    return record.get("way") == "start" or record.get("commit", 0) <= BOOT_COMMIT_SECONDS
+
+
+def _started_of(service: str, times: dict | None, like: dict) -> int | None:
+    """(Q291, A1-2) The second the daemon started, by the Kea host's own clock, from ONE reading of the host's helper (`times`: its `now` and the daemon's own `status-get`), provided that
+    reading names the commit `like` names (a record or `_commit_of`); None when the helper did not say, read another commit, or reads kea-dhcp4's clock for kea-dhcp6."""
+    times = times or {}
+    if service == "dhcp6" and not _host.helper_reads_dhcp6_clock(times.get("helper_build")):
+        return None
+    status, now = _commit_of(times.get("daemon")), _int_or_none(times.get("now"))
+    if status is None or now is None or not _same_commit(like, status):
+        return None
+    return now - status["uptime"]
+
+
+def _started_now(server: dict, service: str, like: dict) -> int | None:
+    """`_started_of` a reading made now, for a record about to be written; None for a server with no SSH host."""
+    if not _has_ssh(server):
+        return None
+    _cfg, _sha, times = _host.read_config_proof(server, service, capture=False)
+    return _started_of(service, times, like)
+
+
+def _names_a_commit(record: dict) -> bool:
+    """Does a stored vouch carry Kea's own numbers (written by 7.4.4, after a `status-get` that answered)?"""
+    return all(isinstance(record.get(k), int) and not isinstance(record.get(k), bool) for k in ("pid", "commit"))
+
+
+def _committed_at(server: dict, service: str) -> float | None:
+    """When the daemon last took a configuration, by JEN's clock: now less the `reload` of the daemon's own `status-get`. None when it did not say. (Q291, RF) Read only for a record that names no
+    commit of Kea's own (`_Witness._by_the_clock`)."""
+    status = _status(server, service)
+    return None if status is None else _now() - status["reload"]
+
+
+def _status_of(server: dict, service: str, sent_mono: float | None) -> dict | None:
+    """(Q291, RF) The daemon's numbers right after a command of Jen's that made it commit (a `config-set` Kea answered 0), or None. A reading counts only when its `reload` is
+    no more than the whole seconds since the command went out, plus one (the second can turn between the commit and the reading: 1,200 of 1,200 sets, FACTS K4): the daemon's last commit is
+    then no older than that command. Both are DURATIONS, one counted by the daemon and one by Jen's monotonic clock, so no clock of one host is compared with a clock of another. A commit by
+    another program between Jen's command and this reading is taken for Jen's (registered, CFG-017)."""
+    if sent_mono is None:
+        return None
+    for _ in range(STATUS_ATTEMPTS):
+        status = _status(server, service)
+        if status is not None:
+            return status if status["reload"] <= int(_mono() - sent_mono) + 1 else None
+    return None
 
 
 def stored_vouch(server_id, service: str = "dhcp4") -> dict | None:
@@ -1445,16 +1703,92 @@ def stored_vouch(server_id, service: str = "dhcp4") -> dict | None:
 
 
 def _store_vouch(
-    server: dict, service: str, digest: str, committed: float, way: str, sent: float | None = None
+    server: dict,
+    service: str,
+    digest: str,
+    committed: float,
+    way: str,
+    sent: float | None = None,
+    status: dict | None = None,
+    started: int | None = None,
+    stat: dict | None = None,
 ) -> bool:
-    """`committed` is the moment Jen read the answer to its set (or, for a start, the daemon's own last commit). (Q290, QZ) `sent` is the moment that set went out: Kea committed it between
-    the two, and a slow answer puts them far apart."""
+    """(Q291, RF) `status` is `_commit_of` the daemon right after the commit this record is of: its `pid` and `commit` are what NAMES the commit, and a record that has them is compared by them
+    (and, where `_ambiguous`, by `started`: the second the daemon started, by the Kea host's clock) and by nothing else. `committed` (the moment Jen read the answer to its set or, for a start, the daemon's own last commit, by Jen's clock) and `sent` (Q290, QZ: the moment that set went out) are
+    written as 7.4.3 wrote them: they are all a record without `status` has, and what 7.4.3 reads after a step back to it. `stat` (the record of a reload only: `_stat_of`) names the same
+    commit below the second; 7.4.3 does not read it."""
     from jen.models import user as _user
 
     record = {"digest": digest, "committed": round(committed, 3), "way": way, "at": _now_iso()}
     if sent is not None:
         record["sent"] = round(min(sent, committed), 3)
+    if status is not None:
+        record["pid"], record["commit"] = status["pid"], status["commit"]
+        if started is not None:
+            record["started"] = started
+        if stat is not None:
+            record["stat"] = stat
     return bool(_user.set_global_setting(vouch_key(server.get("id"), service), json.dumps(record, sort_keys=True)))
+
+
+#: (Q291, RE) one record for each server and daemon: the file Jen read in the daemon right after a reload that investigation logging caused
+LOADED_KEY = "kea_reload_loaded:{}:{}"
+
+
+def stored_loaded(server_id, service: str = "dhcp4") -> dict | None:
+    """The stored record of `LOADED_KEY`, or None. A settings read, never a Kea call. It proves nothing alone: `_reloaded` compares it with the file and the daemon as they are now."""
+    if server_id is None:
+        return None
+    from jen.models import user as _user
+
+    try:
+        raw = _user.get_global_setting(LOADED_KEY.format(server_id, service))
+        data = json.loads(raw) if raw else None
+    except (TypeError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _store_loaded(server: dict, service: str, sha: str, status: dict, started: int) -> bool:
+    from jen.models import user as _user
+
+    record = {"sha256": sha, "pid": status["pid"], "commit": status["commit"], "started": started, "at": _now_iso()}
+    return bool(
+        _user.set_global_setting(LOADED_KEY.format(server.get("id"), service), json.dumps(record, sort_keys=True))
+    )
+
+
+def _reloaded(server_id, service: str, sha: str | None, times: dict | None) -> bool:
+    """(Q291, RE; CFG-004) Is the file with this sha256 the one Jen read in the daemon right after a reload that investigation logging caused (`note_the_reload`), with nothing committed
+    since? The file by its bytes, the commit by Kea's own numbers and the start by its second on the Kea host's clock, all from the ONE reading `times` is of. A file changed since has
+    another sha256, a daemon that took anything since has another number, and neither is then answered by this record."""
+    held = stored_loaded(server_id, service) if sha else None
+    if not held or held.get("sha256") != sha or not _names_a_commit(held):
+        return False
+    started = held.get("started")
+    seen = _started_of(service, times, held)
+    return isinstance(started, int) and seen is not None and abs(seen - started) <= START_SLACK_SECONDS
+
+
+def note_the_put_back(server: dict | None, service: str, before: dict | None) -> bool:
+    """(Q291, E20) A turn-on of investigation logging wrote Kea's file, Kea did not take it, and Jen put the file back. The file is then newer than anything the daemon loaded, so every change on a
+    Live API server was refused with "the daemon has not loaded that edit" until Kea restarted. `before` is what the turn-on's own question proved before the write (`api_daemon_differs`): the file's
+    content, and the daemon's last commit. Where the file holds that same content again and ONE reading shows the daemon still at that same commit (a reload Kea refuses moves nothing: `k/FACTS.md`), the
+    daemon runs this file as it did before, and that is recorded as after a reload (`_store_loaded`, read by `file_proof`, which still compares what the file says with what the daemon shows).
+    The CONTENT is compared, not the bytes: the file is put back by Jen's own rendering, and where Kea wrote the file before, the bytes differ. Never a vouch: the one there was is still there, still
+    names the same commit, and is judged as ever. True when it was recorded."""
+    server, held = server or {}, (before or {}).get("status")
+    if server.get("id") is None or service not in SERVICE_KEY or not _has_ssh(server):
+        return False
+    if not isinstance(held, dict) or not _names_a_commit(held) or not (before or {}).get("document"):
+        return False
+    cfg, sha, times = _host.read_config_proof(server, service, capture=False)
+    if cfg is None or not sha or _document_of(cfg) != before["document"]:
+        return False
+    started = _started_of(service, times, held)
+    if started is None or abs(started - held["started"]) > START_SLACK_SECONDS:
+        return False
+    return _store_loaded(server, service, sha, held, started)
 
 
 def _forget_vouch(server: dict, service: str) -> None:
@@ -1464,17 +1798,36 @@ def _forget_vouch(server: dict, service: str) -> None:
         _user.set_global_setting(vouch_key(server.get("id"), service), "")
 
 
-def _vouch_the_set(server: dict, service: str, document: dict, reply: dict, sent: float | None = None) -> None:
+def _vouch_the_set(
+    server: dict,
+    service: str,
+    document: dict,
+    reply: dict,
+    sent: float | None = None,
+    sent_mono: float | None = None,
+) -> None:
     """(Q290) Called by THE sender of `config-set`, and by nothing else, for a set Kea answered 0: the daemon now holds `document` and nothing besides. Where that document brings no bytes Kea
-    would not report, the commit is recorded with the digest Kea answered and the moment it answered: until the daemon commits again, what it shows with no value has none. A document that brings
-    such bytes, or an answer with no digest, takes the record away: no record is "nobody knows"."""
+    would not report, the commit is recorded with the digest Kea answered: until the daemon commits again, what it shows with no value has none. A document that brings
+    such bytes, or an answer with no digest, takes the record away: no record is "nobody knows". (Q291, RF) The commit is named by the daemon's own numbers, asked for at once
+    (`_status_of`); where nobody answers that question the record is written as 7.4.3 wrote it and is given the numbers at its first use. The question is asked only where the document
+    has an option the daemon will show with no value: the record is read for nothing else (`losses` calls the witness only for such an option), so a server without one is sent exactly
+    the commands 7.4.3 sent it."""
     if server.get("id") is None or service not in SERVICE_KEY:
         return
     digest = _digest(reply)
-    if not digest or _opts.brings(_section(document, service), _family(service)):
+    section = _section(document, service)
+    if not digest or _opts.brings(section, _family(service)):
         _forget_vouch(server, service)
         return
-    _store_vouch(server, service, digest, _now(), "set", sent)
+    answered = _now()
+    # with no witness: every option of the document that the daemon will show with no value
+    asked = bool(_opts.losses(section, section, _family(service)))
+    status = _status_of(server, service, sent_mono) if asked else None
+    # (A1-2) a set this close to the daemon's start has a number the next start could have: the record also says which start
+    started = (
+        _started_now(server, service, status) if status is not None and _ambiguous({"way": "set", **status}) else None
+    )
+    _store_vouch(server, service, digest, answered, "set", sent, status, started)
 
 
 class _Witness:
@@ -1506,6 +1859,11 @@ class _Witness:
         )
         self.why, self.why_not, self.how, self.file, self.also_file = "", "", "", None, None
         self._answer, self.asked = None, False
+        self.old_helper = (
+            False  # (Q291) `no-clock` because the helper is older than the build that says when Kea started
+        )
+        self.clock_note = ""  # (Q291, RF) said after `why_not` where a record of Jen's own that names its change by the clock did not fit
+        self._read = None  # (Q291, A1-2) the one `read_config_proof` of this question: (cfg, times)
 
     def __call__(self):
         if not self.asked:
@@ -1518,7 +1876,121 @@ class _Witness:
         return self._answer
 
     def _nobody(self, why: str, why_not: str) -> None:
-        self.why, self.why_not = why, why_not
+        self.why, self.why_not = why, why_not + self.clock_note
+
+    def _status(self) -> dict | None:
+        """`_status`, or the same from the daemon's numbers that came with the file."""
+        if self.proved is None:
+            return _status(self.server, self.service)
+        return _commit_of((self.proved[1] or {}).get("daemon"))
+
+    def _host_read(self) -> tuple:
+        """`(cfg, times)` of Kea's file with the host's clock and the daemon's own numbers: the proof a caller already holds, or ONE read on the Kea host for this question."""
+        if self.proved is not None:
+            return self.proved
+        if self._read is None:
+            cfg, _sha, times = _host.read_config_proof(self.server, self.service, capture=False)
+            self._read = (cfg, times)
+        return self._read
+
+    def _vouched(self, held: dict) -> bool:
+        """(Q291, RF) Is the daemon's last commit the one `held` is the record of? By Kea's own numbers where the record has them: equal is the same commit, and anything else is another -
+        the record is then of a commit that is no longer the daemon's last and is taken away, once a SECOND reading has said the same (a record is never deleted on one reading). An answer
+        that does not come is never "the same". (A1-2) A record whose numbers the next start could have is believed only for the start it was made in (`_same_start`)."""
+        if not _names_a_commit(held):
+            return self._by_the_clock(held)
+        now = self._status()
+        if now is None:
+            return False
+        if _same_commit(held, now):
+            if "stat" in held and not self._same_statistic(held):
+                return False
+            return self._same_start(held) if _ambiguous(held) else True
+        if self.proved is None:
+            again = _status(self.server, self.service)
+            if again is not None and not _same_commit(held, again):
+                _forget_vouch(self.server, self.service)
+        return False
+
+    def _same_statistic(self, held: dict) -> bool:
+        """(Q291, the gate's H1) For the record of a reload, which also names its commit below the second: has Kea set that statistic since? Another commit within the reload's own second has
+        its number and not its time. The rule is the one of `_vouched`: the same is the same commit, another time is another commit and the record is taken away once a SECOND question
+        has said so too, and no answer is never "the same" and takes nothing away. A record of a set or of a start has no `stat` and is not asked. It is asked with a proof in hand as well:
+        no reading of the Kea host has it."""
+        stat = _stat_of(held.get("stat"))
+        if stat is None:
+            return False
+        seen = _stat_time(self.server, self.service, stat["name"])
+        if seen == stat["time"]:
+            return True
+        if seen is not None and self.proved is None:
+            again = _stat_time(self.server, self.service, stat["name"])
+            if again is not None and again != stat["time"]:
+                _forget_vouch(self.server, self.service)
+        return False
+
+    def _same_start(self, held: dict) -> bool:
+        """(Q291, A1-2) For a record `_ambiguous` names: did the daemon asked now start in the second the record says, by the Kea host's own clock? A record of a START without that second, or
+        one nobody can check now (no SSH host, a helper that does not say), is not believed; a record of a set or a reload made where nobody could read the start is believed by its numbers
+        (registered, CFG-017). Nothing is deleted here: a record that does not fit is of an earlier start, and the next record replaces it."""
+        started = held.get("started")
+        if not isinstance(started, int) or isinstance(started, bool):
+            return held.get("way") != "start"
+        if self.proved is None and not _has_ssh(self.server):
+            return False
+        _cfg, times = self._host_read()
+        seen = _started_of(self.service, times, held)
+        return seen is not None and abs(seen - started) <= START_SLACK_SECONDS
+
+    def _kea_has_an_entry_more(self, cfg: dict, host: str) -> bool:
+        """(Q291) One question more, asked after 7.4.3's own said that Kea runs this file: does Kea run an entry (an option, a subnet, a class) the file has none for? Then it was not this file Kea
+        started from, and the value Kea does not show is in no file: another program's `config-set` in the seconds after the start, or an older file put in this one's place with its old time kept. It
+        passed for "Kea started from this file", and the bytes Kea held were replaced by nothing with a success (real kea-dhcp4 3.0.5; so in 7.4.3). Entries only: a key Kea merely writes another
+        way is no reason to decline a change, and a restart ends what this names."""
+        more = only_running(self.server, self.service, cfg, self.running, entries=True)
+        if more:
+            self._nobody(
+                "set-since",
+                f"Kea on {host} runs what its file does not hold ({more[0]}), and the file therefore does not say what Kea holds",
+            )
+        return bool(more)
+
+    def _by_the_clock(self, held: dict) -> bool:
+        """(Q291, RF) A record with no numbers of Kea's own: 7.4.3's comparison, by Jen's clock, and 7.4.3's answer. Where it fits, the record is written again with the daemon's numbers,
+        provided they were the same before and after the comparison (the commit compared is then the commit named). A reading that says the daemon committed LATER than the record takes the
+        record away, as in 7.4.3 (QW: such a reading moves by up to a second, and a record that was kept was refused at one press and believed at the next: reader A1, row A1-1); one that
+        says EARLIER keeps it, and so does one whose answer came late (`PROMPT_ANSWER_SECONDS`: such a reading is later by the time the answer took, which was half of row RF). Either
+        way the refusal says what did not fit (`clock_note`), and says only what Jen can tell: a commit since, or two clocks that differ. A commit by another
+        program up to three seconds after Jen's set may be taken for Jen's here, as in 7.4.3 (registered, CFG-017); a record with Kea's numbers does not have that window."""
+        before = self._status() if self.proved is None else None
+        asked = _mono()
+        committed = self._committed()
+        prompt = _mono() - asked <= PROMPT_ANSWER_SECONDS
+        first = held.get("sent") if isinstance(held.get("sent"), (int, float)) else held["committed"]
+        if committed is None:
+            return False
+        if not (first - VOUCH_SLACK_SECONDS <= committed <= held["committed"] + VOUCH_SLACK_SECONDS):
+            host = self.server.get("name") or self.server.get("ssh_host") or "the host"
+            apart = round(committed - held["committed"])
+            self.clock_note = CLOCK_NOTE.format(host=host, apart=abs(apart), side="after" if apart > 0 else "before")
+            if committed - held["committed"] > VOUCH_SLACK_SECONDS and prompt and self.proved is None:
+                _forget_vouch(self.server, self.service)
+            return False
+        if before is not None and _same_commit(before, _status(self.server, self.service)):
+            way = str(held.get("way") or "set")
+            started = _started_now(self.server, self.service, before) if _ambiguous({"way": way, **before}) else None
+            if way != "start" or started is not None:
+                _store_vouch(
+                    self.server,
+                    self.service,
+                    self.digest,
+                    held["committed"],
+                    way,
+                    held.get("sent") if isinstance(held.get("sent"), (int, float)) else None,
+                    before,
+                    started,
+                )
+        return True
 
     def _committed(self) -> float | None:
         """`_committed_at`, or the same from the daemon's `reload` that came with the file."""
@@ -1534,38 +2006,29 @@ class _Witness:
         if sid is None or not self.digest or not isinstance(self.running, dict):
             return self._nobody("no-read", "the configuration Kea runs was not read together with its digest")
         held = stored_vouch(sid, self.service)
-        if held is not None and held.get("digest") == self.digest and isinstance(held.get("committed"), (int, float)):
-            committed = self._committed()
-            # (Q290, QZ; `pass/q290/O/GATE-3.md`, a real Kea behind a link that held its answer 5 s) Kea committed Jen's set between the moment it went out and the moment its answer was
-            # read. With the answer's moment alone, a set answered more than the slack late read as somebody else's commit, and every later change was refused until Kea restarted
-            first = held.get("sent") if isinstance(held.get("sent"), (int, float)) else held["committed"]
-            if (
-                committed is not None
-                and first - VOUCH_SLACK_SECONDS <= committed <= held["committed"] + VOUCH_SLACK_SECONDS
-            ):
-                self.how = str(held.get("way") or "set")
-                if not self.writes or not _has_ssh(self.server):
-                    return True
-                cfg, _sha = _host.read_config_versioned(self.server, self.service, capture=False)
-                if cfg is None:
-                    return self._nobody(
-                        "unreadable", f"the file on {host} could not be read (check the SSH connection)"
-                    )
-                said = _section(cfg, self.service)
-                self.file = said if isinstance(said, dict) else {}
+        # (Q290, QZ) a late answer to Jen's own set, and (Q290, QW) a reading that moved by a second, were two repairs of one fault: the commit was named by a clock. (Q291, RF) It is
+        # named by Kea's own numbers now (`_vouched`), which neither a late answer nor a clock moves.
+        if (
+            held is not None
+            and held.get("digest") == self.digest
+            and isinstance(held.get("committed"), (int, float))
+            and self._vouched(held)
+        ):
+            self.how = str(held.get("way") or "set")
+            if not self.writes or not _has_ssh(self.server):
                 return True
-            if committed is not None and committed - held["committed"] > VOUCH_SLACK_SECONDS:
-                # (Q290, QW; measured on Kea 3.0.5, 3.2.1 and 3.3.4, `pass/q290/O/GATE-2.md` item 3) the daemon has committed AFTER the set this record is of, so the record is of a
-                # commit that is no longer its last and can never be true again. `reload` is whole seconds, so "now less `reload`" moves by up to a second from one reading to the next:
-                # with the record kept, a change refused here was let through on a later press, and erased the value. The record goes at the first reading that says so. A reading EARLIER
-                # than the record is a slow answer to Jen's own set, refused and kept.
-                _forget_vouch(self.server, self.service)
+            if self._read is not None:
+                cfg = self._read[0]  # the file as `_same_start` has just read it
+            else:
+                cfg, _sha = _host.read_config_versioned(self.server, self.service, capture=False)
+            if cfg is None:
+                return self._nobody("unreadable", f"the file on {host} could not be read (check the SSH connection)")
+            said = _section(cfg, self.service)
+            self.file = said if isinstance(said, dict) else {}
+            return True
         if not _has_ssh(self.server):
             return self._nobody("no-ssh", "Jen has no SSH host for this server and cannot look in Kea's file")
-        if self.proved is None:
-            cfg, _sha, times = _host.read_config_proof(self.server, self.service, capture=False)
-        else:
-            cfg, times = self.proved
+        cfg, times = self._host_read()
         if cfg is None:
             return self._nobody("unreadable", f"the file on {host} could not be read (check the SSH connection)")
         said = _section(cfg, self.service)
@@ -1577,20 +2040,39 @@ class _Witness:
         mtime, now, uptime, since = (
             _int_or_none(v) for v in (times.get("mtime"), times.get("now"), daemon.get("uptime"), daemon.get("reload"))
         )
+        came = _came_to_be(times)
         if mtime is None or now is None or uptime is None or since is None or self.file is None:
             build = (
                 _host.CONFIG_LOADED6_MIN_HELPER_BUILD
                 if self.service == "dhcp6"
                 else _host.CONFIG_LOADED_MIN_HELPER_BUILD
             )
+            had = _int_or_none(times.get("helper_build"))
+            if had is not None and had >= build:
+                # (Q291, A1-5) a helper that is new enough and still did not say: Kea did not answer it, or answered an age below zero, which is what Kea counts after its host's clock
+                # was set back. "Update the helper" was a false lead there
+                return self._nobody(
+                    "no-clock",
+                    f"the Kea host's helper on {host} could not say when Kea started (Kea did not answer it, or the clock of that host was set back since Kea last took a configuration), "
+                    "so Jen cannot tell whether Kea runs its file" + _file_ahead(self.server, self.service, came, now),
+                )
+            self.old_helper = True
             return self._nobody(
                 "no-clock",
                 f"the Kea host's helper on {host} did not say when Kea started (that needs helper build {build}), so Jen cannot tell whether Kea runs its file",
             )
-        if mtime > now - uptime:
+        if mtime <= now - uptime < came:
+            # (Q291, E19) an older copy put in the file's place with its old time, or the owner or the mode changed and nothing else: nobody can tell which
             return self._nobody(
                 "written-since",
-                f"Kea on {host} has not started from its file since that file was last written, and the file therefore does not say what Kea holds",
+                f"Kea's file on {host} was replaced, or its owner or mode was changed, at {_utc(came)}, after Kea started, and the file therefore does not say what Kea holds",
+            )
+        if came > now - uptime and not _started_after_the_file(times):
+            return self._nobody(
+                "written-since",
+                f"Kea on {host} has not started from its file since that file was last written, and the file therefore does not say what Kea holds"
+                + _file_ahead(self.server, self.service, came, now)
+                + _old_helper_note(host, times, now - since - mtime, self.running, self.service),
             )
         if uptime - since > BOOT_COMMIT_SECONDS:
             return self._nobody(
@@ -1603,14 +2085,245 @@ class _Witness:
                 "set-since",
                 f"Kea on {host} does not run what its file says, and the file therefore does not say what Kea holds",
             )
+        if self._kea_has_an_entry_more(cfg, host):
+            return None
         self.how = "start"
         section = _section(self.running, self.service)
         if self.proved is None and not _opts.losses(section, section, _family(self.service), lambda: said):
-            # the file the daemon started from has no bytes anywhere the daemon shows none: recorded, so that a `config-write` (the switch's, a change's) does not take the witness away
-            committed = _committed_at(self.server, self.service)
-            if committed is not None:
-                _store_vouch(self.server, self.service, self.digest, committed, "start")
+            # the file the daemon started from has no bytes anywhere the daemon shows none: recorded, so that a `config-write` (the switch's, a change's) does not take the witness away.
+            # (Q291, RF) The commit is named by the numbers that came WITH the file: the reading this proof was made of
+            # (A1-2) and by the second the daemon started, by the same reading: inside a container the next start has the same numbers
+            status = _commit_of(daemon)
+            if status is not None:
+                _store_vouch(
+                    self.server,
+                    self.service,
+                    self.digest,
+                    _now() - status["reload"],
+                    "start",
+                    None,
+                    status,
+                    now - uptime,
+                )
         return self.file
+
+
+#: (Q291, RF; reader A1, rows A1-6 and A1-7) said after the reason nobody knows, where a record of Jen's own that names its change by the clock did not fit. It says what Jen read and the
+#: two things that can be behind it, and gives no instruction of its own: the sentence it follows names the way out
+CLOCK_NOTE = (
+    " (Jen's record of its own last change here names that change by the clock, and it does not fit: by the clock of Jen's host and Kea's own count on {host}, "
+    "Kea last took a configuration {apart} s {side} it. Either Kea has taken a configuration since, by a reload, a restart or another program, or the clock of Jen's host and the clock "
+    "of the Kea host differ; Jen cannot tell which)"
+)
+
+
+def reload_made(args) -> dict | None:
+    """(Q291, RE) What the one who MADE a reload read of it right after it: `{"pid", "commit", "stat"}` from the numbers of ONE `status-get` (`_commit_of`) and the time of ONE statistic Kea sets
+    at every commit (`_stat_of`), or None where either is missing. `args` are Jen's own reading or the `commit` the Kea host's helper keeps beside `restored_at` (build 28), which also has
+    the host's `now` and so the second the daemon `started`. A helper that made the reload and cannot say it was the only configuration Kea took says `"author": false` instead of the
+    statistic, and so does this: `note_the_reload` then records the file and never the commit."""
+    status = _commit_of(args)
+    if status is None:
+        return None
+    made, now = {"pid": status["pid"], "commit": status["commit"]}, _int_or_none(args.get("now"))
+    stat = _stat_of(args.get("stat"))
+    if stat is not None:
+        made["stat"] = stat
+    elif "stat" not in args and args.get("author") is False:
+        made["author"] = False
+    else:
+        return None
+    if now is not None:
+        made["started"] = now - status["uptime"]
+    return made
+
+
+def reload_made_now(server: dict, service: str) -> dict | None:
+    """(Q291, RE; E15) `reload_made` of a `config-reload` of Jen's that Kea has answered 0 a moment ago: ONE `status-get` on the same API, and nobody's name on it. No log can be read over the API,
+    so a configuration another program gave Kea before this question cannot be told from the reload: with a value Kea does not report, 5 of 40 were lost at once after the reload for as long
+    as Jen vouched here. An answer that does not come is not asked for again: a later one may be of a later commit."""
+    status = _status(server, service)
+    return None if status is None else reload_made({**status, "author": False})
+
+
+def note_the_reload(server: dict | None, service: str, made: dict | None = None) -> bool:
+    """(Q291, RE) Called after a reload of Kea's file that investigation logging caused, on a server whose changes go over the API: the daemon has just taken its file, so what the file says
+    is what the daemon holds. Where the file has no value anywhere the daemon shows none, that commit is recorded (a vouch, way `reload`), and the next change over the API is not refused
+    for a reload of Jen's own making.
+
+    WHICH commit that is, only the one who made the reload can say, and `made` is what it read right after it, on the channel it made it on (`reload_made`): Jen itself for its own
+    `config-reload` (which it can never sign: `reload_made_now`), the Kea host's helper for the host's reload. The reading of the Kea host made here must show that SAME commit, by Kea's own
+    numbers and exactly, and Kea, asked after that reading, must not have set the statistic `made` names since (a commit's number is a whole second; the statistic's time is not). Without
+    `made` (a helper before build 28, an answer that did not come, a daemon that ran the file already) nothing is recorded. (Until the gate's H1 the reload was named by its age: "no older
+    than Jen's request". The reading comes over SSH, seconds later; another program's `config-set` in those seconds is younger still, its commit was recorded as the reload, and the bytes it
+    had brought were erased by Jen's next change: 8 of 8 on real Kea, `pass/q291/O/GATE.md`.)
+
+    Recorded only when everything else says the commit is a load of this file too: the daemon's numbers came with the file (one read on the Kea host), the file is not newer than that
+    commit by more than the second the two readings can differ by (the helper writes the file and reloads at once, and it rounds the file's time UP: A1-8), and the file is what the daemon
+    shows. It refuses nothing and never raises past its caller's guard; True when the commit was recorded (the vouch).
+
+    Two records come of it. That the daemon has LOADED this file (`_store_loaded`, read by `file_proof`), whatever options it holds; and, where the file has no value anywhere the daemon
+    shows none, the vouch.
+
+    `made` with `"author": False` (E11: the Kea host's helper made the reload and cannot count what Kea took since: a daemon that logs to no file, or above INFO; E15: every reload of Jen's own)
+    brings the FIRST record only. That one is true whoever made the last commit: the file was written, the daemon told to read it, and it took it, so an edit "the daemon has not loaded" is not what
+    the file is. What `file_proof` lets through on it is what it lets through on a file older than the last load: it asks the daemon again, and a file that says anything else than the daemon
+    shows is refused. An option the daemon shows with no value is not its question but the witness's (`_Witness`), which finds no vouch and refuses."""
+    server = server or {}
+    if server.get("id") is None or service not in SERVICE_KEY or not _has_ssh(server):
+        return False
+    if not made or not _names_a_commit(made):
+        return False
+    known = _stat_of(made.get("stat")) is not None
+    if not known and made.get("author") is not False:
+        return False
+    running, digest, _why = _get(server, service)
+    if running is None or not digest:
+        return False
+    for _reading in range(2):
+        cfg, sha, times = _host.read_config_proof(server, service, capture=False)
+        times = times or {}
+        if service == "dhcp6" and not _host.helper_reads_dhcp6_clock(times.get("helper_build")):
+            return False
+        status = _commit_of(times.get("daemon"))
+        mtime, now = _came_to_be(times), _int_or_none(times.get("now"))
+        said = _section(cfg, service) if cfg is not None else None
+        if status is None or mtime is None or now is None or not isinstance(said, dict) or not sha:
+            return False
+        committed = now - status["reload"]  # by the Kea host's clock
+        if mtime != committed + 2:
+            break  # (the helper reads its clock BEFORE it asks Kea: where the second turned between the two, the commit reads a second early. One more reading)
+    if not _same_commit(made, status):
+        return False
+    started = now - status["uptime"]
+    if (
+        _ambiguous({"way": "reload", **status})
+        and "started" in made
+        and abs(made["started"] - started) > START_SLACK_SECONDS
+    ):
+        return False  # (A1-2) inside a container the next start can have these very numbers: the host's record is then of the start before
+    if mtime > committed + 1:
+        return False
+    if not file_in_daemon(_as_reported(cfg, running, service), running, service):
+        return False
+    if known and _stat_time(server, service, made["stat"]["name"]) != made["stat"]["time"]:
+        return False  # asked LAST: every reading above is then of the commit `made` names
+    _store_loaded(server, service, sha, status, started)
+    if not known:
+        return False
+    section = _section(running, service)
+    if _opts.losses(section, section, _family(service), lambda: said):
+        return False
+    return _store_vouch(
+        server,
+        service,
+        digest,
+        _now() - status["reload"],
+        "reload",
+        None,
+        status,
+        started if _ambiguous({"way": "reload", **status}) else None,
+        made["stat"],
+    )
+
+
+#: (Q291, B1-4) said, in brackets, where the file's time lies ahead of the clock of its own host (that clock was set back after the file was written): no restart of Kea is "after" it then, so
+#: the restart the sentence around it names does not help before the file has a time of today's clock
+FILE_AHEAD = " (that file's time lies ahead of the clock on {host}, which was set back since: run `sudo touch {path}` there first, then restart Kea)"
+
+
+def _file_ahead(server: dict, service: str, written: int | None, now: int | None) -> str:
+    """`FILE_AHEAD`, or "". A file written a moment ago reads up to a second ahead (its time is rounded up), and that is not it."""
+    if written is None or now is None or written <= now + 1:
+        return ""
+    return FILE_AHEAD.format(host=_name(server), path=_host._conf_path(server, service))
+
+
+#: (Q291, the gate's H1) said, in brackets, where a refusal looks like the end of a session of investigation logging on a Kea host whose helper does not say which commit its reload was:
+#: Jen then records nothing, and the refusal is 7.4.3's. The way out is the one the sentence around it names (restart Kea); this says how the next session ends without it
+OLD_HELPER_NOTE = (
+    " (a session of investigation logging can end this way while the helper on {host} is older than build {build}: press Update helper on the row of that host as well, under "
+    'Settings → Kea, card "SSH to the Kea server", which lets Jen record the reload the next time)'
+)
+
+
+def _old_helper_note(host: str, times: dict | None, apart: int, running: dict | None, service: str) -> str:
+    """`OLD_HELPER_NOTE`, or "" for a helper that says which commit its reload was. `apart` is the second of the daemon's last load less the second the file was written: the Kea host writes the
+    file and reloads Kea at once, so anything else than about the same second is not the end of a session and is not called one; and neither is a session that is still on (the running configuration has its marker)."""
+    build = (times or {}).get("helper_build")
+    if (
+        _host.helper_names_its_reload(build)
+        or not -1 <= apart <= 3
+        or _edit.investigation_marker(running or {}, service)
+    ):
+        return ""
+    return OLD_HELPER_NOTE.format(host=host, build=_host.RELOAD_COMMIT_MIN_HELPER_BUILD)
+
+
+#: (Q291, RE; E18) the refusal of a turn-on of investigation logging: the reload it ends with would end a value that is in no file, or put the file's value in the place of another one. The
+#: endings are for the places where Kea's file has no value, for those where it has one, for a server that has both, and for a file Jen could not read
+RELOAD_SENTENCE = (
+    "Kea on {name} reports {what} with no value over its API, and it answers the same for an option that has none and for one whose bytes it does not report; {why_not}. "
+    "{act} makes Kea read its file again, "
+)
+RELOAD_NONE = (
+    "and its file has no value there: a value that only the running Kea holds would end, so nothing was written. "
+    "If no value is meant to be there, restart Kea on that host once (a value that is in no file ends with it) and {again}; "
+    "if one is, write it into Kea's file on that host first, and then restart Kea"
+)
+RELOAD_HELD = (
+    "and its file has a value there: the one the running Kea holds may be another, and the reload would put the file's in its place, so nothing was written. "
+    "If the file's value is the one you want, restart Kea on that host once and {again}; "
+    "if the running one is, write it into Kea's file on that host first, and then restart Kea"
+)
+RELOAD_UNREAD = (
+    "and Jen does not know what its file says there: a value that only the running Kea holds could end, so nothing was written. "
+    "Jen can tell once it can read Kea's file on that host; then {again}"
+)
+RELOAD_BOTH = (
+    "and its file has no value for {none}, and has one for {held}: a value that only the running Kea holds would end, and one that differs from the file's would be replaced by it, "
+    "so nothing was written. Make Kea's file on that host say what you want at each of these places (no value where none is meant to be), restart Kea there once, and {again}"
+)
+#: what makes Kea read its file, and what the operator does again once the way out is gone: the turn-on of investigation logging, and the rotation of Jen's Kea CA (INV-016)
+TURNING_ON = {"act": "Turning investigation logging on", "again": "turn logging on again"}
+ROTATING = {"act": "The restart of a CA rotation", "again": "rotate again"}
+
+
+def reload_refusal(
+    server: dict, service: str, running: dict | None, digest: str | None, words: dict = TURNING_ON
+) -> str:
+    """(Q291, RE; CFG-017) "" or the sentence for a `config-reload` Jen is about to cause on a server whose changes go over the API (the turn-on of investigation logging, the one write that may
+    always be declined): the daemon shows an option with no value at a place where nobody knows what it holds (`_Witness`). The reload makes the daemon hold what its FILE says there. Where the file
+    has no value, a value only the running daemon holds would be ended - as 7.4.3 did, with "investigation logging on" and no word of it. (E18) Where the file HAS one, the running value may be
+    another (a `config-set` by another program with no `config-write`), and the reload would put the file's in its place, with the same success line. Where the witness knows, the running value
+    is the file's and the reload changes nothing. Asked by `api_daemon_differs` with `must_answer` and by nothing else (`words`: whose act it is, in the sentence): turning logging OFF, the sweep and the Kea host's own timer are never asked
+    (DEBUG 55 must always come off)."""
+    witness = _Witness(server, service, running, digest, writes=False)
+    unknown = [x for x in _losses(service, running, running, witness) if x.why == "unknown"]
+    if not unknown:
+        return ""
+    said = _opts.said_by(witness.file, _section(running, service), unknown, _family(service))
+    # a place the file has no entry for (None) has no value in it
+    held = [x for x in unknown if said.get((x.where, x.code)) is True]
+    none = [x for x in unknown if x not in held]
+
+    def named(lost):
+        return _opts.lost_words(lost, every=True)
+
+    if witness.file is None:
+        ending = RELOAD_UNREAD.format(**words)
+    elif held and none:
+        ending = RELOAD_BOTH.format(none=named(none), held=named(held), **words)
+    else:
+        ending = (RELOAD_HELD if held else RELOAD_NONE).format(**words)
+    sentence = RELOAD_SENTENCE.format(
+        name=_name(server),
+        what=named(unknown),
+        act=words["act"],
+        why_not=witness.why_not or "nobody knows what the running Kea holds there",
+    )
+    sentence += ending
+    return sentence + _session_words(service, running, sentence, ".")
 
 
 def note_the_start(server: dict | None, service: str, running: dict | None, digest: str | None) -> None:
@@ -1772,8 +2485,21 @@ def unreported_guard(
     if prior:
         # (Q290, QA) the way out is chosen by the places the RUNNING configuration has: deleting one of two is refused over the other, whatever the candidate still sends
         several = len([x for x in _lost(service, running, running, file) if x.prior]) > 1
-        return f"{_prior_sentence(prior, file)} {_prior_way(service, candidate, prior, file, several=several)}"
+        said = f"{_prior_sentence(prior, file)} {_prior_way(service, candidate, prior, file, several=several)}"
+        return said + _session_words(service, running, said)
     return _brought_sentence(service, candidate, lost, server)
+
+
+#: (Q291, E15) said last where a refusal names a restart of Kea and investigation logging is on for that daemon: measured on Kea 3.0.5 and 3.2.1, a restart in the middle of a session leaves it at
+#: DEBUG (the file it starts from has the session's logger), and the turn-off and the Kea host's own restore end it as before
+SESSION_STAYS = " Investigation logging is on for this Kea: a restart does not end it, because Kea's file has it on, and it still ends when you turn it off or at its time."
+
+
+def _session_words(service: str, running: dict | None, said: str, before: str = "") -> str:
+    """`SESSION_STAYS` after `before`, or "": the refusal `said` names no restart, or the running configuration carries no session."""
+    if "restart" not in said.lower() or not _edit.investigation_marker(running or {}, service):
+        return ""
+    return before + SESSION_STAYS
 
 
 def unreported_words(service: str, running: dict | None, server: dict | None = None) -> str:
@@ -1819,6 +2545,9 @@ def _prior_way(service: str, candidate: dict | None, prior: list, file, *, sever
     in_file_mode = ssh and mode == "file"  # the switch to Live API asks
     read_only = mode == "off"
     held = any(x.why == "held" for x in prior)
+    if any(x.with_subs for x in prior):
+        # (Q291, RJ; A1-3) beside its own sub-options the option is never deleted on a page, whether the file's bytes are known or nobody knows
+        return SUBS_HELD if held else _with_subs_way(service, candidate, prior, file, ssh)
     if several or len(prior) > 1:
         if in_file_mode:
             return "Save or delete them on the Options page first."
@@ -1856,11 +2585,40 @@ def _prior_way(service: str, candidate: dict | None, prior: list, file, *, sever
         return f"{way}, or switch this server to File over SSH on its Write mode card."
     if ssh and file.why == "unreadable":
         return f"{way}, or try again when the file can be read."
-    if ssh and file.why == "no-clock":
+    if ssh and file.why == "no-clock" and file.old_helper:
         return f"{way}, or update the helper on that host (Settings, Kea, SSH) and restart Kea there, which then runs what its file says.{_file_words(service, candidate, prior, file)}"
     if ssh:
         return f"{way}, or restart Kea on that host, which then runs what its file says.{_file_words(service, candidate, prior, file)}"
     return f"{way}, or give this server an SSH host under Settings, Kea, so that Jen can look in the file."
+
+
+#: (Q291, RJ) said first where an option shows no value beside its own sub-options: the sub-options are not in question, and deleting the option stops them as well
+SUBS_STAY = "The sub-options beside it are reported and are not in question."
+#: (Q291, RJ) the way that keeps such a layout: after a restart Kea holds what its file says, and Jen reads the file
+SUBS_RESTART = "Restart Kea on that host, which then runs what its file says, and try again."
+SUBS_NO_SSH = (
+    "Give this server an SSH host under Settings, Kea, so that Jen can look in the file (its Write mode card then asks for the readiness check again), "
+    "then restart Kea on that host and try again (a value that is in no file ends with the restart). Deleting that option on the Options page is not a way here: its sub-options would no longer be sent."
+)
+#: (Q291, A1-3) the file the daemon runs HAS bytes beside the sub-options: no change over the API can keep them, and a page's delete would stop the sub-options
+SUBS_HELD = (
+    "Such a server belongs on File over SSH (its Write mode card): no change over the API can keep those bytes. If they are not needed, take them out of that option in Kea's file "
+    "on that host and restart Kea. Deleting that option on the Options page is not a way here: its sub-options would no longer be sent."
+)
+
+
+def _with_subs_way(service: str, candidate: dict | None, prior: list, file, ssh: bool) -> str:
+    """(Q291, RJ) `_prior_way` where nobody knows what the daemon holds and one of the places also has sub-options of the option (the layout Kea documents for vendor options: PXE, a controller
+    address). Kea serves the option's own bytes and the sub-options together, so the sub-options explain nothing, and the layout is one the Options page cannot write again: deleting the option
+    is therefore never the way. A restart is: Kea then holds what its file says, which Jen reads (`_Witness`, the start). True for one such place and for several, in any write mode."""
+    if not ssh:
+        return f"{SUBS_STAY} {SUBS_NO_SSH}"
+    if file.why == "unreadable":
+        return f"{SUBS_STAY} Try again when the file can be read."
+    words = _file_words(service, candidate, prior, file)
+    if file.why == "no-clock" and file.old_helper:
+        return f"{SUBS_STAY} Update the helper on that host (Settings, Kea, SSH), restart Kea there, which then runs what its file says, and try again.{words}"
+    return f"{SUBS_STAY} {SUBS_RESTART}{words}"
 
 
 def _read_only_way(x, held: bool, may_save: bool) -> str:
@@ -2069,7 +2827,7 @@ def file_once_settled(server: dict, service: str, live: dict, *, sends: bool) ->
     written = f"the file on {host} was written at {_utc(proof['mtime'])}"
     if cfg is None or not file_in_daemon(_as_reported(cfg, live, service), live, service):
         return dict(proof, why=f"{written} and does not say what the daemon runs")
-    if sends or proof["mtime"] <= proof["loaded_at"]:
+    if sends or proof["loaded_since"]:
         return dict(proof, ok=True, how="loaded", why="")
     return dict(
         proof,
@@ -2717,13 +3475,19 @@ def _set_until_answered(server: dict, service: str, document: dict, expect_hash:
                 return dict(
                     reply, stopped="unread" if seen is None else "changed", seen_hash=seen, expect_hash=expect_hash
                 )
-        sent = _now()  # (Q290, QZ) of THIS attempt: the one Kea answers is the one it committed last
+        sent, sent_mono = (
+            _now(),
+            _mono(),
+        )  # (Q290, QZ) of THIS attempt: the one Kea answers is the one it committed last
         reply = _cmd(server, service, "config-set", body)
         if _answered(reply):
             break
     if _ok(reply):
         # (Q290, PN) the daemon holds this document and nothing besides
-        _vouch_the_set(server, service, document, reply, sent)
+        _vouch_the_set(server, service, document, reply, sent, sent_mono)
+    elif _answered(reply):
+        # (Q291) a refusal repeats what it refuses, a password too: taken out here, once, for every sentence, record and notice made of it
+        reply = dict(reply, text=without_values(reply.get("text"), document))
     return reply
 
 
@@ -3302,7 +4066,7 @@ def apply(
         file_cfg, raw_sha = _host.read_config_versioned(server, service, capture=False)
         if file_cfg is None and not unwritten:
             # (Q217 AB8) the daemon proved the write (its digest is the set's); a file that cannot be READ BACK is not a difference - a write's own guards decide
-            note = f"the file on {_name(server)} could not be read back; Config history carries what the daemon runs"
+            note = FILE_NOT_READ_BACK.format(host=_name(server))
             raw_sha = None
         elif (
             file_cfg is None
@@ -3370,9 +4134,16 @@ def record_daemon_after_file_change(server: dict, service: str, summary: str, so
     )
 
 
-def api_daemon_differs(server: dict, service: str, restore: bool = False, must_answer: bool = False) -> str:
+def api_daemon_differs(
+    server: dict,
+    service: str,
+    restore: bool = False,
+    must_answer: bool = False,
+    proved: dict | None = None,
+    words: dict = TURNING_ON,
+) -> str:
     """The choke point's question for a FILE-path write onto a server whose transport is `api` (Q212, BB2 e): does the file the writer is about to replace carry what the daemon runs? A sentence
-    naming both digests when BOTH answered and differ - the next logging toggle would otherwise erase an `unverified` apply or a hand `config-set` - else "". A file or a daemon that cannot be read
+    naming the places when BOTH answered and differ - the next logging toggle would otherwise erase an `unverified` apply or a hand `config-set` - else "". A file or a daemon that cannot be read
     is not a difference (the write's own guards decide), so a host whose daemon is down can still be put back - UNLESS a change is pending for it (below): a pending change needs
     the daemon's answer to settle, so with one on record and the daemon silent the write is refused (Q230, AP13).
 
@@ -3391,7 +4162,19 @@ def api_daemon_differs(server: dict, service: str, restore: bool = False, must_a
     operator's way out of a refusal today is Settle it now, or a restore over the API.
 
     (Q236, AU3) `must_answer=True` is the turn-on of investigation logging (INV-016): the one write that may always be declined. A daemon that cannot be read is then a
-    refusal and not "no difference" - the reload that follows that write would take out of the daemon whatever its file lacks, and nobody could say there was nothing."""
+    refusal and not "no difference" - the reload that follows that write would take out of the daemon whatever its file lacks, and nobody could say there was nothing.
+
+    (Q291, E26) Two questions, in this order. The OLDER one decides as it did in 7.4.3: the digest Jen last recorded, and the file's times with what the daemon runs (`file_proof`). Only after it
+    comes the comparison (`only_running`), which never permits anything: it asks whether the running daemon has something its file does not hold, because a page view records what the daemon runs as the
+    newest row, and Jen's own last rendering is a proof of the file and not of the daemon (reader B1, real Kea: a whole subnet ended with "logging on"; so in 7.4.3 and before). Where it sees no
+    difference the act goes on as it did in 7.4.3. A refusal whose only ground is one of the two comparisons has a way out that is always true: `proved["asks"]` holds the places and the token of a
+    box a superadmin may tick, and with `proved["consent"]` equal to that token the act goes on and `proved["ended"]` has the places, for the audit row. An edit the daemon has not loaded has none:
+    a restart of Kea is its way out, and the sentence says so.
+
+    (Q291, E20) `proved` is the turn-on's too: where the file is not refused here, it is given the file's `document` and the daemon's `status` of that one reading, for `note_the_put_back`, and
+    the `digest` of what was compared, for `moved_since`.
+
+    (Q291) `must_answer` and `proved` are the rotation of Jen's Kea CA too (`words`: ROTATING): it restarts Kea with no write of its file, and can be declined as a turn-on can."""
     if declared_transport(server, service) != "api" or service not in SERVICE_KEY:
         return ""
     if not restore:
@@ -3415,22 +4198,159 @@ def api_daemon_differs(server: dict, service: str, restore: bool = False, must_a
     except Exception as e:  # a history read never decides this question: containment below is the fallback
         logger.warning("kea_api_config: api_daemon_differs could not read the history of %s: %s", sid, type(e).__name__)
         last, in_flight = None, False
-    if not in_flight and last is not None and last.get("sha256") and last["sha256"] != digest:
+    refusal = ground = ""
+    # (Q291, E26) neither the digest nor the file's times are asked of a CA rotation: 7.4.3 asked a rotation nothing, and right after Jen's own form set up the https socket (Kea answers at another
+    # address then, so nothing is on record, and a host that gives no exact start time cannot show that Kea has read that edit) it would be refused on a server where nothing would end. What the
+    # restart would end is asked below, as of a turn-on
+    rotates = words is ROTATING
+    recorded = last if not rotates else None
+    if not in_flight and recorded is not None and recorded.get("sha256") and recorded["sha256"] != digest:
         # (Q216 AA - the blind spot) a hand `config-set` of a key the FILE omits (one of the 45 defaults `config-get` writes out) is invisible to containment; the DIGEST of the last configuration Jen
         # recorded for this daemon is the check, and containment is the fallback for a server with no `kea` row yet (docs/ARCHITECTURE.md 3.17 says that is its limit)
-        return (
-            f"the daemon on {_name(server)} runs a configuration that is not the one Jen last recorded for it (the daemon {digest[:12]}, Jen's record {str(last['sha256'])[:12]}); "
+        refusal = (
+            f"the daemon on {_name(server)} runs a configuration that is not the one Jen last recorded for it (the daemon {digest[:12]}, Jen's record {str(recorded['sha256'])[:12]}); "
             "restore or resolve it from Config history first"
         )
+        ground = ENDS_NOT_RECORDED
+        if not must_answer:
+            return refusal
+    seen: dict = {}
     proof = file_proof(
-        server, service, capture=False
+        server, service, capture=False, seen=seen
     )  # (Q219, Decided 16) the daemon's own clock, not a model of its defaults
-    if proof["how"] != "none":
-        return ""  # a file that cannot be read is not a difference either: the write's own guards decide
-    return (
-        f"the daemon on {_name(server)} runs a configuration its file does not carry ({proof['why']}; the daemon {digest[:12]}, the file {str(proof['sha256'] or 'unknown')[:12]}); "
-        "restore or resolve it from Config history first"
+    if proof["how"] == "none" and not refusal and not rotates:
+        ground = ENDS_NOT_THE_SAME
+        refusal = (
+            f"the daemon on {_name(server)} runs a configuration its file does not carry ({proof['why']}; the daemon {digest[:12]}, the file {str(proof['sha256'] or 'unknown')[:12]}); "
+            "restore or resolve it from Config history first"
+        )
+    if proved is not None:
+        # of a file nobody proved there is no document, with the box ticked too: `note_the_put_back` would record that Kea has loaded it
+        document = "" if proof["how"] == "none" else proof["document"]
+        proved.update(document=document, status=proof["status"], digest=digest)
+    if "file" not in seen:
+        # a file that cannot be read is not a difference either: the write's own guards decide. A turn-on is declined: what the reload would end could not be asked
+        if must_answer and not refusal and proof["how"] == "unreadable":
+            return f"{proof['why']}; nothing was written"
+        return refusal
+    if proof["how"] == "none" and not rotates and not (must_answer and proof["loaded_since"]):
+        return refusal  # an edit the daemon has not loaded, or a file nobody can place in time: the way out is in the sentence
+    # (Q291, RE) the act ends with Kea reading that file: what would that end?
+    unreported = reload_refusal(server, service, live, digest, words) if must_answer else ""
+    if unreported and not refusal:
+        return unreported
+    places = [] if restore else only_running(server, service, seen["file"], live)
+    if not refusal and not places:
+        return ""
+    way = _the_way_to_keep_it(last, digest, proof["how"] != "none")
+    if not must_answer:
+        # the forms of the control sockets have no box to tick, so they are refused only where what Kea runs can be kept; else they go on as in 7.4.3
+        if not way:
+            logger.warning("kea_api_config: only the running Kea on %s has: %s", _name(server), "; ".join(places))
+            return ""
+        return (
+            ENDS_SENTENCE.format(
+                name=_name(server), places=_places_in_words(places), act="The restart that ends this change"
+            )
+            + way
+        )
+    if unreported:
+        return f"{refusal}. {unreported}"
+    token = ends_token(server, service, digest, proof["document"], places)
+    if proved is not None and proved.get("consent") == token:
+        proved["ended"] = places
+        return ""
+    if proved is not None:
+        proved["asks"] = {"places": places, "token": token}
+    head = (
+        ENDS_SENTENCE.format(name=_name(server), places=_places_in_words(places), act=words["act"])
+        if places
+        else ENDS_NOTHING_NAMED.format(why=ground.format(name=_name(server)), act=words["act"])
     )
+    return head + ENDS_TICK.format(**words) + way
+
+
+#: (Q291, E26; INV-016) what the running Kea has and its file does not hold, and that Jen's act would end it: names of places only, never a value
+ENDS_SENTENCE = "Kea on {name} runs what its file does not hold: {places}. {act} makes Kea read its file, which ends them, so nothing was written"
+ENDS_NOT_RECORDED = "Kea on {name} runs a configuration that is not the one Jen last recorded for it"
+ENDS_NOT_THE_SAME = "What Kea on {name} runs is not what its file says, as far as Jen can compare the two"
+ENDS_NOTHING_NAMED = "{why}. Jen finds nothing in it that Kea's file does not hold, and cannot be sure of that. {act} makes Kea read its file, so nothing was written"
+ENDS_TICK = ". To go on all the same, a superadmin ticks the box that says so and can {again}"
+ENDS_KEEP = (
+    ". To keep what Kea runs, restore {revision} on Servers \u2192 Config history first: Kea then writes it to its file"
+)
+ENDS_CONSENT = "Kea runs these and its file does not hold them. {act} makes Kea read its file, which ends them"
+ENDS_CONSENT_NOTHING = (
+    "Kea runs a configuration Jen has not recorded. {act} makes Kea read its file, which ends whatever is not in it"
+)
+ENDS_STALE = (
+    "What only the running Kea has is not what the box showed when it was ticked, so nothing was written; read it again"
+)
+ENDS_FIELD = "ends_only_running"
+ENDS_PLACES = 12
+
+
+def _places_in_words(places: list, most: int = ENDS_PLACES) -> str:
+    more = len(places) - most
+    return "; ".join(places[:most]) + (f"; and {more} more" if more > 0 else "")
+
+
+def _the_way_to_keep_it(last: dict | None, digest: str | None, takes_it: bool) -> str:
+    """The second way out, or "" where it is not true: the newest revision is what Kea runs now, and a restore of it is taken (`takes_it`: the restore's own first question, the proof of the file,
+    holds, and no value is one Kea does not report)."""
+    if not takes_it or last is None or last.get("sha256") != digest or last.get("id") is None:
+        return ""
+    return ENDS_KEEP.format(revision=f"revision #{last['id']}")
+
+
+def ends_box(asks: dict, words: dict, most: int = ENDS_PLACES) -> dict:
+    """The box of one refusal (`proved["asks"]`) for a page: its sentence, the names of the places (`most` of them, and how many more) and the token it posts."""
+    places = asks["places"]
+    return {
+        "text": (ENDS_CONSENT if places else ENDS_CONSENT_NOTHING).format(act=words["act"]),
+        "places": _places_in_words(places, most),
+        "token": asks["token"],
+    }
+
+
+def ends_audit(places: list) -> str:
+    """What the audit row of an act that went on with the box ticked says: the places, by name."""
+    return f"ticked: ends what only the running Kea had ({_places_in_words(places) or 'nothing Jen can name'})"
+
+
+def ends_token(server: dict, service: str, digest: str | None, document: str, places: list) -> str:
+    """What the box posts: it stands for exactly these places, of exactly this running configuration and this file. Anything that moved makes it another (`replace_token`'s pattern)."""
+    said = json.dumps([str(server.get("id")), service, digest, document, places], sort_keys=True)
+    return hashlib.sha256(said.encode("utf-8")).hexdigest()
+
+
+#: (Q291, B1-7) said by a turn-on of investigation logging that stopped at its last question before the reload; the caller has put the file back
+MOVED_SINCE = (
+    "Another program gave Kea on {name} a configuration while Jen was turning logging on, after Jen had compared what Kea runs with its file. Reading the file now would end that change, "
+    "so Kea was not told to read it, and Jen puts the file back."
+)
+MOVED_UNKNOWN = (
+    "Kea on {name} did not answer whether its configuration is still the one Jen compared with its file, so it was not told to read the file, and Jen puts the file back. "
+    "Turn logging on again when Kea's API answers."
+)
+
+
+def moved_since(server: dict, service: str, proved: dict | None) -> str:
+    """(Q291, B1-7; INV-016) The LAST question before the reload of a turn-on: is what the daemon runs still what `api_daemon_differs` compared with the file? "" or the sentence. Between that
+    comparison and the reload Jen writes the file and arms the Kea host, three or four SSH round trips; a `config-set` of another program in those seconds was ended by the reload with
+    "investigation logging on" (reader B1, real Kea; so in 7.4.3 and before). The digest names everything Kea reports, a hook's `subnet4-add` too; Kea's own number of its last commit names a
+    `config-set` that brought only what Kea does not report. What is left is the moment between this answer and the reload, and a second such commit within the whole second of the one before.
+    `proved` is empty for a server whose changes go over SSH, which is asked nothing (its running configuration is its file's, or a restart's away from it)."""
+    if not (proved or {}).get("digest"):
+        return ""
+    held = proved.get("status")
+    now = _hash_again(server, service)
+    status = _status(server, service) if held else None
+    if now is None or (held and status is None):
+        return MOVED_UNKNOWN.format(name=_name(server))
+    if now != proved["digest"] or (held and not _same_commit(held, status)):
+        return MOVED_SINCE.format(name=_name(server))
+    return ""
 
 
 # ── the stored probe: the facts are the gate (Q212, BB3 c/d) ──────────────────────────────────────────────────────────────
@@ -3607,7 +4527,11 @@ def consent_gap(name: str, facts: dict | None, consents, *, has_ssh: bool, stric
         from jen.services import write_mode as _words  # (Q223, AH4) the box is named by the label the card prints
 
         return (
-            f"{name}: the file on the host carries a configuration the daemon is not running - restart Kea first, or tick '{_words.CONSENT_TEXTS['discard_file_edit']}' (the switch makes the file the daemon's configuration)",
+            # (Q291, B2-F11; measured) a restart ends it for an edit Kea has not loaded, and never for an entry Kea does not report as the file has it: the box ends that, and Kea runs on as it was
+            # (the card shows the first 400 characters of this: `capabilities.derive`)
+            f"{name}: the file on the host and the configuration the daemon runs are not the same. If Kea has not loaded an edit of the file, restart Kea first, which keeps the edit. "
+            "If they still differ, Kea does not report an entry the way the file has it: "
+            f"tick '{_words.CONSENT_TEXTS['discard_file_edit']}', and Kea writes what it runs over the file",
             "discard_file_edit",
         )
     write = facts.get("write")

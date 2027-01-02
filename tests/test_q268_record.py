@@ -44,7 +44,6 @@ _NOTE = (
     "the record's note is held by a row id and no key (a note written before keys, waiting for one); where reservations are not rows of the table "
     "no key can be read for it, so it is not shown where the record shows it (`reservation_notes.follow_hosts` answers waiting)"
 )
-_ORDER = "rows the order of the list leaves equal (the same subnet) come by address, as the door promises, not in the table's own row order"
 _REST_409 = (
     "a reservation is not a row of a table here, so DELETE /api/v1/reservations/<row id> answers 409 with the sentence that names the key; "
     "the record answered 200 or 404 by row id"
@@ -75,7 +74,7 @@ DIFFERENT_DATABASE = {
     "reservations list (rows 26, 62)": _NOTE,
     "reservations list, by hostname descending": _NOTE,
     "reservations list, by mac ascending": _NOTE,
-    "reservations list, by subnet descending": _NOTE + "; and " + _ORDER,
+    "reservations list, by subnet descending": _NOTE,
     "reservations list, one subnet": _NOTE,
     "reservations list, search part of a name": _NOTE,
     "reservations list, the other subnet": _NOTE,
@@ -105,7 +104,7 @@ DIFFERENT_CONFIG = {
     "reservations list (rows 26, 62)": _NOTE,
     "reservations list, by hostname descending": _NOTE,
     "reservations list, by mac ascending": _NOTE,
-    "reservations list, by subnet descending": _NOTE + "; and " + _ORDER,
+    "reservations list, by subnet descending": _NOTE,
     "reservations list, one subnet": _NOTE,
     "reservations list, search part of a name": _NOTE,
     "reservations list, the other subnet": _NOTE,

@@ -41,16 +41,23 @@ answers the unit question (`TestADaemonItsOperatorStoppedIsLeftStopped`: the seq
 a daemon run by hand beside its unit restarts nothing and keeps the entry. Two more acts of the world, from a random source of their own (`JEN_MODEL_UNIT_SHARE`,
 default 0.03): the operator's `systemctl stop` IN PROGRESS, and a host that for some steps does not answer the unit question.
 
+7.4.4 (Q291, the gate's H1): Kea's own number of its last commit is part of the world (`FakeKea.commit_no`), the host's record names the commit of its own reload (helper build
+28), and another program may commit between a reload and Jen's reading of the Kea host (`JEN_MODEL_COMMIT_SHARE`, default 0.4; a random source of its own, and it moves nothing
+but that number). I26: what only the running Kea had ends by a turn-on only with a superadmin's box ticked for exactly that, and an audit row that names it. I25: what Jen has on record as a reload is one (`TestOnlyAReloadIsRecordedAsOne` holds the mutation checks).
+I27: logging is never turned on over a text the host's helper misreads (a letter outside ASCII, a helper before build 28): nothing is written and the host is not armed.
+
 Where it lives in the process (CLAUDE.md, "Test environment notes"): any change under jen/services/investigation_logging.py, jen/services/explain_context.py or the Kea
 settings routes runs this file locally before the push, and a new operation, state or fault in those modules is added to the walk in the same commit.
 """
 
+import concurrent.futures
 import configparser
 import copy
 import json
 import os
 import random
 import time
+import types
 from datetime import timedelta
 from urllib.parse import urlparse
 
@@ -65,8 +72,9 @@ from jen.services import kea_changeset as _changeset_mod
 from jen.services import kea_config_edit as ed
 from jen.services import kea_host
 from jen.services import kea_log_trace as _klt
+from jen.services import kea_only_running as _only
 from tests import _kea_api_world as _api_world
-from tests._investigation_world import CONF, FUTURE, NOW, SECTION, FakeKea, FakeKea6, _cfg, helper, kea_takes
+from tests._investigation_world import CONF, FUTURE, HOST_NOW, NOW, SECTION, FakeKea, FakeKea6, _cfg, helper, kea_takes
 
 pytest_plugins = ("tests._investigation_world",)
 
@@ -235,6 +243,8 @@ class Walk:
     OTHER_SHARE = float(os.environ.get("JEN_MODEL_OTHER_SHARE", "0.04"))
 
     #: Q214: how often the step is followed by `op_turn_on_of_an_api_server` - logging turned on for a server whose transport is the API, with the fault `hand_set`. Its own random source.
+    UNSHOWN_SHARE = 0.4  # (Q291, round 5) of the turn-ons over the API: over an option Kea shows with no value
+    LETTER_SHARE = 0.05  # (Q291) of the plain turn-ons: over a file with a letter outside ASCII
     API_ON_SHARE = float(os.environ.get("JEN_MODEL_API_ON_SHARE", "0.05"))  # 0 takes it out of every walk
 
     #: Q249: how often the step is followed by `op_log_output` - the Kea logging card's change of where a server writes its log. Its own random source.
@@ -243,6 +253,10 @@ class Walk:
     #: Q283: how often a step's operation is about kea-dhcp6 of the server it picks (and how often a fault of kea-dhcp6's own is drawn). Its own random source. 0 is the walk
     #: as it was before kea-dhcp6 had investigation logging: IPv6 stays off in Jen, no operation and no fault touches a kea-dhcp6, and every seed draws what it drew.
     V6_SHARE = float(os.environ.get("JEN_MODEL_V6_SHARE", "0.3"))
+    #: (Q291) how often another program commits on the daemon before Jen's reading of the Kea host answers. It moves nothing but the number of Kea's last commit
+    COMMIT_SHARE = float(os.environ.get("JEN_MODEL_COMMIT_SHARE", "0.4"))
+    #: (Q291, E11) how often the Kea host cannot say whose the last commit is after its own reload (a daemon that logs to stdout). Another program may have committed before it asked, too
+    UNSIGNED_SHARE = float(os.environ.get("JEN_MODEL_UNSIGNED_SHARE", "0.4"))
 
     #: Q165: the HostTimer actor. False is the mutation check of I10 - the walk must go red without the host's timer.
     HOST_TIMER = True
@@ -267,6 +281,36 @@ class Walk:
         self.log_rng = random.Random(f"log-output-{seed}")  # Q249: and for the Kea logging card's change
         self.v6_rng = random.Random(f"v6-{seed}")  # Q283: and for everything that is kea-dhcp6's
         self.other_rng = random.Random(f"other-{seed}")  # Q288: and for what happens to a session without this Jen
+        self.unshown_rng = random.Random(
+            f"unshown-{seed}"
+        )  # Q291 (round 5): and for a value Kea does not show, under a turn-on over the API
+        self.unshown = {
+            "none": 0,
+            "held": 0,
+            "older": 0,
+            "known": 0,
+            "same-second": 0,
+            "edited-after": 0,
+            "known-refused": 0,
+            "put-back": 0,
+        }
+        # (Q291, round 6) which side has what the other lacks under a turn-on over the API, and whether a page of Jen's had put it on record before; its own random source
+        self.row_rng = random.Random(f"row-{seed}")
+        self.outside = {"daemon": 0, "daemon, on record": 0, "file": 0, "file, on record": 0}
+        # (Q291, B1-7) another program's set between the turn-on's comparison and its reload, from a random source of its own; `between` is (host, what it does) for one turn-on
+        self.box_rng, self.boxes = random.Random(f"box-{seed}"), {}  # (Q291, E26) the box of a refused turn-on
+        self.letter_rng, self.letters = random.Random(f"letter-{seed}"), 0  # (Q291) the turn-ons refused for a letter
+        self.between_rng, self.between, self.betweens = random.Random(f"between-{seed}"), None, 0
+        self.between_host = 0
+        # (Q291, E26) the hosts where a person edited the file and nobody loaded it: its times say so
+        self.edit_rng, self.edited, self.edits = random.Random(f"edit-{seed}"), set(), 0
+        self.put_backs = 0  # what `note_the_put_back` recorded in this walk (E20)
+        self.same_second = {}  # host: did the file come before Kea's pid file, in the second Kea started (E21)
+        self.replaced = set()  # the hosts whose file is an older copy that kept its old time (E19): `config-loaded` says so by `ctime` alone
+        self.commit_rng = random.Random(f"commit-{seed}")  # Q291: and for another program's commit after a reload
+        self.sign_rng = random.Random(f"sign-{seed}")  # Q291: and for a reload whose author the host cannot name
+        # what `_a_reload_is_recorded` did in this walk; `unsigned`: the loaded file recorded on a commit of nobody's
+        self.recorded = {"asked": 0, "recorded": 0, "other": 0, "unsigned": 0}
         self.i24_breach: str | None = (
             None  # (Q288) the sweep armed a host over a file with no marker: noted by the wire, failed by `_invariants`
         )
@@ -393,6 +437,8 @@ class Walk:
             if v6.random() < 0.25:
                 fake.socket = None
             self.physical[fake.host] = fake
+        for fake in self.physical.values():
+            fake.nobody_can_sign = lambda _fake=fake: self._nobody_can_sign(_fake)
         if self.V6_SHARE and v6.random() < 0.85:
             w.store["ipv6_enabled"] = (
                 "true"  # Jen's IPv6 switch: the settings row itself (`kea6.is_ipv6_enabled` reads it)
@@ -480,6 +526,14 @@ class Walk:
                 self.writes.append((self.op, key, ok))
             return ok
 
+        put_back = _api.note_the_put_back
+
+        def counted(server, service, before):
+            noted = put_back(server, service, before)
+            self.put_backs += noted
+            return noted
+
+        monkeypatch.setattr(_api, "note_the_put_back", counted)
         monkeypatch.setattr(usermod, "set_global_setting", traced_set)
         monkeypatch.setattr(usermod, "set_global_setting_and_audit", traced_set_audit)
         w.db["fails"] = self._db_fails
@@ -662,6 +716,9 @@ class Walk:
                 fake
             ).host_tick()  # ONE timer: the tick that fires for this daemon's record is the tick of the host's other record too
             self.say(f"  host timer on {fake.host} fired BETWEEN the file write and the arm: {result}")
+        if self.between is not None and self.between[0] == fake.host:
+            self.between[1]()
+            self.between = None
         bare = not self._turning_on and not has_marker(fake.file)
         reply = fake.investigation_arm(server, until, restore, jen, log_path)
         if bare and reply.get("ok"):
@@ -693,7 +750,46 @@ class Walk:
             self.armed.pop(
                 fake.host, None
             )  # Jen turned it off (or tried to): the host's restore is no longer a violation of a session Jen is keeping
-        return dict(self._NO_ROUTE) if fake is None else fake.investigation_disarm(server)
+        if fake is None:
+            return dict(self._NO_ROUTE)
+        reply = fake.investigation_disarm(server)
+        self._a_reload_is_recorded(server, service, fake, reply)
+        return reply
+
+    def _a_reload_is_recorded(self, server, service, fake, reply):
+        """(Q291, CFG-017) What Jen records of the Kea host's reload on a server whose changes go over the API, asked of every answer of the host (`investigation-disarm`, `-status`) whatever the
+        write mode of the walk's server is: the hand-over of `_restore_via_host` and `_host_phase`, then the real `note_the_reload`. Another program may commit before Jen reads the host
+        (`COMMIT_SHARE`). It changes nothing the walk's operations read; I25 judges what was written. Not asked where a fault counts the daemon's answers."""
+        if (
+            not reply.get("ok")
+            or fake is not self.api_fake(server, service)
+            or fake.api_silent
+            or fake.list_unreachable
+            or fake.silent_gets
+            or fake.second is not None
+        ):
+            return
+        made = inv._host_reload(reply)
+        if made is None:
+            return
+        hashed, fake.include_hash, before = fake.include_hash, True, fake.commit_id
+        try:
+            noted = _api.note_the_reload(self.as_api_server(server), service, made)
+        finally:
+            fake.include_hash = hashed
+        self.recorded["asked"] += 1
+        self.recorded["recorded"] += bool(noted)
+        loaded = _api.stored_loaded(server.get("id"), service) or {}
+        self.recorded["unsigned"] += made.get("author") is False and loaded.get("commit") == made["commit"]
+        self.recorded["other"] += fake.commit_id != before
+
+    def _nobody_can_sign(self, fake):
+        """(Q291, E11) Asked by the host's restore after its reload: True where Kea's log cannot say whose the last commit is, and then another program may have been first."""
+        if self.sign_rng.random() >= self.UNSIGNED_SHARE:
+            return False
+        if self.sign_rng.random() < self.COMMIT_SHARE:
+            fake.another_program_commits(same_second=self.sign_rng.random() < 0.5)
+        return True
 
     def _host_timer_ensure(self, server):
         fake = self.ssh_fake(server, "dhcp4")
@@ -705,6 +801,7 @@ class Walk:
             return dict(self._NO_ROUTE)
         reply = fake.investigation_status(server)
         self._heard(fake, reply)
+        self._a_reload_is_recorded(server, service, fake, reply)
         return reply
 
     def _heard(self, fake, said):
@@ -751,23 +848,50 @@ class Walk:
         if op == "config-loaded":
             # Q219: the host answers the proof's one call (`kea_host.read_config_proof`): the file, and the host's own clock. The file was written BEFORE the daemon's last load exactly when the daemon runs what the
             # file says about the logger (the host's restore wrote the file and the daemon has not taken it yet = after the load)
-            loaded = at_debug(fake.loaded) == has_marker(fake.file)
-            now = 1_800_000_000
+            loaded = at_debug(fake.loaded) == has_marker(fake.file) and fake.host not in self.edited
+            now = HOST_NOW
+            if self.commit_rng.random() < self.COMMIT_SHARE:
+                # (Q291, the gate's H1) between a reload and this reading over SSH another program gave Kea a configuration that reads the same
+                fake.another_program_commits(same_second=self.commit_rng.random() < 0.5)
+                self.say(
+                    f"FAULT another program committed on {fake.host} before Jen read the host (commit {fake.commit_no})"
+                )
+            exact = {}
+            if fake.host in self.same_second:
+                # Kea started, and its file changed, within one second: rounded up the file reads as written after the start; the exact times say which came first
+                began = now - fake.numbers()["uptime"]
+                exact = {
+                    "mtime": began + 1,
+                    "ctime": began + 1,
+                    "file_ns": began * 10**9 + (300_000_000 if self.same_second[fake.host] else 700_000_000),
+                    "started_ns": began * 10**9 + 500_000_000,
+                }
             return {
                 "ok": True,
                 "config": copy.deepcopy(fake.file),
-                "sha256": "sha",
+                "sha256": "a person's" if fake.host in self.edited else "sha",
                 "size": 1,
                 "mtime": now - 100 if loaded else now - 5,
+                "ctime": now - 100 if loaded and fake.host not in self.replaced else now - 5,
                 "now": now,
-                "daemon": {"pid": 1, "uptime": 3600, "reload": 50},
+                "daemon": fake.numbers(),
                 "socket_note": "",
                 "helper_build": fake.build,  # the reply's envelope (Q282: kea-dhcp6's proof is made only from a helper that asks kea-dhcp6's own section)
+                **exact,
             }
+        if (
+            op == "read-config"
+        ):  # (Q291) asked before a write that carries a letter outside ASCII: what the file holds, and which helper read it
+            return {"ok": True, "config": copy.deepcopy(fake.file), "helper_build": fake.build}
         assert op == "apply-config", op
         if fake.fail_writes_after is not None and fake.writes >= fake.fail_writes_after:
             return {"ok": False, "error": "write", "detail": "the helper could not write the file"}
         if getattr(fake, "rollback_fails", False) and getattr(fake, "_restart_failed", False):
+            if fake.host in self.armed and has_marker(fake.file):
+                # (Q291) an extension whose restart failed and whose old file could not be put back either: the page says ROLLBACK FAILED, the file keeps the marker of the LATER deadline, and the
+                # host is armed for the first one, which is the one it restores at
+                left = ((_logger_of(fake.file) or {}).get("user-context") or {})["jen-investigation"]
+                self.stale_marker[fake.host] = ed._parse_until(left.get("until"))
             return {"ok": False, "error": "write", "detail": "the rollback could not be written"}
         if not kea_takes(payload["config"], service):
             # the helper runs the daemon's own `-t` before it writes: Kea does not take this file, nothing is written, and I18 is told
@@ -1390,7 +1514,26 @@ class Walk:
         if server is None:
             return
         minutes = self.rng.choice(inv.DURATIONS)
+        fake = self.ssh_fake(server)
+        if fake is not None and self.letter_rng.random() < self.LETTER_SHARE:
+            return self._turn_on_over_a_letter(server, fake, minutes)
         self._turn_on(server, minutes)
+
+    def _turn_on_over_a_letter(self, server, fake, minutes):
+        """I27 (Q291, CFG-027): a person typed a letter outside ASCII into the file, and the host's helper is before build 28, which reads it wrong. The letter is gone after the step."""
+        section, build = fake.file[SECTION[self.svc]], fake.build
+        section["user-context"], fake.build = {"text": "\u00e9"}, min(build, 27)
+        before, writes, ticks, armed = copy.deepcopy(fake.file), fake.writes, self.ticks, self.armed.get(fake.host)
+        try:
+            out = self._turn_on(server, minutes)
+            self.letters += any("exactly" in line and "Update helper" in line for line in out["lines"])
+            if out["ok"] or fake.writes != writes or self.armed.get(fake.host) != armed:
+                self.fail("I27", f"logging went on over a text the helper misreads: ok={out['ok']} {out['lines']}")
+            if self.ticks == ticks and fake.file != before:
+                self.fail("I27", "a refused turn-on changed the file")
+        finally:
+            fake.build = build
+            fake.file[SECTION[self.svc]].pop("user-context", None)
 
     def _snap(self, server):
         """I21: what the host's OTHER daemon is before an operation on this one - its file, what it runs and the host's record of it."""
@@ -1426,7 +1569,7 @@ class Walk:
                 f"{what} (kea-{self.svc}) changed the {' and the '.join(moved)} of kea-{other.service} on {other.host}",
             )
 
-    def _turn_on(self, server, minutes):
+    def _turn_on(self, server, minutes, consent=""):
         sfake, afake = self.ssh_fake(server), self.api_fake(server)
         listed = bool(afake and "config-reload" in afake.commands and not afake.list_unreachable)
         restarts0 = sfake.calls.count("restart:" + self.svc) if sfake else 0
@@ -1434,7 +1577,7 @@ class Walk:
         kind0, entries0 = self.raw_state()
         applies0, snap = len(self.applies), self._snap(server)
         try:
-            out = inv.turn_on(server, minutes, actor="walk", **self.kw())
+            out = inv.turn_on(server, minutes, actor="walk", consent=consent, **self.kw())
         finally:
             self._turning_on = False
         self._unmoved(snap, f"turn_on of {server['id']}")
@@ -2148,7 +2291,10 @@ class Walk:
         """Q214: investigation logging turned ON for a server whose configuration transport is the API. The write stays on the file path (INV-001) and is followed by a reload of that
         file, so the fault only this has is `hand_set`: the daemon runs a change its file does not carry (a `config-set` by hand, an apply whose `config-write` did not land). A turn-on
         that went ahead would take that change out of the daemon. I14: after the step the daemon still runs it - the turn-on was refused before anything was sent, or the change was in
-        the file by then (a pending change settled). The server has a `kea` row for what it ran before the fault, as a server switched to the API has (`record_daemon_after_file_change`
+        the file by then (a pending change settled). (Q291, round 6; E24) Or the other way round: the FILE has a subnet the daemon does not run. That is the older questions'
+        (E26): an edit nobody loaded is refused by the file's times, and let go where the file is on record as Jen's own rendering, as in 7.4.3. In half of either, a page of Jen's was opened first: what the daemon runs is
+        then the newest row of its history, "changed outside Jen", and the file is on record as Jen's own last rendering, which together let the reload go up to 7.4.3 (reader B1, real Kea).
+        I26 (E26): a turn-on that was refused this way offers a superadmin one box; half of them tick it (`op_tick_the_box`). The server has a `kea` row for what it ran before the fault, as a server switched to the API has (`record_daemon_after_file_change`
         is what the switch calls)."""
         rng = self.api_on_rng
         candidates = [s for s in self.world.servers if s.get("ssh_host")]
@@ -2173,6 +2319,7 @@ class Walk:
         if not isinstance(section, dict):
             return
         fake.include_hash = True
+        unshown = "" if hand else self._a_value_kea_does_not_show(fake, section)
         try:
             _api.record_daemon_after_file_change(api_server, self.svc, "walk: what the daemon ran when it was switched")
             had = copy.deepcopy(section.get(sub))
@@ -2180,25 +2327,99 @@ class Walk:
                 "id": 4000 + self.step_no,
                 "subnet": "10.250.0.0/24" if self.svc == "dhcp4" else "2001:db8:250::/64",
             }
+            side, seen, filed = "daemon", False, None
             if hand:
-                section[sub] = [*(had or []), change]
-                self.say(f"FAULT hand_set: the daemon on {fake.host} runs a subnet its file does not carry")
-            out = self._turn_on(api_server, minutes)
+                side = (
+                    "file"
+                    if self.row_rng.random() < 0.3 and isinstance(fake.file.get(fake.section), dict)
+                    else "daemon"
+                )
+                seen = self.row_rng.random() < 0.5
+                if seen:
+                    _api.record_rendering_after_write(api_server, self.svc, "walk: a change of Jen's before it")
+                if side == "daemon":
+                    section[sub] = [*(had or []), change]
+                    self.say(f"FAULT hand_set: the daemon on {fake.host} runs a subnet its file does not carry")
+                else:
+                    filed = copy.deepcopy(fake.file[fake.section].get(sub))
+                    fake.file[fake.section][sub] = [*(filed or []), change]
+                    self.say(f"FAULT hand_set: the file on {fake.host} says a subnet its daemon does not run")
+                    if seen:
+                        _api.record_rendering_after_write(api_server, self.svc, "walk: Jen's own last rendering")
+                    elif self.edit_rng.random() < 0.7:
+                        self.edited.add(fake.host)
+                        self.edits += 1
+                        self.say("  a person wrote it there, and nobody loaded it")
+                if seen:
+                    _api.read(api_server, self.svc)  # a page of Jen's is opened
+                    self.say("  and a page of Jen's had put what the daemon runs on record")
+                self.outside[side + (", on record" if seen else "")] += 1
+            between: list = []
+            if not hand and not unshown and self.between_rng.random() < 0.4:
+
+                def another_program_sets():
+                    fake.loaded[fake.section][sub] = [*(had or []), change]
+                    fake.another_program_commits()
+                    between.append(change)
+                    self.betweens += 1
+                    self.say(
+                        f"FAULT set between: another program gave the daemon on {fake.host} a subnet after Jen compared it with its file"
+                    )
+
+                self.between = (fake.host, another_program_sets)
+            before = copy.deepcopy((fake.file, fake.loaded))
+            asked_before, put_backs = len(fake.reloads), self.put_backs
+            sent_before = fake.calls.count("config-reload")
+            refused_reload = not hand and not unshown and self.unshown_rng.random() < 0.3
+            kept_result, fake.reload_result = fake.reload_result, 1 if refused_reload else fake.reload_result
+            if refused_reload:
+                self.say(f"FAULT Kea on {fake.host} refuses the reload of this turn-on")
+            try:
+                out = self._turn_on(api_server, minutes)
+            finally:
+                fake.reload_result, self.between = kept_result, None
+                edited = fake.host in self.edited
+                self.edited.discard(fake.host)
+            ticked = None
+            if hand and side == "daemon" and out.get("box") and self.box_rng.random() < 0.5:
+                out, ticked = self.op_tick_the_box(api_server, fake, sub, change, minutes, out)
+            self._the_put_back_is_recorded(server, fake, before, out, self.put_backs - put_backs)
+            if unshown:
+                self._the_value_is_still_there(server, fake, section, unshown, out, len(fake.reloads) - asked_before)
             refused = (not out["ok"]) and any(
-                "restore or resolve it from Config history first" in x for x in out["lines"]
+                "restore or resolve it from Config history first" in x
+                or "runs what its file does not hold" in x
+                or "is not the one Jen last recorded" in x
+                for x in out["lines"]
             )
             self.say(
                 f"api_turn_on on {self.key(server)} hand_set={hand}: ok={out['ok']} refused_for_the_difference={refused} {out['lines'][-1][:230] if out['lines'] else ''}"
             )
-            if hand:
+            if hand or between:
                 now = fake.loaded.get(fake.section) if isinstance(fake.loaded, dict) else None
-                kept = isinstance(now, dict) and change in (now.get(sub) or [])
-                if not kept:
+                runs = isinstance(now, dict) and change in (now.get(sub) or [])
+                if edited:
+                    if out["ok"] or runs:
+                        self.fail(
+                            "I14",
+                            f"turning logging on for API server {self.key(server)} made Kea read an edit nobody had loaded, which the file's times say (ok={out['ok']}, lines={out['lines'][-2:]})",
+                        )
+                elif ticked or side == "file":
+                    pass  # a ticked box is judged by I26, where it was ticked; what only the FILE has is the older questions', which let it go where no time of the file moved (`tests/test_q291_old_answers.py`)
+                elif between and not runs and not out["ok"] and fake.calls.count("config-reload") == sent_before:
+                    # registered (INV-016): the Kea host settles its record of the turn-on that did not take, and one that cannot ask Kea on its control socket sends a signal for it
+                    self.between_host += 1
+                elif not runs:
                     self.fail(
                         "I14",
                         f"turning logging on for API server {self.key(server)} took a change out of the daemon that its file did not carry (ok={out['ok']}, lines={out['lines'][-2:]})",
                     )
                 # the fault is undone: the daemon runs what it ran, in the file's terms, for every later step of the main stream
+                if side == "file" and isinstance(fake.file, dict) and isinstance(fake.file.get(fake.section), dict):
+                    if filed is None:
+                        fake.file[fake.section].pop(sub, None)
+                    elif change in (fake.file[fake.section].get(sub) or []):
+                        fake.file[fake.section][sub] = filed
                 for cfg in (fake.loaded, fake.file):
                     sec = cfg.get(fake.section) if isinstance(cfg, dict) else None
                     if isinstance(sec, dict) and change in (sec.get(sub) or []):
@@ -2208,6 +2429,103 @@ class Walk:
                             sec[sub] = copy.deepcopy(had)
         finally:
             fake.include_hash = False
+
+    def op_tick_the_box(self, server, fake, sub, change, minutes, refused):
+        """(Q291, E26) A superadmin ticks the box the refusal offered and turns logging on again. I26: what only the daemon ran ends by nothing but that: the turn-on goes on, and an audit row names the
+        place; a box that was ticked for what is no longer so (another program set one thing more in between) ends nothing and writes nothing. Returns the last answer and True."""
+        number = str(change["id"])
+        if number not in refused["box"]["places"]:
+            self.fail("I26", f"the box does not name what only the daemon runs: {refused['box']['places'][:200]}")
+
+        def runs():
+            return change in (((fake.loaded or {}).get(fake.section) or {}).get(sub) or [])
+
+        stale = self.box_rng.random() < 0.4
+        extra = {"id": change["id"] + 1000, "subnet": "10.251.0.0/24" if self.svc == "dhcp4" else "2001:db8:251::/64"}
+        if stale:
+            fake.loaded[fake.section][sub].append(extra)
+            fake.another_program_commits()
+        rows, file_before = self.audits("INVESTIGATION_LOGGING_ENDS"), copy.deepcopy(fake.file)
+        out = self._turn_on(server, minutes, consent=refused["box"]["token"])
+        new = [a for a in self.world.store.get("_audit", []) if a[0] == "INVESTIGATION_LOGGING_ENDS"][rows:]
+        kind = "stale" if stale else "on" if out["ok"] else "not taken"
+        self.boxes[kind] = self.boxes.get(kind, 0) + 1
+        self.say(
+            f"tick_the_box on {self.key(server)} ({kind}): ok={out['ok']} {out['lines'][-1][:200] if out['lines'] else ''}"
+        )
+        if stale:
+            if out["ok"] or new or not runs() or fake.file != file_before:
+                self.fail("I26", f"a box ticked for another state was taken (ok={out['ok']}, {len(new)} audit row(s))")
+            for cfg in (fake.loaded,):
+                cfg[fake.section][sub] = [e for e in cfg[fake.section][sub] if e != extra]
+        elif not runs() and not any(number in str(a) for a in new):
+            self.fail("I26", f"what only the daemon ran is gone and no audit row names it (ok={out['ok']}, rows {new})")
+        return out, True
+
+    def _a_value_kea_does_not_show(self, fake, section):
+        """(Q291, E18 and E19) For the length of one turn-on: the daemon shows option 43 at a subnet with no value. "none"/"held": another program set it, and Kea's file has none there, or another
+        value; "older": Kea started from a file that had it, and an older copy stands there now, its old time kept; "known": Kea started from the file that is there, so its value is the daemon's.
+        "same-second" (E21) is "known" with the file written less than a second before Kea started; "edited-after" is an edit in that second after Kea opened its file (in either, Kea's first commit
+        comes in that second or in the next, which is the second the file's time rounds up to: `_loaded_since`).
+        Only kea-dhcp4 (the option that is served and not shown is its own), and only where the daemon runs its file: a start is one of that file. Returns what was played, or ""."""
+        rng = self.unshown_rng
+        if self.svc != "dhcp4" or rng.random() >= self.UNSHOWN_SHARE or fake.loaded != fake.file or fake.stopped:
+            return ""
+        what = rng.choice(("none", "held", "older", "known", "same-second", "edited-after"))
+        empty = {"code": 43, "space": "dhcp4", "csv-format": False, "data": ""}
+        said = "" if what in ("none", "older") else "0104C0A8010A"
+        for cfg, data in ((fake.loaded, ""), (fake.file, said)):
+            cfg[fake.section]["option-data"] = [{**empty, "data": data}]
+        if what in ("older", "known", "same-second", "edited-after"):
+            fake.pid, fake.commit_no = fake.pid + 100_000, 0  # Kea was started, and has committed nothing since
+        else:
+            fake.commit_no += 3 * _api.BOOT_COMMIT_SECONDS  # another program's set, long after the start
+            fake.commit_id += 1
+        if what == "older":
+            self.replaced.add(fake.host)
+        if what in ("same-second", "edited-after"):
+            self.same_second[fake.host] = what == "same-second"
+            fake.commit_no += (
+                rng.random() < 0.5
+            )  # half of the starts commit in the next second: the file's rounded second is then the second of the load itself
+        self.say(f"FAULT unshown ({what}): the daemon on {fake.host} shows option 43 with no value")
+        return what
+
+    def _the_value_is_still_there(self, server, fake, section, what, out, reloads):
+        """I14 for a value Kea does not show: the turn-on never made Kea read its file again where nobody knew that the file says what the daemon holds. The layout is taken out afterward."""
+        self.replaced.discard(fake.host)
+        self.same_second.pop(fake.host, None)
+        self.unshown[what] += 1
+        known = what in ("known", "same-second")
+        self.unshown["known-refused"] += known and any("with no value over its API" in x for x in out["lines"])
+        if not known and (reloads or out["ok"]):
+            self.fail(
+                "I14",
+                f"turning logging on for API server {self.key(server)} made Kea read its file again over a value nobody knew ({what}; ok={out['ok']}, lines={out['lines'][-2:]})",
+            )
+        for cfg in (fake.loaded, fake.file):
+            sec = cfg.get(fake.section) if isinstance(cfg, dict) else None
+            if isinstance(sec, dict):
+                sec.pop("option-data", None)
+
+    def _the_put_back_is_recorded(self, server, fake, before, out, noted):
+        """(Q291, E20) A turn-on that did not take and put the file back: the daemon still runs that file, at the commit it had, and Jen's record says so, or the next change is refused until Kea is
+        restarted. Its commit is allowed to I25 only here, where the file IS the one there was and the daemon took nothing since (`file_proof` compares the two again at every use)."""
+        record = _api.stored_loaded(server["id"], self.svc) or {}
+        if not noted:
+            return
+        now = (fake.pid, fake.commit_no)  # another program's commit before Jen's own question is no commit since it
+        back = (fake.file, fake.loaded) == before  # the file as it was, and the daemon as it was
+        named = (record.get("pid"), record.get("commit")) == now
+        self.say(f"  the file was put back: {back}, and that is on record: {named}")
+        if out["ok"] or not back:
+            self.fail(
+                "I25",
+                f"server {server['id']}, {self.svc}: the file is on record as put back (turn-on ok={out['ok']}), and the file or the daemon is not what it was",
+            )
+        if named:
+            fake.unsigned.add(now)
+            self.unshown["put-back"] += 1
 
     def _host_timers_for(self, fake):
         """The host's restore, landing NOW - between Jen's `config-hash-get` and its `config-set`: an armed state whose deadline has passed and which the host has not yet restored (its next tick is
@@ -2311,6 +2629,29 @@ class Walk:
                 f"after a full scan the entry {key} still says the file at {host} carries investigation DEBUG; it carries no marker",
             )
 
+    def _i25(self):
+        """I25 (Q291, the gate's H1) - what Jen has on record as a reload of Kea's file IS a reload of it: the two records `note_the_reload` writes (the vouch of way `reload`, the loaded file)
+        name a commit some daemon made by reading its file again, never one another program made. A record on that program's commit is what let Jen's next change erase the bytes it had
+        brought (8 of 8 on real Kea). The vouch is judged by the time of Kea's statistic, which another commit in the reload's own second does not have; the loaded file by the commit's number:
+        a file the daemon has loaded stays one whatever it is given next, and it is one, too, at a commit the Kea host answered after its reload without knowing whose it is (`unsigned`: the
+        vouch may never name such a commit). (E15) Jen's own `config-reload` is always one of those: over the API nobody can say whose the last commit is."""
+        reloads = set().union(*(f.reloads for f in self.physical.values()))
+        signed = set().union(*(f.signed for f in self.physical.values()))
+        unsigned = set().union(*(f.unsigned for f in self.physical.values()))
+        for sid in (1, 2):
+            for service in ("dhcp4", "dhcp6"):
+                vouch = _api.stored_vouch(sid, service) or {}
+                loaded = _api.stored_loaded(sid, service) or {}
+                for record, named, right in (
+                    (vouch if vouch.get("way") == "reload" else {}, (vouch.get("stat") or {}).get("time"), signed),
+                    (loaded, loaded.get("commit"), reloads | unsigned),
+                ):
+                    if record and (record.get("pid"), named) not in right:
+                        self.fail(
+                            "I25",
+                            f"server {sid}, {service}: commit {record.get('commit')} ({named}) of process {record.get('pid')} is on record as a reload; it was not one",
+                        )
+
     def _invariants(self):
         kind, entries = self.raw_state()
         self._narrate(kind, entries)
@@ -2318,6 +2659,7 @@ class Walk:
         if self.i24_breach is not None:
             breach, self.i24_breach = self.i24_breach, None
             self.fail("I24", breach)
+        self._i25()
         # I18 - Kea is never handed a file it does not take (Q283: `"loggers": []` is a syntax error to kea-dhcp4 and to kea-dhcp6)
         if self.kea_refused:
             self.fail(
@@ -2887,6 +3229,39 @@ class TestTheLogOutputChangeIsRefusedWhileASessionIsOpen:
         assert world.store.get(inv.RECORD_KEY, "") == stored
 
 
+class TestLoggingIsNotTurnedOnOverATextAnOlderHelperMisreads:
+    """I27 (Q291, CFG-027), on both daemons, with its mutation check."""
+
+    REFUSED = {"dhcp4": 0, "dhcp6": 0}
+    RED = []
+
+    @pytest.mark.parametrize("service", ["dhcp4", "dhcp6"])
+    @pytest.mark.parametrize("seed", range(6))
+    def test_the_walk_is_green(self, seed, service, walk_world, monkeypatch):
+        monkeypatch.setattr(Walk, "LETTER_SHARE", 0.5)
+        monkeypatch.setattr(Walk, "V6_SHARE", 1.0 if service == "dhcp6" else 0)
+        walk = walk_world(seed, STEPS)
+        walk.run()
+        self.REFUSED[service] += walk.letters
+
+    def test_the_refusals_were_real(self):
+        print(f"MODEL I27: refused for a letter {self.REFUSED}")
+        assert min(self.REFUSED.values()) >= 5, self.REFUSED
+
+    @pytest.mark.parametrize("seed", range(6))
+    def test_i27_is_red_when_logging_s_own_write_is_let_through(self, seed, walk_world, monkeypatch):
+        monkeypatch.setattr(Walk, "LETTER_SHARE", 0.5)
+        monkeypatch.setattr(kea_host, "_text_an_older_helper_changes", lambda *a: None)
+        try:
+            walk_world(seed, STEPS).run()
+        except InvariantViolated as red:
+            assert "I27 violated" in str(red), str(red)[:400]
+            self.RED.append(seed)
+
+    def test_without_the_refusal_it_goes_red_often_enough_to_mean_something(self):
+        assert len(self.RED) >= 4, self.RED
+
+
 class TestTheApiWriteCannotLandOverTheHostsRestore:
     """Q212 (BB9 d): the second writer of a Kea configuration. `op_api_write` follows about one step in ten; its fault is the host's restore landing between Jen's `config-hash-get` and its `config-set`.
     Two defenses hold I10 and I11 - Jen stays out of the deadline's window (`restore_window`) and the host keeps verifying after a restore (build 19) - and the mutation check takes BOTH away."""
@@ -2951,11 +3326,113 @@ class TestTheApiWriteCannotLandOverTheHostsRestore:
         )
 
 
+class TestOnlyAReloadIsRecordedAsOne:
+    """(Q291, the gate's H1; CFG-017) I25. The mutation checks: a reload named by its age, as 7.4.4 did before the gate ("the daemon's last commit is young enough"), and the reading of
+    the Kea host taken for the reload whatever number it shows, and the reload named by its second alone, which another program's commit in that second has too."""
+
+    COUNTS = {"asked": 0, "recorded": 0, "other": 0, "unsigned": 0}
+    RED = {"any-commit": [], "asked-late": [], "its-second-only": [], "unsigned-is-signed": [], "turn-on-is-signed": []}
+    TURN_ONS = []
+
+    @pytest.mark.parametrize("seed", range(24))
+    def test_the_walk_records_reloads_and_never_another_programs_commit(self, seed, walk_world, monkeypatch):
+        monkeypatch.setattr(Walk, "API_ON_SHARE", 0.3)
+        walk, noted = walk_world(seed, STEPS), []
+        real = _api.note_the_reload
+        monkeypatch.setattr(
+            _api, "note_the_reload", lambda s, svc, made=None: noted.append(real(s, svc, made)) or noted[-1]
+        )
+        walk.run()
+        for name, n in walk.recorded.items():
+            self.COUNTS[name] += n
+        self.TURN_ONS.append(len(noted) - walk.recorded["asked"])
+
+    def test_both_were_real(self):
+        print(f"MODEL RELOAD RECORDS over 24 seeds: {self.COUNTS}, after a turn-on over the API: {sum(self.TURN_ONS)}")
+        assert self.COUNTS["recorded"] >= 40 and self.COUNTS["other"] >= 40, self.COUNTS
+        assert self.COUNTS["unsigned"] >= 20, self.COUNTS
+        assert sum(self.TURN_ONS) >= 20, self.TURN_ONS
+
+    @pytest.mark.parametrize("seed", range(12))
+    @pytest.mark.parametrize(
+        "name", ["any-commit", "asked-late", "its-second-only", "unsigned-is-signed", "turn-on-is-signed"]
+    )
+    def test_i25_is_red_when_the_reload_is_not_named_by_the_one_who_made_it(self, name, seed, walk_world, monkeypatch):
+        monkeypatch.setattr(Walk, "API_ON_SHARE", 0.3)
+        if name == "unsigned-is-signed":
+            # a commit the host says nobody can sign is taken for the reload all the same: Jen asks for the statistic it lacks, and writes the vouch
+            whole = _api.note_the_reload
+
+            def signed(server, service, made=None):
+                if (made or {}).get("author") is False:
+                    asked = f"subnet[1].total-{'addresses' if service == 'dhcp4' else 'nas'}"
+                    made = {k: v for k, v in made.items() if k != "author"}
+                    made["stat"] = {"name": asked, "time": _api._stat_time(server, service, asked)}
+                return whole(server, service, made)
+
+            monkeypatch.setattr(_api, "note_the_reload", signed)
+        elif name == "turn-on-is-signed":
+            # (E15) Jen names the commit after its own `config-reload`, as this release was first built: nobody else in between, or somebody, it is a vouch on a commit nobody signed
+            asked_now = inv._reload_made
+
+            def signed_by_jen(server):
+                made = asked_now(server)
+                if made is None:
+                    return None
+                asked = f"subnet[1].total-{'addresses' if inv._svc(server) == 'dhcp4' else 'nas'}"
+                stat = {"name": asked, "time": _api._stat_time(inv._srv(server), inv._svc(server), asked)}
+                return {"pid": made["pid"], "commit": made["commit"], "stat": stat}
+
+            monkeypatch.setattr(inv, "_reload_made", signed_by_jen)
+        elif name == "any-commit":
+            # Kea's statistic is not asked: whatever time the reload has is taken for the daemon's own
+            statistic, whole = _api._stat_time, _api.note_the_reload
+
+            def unasked(server, service, made=None):
+                monkeypatch.setattr(_api, "_stat_time", lambda *a: ((made or {}).get("stat") or {}).get("time"))
+                try:
+                    return whole(server, service, made)
+                finally:
+                    monkeypatch.setattr(_api, "_stat_time", statistic)
+
+            monkeypatch.setattr(_api, "note_the_reload", unasked)
+            monkeypatch.setattr(_api, "_same_commit", lambda record, status: status is not None)
+        else:  # Jen names the commit from its own reading, whenever that is, as before the gate; or it keeps the maker's whole second and reads the rest of the name itself
+            real = _api._host.read_config_proof
+
+            def note(server, service, made=None, _real=_api.note_the_reload, name_of=name):
+                answer = _api._host.read_config_proof(server, service, capture=False)
+                monkeypatch.setattr(_api._host, "read_config_proof", lambda *a, **k: answer)
+                asked = f"subnet[1].total-{'addresses' if service == 'dhcp4' else 'nas'}"
+                stat = {"name": asked, "time": _api._stat_time(server, service, asked)}
+                try:
+                    if name_of == "its-second-only":
+                        return _real(server, service, dict(made, stat=stat) if made else None)
+                    return _real(
+                        server, service, _api.reload_made(dict((answer[2] or {}).get("daemon") or {}, stat=stat))
+                    )
+                finally:
+                    monkeypatch.setattr(_api._host, "read_config_proof", real)
+
+            monkeypatch.setattr(_api, "note_the_reload", note)
+        try:
+            walk_world(seed, STEPS).run()
+        except InvariantViolated as red:
+            assert "I25 violated" in str(red), str(red)[:400]
+            self.RED[name].append(seed)
+
+    def test_it_goes_red_often_enough_to_mean_something(self):
+        print(f"MODEL I25 MUTATIONS: { ({k: len(v) for k, v in self.RED.items()}) } of 12 seeds red")
+        assert all(len(v) >= 6 for v in self.RED.values()), self.RED
+
+
 class TestTurningLoggingOnNeverTakesAChangeOutOfAnApiDaemon:
     """Q214 (I14). Logging's own write stays on the file path and is followed by a reload of the file; on a server whose transport is the API the turn-on is asked the choke point's
     question first (`kea_host.investigation_writer(compare=True)`). The mutation check takes the question away."""
 
     OUTCOMES = {"on": 0, "refused": 0, "hand": 0, "refused_over_another_difference": []}
+    OUTSIDE = {}
+    BOXES = {}
     RED = []
 
     @pytest.mark.parametrize("seed", range(24))
@@ -2972,14 +3449,33 @@ class TestTurningLoggingOnNeverTakesAChangeOutOfAnApiDaemon:
                 if "hand_set=False" in line and "refused_for_the_difference=True" in line:
                     out["refused_over_another_difference"].append((seed, line[:420]))
 
+        for side, n in {
+            **walk.outside,
+            "between": walk.betweens,
+            "an edit nobody loaded": walk.edits,
+            "between, ended by the host": walk.between_host,
+        }.items():
+            self.OUTSIDE[side] = self.OUTSIDE.get(side, 0) + n
+        for kind, n in walk.boxes.items():
+            self.BOXES[kind] = self.BOXES.get(kind, 0) + n
+
     def test_the_turn_ons_were_real(self):
         out = TestTurningLoggingOnNeverTakesAChangeOutOfAnApiDaemon.OUTCOMES
+        print(f"MODEL WHAT ONE SIDE HAS over 24 seeds: {self.OUTSIDE}")
+        assert all(
+            self.OUTSIDE[k] >= 5
+            for k in ("daemon", "daemon, on record", "file", "file, on record", "between", "an edit nobody loaded")
+        ), self.OUTSIDE
+        print(f"MODEL THE BOX over 24 seeds: {self.BOXES}")
+        assert self.BOXES.get("on", 0) >= 5 and self.BOXES.get("stale", 0) >= 5, self.BOXES
         print(f"MODEL API TURN-ONS over 24 seeds: {out}")
         assert out["on"] >= 20 and out["refused"] >= 20 and out["hand"] >= out["refused"], out
 
     @pytest.mark.parametrize("seed", range(24))
     def test_i14_is_red_when_the_question_is_not_asked(self, seed, walk_world, monkeypatch):
-        monkeypatch.setattr(_api, "api_daemon_differs", lambda server, service, restore=False, must_answer=False: "")
+        monkeypatch.setattr(
+            _api, "api_daemon_differs", lambda server, service, restore=False, must_answer=False, proved=None: ""
+        )
         monkeypatch.setattr(Walk, "API_ON_SHARE", 0.3)
         try:
             walk_world(seed, STEPS).run()
@@ -2992,6 +3488,91 @@ class TestTurningLoggingOnNeverTakesAChangeOutOfAnApiDaemon:
         print(f"MODEL I14 MUTATION: {len(red)} of 24 seeds red: {red}")
         assert len(red) >= 12, red
 
+    ROW_RED = []
+
+    @pytest.mark.parametrize("seed", range(24))
+    def test_i14_is_red_when_the_newest_row_says_what_the_daemon_should_run(self, seed, walk_world, monkeypatch):
+        """(Q291; reader B1) Up to 7.4.3: where the daemon runs the newest configuration on record, and that is the one a page of Jen's put there, nothing is compared."""
+        monkeypatch.setattr(_api, "only_running", lambda *a: [])
+        monkeypatch.setattr(Walk, "API_ON_SHARE", 0.3)
+        try:
+            walk_world(seed, STEPS).run()
+        except InvariantViolated as red:
+            # I26: the older question refuses, and the box it offers then names nothing
+            assert "I14 violated" in str(red) or "I26 violated" in str(red), str(red)[:400]
+            self.ROW_RED.append(seed)
+
+    def test_with_the_newest_row_it_goes_red_often_enough_to_mean_something(self):
+        print(f"MODEL I14 MUTATION (the newest row decides): {len(self.ROW_RED)} of 24 seeds red: {self.ROW_RED}")
+        assert len(self.ROW_RED) >= 6, self.ROW_RED
+
+    RULES_RED: dict = {"the-comparison-permits": [], "a-rule-by-type": [], "any-box": [], "no-row": []}
+
+    @pytest.mark.parametrize("name", sorted(RULES_RED))
+    @pytest.mark.parametrize("seed", range(16))
+    def test_it_is_red_when_a_rule_of_the_comparison_or_of_its_box_is_taken_away(
+        self, name, seed, walk_world, monkeypatch
+    ):
+        """(Q291, E26) R1: a comparison that sees nothing overrules the older questions. R2: a list is let through by its kind. R3: any ticked box is the right one; what it ended is in no audit row."""
+        monkeypatch.setattr(Walk, "API_ON_SHARE", 0.3)
+        if name == "the-comparison-permits":
+            real = _api.file_proof
+
+            def permits(server, service, **kw):
+                proof, seen = real(server, service, **kw), kw.get("seen") or {}
+                live = _api._get(server, service)[0]
+                if "file" in seen and live is not None and not _api.only_running(server, service, seen["file"], live):
+                    return {**proof, "how": "rendering"}
+                return proof
+
+            monkeypatch.setattr(_api, "file_proof", permits)
+        elif name == "a-rule-by-type":
+            real_absent = _only._Asked.absent
+            monkeypatch.setattr(
+                _only._Asked,
+                "absent",
+                lambda self, value, *a: None if isinstance(value, list) else real_absent(self, value, *a),
+            )
+            real_lists = _only._Asked.lists
+            monkeypatch.setattr(
+                _only._Asked,
+                "lists",
+                lambda self, running, said, *a: (
+                    None if len(running) > len(said) else real_lists(self, running, said, *a)
+                ),
+            )
+        elif name == "any-box":
+            monkeypatch.setattr(_api, "ends_token", lambda *a: "one-token")
+        else:
+            monkeypatch.setattr(_api, "ends_audit", lambda places: "")
+        try:
+            walk_world(seed, STEPS).run()
+        except InvariantViolated as red:
+            assert "I14 violated" in str(red) or "I26 violated" in str(red), str(red)[:400]
+            self.RULES_RED[name].append(seed)
+
+    def test_each_rule_goes_red_often_enough_to_mean_something(self):
+        only_at_the_default_share()
+        print(f"MODEL I14/I26 MUTATIONS: { ({k: len(v) for k, v in self.RULES_RED.items()}) } of 16 seeds red")
+        assert all(len(v) >= 3 for v in self.RULES_RED.values()), self.RULES_RED
+
+    BETWEEN_RED = []
+
+    @pytest.mark.parametrize("seed", range(24))
+    def test_i14_is_red_when_the_last_question_before_the_reload_is_not_asked(self, seed, walk_world, monkeypatch):
+        """(Q291, B1-7) The comparison is made and the reload is not asked again: another program's set in the SSH round trips between the two is ended, as up to 7.4.3."""
+        monkeypatch.setattr(_api, "moved_since", lambda *a: "")
+        monkeypatch.setattr(Walk, "API_ON_SHARE", 0.3)
+        try:
+            walk_world(seed, STEPS).run()
+        except InvariantViolated as red:
+            assert "I14 violated" in str(red), str(red)[:400]
+            self.BETWEEN_RED.append(seed)
+
+    def test_without_it_the_walk_goes_red_often_enough_to_mean_something(self):
+        print(f"MODEL I14 MUTATION (no last question): {len(self.BETWEEN_RED)} of 24 seeds red: {self.BETWEEN_RED}")
+        assert len(self.BETWEEN_RED) >= 6, self.BETWEEN_RED
+
     UNANSWERED = []
 
     @pytest.mark.parametrize("seed", range(24))
@@ -3001,7 +3582,9 @@ class TestTurningLoggingOnNeverTakesAChangeOutOfAnApiDaemon:
         monkeypatch.setattr(
             _api,
             "api_daemon_differs",
-            lambda server, service, restore=False, must_answer=False: real(server, service, restore=restore),
+            lambda server, service, restore=False, must_answer=False, proved=None, **_kw: real(
+                server, service, restore=restore
+            ),
         )
         monkeypatch.setattr(Walk, "API_ON_SHARE", 0.3)
         monkeypatch.setattr(
@@ -3012,6 +3595,68 @@ class TestTurningLoggingOnNeverTakesAChangeOutOfAnApiDaemon:
         except InvariantViolated as red:
             assert "I14 violated" in str(red), str(red)[:400]
             TestTurningLoggingOnNeverTakesAChangeOutOfAnApiDaemon.UNANSWERED.append(seed)
+
+    UNSHOWN, UNSHOWN_RED = {}, {"never-asked": [], "a-file-with-a-value": [], "mtime-alone": [], "any-start": []}
+
+    @pytest.mark.parametrize("seed", range(24))
+    def test_the_walk_over_values_kea_does_not_show_is_green(self, seed, walk_world, monkeypatch):
+        monkeypatch.setattr(Walk, "API_ON_SHARE", 0.3)
+        walk = walk_world(seed, STEPS)
+        walk.run()
+        for name, n in walk.unshown.items():
+            self.UNSHOWN[name] = self.UNSHOWN.get(name, 0) + n
+
+    def test_those_turn_ons_were_real(self):
+        """And a turn-on whose witness knows is never refused for want of one, and a file that was put back is recorded as loaded."""
+        only_at_the_default_share()
+        print(f"MODEL VALUES KEA DOES NOT SHOW over 24 seeds: {self.UNSHOWN}")
+        assert all(
+            self.UNSHOWN[k] >= 5 for k in ("none", "held", "older", "known", "same-second", "edited-after", "put-back")
+        ), self.UNSHOWN
+        assert self.UNSHOWN["known-refused"] == 0, self.UNSHOWN
+
+    @pytest.mark.parametrize(
+        "name,seed",  # "any-start" is about one of the six layouts, so it gets twice the walks
+        [
+            (name, seed)
+            for name, seeds in (
+                ("never-asked", 12),
+                ("a-file-with-a-value", 12),
+                ("mtime-alone", 12),
+                ("any-start", 24),
+            )
+            for seed in range(seeds)
+        ],
+    )
+    def test_i14_is_red_when_the_reload_is_let_go_over_a_value_nobody_knows(self, name, seed, walk_world, monkeypatch):
+        monkeypatch.setattr(Walk, "API_ON_SHARE", 0.3)
+        if name == "never-asked":  # 7.4.3
+            monkeypatch.setattr(_api, "reload_refusal", lambda *a: "")
+        elif (
+            name == "a-file-with-a-value"
+        ):  # 7.4.4 as reader A4 found it: every place where the FILE has a value is passed
+            real = _api.reload_refusal
+            monkeypatch.setattr(
+                _api,
+                "reload_refusal",
+                lambda *a: "" if _api.RELOAD_HELD.format(**_api.TURNING_ON) in real(*a) else real(*a),
+            )
+        elif name == "any-start":  # a file of the second Kea started is Kea's, whichever came first
+            monkeypatch.setattr(_api, "_started_after_the_file", lambda times: bool((times or {}).get("started_ns")))
+        else:  # the file's `mtime` alone, which a copy sets back
+            monkeypatch.setattr(_api, "_came_to_be", lambda times: _api._int_or_none((times or {}).get("mtime")))
+        try:
+            walk_world(seed, STEPS).run()
+        except InvariantViolated as red:
+            assert "I14 violated" in str(red), str(red)[:400]
+            self.UNSHOWN_RED[name].append(seed)
+
+    def test_each_of_them_goes_red_often_enough_to_mean_something(self):
+        only_at_the_default_share()
+        print(
+            f"MODEL I14 MUTATIONS (values not shown): { ({k: len(v) for k, v in self.UNSHOWN_RED.items()}) } of 12 seeds red (24 for any-start)"
+        )
+        assert all(len(v) >= 3 for v in self.UNSHOWN_RED.values()), self.UNSHOWN_RED
 
     def test_without_must_answer_the_walk_finds_the_silent_daemon(self):
         only_at_the_default_share()
@@ -3232,7 +3877,9 @@ class TestKeaDhcp6BesideKeaDhcp4:
         )
         self._mutated("I18", seed, walk_world, monkeypatch, lambda walk: None)
 
-    @pytest.mark.parametrize("seed", range(SEEDS))
+    @pytest.mark.parametrize(
+        "seed", range(2 * SEEDS)
+    )  # (a turn-on for kea-dhcp6 with IPv6 off is rare: 2 of the first 16 seeds reach one)
     def test_i19_is_red_when_the_ipv6_switch_is_not_asked(self, seed, walk_world, monkeypatch):
         monkeypatch.setattr(inv, "_ipv6_on", lambda: True)
         self._mutated("I19", seed, walk_world, monkeypatch, lambda walk: None)
@@ -3284,7 +3931,7 @@ class TestKeaDhcp6BesideKeaDhcp4:
             seeds = red.get(name, [])
             own = [seed for seed, which in seeds if which == name.split(" ")[0]]
             print(
-                f"MODEL {name} MUTATION: {len(own)} of {self.SEEDS} seeds red on {name.split(' ')[0]}: {own}; red on another invariant: {[x for x in seeds if x[1] != name.split(' ')[0]]}"
+                f"MODEL {name} MUTATION: {len(own)} of {self.SEEDS * (1 + (name == 'I19'))} seeds red on {name.split(' ')[0]}: {own}; red on another invariant: {[x for x in seeds if x[1] != name.split(' ')[0]]}"
             )
             assert len(own) >= floor, (name, seeds)
         # the rules whose absence can break nothing but their own invariant
@@ -3377,6 +4024,10 @@ class ExplainWalk:
         # reloads); a config read that fails is the configured path - the same file the walk's tail answers for - so the read is stubbed, never a real SSH attempt
         monkeypatch.setattr(log_tail, "_read_server_config", lambda server: None)
         monkeypatch.setattr("jen.services.kea_ha.ha_status", self._ha)
+        # (Q291) the budget is counted in READS, not in seconds of the machine: what `read_log` takes for the time stands still until every read and probe that does answer has answered, so only a host
+        # that hangs can run out of it. With seconds alone a loaded machine, where a pool thread did not run for 0.3 s, read as "a server that answered is named as failed" (v7.4.3 too, budget 0.02 s)
+        self.answering, self.stood_still = [], 0.0
+        monkeypatch.setattr(ctx, "time", types.SimpleNamespace(monotonic=self._clock))
         self.hosts = [f"10.0.0.{n}" for n in range(1, 7)]
         count = self.rng.randint(1, 4)
         chosen = self.rng.sample(self.hosts, count)
@@ -3391,9 +4042,21 @@ class ExplainWalk:
             if self.reload_plan == "pool":
                 self.reload_plan = None
                 self._reload()
-            return real_pool(ssh_servers)
+            return types.SimpleNamespace(submit=lambda fn, server: self._submit(real_pool(ssh_servers), fn, server))
 
         monkeypatch.setattr(ctx, "_pool", pool)
+
+    def _submit(self, pool, fn, server):
+        future = pool.submit(fn, server)
+        if fn is ctx._serves_clients or self.mode.get(server.get("ssh_host"), "ok") != "hang":
+            self.answering.append(future)
+        return future
+
+    def _clock(self):
+        before = time.monotonic()
+        concurrent.futures.wait(self.answering, timeout=60)
+        self.stood_still += time.monotonic() - before
+        return time.monotonic() - self.stood_still
 
     def _server(self, sid, host):
         self.gen += 1
@@ -3476,6 +4139,7 @@ class ExplainWalk:
 
             log_tail.clear()
             self.gate.clear()
+            self.answering = []
             snap = {s["id"]: dict(s) for s in extensions.KEA_SERVERS}
             self.mode = {}
             self.complete = {}

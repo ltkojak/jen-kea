@@ -122,6 +122,27 @@ packages leaves MySQL's files on the disk; as MariaDB installs on Ubuntu 22.04 a
 covers what apt manages: a database server that was not installed by apt (in a
 container, from a tarball) is not in apt's answer.
 
+**A machine where MariaDB was installed before (7.4.4).** A package that was removed
+and not purged (`apt-get remove mariadb-server`: `rc` in `dpkg -l`) is not installed.
+The installer of 7.4.3 read it as installed, said "MariaDB is already installed on this
+machine" and waited 30 seconds for a service that was not there. From 7.4.4 "installed"
+is dpkg's own status (`install ok installed`), so on such a machine the installer asks
+apt as above, installs MariaDB again and starts it. MariaDB's data directory outlives
+its package, so the server starts on the data that was there, with every database in it.
+Two things in that data stop the installer, and it says which:
+
+- **root has a password there** (the same holds for a MariaDB that runs and was made
+  safe by hand). The installer says at once that the server "does not let root in over
+  its unix socket", does not ask whether to install MariaDB, and does not wait. Run the
+  SQL it prints as that server's administrator (`sudo mariadb -u root -p`), with a
+  password of your choice, then run the installer again with that user and password.
+- **a user with Jen's user name is already there, with another password** (an earlier
+  Jen on this machine). The installer creates the database and the grant and leaves the
+  user as it is; it never changes the password of a user that exists. When the login
+  still fails it says so and does not create anything a second time. Give it that user's
+  password, or a user name that is not on the server, or set the password with the
+  `ALTER USER` line it prints, then run it again.
+
 From v5.67.0, Kea's API, database, subnets, SSH access, and DDNS are no
 longer asked here at all — log in once installed and a six-step guided
 **`/setup`** wizard connects Kea live, in the browser, with the same
@@ -173,6 +194,10 @@ default; an empty `JEN_DB_PASS=` on its own line counts as given). `JEN_*`
 values also work as plain environment variables with no file at all, taking
 the same priority order (file, then environment, then a prompt or a
 default).
+
+A first install that stopped at the database (no right to create tables, a database without utf8mb4) can be
+started again once the cause is gone: it keeps the `jen.config` it wrote and makes the admin account with the
+password you give it now.
 
 If a `jen.config` already exists — a reinstall onto the config an
 app-only `uninstall.sh` kept — the installer **keeps it**, and an answers
@@ -355,6 +380,12 @@ tarball — see [`upgrading.md`](upgrading.md).
 sudo ./uninstall.sh
 ```
 
-This removes the application files and service. Configuration files and data are preserved by default — you'll be asked separately if you want a full wipe. A reinstall onto what level 1 kept (`sudo ./install.sh`) finds your config and keeps it.
+This removes the application files and service. Configuration files and data are preserved by default — you'll be asked separately if you want a full wipe. A reinstall onto what level 1 kept (`sudo ./install.sh`) finds your config and keeps it, and with the same Jen database your accounts and settings are there again. If that database is gone and the config points at a new, empty one, the installer may end with `Verification failed — a template does not compile` and an error that names a duplicate `admin`. Jen runs, but the admin password you gave is not the one in use. Jen made one itself: read it with
+
+```bash
+sudo cat /var/lib/jen/initial-admin-password
+```
+
+sign in with it, set your own, and run `sudo ./install.sh` once more to see it end without an error.
 
 The three levels: **1** removes the app and the service (keeps config, certificates, SSH keys, uploads and backups), **2** also removes `jen.config` (a dated copy is kept beside it), and **3** removes everything — the config and data directories, the layout record, and the root self-updater with its two oneshot units (`jen-update.service`, `jen-plugin-install.service`), which levels 1 and 2 leave in place. `uninstall.sh` asks the checker copy that ships beside it; run it from the extracted release tarball. An installed updater from an older release is only used when the script has no copy beside it *and* the installed one answers `--check-layout --help` (5.67.0-beta.9).

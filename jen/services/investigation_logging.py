@@ -741,6 +741,7 @@ def _change(
     refuse_unknown: bool = False,
     allow_restart: bool = True,
     compare: bool = False,
+    proved: dict | None = None,
 ):
     """Step 1: write one mutation to ONE server through apply_change - with a restart folded in when the daemon has no
     `config-reload`. Returns (ChangeSetResult, use_reload, support); with `refuse_unknown` and Kea's API silent nothing is written and the
@@ -752,13 +753,15 @@ def _change(
     `compare` (v7.1.0-beta.4, Q214) is turn-on's: on a server whose transport is the API the write is refused, before anything is sent, when the daemon runs a
     configuration its file does not carry (`kea_host.investigation_writer`). THE WRITE STAYS ON THE FILE PATH, by decision: the Kea host restores the FILE and tells
     the daemon to re-read it (INV-001), so the marker and the host's record of what to put back must be in the file before the daemon runs DEBUG 55. A `config-set`
-    would have the daemon at DEBUG 55 before the host is armed and before this module's entry is stored - the order I1 and I10 rest on, reversed."""
+    would have the daemon at DEBUG 55 before the host is armed and before this module's entry is stored - the order I1 and I10 rest on, reversed.
+
+    `proved` (Q291, E20) receives what that comparison proved about the file before it was replaced (`_file_is_back`)."""
     support = _reload_support(server)
     if support == "unknown" and refuse_unknown:
         return None, False, support
     use_reload = support == "yes"
     with _host.investigation_writer(
-        compare=compare, **_kw(server)
+        compare=compare, proved=proved, **_kw(server)
     ):  # Q164: the one writer that may add and remove the marker; apply_config refuses every other that would remove it. (Q283) It is the writer of ONE daemon's file
         result = _changeset.apply_change(
             _svc(server),
@@ -791,14 +794,75 @@ def _declared_api(server: dict) -> bool:
     )  # (pure: a setting read, no I/O) (Q283) the write mode of the daemon the session is on
 
 
-def _record_daemon_after_reload(server: dict) -> None:
+def _reload_to_note(server: dict) -> bool:
+    """(Q291, RE) Is a reload of this server's Kea one Jen records: do its changes go over the API? Asked BEFORE the `config-reload` goes out, so that nothing stands between Kea's answer and
+    the question. Never raises: the reload itself never waits on the record or fails for it."""
+    try:
+        return _declared_api(server)
+    except Exception as e:
+        logger.warning(
+            f"investigation_logging: the write mode was not read before a reload, so it is not recorded: {e}"
+        )
+        return False
+
+
+def _reload_made(server: dict) -> dict | None:
+    """(Q291, RE; E15) The daemon's last commit right after the `config-reload` Kea has just answered 0 (`kea_api_config.reload_made_now`), of which nobody can say that it is that reload; or
+    None. Never raises, as `_reload_to_note`."""
+    try:
+        from jen.services import kea_api_config as _api  # lazy, as in `_declared_api`
+
+        return _api.reload_made_now(_srv(server), _svc(server))
+    except Exception as e:
+        logger.warning(f"investigation_logging: Kea was not asked which commit the reload was: {e}")
+        return None
+
+
+def _moved_since(server: dict, proved: dict) -> str:
+    """(Q291, B1-7) `kea_api_config.moved_since`, the last question before the turn-on's reload; "" for a server whose changes go over SSH (`proved` is then empty)."""
+    if not proved:
+        return ""
+    from jen.services import kea_api_config as _api  # lazy, as in `_declared_api`
+
+    return _api.moved_since(_srv(server), _svc(server), proved)
+
+
+def _file_is_back(server: dict, proved: dict, outcome: dict) -> dict:
+    """(Q291, E20) `outcome`, the answer of a turn-on that did not take, after Jen has recorded that the file it put back is the one the daemon runs, where it is (`kea_api_config.note_the_put_back`).
+    Without that record every later change on a Live API server was refused with "the daemon has not loaded that edit" until Kea restarted. Never raises and changes no answer."""
+    if proved:
+        try:
+            from jen.services import kea_api_config as _api  # lazy, as in `_declared_api`
+
+            _api.note_the_put_back(_srv(server), _svc(server), proved)
+        except Exception as e:
+            logger.warning(f"investigation_logging: the file put back after a failed turn-on was not recorded: {e}")
+    return outcome
+
+
+def _host_reload(reply: dict) -> dict | None:
+    """(Q291, RE) Which commit of the daemon the Kea host's own reload was, as its helper (build 28) says it in the answer of `investigation-disarm` or `-status`; None after anything that was
+    not a reload, and from a helper that does not say."""
+    from jen.services import kea_api_config as _api  # lazy, as in `_declared_api`
+
+    return _api.reload_made(reply.get("commit")) if reply.get("how") == "reload" else None
+
+
+def _record_daemon_after_reload(server: dict, made: dict | None = None) -> None:
     """(Q216 BF2) A server whose configuration transport is `api` had its FILE written by this module and its daemon told to re-read it: what the daemon runs NOW is recorded as a `kea` row, as the
-    change set does after a restart, so the next API read does not capture Jen's own toggle as "changed outside Jen". Best effort, never raises: a daemon that does not answer records nothing."""
+    change set does after a restart, so the next API read does not capture Jen's own toggle as "changed outside Jen". Best effort, never raises: a daemon that does not answer records nothing.
+
+    (Q291, RE) `made` names the commit of a reload investigation logging caused, as the one who made it read it right after it: Jen for its own `config-reload` (`_reload_made`), the Kea
+    host for its own (`_host_reload`, whether Jen asked for it or the host's timer was first). `kea_api_config.note_the_reload` then records that the daemon has read its file, so that the next
+    change over the API is not refused for an "edit the daemon has not loaded"; and, only for a reload the Kea host signed, that the commit is the file's, so that a server that shows an
+    option with no value takes changes too. Without `made` nothing of the kind is recorded."""
     try:
         from jen.services import kea_api_config as _api
 
         if _declared_api(server):
             _api.record_daemon_after_file_change(_srv(server), _svc(server), "investigation logging", source="jen")
+            if made is not None:
+                _api.note_the_reload(_srv(server), _svc(server), made)
     except Exception as e:
         logger.warning(
             f"investigation_logging: the daemon's configuration after the reload was not recorded: {e}"
@@ -892,18 +956,27 @@ def _restore_restart(server: dict) -> tuple[dict | None, dict]:
 
 
 def _daemon_step(
-    server: dict, use_reload: bool, *, allow_restart: bool, verify=None, refused_note: str | None = None
+    server: dict,
+    use_reload: bool,
+    *,
+    allow_restart: bool,
+    verify=None,
+    refused_note: str | None = None,
+    record: bool = False,
 ) -> dict:
     """Step 2: make the daemon re-read its file - `config-reload` when the daemon has it, a restart otherwise or when the reload is
     refused. Returns {"ok", "mode": "reload"|"restart"|"", "lines": [...]}.
 
     `verify` (v5.68.0-beta.23, Q158) is asked before a refused reload becomes a restart: a reply that is not 0 is a refusal, a connection failure
     or a timeout - the last of which Kea may well have APPLIED - so a caller that can LOOK at the daemon says whether it is already where it should
-    be (True), and then nothing is restarted."""
+    be (True), and then nothing is restarted.
+
+    `record` (Q291) is a caller's that has just written the file the daemon is about to read (the turn-on): Jen then records that the daemon has read it (`_reload_to_note`)."""
     if use_reload:
+        noted = record and _reload_to_note(server)
         reply = _kea.kea_command("config-reload", server=_srv(server), **_kw(server))
         if reply.get("result") == 0:
-            _record_daemon_after_reload(server)
+            _record_daemon_after_reload(server, _reload_made(server) if noted else None)
             return {"ok": True, "mode": "reload", "lines": ["Kea re-read its config without a restart."]}
         refused = reply.get("text") or "refused"
         if verify is not None and verify():
@@ -1293,12 +1366,13 @@ def _holds_the_logger(turn_on_fn):
     Turning logging OFF, the sweep and the host's own restore are never held back by it."""
 
     @functools.wraps(turn_on_fn)
-    def held(server: dict, minutes: int, actor: str = "", service: str = "dhcp4") -> dict:
+    def held(server: dict, minutes: int, actor: str = "", service: str = "dhcp4", consent: str = "") -> dict:
         # (Q283) the hold is the SERVER's, for both daemons: two turn-ons on one host never run at once, whichever daemon each is for
         if not _klt.hold_log_output(server):
             return {"ok": False, "mode": "", "lines": [_klt.busy_sentence(_name(server))], "until": ""}
         try:
-            return turn_on_fn(server, minutes, actor, **({} if service == "dhcp4" else {"service": service}))
+            said = {} if service == "dhcp4" else {"service": service}
+            return turn_on_fn(server, minutes, actor, **said, **({"consent": consent} if consent else {}))
         finally:
             _klt.release_log_output(server)
 
@@ -1312,9 +1386,12 @@ def _on_elsewhere(record: dict, server: dict) -> list[str]:
 
 
 @_holds_the_logger
-def turn_on(server: dict, minutes: int, actor: str = "", service: str = "dhcp4") -> dict:
+def turn_on(server: dict, minutes: int, actor: str = "", service: str = "dhcp4", consent: str = "") -> dict:
     """Investigation logging on `server` for `minutes` (one of DURATIONS), through apply_change. Refused while ANOTHER server has
     it on (one at a time per Jen). Returns {"ok", "mode", "lines", "until"}.
+
+    (Q291, E26; INV-016) `consent` is the token of the box a superadmin ticked: the running Kea has what its file does not hold, and the reload ends it. Without the token of exactly that state nothing
+    is written, and the answer carries `box` (its sentence, places and token) for the page. With it the audit row names the places.
 
     (Q283, D10) `service` is the daemon: `dhcp4` or `dhcp6`. One SERVER at a time per Jen, and on that server both daemons may be on, each with its own deadline,
     marker, host record and restore. kea-dhcp6 also needs Jen's IPv6 switch on (D11) and helper build 24 (D12); a Read-only server is refused for either daemon (D13).
@@ -1430,6 +1507,8 @@ def turn_on(server: dict, minutes: int, actor: str = "", service: str = "dhcp4")
                 "until": "",
             }
         captured: dict = {}
+        # (Q291, E20) what the write mode's own question proved about the file, before it was replaced; (E26) and the box that question was answered with
+        proved: dict = {"consent": consent} if consent else {}
 
         def mutate(cfg):
             new_cfg, code = _edit.set_investigation_logging(cfg, until, **_kw(server))
@@ -1446,6 +1525,7 @@ def turn_on(server: dict, minutes: int, actor: str = "", service: str = "dhcp4")
             f"this config has no {_SECTION[_svc(server)]} section to log from",
             refuse_unknown=True,
             compare=True,
+            proved=proved,
         )
         if result is None:
             # Kea's API did not answer: turning ON must never become a restart of a production daemon. Nothing was written.
@@ -1474,7 +1554,10 @@ def turn_on(server: dict, minutes: int, actor: str = "", service: str = "dhcp4")
                 )
             return {"ok": False, "mode": "", "lines": lines, "until": ""}
         if result.status != "ok":
-            return {"ok": False, "mode": "", "lines": lines, "until": ""}
+            return {"ok": False, "mode": "", "lines": lines, "until": "", **_the_box(proved, lines)}
+        if "ended" in proved:
+            # the decision is on record before the daemon is asked to read the file, whatever becomes of the turn-on after this
+            _audit("INVESTIGATION_LOGGING_ENDS", name, _ended_words(proved["ended"]))
 
         # (v5.68.0-beta.29, Q165) the file carries DEBUG 55: before the daemon is asked to read it - and before anything else can fail - the HOST is asked to put it
         # back by itself. If it will not, the file is reverted and nothing is on (a daemon already restarted onto the file by the change set is looked at, as ever).
@@ -1482,7 +1565,7 @@ def turn_on(server: dict, minutes: int, actor: str = "", service: str = "dhcp4")
         if not armed:
             if written:
                 _abandon_host_arm(server)
-            return _did_not_take(server, record, key, entry, lines, arm_lines, held=held)
+            return _file_is_back(server, proved, _did_not_take(server, record, key, entry, lines, arm_lines, held=held))
 
         if not use_reload:  # the change set restarted the daemon: file and daemon moved together - and the daemon is looked at, not assumed
             entry["restarted"] = True
@@ -1529,6 +1612,7 @@ def turn_on(server: dict, minutes: int, actor: str = "", service: str = "dhcp4")
         if not _put(record, key, entry):
             restored, revert_lines = _revert_file(server, "investigation logging on failed: Jen could not record it")
             _abandon_host_arm(server)  # (Q288, ME) left armed, the host refuses every Turn on until the deadline
+            _file_is_back(server, proved, {})
             note = ["Jen could not record this (its database did not take the write), so nothing was activated."]
             if not restored and _file_carries_marker(server) is False:
                 note.append(
@@ -1540,7 +1624,11 @@ def turn_on(server: dict, minutes: int, actor: str = "", service: str = "dhcp4")
                     "the sweep puts it back when it is due."
                 )
             return {"ok": False, "mode": "", "lines": lines + revert_lines + note, "until": ""}
-        step = _daemon_step(server, use_reload=True, allow_restart=False)
+        moved = _moved_since(server, proved)
+        if moved:
+            step = {"ok": False, "mode": "", "lines": [moved]}
+        else:
+            step = _daemon_step(server, use_reload=True, allow_restart=False, record=True)
         if step["ok"]:
             state = observe(server, entry)
             if state == "debug":
@@ -1589,7 +1677,32 @@ def turn_on(server: dict, minutes: int, actor: str = "", service: str = "dhcp4")
                 armed=True,
             )
         # The daemon did not (visibly) take it: put the file straight back, WITHOUT a restart - and then look
-        return _did_not_take(server, record, key, entry, lines, step["lines"], held=held, armed=True)
+        return _file_is_back(
+            server,
+            proved,
+            _did_not_take(server, record, key, entry, lines, step["lines"], held=held, armed=True),
+        )
+
+
+#: (Q291, E26) the session's key for the box of the last turn-on that was declined for what only the running Kea has; the next page with the buttons shows it once
+ENDS_BOX = "investigation_ends_box"
+
+
+def _the_box(proved: dict, lines: list) -> dict:
+    """(Q291, E26) `{"box": ...}` of a turn-on that was declined for what only the running Kea has, or {}. A box that was ticked for another state says so in `lines`."""
+    from jen.services import kea_api_config as _api  # lazy, as in `_declared_api`
+
+    if not proved.get("asks"):
+        return {}
+    if proved.get("consent"):
+        lines.append(_api.ENDS_STALE + ".")
+    return {"box": _api.ends_box(proved["asks"], _api.TURNING_ON)}
+
+
+def _ended_words(places: list) -> str:
+    from jen.services import kea_api_config as _api  # lazy, as in `_declared_api`
+
+    return _api.ends_audit(places)
 
 
 #: (Q283, D11) turning kea-dhcp6's logging ON with Jen's IPv6 switch off. Only turning ON asks: a kea-dhcp6 session that exists is shown, turned off and restored whatever the switch says.
@@ -1701,9 +1814,9 @@ def _restore_via_host(server: dict, record: dict, key: str, entry: dict):
     if not _put(record, key, entry):
         logger.warning("investigation_logging: the host-restored entry for %s could not be stored", _name(server))
     state = _settled(server, entry, OBSERVE_AFTER_HUP_S if how != "nothing" else 0.0)
-    _record_daemon_after_reload(
-        server
-    )  # (second pass, row 2) what the daemon runs after the host's restore, so the next read does not call Jen's own turn-off a change made outside Jen
+    # (second pass, row 2) what the daemon runs after the host's restore, so the next read does not call Jen's own turn-off a change made outside Jen. (Q291, RE) Where the host RELOADED
+    # Kea for it, the commit the host read right after its reload goes with it (`kea_api_config.note_the_reload` then asks whether that is still the daemon's last)
+    _record_daemon_after_reload(server, _host_reload(reply))
     said = {
         "reload": "The Kea host put the logger back and told Kea to re-read its config.",
         "restart": "The Kea host put the logger back and restarted Kea.",
@@ -2900,9 +3013,9 @@ def _host_phase(known: dict, record: dict, now: datetime, ended: set) -> set:
                     entry.get("host_restored_at") != str(status["restored_at"])
                     and status.get("evidence") != HOST_NOT_RUNNING
                 ):
-                    _record_daemon_after_reload(
-                        server
-                    )  # (row 2) the host's own timer restored it: once per restore, what the daemon runs now
+                    # (row 2) the host's own timer restored it: once per restore, what the daemon runs now. (Q291, RE; A1-9) Where it RELOADED Kea, the commit in the host's own
+                    # record goes with it, so that the server takes changes after a session that ended at its deadline as after one Jen ended
+                    _record_daemon_after_reload(server, _host_reload(status))
                 entry["host_restored_at"] = str(
                     status["restored_at"]
                 )  # (`armed` stays: the restore asks the host once more, which answers "already restored")

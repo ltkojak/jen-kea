@@ -29,6 +29,7 @@
     {% if family == 'v6' %}<input type="hidden" name="family" value="v6">{% endif %}
     <input type="hidden" name="is_new" value="{{ '1' if is_new else '0' }}">
     <input type="hidden" name="orig_name" value="{{ name }}">
+    {% if not is_new %}{% from "_opened.html" import opened_fields %}{{ opened_fields(base_shas, opened) }}{% endif %}
     <input type="hidden" name="mode" id="mode-input" value="{{ initial_mode }}">
 
     <div class="card">

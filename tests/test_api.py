@@ -341,7 +341,7 @@ class TestHealthApi:
         r = logged_in_client.get("/api/v1/health/readiness", headers={"Authorization": f"Bearer {raw}"})
         assert r.status_code == 200
         data = r.get_json()
-        assert set(data["summary"]) == {"ready", "actions", "checked"}
+        assert set(data["summary"]) == {"ready", "actions", "checked", "unread"}
         assert data["checks"]
         assert all(c["group"] == "readiness" for c in data["checks"])
 

@@ -197,21 +197,26 @@ class TestADefinitionThatDoesNotMakeKeaReport:
 
 
 class TestSubOptionsVouchAtTheirOwnLevelOnly:
-    """NE, D4: Kea sends the sub-options of the level the option is taken from, so those of another level explain nothing."""
+    """NE, D4: Kea sends the sub-options of the level the option is taken from, so those of another level explain nothing. (Q291, RJ) Those of the SAME level explain nothing either where the
+    daemon shows the option with no value there: Kea serves its bytes and its sub-options together. They account for an empty option only at a place where the layout is being written."""
 
     def test_global_sub_options_do_not_vouch_for_a_subnets_holder(self):
         doc = v4(echo(), SUB, subnet=[echo()])
-        assert named(doc) == [("subnet 1", 43, "unknown")]
+        assert named(doc) == [("the global level", 43, "unknown"), ("subnet 1", 43, "unknown")]
         assert named(doc, file=v4(typed(data=""), SUB, subnet=[typed()])) == [("subnet 1", 43, "held")]
 
     def test_control_those_of_the_same_level_do(self):
-        assert named(v4(subnet=[echo(), SUB])) == []
+        """Where the daemon shows no such option with no value at that place: the candidate writes the layout, and nothing of the daemon's is there to lose."""
+        assert named(v4(), v4(subnet=[echo(), SUB])) == []
+        assert named(v4(subnet=[typed()], defs=[BINARY]), v4(subnet=[echo(), SUB])) == []
+        assert named(v4(subnet=[echo(), SUB])) == [("subnet 1", 43, "unknown")], "the daemon shows it: row RJ"
 
     def test_the_file_still_finds_bytes_written_beside_them(self):
-        """Bytes and a sub-option in one place: with the file read, the bytes are named; with no file the answer is the one of a sub-option setup (the limit D4 leaves)."""
+        """Bytes and a sub-option in one place: with the file read, the bytes are named; with no file nobody knows (until 7.4.4 this was passed, and the bytes were erased: row RJ)."""
         doc = v4(subnet=[echo(), SUB])
         assert named(doc, file=v4(subnet=[typed(), SUB])) == [("subnet 1", 43, "held")]
-        assert named(doc) == []
+        assert named(doc, file=v4(subnet=[typed(data=""), SUB])) == []
+        assert named(doc) == [("subnet 1", 43, "unknown")]
 
 
 class TestTheGaps:
@@ -220,7 +225,9 @@ class TestTheGaps:
     @pytest.mark.parametrize("code,space", [(43, VS), (82, "dhcp-agent-options-space"), (122, "cablelabs-client-conf")])
     def test_each_code_of_kea_dhcp4(self, code, space):
         assert named(v4(subnet=[echo(code)])) == [("subnet 1", code, "unknown")]
-        assert named(v4(subnet=[echo(code), {"code": 1, "space": space, "data": "0A"}])) == []
+        beside = v4(subnet=[echo(code), {"code": 1, "space": space, "data": "0A"}])
+        assert named(beside) == [("subnet 1", code, "unknown")], "(Q291, RJ) a sub-option beside it explains nothing"
+        assert named(v4(), beside) == [], "a layout that is being written"
 
     @pytest.mark.parametrize(
         "code,space",
@@ -237,7 +244,8 @@ class TestTheGaps:
         doc = {"option-data": [], "subnet6": [{"id": 1, "option-data": [echo(code)]}]}
         assert named(doc, family="v6") == [("subnet 1", code, "unknown")]
         doc["subnet6"][0]["option-data"].append({"code": 1, "space": space, "data": "0A"})
-        assert named(doc, family="v6") == []
+        assert named(doc, family="v6") == [("subnet 1", code, "unknown")], "(Q291, RJ)"
+        assert named({"option-data": [], "subnet6": [{"id": 1, "option-data": []}]}, doc, family="v6") == []
         assert opts.losses({"option-data": [echo(code)]}, {"option-data": [echo(code)]}, "v4") == [], "not of kea-dhcp4"
 
     PLACES4 = {
@@ -294,13 +302,16 @@ class TestTheDefinitionBesideAClassThatHasItsOwn:
         out = self.save(running)
         assert [d["type"] for d in out["option-def"]] == ["binary"]
         assert out["client-classes"] == [PXE], "the class keeps its own definition and options"
-        assert named(running, out) == []
+        assert named(running, out, file=running) == []
+        assert named(running, out) == [("client class PXE", 43, "unknown")], (
+            "(Q291, RJ) nobody knows what the class's own 43 holds"
+        )
 
     def test_control_without_it_the_bytes_would_not_be_reported(self):
         """What 7.4.1 sent: it took the class's definition for the configuration's."""
         out = self.save(v4(classes=[PXE]))
         out["option-def"] = []
-        assert named(v4(classes=[PXE]), out) == [("subnet 1", 43, "undefined")]
+        assert named(v4(classes=[PXE]), out, file=v4(classes=[PXE])) == [("subnet 1", 43, "undefined")]
 
     def test_a_definition_of_the_configuration_itself_is_left(self):
         doc = v4(defs=[EMPTY_ENCAPS])

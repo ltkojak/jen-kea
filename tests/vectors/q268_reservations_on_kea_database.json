@@ -1142,8 +1142,12 @@
       "ip-address": "10.71.0.11",
       "option-data": [
        {
+        "always-send": false,
+        "code": 6,
+        "csv-format": true,
         "data": "10.71.0.9",
-        "name": "domain-name-servers"
+        "name": "domain-name-servers",
+        "space": "dhcp4"
        }
       ],
       "subnet-id": 71
@@ -1259,8 +1263,12 @@
       "ip-address": "10.71.0.11",
       "option-data": [
        {
+        "always-send": false,
+        "code": 6,
+        "csv-format": true,
         "data": "10.71.0.9",
-        "name": "domain-name-servers"
+        "name": "domain-name-servers",
+        "space": "dhcp4"
        }
       ],
       "subnet-id": 71

@@ -632,9 +632,10 @@ def route_remove(
                 mock.patch.object(
                     infra,
                     "_api_sockets_of",
-                    lambda s, svc, errors=None: [
-                        x for x in _edit.control_sockets(host_state["cfg"], svc) if _edit._is_api_socket(x)
-                    ],
+                    lambda s, svc, errors=None, read=None: (
+                        read.update(cfg=host_state["cfg"]) if read is not None else None,
+                        [x for x in _edit.control_sockets(host_state["cfg"], svc) if _edit._is_api_socket(x)],
+                    )[1],
                 )
             )
         else:

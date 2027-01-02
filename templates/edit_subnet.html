@@ -11,14 +11,14 @@
 <div class="alert alert-warning">{{ icon("triangle-alert") }} Changes will modify <code>{{ 'kea-dhcp6.conf' if family == 'v6' else 'kea-dhcp4.conf' }}</code> on your Kea server{% if family == 'v6' %}. {{ restarts.restart_words(write_modes, 'kea-dhcp6') }}{% else %}{{ restarts.restart_banner(write_modes, 'ask') }}{% endif %} <strong>Leave any field at its current value or blank to leave it unchanged{% if family == 'v6' %}, except Interface: emptying that box removes the interface{% endif %}.</strong></div>
 
 <div class="card u-48a0d2">
-    <form data-guard-unsaved method="POST" id="edit-subnet-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% for sid, sha in kea.base_shas.items() %}<input type="hidden" name="base_sha_{{ sid }}" value="{{ sha or '' }}">{% endfor %}{% if family == 'v6' %}<input type="hidden" name="opened" value="{{ kea.opened }}">{% endif %}
+    <form data-guard-unsaved method="POST" id="edit-subnet-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% from "_opened.html" import opened_fields %}{{ opened_fields(kea.base_shas, kea.opened) }}
 
         <!-- Address Pool -->
         <div class="form-group">
             <label for="f-pool">Address Pool</label>
             <input type="text" name="pool" id="f-pool"
                    value="{{ kea.pool_str }}"
-                   placeholder="{{ '2001:db8::10-2001:db8::20 or 2001:db8::/64' if family == 'v6' else 'x.x.x.1–x.x.x.250' }}" class="u-72126d" aria-describedby="f-pool-hint f-pool-hint2 f-pool-hint3">
+                   placeholder="{{ '2001:db8::10-2001:db8::20 or 2001:db8::/64' if family == 'v6' else 'x.x.x.1–x.x.x.250' }}" class="u-72126d" aria-describedby="f-pool-hint f-pool-hint2 f-pool-hint3 f-pool-holds">
             {% if kea.pool_str %}
             <div class="form-hint" id="f-pool-hint">Current: <code class="u-f045bb">{{ kea.pool_str }}</code> &nbsp;·&nbsp; {{ 'Range or CIDR' if family == 'v6' else 'Format: start–end' }}</div>
             {% else %}
@@ -35,9 +35,16 @@
                 {{ icon("triangle-alert") }} This subnet has {{ kea.pools|length }} pools in Kea. Only the first
                 ({{ kea.pools[0] }}) is editable here — the rest
                 ({{ kea.pools[1:]|join(', ') }}) will be preserved as-is when you save.
+                A pool list you change here is written to every Kea server as this page shows it.
                 {% endif %}
             </div>
             <input type="hidden" name="extra_pools" value="{{ kea.pools[1:]|join('|') }}">
+            {% endif %}
+            {# (Q291, E16) read-only: what a pool holds that this page has no field for, and a save keeps #}
+            {% if kea.pools_hold|default([])|select|list %}
+            <div class="form-hint" id="f-pool-holds">
+                {% for held in kea.pools_hold %}{% if held %}<div data-pool-holds>{% if loop.first %}This pool{% else %}Pool {{ kea.pools[loop.index0] }}{% endif %} also holds: {{ held }}.</div>{% endif %}{% endfor %}
+            </div>
             {% endif %}
         </div>
 
@@ -102,6 +109,7 @@
             </div>
         </div>
 
+        {% set options_url = url_for('subnets.dhcp_options_page', level='subnet', key=subnet_id, family='v6' if family == 'v6' else none) %}
         <!-- Router (v4 only — DHCPv6 has no router option, that's Router Advertisement's job) + DNS -->
         <div class="form-row">
             {% if family != 'v6' %}
@@ -109,9 +117,10 @@
                 <label for="f-routers">Router / Gateway</label>
                 <input type="text" name="routers" id="f-routers"
                        value="{{ kea.routers }}"
-                       placeholder="e.g. 10.0.0.1" class="u-72126d" aria-describedby="f-routers-hint f-routers-hint2">
+                       placeholder="e.g. 10.0.0.1" class="u-72126d" aria-describedby="f-routers-hint f-routers-hint2 f-routers-hint3">
                 {% if kea.routers %}
                 <div class="form-hint" id="f-routers-hint">Current: <code class="u-f045bb">{{ kea.routers }}</code></div>
+                <div class="form-hint" id="f-routers-hint3">Emptying this field changes nothing. To remove the option, delete it on the <a href="{{ options_url }}">Options page</a>.</div>
                 {% else %}
                 <div class="form-hint u-52df2b" id="f-routers-hint2">Not currently set in Kea config</div>
                 {% endif %}
@@ -121,9 +130,10 @@
                 <label for="f-dns">DNS Servers</label>
                 <input type="text" name="dns_servers" id="f-dns"
                        value="{{ kea.dns_servers }}"
-                       placeholder="{{ 'e.g. 2001:4860:4860::8888,2001:4860:4860::8844' if family == 'v6' else 'e.g. 1.1.1.1,8.8.8.8' }}" class="u-72126d" aria-describedby="f-dns-hint f-dns-hint2 f-dns-hint3">
+                       placeholder="{{ 'e.g. 2001:4860:4860::8888,2001:4860:4860::8844' if family == 'v6' else 'e.g. 1.1.1.1,8.8.8.8' }}" class="u-72126d" aria-describedby="f-dns-hint f-dns-hint2 f-dns-hint3 f-dns-hint4">
                 {% if kea.dns_servers %}
                 <div class="form-hint" id="f-dns-hint">Current: <code class="u-f045bb">{{ kea.dns_servers }}</code> &nbsp;·&nbsp; Comma-separated</div>
+                <div class="form-hint" id="f-dns-hint4">Emptying this field changes nothing. To remove the option, delete it on the <a href="{{ options_url }}">Options page</a>.</div>
                 {% else %}
                 <div class="form-hint u-52df2b" id="f-dns-hint2">Not currently set in Kea config &nbsp;·&nbsp; Comma-separated</div>
                 {% endif %}
@@ -160,6 +170,9 @@
                     <div class="form-group"><label>Excluded prefix<input type="text" name="pd_excluded_prefix" value="{{ row.excluded_prefix }}" placeholder="optional" class="u-72126d"></label></div>
                     <div class="form-group"><label>Excluded length<input type="number" name="pd_excluded_len" value="{{ row.excluded_len }}" placeholder="optional" min="1" max="128"></label></div>
                     <div class="form-group"><button type="button" class="btn btn-sm btn-secondary pd-remove">Remove</button></div>
+                    {% if kea.pd_hold is defined and kea.pd_hold[loop.index0] %}
+                    <div class="form-hint" data-pool-holds>This pool also holds: {{ kea.pd_hold[loop.index0] }}. Removing this pool from the form removes those too.</div>
+                    {% endif %}
                 </div>
                 {% endfor %}
             </div>
@@ -174,7 +187,7 @@
                 </div>
             </template>
             <button type="button" class="btn btn-sm btn-secondary" id="pd-add">{{ icon("plus") }} Add a pool</button>
-            <div class="form-hint">A client is delegated a prefix of the delegated length out of the pool, which need not lie inside the subnet prefix. An excluded prefix lies inside the first delegated prefix of the pool (the prefix and the delegated length) and is longer than the delegated length. Pools of one subnet may not overlap; at most 100. Remove a pool to delete it. A pool's other settings in Kea (classes, options, its id) are kept while its prefix and lengths stay as they are.</div>
+            <div class="form-hint">A client is delegated a prefix of the delegated length out of the pool, which need not lie inside the subnet prefix. An excluded prefix lies inside the first delegated prefix of the pool (the prefix and the delegated length) and is longer than the delegated length. Pools of one subnet may not overlap; at most 100. Remove a pool to delete it. A pool's other settings in Kea (classes, options, its id) are kept when you change its row; a pool you remove takes them with it.</div>
             {% endif %}
         </fieldset>
         {% endif %}
@@ -247,6 +260,7 @@ document.getElementById('confirm-cancel-btn').addEventListener('click', hideConf
 // only the field set differs, so _orig/_labels/_fields are the one
 // family-conditional block left — everything below them is unchanged
 // between the two.
+var _optionsUrl = {{ url_for('subnets.dhcp_options_page', level='subnet', key=subnet_id, family='v6' if family == 'v6' else none) | tojson }};
 {% if family == 'v6' %}
 var _orig = {
     pool:               {{ kea.pool_str | tojson }},
@@ -350,16 +364,30 @@ function getChanges() {
     return changes;
 }
 
+// (Q291, B2-F13) a field the page opened with a value and that is empty now: it is not written, so the preview says that instead of listing it as a change
+function emptiedNotes() {
+    return Object.keys(_fields).map(function(key) {
+        var el = document.getElementById(_fields[key]);
+        if (!el || key === 'interface' || el.value.trim() !== '' || String(_orig[key] || '').trim() === '') return '';
+        return '<div class="u-5872de">' + escapeHtml(_labels[key]) + ' is empty: that changes nothing.'
+            + (key === 'dns_servers' || key === 'routers' ? ' To remove the option, delete it on the <a href="' + escapeHtml(_optionsUrl) + '">Options page</a>.' : '')
+            + '</div>';
+    }).join('');
+}
+
 function renderChangeSummary(changes) {
     var summary = document.getElementById('change-summary');
-    if (changes.length === 0) {
+    var notes = emptiedNotes();
+    if (changes.length === 0 && notes) {
+        summary.innerHTML = notes;
+    } else if (changes.length === 0) {
         summary.innerHTML = '<span class="u-5872de">No changes detected — all fields match current values.</span>';
     } else {
         summary.innerHTML = changes.map(function(c) {
             return '<div><span class="u-5872de">' + escapeHtml(c.label) + ':</span> '
                 + '<span class="u-3c9b03">' + escapeHtml(c.from) + '</span>'
                 + ' → <span class="u-dc2e42">' + escapeHtml(c.to) + '</span></div>';
-        }).join('');
+        }).join('') + notes;
     }
 }
 
@@ -424,7 +452,7 @@ async function showConfirm() {
                 return '<div><span class="u-5872de">' + escapeHtml(d.field) + ':</span> '
                     + '<span class="u-3c9b03">' + escapeHtml(d.old) + '</span>'
                     + ' → <span class="u-dc2e42">' + escapeHtml(d.new) + '</span></div>';
-            }).join('');
+            }).join('') + emptiedNotes();
         }
 
         if (!data.servers || data.servers.length === 0) {

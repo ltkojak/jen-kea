@@ -39,6 +39,7 @@ import re
 from jen.services import dhcp_options as _opts_catalog
 from jen.services import kea_classes as _classes
 from jen.services import kea_config_view as _view
+from jen.services import kea_names as _keys
 
 
 class _InPlace:
@@ -98,18 +99,13 @@ def _upsert_option(opts, name, code, space, data):
     (v5.18.0 / Q12) also matching an entry that carries only `code` (no
     `name`) — e.g. one Jen's own option editor wrote as a custom code
     that happens to coincide with routers/dns-servers — so it gets
-    updated instead of duplicated. Returns True when the config now differs (v5.69.0-beta.5, Q174:
+    updated instead of duplicated. (Q291, RT) An entry of another option space is never the match (`_match_option_index`). Returns True when the config now differs (v5.69.0-beta.5, Q174:
     the caller used to say "changed" for every non-empty field, so an unchanged submit rewrote the file and restarted the daemon)."""
-    for o in opts:
-        if isinstance(o, dict) and o.get("code") == code:
-            changed = o.get("data") != data
-            o["data"] = data
-            return changed
-    for o in opts:
-        if isinstance(o, dict) and o.get("code") is None and o.get("name") == name:
-            changed = o.get("data") != data
-            o["data"] = data
-            return changed
+    idx = _match_option_index(opts, code, name, family="v6" if space == _opts_catalog.SPACE["v6"] else "v4")
+    if idx >= 0:
+        changed = opts[idx].get("data") != data
+        opts[idx] = _opts_catalog.with_value(opts[idx], data)
+        return changed
     opts.append({"name": name, "code": code, "space": space, "csv-format": True, "data": data})
     return True
 
@@ -118,7 +114,7 @@ def pool_range(text: str):
     """(Q282, T12) `(family, first, last)` of the addresses a pool string names - `a - b` or `a/len` - as integers of one family, or None for a string that is neither."""
     try:
         if "/" in text:
-            net = ipaddress.ip_network(text.strip(), strict=False)
+            net = ipaddress.ip_network("".join(text.split()), strict=False)  # Kea takes `a / len` too
             return (net.version, int(net.network_address), int(net.broadcast_address))
         low, dash, high = text.partition("-")
         if not dash:
@@ -154,10 +150,36 @@ def _set_lifetime(s, key, value) -> bool:
 
 
 def _set_pools(s, new_pool, extra_pools) -> bool:
-    pools = [{"pool": new_pool}] + [{"pool": p} for p in (extra_pools or [])]
-    if s.get("pools") == pools:
+    """Make the address pools of subnet `s` the ranges posted, `new_pool` first. Returns True when the list now differs.
+
+    (Q291, E16) A pool is more than its range: Kea takes `option-data`, `client-classes`, `evaluate-additional-classes`, `pool-id`, `user-context` and
+    others on it, and the page posts the range alone. Until 7.4.3 every save made the list again from the ranges and the rest was gone. A
+    posted range the subnet has already, in any spelling (`dhcp_options.same_pool`), is that pool, left whole and in its place. With one posted range
+    the subnet has not and one of its pools not posted, that pool's range was edited and it keeps the rest: where the posted one is the form's
+    first field (the one a person edits), or stands where the pool does. Any other new range is a pool of its own; a pool not posted is removed."""
+    posted = [new_pool, *(extra_pools or [])]
+    before = s.get("pools") if isinstance(s.get("pools"), list) else []
+    held = {}  # the place in `before` -> the place in `posted`
+    for place, text in enumerate(posted):
+        for at, pool in enumerate(before):
+            if isinstance(pool, dict) and _opts_catalog.same_pool(pool.get("pool"), text):
+                held[at] = place
+                break
+    new = [place for place in range(len(posted)) if place not in held.values()]
+    gone = [at for at in range(len(before)) if at not in held]
+    edited = {}
+    if len(new) == 1 and len(gone) == 1 and new[0] in (0, gone[0]) and isinstance(before[gone[0]], dict):
+        edited[gone[0]] = posted[new.pop()]
+    after = [
+        {**pool, "pool": edited[at]} if at in edited else pool
+        for at, pool in enumerate(before)
+        if at in held or at in edited
+    ]
+    for place in new:
+        after.insert(place, {"pool": posted[place]})
+    if after == before:
         return False
-    s["pools"] = pools
+    s["pools"] = after
     return True
 
 
@@ -506,12 +528,15 @@ def _same_address(left, right):
         return left == right
 
 
-def set_pd_pools6(cfg, subnet_id, pd_pools):
+def set_pd_pools6(cfg, subnet_id, pd_pools, opened=None):
     """(Q280) Make the prefix-delegation pools of subnet6 `subnet_id` the list `pd_pools`, each `{"prefix", "prefix-len", "delegated-len"}` with an
     optional `excluded-prefix` and `excluded-prefix-len`. Returns (new_cfg, "ok"|"nochange"|"notfound"). An entry the subnet already has under the
     same prefix, prefix length and delegated length keeps every key Jen does not edit (`pool-id`, `option-data`, the class keys, `user-context`,
     `comment`); its excluded prefix becomes the one given, or goes when none is given. An empty list removes `pd-pools`. The prefix is compared as an
-    address, so `2001:DB8::` and `2001:db8:0::` are one pool."""
+    address, so `2001:DB8::` and `2001:db8:0::` are one pool.
+
+    (Q291, E16) `opened`: for each entry of `pd_pools`, the pool its row of the page was opened with, or None for a row that was added. A row whose
+    prefix or length was edited is that pool with another prefix or length: it keeps the keys Jen does not edit, unless its old identity is posted too."""
     cfg = copy.deepcopy(cfg)
     for s in _iter_subnets(cfg, "Dhcp6", "subnet6"):
         if s.get("id") != subnet_id:
@@ -522,9 +547,13 @@ def set_pd_pools6(cfg, subnet_id, pd_pools):
             if isinstance(old, dict) and _pd_identity(old) is not None:
                 kept.setdefault(_pd_identity(old), old)
         after = []
-        for new in pd_pools or []:
+        posted = {_pd_identity(new) for new in pd_pools or []}
+        for row, new in enumerate(pd_pools or []):
             entry = {k: new[k] for k in PD_POOL_EDITED if new.get(k) not in (None, "")}
             old = kept.get(_pd_identity(new))
+            was = _pd_identity(opened[row]) if opened and row < len(opened) else None
+            if old is None and was is not None and was not in posted and was in kept:
+                entry.update((k, v) for k, v in kept.pop(was).items() if k not in PD_POOL_EDITED)
             if old is not None:
                 merged = {k: v for k, v in old.items() if k not in PD_POOL_EDITED}
                 # the identity keys keep the spelling the file has, so an unchanged pool is an unchanged entry
@@ -578,11 +607,8 @@ def _container_for_level(cfg, fam, level, key):
         if found is None:
             return None, "notfound"
         for p in found[0].get("pools") or []:
-            if isinstance(p, dict) and (
-                _opts_catalog.same_pool(p.get("pool"), pool_str)
-                if subnet_key == "subnet6"
-                else p.get("pool") == pool_str
-            ):
+            # (Q291, B2-F2) by its range: the page posts a pool as Kea answers it, the file holds it as somebody wrote it
+            if isinstance(p, dict) and _opts_catalog.same_pool(p.get("pool"), pool_str):
                 return p, "ok"
         return None, "notfound"
     if level == "class":
@@ -599,36 +625,71 @@ def _container_for_level4(cfg, level, key):
     return _container_for_level(cfg, _FAM4, level, key)
 
 
-def _match_option_index(opts, code, name=None, family="v4"):
-    """Index of the option-data entry matching `code` (resolving a
-    name-only entry's code through the catalog first) else `name`. -1 if
-    nothing matches. (Q281) For `family="v6"` the dhcp6 catalog is used and an entry in
-    another option space never matches: it is not an option Jen writes."""
-    names = _opts_catalog.NAME_TO_CODE6 if family == "v6" else _opts_catalog.NAME_TO_CODE
+def _match_option_index(opts, code, name=None, family="v4", space=None, definitions=()):
+    """Index of the option-data entry that is option `code` of option space `space` (left out: the family's own), else -1.
 
-    def in_space(o):
-        return family != "v6" or (o.get("space") or "dhcp6") == "dhcp6"
-
-    if code is not None:
-        for i, o in enumerate(opts):
-            if not isinstance(o, dict) or not in_space(o):
-                continue
-            o_code = o.get("code")
-            if o_code is None and o.get("name") in names:
-                o_code = names[o["name"]]
-            if o_code == code:
-                return i
+    (Q291, RT) An option entry is its SPACE and its code (`dhcp_options.is_option`), for both families: until 7.4.3 kea-dhcp4's match read the code
+    alone, so setting DNS servers (6) wrote over sub-option 6 of `vendor-encapsulated-options-space` at that level, with success reported. A
+    name-only entry's code is `dhcp_options.option_code`'s, the one answer to what a name means in its own space, with the configuration's
+    `definitions` (`option-def` lists, a client class's own first). `name` finds only an entry of the space that has no code and whose name nobody
+    knows; an entry with another code is another option, whatever its name."""
+    family = "v6" if family == "v6" else "v4"
+    own = _opts_catalog.SPACE[family]
+    space = space or own
+    for i, o in enumerate(opts):
+        if _opts_catalog.is_option(o, code, family, space, *definitions):
+            return i
     if name is not None:
         for i, o in enumerate(opts):
-            if isinstance(o, dict) and in_space(o) and o.get("name") == name:
+            if (
+                isinstance(o, dict)
+                and o.get("code") is None
+                and o.get("name") == name
+                and (o.get("space") or own) == space
+                and not _opts_catalog.only_for(o)
+                and _opts_catalog.option_code(name, family, space, *definitions) is None
+            ):
                 return i
     return -1
+
+
+def _definitions_for(cfg, container, fam=_FAM4):
+    """The `option-def` lists the names in `container` are read with: a client class's own, then the section's."""
+    section = cfg.get(fam[0]) or {}
+    return [container.get("option-def"), section.get("option-def")]
+
+
+#: the keys of an option-data entry a page's value is written in; every other key of an entry is kept
+OPTION_WRITTEN = ("name", "code", "space", "csv-format", "data")
+
+
+def unseen_by_an_old_page(cfg, level, key, codes, family="v4") -> bool:
+    """(Q291, E14, A5-2, A5-6) Does the level hold an entry of one of `codes` that is for the clients of named classes, or is in another option space?
+    A page drawn before 7.4.4 showed such an entry as if it were the option for everyone (Edit Subnet in its field, the Options page in a row whose
+    buttons post the code alone), so what its post means cannot be told: a set of it, an edit and a delete alike."""
+    fam = _FAM6 if family == "v6" else _FAM4
+    container, status = _container_for_level(cfg, fam, level, key)
+    if status != "ok":
+        return False
+    own = _opts_catalog.SPACE["v6" if family == "v6" else "v4"]
+    definitions = _definitions_for(cfg, container, fam)
+    for o in container.get("option-data") or []:
+        if not isinstance(o, dict):
+            continue
+        space, code = o.get("space") or own, o.get("code")
+        if code is None:
+            code = _opts_catalog.option_code(o.get("name"), family, space, *definitions)
+        if code in codes and (space != own or _opts_catalog.only_for(o)):
+            return True
+    return False
 
 
 def set_option4(cfg, level, key, code, name, data, csv_format=True):
     """Create or update an option-data entry at `level`/`key`. New/updated
     entries always carry `name`, `code`, `space: "dhcp4"` from the
     caller — never trust an existing entry's own name/code pairing.
+    (Q291, E16) Every other key of an entry that is there is kept (`always-send`,
+    `never-send`, `user-context`), as `set_option6` keeps it.
     Returns (new_cfg, "ok"|"notfound"|"managed") — "managed" for codes 3
     (routers) / 6 (domain-name-servers) at subnet level, which the Edit
     Subnet form owns."""
@@ -639,12 +700,13 @@ def set_option4(cfg, level, key, code, name, data, csv_format=True):
     if status != "ok":
         return cfg, "notfound"
     opts = container.setdefault("option-data", [])
-    idx = _match_option_index(opts, code, name)
+    idx = _match_option_index(opts, code, name, definitions=_definitions_for(cfg, container))
     entry = {"name": name, "code": code, "space": "dhcp4", "csv-format": bool(csv_format), "data": data}
     # (Q288, LM) options 43 and 150 are written as bytes where the configuration has no definition that reads them as text
     entry = _opts_catalog.kea_form(entry, (cfg.get("Dhcp4") or {}).get("option-def"))
     if idx >= 0:
-        opts[idx] = entry
+        # what was written is `entry`'s own keys: `kea_form` may leave the name out, and then the old one goes too
+        opts[idx] = {**entry, **{k: v for k, v in opts[idx].items() if k not in OPTION_WRITTEN}}
     else:
         opts.append(entry)
     if code == 43 and entry.get("csv-format") is False:
@@ -652,19 +714,19 @@ def set_option4(cfg, level, key, code, name, data, csv_format=True):
     return cfg, "ok"
 
 
-def remove_option4(cfg, level, key, code):
-    """Remove an option-data entry by code. Returns
-    (new_cfg, "ok"|"notfound"|"managed")."""
+def remove_option4(cfg, level, key, code, space=None):
+    """Remove an option-data entry by code. (Q291, RT) `space`: the option space of an entry
+    that is not in `dhcp4` (a sub-option's row on the page); left out, only option `code` of
+    `dhcp4` is removed. (Q291, B2-F13) Codes 3 and 6 of a subnet too: the Edit Subnet form
+    sets them and has no way to take one out. Returns (new_cfg, "ok"|"notfound")."""
     cfg = copy.deepcopy(cfg)
-    if level == "subnet" and code in _opts_catalog.MANAGED_AT_SUBNET:
-        return cfg, "managed"
     container, status = _container_for_level4(cfg, level, key)
     if status != "ok":
         return cfg, "notfound"
     opts = container.get("option-data")
     if not isinstance(opts, list):
         return cfg, "notfound"
-    idx = _match_option_index(opts, code)
+    idx = _match_option_index(opts, code, space=space, definitions=_definitions_for(cfg, container))
     if idx < 0:
         return cfg, "notfound"
     opts.pop(idx)
@@ -674,7 +736,7 @@ def remove_option4(cfg, level, key, code):
 def set_option6(cfg, level, key, code, name, data, csv_format=True):
     """(Q281) `set_option4` for kea-dhcp6: create or update the option-data entry of space `dhcp6` at `level`/`key` of `Dhcp6`.
     A new entry is `{name, code, space, csv-format, data}`; an entry that is already there keeps every other key it has
-    (`always-send`, `never-send`, `user-context`, `client-classes`) and only these five are written. An entry in another
+    (`always-send`, `never-send`, `user-context`) and only these five are written; one with `client-classes` is not that entry (Q291, E13). An entry in another
     option space, and any entry that is not a dict, is never matched and is kept as it was. Returns
     (new_cfg, "ok"|"notfound"|"managed"): "managed" for code 23 (dns-servers) at subnet level, the Edit page's field."""
     cfg = _working_copy(cfg)
@@ -684,7 +746,7 @@ def set_option6(cfg, level, key, code, name, data, csv_format=True):
     if status != "ok":
         return cfg, "notfound"
     opts = container.setdefault("option-data", [])
-    idx = _match_option_index(opts, code, name, family="v6")
+    idx = _match_option_index(opts, code, name, "v6", definitions=_definitions_for(cfg, container, _FAM6))
     written = {"name": name, "code": code, "space": "dhcp6", "csv-format": bool(csv_format), "data": data}
     if not name:
         # (Q281, FACTS A4) a custom code is written with no name: Kea drops the name of an option it has no definition for
@@ -697,17 +759,15 @@ def set_option6(cfg, level, key, code, name, data, csv_format=True):
 
 
 def remove_option6(cfg, level, key, code):
-    """(Q281) `remove_option4` for kea-dhcp6: remove the dhcp6-space entry with this code. Returns (new_cfg, "ok"|"notfound"|"managed")."""
+    """(Q281) `remove_option4` for kea-dhcp6: remove the dhcp6-space entry with this code, code 23 of a subnet too. Returns (new_cfg, "ok"|"notfound")."""
     cfg = copy.deepcopy(cfg)
-    if level == "subnet" and code in _opts_catalog.MANAGED_AT_SUBNET6:
-        return cfg, "managed"
     container, status = _container_for_level(cfg, _FAM6, level, key)
     if status != "ok":
         return cfg, "notfound"
     opts = container.get("option-data")
     if not isinstance(opts, list):
         return cfg, "notfound"
-    idx = _match_option_index(opts, code, family="v6")
+    idx = _match_option_index(opts, code, family="v6", definitions=_definitions_for(cfg, container, _FAM6))
     if idx < 0:
         return cfg, "notfound"
     opts.pop(idx)
@@ -729,12 +789,16 @@ def _family_name(fam):
     return "v6" if fam == _FAM6 else "v4"
 
 
-def _upsert_class(cfg, fam, class_dict, position=None):
+def _upsert_class(cfg, fam, class_dict, position=None, new=False):
     cfg = _working_copy(cfg)
     class_dict = copy.deepcopy(class_dict)  # not aliased into the returned config (Q174)
     classes = _classes_of(cfg, fam)
     name = class_dict.get("name")
     idx = _find_class(classes, name)
+    if idx is not None and new:
+        wanted = copy.deepcopy(cfg)
+        _classes_of(wanted, fam)[idx] = class_dict
+        return cfg, _code("exists", wanted=wanted)
     if idx is not None:
         classes[idx] = class_dict
     elif position is not None and 0 <= position <= len(classes):
@@ -744,19 +808,19 @@ def _upsert_class(cfg, fam, class_dict, position=None):
     return cfg, "ok"
 
 
-def upsert_class4(cfg, class_dict, position=None):
+def upsert_class4(cfg, class_dict, position=None, new=False):
     """Insert a new class, or replace an existing one (matched by
     `class_dict["name"]`) in place. `position` only applies to a NEW
     class — an update keeps its current position; reordering is
-    reorder_class4's job. Returns (new_cfg, "ok") — always succeeds,
-    matching the mutate_fn(cfg) -> (cfg, code) shape _apply_dhcp4_change
-    expects of every caller."""
-    return _upsert_class(cfg, _FAM4, class_dict, position)
+    reorder_class4's job. Returns (new_cfg, "ok"). (Q291, B2-F3) `new`:
+    the class is asked for as a new one, and one of that name is
+    "exists": nothing is replaced."""
+    return _upsert_class(cfg, _FAM4, class_dict, position, new)
 
 
-def upsert_class6(cfg, class_dict, position=None):
+def upsert_class6(cfg, class_dict, position=None, new=False):
     """(Q281) `upsert_class4` for `Dhcp6.client-classes`."""
-    return _upsert_class(cfg, _FAM6, class_dict, position)
+    return _upsert_class(cfg, _FAM6, class_dict, position, new)
 
 
 def _delete_class(cfg, fam, name):
@@ -818,32 +882,28 @@ def reorder_class6(cfg, name, direction):
     return _reorder_class(cfg, _FAM6, name, direction)
 
 
-def _attach_class6(cfg, section, container, name, mode, attach):
-    """(Q281) The IPv6 write of an attachment. It reads the list under either spelling (3.0.5 and 3.2.1 still accept the old keys, 3.3.4 refuses them),
-    writes it under the new key, in the key's own place when it has one, and drops the old key of THIS container: a container with both is refused by Kea."""
+def _write_attachment(container, name, mode, attach):
+    """(Q281; Q291, B2-F1: IPv4 too) The one write of an attachment. It reads the list under either spelling (3.0.5 and 3.2.1 still accept the old keys,
+    3.3.4 refuses them), writes it under the new key, in the key's own place when it has one, and drops the old key of THIS container: a container with
+    both is refused by Kea. Every Kea Jen supports takes the new keys at all levels, in a file that has the old ones elsewhere too. Until 7.4.3 the IPv4
+    half wrote over the older single `client-class`, so attaching a second class took the first one's clients away."""
     if mode == "guard":
-        new_key, old_key, current = _classes.NEW_GUARD, _classes.OLD_GUARD, _classes.guard_classes(container)
+        key, lst = _keys.GUARD, _classes.guard_classes(container)
     else:
-        new_key, old_key, current = (
-            _classes.NEW_ADDITIONAL,
-            _classes.OLD_ADDITIONAL,
-            _classes.additional_classes(container),
-        )
-    lst = list(current)
+        key, lst = _keys.ADDITIONAL, _classes.additional_classes(container)
     if attach:
         if name not in lst:
             lst.append(name)
     else:
         lst = [c for c in lst if c != name]
-    container.pop(old_key, None)
     if lst:
-        container[new_key] = lst
+        _keys.put(container, key, lst)
     else:
-        container.pop(new_key, None)
+        _keys.drop(container, key)
     return "ok"
 
 
-def _attach_class(cfg, fam, name, scope_level, scope_key, mode, attach, version):
+def _attach_class(cfg, fam, name, scope_level, scope_key, mode, attach):
     cfg = _working_copy(cfg)
     section = cfg.get(fam[0])
     if not isinstance(section, dict):
@@ -856,57 +916,23 @@ def _attach_class(cfg, fam, name, scope_level, scope_key, mode, attach, version)
         defined = {c.get("name") for c in section.get("client-classes") or [] if isinstance(c, dict)}
         if attach and name not in defined:
             return cfg, "noclass"
-        return cfg, _attach_class6(cfg, section, container, name, mode, attach)
-    keys = _classes.attachment_keys(section, version, _family_name(fam))
-
-    if mode == "guard":
-        key = keys["guard"]
-        if key == _classes.NEW_GUARD:
-            lst = [c for c in (container.get(key) or []) if isinstance(c, str)]
-            if attach:
-                if name not in lst:
-                    lst.append(name)
-            else:
-                lst = [c for c in lst if c != name]
-            if lst:
-                container[key] = lst
-            else:
-                container.pop(key, None)
-        else:  # OLD_GUARD is a single string, not a list
-            if attach:
-                container[key] = name
-            elif container.get(key) == name:
-                container.pop(key, None)
-    else:  # "additional" — always a list, either spelling
-        key = keys["additional"]
-        lst = [c for c in (container.get(key) or []) if isinstance(c, str)]
-        if attach:
-            if name not in lst:
-                lst.append(name)
-        else:
-            lst = [c for c in lst if c != name]
-        if lst:
-            container[key] = lst
-        else:
-            container.pop(key, None)
-    return cfg, "ok"
+    return cfg, _write_attachment(container, name, mode, attach)
 
 
-def attach_class4(cfg, name, scope_level, scope_key, mode="guard", attach=True, version=None):
+def attach_class4(cfg, name, scope_level, scope_key, mode="guard", attach=True):
     """Attach/detach `name` as a guard ("must match one of these to be
     selected") or an additional class ("also evaluated for this scope
     after selection") on a subnet, pool, or shared network. Returns
-    (new_cfg, "ok"|"notfound"). Writes whichever key spelling
-    attachment_keys() resolves for this config (reading elsewhere always
-    checks both)."""
-    return _attach_class(cfg, _FAM4, name, scope_level, scope_key, mode, attach, version)
+    (new_cfg, "ok"|"notfound"). (Q291, B2-F1) Reads both spellings and
+    writes the newer one (`_write_attachment`)."""
+    return _attach_class(cfg, _FAM4, name, scope_level, scope_key, mode, attach)
 
 
-def attach_class6(cfg, name, scope_level, scope_key, mode="guard", attach=True, version=None):
+def attach_class6(cfg, name, scope_level, scope_key, mode="guard", attach=True):
     """(Q281) `attach_class4` for kea-dhcp6: `scope_level` is "subnet", "pool" (an address pool; key `(subnet id, pool string)`) or "shared-network". A
     prefix-delegation pool is never a scope here: its attachment is kept as it is. Returns (new_cfg, "ok"|"notfound"|"noclass"); "noclass" is an attach of a name the
-    document does not define (a detach of one is allowed: it cleans up a dead name). The key written is always the new spelling; `version` is not read."""
-    return _attach_class(cfg, _FAM6, name, scope_level, scope_key, mode, attach, version)
+    document does not define (a detach of one is allowed: it cleans up a dead name). The key written is always the new spelling."""
+    return _attach_class(cfg, _FAM6, name, scope_level, scope_key, mode, attach)
 
 
 def attach_class_pd_pool6(cfg, name, subnet_id, pd_pool, mode="guard", attach=True):
@@ -932,7 +958,7 @@ def attach_class_pd_pool6(cfg, name, subnet_id, pd_pool, mode="guard", attach=Tr
                 defined = {c.get("name") for c in section.get("client-classes") or [] if isinstance(c, dict)}
                 if attach and name not in defined:
                     return cfg, "noclass"
-                return cfg, _attach_class6(cfg, section, entry, name, mode, attach)
+                return cfg, _write_attachment(entry, name, mode, attach)
         return cfg, "notfound"
     return cfg, "notfound"
 
@@ -954,15 +980,11 @@ DDNS_NAMING_KEYS = frozenset(
         "ddns-generated-prefix",
         "ddns-qualifying-suffix",
         "ddns-update-on-renew",
-        "ddns-conflict-resolution-mode",
+        _keys.CONFLICT_MODE,
         "hostname-char-set",
         "hostname-char-replacement",
     }
 )
-
-
-#: (Q281, FACTS C3) the older spelling of `ddns-conflict-resolution-mode`: `false` is held as `no-check-with-dhcid`, `true` as the default
-_OLD_CONFLICT_KEY = "ddns-use-conflict-resolution"
 
 #: (Q282, C4) the code `set_ddns4` / `set_ddns6` answer when `enable-updates` is to be turned on over a file whose `dhcp-ddns` block holds `max-queue-size` 0
 QUEUE_SIZE_ZERO = "queue-size-zero"
@@ -998,11 +1020,11 @@ def _set_ddns(cfg, fam, values: dict):
     if block_values:
         daemon.setdefault("dhcp-ddns", {}).update(block_values)
     for k in DDNS_NAMING_KEYS:
-        if k in values:
+        if k == _keys.CONFLICT_MODE and k in values:
+            # (Q281, FACTS C3; Q291, B2-F10: IPv4 too) never beside its older name: Kea refuses a file that holds both, or runs the older one
+            _keys.put(daemon, k, values[k])
+        elif k in values:
             daemon[k] = values[k]
-    if fam == _FAM6 and "ddns-conflict-resolution-mode" in values:
-        # (Q281, FACTS C3) the older spelling at global level is never kept beside the mode: Kea refuses a file that holds both ("duplicate ddns-conflict-resolution-mode entries")
-        daemon.pop(_OLD_CONFLICT_KEY, None)
     return cfg, "ok"
 
 
@@ -1022,19 +1044,6 @@ _DAEMON_KEY = {"dhcp4": "Dhcp4", "dhcp6": "Dhcp6", "d2": "DhcpDdns"}
 _API_SOCKET_TYPES = ("http", "https")
 
 
-def _replace_key_in_place(section: dict, old: str, new: str, value) -> None:
-    """Swap `old` for `new` at the same position — a converted
-    `control-socket` → `control-sockets` shouldn't move to the end of the
-    daemon block and show up as a whole-file reorder in the revision diff."""
-    items = list(section.items())
-    section.clear()
-    for k, v in items:
-        if k == old:
-            section[new] = value
-        else:
-            section[k] = v
-
-
 def _control_sockets(section: dict) -> list | None:
     """The daemon's `control-sockets` LIST, converting the singular
     pre-2.7.2 `control-socket` map into a one-element list in place if
@@ -1042,17 +1051,48 @@ def _control_sockets(section: dict) -> list | None:
     unix entry it held is kept verbatim). None when the shape is
     something this code doesn't understand — e.g. a Control Agent's
     `control-sockets`, which is a MAP keyed by service, not a list."""
-    if "control-sockets" in section:
-        lst = section["control-sockets"]
-        return lst if isinstance(lst, list) else None
-    if "control-socket" in section:
-        single = section["control-socket"]
-        if not isinstance(single, dict):
-            return None
-        _replace_key_in_place(section, "control-socket", "control-sockets", [single])
-        return section["control-sockets"]
-    section["control-sockets"] = []
-    return section["control-sockets"]
+    sockets = _keys.get(section, _keys.SOCKETS, [])
+    if not isinstance(sockets, list):
+        return None
+    _keys.put(section, _keys.SOCKETS, sockets)
+    return sockets
+
+
+#: the keys of an http/https control socket Jen's form decides; the TLS ones go with a socket that becomes plain http
+_SOCKET_WRITTEN = (
+    "socket-type",
+    "socket-address",
+    "socket-port",
+    "authentication",
+    "trust-anchor",
+    "cert-file",
+    "key-file",
+    "cert-required",
+)
+
+
+def _with_api_user(held, wanted: dict) -> dict:
+    """(Q291, E16) A control socket's `authentication` with the ONE user the form posts (`wanted`, what `build_control_socket` makes): that user gets the
+    posted password wherever the list has them, and is added where it has not. Every other user, `directory`, `realm` and notes are kept: a second
+    program that talks to Kea with a user of its own still can. The user's `password-file` goes with the password it held."""
+    if not isinstance(held, dict) or held.get("type", wanted["type"]) != wanted["type"]:
+        return wanted
+    ours = wanted["clients"][0]
+    clients, placed = [], False
+    for client in held.get("clients") or []:
+        if not isinstance(client, dict) or client.get("user") != ours["user"]:
+            clients.append(client)
+        elif not placed:  # the same user twice is two passwords Kea takes: the earlier one ends
+            clients.append({**{k: v for k, v in client.items() if k != "password-file"}, **ours})
+            placed = True
+    return {**wanted, **held, "type": wanted["type"], "clients": clients if placed else [*clients, ours]}
+
+
+def _holds_a_nameless_user(auth) -> bool:
+    """(Q291, B2-F5) Has this `authentication` a client whose name is in a file (`user-file`, or `password-file` alone, which Kea reads as `user:password`)?
+    The configuration does not say whose it is, and Kea lets the same name in with either of two passwords (measured on 3.0.5)."""
+    clients = auth.get("clients") if isinstance(auth, dict) else None
+    return any(isinstance(c, dict) and not isinstance(c.get("user"), str) for c in clients or [])
 
 
 def set_control_socket(cfg: dict, service: str, socket: dict):
@@ -1063,7 +1103,13 @@ def set_control_socket(cfg: dict, service: str, socket: dict):
     rather than appended beside. Returns (cfg, code): "ok", "nochange"
     (identical entry already there), or "unsupported" (no `Dhcp4`/
     `Dhcp6`/`DhcpDdns` block for `service`, or a `control-sockets` that
-    isn't the daemon list form)."""
+    isn't the daemon list form). (Q291, E16) The entry replaced keeps the keys
+    the form has no field for (`http-headers`, `user-context`: every key not in
+    `_SOCKET_WRITTEN`) and the socket's API users beside the posted one
+    (`_with_api_user`). "userfile" (B2-F5): the list of users would change
+    beside one whose name is in a file; it may be the posted user, whose old
+    password would go on working, so nothing is changed. The route asks this
+    function for the code BEFORE it issues a certificate (B2-F4)."""
     cfg = copy.deepcopy(cfg)
     socket = copy.deepcopy(socket)  # not aliased into the returned config (Q174)
     key = _DAEMON_KEY.get(service)
@@ -1080,8 +1126,13 @@ def set_control_socket(cfg: dict, service: str, socket: dict):
         )  # AB1 (Q186): Jen manages ONE API socket; a config with more is not flattened, it is refused (the caller says so before anything is written)
     for i, existing in enumerate(sockets):
         if _is_api_socket(existing):
+            socket = {**socket, **{k: v for k, v in existing.items() if k not in _SOCKET_WRITTEN}}
+            held = existing.get("authentication")
+            socket["authentication"] = _with_api_user(held, socket["authentication"])
             if existing == socket:
                 return cfg, "nochange"
+            if _holds_a_nameless_user(held) and socket["authentication"].get("clients") != held.get("clients"):
+                return cfg, "userfile"
             sockets[i] = socket
             return cfg, "ok"
     sockets.append(socket)
@@ -1104,11 +1155,8 @@ def control_sockets(cfg: dict, service: str) -> list:
     section = _daemon_section(cfg, service)
     if section is None:
         return []
-    if "control-sockets" in section:
-        lst = section["control-sockets"]
-        return copy.deepcopy(lst) if isinstance(lst, list) else []
-    single = section.get("control-socket")
-    return [copy.deepcopy(single)] if isinstance(single, dict) else []
+    sockets = _keys.get(section, _keys.SOCKETS)
+    return copy.deepcopy(sockets) if isinstance(sockets, list) else []
 
 
 def restore_control_sockets(cfg: dict, service: str, snapshot: list):
@@ -1123,27 +1171,19 @@ def restore_control_sockets(cfg: dict, service: str, snapshot: list):
             cfg,
             "unsupported",
         )  # (Q187, AC6) a snapshot that is not a list of entries is not one this function writes
-    if "control-sockets" in section and not isinstance(section["control-sockets"], list):
-        return cfg, "unsupported"
-    if "control-socket" in section and (
-        "control-sockets" in section or not isinstance(section["control-socket"], dict)
-    ):
+    older = _keys.older_held(section, _keys.SOCKETS)
+    if (older and _keys.SOCKETS in section) or not isinstance(_keys.get(section, _keys.SOCKETS, []), list):
         return (
             cfg,
             "unsupported",
         )  # both spellings at once, or a singular that is not a map: not a shape this code restores (a hand edit; said, never guessed at)
-    if control_sockets(cfg, service) == snapshot and "control-socket" not in section:
+    if control_sockets(cfg, service) == snapshot and not older:
         return cfg, "nochange"
     wanted = copy.deepcopy(snapshot)
-    if "control-socket" in section:
-        if wanted:
-            _replace_key_in_place(section, "control-socket", "control-sockets", wanted)
-        else:
-            del section["control-socket"]
-    elif wanted:
-        section["control-sockets"] = wanted
+    if wanted:
+        _keys.put(section, _keys.SOCKETS, wanted)
     else:
-        section.pop("control-sockets", None)
+        _keys.drop(section, _keys.SOCKETS)
     return cfg, "ok"
 
 
@@ -1175,7 +1215,7 @@ def describe_socket(entry) -> str:
 def uses_singular_socket(cfg: dict, service: str) -> bool:
     """Does the daemon still carry the pre-2.7.2 singular `control-socket` map (and no list)? A change that touches its sockets rewrites it in the list form (Q187, AC6); the route says so."""
     section = _daemon_section(cfg, service)
-    return section is not None and "control-socket" in section and "control-sockets" not in section
+    return _keys.older_held(section, _keys.SOCKETS) and _keys.SOCKETS not in section
 
 
 def remove_control_socket(cfg: dict, service: str, address: str | None = None, port: int | None = None):
@@ -1189,7 +1229,7 @@ def remove_control_socket(cfg: dict, service: str, address: str | None = None, p
     section = _daemon_section(cfg, service)
     if section is None:
         return cfg, "unsupported"
-    if "control-sockets" not in section and "control-socket" not in section:
+    if not _keys.held(section, _keys.SOCKETS):
         return cfg, "nochange"
     sockets = _control_sockets(
         section
@@ -1206,7 +1246,7 @@ def remove_control_socket(cfg: dict, service: str, address: str | None = None, p
     if not named:
         return cfg, "nochange"
     kept = [s for s in sockets if not any(s is n for n in named)]
-    section["control-sockets"] = kept
+    _keys.put(section, _keys.SOCKETS, kept)
     return cfg, "ok"
 
 
@@ -1267,10 +1307,6 @@ def _logger_entry(loggers: list, service: str = "dhcp4"):
 #: logger entry, measured on real kea-dhcp4 and kea-dhcp6 3.0.5, 3.2.1 and 3.3.4 (tests/vectors/investigation_output.json holds what was read): with it the INFO
 #: lines the daemon wrote before the session still arrive where they did, in the form they had, and DEBUG arrives beside them.
 INVESTIGATION_DEFAULT_OUTPUT = {"output": "stderr"}
-#: the two spellings of the key Kea reads on a logger entry. (Q285; the pass on Q284, IO) Jen copies the VALUE and writes it under the first: `kea_log_trace.logger_file_outputs`,
-#: the helper's `_file_log_path` and the Doctor read `output-options` only, so an entry copied under `output_options` logged to a file Jen did not read while Trace, Explain and
-#: Problems read the configured default path
-_OUTPUT_KEYS = ("output-options", "output_options")
 
 
 def _created_output(loggers: list, service: str = "dhcp4") -> tuple[str, list]:
@@ -1280,11 +1316,10 @@ def _created_output(loggers: list, service: str = "dhcp4") -> tuple[str, list]:
     prefix = _SERVICE_LOGGER[service] + "."
     for other in loggers:
         if isinstance(other, dict) and isinstance(other.get("name"), str) and other["name"].startswith(prefix):
-            for key in _OUTPUT_KEYS:
-                options = other.get(key)
-                if isinstance(options, list) and options:
-                    return _OUTPUT_KEYS[0], copy.deepcopy(options)
-    return _OUTPUT_KEYS[0], [dict(INVESTIGATION_DEFAULT_OUTPUT)]
+            options = _keys.get(other, _keys.OUTPUTS)
+            if isinstance(options, list) and options:
+                return _keys.OUTPUTS, copy.deepcopy(options)
+    return _keys.OUTPUTS, [dict(INVESTIGATION_DEFAULT_OUTPUT)]
 
 
 def investigation_marker(cfg: dict, service: str = "dhcp4") -> dict | None:
@@ -1500,7 +1535,7 @@ def describe_logger_output(cfg) -> dict:
     _section, loggers = _dhcp4_loggers(cfg if isinstance(cfg, dict) else {}, create=False)
     entry = _logger_entry(loggers or [])
     out = {"present": entry is not None, "options": [], "choice": "none", "file": None, "maxsize": None, "maxver": None}
-    options = entry.get("output-options") if entry is not None else None
+    options = _keys.get(entry, _keys.OUTPUTS)
     if options is None or options == []:
         return out
     if not isinstance(options, list):
@@ -1623,7 +1658,7 @@ def logger_output_snapshot(cfg) -> dict:
     return {
         "loggers": isinstance(section, dict) and "loggers" in section,
         "entry": entry is not None,
-        "options": copy.deepcopy(entry["output-options"]) if entry is not None and "output-options" in entry else None,
+        "options": copy.deepcopy(_keys.get(entry, _keys.OUTPUTS)),
     }
 
 
@@ -1643,7 +1678,7 @@ def set_logger_output(cfg: dict, choice: str, path: str, maxsize: int, maxver: i
     if _carries_marker(entry):
         return cfg, "investigation"
     wanted = logger_output_options(choice, path, maxsize, maxver)
-    current = entry.get("output-options") if entry is not None else None
+    current = _keys.get(entry, _keys.OUTPUTS)
     if current is None or current == []:
         if choice == "journal":
             return cfg, "nochange"
@@ -1651,9 +1686,9 @@ def set_logger_output(cfg: dict, choice: str, path: str, maxsize: int, maxver: i
         return cfg, "nochange"
     if entry is None:
         _section, loggers = _dhcp4_loggers(cfg, create=True)
-        loggers.append({"name": INVESTIGATION_LOGGER, "output-options": wanted, "severity": "INFO", "debuglevel": 0})
+        loggers.append({"name": INVESTIGATION_LOGGER, _keys.OUTPUTS: wanted, "severity": "INFO", "debuglevel": 0})
     else:
-        entry["output-options"] = wanted
+        _keys.put(entry, _keys.OUTPUTS, wanted)
     return cfg, "ok"
 
 
@@ -1678,9 +1713,9 @@ def restore_logger_output(cfg: dict, snapshot: dict):
     if entry is None:
         return cfg, "unsupported"
     if snapshot.get("options") is None:
-        entry.pop("output-options", None)
+        _keys.drop(entry, _keys.OUTPUTS)
     else:
-        entry["output-options"] = copy.deepcopy(snapshot["options"])
+        _keys.put(entry, _keys.OUTPUTS, copy.deepcopy(snapshot["options"]))
     return cfg, "ok"
 
 
@@ -1835,7 +1870,7 @@ def add_reservations4(cfg, items):
 def replace_reservation4(cfg, subnet_id, id_name, identifier_hex, new):
     """Put `new` in the place of the reservation of one client in one subnet (`id_name` is one of RESERVATION_IDENTIFIERS,
     `identifier_hex` its identifier as hex). Returns (cfg, code): "ok", "nochange", or "notfound" when this configuration does not hold
-    it."""
+    it. (Q291, B2-F8) `new` may be a function: it is given the reservation as THIS configuration holds it and answers the new one."""
     cfg = copy.deepcopy(cfg)
     holder = _reservation_holder4(cfg, subnet_id)
     existing = holder.get("reservations") if holder is not None else None
@@ -1843,7 +1878,7 @@ def replace_reservation4(cfg, subnet_id, id_name, identifier_hex, new):
         return cfg, "notfound"
     for index, held in enumerate(existing):
         if _is_reservation_of(held, id_name, identifier_hex):
-            replacement = copy.deepcopy(new)
+            replacement = new(copy.deepcopy(held)) if callable(new) else copy.deepcopy(new)
             replacement.pop("subnet-id", None)
             if replacement == held:
                 return cfg, "nochange"
@@ -1952,7 +1987,7 @@ def add_reservations6(cfg, items):
 def replace_reservation6(cfg, subnet_id, id_name, identifier_hex, new):
     """Put `new` in the place of the IPv6 reservation of one client in one subnet. Returns (cfg, code): "ok", "nochange", "notfound"
     when this configuration does not hold it, or "exists" when `new` holds an address or prefix that a different reservation of that
-    subnet has (and the configuration does not say `ip-reservations-unique: false`)."""
+    subnet has (and the configuration does not say `ip-reservations-unique: false`). `new` may be a function, as in `replace_reservation4`."""
     cfg = copy.deepcopy(cfg)
     section = cfg.get("Dhcp6") if isinstance(cfg, dict) else None
     addresses_are_unique = not (isinstance(section, dict) and section.get("ip-reservations-unique") is False)
@@ -1962,7 +1997,7 @@ def replace_reservation6(cfg, subnet_id, id_name, identifier_hex, new):
         return cfg, "notfound"
     for index, held in enumerate(existing):
         if _is_reservation_of(held, id_name, identifier_hex):
-            replacement = copy.deepcopy(new)
+            replacement = new(copy.deepcopy(held)) if callable(new) else copy.deepcopy(new)
             replacement.pop("subnet-id", None)
             if replacement == held:
                 return cfg, "nochange"

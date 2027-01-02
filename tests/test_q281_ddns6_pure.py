@@ -255,18 +255,14 @@ class TestWhatTheEngineNeverWritesFromTheForm:
         out, _ = edit.set_ddns6(cfg, {"ddns-conflict-resolution-mode": "no-check-with-dhcid"})
         assert out["Dhcp6"] == {"ddns-conflict-resolution-mode": "no-check-with-dhcid"}
 
-    def test_the_older_key_stays_when_no_mode_is_written_and_for_ipv4(self):
+    def test_the_older_key_stays_when_no_mode_is_written(self):
         cfg = {"Dhcp6": {"ddns-use-conflict-resolution": True}, "Dhcp4": {"ddns-use-conflict-resolution": True}}
-        assert (
-            edit.set_ddns6(cfg, {"ddns-qualifying-suffix": "x.test"})[0]["Dhcp6"]["ddns-use-conflict-resolution"]
-            is True
-        )
-        assert (
-            edit.set_ddns4(cfg, {"ddns-conflict-resolution-mode": "check-with-dhcid"})[0]["Dhcp4"][
-                "ddns-use-conflict-resolution"
-            ]
-            is True
-        )  # IPv4's behavior is as it was
+        for write, daemon in ((edit.set_ddns6, "Dhcp6"), (edit.set_ddns4, "Dhcp4")):
+            after = write(cfg, {"ddns-qualifying-suffix": "x.test"})[0][daemon]
+            assert after["ddns-use-conflict-resolution"] is True and "ddns-conflict-resolution-mode" not in after
+        # (Q291, B2-F10) IPv4 wrote the mode beside the older key, and Kea refused every save of the Naming page
+        after = edit.set_ddns4(cfg, {"ddns-conflict-resolution-mode": "check-with-dhcid"})[0]["Dhcp4"]
+        assert after == {"ddns-conflict-resolution-mode": "check-with-dhcid"}
 
 
 def _good():

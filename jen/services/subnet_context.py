@@ -202,6 +202,8 @@ def subnet_context(subnet_id: int, dhcp4_cfg: dict | None = None, with_notes: bo
             from jen.services import kea_config_view as _view
 
             for row in _opts.effective_options(cfg, subnet_id):
+                if "space" in row or "classes" in row:
+                    continue  # (Q291, RT, E13) a sub-option of another option space, or a value for named classes, is not the gateway or the DNS servers
                 if row.get("code") == 3 or row.get("name") == "routers":
                     gateways = _split_ips(row.get("data", ""))
                 elif row.get("code") == 6 or row.get("name") == "domain-name-servers":
@@ -369,7 +371,11 @@ def subnet6_context(subnet6_id: int, dhcp6_cfg: dict | None = None) -> dict | No
             from jen.services import kea_config_view as _view
 
             for row in _opts.effective_options(cfg, sid, family="v6"):
-                if row.get("code") == 23 or row.get("name") == "dns-servers":
+                if (
+                    "space" not in row
+                    and "classes" not in row
+                    and (row.get("code") == 23 or row.get("name") == "dns-servers")
+                ):
                     found_dns = (_ip6_or_none(part) for part in str(row.get("data", "")).split(","))
                     dns = [a.compressed for a in found_dns if a is not None]
             found = _view.subnet6_by_id(cfg, sid)

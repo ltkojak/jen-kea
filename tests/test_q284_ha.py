@@ -569,6 +569,7 @@ class TestOneDefinitionOverTheWholeTree:
                     isinstance(node, ast.Call)
                     and isinstance(node.func, ast.Attribute)
                     and node.func.attr in ("look", "forget_look")
+                    and getattr(node.func.value, "id", "") != "creds"  # `kea_credentials.look`, another module's
                 ):
                     callers.add(rel)
         assert callers == {"jen/services/alerts.py"}

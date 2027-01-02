@@ -36,6 +36,8 @@ Three ways the two sources can disagree:
 
 import logging
 
+from jen.services.kea_config_view import prefix_text
+
 logger = logging.getLogger(__name__)
 
 
@@ -98,7 +100,7 @@ def detect_subnet_drift(jen_map: dict, live_map: dict, family: str = "v4") -> li
     for sid in sorted(jen_ids & live_ids):
         jen_cidr = jen_map[sid].get("cidr", "")
         kea_cidr = live_map[sid]
-        if jen_cidr and kea_cidr and jen_cidr != kea_cidr:
+        if jen_cidr and kea_cidr and prefix_text(jen_cidr) != prefix_text(kea_cidr):
             name = jen_map[sid].get("name") or f"Subnet {sid}"
             issues.append(
                 {

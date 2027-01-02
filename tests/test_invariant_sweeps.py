@@ -527,6 +527,10 @@ S10_ALLOWED = {
         "a host with no helper, read by a caller that asked for the helper and nothing else (the log tail): no config is 'not read' and the caller shows no log "
         "lines for it - nothing is decided or written on it (found by the detector's `if` rule, Q235, AT6)"
     ),
+    ("jen/services/kea_host.py", "_text_an_older_helper_changes", "HelperMissing", "return None"): (
+        "None is 'no older helper read this file': a host with no helper is read by Jen itself, byte for byte (`kea_text`, CFG-027), so there is nothing to refuse. Any other failed "
+        "read is a refusal (Q291)"
+    ),
     ("jen/services/kea_tls.py", "_group_certificate_path", "(OSError, ValueError)", 'if: return ""'): (
         "'' is 'no certificate loads': the one caller answers `unknown` for it and the rotation records `remote-unknown`, never a guess (found by the "
         "detector's `if` rule, Q235, AT6)"
@@ -639,6 +643,12 @@ S10_ALLOWED = {
     ),
     ("jen/services/investigation_logging.py", "forget", "Exception", "return False"): (
         "a config that cannot be read means the marker cannot be shown to be gone: the entry is NOT forgotten"
+    ),
+    ("jen/services/investigation_logging.py", "_reload_to_note", "Exception", "return False"): (
+        "(Q291) False = the reload is not recorded, and an unrecorded reload has the next change over the API REFUSED; the reload itself, which takes DEBUG 55 off, never fails for the record"
+    ),
+    ("jen/services/investigation_logging.py", "_reload_made", "Exception", "return None"): (
+        "(Q291) None = nobody can say which commit the reload was: note_the_reload records nothing, and the next change over the API is refused"
     ),
     ("jen/services/investigation_logging.py", "_revision_before_on", "Exception", "return None"): (
         "display only: the Config history revision a person is pointed at; None says 'none on record' and no safety decision reads it"
@@ -861,6 +871,10 @@ S10_ALLOWED = {
     ("jen/services/kea_api_config.py", "stored_vouch", "(TypeError, ValueError)", "return None"): (
         "no readable stored vouch means Jen has no record of the last document it committed to that daemon: `_Witness` then does not know what the daemon holds for an option it reports with "
         "no value, and `unreported_guard` refuses with nothing sent - an unreadable record is never a vouch, fail closed (Q290, PN)"
+    ),
+    ("jen/services/kea_api_config.py", "stored_loaded", "(TypeError, ValueError)", "return None"): (
+        "no readable record of the file Jen read in the daemon after a reload logging caused means `_reloaded` answers False: `file_proof` then asks the file's time as it always did and "
+        "refuses a file that reads newer than the daemon's last load - an unreadable record never proves a file loaded, fail closed (Q291, RE)"
     ),
     ("jen/services/kea_api_config.py", "_age_days", "(TypeError, ValueError)", "return None"): (
         "a timestamp that cannot be read is an age nobody knows: `probe_gate` treats it as stale and refuses, `refresh_if_stale` leaves it to the gate - fail closed (Q216)"

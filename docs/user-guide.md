@@ -215,7 +215,7 @@ Jen checks for duplicate IPs and MACs before adding — you'll get a clear error
 
 ### Editing a Reservation
 
-Click **✏️** to edit a reservation. You can change the hostname, DNS override, and notes. The IP address and MAC address cannot be changed through the edit form — delete and recreate the reservation to change these. The edit page has a **Delete Reservation** button for that: it asks "Delete the reservation for 10.10.5.20? This cannot be undone." with the reservation's own address, and after the delete you are on the Reservations list.
+Click **✏️** to edit a reservation. You can change the hostname, DNS override, and notes. From 7.4.4 the form says so when the reservation has DNS servers it cannot show (stored as bytes, or for the clients of one class); they are kept. The IP address and MAC address cannot be changed through the edit form — delete and recreate the reservation to change these. The edit page has a **Delete Reservation** button for that: it asks "Delete the reservation for 10.10.5.20? This cannot be undone." with the reservation's own address, and after the delete you are on the Reservations list.
 
 ### Deleting a Reservation
 

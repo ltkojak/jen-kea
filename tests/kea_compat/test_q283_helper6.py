@@ -299,7 +299,12 @@ class TestTheKeaHostArmsAndRestoresKeaDhcp6:
         began = d.shown()
         armed, before, _marker = _turn_on(helper, d)
         assert armed["ok"] is True, {k: armed.get(k) for k in ("ok", "error", "detail")}
+        pid = d.pid()
         answer, _path = helper.op_investigation_disarm({"service": "dhcp6", "path": d.conf})
+        # build 28 (Q291) says whose the last commit is only where Kea's log can say that the reload was the only one, and this daemon logs to its container's stdout: the four numbers come,
+        # and "nobody can say" (`tests/kea_compat/test_log_levels6.py` holds the naming against a daemon that logs to a file)
+        commit = answer.pop("commit")
+        assert commit["author"] is False and "stat" not in commit and commit["pid"] == pid, commit
         assert answer == {"ok": True, "restored": True, "how": "reload", "signalled": True, "detail": ""}, answer
         assert d.shown() == began and d.document() == before
         again, _path = helper.op_investigation_disarm({"service": "dhcp6", "path": d.conf})

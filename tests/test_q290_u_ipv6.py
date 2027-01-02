@@ -225,6 +225,14 @@ class TestNoOtherCodeAsksWhetherAKeaFileExists:
     asks whether it may look as well, sends one."""
 
     ASK = re.compile(r"\btest -[efr] |\[ -[efr] ")
+    # (Q291, RK) the first is not PY's question. It looks for a daemon's BINARY in the system's own directories (`/usr/sbin`, `/usr/bin`,
+    # `/usr/local/sbin`), which every user may search: measured as a plain SSH user on Ubuntu 22.04, 24.04 and 26.04 beside ISC's `_kea:_kea` 0750
+    # binaries, where the `-x` this look had before read an installed daemon as missing. Its answer installs nothing by itself: the Install that
+    # follows a "missing" asks dpkg as root first (`jen-kea-helper` build 28) and answers "already installed; nothing was run".
+    REVIEWED = (
+        'jen/services/kea_authoring.py: \'if command -v "$f" >/dev/null 2>&1 || [ -e "/usr/sbin/$f" ] || [ -e "/usr/bin/$f" ]',
+        "jen/services/kea_host.py: f'if test -f",
+    )
 
     def test_over_jen_and_the_plugins(self):
         root = pathlib.Path(__file__).resolve().parent.parent
@@ -235,7 +243,8 @@ class TestNoOtherCodeAsksWhetherAKeaFileExists:
             for line in p.read_text(encoding="utf-8").splitlines()
             if self.ASK.search(line)
         ]
-        assert len(found) == 1 and found[0].startswith("jen/services/kea_host.py: f'if test -f"), found
+        assert len(found) == len(self.REVIEWED), found
+        assert all(line.startswith(known) for line, known in zip(found, self.REVIEWED, strict=True)), found
 
     def test_it_sees_what_742_sent(self):
         assert self.ASK.search('ssh.exec_command(f"test -f {shlex.quote(kea6_conf)} && echo yes || echo no")')

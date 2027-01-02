@@ -1,0 +1,10 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Suggested packages:
+  kea-doc
+The following NEW packages will be installed:
+  kea-dhcp6-server
+0 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.
+Inst kea-dhcp6-server (2.4.1-3ubuntu0.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf kea-dhcp6-server (2.4.1-3ubuntu0.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])

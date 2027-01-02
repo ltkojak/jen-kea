@@ -65,6 +65,7 @@ from dataclasses import dataclass, field
 from jen import extensions
 from jen.services import events as _events
 from jen.services import kea_api_config as _api
+from jen.services import kea_config_view as _view
 from jen.services import kea_host as _host
 from jen.services.kea_authoring import conf_path_for as _conf_path_for
 from jen.services.reltime import plural as _plural
@@ -668,17 +669,15 @@ def _run_change_unlocked(
                 if unloaded:
                     lines.append(("error", f"❌ {name}: {unloaded}"))
                     return ChangeSetResult("aborted", "error", lines)
-            elif absent_is_expected:  # only here is "nothing came back" ambiguous: say WHY it did not (an unreachable host is not an absent file)
+            else:  # say WHY nothing came back (an unreachable host is not an absent file)
                 cfg, sha = _host.read_config_versioned(server, service, errors=read_errors)
-            else:
-                cfg, sha = _host.read_config_versioned(server, service)
             if cfg is None:
                 if absent_is_expected and not read_errors:
                     cfg, sha = (
                         None,
                         "",
                     )  # the host answered and has no config file: the expected state of a target to author
-                elif absent_is_expected:
+                elif read_errors:  # (Q291, B1-6) a read that failed is not a file that is not there: SSH that dropped used to read "kea-dhcp4.conf not found on this server"
                     lines.append(("error", f"❌ {name}: its config could not be read ({read_errors[0]})"))
                     return ChangeSetResult("aborted", "error", lines)
                 else:
@@ -800,6 +799,7 @@ def _run_change_unlocked(
             )
         if res.get("ok"):
             t.applied_sha = res.get("sha256")
+            t.note = str(res.get("note") or "") if t.transport == "api" else ""
             committed.append(t)
             if t.transport == "api" and at < len(commit_order) - 1:
                 _wait_for_ha(
@@ -1118,6 +1118,8 @@ def _run_change_unlocked(
         _events.emit("config.applied", server=t.name, detail=summary)
         if t.transport == "api":
             lines.append(("success", f"✅ {t.name}: {summary}, over the API, no restart"))
+            if t.note:  # (Q291, B1-5) what the write could not do after the change stood was said to nobody, and the next change was refused for it
+                lines.append(("warning", f"⚠️ {t.name}: {t.note}"))
             continue
         lines.append(("success", f"✅ {t.name}: {summary}" + (f", {daemon_label} restarted" if restart else "")))
         if (
@@ -1455,7 +1457,7 @@ ATTENTION_CATEGORIES = {
     "restored-endpoint-unreachable": "The daemon's sockets and certificate were put back and it was restarted, but the endpoint Jen uses did not answer as the right daemon afterward.",
     "probe-pending": "The new control socket was added but has not answered Jen yet. It stays in the daemon's config and Jen's settings are unchanged; run the setup again to probe it.",
     "aborted": "The recovery could not be applied, so the daemon may still carry the failed change.",
-    "tls-superseded": "A server that is not dialed over https now may still run a certificate from a CA Jen has since replaced. When it is dialed over https again, remove its direct socket and set it up again.",
+    "tls-superseded": 'A server that is not dialed over https now may still run a certificate from a CA Jen has since replaced. When it is dialed over https again, remove its direct socket and set it up again. On Kea 3.2 and later do not remove it: "Changing a socket by hand" in the admin guide has the steps.',
     "record-forgotten": "Jen's record of a certificate was forgotten on the operator's word while the daemon may still present it; its expiry is not watched. A later setup of the socket, or its removal, ends this.",
     "config-api-unverified": "A configuration Jen wrote over the daemon's own API (a change, a restored revision, or an import) was not confirmed by the daemon's own answer, or the daemon took it and its file was not written, so the daemon may or may not be running it, and its file may or may not carry it. Ask the daemon. If it runs the change and the file waits, an edit on the host the daemon never loaded is the way out of it: restart Kea there (or reload its configuration), then Settle it now on the server's Write mode card; after a write Kea itself REFUSED, restore the revision you want from Config history.",
     "config-restart-failed": "A config Jen wrote to the Kea host (a restored revision, or an import) is on disk, but the daemon did not restart on it, so it may be stopped or still running the config it had before. A restart that works ends this.",
@@ -1932,7 +1934,7 @@ def _write_owed_list(server: dict, service: str, cfg: dict | None) -> None:
         return
     section = cfg.get(f"Dhcp{family}") or {}
     held = {
-        s.get("id"): s.get("subnet")
+        s.get("id"): _view.prefix_text(s.get("subnet"))
         for holder in (section, *(section.get("shared-networks") or []))
         for s in holder.get(f"subnet{family}") or []
     }
@@ -1941,7 +1943,7 @@ def _write_owed_list(server: dict, service: str, cfg: dict | None) -> None:
     def change(entries):
         rest = []
         for e in entries:
-            if e.get("family") == family and held.get(e.get("id")) == e.get("cidr"):
+            if e.get("family") == family and held.get(e.get("id")) == _view.prefix_text(e.get("cidr")):
                 done.append(e)
             else:
                 rest.append(e)

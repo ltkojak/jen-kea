@@ -32,8 +32,10 @@ class TestAnOptionIsNamedOnce:
         import inspect
 
         source = inspect.getsource(subnets.dhcp_options_remove)
-        assert source.count("_option_said(") == 6
+        assert source.count("_option_said(") == 4  # (Q291, B2-F13) two fewer: no option is refused by a remove any more
         assert (
             "(code {code})" not in source and "({code})" in source
         )  # the one left is the named summary, as Config history always had it
-        assert 'f"remove option code {code} at {level_raw}"' in source
+        assert (
+            'f"remove option code {code}{where} at {level_raw}"' in source
+        )  # (Q291, RT) {where}: " of option space X", or nothing

@@ -2,7 +2,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 #  Jen - The Kea DHCP Management Console
 #  Uninstaller
-#  Copyright (C) 2026 Matthew Thibodeau — GPLv3
+#  Copyright (C) 2026-2027 Matthew Thibodeau — GPLv3
 # ─────────────────────────────────────────────────────────────────────────────
 
 set -euo pipefail

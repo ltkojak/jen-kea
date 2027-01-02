@@ -20,6 +20,7 @@ import jen.services.kea6 as __kea6
 import jen.services.kea_authoring as __authoring
 import jen.services.kea_changeset as __changeset
 import jen.services.kea_host as __host
+import jen.services.kea_readiness as __kr
 import jen.services.kea_tls as __tls
 from jen import extensions
 from jen.config import AppConfig
@@ -232,6 +233,8 @@ def author_kea_config(service):
         endpoint_scheme=endpoint_scheme,
         endpoint_error=endpoint_error,
         any_http=any_http,
+        credential_guide_url=__kr.CREDENTIAL_GUIDE_URL,
+        credential_guide_title=__kr.CREDENTIAL_GUIDE_TITLE,
         bind_candidates=bind_candidates,
         api_servers=_authoring_api_servers(service),
         cert_required=cert_required,
@@ -783,6 +786,9 @@ def check_kea_binaries():
     (button-triggered), not run automatically on every Settings page
     load — an SSH round trip per server isn't something every visitor
     to this page should pay for.
+
+    (Q291, RK) Three answers a daemon: `true` (its file is on the host), `false` (the host said it is not) and `null` (the host did not answer the
+    question): the page offers Install only for `false`. `packages` names the installed package and its version where dpkg knows one.
     """
     results = []
     for server in extensions.KEA_SERVERS:
@@ -792,10 +798,17 @@ def check_kea_binaries():
         try:
             ssh = __kea6._connect_ssh(server)
             try:
-                installed = __authoring.detect_installed_kea_services(ssh)
+                found = __authoring.detect_installed_kea_services(ssh)
             finally:
                 ssh.close()
-            results.append({"name": name, "ok": True, **installed})
+            row = {"name": name, "ok": True, "packages": {}, "notes": []}
+            for service in ("dhcp4", "dhcp6"):
+                entry = found[service]
+                row[service] = {"there": True, "missing": False}.get(entry["state"])
+                row["packages"][service] = f"{entry['package']} {entry['version']}".strip()
+                if entry["note"]:
+                    row["notes"].append(entry["note"])
+            results.append(row)
         except Exception:
             logger.exception("authoring: could not list the installed Kea services on %s", name)
             results.append({"name": name, "ok": False, "error": "Could not check - see the Jen log."})
@@ -810,11 +823,12 @@ def check_kea_binaries():
 )  # Q204 AT6: `apt` on every SSH host; the page calls it with jenFetch, so a stale confirmation is a 401 JSON the page follows, not a redirect
 def install_kea_binary(service):
     """
-    Installs kea-{dhcp4,dhcp6}-server via apt on every configured
-    server with SSH set up. Superadmin only — this runs a real
-    system-level package install with sudo, a bigger blast radius than
-    anything else reachable from this page short of the config-authoring
-    write itself.
+    Installs the package of kea-dhcp4 or kea-dhcp6 with apt on each configured server with SSH set up that lacks it. Superadmin only: this runs a real
+    system-level package install as root, a bigger blast radius than anything else reachable from this page short of the config-authoring write itself.
+
+    (Q291, RK) Each host answers for itself (`kea_host.install_package`), and the answer of each is a row of the reply and a row of the audit log:
+    `installed`, `already-there` (nothing was run there), `refused` (apt would remove or change a package that is installed; nothing was installed),
+    `helper-old` (nothing was sent), `unknown` (Jen could not look, so it says neither "there" nor "installed") or `failed`.
     """
     if service not in ("dhcp4", "dhcp6"):
         return jsonify({"ok": False, "error": "Invalid service."}), 400
@@ -826,10 +840,18 @@ def install_kea_binary(service):
         name = server.get("name", server["ssh_host"])
         try:
             res = __host.install_package(server, service)
-            results.append({"name": name, "ok": res["ok"], "output": res.get("output", res.get("detail", ""))})
+            # an answer that names no state is not an install, whatever its `ok` says
+            state = res.get("state") or "unknown"
+            ok = bool(res["ok"]) and state in ("installed", "already-there")
+            output = res.get("output", res.get("detail", ""))
         except Exception:
             logger.exception("authoring: the Kea package install failed on %s", name)
-            results.append({"name": name, "ok": False, "output": "The install failed - see the Jen log."})
+            ok, state = False, "unknown"
+            output = f"Jen could not finish on this host - see the Jen log. {__host.INSTALL_CHECK_PLACE}."
+        results.append({"name": name, "ok": ok, "state": state, "output": output})
+        __user.audit(
+            "INSTALL_KEA_BINARY", service, f"server={name} state={state} {' '.join(str(output).split())[:400]}"
+        )
 
     all_ok = bool(results) and all(r["ok"] for r in results)
     __user.audit("INSTALL_KEA_BINARY", service, f"all_ok={all_ok} servers={len(results)}")

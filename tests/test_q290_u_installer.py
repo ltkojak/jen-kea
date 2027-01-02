@@ -64,6 +64,8 @@ def _box(tmp_path, sim, rc=0, mariadb_installed=False):
     stubs = {
         "apt-get": f'if [ "$1" = -s ]; then cat "{recorded}"; exit {rc}; fi\necho "apt-get $*" >> "{calls}"',
         "dpkg": "exit 0" if mariadb_installed else "exit 1",
+        # (Q291, row RX) "installed" is dpkg's status, asked of dpkg-query: the box answers for mariadb-server, whatever this machine has
+        "dpkg-query": "echo 'install ok installed'" if mariadb_installed else "exit 1",
         "systemctl": f'echo "systemctl $*" >> "{calls}"',
         "mysql": "exit 0",
         "sleep": "exit 0",
@@ -305,7 +307,8 @@ class TestTheInstallItself:
         assert "rc=0" in r.stdout, r.stdout + r.stderr
         line = next(x for x in calls.splitlines() if x.startswith("apt-get install"))
         assert re.fullmatch(
-            r"apt-get install -y mariadb-server -o DPkg::Pre-Install-Pkgs::=\. /tmp/jen-apt-guard\.\w+/guard "
+            r"apt-get install -y mariadb-server -o APT::Get::AutomaticRemove=false "
+            r"-o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold -o DPkg::Pre-Install-Pkgs::=\. /tmp/jen-apt-guard\.\w+/guard "
             r"-o DPkg::Tools::Options::\.::Version=2",
             line,
         ), line

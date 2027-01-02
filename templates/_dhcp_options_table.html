@@ -35,27 +35,37 @@
             <td class="u-492c8f">
                 {{ r.name }}
                 {% if r.custom %}<span class="badge u-d6f005">custom</span>{% endif %}
-                {% if r.managed %}<span class="badge badge-warning" title="Owned by the Edit Subnet form">managed by Edit form</span>{% endif %}
+                {% if r.managed %}<span class="badge badge-warning" title="Set on the Edit Subnet form, removed here">managed by Edit form</span>{% endif %}
+                {% if fam != 'v6' and r.space is defined %}<span class="muted">option space {{ r.space }}</span>{% endif %}
+                {# (Q291, E13) an entry for the clients of named classes is a row of its own: a set changes the entry for every client, never this one #}
+                {% if r.classes is defined %}<span class="muted">sent only to clients of class {{ r.classes|join(', ') }}</span>{% endif %}
+                {# (Q291) what Kea was told of the entry beside its value; a set keeps it #}
+                {% if r.always_send is defined %}<span class="badge u-d6f005" title="Kea sends this option to a client that did not ask for it">always sent</span>{% endif %}
+                {% if r.never_send is defined %}<span class="badge badge-warning" title="Kea does not send this option, whatever its value here">never sent</span>{% endif %}
             </td>
             <td  class="mono u-6259b6">{{ r.data }}
                 {% if r.unreported %}<div class="form-hint">Kea shows no value for this option: it has none, or Kea does not report it.</div>{% endif %}
                 {% if r.bare_comma %}<div class="form-hint">Kea sends this value only up to its first comma. Save it here to send all of it.</div>{% endif %}</td>
             <td style="padding:6px;white-space:nowrap;">
-                {% if r.space is defined and r.space != 'dhcp6' %}
+                {% if fam == 'v6' and r.space is defined and r.space != 'dhcp6' %}
                 <span class="muted">option space {{ r.space }}, not edited here</span>
-                {% elif r.managed %}
-                <a href="/subnets/{{ 'edit6' if fam == 'v6' else 'edit' }}/{{ key }}" class="btn btn-sm btn-secondary">Edit form →</a>
-                {% elif read_only %}
+                {% elif r.classes is defined %}
+                <span class="muted">for named classes, not edited here</span>
                 {% else %}
+                {# (Q291, B2-F13) the Edit Subnet form sets the option and cannot take it out: the Delete is here #}
+                {% if r.managed %}<a href="/subnets/{{ 'edit6' if fam == 'v6' else 'edit' }}/{{ key }}" class="btn btn-sm btn-secondary">Edit form →</a>{% endif %}
+                {% if not read_only %}
                 <form method="POST" action="{{ url_for('subnets.dhcp_options_remove') }}" class="u-cccfa4"
-                      data-confirm="Remove {{ r.name }} (code {{ r.code }}) from this level? {{ restarts.restart_words(write_modes) }}" data-confirm-label="Remove">
+                      data-confirm="Remove {{ r.name }} (code {{ r.code }}{% if fam != 'v6' and r.space is defined %}, option space {{ r.space }}{% endif %}) from this level? {{ restarts.restart_words(write_modes) }}" data-confirm-label="Remove">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="level" value="{{ level }}">
                     <input type="hidden" name="key" value="{{ key }}">
                     {% if fam == 'v6' %}<input type="hidden" name="family" value="v6">{% endif %}
                     <input type="hidden" name="code" value="{{ r.code }}">
+                    <input type="hidden" name="space" value="{{ r.space if r.space is defined else ('dhcp6' if fam == 'v6' else 'dhcp4') }}">
                     <button type="submit" class="btn btn-sm btn-danger">Delete</button>
                 </form>
+                {% endif %}
                 {% endif %}
             </td>
         </tr>
@@ -75,6 +85,7 @@
         <input type="hidden" name="level" value="{{ level }}">
         <input type="hidden" name="key" value="{{ key }}">
         {% if fam == 'v6' %}<input type="hidden" name="family" value="v6">{% endif %}
+        <input type="hidden" name="space" value="{{ 'dhcp6' if fam == 'v6' else 'dhcp4' }}">
         <input type="hidden" name="custom" id="opt-custom" value="0">
         <div class="form-row">
             <div class="form-group">

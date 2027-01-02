@@ -28,17 +28,22 @@ FORM_NAMES = {name: f"pd_{name}" for name in FIELDS}
 PRESENT = "pd_rows_present"
 
 
-def rows_from_form(form) -> list:
-    """The rows of a submitted form, each a dict of the five fields as stripped text, empty rows left out. A column shorter than the
-    others is read as empty text for the missing rows."""
+def _every_row(form) -> list:
+    """The rows of a submitted form, the empty ones too. A column shorter than the others is read as empty text for the missing rows."""
     columns = {name: [str(v).strip() for v in form.getlist(FORM_NAMES[name])] for name in FIELDS}
     count = max((len(c) for c in columns.values()), default=0)
-    rows = []
-    for i in range(count):
-        row = {name: (columns[name][i] if i < len(columns[name]) else "") for name in FIELDS}
-        if any(row.values()):
-            rows.append(row)
-    return rows
+    return [{name: (columns[name][i] if i < len(columns[name]) else "") for name in FIELDS} for i in range(count)]
+
+
+def rows_from_form(form) -> list:
+    """The rows of a submitted form, each a dict of the five fields as stripped text, empty rows left out."""
+    return [row for row in _every_row(form) if any(row.values())]
+
+
+def opened_as(form, opened) -> list:
+    """(Q291, E16) For each row `rows_from_form` returns, the pool of `opened` (the list the page was drawn with, in its order) that row showed, or
+    None for a row that was added. A removed row is posted empty, so the rows after it keep their places."""
+    return [opened[i] if i < len(opened) else None for i, row in enumerate(_every_row(form)) if any(row.values())]
 
 
 def _whole(text, low, high):
@@ -132,13 +137,27 @@ def describe(pools) -> str:
     return "; ".join(parts)
 
 
+def _shown(pd_pools) -> list:
+    """The entries of Kea's `pd-pools` that are a row of the page, in their order."""
+    return [
+        entry
+        for entry in (pd_pools if isinstance(pd_pools, list) else [])
+        if isinstance(entry, dict) and all(k in entry for k in ("prefix", "prefix-len", "delegated-len"))
+    ]
+
+
+def also_held(pd_pools) -> list:
+    """(Q291, E16) For each row of `rows_of`, what its pool holds beside the row's fields, in words ("" for nothing)."""
+    from jen.services.kea_classes import PD_POOL_FIELDS, also_holds
+
+    return [also_holds(entry, PD_POOL_FIELDS) for entry in _shown(pd_pools)]
+
+
 def rows_of(pd_pools) -> list:
     """The page's rows for a subnet's `pd-pools` as Kea has them (entries that are not dicts, or lack the three identity keys, are left out:
     they are shown by `skipped`). Each row is the dict `rows_from_form` makes."""
     rows = []
-    for entry in pd_pools if isinstance(pd_pools, list) else []:
-        if not isinstance(entry, dict) or not all(k in entry for k in ("prefix", "prefix-len", "delegated-len")):
-            continue
+    for entry in _shown(pd_pools):
         rows.append(
             {
                 "prefix": str(entry["prefix"]),

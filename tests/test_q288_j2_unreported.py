@@ -79,8 +79,10 @@ class TestWhatWouldBeLost:
         assert codes(doc, doc) == []
 
     def test_control_a_sub_option_setup_answers_an_empty_holder_and_loses_nothing(self):
+        """(Q291, RJ) Only while it is being written. Where the daemon already shows the option with no value there, its sub-options explain nothing: Kea serves bytes and sub-options together."""
         for doc in (v4(ECHO43, SUB43), v4(subnet=[ECHO43, SUB43])):
-            assert codes(doc, doc) == []
+            assert codes(v4(), doc) == []
+            assert len(codes(doc, doc)) == 1
 
     def test_global_sub_options_do_not_vouch_for_a_subnets_holder(self):
         """(Q289, NE) Kea sends the sub-options of the level the option is taken from: raw bytes at a subnet were lost beside global sub-options."""
@@ -89,7 +91,7 @@ class TestWhatWouldBeLost:
 
     def test_sub_options_of_one_level_do_not_vouch_for_the_bytes_of_another(self):
         doc = v4(classes=[{"name": "ubnt", "option-data": [ECHO43]}], subnet=[ECHO43, SUB43])
-        assert codes(doc, doc) == [("client class ubnt", 43)]
+        assert codes(doc, doc) == [("client class ubnt", 43), ("subnet 1", 43)]
 
     def test_a_definition_that_only_the_candidate_has_does_not_bring_the_bytes_back(self):
         running = v4(classes=[{"name": "ubnt", "option-data": [ECHO43]}], subnet=[ECHO43])
@@ -107,7 +109,8 @@ class TestWhatWouldBeLost:
         assert codes(doc, doc, "v6") == [("the global level", 56)]
         sub = {"code": 1, "data": "2001:db8::1", "space": "v6-ntp-server-suboptions"}
         kept = {"option-data": [dict(entry, data=""), sub]}
-        assert codes(kept, kept, "v6") == []
+        assert codes({"option-data": []}, kept, "v6") == []
+        assert codes(kept, kept, "v6") == [("the global level", 56)], "(Q291, RJ)"
 
     def test_control_an_option_that_holds_no_sub_options_is_left_alone(self):
         doc = v4({"code": 150, "csv-format": False, "data": "0A000001", "space": "dhcp4"})

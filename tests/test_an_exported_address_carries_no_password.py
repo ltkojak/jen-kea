@@ -233,4 +233,10 @@ class TestTheComparesSentence:
             return {"Dhcp4": {"hooks-libraries": [{"library": "/x.so", "parameters": {"url": url}}]}}
 
         text = api.difference_text(cfg(_url(MARK)), cfg(f"https://{HOST}/other"), "dhcp4")
-        assert MARK not in text and "admin" not in text and HOST in text and "hooks-libraries" in text
+        assert MARK not in text and "admin" not in text and "hooks-libraries[0].parameters.url" in text
+        # (Q291, E26) nothing below a hook's `parameters` is shown, the host of an address neither; at a plain key it is, without its user-info
+        assert HOST not in text
+        plain = api.difference_text(
+            {"Dhcp4": {"boot-file-name": _url(MARK)}}, {"Dhcp4": {"boot-file-name": "x"}}, "dhcp4"
+        )
+        assert MARK not in plain and "admin" not in plain and HOST in plain and "boot-file-name" in plain

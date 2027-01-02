@@ -491,10 +491,6 @@ BUILDERS = {
 # Every function that READS the "data" of something (`x.get("data")`, `x["data"]`): the ones that can show an option's data to a person are text aware or
 # only ever see a list of addresses.
 READERS = {
-    ("jen/routes/dashboard.py", "dashboard"): "routers and domain-name-servers of a subnet",
-    ("jen/routes/subnets.py", "subnets"): "routers and domain-name-servers of a subnet",
-    ("jen/routes/subnets.py", "_get_subnet_kea_data"): "routers and domain-name-servers of a subnet",
-    ("jen/services/kea6.py", "get_subnet6_kea_data"): "dns-servers of a subnet",
     ("jen/services/subnet_context.py", "subnet_context"): "routers and domain-name-servers of `effective_options` rows",
     ("jen/services/subnet_context.py", "subnet6_context"): "(Q285) dns-servers of `effective_options` rows",
     (
@@ -505,9 +501,25 @@ READERS = {
         "jen/services/win_dhcp_import.py",
         "class_option_notes",
     ): "(Q286, JY) compares a class's `data` with a subnet's for a note that names the option, never the value",
-    ("jen/services/config_doctor.py", "_routers"): "routers (3), compared between two subnets, not shown",
+    (
+        "jen/services/dhcp_options.py",
+        "value_at",
+    ): "(Q291, RT) routers, domain-name-servers and dns-servers of a subnet, for the pages, the Edit forms and the doctor: address lists, never a text",
     ("jen/services/kea_config_edit.py", "_upsert_option"): "routers, domain-name-servers, dns-servers",
+    (
+        "jen/services/dhcp_options.py",
+        "with_value",
+    ): "(Q291, E16) is an address list already the one typed; shows nothing",
+    (
+        "jen/services/kea_only_running.py",
+        "entry",
+    ): "(Q291, E26) asks only whether Kea shows a value at all; a place is named, never a value",
+    ("jen/services/dhcp_options.py", "with_dns"): "(Q291, E16) asks only whether option 6 has a value; shows nothing",
     ("jen/services/kea_store/host_set.py", "row_of"): "domain-name-servers of a reservation",
+    (
+        "jen/services/kea_store/host_set.py",
+        "_dns_entries",
+    ): "(Q291, A5-4) domain-name-servers again, addresses and no text option; the edit page reads whose an entry is and never prints its value",
     (
         "jen/services/kea_store/host_set.py",
         "_options_of",
@@ -541,6 +553,10 @@ READERS = {
         "losses",
     ): "(Q288, join j2; Q289) asks only whether an option that holds sub-options has a value; shows nothing",
     ("jen/services/dhcp_options.py", "_held_in"): "(Q289) the same question of the daemon's file; shows nothing",
+    (
+        "jen/services/dhcp_options.py",
+        "shown_empty",
+    ): "(Q291, RJ) inside `losses`: which options the daemon shows with no value, by place; shows nothing",
     ("jen/services/dhcp_options.py", "_shown_empty"): "(Q289) which rows of the pages have no value; shows nothing",
     (
         "jen/services/dhcp_options.py",
@@ -559,6 +575,10 @@ READERS = {
         "_option",
     ): "(Q288, LJ) the form two servers' copies are compared in; shows nothing",
     ("jen/services/import_compare.py", "_short"): "text aware (Q288, LJ: the value named in the import's refusal)",
+    (
+        "jen/services/import_compare.py",
+        "_wire",
+    ): "(Q291, RN) the bytes Kea sends for an entry, which two servers' copies are compared by; shows nothing",
     ("jen/services/dhcp_explain.py", "_merge_options"): "text aware",
     ("jen/services/dhcp_explain.py", "explain"): "formats the rows `_merge_options` made",
     (

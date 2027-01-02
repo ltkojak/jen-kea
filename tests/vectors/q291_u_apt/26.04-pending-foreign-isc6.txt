@@ -1,0 +1,13 @@
+Reading package lists... 0%Reading package lists... 0%Reading package lists... 30%Reading package lists... Done
+Building dependency tree... 0%Building dependency tree... 0%Building dependency tree... 50%Building dependency tree... 50%Building dependency tree... 75%Building dependency tree... Done
+Reading state information... 0% Reading state information... 0%Reading state information... Done
+Solving dependencies... 0%Solving dependencies... 10%Solving dependencies... Done
+Suggested packages:
+  isc-kea-hooks isc-kea-doc
+The following NEW packages will be installed:
+  isc-kea-dhcp6
+0 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.
+1 not fully installed or removed.
+Inst isc-kea-dhcp6 (3.0.5-isc20261026134027 resolute [amd64])
+Conf isc-kea-dhcp6 (3.0.5-isc20261026134027 resolute [amd64])
+Conf q291u-bad (1  [all])

@@ -26,6 +26,7 @@ import contextlib
 import logging
 
 from jen import extensions
+from jen.services import dhcp_options as _options
 from jen.services import kea_store as __store
 from jen.services import leases_sql as _leases_sql
 from jen.services import pd_pools6 as _pd_pools6
@@ -629,6 +630,7 @@ def get_subnet6_kea_data(subnet_id: int, server: dict = None) -> dict:
         if result.get("result") != 0:
             logger.warning(f"get_subnet6_kea_data: config-get answered {result.get('text')!r}")
             return {**empty, "error": unreadable}
+        from jen.services.kea_classes import also_holds
         from jen.services.kea_config_view import iter_subnet6
 
         cfg = result["arguments"].get("Dhcp6", {})
@@ -639,17 +641,17 @@ def get_subnet6_kea_data(subnet_id: int, server: dict = None) -> dict:
         for s, sn_name in iter_subnet6(cfg):
             if s["id"] != subnet_id:
                 continue
-            pools = []
+            pools, held = [], []
             for p in s.get("pools", []):
                 pool_str = p.get("pool", "") if isinstance(p, dict) else str(p)
                 if pool_str:
                     pools.append(pool_str.strip())
-            dns_servers = ""
-            for opt in s.get("option-data", []):
-                if opt.get("name") == "dns-servers":
-                    dns_servers = opt.get("data", "")
+                    held.append(also_holds(p))  # (Q291, E16) what the pool holds that the page has no field for
+            # (Q291, RT) of dhcp6: a vendor's sub-option 23 is another option
+            dns_servers = _options.value_at(s, 23, "v6")
             return {
                 "pools": pools,
+                "pools_hold": held,
                 "pool_str": pools[0] if pools else "",
                 "preferred_lifetime": s.get("preferred-lifetime", global_pref) or "",
                 "valid_lifetime": s.get("valid-lifetime", global_valid) or "",
@@ -664,6 +666,7 @@ def get_subnet6_kea_data(subnet_id: int, server: dict = None) -> dict:
                 "dns_servers": dns_servers,
                 # (Q280) the prefix delegation pools as the page's rows (`pd_pools6.rows_of`), and how many entries it cannot show
                 "pd_pools": _pd_pools6.rows_of(s.get("pd-pools")),
+                "pd_hold": _pd_pools6.also_held(s.get("pd-pools")),
                 "pd_skipped": _pd_pools6.skipped(s.get("pd-pools")),
                 "shared_network": sn_name,
             }

@@ -17,6 +17,7 @@ import jen.services.alerts as __alerts
 import jen.services.client_subject as __client_subject
 import jen.services.dashboard_catalog as __dcatalog
 import jen.services.dashboard_prefs as __dprefs
+import jen.services.dhcp_options as __opts
 import jen.services.fingerprint as __fp
 import jen.services.health as __health
 import jen.services.ipv6_cards as __cards
@@ -171,14 +172,7 @@ def dashboard():
         if isinstance(kea_cfg, dict) and kea_cfg.get("result") == 0:
             for s, _sn in __view.iter_subnet4((kea_cfg.get("arguments") or {}).get("Dhcp4", {})):
                 sid = s.get("id")
-                routers = ""
-                dns_servers = ""
-                for opt in s.get("option-data", []):
-                    if opt.get("name") == "routers":
-                        routers = opt.get("data", "")
-                    elif opt.get("name") == "domain-name-servers":
-                        dns_servers = opt.get("data", "")
-                kea_subnets[sid] = {"routers": routers, "dns_servers": dns_servers}
+                kea_subnets[sid] = {"routers": __opts.value_at(s, 3), "dns_servers": __opts.value_at(s, 6)}
         elif isinstance(kea_cfg, dict):
             # v5.28.1 (Q26, D3) — this used to be swallowed silently, so
             # e.g. a direct-mode host answering as the wrong daemon (D1)

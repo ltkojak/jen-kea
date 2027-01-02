@@ -156,8 +156,9 @@ def config_add(items, summary: str):
     return _apply(lambda cfg: kea_config_edit.add_reservations4(cfg, wanted), summary)
 
 
-def config_replace(row: dict, new: dict, summary: str):
-    """Put `new` in the place of the configuration file's reservation `row` (a row of `host_set`). `(applied, lines, code)`."""
+def config_replace(row: dict, new, summary: str):
+    """Put `new` in the place of the configuration file's reservation `row` (a row of `host_set`). `(applied, lines, code)`.
+    (Q291, B2-F8) `new` is a function where only some of it changes: it is given the reservation as each server holds it."""
     from jen.services import kea_config_edit
 
     id_name = IDENTIFIER_TYPES[row["id_type"]]
@@ -198,19 +199,21 @@ def config_delete(rows, summary: str):
     return applied, lines, code
 
 
-def edited(raw: dict, hostname: str, dns: str) -> dict:
+def edited(raw: dict, hostname: str | None, dns: str | None) -> dict:
     """The configuration file's reservation `raw` with the two things the edit form changes: its hostname, and its domain-name-servers
-    option (`dns`: "" removes it). Everything else it carries (its identifier, address, classes, boot fields, every other option, its
-    user context) is kept as it is."""
+    option ("" removes either, None leaves it as it is). Everything else it carries (its identifier, address, classes, boot fields, every other option, its
+    user context) is kept as it is, and so is what the DNS entry carries beside its value (Q291, E16)."""
+    from jen.services import dhcp_options
+
     out = copy.deepcopy(raw)
     out.pop("subnet-id", None)
     if hostname:
         out["hostname"] = hostname
-    else:
+    elif hostname is not None:
         out.pop("hostname", None)
-    options = [option for option in out.get("option-data") or [] if not _hosts._is_dns(option)]
-    if dns:
-        options.append({"name": "domain-name-servers", "data": dns})
+    if dns is None:
+        return out
+    options = dhcp_options.with_dns(out.get("option-data"), dns)
     if options:
         out["option-data"] = options
     else:

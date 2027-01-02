@@ -185,47 +185,6 @@ class TestBuildExpressionRejections:
             kc.build_expression([{"field": "mac", "op": "equals", "value": "001122334455"}], combinator="xor")
 
 
-class TestAttachmentKeys:
-    NEW = {"guard": "client-classes", "additional": "evaluate-additional-classes", "only": "only-in-additional-list"}
-    OLD = {"guard": "client-class", "additional": "require-client-classes", "only": "only-if-required"}
-
-    def test_neither_present_falls_back_to_version(self):
-        assert kc.attachment_keys({}, None) == self.OLD
-        assert kc.attachment_keys({}, (2, 6, 0)) == self.OLD
-        assert kc.attachment_keys({}, (2, 7, 4)) == self.NEW
-        assert kc.attachment_keys({}, (3, 0, 0)) == self.NEW
-
-    def test_new_spelling_on_a_subnet_wins_regardless_of_version(self):
-        cfg = {"subnet4": [{"id": 1, "client-classes": ["foo"]}]}
-        assert kc.attachment_keys(cfg, None) == self.NEW
-        assert kc.attachment_keys(cfg, (2, 6, 0)) == self.NEW
-
-    def test_old_spelling_on_a_pool_wins_regardless_of_version(self):
-        cfg = {"subnet4": [{"id": 1, "pools": [{"pool": "a-b", "client-class": "foo"}]}]}
-        assert kc.attachment_keys(cfg, (3, 0, 0)) == self.OLD
-
-    def test_old_spelling_on_a_shared_network_is_detected(self):
-        cfg = {"shared-networks": [{"name": "guest", "require-client-classes": ["foo"]}]}
-        assert kc.attachment_keys(cfg, (3, 0, 0)) == self.OLD
-
-    def test_only_flag_on_a_class_establishes_the_spelling_too(self):
-        cfg = {"client-classes": [{"name": "x", "only-if-required": True}]}
-        assert kc.attachment_keys(cfg, (3, 0, 0)) == self.OLD
-
-    def test_mixed_config_prefers_new(self):
-        cfg = {
-            "subnet4": [
-                {"id": 1, "client-classes": ["foo"]},
-                {"id": 2, "client-class": "bar"},
-            ]
-        }
-        assert kc.attachment_keys(cfg, None) == self.NEW
-
-    def test_nested_subnet_in_a_shared_network_is_scanned_too(self):
-        cfg = {"shared-networks": [{"name": "guest", "subnet4": [{"id": 70, "client-class": "foo"}]}]}
-        assert kc.attachment_keys(cfg, (3, 0, 0)) == self.OLD
-
-
 class TestReferences:
     CFG = {
         "subnet4": [

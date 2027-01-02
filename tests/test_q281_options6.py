@@ -317,11 +317,10 @@ class TestSetAndRemove:
         assert any("not found in the live Kea config" in f for f in _flashes(logged_in_client))
         assert _unchanged(world) and _audits(db, "SET_OPTION6") == []
 
-    def test_the_dns_servers_of_a_subnet_are_managed_in_both_directions(self, logged_in_client, world, db):
+    def test_the_dns_servers_of_a_subnet_are_set_on_the_edit_page_only(self, logged_in_client, world, db):
         _set(logged_in_client, "subnet", "5", 23, "2001:db8::1")
         assert any("managed by the Edit Subnet form" in f for f in _flashes(logged_in_client))
-        _remove(logged_in_client, "subnet", "5", 23)
-        assert _unchanged(world) and _audits(db, "SET_OPTION6") == [] and _audits(db, "REMOVE_OPTION6") == []
+        assert _unchanged(world) and _audits(db, "SET_OPTION6") == []
         _set(logged_in_client, "global", "", 23, "2001:db8::1")  # the other levels take it
         assert _dhcp6(world)["option-data"][-1]["code"] == 23
 

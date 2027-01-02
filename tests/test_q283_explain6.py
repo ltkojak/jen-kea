@@ -617,6 +617,7 @@ class TestTheEngineIsPure:
             "jen.services.dhcp_options",
             "jen.services.kea_classes",
             "jen.services.kea_config_view",
+            "jen.services.kea_names",  # (Q291, B2-F9) no import of its own, no I/O
             "jen.services.pools6",
             "jen.services.dhcp_explain.DROP_SENTENCE",
             "jen.services.dhcp_explain.HIDDEN_SIBLING",

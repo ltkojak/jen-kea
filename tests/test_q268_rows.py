@@ -471,6 +471,32 @@ class TestParity:
                     failures.append((name, host_id, sql, mine))
         assert not failures, failures[:3]
 
+    def test_every_dns_entry_of_a_row_with_the_classes_it_is_for(self, both, db):
+        """(Q291) `client_classes` is the table's text in one and a list in the other: `only_for` reads both."""
+        from jen.services import dhcp_options
+
+        base, rows = both
+        with db.cursor() as cur:
+            for text, space, classes in (
+                ("10.0.0.9", "dhcp4", '[ "phones" ]'),
+                (None, "dhcp4", ""),
+                ("x", "vendor-1", ""),
+            ):
+                cur.execute(
+                    "INSERT INTO dhcp4_options (code, value, formatted_value, space, persistent, host_id, scope_id, client_classes) "
+                    "VALUES (6, UNHEX('0A000009'), %s, %s, 0, %s, 3, %s)",
+                    (text, space, IDS["bravo"], classes),
+                )
+        db.commit()
+        for host_id in sorted(IDS.values()) + [999999]:
+            got = []
+            for store in (base, rows):
+                store.reservation_dns_entries(host_id)
+                got.append([(row["formatted_value"] or "", dhcp_options.only_for(row)) for row in store.fetchall()])
+            assert got[0] == got[1], host_id
+            if host_id == IDS["bravo"]:
+                assert got[0][-2:] == [("10.0.0.9", ["phones"]), ("", [])]
+
     @pytest.mark.parametrize("group", ["every", "one", "unknown", "mixed"])
     def test_the_statements_that_take_a_list_of_row_ids(self, both, group):
         base, rows = both
@@ -958,6 +984,7 @@ class TestTheWholeClass:
             "reservations_reservation_present_1",
             "reservation_by_key",
             "reservation_keys_of_hosts",
+            "reservation_dns_entries",
             "client_subject_load_reservations4_1",
             # the lease statements that run on the table, and the ones that are refused
             "alerts_take_lease_snapshot_3",

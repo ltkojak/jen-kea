@@ -128,3 +128,45 @@ class TestSetAndRemoveAnIpv6Option:
         expect(page.locator("table tr", has_text="dns-servers")).to_have_count(0)
         for sid in (1, 2):
             assert v6_world.fake.configs[(sid, "dhcp6")] == BASE
+
+
+class TestATabFromBeforeTheUpdate:
+    """(Q291, A5-6) The Options page Jen 7.4.3 drew has no `space` in its two forms, and it stood open while Jen was updated."""
+
+    TAGGED = {"code": 24, "data": "phones.example", "client-classes": ["phones"]}
+    MINE = {"code": 24, "data": "lab.example", "always-send": True}
+
+    def _held(self, world):
+        return [world.fake.configs[(sid, "dhcp6")]["Dhcp6"]["subnet6"][0]["option-data"] for sid in (1, 2)]
+
+    def _remove(self, page, text):
+        page.locator("table tr", has_text=text).first.locator("button", has_text="Delete").click()
+        with page.expect_navigation():
+            page.locator("#jen-confirm-ok").click()
+
+    def test_its_delete_is_refused_and_after_a_reload_the_row_that_was_meant_goes(self, desk, base_url, v6_world):
+        base = copy.deepcopy(BASE)
+        base["Dhcp6"]["subnet6"][0]["option-data"] = [dict(self.TAGGED), dict(self.MINE)]
+        for sid in (1, 2):
+            v6_world.put(sid, copy.deepcopy(base), f"sha-{sid}")
+        page, url = desk, f"{base_url}/subnets/options?family=v6&level=subnet&key=7"
+
+        def as_7_4_3_drew_it(route):
+            answer = route.fetch()
+            route.fulfill(response=answer, body=re.sub(r'<input type="hidden" name="space"[^>]*>', "", answer.text()))
+
+        page.route(url, as_7_4_3_drew_it, times=1)
+        page.goto(url)
+        assert page.locator("input[name=space]").count() == 0
+        self._remove(page, "lab.example")
+        expect(page.locator("body")).to_contain_text(
+            "This page was opened before Jen was updated; reload it and try again."
+        )
+        assert self._held(v6_world) == [[self.TAGGED, self.MINE]] * 2
+
+        page.goto(url)
+        expect(page.locator("table tr", has_text="lab.example").first).to_contain_text("always sent")
+        self._remove(page, "lab.example")
+        expect(page.locator("table tr", has_text="phones.example").first).to_be_visible()
+        assert self._held(v6_world) == [[self.TAGGED]] * 2
+        assert page.script_errors == [], page.script_errors

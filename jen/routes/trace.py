@@ -18,7 +18,7 @@ import logging
 import re
 from urllib.parse import quote
 
-from flask import Blueprint, abort, render_template, request
+from flask import Blueprint, abort, render_template, request, session
 from flask_login import current_user, login_required
 
 import jen.services.auth as __auth
@@ -319,4 +319,7 @@ def trace_page():
 
     if request.headers.get("HX-Request") == "true":
         return render_template("_trace_results.html", **ctx)
+    ctx["ends_box"] = session.pop(
+        __inv.ENDS_BOX, None
+    )  # (Q291, E26) the box of a turn-on that was declined, shown once
     return render_template("trace.html", **ctx)

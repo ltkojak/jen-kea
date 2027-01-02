@@ -5,6 +5,7 @@ Kea / database / SSH / DDNS / HA / ports / metrics settings.
 """
 
 import functools
+import hashlib
 import ipaddress
 import logging
 import os
@@ -13,7 +14,7 @@ import subprocess
 import time
 from urllib.parse import urlparse
 
-from flask import abort, flash, jsonify, redirect, render_template, request, url_for
+from flask import abort, flash, jsonify, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required
 
 import jen.config as __config
@@ -26,7 +27,9 @@ import jen.services.host_match as __host_match
 import jen.services.investigation_logging as __inv
 import jen.services.kea as __kea
 import jen.services.kea6 as __kea6
+import jen.services.kea_credentials as __creds
 import jen.services.kea_log_trace as __klt
+import jen.services.kea_readiness as __kr
 import jen.services.kea_store as __store
 import jen.services.runtime as __runtime
 from jen import extensions
@@ -655,6 +658,15 @@ def settings_kea():
         # v5.29.0 (Q29) — see bind_default on the extra servers above.
         "bind_default": _bind_default(extensions.cfg.get("kea_ssh", "host", fallback="")),
         "tls_supported": tls_ok_by_id.get(1, False),
+        # (Q291) which servers' Kea refuses what the direct-socket form writes: the primary's version was just read for this page, the rest is what the alert loop last heard
+        "refuses_clear_credentials": {
+            1: __kr.refuses_clear_credentials(_caps.kea_version),
+            **{srv["id"]: __creds.server_refuses(_server_by_id(srv["id"])) for srv in extra_servers},
+        },
+        "credential_guide_url": __kr.CREDENTIAL_GUIDE_URL,
+        "credential_guide_title": __kr.CREDENTIAL_GUIDE_TITLE,
+        "socket_guide_url": __kr.SOCKET_GUIDE_URL,
+        "socket_guide_title": __kr.SOCKET_GUIDE_TITLE,
     }
     restart_pending = __user.get_global_setting("restart_pending", "false") == "true"
     # v5.29.0 (Q29) — per-daemon control sockets exist from Kea 2.7.2; hide
@@ -677,6 +689,7 @@ def settings_kea():
                 "server_status": [{"server": primary, "up": True, "ha_state": None, "version": kea_version}],
                 "active_server": None,
                 "dhcp4_config": None,
+                "light": True,
             }
             readiness = _readiness.summarize(_health.readiness_checks(light_ctx))
         except Exception as e:
@@ -711,6 +724,7 @@ def settings_kea():
         direct_port_warnings=direct_port_warnings,
         direct_socket_supported=direct_socket_supported,
         kea_ca=_kea_ca_summary(),
+        rotation_box=session.pop(_ROTATION_BOX, None),
         config_cards=_config_cards(),
         kea_logging=kea_logging,
         # Q266: the "Where Kea keeps its data" card (one config-get); a superadmin's card, as the logging card is
@@ -1388,7 +1402,8 @@ def _staged_identity_refusal(inventory, kind: str, staged: dict, recovery: bool 
         return f"{what}, so Jen cannot prove whether an endpoint it does not manage depends on it - " + (
             "replace the CA with the acknowledged Rotate only after the client pair is restored from a backup"
             if recovery
-            else "set up an https socket again (it re-issues the pair from the same CA), then rotate"
+            else "set up an https socket again (it re-issues the pair from the same CA), then rotate; where the user of every socket is in a file on the Kea host, "
+            "restore the client pair from a backup instead"
         )
     live_pair = __kea._tls_client_cert()
     staged_pair = (staged["client_cert"], staged["client_key"])
@@ -1630,7 +1645,7 @@ def probe_kea():
                 f"/etc/kea/kea-{_CONF_STEM[service]}.conf on that host, keeping the unix entry, conventionally "
                 f':{daemon_port}). Let Jen add it: "Set up direct socket" on this page edits the file, restarts '
                 f"kea-{service}, probes the socket and switches Jen over only once it answers — or add it by "
-                'hand per the admin guide\'s "Direct control sockets" section.',
+                'hand per the admin guide\'s "Direct control sockets" section (on Kea 3.2 and later by hand is the only way).',
                 "warn",
             )
         else:
@@ -1870,16 +1885,18 @@ def _sentence_of(refusal: BaseException) -> str:
     return f"Jen could not write its own settings ({detail}) - the file may be read-only or the disk full."
 
 
-def _api_sockets_of(server: dict, service: str, errors: list | None = None):
+def _api_sockets_of(server: dict, service: str, errors: list | None = None, read: dict | None = None):
     """AB1 (Q186): the daemon's http/https control sockets as the Kea host has them RIGHT NOW (a read that records no config revision), or None when the config could not be read.
     The route asks before it sends anything: a daemon with more than one is refused, not flattened. Q189 (AE4): `errors` collects why a read failed (the connection, a refusal) - a route that
-    stops on it says so, and nothing has been sent by then."""
+    stops on it says so, and nothing has been sent by then. (Q291, B2-F4) `read["cfg"]` is given the configuration itself, for a route that plans its change on it first."""
     from jen.services import kea_config_edit as __edit
     from jen.services import kea_host as __host
 
     cfg = __host.read_config(server, service, capture=False, errors=errors)
     if not isinstance(cfg, dict):
         return None
+    if read is not None:
+        read["cfg"] = cfg
     return [s for s in __edit.control_sockets(cfg, service) if __edit._is_api_socket(s)]
 
 
@@ -2131,14 +2148,19 @@ def _not_put_back_reason(tls: dict) -> str:
     return "the helper refused it"
 
 
-def _reissue_action(daemon: str = "", tail: str = "") -> str:
+def _reissue_action(server, daemon: str = "", tail: str = "") -> str:
     """Q193 second pass (finding 4): the action that gives a daemon a certificate Jen holds - 'remove the direct socket and set it up again' while Jen's CA is usable, and while it is damaged (the https
-    setup is refused) the action that works: replace the CA, which re-issues it. `tail` ("to issue a matching one") follows the first only."""
+    setup is refused) the action that works: replace the CA, which re-issues it. `tail` ("to issue a matching one") follows the first only.
+    (Q291, C2-G6) On a server whose Kea takes no socket from the form, the by-hand steps: `kea_credentials.socket_again`."""
     from jen.services import kea_tls as __tls
 
     if __tls.ca_state()[0] == "damaged":
         return f"fix Jen's damaged CA first (the https setup is refused until then): {__tls.DAMAGED_CA_ADVICE}; the replacement re-issues this daemon's certificate"
-    return f"remove the {daemon + ' ' if daemon else ''}direct socket and set it up again{tail}"
+    return __creds.socket_again(server, daemon, tail)
+
+
+def _sentence_start(text: str) -> str:
+    return text[:1].upper() + text[1:]
 
 
 def _pair_is_for_another_machine(files: dict, server: dict) -> bool:
@@ -2305,7 +2327,7 @@ def _tls_unknown_after_failed_install(server: dict, service: str, existing_api) 
         return
     flash(
         f"PARTIAL STATE on {name}: the certificate for {_DAEMON_NAME[service]}'s https socket may have been replaced and Jen could not re-assert the one it had. "
-        "Remove the direct socket and set it up again to issue a matching one, or install the certificate you had by hand.",
+        f"{_sentence_start(_reissue_action(server, '', ' to issue a matching one'))}, or install the certificate you had by hand.",
         "error",
     )
     __user.audit("DIRECT_SOCKET_PARTIAL", "kea_api", f"server={name} service={service} certificate state unknown")
@@ -2563,20 +2585,20 @@ def _undo_remote_change(
         )
         by_hand = (
             f"The certificate Jen installed for the https socket could not be put back ({_not_put_back_reason(tls)}), so a restored https socket may meet a certificate issued for another address: "
-            f"{_reissue_action(daemon, ' to issue a matching one')}, or install the certificate you had by hand. {by_hand}"
+            f"{_reissue_action(server, daemon, ' to issue a matching one')}, or install the certificate you had by hand. {by_hand}"
         )
     if tls_lost:
         categories.append("remote-unknown")
         bits.append("Jen cannot record which certificate the host holds")
         by_hand = (
             f"The previous certificate IS back on the host, but Jen cannot record which certificate {name} {daemon} holds (its SSL directory cannot be written): do not rely on Jen's copy of it; "
-            f"once the directory is writable, {_reissue_action()}. " + by_hand
+            f"once the directory is writable, {_reissue_action(server)}. " + by_hand
         )
     if tls_stale:
         categories.append("tls-local-stale")
         bits.append("Jen's copy of the certificate not updated")
         by_hand = (
-            f"The previous certificate IS back on the host, but Jen could not refresh its own copy of it (the one its expiry warning and the next recovery read): {_reissue_action()}, once Jen's SSL directory is writable. "
+            f"The previous certificate IS back on the host, but Jen could not refresh its own copy of it (the one its expiry warning and the next recovery read): {_reissue_action(server)}, once Jen's SSL directory is writable. "
             + by_hand
         )
     if endpoint_problem is not None:
@@ -2586,8 +2608,8 @@ def _undo_remote_change(
                 categories.append("tls-local-stale")
             bits.append("the endpoint presents a certificate Jen does not hold")
             by_hand = (
-                f"The sockets and certificate were put back and {daemon} restarted, but {parts.hostname}:{parts.port} (the endpoint Jen uses) {endpoint_problem}: remove the direct socket and set it up again "
-                "to issue a certificate it will present. " + by_hand
+                f"The sockets and certificate were put back and {daemon} restarted, but {parts.hostname}:{parts.port} (the endpoint Jen uses) {endpoint_problem}: "
+                f"{_reissue_action(server, '', ' to issue a certificate it will present')}. " + by_hand
             )
         else:
             categories.append("restored-endpoint-unreachable")
@@ -2620,7 +2642,7 @@ def _stop_after_failed_promotion(server: dict, service: str, error: OSError, exi
     if restored == "failed" or (restored == "none" and uses):
         flash(
             f"PARTIAL STATE on {name}: {base}, and the certificate the host had could not be put back - the socket {daemon} has may meet a certificate issued for another address. "
-            "Fix Jen's SSL directory, then remove the direct socket and set it up again, or install the certificate you had by hand.",
+            f"Fix Jen's SSL directory, then {_reissue_action(server)}, or install the certificate you had by hand.",
             "error",
         )
         __user.audit(
@@ -2737,13 +2759,13 @@ def _tls_after_unapplied_change(server: dict, service: str, snapshot, result, pr
         flash(f"The certificate and key {name} had for {daemon} were put back.", "info")
         if tls.get("lost"):
             flash(
-                f"Jen cannot record which certificate {name} {daemon} holds (its SSL directory cannot be written): do not rely on Jen's copy of it; once the directory is writable, {_reissue_action()}.",
+                f"Jen cannot record which certificate {name} {daemon} holds (its SSL directory cannot be written): do not rely on Jen's copy of it; once the directory is writable, {_reissue_action(server)}.",
                 "error",
             )
             _record_incident(server, service, operation, "remote-unknown")
         elif tls["local"] == "failed":
             flash(
-                f"The previous certificate is back on the host, but Jen could not refresh its own copy of it (the one its expiry warnings read): {_reissue_action()}, once Jen's SSL directory is writable.",
+                f"The previous certificate is back on the host, but Jen could not refresh its own copy of it (the one its expiry warnings read): {_reissue_action(server)}, once Jen's SSL directory is writable.",
                 "warning",
             )
             _record_incident(server, service, operation, "tls-local-stale")
@@ -2757,11 +2779,13 @@ def _tls_after_unapplied_change(server: dict, service: str, snapshot, result, pr
                     "error",
                 )
                 _record_incident(server, service, operation, "restart-failed")
+            else:
+                flash(f"{daemon} on {name} was restarted on them, so it runs its file.", "info")
         return
     if known is None and tls["remote"] == "none-saved":
         flash(
             f"PARTIAL STATE on {name}: Jen could not read what {daemon}'s sockets referenced before the change, and it has no earlier copy of the certificate it installed: the socket {daemon} had may meet "
-            "a certificate issued for another address. Remove the direct socket and set it up again to issue a matching one, or install the certificate you had by hand.",
+            f"a certificate issued for another address. {_sentence_start(_reissue_action(server, '', ' to issue a matching one'))}, or install the certificate you had by hand.",
             "error",
         )
         __user.audit(
@@ -2773,7 +2797,7 @@ def _tls_after_unapplied_change(server: dict, service: str, snapshot, result, pr
         return
     flash(
         f"PARTIAL STATE on {name}: the certificate Jen installed for the https socket could not be put back ({_not_put_back_reason(tls)}). "
-        f"The socket {daemon} had may meet a certificate issued for another address: {_reissue_action('', ' to issue a matching one')}, or install the certificate you had by hand.",
+        f"The socket {daemon} had may meet a certificate issued for another address: {_reissue_action(server, '', ' to issue a matching one')}, or install the certificate you had by hand.",
         "error",
     )
     __user.audit(
@@ -2937,7 +2961,7 @@ def setup_direct_socket(server_id, service):
         Q188 (AD7): with `need_read` (the https path, which replaces files at fixed paths) a config that could not be read is refused too - 'no socket uses Jen's files' is not a conclusion to
         draw from an observation that was not made."""
         read_errors: list = []
-        existing_api = _api_sockets_of(server, service, errors=read_errors)
+        existing_api = _api_sockets_of(server, service, errors=read_errors, read=pre_read)
         pre_read["api"] = existing_api
         if _preread_refusal(server, service, conf, read_errors):
             return True
@@ -2951,6 +2975,25 @@ def setup_direct_socket(server_id, service):
             flash(_many_sockets_sentence(daemon, conf, len(existing_api)), "error")
             return True
         return False
+
+    code_messages = {
+        "unsupported": f"{conf} has no {_DAEMON_KEY[service]} block (or a control-sockets that isn't the "
+        "daemon's list form) — is this the right file? Nothing was changed.",
+        "nochange": f"{daemon} already has exactly this socket in {conf} — checking that it answers",
+        "multiple": _many_sockets_sentence(daemon, conf),
+        "userfile": f"the API socket of {daemon} has a user whose name is in a file on the Kea host (user-file, or password-file alone in {conf}). Jen cannot tell whether that is "
+        f'"{user}": if it is, its old password would go on working beside the one typed here. Nothing was changed. Either change that user\'s password in its file on {name}, restart {daemon} '
+        f"and type the new password into the API password field on this page ('{__kr.CREDENTIAL_GUIDE_TITLE}' in the admin guide). To change the socket's port, its address or its https, "
+        f"edit that socket in {conf} by hand ('{__kr.SOCKET_GUIDE_TITLE}' in the admin guide). Removing it is no way to do that: this form would put back one with the password in clear text, which Kea 3.2 and later refuses. Or, where {daemon} takes names in its configuration (Kea 3.0, or a later one started with -X), name the user with user in {conf} and run this again.",
+    }
+
+    def _planned(entry):
+        """(Q291, B2-F4) `(code, what)`: what the change will do to the configuration just read, by the function that makes it. Asked before a certificate is issued or anything is sent: a
+        socket that stays as it is (its other users, its headers and its notes counted) gets no new certificate, because the daemon is not restarted and would go on with the old one."""
+        if "cfg" not in pre_read:
+            return "", None  # not read: the change set reads it, and says why it cannot
+        after, code = __edit.set_control_socket(pre_read["cfg"], service, entry)
+        return code, next((s for s in __edit.control_sockets(after, service) if __edit._is_api_socket(s)), None)
 
     # ── https (v5.29.0, Q29 C3): Jen's private CA issues the material and
     # the helper's install-tls op lands it on the host BEFORE the config
@@ -3004,16 +3047,29 @@ def setup_direct_socket(server_id, service):
             return back
         remote = __tls.remote_tls_paths(service)
         entry = build_control_socket(scheme, address, port, user, password, tls=remote)
+        planned, merged = _planned(entry)
+        if planned in ("unsupported", "userfile"):
+            flash(f"{name}: {code_messages[planned]}", "error")
+            return back
         # Q188 (AD9): a re-run whose socket is ALREADY in the daemon's config changes nothing and restarts nothing - new files written under it would not be loaded until the next restart (and then
         # would not be the ones the running daemon was started with), so no new material is installed at all: the socket is only re-probed.
-        already_there = entry in (pre_read.get("api") or [])
+        # (Q291, B2-F4) "already" is what the change itself says of the MERGED entry: a socket with a second API user or a header is not the bare entry of the form, and until then it was given a
+        # new certificate on every run while the daemon, not restarted, went on with the old one
+        already_there = planned == "nochange"
         if not already_there:
             # Q201 (AQ4): the setup asks the destination question of ITS OWN existing record before it stages anything (the SSH role only - a new address on the same machine is a legitimate re-setup): a
             # pair installed on another machine must never become `.prev`, the source a rollback would put back
             moved = __tls.record_destination_refusal(server_id, service, server, "")
             if moved:
+                # (C2-G6) the sentence of `moved` names the way where Kea takes no socket from this form
+                refused = __creds.server_refuses(server)
+                removal = (
+                    ""
+                    if refused
+                    else "Remove the direct socket first (which sets the record aside), then set it up here. "
+                )
                 flash(
-                    f"Jen's record for {name} {daemon}: {moved}. Remove the direct socket first (which sets the record aside), then set it up here. Nothing was changed on {name}.",
+                    f"Jen's record for {name} {daemon}: {moved}. {removal}Nothing was changed on {name}.",
                     "error",
                 )
                 return back
@@ -3094,6 +3150,7 @@ def setup_direct_socket(server_id, service):
         if _refused_for_many_sockets():
             return back
         entry = build_control_socket(scheme, address, port, user, password)
+        _code, merged = _planned(entry)  # (nothing is sent before the change set, which refuses what it must)
 
     snapshot_taken: dict = {}  # AB1 (Q186): the daemon's control-sockets list exactly as the change was PLANNED on it - what the compensation restores
 
@@ -3107,12 +3164,7 @@ def setup_direct_socket(server_id, service):
         f"added an {scheme} control socket on {address}:{port}",
         servers=[server],
         restart=True,
-        code_messages={
-            "unsupported": f"{conf} has no {_DAEMON_KEY[service]} block (or a control-sockets that isn't the "
-            "daemon's list form) — is this the right file? Nothing was changed.",
-            "nochange": f"{daemon} already has exactly this socket in {conf} — checking that it answers",
-            "multiple": _many_sockets_sentence(daemon, conf),
-        },
+        code_messages=code_messages,
         daemon_label=daemon,
         tls_paths=tls_paths,
         transport="file",  # a change to control-sockets is never sent over the socket it changes (Q212)
@@ -3126,6 +3178,11 @@ def setup_direct_socket(server_id, service):
         if tls_replaced:
             _tls_after_unapplied_change(server, service, snapshot_taken.get("sockets"), result, pre_read.get("api"))
         flash("Jen's own settings were not changed.", "info")
+        return back
+    if tls_replaced and result.status != "ok":
+        # (Q291, B2-F4) somebody wrote exactly this socket between the read above and the change: nothing was written and the daemon was not restarted, so the certificate it runs on goes back
+        _tls_after_unapplied_change(server, service, snapshot_taken.get("sockets"), result, pre_read.get("api"))
+        flash("Jen's own settings were not changed. Run this again.", "info")
         return back
     mode_now = "Control Agent" if __caps.is_ca() else "direct"
     snapshot = snapshot_taken.get("sockets")
@@ -3170,8 +3227,8 @@ def setup_direct_socket(server_id, service):
             # Q199 (AO1 c): a parked daemon the rotation left behind, switched back to https: its socket is in the config and the certificate it presents is from the CA Jen replaced - not a firewall question,
             # not `probe-pending`: the sentence is the action
             flash(
-                f"{daemon} on {name}: the socket is there but its certificate is from a CA Jen no longer trusts, so {__auth.shown_url(new_url)} does not answer as {daemon}: remove the direct socket and set it up "
-                f"again, so Jen issues one from its current CA. Jen stays in {mode_now} mode and none of its settings were changed.",
+                f"{daemon} on {name}: the socket is there but its certificate is from a CA Jen no longer trusts, so {__auth.shown_url(new_url)} does not answer as {daemon}: "
+                f"{_reissue_action(server, '', ', so Jen issues one from its current CA')}. Jen stays in {mode_now} mode and none of its settings were changed.",
                 "error",
             )
             __user.audit(
@@ -3208,7 +3265,12 @@ def setup_direct_socket(server_id, service):
             + " — "
             f"Jen stays in {mode_now} mode and none of its settings were changed. "
             + (
-                "A repeat would only re-probe the same socket, so remove the direct socket and set it up again to issue a certificate it will present."
+                f"A repeat would only re-probe the same socket, so {_reissue_action(server, '', ' to issue a certificate it will present')}."
+                + (
+                    f" Removing it takes its further API users and settings out of {conf} too: note them first."
+                    if merged is not None and merged != entry and not __creds.server_refuses(server)
+                    else ""
+                )
                 if fingerprint_problem
                 else f"Check that {address}:{port} is reachable from here (firewall? management VLAN?) and that {daemon}'s log shows it listening, "
                 f"then run this again (the socket is already in {conf}, so it will just re-probe)."
@@ -3245,7 +3307,7 @@ def setup_direct_socket(server_id, service):
                 service,
                 f"setup of the {__edit.describe_socket(entry)} control socket (Jen holds no record of its certificate)",
                 "remote-unknown",
-                "Jen holds no record of the certificate this socket should present: remove the direct socket and set it up again so Jen issues and keeps one.",
+                f"Jen holds no record of the certificate this socket should present: {_reissue_action(server, '', ' so Jen issues and keeps one')}.",
             )
             return back
         if fingerprint_mismatch:
@@ -3255,7 +3317,7 @@ def setup_direct_socket(server_id, service):
                 service,
                 f"setup of the {__edit.describe_socket(entry)} control socket (it presents a certificate Jen does not hold)",
                 "tls-local-stale",
-                "The socket answers as the daemon but presents a certificate that is not the one Jen holds for it: remove the direct socket and set it up again to issue one it will present.",
+                f"The socket answers as the daemon but presents a certificate that is not the one Jen holds for it: {_reissue_action(server, '', ' to issue one it will present')}.",
             )
             return back
         # the socket is the first one (or was already there): it stays, unproved - a persistent incident until a later probe of it succeeds (Q187, AC3)
@@ -3343,6 +3405,60 @@ def _service_url(server: dict, service: str) -> str:
     return ep[0] if isinstance(ep, tuple) else ""
 
 
+#: (Q291, E26) the field of the box "Kea runs these and its file does not hold them", and the session's key for the one of a rotation that was declined: the next page shows it once
+_ENDS_FIELD = "ends_only_running"
+_ROTATION_BOX = "rotation_ends_box"
+
+
+def _ends_audit(places: list) -> str:
+    from jen.services import kea_api_config as __api
+
+    return __api.ends_audit(places)
+
+
+def _rotation_would_end(targets: list, recovery: bool, consent: str = "") -> tuple[list, list, dict, dict]:
+    """(Q291, INV-016) What the rotation's restart of Kea would end, asked of EVERY target whose changes go over the API before anything is staged, issued or installed:
+    `(refusals, unasked, proved, box)`. The restart makes Kea run its file, so a subnet another program added over Kea's API and never wrote was gone with "Kea CA rotated" (real kea-dhcp4 and
+    kea-dhcp6 3.0.5; so in 7.4.3 and before). The question is the choke point's own (`kea_api_config.api_daemon_differs`, and Kea must answer). `proved` is what was compared, for `moved_since` before
+    each install. The caller holds the change lock: the question can settle a waiting change.
+
+    `box` (E26): where every refusal has the one way out that is always true, the sentence, the places of every target and the token of ONE box; `consent` is that token when it was ticked, and then
+    the targets' own `proved["ended"]` say what goes. A box never answers for a target that is refused for something else.
+
+    `recovery` replaces a DAMAGED CA, and Jen may be unable to reach a daemon over https for that very reason. A daemon that does not answer is then not a refusal (there would be no way out of the
+    damage); it is named in `unasked`, and the page says so. What does answer is asked like any other."""
+    from jen.services import kea_api_config as __api
+
+    refusals, unasked, proved, asks = [], [], {}, []
+    for server, service, _bind in targets:
+        label = f"{server.get('name') or 'Kea Server ' + str(server.get('id'))} {_DAEMON_NAME[service]}"
+        seen: dict = {}
+        why = __api.api_daemon_differs(server, service, must_answer=True, proved=seen, words=__api.ROTATING)
+        if why and recovery and __api.read(server, service, capture=False)[0] is None:
+            unasked.append(label)
+            continue
+        if why:
+            refusals.append(f"{label}: {why}")
+            if seen.get("asks"):
+                asks.append((label, seen))
+        proved[(server.get("id"), service)] = seen
+    if not asks or len(asks) < len(refusals):
+        return refusals, unasked, proved, {}
+    token = hashlib.sha256("".join(seen["asks"]["token"] for _label, seen in asks).encode("utf-8")).hexdigest()
+    if consent == token:
+        for _label, seen in asks:
+            seen["ended"] = seen["asks"]["places"]
+        return [], unasked, proved, {}
+    # the box waits for its page in the session cookie, which holds 4 KB: many servers name fewer places each
+    boxes = [(label, __api.ends_box(seen["asks"], __api.ROTATING, max(1, 12 // len(asks)))) for label, seen in asks]
+    box = {
+        "text": boxes[0][1]["text"],
+        "places": "; ".join(f"{label}: {one['places'] or 'nothing Jen can name'}" for label, one in boxes),
+        "token": token,
+    }
+    return refusals, unasked, proved, box
+
+
 @bp.route("/settings/infrastructure/kea-ca/rotate", methods=["POST"])
 @login_required
 @_superadmin_required
@@ -3360,6 +3476,7 @@ def rotate_kea_ca():
     trusts — restarts them, and discards the staging. The one
     destructive action in this subsystem, hence superadmin + step-up
     reauth (Q6) and a confirm naming every server."""
+    from jen.services import kea_api_config as __api
     from jen.services import kea_changeset as __changeset
     from jen.services import kea_host as __host
     from jen.services import kea_tls as __tls
@@ -3415,6 +3532,38 @@ def rotate_kea_ca():
             "error",
         )
         return back
+    try:
+        with __changeset.change_lock():
+            ending, unasked, compared, box = _rotation_would_end(
+                targets, recovery, request.form.get(_ENDS_FIELD, "").strip()
+            )
+    except __changeset.ChangeBusy:
+        flash(f"Rotate refused — {__changeset.BUSY_SENTENCE}. Nothing was changed.", "error")
+        return back
+    if ending:
+        __user.audit("ROTATE_KEA_CA", "kea_api", f"refused: {_plural(len(ending), 'daemon')} not shown to run its file")
+        flash(
+            "Rotate refused — a rotation restarts Kea, and Kea then runs its file. No certificate was issued and nothing was changed on any host.",
+            "error",
+        )
+        for sentence in ending:
+            flash(f"{sentence.rstrip('.')}.", "error")
+        if box:
+            session[_ROTATION_BOX] = box
+        return back
+    for (ended_id, ended_service), seen in compared.items():
+        if "ended" in seen:
+            # the decision is on record before the first restart
+            name = (
+                next((s.get("name") for s in extensions.KEA_SERVERS if s.get("id") == ended_id), "")
+                or f"Kea Server {ended_id}"
+            )
+            __user.audit("ROTATE_KEA_CA_ENDS", name, f"{_DAEMON_NAME[ended_service]} {_ends_audit(seen['ended'])}")
+    if unasked:
+        flash(
+            f"{', '.join(unasked)}: Kea did not answer Jen, so Jen could not ask whether it runs anything its file does not say. The rotation restarts it, and Kea then runs its file.",
+            "warning",
+        )
     if inventory.external:
         flash(
             "Not on Jen's CA, so not rotated and left alone: " + "; ".join(inventory.external) + ".",
@@ -3603,6 +3752,13 @@ def rotate_kea_ca():
                 sname = server.get("name") or f"Kea Server {server.get('id')}"
                 daemon = _DAEMON_NAME[service]
                 files = issued[(server.get("id"), service)]
+                if __api.moved_since(server, service, compared.get((server.get("id"), service))):
+                    # (Q291) asked before this target is touched, so it is not restarted and not put back: the one before the restart that can still be declined
+                    failure = (
+                        f"{sname} {daemon}: another program gave Kea a configuration after Jen had compared what Kea runs with its file, or Kea no longer answered; "
+                        "it got no new certificate and was not restarted, which would have ended that change"
+                    )
+                    break
                 attempted.append((server, service, bind))
                 pushed = __host.install_tls(server, service, files)
                 if not pushed.get("ok"):
@@ -3777,7 +3933,7 @@ def rotate_kea_ca():
                     sname = server.get("name") or f"Kea Server {server.get('id')}"
                     flash(
                         f"Jen cannot record which certificate {sname} {_DAEMON_NAME[service]} holds (its SSL directory cannot be written): do not rely on Jen's copy of it; "
-                        f"once the directory is writable, {_reissue_action()}.",
+                        f"once the directory is writable, {_reissue_action(server)}.",
                         "error",
                     )
                     _record_incident(server, service, "the failed CA rotation", "remote-unknown")
@@ -3869,7 +4025,7 @@ def rotate_kea_ca():
             if outcome["pair_stuck"] and not recovery_failed:
                 flash(
                     f"ROLLBACK FAILED on {', '.join(lb for _s, _v, lb in outcome['pair_stuck'])} — they hold certificates from a CA Jen never adopted and won't answer Jen until fixed: "
-                    f"{_reissue_action()} (for each).",
+                    f"{_reissue_action([s for s, _v, _lb in outcome['pair_stuck']])} (for each).",
                     "error",
                 )
             if outcome["restart_stuck"]:
@@ -3880,7 +4036,7 @@ def rotate_kea_ca():
             if outcome["local_stale"] and not recovery_failed:
                 flash(
                     f"{', '.join(lb for _s, _v, lb in outcome['local_stale'])}: the previous-CA certificate is on the host, but Jen could not refresh its own copy of it (its expiry warning reads that copy): "
-                    f"{_reissue_action()}, once Jen's SSL directory is writable.",
+                    f"{_reissue_action([s for s, _v, _lb in outcome['local_stale']])}, once Jen's SSL directory is writable.",
                     "error",
                 )
             if outcome["unreachable"]:
@@ -3950,7 +4106,8 @@ def rotate_kea_ca():
     if inventory.parked:
         flash(
             f"Parked, not rotated (not an https endpoint now, so Jen did not touch it): {', '.join(inventory.parked)}. Jen keeps its record and its daemon keeps the certificate it has - issued by the CA Jen has just "
-            "replaced, which Jen no longer verifies (Servers shows it). If the server is switched back to https, remove the direct socket and set it up again so Jen issues it a certificate from the new CA.",
+            "replaced, which Jen no longer verifies (Servers shows it). If the server is switched back to https, remove the direct socket and set it up again so Jen issues it a certificate from the new CA "
+            f"{__kr.SOCKET_ON_32}.",
             "info",
         )
     flash(
@@ -4681,8 +4838,8 @@ def remove_direct_socket(server_id, service):
     if keep_direct:
         flash(
             f"Jen stays in direct mode — {', '.join(others_still_direct)} still answer on their own kea-dhcp4 "
-            f"sockets. {name} will show the Control Agent error until you switch those back too, or set its "
-            "socket up again. If one of them is this same Kea under another spelling of its address, Jen cannot tell (it does no DNS lookups to decide): point that record elsewhere "
+            f"sockets. {name} will show the Control Agent error until you switch those back too, or add its "
+            f"socket again{' by hand' if __creds.server_refuses(server) else ''}. If one of them is this same Kea under another spelling of its address, Jen cannot tell (it does no DNS lookups to decide): point that record elsewhere "
             "or remove it, then remove this socket again.",
             "warning",
         )

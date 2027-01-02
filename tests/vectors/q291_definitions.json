@@ -1,0 +1,4427 @@
+{
+ "what": "Pairs of servers of one import and what two real daemons of each version answered one client (pass/q291/I/cells/r6vec.py, Q291 round 6): `sent` is the client's options as bytes, `answers` is, per server, the option a client got without asking for it and asking for it; `same` is whether the two servers answered alike. `refused_though_same`: the two definitions differ, no packet of the measurement showed it, and the pair is refused all the same (E17). A client class's own definition is an IPv4 row only: kea-dhcp6 takes none.",
+ "dhcp4": [
+  {
+   "case": "exists by name, 224 on one and 225 on the next",
+   "sent": "e00178",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 224,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 225,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "hex by name",
+   "sent": "e00178",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 224,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].hex == 'x'",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 225,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].hex == 'x'",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "not, blanks, by name",
+   "sent": "e00178",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 224,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "not option[ my-id ].exists",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 225,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "not option[ my-id ].exists",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": null
+     },
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "in a function, by name",
+   "sent": "e00178",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 224,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "substring(option[my-id].hex, 0, 1) == 'x'",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 225,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "substring(option[my-id].hex, 0, 1) == 'x'",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "a class only a subnet asks for",
+   "sent": "e00178",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 224,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ],
+        "only-in-additional-list": true
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ],
+        "evaluate-additional-classes": [
+         "k"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 225,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ],
+        "only-in-additional-list": true
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ],
+        "evaluate-additional-classes": [
+         "k"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "text by code, a string on one server",
+   "sent": "7e0178",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 126,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[126].text == 'x'",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[126].text == 'x'",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "exists by code of an empty option, a string on one server",
+   "sent": "7e00",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 126,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[126].exists",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[126].exists",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": null
+     },
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "hex by code, uint8 on one server and string on the next",
+   "sent": "7e027879",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 126,
+        "type": "uint8",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[126].hex == 0x78",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 126,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[126].hex == 0x78",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1": [
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ],
+    "3.3.4": [
+     {
+      "asks nothing": "NO ANSWER",
+      "asks": "NO ANSWER"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "a sub-option by code, the space given on one server",
+   "sent": "7e03070178",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 126,
+        "type": "empty",
+        "space": "dhcp4",
+        "encapsulate": "my-space"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[126].option[7].exists",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 126,
+        "type": "empty",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[126].option[7].exists",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "a sub-option's definition",
+   "sent": "7e0407027800",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 126,
+        "type": "empty",
+        "space": "dhcp4",
+        "encapsulate": "my-space"
+       },
+       {
+        "name": "my-sub",
+        "code": 7,
+        "type": "string",
+        "space": "my-space"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[126].option[7].hex == 'x'",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 126,
+        "type": "empty",
+        "space": "dhcp4",
+        "encapsulate": "my-space"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[126].option[7].hex == 'x'",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "a sub-option of Kea's own space",
+   "sent": "5204c8027800",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "s",
+        "code": 200,
+        "type": "string",
+        "space": "dhcp-agent-options-space"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[82].option[200].hex == 'x'",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[82].option[200].hex == 'x'",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "relay4",
+   "sent": "5204c8027800",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "s",
+        "code": 200,
+        "type": "string",
+        "space": "dhcp-agent-options-space"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "relay4[200].hex == 'x'",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "relay4[200].hex == 'x'",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "a pool guarded by such a class",
+   "sent": "e00178",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 224,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99",
+          "client-classes": [
+           "k"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 225,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99",
+          "client-classes": [
+           "k"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     },
+     {
+      "asks nothing": "NO ANSWER",
+      "asks": "NO ANSWER"
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "always-send at the global level under the subnet's value",
+   "sent": "",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-data": [
+       {
+        "code": 42,
+        "space": "dhcp4",
+        "data": "10.9.0.9",
+        "always-send": true
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ],
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.2"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-data": [
+       {
+        "code": 42,
+        "space": "dhcp4",
+        "data": "10.9.0.9"
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ],
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.2"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": "0a090002",
+      "asks": "0a090002"
+     },
+     {
+      "asks nothing": null,
+      "asks": "0a090002"
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "never-send at the global level under the subnet's value",
+   "sent": "",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-data": [
+       {
+        "code": 42,
+        "space": "dhcp4",
+        "data": "10.9.0.9",
+        "never-send": true
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ],
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.2"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-data": [
+       {
+        "code": 42,
+        "space": "dhcp4",
+        "data": "10.9.0.9"
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ],
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.2"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": null
+     },
+     {
+      "asks nothing": null,
+      "asks": "0a090002"
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "a definition nothing names, uint16 on one server, and one byte sent",
+   "sent": "7e0178",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "z",
+        "code": 126,
+        "type": "uint16",
+        "space": "dhcp4"
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": "NO ANSWER",
+      "asks": "NO ANSWER"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "a definition nothing names, uint8 on one server and uint16 on the next",
+   "sent": "7e0178",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "z",
+        "code": 126,
+        "type": "uint8",
+        "space": "dhcp4"
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "z",
+        "code": 126,
+        "type": "uint16",
+        "space": "dhcp4"
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": null
+     },
+     {
+      "asks nothing": "NO ANSWER",
+      "asks": "NO ANSWER"
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "a definition nothing names in a space of Kea's own",
+   "sent": "5203c80178",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "s",
+        "code": 200,
+        "type": "uint16",
+        "space": "dhcp-agent-options-space"
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": "NO ANSWER",
+      "asks": "NO ANSWER"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "a definition nothing names in a space of the configuration's own",
+   "sent": "7e03070178",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "a",
+        "code": 126,
+        "type": "empty",
+        "space": "dhcp4",
+        "encapsulate": "my-space"
+       },
+       {
+        "name": "s",
+        "code": 7,
+        "type": "uint16",
+        "space": "my-space"
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "a",
+        "code": 126,
+        "type": "empty",
+        "space": "dhcp4",
+        "encapsulate": "my-space"
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": "NO ANSWER",
+      "asks": "NO ANSWER"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "a definition in a client class",
+   "sent": "e00178",
+   "servers": [
+    {
+     "Dhcp4": {
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "member('ALL')",
+        "option-def": [
+         {
+          "name": "z",
+          "code": 224,
+          "type": "uint16",
+          "space": "dhcp4"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "member('ALL')"
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": null
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": true,
+   "refused_though_same": true
+  },
+  {
+   "case": "the spellings of one definition",
+   "sent": "7e0178",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "z",
+        "code": 126,
+        "type": "record",
+        "record-types": "uint8,uint8"
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "z",
+        "code": 126,
+        "type": "record",
+        "space": "dhcp4",
+        "record-types": " uint8 ,  uint8",
+        "array": false,
+        "encapsulate": ""
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": "NO ANSWER",
+      "asks": "NO ANSWER"
+     },
+     {
+      "asks nothing": "NO ANSWER",
+      "asks": "NO ANSWER"
+     }
+    ]
+   },
+   "same": true
+  },
+  {
+   "case": "the definitions in another order",
+   "sent": "7e0178",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "y",
+        "code": 225,
+        "type": "string",
+        "space": "dhcp4"
+       },
+       {
+        "name": "z",
+        "code": 126,
+        "type": "uint16",
+        "space": "dhcp4"
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "z",
+        "code": 126,
+        "type": "uint16",
+        "space": "dhcp4"
+       },
+       {
+        "name": "y",
+        "code": 225,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": "NO ANSWER",
+      "asks": "NO ANSWER"
+     },
+     {
+      "asks nothing": "NO ANSWER",
+      "asks": "NO ANSWER"
+     }
+    ]
+   },
+   "same": true
+  },
+  {
+   "case": "one configuration",
+   "sent": "e00178",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 224,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 224,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     },
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     }
+    ]
+   },
+   "same": true
+  },
+  {
+   "case": "by code, only the name of the definition",
+   "sent": "7e0178",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 126,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[126].text == 'x'",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "your-id",
+        "code": 126,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[126].text == 'x'",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     },
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     }
+    ]
+   },
+   "same": true,
+   "refused_though_same": true
+  },
+  {
+   "case": "a definition no test reads",
+   "sent": "e00178",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 224,
+        "type": "string",
+        "space": "dhcp4"
+       },
+       {
+        "name": "z",
+        "code": 231,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 224,
+        "type": "string",
+        "space": "dhcp4"
+       },
+       {
+        "name": "z",
+        "code": 232,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     },
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     }
+    ]
+   },
+   "same": true,
+   "refused_though_same": true
+  },
+  {
+   "case": "the name stands between quotes",
+   "sent": "e00d6f7074696f6e5b7a5d2e686578",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 224,
+        "type": "string",
+        "space": "dhcp4"
+       },
+       {
+        "name": "z",
+        "code": 231,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].hex == 'option[z].hex'",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 224,
+        "type": "string",
+        "space": "dhcp4"
+       },
+       {
+        "name": "z",
+        "code": 232,
+        "type": "string",
+        "space": "dhcp4"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].hex == 'option[z].hex'",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     },
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     }
+    ]
+   },
+   "same": true,
+   "refused_though_same": true
+  },
+  {
+   "case": "vendor reads bytes",
+   "sent": "7d090000118b045a027800",
+   "servers": [
+    {
+     "Dhcp4": {
+      "option-def": [
+       {
+        "name": "v",
+        "code": 90,
+        "type": "uint8",
+        "space": "vendor-4491"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "vendor[4491].option[90].hex == 0x7800",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp4": {
+      "option-def": [],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "vendor[4491].option[90].hex == 0x7800",
+        "option-data": [
+         {
+          "code": 42,
+          "space": "dhcp4",
+          "data": "10.9.0.9"
+         }
+        ]
+       }
+      ],
+      "subnet4": [
+       {
+        "id": 1,
+        "subnet": "10.1.0.0/24",
+        "pools": [
+         {
+          "pool": "10.1.0.10 - 10.1.0.99"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     },
+     {
+      "asks nothing": null,
+      "asks": "0a090009"
+     }
+    ]
+   },
+   "same": true,
+   "refused_though_same": true
+  }
+ ],
+ "dhcp6": [
+  {
+   "case": "exists by name, 224 on one and 225 on the next",
+   "sent": "03e8000178",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1001,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "hex by name",
+   "sent": "03e8000178",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].hex == 'x'",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1001,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].hex == 'x'",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "not, blanks, by name",
+   "sent": "03e8000178",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "not option[ my-id ].exists",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1001,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "not option[ my-id ].exists",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": null
+     },
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "in a function, by name",
+   "sent": "03e8000178",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "substring(option[my-id].hex, 0, 1) == 'x'",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1001,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "substring(option[my-id].hex, 0, 1) == 'x'",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "a class only a subnet asks for",
+   "sent": "03e8000178",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ],
+        "only-in-additional-list": true
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ],
+        "evaluate-additional-classes": [
+         "k"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1001,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ],
+        "only-in-additional-list": true
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ],
+        "evaluate-additional-classes": [
+         "k"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "text by code, a string on one server",
+   "sent": "03e8000178",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[1000].text == 'x'",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[1000].text == 'x'",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "exists by code of an empty option, a string on one server",
+   "sent": "03e80000",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[1000].exists",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[1000].exists",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": null
+     },
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "hex by code, uint8 on one server and string on the next",
+   "sent": "03e800027879",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "uint8",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[1000].hex == 0x78",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[1000].hex == 0x78",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1": [
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ],
+    "3.3.4": [
+     {
+      "asks nothing": "NO ANSWER",
+      "asks": "NO ANSWER"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "a sub-option by code, the space given on one server",
+   "sent": "03e800050007000178",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "empty",
+        "space": "dhcp6",
+        "encapsulate": "my-space"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[1000].option[7].exists",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "empty",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[1000].option[7].exists",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "a sub-option's definition",
+   "sent": "03e80006000700027800",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "empty",
+        "space": "dhcp6",
+        "encapsulate": "my-space"
+       },
+       {
+        "name": "my-sub",
+        "code": 7,
+        "type": "string",
+        "space": "my-space"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[1000].option[7].hex == 'x'",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "empty",
+        "space": "dhcp6",
+        "encapsulate": "my-space"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[1000].option[7].hex == 'x'",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "a sub-option of Kea's own space",
+   "sent": "005e000600c800027800",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "s",
+        "code": 200,
+        "type": "string",
+        "space": "s46-cont-mape-options"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[94].option[200].hex == 'x'",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[94].option[200].hex == 'x'",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "a pool guarded by such a class",
+   "sent": "03e8000178",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff",
+          "client-classes": [
+           "k"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1001,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff",
+          "client-classes": [
+           "k"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "always-send at the global level under the subnet's value",
+   "sent": "",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-data": [
+       {
+        "code": 24,
+        "space": "dhcp6",
+        "data": "9.example",
+        "always-send": true
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ],
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "b.example"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-data": [
+       {
+        "code": 24,
+        "space": "dhcp6",
+        "data": "9.example"
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ],
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "b.example"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": "0162076578616d706c6500",
+      "asks": "0162076578616d706c6500"
+     },
+     {
+      "asks nothing": null,
+      "asks": "0162076578616d706c6500"
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "never-send at the global level under the subnet's value",
+   "sent": "",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-data": [
+       {
+        "code": 24,
+        "space": "dhcp6",
+        "data": "9.example",
+        "never-send": true
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ],
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "b.example"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-data": [
+       {
+        "code": 24,
+        "space": "dhcp6",
+        "data": "9.example"
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ],
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "b.example"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": null
+     },
+     {
+      "asks nothing": null,
+      "asks": "0162076578616d706c6500"
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "a definition nothing names, uint16 on one server, and one byte sent",
+   "sent": "03e8000178",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "z",
+        "code": 1000,
+        "type": "uint16",
+        "space": "dhcp6"
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": "NO ANSWER",
+      "asks": "NO ANSWER"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "a definition nothing names, uint8 on one server and uint16 on the next",
+   "sent": "03e8000178",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "z",
+        "code": 1000,
+        "type": "uint8",
+        "space": "dhcp6"
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "z",
+        "code": 1000,
+        "type": "uint16",
+        "space": "dhcp6"
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": null
+     },
+     {
+      "asks nothing": "NO ANSWER",
+      "asks": "NO ANSWER"
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "a definition nothing names in a space of Kea's own",
+   "sent": "005e000500c8000178",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "s",
+        "code": 200,
+        "type": "uint16",
+        "space": "s46-cont-mape-options"
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": "NO ANSWER",
+      "asks": "NO ANSWER"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "a definition nothing names in a space of the configuration's own",
+   "sent": "03e800050007000178",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "a",
+        "code": 1000,
+        "type": "empty",
+        "space": "dhcp6",
+        "encapsulate": "my-space"
+       },
+       {
+        "name": "s",
+        "code": 7,
+        "type": "uint16",
+        "space": "my-space"
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "a",
+        "code": 1000,
+        "type": "empty",
+        "space": "dhcp6",
+        "encapsulate": "my-space"
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": "NO ANSWER",
+      "asks": "NO ANSWER"
+     },
+     {
+      "asks nothing": null,
+      "asks": null
+     }
+    ]
+   },
+   "same": false
+  },
+  {
+   "case": "the spellings of one definition",
+   "sent": "03e8000178",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "z",
+        "code": 1000,
+        "type": "record",
+        "record-types": "uint8,uint8"
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "z",
+        "code": 1000,
+        "type": "record",
+        "space": "dhcp6",
+        "record-types": " uint8 ,  uint8",
+        "array": false,
+        "encapsulate": ""
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": "NO ANSWER",
+      "asks": "NO ANSWER"
+     },
+     {
+      "asks nothing": "NO ANSWER",
+      "asks": "NO ANSWER"
+     }
+    ]
+   },
+   "same": true
+  },
+  {
+   "case": "the definitions in another order",
+   "sent": "03e8000178",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "y",
+        "code": 1001,
+        "type": "string",
+        "space": "dhcp6"
+       },
+       {
+        "name": "z",
+        "code": 1000,
+        "type": "uint16",
+        "space": "dhcp6"
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "z",
+        "code": 1000,
+        "type": "uint16",
+        "space": "dhcp6"
+       },
+       {
+        "name": "y",
+        "code": 1001,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": "NO ANSWER",
+      "asks": "NO ANSWER"
+     },
+     {
+      "asks nothing": "NO ANSWER",
+      "asks": "NO ANSWER"
+     }
+    ]
+   },
+   "same": true
+  },
+  {
+   "case": "one configuration",
+   "sent": "03e8000178",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     },
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     }
+    ]
+   },
+   "same": true
+  },
+  {
+   "case": "by code, only the name of the definition",
+   "sent": "03e8000178",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[1000].text == 'x'",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "your-id",
+        "code": 1000,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[1000].text == 'x'",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     },
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     }
+    ]
+   },
+   "same": true,
+   "refused_though_same": true
+  },
+  {
+   "case": "a definition no test reads",
+   "sent": "03e8000178",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "string",
+        "space": "dhcp6"
+       },
+       {
+        "name": "z",
+        "code": 231,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "string",
+        "space": "dhcp6"
+       },
+       {
+        "name": "z",
+        "code": 232,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].exists",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     },
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     }
+    ]
+   },
+   "same": true,
+   "refused_though_same": true
+  },
+  {
+   "case": "the name stands between quotes",
+   "sent": "03e8000d6f7074696f6e5b7a5d2e686578",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "string",
+        "space": "dhcp6"
+       },
+       {
+        "name": "z",
+        "code": 231,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].hex == 'option[z].hex'",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "my-id",
+        "code": 1000,
+        "type": "string",
+        "space": "dhcp6"
+       },
+       {
+        "name": "z",
+        "code": 232,
+        "type": "string",
+        "space": "dhcp6"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "option[my-id].hex == 'option[z].hex'",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     },
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     }
+    ]
+   },
+   "same": true,
+   "refused_though_same": true
+  },
+  {
+   "case": "vendor reads bytes",
+   "sent": "0011000a0000118b005a00027800",
+   "servers": [
+    {
+     "Dhcp6": {
+      "option-def": [
+       {
+        "name": "v",
+        "code": 90,
+        "type": "uint8",
+        "space": "vendor-4491"
+       }
+      ],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "vendor[4491].option[90].hex == 0x7800",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "Dhcp6": {
+      "option-def": [],
+      "client-classes": [
+       {
+        "name": "k",
+        "test": "vendor[4491].option[90].hex == 0x7800",
+        "option-data": [
+         {
+          "code": 24,
+          "space": "dhcp6",
+          "data": "9.example"
+         }
+        ]
+       }
+      ],
+      "subnet6": [
+       {
+        "id": 1,
+        "subnet": "2001:db8:1::/64",
+        "pools": [
+         {
+          "pool": "2001:db8:1::10 - 2001:db8:1::ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "answers": {
+    "3.0.5, 3.2.1, 3.3.4": [
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     },
+     {
+      "asks nothing": null,
+      "asks": "0139076578616d706c6500"
+     }
+    ]
+   },
+   "same": true,
+   "refused_though_same": true
+  }
+ ]
+}

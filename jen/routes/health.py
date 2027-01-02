@@ -30,12 +30,18 @@ def _run():
     everything the page/partial/JSON need."""
     # v5.65.2 (Q91 e): only an admin's explicit Refresh (`refresh=1`) drops the capability
     # cache; a viewer's page load or the auto-refresh must not.
+    read_files = False
     if request.args.get("refresh") == "1" and current_user.role in ("superadmin", "admin"):
         from jen.services import capabilities as __caps
 
         __caps.invalidate()
+        from jen.services import kea_credentials as __creds
+
+        __creds.forget()  # (Q291) and what was remembered of Kea's configurations; the run below reads their files again
+        read_files = True
     checks = __health.run_checks(
         {
+            "read_files": read_files,
             "subnet_filter": current_user.can_access_subnet,
             "unrestricted": current_user.all_subnets,
             "admin": current_user.role

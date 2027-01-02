@@ -242,7 +242,7 @@ def find_option_candidates(conn) -> list[dict]:
         if not cur.fetchone():
             return []
         marks = ", ".join(["%s"] * len(_FIXED_OPTIONS))
-        sql = f"SELECT o.option_id, o.host_id, o.code, o.value, h.hostname, h.ipv4_address FROM dhcp4_options o LEFT JOIN hosts h ON h.host_id = o.host_id WHERE o.host_id IS NOT NULL AND o.scope_id = 3 AND o.code IN ({marks}) ORDER BY o.option_id"  # nosec B608 - only the %s placeholders are interpolated; the codes are bound parameters
+        sql = f"SELECT o.option_id, o.host_id, o.code, o.value, h.hostname, h.ipv4_address FROM dhcp4_options o LEFT JOIN hosts h ON h.host_id = o.host_id WHERE o.host_id IS NOT NULL AND o.scope_id = 3 AND COALESCE(NULLIF(o.space, ''), 'dhcp4') = 'dhcp4' AND REPLACE(REPLACE(COALESCE(o.client_classes, ''), ' ', ''), '[]', '') = '' AND o.code IN ({marks}) ORDER BY o.option_id"  # nosec B608 - only the %s placeholders are interpolated; the codes are bound parameters
         cur.execute(sql, tuple(_FIXED_OPTIONS))
         rows = cur.fetchall()
     out = []

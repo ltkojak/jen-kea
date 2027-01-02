@@ -18,7 +18,7 @@ from jen.services import kea_api_config as api
 from jen.services import support_bundle as sb
 from jen.services.secret_keys import without_credentials
 
-PATH = "Dhcp4.hooks-libraries[0].parameters.url"
+PATH = "Dhcp4.boot-file-name"  # (Q291, E26) a plain key: nothing below a hook's `parameters` is shown at all, see the last test of `TestTheSentence`
 
 # (what, the file's value, the daemon's value, what must not be printed)
 WORLDS = [
@@ -31,9 +31,9 @@ WORLDS = [
 
 
 def _diff(mine, theirs):
-    file_cfg = {"Dhcp4": {"hooks-libraries": [{"library": "/l.so", "parameters": {"url": mine}}]}}
-    daemon = {"Dhcp4": {"hooks-libraries": [{"library": "/l.so", "parameters": {"url": theirs}}]}}
-    return api.difference_text(file_cfg, daemon, "dhcp4", frozenset())
+    return api.difference_text(
+        {"Dhcp4": {"boot-file-name": mine}}, {"Dhcp4": {"boot-file-name": theirs}}, "dhcp4", frozenset()
+    )
 
 
 class TestTheSentence:
@@ -57,6 +57,15 @@ class TestTheSentence:
             "a user name or password inside an address, a query value or what follows its #, or past the 60th character"
             in _diff("https://h/x#a", "https://h/x#b")
         )
+
+    @pytest.mark.parametrize("what,mine,theirs,secrets", WORLDS, ids=[w[0] for w in WORLDS])
+    def test_below_a_hooks_parameters_the_place_is_named_and_no_value(self, what, mine, theirs, secrets):
+        """(Q291, E26) Nobody but the hook knows which of its parameters is a secret."""
+        mine, theirs = (
+            {"Dhcp4": {"hooks-libraries": [{"library": "/l.so", "parameters": {"url": url}}]}} for url in (mine, theirs)
+        )
+        said = "at Dhcp4.hooks-libraries[0].parameters.url: the file and the daemon differ (the values are not shown)"
+        assert api.difference_text(mine, theirs, "dhcp4", frozenset()) == said
 
     def test_the_leaf_asks_the_one_masker(self):
         import inspect

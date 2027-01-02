@@ -1,0 +1,779 @@
+[
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp4",
+  "case": "empty file",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:1.1: syntax error, unexpected end of file, expecting {\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp4",
+  "case": "not JSON",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:27.2: syntax error, unexpected end of file, expecting \",\" or }\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp4",
+  "case": "a comma missing",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:6.5-20: syntax error, unexpected lease-database, expecting \",\" or }\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp4",
+  "case": "an unknown key",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:27.5-17: got unexpected keyword \"no-such-key\" in Dhcp4 map.\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp4",
+  "case": "a key twice",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:1:33: duplicate valid-lifetime entries in Dhcp4 map (previous at /etc/kea/x.conf:1:30)\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp4",
+  "case": "a value of the wrong type",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:27.23-25: syntax error, unexpected constant string, expecting integer\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp4",
+  "case": "a hook library that is not there",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcp4/1.1] DHCP4_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 ERROR [kea-dhcp4.hooks/1.1] HOOKS_OPEN_ERROR failed to open hook library /usr/lib/x86_64-linux-gnu/kea/hooks/no.so: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so: cannot open shared object file: No such file or directory\n2026-12-31 12:00:00.000 ERROR [kea-dhcp4.dhcp4/1.1] DHCP4_PARSER_FAIL failed to create or run parser for configuration element hooks-libraries: hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:27:5)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:27:5)\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp4",
+  "case": "a pool outside its subnet",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcp4/1.1] DHCP4_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_CFGMGR_NEW_SUBNET4 a new subnet has been added to configuration: 10.0.1.0/24 with params: valid-lifetime=7200\n2026-12-31 12:00:00.000 ERROR [kea-dhcp4.dhcp4/1.1] DHCP4_PARSER_FAIL failed to create or run parser for configuration element subnet4: subnet configuration failed: a pool of type V4, with the following address range: 10.9.9.1-10.9.9.2 does not match the prefix of a subnet: 10.0.1.0/24 to which it is being added (/etc/kea/x.conf:17:7)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: subnet configuration failed: a pool of type V4, with the following address range: 10.9.9.1-10.9.9.2 does not match the prefix of a subnet: 10.0.1.0/24 to which it is being added (/etc/kea/x.conf:17:7)\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp4",
+  "case": "a class expression that does not parse",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcp4/1.1] DHCP4_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 ERROR [kea-dhcp4.dhcp4/1.1] DHCP4_PARSER_FAIL failed to create or run parser for configuration element client-classes: expression: [option[60].hex == ] error: <string>:1.19: syntax error, unexpected end of file at (/etc/kea/x.conf:13:17)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: expression: [option[60].hex == ] error: <string>:1.19: syntax error, unexpected end of file at (/etc/kea/x.conf:13:17)\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp4",
+  "case": "both spellings of the DDNS conflict key",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcp4/1.1] DHCP4_CONFIG_SYNTAX_WARNING configuration syntax warning: /etc/kea/x.conf:27.35: ddns-use-conflict-resolution is deprecated. Substituting ddns-conflict-resolution-mode\nSyntax check failed with: /etc/kea/x.conf:28:5: duplicate ddns-conflict-resolution-mode entries in Dhcp4 map (previous at :0:0)\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp4",
+  "case": "both spellings of a class list",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcp4/1.1] DHCP4_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_CFGMGR_NEW_SUBNET4 a new subnet has been added to configuration: 10.0.1.0/24 with params: valid-lifetime=7200\n2026-12-31 12:00:00.000 ERROR [kea-dhcp4.dhcp4/1.1] DHCP4_PARSER_FAIL failed to create or run parser for configuration element subnet4: subnet configuration failed: cannot specify both 'require-client-classes' and 'evaluate-additional-classes'. Use only the latter.\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: subnet configuration failed: cannot specify both 'require-client-classes' and 'evaluate-additional-classes'. Use only the latter.\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp4",
+  "case": "an interface that is not there",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcp4/1.1] DHCP4_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_CFGMGR_NEW_SUBNET4 a new subnet has been added to configuration: 10.0.1.0/24 with params: valid-lifetime=7200\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_CFGMGR_SOCKET_TYPE_SELECT using socket type raw\n2026-12-31 12:00:00.000 ERROR [kea-dhcp4.dhcp4/1.1] DHCP4_PARSER_FAIL failed to create or run parser for configuration element interfaces-config: Failed to select interface: interface 'nope0' doesn't exist in the system (/etc/kea/x.conf:5:9) (/etc/kea/x.conf:4:7)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: Failed to select interface: interface 'nope0' doesn't exist in the system (/etc/kea/x.conf:5:9) (/etc/kea/x.conf:4:7)\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp4",
+  "case": "a file that is not there",
+  "exit": 1,
+  "output": "Syntax check failed with: Unable to open file /w/not-there.conf\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp6",
+  "case": "empty file",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:1.1: syntax error, unexpected end of file, expecting {\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp6",
+  "case": "not JSON",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:33.2: syntax error, unexpected end of file, expecting \",\" or }\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp6",
+  "case": "a comma missing",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:6.5-20: syntax error, unexpected lease-database, expecting \",\" or }\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp6",
+  "case": "an unknown key",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:33.5-17: got unexpected keyword \"no-such-key\" in Dhcp6 map.\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp6",
+  "case": "a key twice",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:1:33: duplicate valid-lifetime entries in Dhcp6 map (previous at /etc/kea/x.conf:1:30)\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp6",
+  "case": "a value of the wrong type",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:33.23-25: syntax error, unexpected constant string, expecting integer\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp6",
+  "case": "a hook library that is not there",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcp6/1.1] DHCP6_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_CONFIGURE_SERVERID server configuration includes specification of a server identifier\n2026-12-31 12:00:00.000 ERROR [kea-dhcp6.hooks/1.1] HOOKS_OPEN_ERROR failed to open hook library /usr/lib/x86_64-linux-gnu/kea/hooks/no.so: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so: cannot open shared object file: No such file or directory\n2026-12-31 12:00:00.000 ERROR [kea-dhcp6.dhcp6/1.1] DHCP6_PARSER_FAIL failed to create or run parser for configuration element hooks-libraries: hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:33:5)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:33:5)\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp6",
+  "case": "a pool outside its subnet",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcp6/1.1] DHCP6_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_CONFIGURE_SERVERID server configuration includes specification of a server identifier\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_NEW_SUBNET6 a new subnet has been added to configuration: 2001:db8:1::/64 with params: valid-lifetime=7200, rapid-commit is false\n2026-12-31 12:00:00.000 ERROR [kea-dhcp6.dhcp6/1.1] DHCP6_PARSER_FAIL failed to create or run parser for configuration element subnet6: subnet configuration failed: a pool of type IA_NA, with the following address range: 2001:db8:9::1-2001:db8:9::2 does not match the prefix of a subnet: 2001:db8:1::/64 to which it is being added (/etc/kea/x.conf:17:7)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: subnet configuration failed: a pool of type IA_NA, with the following address range: 2001:db8:9::1-2001:db8:9::2 does not match the prefix of a subnet: 2001:db8:1::/64 to which it is being added (/etc/kea/x.conf:17:7)\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp6",
+  "case": "a class expression that does not parse",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcp6/1.1] DHCP6_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_CONFIGURE_SERVERID server configuration includes specification of a server identifier\n2026-12-31 12:00:00.000 ERROR [kea-dhcp6.dhcp6/1.1] DHCP6_PARSER_FAIL failed to create or run parser for configuration element client-classes: expression: [option[60].hex == ] error: <string>:1.19: syntax error, unexpected end of file at (/etc/kea/x.conf:13:17)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: expression: [option[60].hex == ] error: <string>:1.19: syntax error, unexpected end of file at (/etc/kea/x.conf:13:17)\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp6",
+  "case": "both spellings of the DDNS conflict key",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcp6/1.1] DHCP6_CONFIG_SYNTAX_WARNING configuration syntax warning: /etc/kea/x.conf:33.35: ddns-use-conflict-resolution is deprecated. Substituting ddns-conflict-resolution-mode\nSyntax check failed with: /etc/kea/x.conf:34:5: duplicate ddns-conflict-resolution-mode entries in Dhcp6 map (previous at :0:0)\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp6",
+  "case": "both spellings of a class list",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcp6/1.1] DHCP6_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_CONFIGURE_SERVERID server configuration includes specification of a server identifier\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_NEW_SUBNET6 a new subnet has been added to configuration: 2001:db8:1::/64 with params: valid-lifetime=7200, rapid-commit is false\n2026-12-31 12:00:00.000 ERROR [kea-dhcp6.dhcp6/1.1] DHCP6_PARSER_FAIL failed to create or run parser for configuration element subnet6: subnet configuration failed: cannot specify both 'require-client-classes' and 'evaluate-additional-classes'. Use only the latter.\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: subnet configuration failed: cannot specify both 'require-client-classes' and 'evaluate-additional-classes'. Use only the latter.\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp6",
+  "case": "an interface that is not there",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcp6/1.1] DHCP6_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_CONFIGURE_SERVERID server configuration includes specification of a server identifier\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_NEW_SUBNET6 a new subnet has been added to configuration: 2001:db8:1::/64 with params: valid-lifetime=7200, rapid-commit is false\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_SOCKET_TYPE_SELECT using socket type raw\n2026-12-31 12:00:00.000 ERROR [kea-dhcp6.dhcp6/1.1] DHCP6_PARSER_FAIL failed to create or run parser for configuration element interfaces-config: Failed to select interface: interface 'nope0' doesn't exist in the system (/etc/kea/x.conf:5:9) (/etc/kea/x.conf:4:7)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: Failed to select interface: interface 'nope0' doesn't exist in the system (/etc/kea/x.conf:5:9) (/etc/kea/x.conf:4:7)\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "dhcp6",
+  "case": "a file that is not there",
+  "exit": 1,
+  "output": "Syntax check failed with: Unable to open file /w/not-there.conf\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "d2",
+  "case": "empty file",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:1.1: syntax error, unexpected end of file, expecting {\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "d2",
+  "case": "not JSON",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:8.2: syntax error, unexpected end of file, expecting \",\" or }\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "d2",
+  "case": "a comma missing",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:4.5-10: syntax error, unexpected port, expecting \",\" or }\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "d2",
+  "case": "an unknown key",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:8.5-17: got unexpected keyword \"no-such-key\" in DhcpDdns map.\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "d2",
+  "case": "a key twice",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:1:26: duplicate port entries in DhcpDdns map (previous at /etc/kea/x.conf:1:23)\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "d2",
+  "case": "a value of the wrong type",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:4.13-15: syntax error, unexpected constant string, expecting integer\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "d2",
+  "case": "a hook library that is not there",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 ERROR [kea-dhcp-ddns.hooks/1.1] HOOKS_OPEN_ERROR failed to open hook library /usr/lib/x86_64-linux-gnu/kea/hooks/no.so: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so: cannot open shared object file: No such file or directory\n2026-12-31 12:00:00.000 ERROR [kea-dhcp-ddns.dhcpddns/1.1] DHCP_DDNS_CONFIG_CHECK_FAIL DHCP-DDNS server configuration check failed: hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:8:5)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp-ddns.dctl/1.1] DCTL_CONFIG_CHECK_COMPLETE server has completed configuration check: listening on 127.0.0.1, port 53001, using UDP, result: failure(1), text=hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:8:5)\nError encountered: hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:8:5)\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "d2",
+  "case": "a log file outside the allowed directory",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 ERROR [kea-dhcp-ddns.dctl/1.1] DCTL_PARSER_FAIL Parser error: invalid path in `output`: invalid path specified: '/root', supported path is '/var/log/kea' (/etc/kea/x.conf:13:11)\nError encountered: invalid path in `output`: invalid path specified: '/root', supported path is '/var/log/kea' (/etc/kea/x.conf:13:11)\n"
+ },
+ {
+  "kea": "3.0.5",
+  "daemon": "d2",
+  "case": "a file that is not there",
+  "exit": 1,
+  "output": "Syntax check failed with: Unable to open file /w/not-there.conf\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp4",
+  "case": "empty file",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:1.1: syntax error, unexpected end of file, expecting {\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp4",
+  "case": "not JSON",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:27.2: syntax error, unexpected end of file, expecting \",\" or }\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp4",
+  "case": "a comma missing",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:6.5-20: syntax error, unexpected lease-database, expecting \",\" or }\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp4",
+  "case": "an unknown key",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:27.5-17: got unexpected keyword \"no-such-key\" in Dhcp4 map.\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp4",
+  "case": "a key twice",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:1:33: duplicate valid-lifetime entries in Dhcp4 map (previous at /etc/kea/x.conf:1:30)\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp4",
+  "case": "a value of the wrong type",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:27.23-25: syntax error, unexpected constant string, expecting integer\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp4",
+  "case": "a user and password in the clear",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 ERROR [kea-dhcp4.dhcp4/1.1] DHCP4_PARSER_FAIL failed to create or run parser for configuration element control-sockets: use of clear text 'password' is NOT SECURE (/etc/kea/x.conf:37:27)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: use of clear text 'password' is NOT SECURE (/etc/kea/x.conf:37:27)\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp4",
+  "case": "a hook library that is not there",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcp4/1.1] DHCP4_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 ERROR [kea-dhcp4.hooks/1.1] HOOKS_OPEN_ERROR failed to open hook library /usr/lib/x86_64-linux-gnu/kea/hooks/no.so: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so: cannot open shared object file: No such file or directory\n2026-12-31 12:00:00.000 ERROR [kea-dhcp4.dhcp4/1.1] DHCP4_PARSER_FAIL failed to create or run parser for configuration element hooks-libraries: hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:27:5)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:27:5)\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp4",
+  "case": "a pool outside its subnet",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcp4/1.1] DHCP4_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_CFGMGR_NEW_SUBNET4 a new subnet has been added to configuration: 10.0.1.0/24 with params: valid-lifetime=7200\n2026-12-31 12:00:00.000 ERROR [kea-dhcp4.dhcp4/1.1] DHCP4_PARSER_FAIL failed to create or run parser for configuration element subnet4: subnet configuration failed: a pool of type V4, with the following address range: 10.9.9.1-10.9.9.2 does not match the prefix of a subnet: 10.0.1.0/24 to which it is being added (/etc/kea/x.conf:17:7)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: subnet configuration failed: a pool of type V4, with the following address range: 10.9.9.1-10.9.9.2 does not match the prefix of a subnet: 10.0.1.0/24 to which it is being added (/etc/kea/x.conf:17:7)\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp4",
+  "case": "a class expression that does not parse",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcp4/1.1] DHCP4_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 ERROR [kea-dhcp4.dhcp4/1.1] DHCP4_PARSER_FAIL failed to create or run parser for configuration element client-classes: expression: [option[60].hex == ] error: <string>:1.19: syntax error, unexpected end of file at (/etc/kea/x.conf:13:17)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: expression: [option[60].hex == ] error: <string>:1.19: syntax error, unexpected end of file at (/etc/kea/x.conf:13:17)\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp4",
+  "case": "both spellings of the DDNS conflict key",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcp4/1.1] DHCP4_CONFIG_SYNTAX_WARNING configuration syntax warning: /etc/kea/x.conf:27.35: ddns-use-conflict-resolution is deprecated. Substituting ddns-conflict-resolution-mode\nSyntax check failed with: /etc/kea/x.conf:28:5: duplicate ddns-conflict-resolution-mode entries in Dhcp4 map (previous at :0:0)\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp4",
+  "case": "both spellings of a class list",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcp4/1.1] DHCP4_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_CFGMGR_NEW_SUBNET4 a new subnet has been added to configuration: 10.0.1.0/24 with params: valid-lifetime=7200\n2026-12-31 12:00:00.000 ERROR [kea-dhcp4.dhcp4/1.1] DHCP4_PARSER_FAIL failed to create or run parser for configuration element subnet4: subnet configuration failed: cannot specify both 'require-client-classes' and 'evaluate-additional-classes'. Use only the latter.\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: subnet configuration failed: cannot specify both 'require-client-classes' and 'evaluate-additional-classes'. Use only the latter.\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp4",
+  "case": "an interface that is not there",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcp4/1.1] DHCP4_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_CFGMGR_NEW_SUBNET4 a new subnet has been added to configuration: 10.0.1.0/24 with params: valid-lifetime=7200\n2026-12-31 12:00:00.000 ERROR [kea-dhcp4.dhcp4/1.1] DHCP4_PARSER_FAIL failed to create or run parser for configuration element interfaces-config: Failed to select interface: interface 'nope0' doesn't exist in the system (/etc/kea/x.conf:5:9) (/etc/kea/x.conf:4:7)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: Failed to select interface: interface 'nope0' doesn't exist in the system (/etc/kea/x.conf:5:9) (/etc/kea/x.conf:4:7)\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp4",
+  "case": "a file that is not there",
+  "exit": 1,
+  "output": "Syntax check failed with: Unable to open file /w/not-there.conf\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp6",
+  "case": "empty file",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:1.1: syntax error, unexpected end of file, expecting {\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp6",
+  "case": "not JSON",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:33.2: syntax error, unexpected end of file, expecting \",\" or }\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp6",
+  "case": "a comma missing",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:6.5-20: syntax error, unexpected lease-database, expecting \",\" or }\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp6",
+  "case": "an unknown key",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:33.5-17: got unexpected keyword \"no-such-key\" in Dhcp6 map.\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp6",
+  "case": "a key twice",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:1:33: duplicate valid-lifetime entries in Dhcp6 map (previous at /etc/kea/x.conf:1:30)\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp6",
+  "case": "a value of the wrong type",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:33.23-25: syntax error, unexpected constant string, expecting integer\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp6",
+  "case": "a user and password in the clear",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 ERROR [kea-dhcp6.dhcp6/1.1] DHCP6_PARSER_FAIL failed to create or run parser for configuration element control-sockets: use of clear text 'password' is NOT SECURE (/etc/kea/x.conf:43:27)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: use of clear text 'password' is NOT SECURE (/etc/kea/x.conf:43:27)\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp6",
+  "case": "a hook library that is not there",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcp6/1.1] DHCP6_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_CONFIGURE_SERVERID server configuration includes specification of a server identifier\n2026-12-31 12:00:00.000 ERROR [kea-dhcp6.hooks/1.1] HOOKS_OPEN_ERROR failed to open hook library /usr/lib/x86_64-linux-gnu/kea/hooks/no.so: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so: cannot open shared object file: No such file or directory\n2026-12-31 12:00:00.000 ERROR [kea-dhcp6.dhcp6/1.1] DHCP6_PARSER_FAIL failed to create or run parser for configuration element hooks-libraries: hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:33:5)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:33:5)\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp6",
+  "case": "a pool outside its subnet",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcp6/1.1] DHCP6_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_CONFIGURE_SERVERID server configuration includes specification of a server identifier\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_NEW_SUBNET6 a new subnet has been added to configuration: 2001:db8:1::/64 with params: valid-lifetime=7200, rapid-commit is false\n2026-12-31 12:00:00.000 ERROR [kea-dhcp6.dhcp6/1.1] DHCP6_PARSER_FAIL failed to create or run parser for configuration element subnet6: subnet configuration failed: a pool of type IA_NA, with the following address range: 2001:db8:9::1-2001:db8:9::2 does not match the prefix of a subnet: 2001:db8:1::/64 to which it is being added (/etc/kea/x.conf:17:7)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: subnet configuration failed: a pool of type IA_NA, with the following address range: 2001:db8:9::1-2001:db8:9::2 does not match the prefix of a subnet: 2001:db8:1::/64 to which it is being added (/etc/kea/x.conf:17:7)\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp6",
+  "case": "a class expression that does not parse",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcp6/1.1] DHCP6_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_CONFIGURE_SERVERID server configuration includes specification of a server identifier\n2026-12-31 12:00:00.000 ERROR [kea-dhcp6.dhcp6/1.1] DHCP6_PARSER_FAIL failed to create or run parser for configuration element client-classes: expression: [option[60].hex == ] error: <string>:1.19: syntax error, unexpected end of file at (/etc/kea/x.conf:13:17)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: expression: [option[60].hex == ] error: <string>:1.19: syntax error, unexpected end of file at (/etc/kea/x.conf:13:17)\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp6",
+  "case": "both spellings of the DDNS conflict key",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcp6/1.1] DHCP6_CONFIG_SYNTAX_WARNING configuration syntax warning: /etc/kea/x.conf:33.35: ddns-use-conflict-resolution is deprecated. Substituting ddns-conflict-resolution-mode\nSyntax check failed with: /etc/kea/x.conf:34:5: duplicate ddns-conflict-resolution-mode entries in Dhcp6 map (previous at :0:0)\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp6",
+  "case": "both spellings of a class list",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcp6/1.1] DHCP6_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_CONFIGURE_SERVERID server configuration includes specification of a server identifier\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_NEW_SUBNET6 a new subnet has been added to configuration: 2001:db8:1::/64 with params: valid-lifetime=7200, rapid-commit is false\n2026-12-31 12:00:00.000 ERROR [kea-dhcp6.dhcp6/1.1] DHCP6_PARSER_FAIL failed to create or run parser for configuration element subnet6: subnet configuration failed: cannot specify both 'require-client-classes' and 'evaluate-additional-classes'. Use only the latter.\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: subnet configuration failed: cannot specify both 'require-client-classes' and 'evaluate-additional-classes'. Use only the latter.\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp6",
+  "case": "an interface that is not there",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcp6/1.1] DHCP6_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_CONFIGURE_SERVERID server configuration includes specification of a server identifier\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_NEW_SUBNET6 a new subnet has been added to configuration: 2001:db8:1::/64 with params: valid-lifetime=7200, rapid-commit is false\n2026-12-31 12:00:00.000 ERROR [kea-dhcp6.dhcp6/1.1] DHCP6_PARSER_FAIL failed to create or run parser for configuration element interfaces-config: Failed to select interface: interface 'nope0' doesn't exist in the system (/etc/kea/x.conf:5:9) (/etc/kea/x.conf:4:7)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: Failed to select interface: interface 'nope0' doesn't exist in the system (/etc/kea/x.conf:5:9) (/etc/kea/x.conf:4:7)\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "dhcp6",
+  "case": "a file that is not there",
+  "exit": 1,
+  "output": "Syntax check failed with: Unable to open file /w/not-there.conf\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "d2",
+  "case": "empty file",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:1.1: syntax error, unexpected end of file, expecting {\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "d2",
+  "case": "not JSON",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:8.2: syntax error, unexpected end of file, expecting \",\" or }\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "d2",
+  "case": "a comma missing",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:4.5-10: syntax error, unexpected port, expecting \",\" or }\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "d2",
+  "case": "an unknown key",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:8.5-17: got unexpected keyword \"no-such-key\" in DhcpDdns map.\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "d2",
+  "case": "a key twice",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:1:26: duplicate port entries in DhcpDdns map (previous at /etc/kea/x.conf:1:23)\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "d2",
+  "case": "a value of the wrong type",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:4.13-15: syntax error, unexpected constant string, expecting integer\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "d2",
+  "case": "a user and password in the clear",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 ERROR [kea-dhcp-ddns.dhcpddns/1.1] DHCP_DDNS_CONFIG_CHECK_FAIL DHCP-DDNS server configuration check failed: use of clear text 'password' is NOT SECURE (/etc/kea/x.conf:18:27)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp-ddns.dctl/1.1] DCTL_CONFIG_CHECK_COMPLETE server has completed configuration check: listening on 127.0.0.1, port 53001, using UDP, result: failure(1), text=use of clear text 'password' is NOT SECURE (/etc/kea/x.conf:18:27)\nError encountered: use of clear text 'password' is NOT SECURE (/etc/kea/x.conf:18:27)\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "d2",
+  "case": "a hook library that is not there",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 ERROR [kea-dhcp-ddns.hooks/1.1] HOOKS_OPEN_ERROR failed to open hook library /usr/lib/x86_64-linux-gnu/kea/hooks/no.so: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so: cannot open shared object file: No such file or directory\n2026-12-31 12:00:00.000 ERROR [kea-dhcp-ddns.dhcpddns/1.1] DHCP_DDNS_CONFIG_CHECK_FAIL DHCP-DDNS server configuration check failed: hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:8:5)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp-ddns.dctl/1.1] DCTL_CONFIG_CHECK_COMPLETE server has completed configuration check: listening on 127.0.0.1, port 53001, using UDP, result: failure(1), text=hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:8:5)\nError encountered: hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:8:5)\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "d2",
+  "case": "a log file outside the allowed directory",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 ERROR [kea-dhcp-ddns.dctl/1.1] DCTL_PARSER_FAIL Parser error: invalid path in `output`: invalid path specified: '/root', supported path is '/var/log/kea' (/etc/kea/x.conf:13:11)\nError encountered: invalid path in `output`: invalid path specified: '/root', supported path is '/var/log/kea' (/etc/kea/x.conf:13:11)\n"
+ },
+ {
+  "kea": "3.2.1",
+  "daemon": "d2",
+  "case": "a file that is not there",
+  "exit": 1,
+  "output": "Syntax check failed with: Unable to open file /w/not-there.conf\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp4",
+  "case": "empty file",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:1.1: syntax error, unexpected end of file, expecting {\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp4",
+  "case": "not JSON",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:27.2: syntax error, unexpected end of file, expecting \",\" or }\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp4",
+  "case": "a comma missing",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:6.5-20: syntax error, unexpected lease-database, expecting \",\" or }\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp4",
+  "case": "an unknown key",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:27.5-17: got unexpected keyword \"no-such-key\" in Dhcp4 map.\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp4",
+  "case": "a key twice",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:1:33: duplicate valid-lifetime entries in Dhcp4 map (previous at /etc/kea/x.conf:1:30)\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp4",
+  "case": "a value of the wrong type",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:27.23-25: syntax error, unexpected constant string, expecting integer\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp4",
+  "case": "a user and password in the clear",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 ERROR [kea-dhcp4.dhcp4/1.1] DHCP4_PARSER_FAIL failed to create or run parser for configuration element control-sockets: use of clear text 'password' is NOT SECURE (/etc/kea/x.conf:37:27)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: use of clear text 'password' is NOT SECURE (/etc/kea/x.conf:37:27)\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp4",
+  "case": "a hook library that is not there",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcp4/1.1] DHCP4_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 ERROR [kea-dhcp4.hooks/1.1] HOOKS_OPEN_ERROR failed to open hook library /usr/lib/x86_64-linux-gnu/kea/hooks/no.so: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so: cannot open shared object file: No such file or directory\n2026-12-31 12:00:00.000 ERROR [kea-dhcp4.dhcp4/1.1] DHCP4_PARSER_FAIL failed to create or run parser for configuration element hooks-libraries: hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:27:5)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:27:5)\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp4",
+  "case": "a pool outside its subnet",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcp4/1.1] DHCP4_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_CFGMGR_NEW_SUBNET4 a new subnet has been added to configuration: 10.0.1.0/24 with params: valid-lifetime=7200\n2026-12-31 12:00:00.000 ERROR [kea-dhcp4.dhcp4/1.1] DHCP4_PARSER_FAIL failed to create or run parser for configuration element subnet4: subnet configuration failed: a pool of type V4, with the following address range: 10.9.9.1-10.9.9.2 does not match the prefix of a subnet: 10.0.1.0/24 to which it is being added (/etc/kea/x.conf:17:7)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: subnet configuration failed: a pool of type V4, with the following address range: 10.9.9.1-10.9.9.2 does not match the prefix of a subnet: 10.0.1.0/24 to which it is being added (/etc/kea/x.conf:17:7)\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp4",
+  "case": "a class expression that does not parse",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcp4/1.1] DHCP4_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 ERROR [kea-dhcp4.dhcp4/1.1] DHCP4_PARSER_FAIL failed to create or run parser for configuration element client-classes: expression: [option[60].hex == ] error: <string>:1.19: syntax error, unexpected end of file at (/etc/kea/x.conf:13:17)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: expression: [option[60].hex == ] error: <string>:1.19: syntax error, unexpected end of file at (/etc/kea/x.conf:13:17)\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp4",
+  "case": "both spellings of the DDNS conflict key",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcp4/1.1] DHCP4_CONFIG_SYNTAX_WARNING configuration syntax warning: /etc/kea/x.conf:27.35: ddns-use-conflict-resolution is deprecated. Substituting ddns-conflict-resolution-mode\nSyntax check failed with: /etc/kea/x.conf:28:5: duplicate ddns-conflict-resolution-mode entries in Dhcp4 map (previous at :0:0)\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp4",
+  "case": "both spellings of a class list",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:25.9-32: got unexpected keyword \"require-client-classes\" in subnet4 map.\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp4",
+  "case": "an interface that is not there",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp4.dhcp4/1.1] DHCP4_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_CFGMGR_NEW_SUBNET4 a new subnet has been added to configuration: 10.0.1.0/24 with params: valid-lifetime=7200\n2026-12-31 12:00:00.000 ERROR [kea-dhcp4.dhcp4/1.1] DHCP4_PARSER_FAIL failed to create or run parser for configuration element interfaces-config: Failed to select interface: interface 'nope0' doesn't exist in the system (/etc/kea/x.conf:5:9) (/etc/kea/x.conf:4:7)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp4.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: Failed to select interface: interface 'nope0' doesn't exist in the system (/etc/kea/x.conf:5:9) (/etc/kea/x.conf:4:7)\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp4",
+  "case": "a file that is not there",
+  "exit": 1,
+  "output": "Syntax check failed with: Unable to open file /w/not-there.conf\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp6",
+  "case": "empty file",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:1.1: syntax error, unexpected end of file, expecting {\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp6",
+  "case": "not JSON",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:33.2: syntax error, unexpected end of file, expecting \",\" or }\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp6",
+  "case": "a comma missing",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:6.5-20: syntax error, unexpected lease-database, expecting \",\" or }\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp6",
+  "case": "an unknown key",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:33.5-17: got unexpected keyword \"no-such-key\" in Dhcp6 map.\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp6",
+  "case": "a key twice",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:1:33: duplicate valid-lifetime entries in Dhcp6 map (previous at /etc/kea/x.conf:1:30)\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp6",
+  "case": "a value of the wrong type",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:33.23-25: syntax error, unexpected constant string, expecting integer\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp6",
+  "case": "a user and password in the clear",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 ERROR [kea-dhcp6.dhcp6/1.1] DHCP6_PARSER_FAIL failed to create or run parser for configuration element control-sockets: use of clear text 'password' is NOT SECURE (/etc/kea/x.conf:43:27)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: use of clear text 'password' is NOT SECURE (/etc/kea/x.conf:43:27)\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp6",
+  "case": "a hook library that is not there",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcp6/1.1] DHCP6_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_CONFIGURE_SERVERID server configuration includes specification of a server identifier\n2026-12-31 12:00:00.000 ERROR [kea-dhcp6.hooks/1.1] HOOKS_OPEN_ERROR failed to open hook library /usr/lib/x86_64-linux-gnu/kea/hooks/no.so: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so: cannot open shared object file: No such file or directory\n2026-12-31 12:00:00.000 ERROR [kea-dhcp6.dhcp6/1.1] DHCP6_PARSER_FAIL failed to create or run parser for configuration element hooks-libraries: hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:33:5)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:33:5)\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp6",
+  "case": "a pool outside its subnet",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcp6/1.1] DHCP6_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_CONFIGURE_SERVERID server configuration includes specification of a server identifier\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_NEW_SUBNET6 a new subnet has been added to configuration: 2001:db8:1::/64 with params: valid-lifetime=7200, rapid-commit is false\n2026-12-31 12:00:00.000 ERROR [kea-dhcp6.dhcp6/1.1] DHCP6_PARSER_FAIL failed to create or run parser for configuration element subnet6: subnet configuration failed: a pool of type IA_NA, with the following address range: 2001:db8:9::1-2001:db8:9::2 does not match the prefix of a subnet: 2001:db8:1::/64 to which it is being added (/etc/kea/x.conf:17:7)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: subnet configuration failed: a pool of type IA_NA, with the following address range: 2001:db8:9::1-2001:db8:9::2 does not match the prefix of a subnet: 2001:db8:1::/64 to which it is being added (/etc/kea/x.conf:17:7)\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp6",
+  "case": "a class expression that does not parse",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcp6/1.1] DHCP6_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_CONFIGURE_SERVERID server configuration includes specification of a server identifier\n2026-12-31 12:00:00.000 ERROR [kea-dhcp6.dhcp6/1.1] DHCP6_PARSER_FAIL failed to create or run parser for configuration element client-classes: expression: [option[60].hex == ] error: <string>:1.19: syntax error, unexpected end of file at (/etc/kea/x.conf:13:17)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: expression: [option[60].hex == ] error: <string>:1.19: syntax error, unexpected end of file at (/etc/kea/x.conf:13:17)\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp6",
+  "case": "both spellings of the DDNS conflict key",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcp6/1.1] DHCP6_CONFIG_SYNTAX_WARNING configuration syntax warning: /etc/kea/x.conf:33.35: ddns-use-conflict-resolution is deprecated. Substituting ddns-conflict-resolution-mode\nSyntax check failed with: /etc/kea/x.conf:34:5: duplicate ddns-conflict-resolution-mode entries in Dhcp6 map (previous at :0:0)\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp6",
+  "case": "both spellings of a class list",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:25.9-32: got unexpected keyword \"require-client-classes\" in subnet6 map.\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp6",
+  "case": "an interface that is not there",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_MT_DISABLED_QUEUE_CONTROL disabling dhcp queue control when multi-threading is enabled.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcp6/1.1] DHCP6_RESERVATIONS_LOOKUP_FIRST_ENABLED Multi-threading is enabled and host reservations lookup is always performed first.\n2026-12-31 12:00:00.000 WARN  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_CONFIGURE_SERVERID server configuration includes specification of a server identifier\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_CFGMGR_NEW_SUBNET6 a new subnet has been added to configuration: 2001:db8:1::/64 with params: valid-lifetime=7200, rapid-commit is false\n2026-12-31 12:00:00.000 ERROR [kea-dhcp6.dhcp6/1.1] DHCP6_PARSER_FAIL failed to create or run parser for configuration element interfaces-config: Failed to select interface: interface 'nope0' doesn't exist in the system (/etc/kea/x.conf:5:9) (/etc/kea/x.conf:4:7)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_LEASE_MGR_BACKENDS_REGISTERED the following lease backend types are available: memfile\n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.hosts/1.1] HOSTS_BACKENDS_REGISTERED the following host backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.dhcpsrv/1.1] DHCPSRV_FORENSIC_BACKENDS_REGISTERED the following forensic backend types are available: \n2026-12-31 12:00:00.000 INFO  [kea-dhcp6.database/1.1] CONFIG_BACKENDS_REGISTERED the following config backend types are available: \nError encountered: Failed to select interface: interface 'nope0' doesn't exist in the system (/etc/kea/x.conf:5:9) (/etc/kea/x.conf:4:7)\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "dhcp6",
+  "case": "a file that is not there",
+  "exit": 1,
+  "output": "Syntax check failed with: Unable to open file /w/not-there.conf\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "d2",
+  "case": "empty file",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:1.1: syntax error, unexpected end of file, expecting {\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "d2",
+  "case": "not JSON",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:8.2: syntax error, unexpected end of file, expecting \",\" or }\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "d2",
+  "case": "a comma missing",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:4.5-10: syntax error, unexpected port, expecting \",\" or }\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "d2",
+  "case": "an unknown key",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:8.5-17: got unexpected keyword \"no-such-key\" in DhcpDdns map.\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "d2",
+  "case": "a key twice",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:1:26: duplicate port entries in DhcpDdns map (previous at /etc/kea/x.conf:1:23)\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "d2",
+  "case": "a value of the wrong type",
+  "exit": 1,
+  "output": "Syntax check failed with: /etc/kea/x.conf:4.13-15: syntax error, unexpected constant string, expecting integer\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "d2",
+  "case": "a user and password in the clear",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 ERROR [kea-dhcp-ddns.dhcpddns/1.1] DHCP_DDNS_CONFIG_CHECK_FAIL DHCP-DDNS server configuration check failed: use of clear text 'password' is NOT SECURE (/etc/kea/x.conf:18:27)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp-ddns.dctl/1.1] DCTL_CONFIG_CHECK_COMPLETE server has completed configuration check: listening on 127.0.0.1, port 53001, using UDP, result: failure(1), text=use of clear text 'password' is NOT SECURE (/etc/kea/x.conf:18:27)\nError encountered: use of clear text 'password' is NOT SECURE (/etc/kea/x.conf:18:27)\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "d2",
+  "case": "a hook library that is not there",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 ERROR [kea-dhcp-ddns.hooks/1.1] HOOKS_OPEN_ERROR failed to open hook library /usr/lib/x86_64-linux-gnu/kea/hooks/no.so: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so: cannot open shared object file: No such file or directory\n2026-12-31 12:00:00.000 ERROR [kea-dhcp-ddns.dhcpddns/1.1] DHCP_DDNS_CONFIG_CHECK_FAIL DHCP-DDNS server configuration check failed: hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:8:5)\n2026-12-31 12:00:00.000 INFO  [kea-dhcp-ddns.dctl/1.1] DCTL_CONFIG_CHECK_COMPLETE server has completed configuration check: listening on 127.0.0.1, port 53001, using UDP, result: failure(1), text=hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:8:5)\nError encountered: hooks libraries failed to validate - library or libraries in error are: /usr/lib/x86_64-linux-gnu/kea/hooks/no.so (/etc/kea/x.conf:8:5)\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "d2",
+  "case": "a log file outside the allowed directory",
+  "exit": 1,
+  "output": "2026-12-31 12:00:00.000 ERROR [kea-dhcp-ddns.dctl/1.1] DCTL_PARSER_FAIL Parser error: invalid path in `output`: invalid path specified: '/root', supported path is '/var/log/kea' (/etc/kea/x.conf:13:11)\nError encountered: invalid path in `output`: invalid path specified: '/root', supported path is '/var/log/kea' (/etc/kea/x.conf:13:11)\n"
+ },
+ {
+  "kea": "3.3.4",
+  "daemon": "d2",
+  "case": "a file that is not there",
+  "exit": 1,
+  "output": "Syntax check failed with: Unable to open file /w/not-there.conf\n"
+ }
+]

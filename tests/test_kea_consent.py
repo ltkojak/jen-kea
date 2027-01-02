@@ -234,7 +234,7 @@ class TestAConsentWithoutTheFactsOnThePageIsNotGiven:
         probes[4] = dict(base, auth="none")
         assert "no authentication" in api.probe_gate(_server(daemon, True))
         probes[4] = dict(base, agree=False)
-        assert "carries a configuration the daemon is not running" in api.probe_gate(_server(daemon, True))
+        assert "the configuration the daemon runs are not the same" in api.probe_gate(_server(daemon, True))
         probes[4] = dict(base, auth="none", consents=["consent_rendering", "consent_unauthenticated"])
         assert api.probe_gate(_server(daemon, True)) == ""  # ticked again on the card: recorded with a list
         # a server with NO SSH host: the confirmation that there is no include is covered by construction ...

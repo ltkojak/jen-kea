@@ -183,11 +183,12 @@ class TestJYTheImporterNamesKeaTakes:
         pools = {p["pool"]: p.get("client-classes") for s in cfg["Dhcp4"]["subnet4"] for p in s["pools"]}
         assert pools["10.20.0.50 - 10.20.0.60"] == ["phones"] and pools["10.20.0.70 - 10.20.0.80"] == ["not_phones"]
 
-    def test_a_configuration_that_uses_the_old_name_keeps_it(self):
-        """A file with `client-class` in it is one only kea-dhcp4 before 3.3 runs: the import does not mix the two."""
-        base = {"Dhcp4": {"subnet4": [{"id": 9, "subnet": "10.99.0.0/24", "client-class": "x"}]}}
-        cfg, _r, _d, _report = _map4(isc4.parse_config(ISC4_GUARDED), base)
-        assert '"client-classes": ["' not in json.dumps([s for s in cfg["Dhcp4"]["subnet4"] if s["id"] != 9])
+    def test_a_configuration_that_uses_the_old_name_keeps_its_own_and_gets_the_new_one(self):
+        """(Q291, B2-F1) Kea 3.0.5 and 3.2.1 take a file with the old name on one subnet and the new one on another; nothing Kea held is written again."""
+        held = {"id": 9, "subnet": "10.99.0.0/24", "client-class": "x"}
+        cfg, _r, _d, _report = _map4(isc4.parse_config(ISC4_GUARDED), {"Dhcp4": {"subnet4": [dict(held)]}})
+        assert next(s for s in cfg["Dhcp4"]["subnet4"] if s["id"] == 9) == held
+        assert '"client-classes": ["phones"]' in json.dumps([s for s in cfg["Dhcp4"]["subnet4"] if s["id"] != 9])
 
 
 class TestJZExplainSaysTheIdentifier:

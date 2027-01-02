@@ -299,7 +299,10 @@ class TestSecondPassRowsOfTheChangeSet:
         with kea_host.investigation_writer(compare=True):
             refused = kea_host.apply_config(server, "dhcp4", {"Dhcp4": {}}, source="jen")
         assert refused["ok"] is False and refused["via"] == "guard"
-        assert "restore or resolve it from Config history first" in refused["detail"]
+        assert refused["detail"].startswith(
+            "Kea on kea-c runs what its file does not hold: valid-lifetime;"
+        )  # (Q291, E26)
+        assert "a superadmin ticks the box that says so" in refused["detail"]
         assert "apply-config" not in helper.ops()
 
     def test_a_write_that_takes_the_marker_out_inside_a_turn_on_is_not_asked(self, daemon, helper, store):
@@ -352,7 +355,13 @@ class TestSecondPassRowsOfTheChangeSet:
             if "must_answer=" in p.read_text(encoding="utf-8")
             and p.name != "kea_api_config.py"  # the definition and its docstring
         ]
-        assert hits == [("jen/services/kea_host.py", 1)]
+        assert hits == [
+            (
+                "jen/routes/settings/infrastructure.py",
+                1,
+            ),  # (Q291) the rotation of Jen's Kea CA, which can be declined too
+            ("jen/services/kea_host.py", 1),
+        ]
 
     def test_a_file_server_is_never_asked(self, daemon, helper, store, monkeypatch):
         from jen.services import kea_api_config as api
@@ -463,6 +472,19 @@ class TestAnApiServerWithSshIsCheckedForAnUnloadedEdit:
         assert result.status == "aborted"
         assert any("has not loaded that edit" in t and "Dhcp4.valid-lifetime" in t for _k, t in result.lines)
         assert "config-set" not in daemon.commands
+
+    @pytest.mark.parametrize("note", ["", "Kea wrote its file on kea-a, and Jen could not read it back"])
+    def test_what_a_change_could_not_do_after_it_stood_is_said(self, daemon, helper, store, monkeypatch, note):
+        """(Q291, B1-5; real Kea 3.0.5, 4 of 4) One lost SSH answer after Kea wrote its file: the change said success and nothing else, and every later change was refused until Kea restarted.
+        `apply` had the sentence and no page showed it."""
+        server = api_server(daemon)
+        monkeypatch.setattr(
+            api, "apply", lambda *a, **k: {"ok": True, "code": "ok", "sha256": "D", **({"note": note} if note else {})}
+        )
+        result = cs.apply_change("dhcp4", lifetime(5), "x", servers=[server])
+        assert result.status == "ok", result.lines
+        assert [k for k, _t in result.lines] == (["success", "warning"] if note else ["success"])
+        assert not note or result.lines[1][1].endswith(note)
 
     def test_an_unreadable_file_aborts_too(self, daemon, helper, store):
         server = api_server(daemon, ssh_host="10.0.0.1")  # the helper fake has no file for server 1: "missing"

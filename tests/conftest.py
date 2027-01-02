@@ -622,6 +622,16 @@ def _reset_capabilities_cache():
     capabilities.invalidate()
 
 
+@pytest.fixture(autouse=True)
+def _reset_kea_credentials():
+    """(Q291) what `jen.services.kea_credentials` remembers of Kea's configurations (two minutes of a daemon, fifteen of a file) is forgotten before and after every test."""
+    from jen.services import kea_credentials
+
+    kea_credentials.forget()
+    yield
+    kea_credentials.forget()
+
+
 def clear_kea_health_cache():
     """`jen.services.kea._HEALTH_CACHE` emptied in place - the body of `_reset_kea_health_cache`, by name so tests/test_cache_resets.py can run it."""
     from jen.services import kea

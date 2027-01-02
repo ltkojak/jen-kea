@@ -130,6 +130,66 @@ class TestWhoMayPressIt:
         assert b"already on for kea-b" in r.data
 
 
+class TestTheBoxForWhatOnlyTheRunningKeaHas:
+    """(Q291, E26; INV-016) A turn-on that was declined because the running Kea has what its file does not hold: a superadmin gets one box, once, with the names of the places; nobody else gets it, and a
+    token nobody else may post is not read from them."""
+
+    BOX = {
+        "text": "Kea runs these and its file does not hold them",
+        "places": "subnet 77 (10.77.0.0/24)",
+        "token": "t0k",
+    }
+
+    @pytest.fixture
+    def declined(self, stubs, mock_kea, monkeypatch):
+        from jen.services import investigation_logging as inv
+        from jen.services import kea
+
+        entry = {"server": dict(SERVER), "up": True, "ha_state": None, "version": "3.0.3", "role": "primary"}
+        monkeypatch.setattr(kea, "get_all_server_status", lambda: [entry])
+
+        got = []
+
+        def turn_on(server, minutes, actor="", service="dhcp4", consent=""):
+            got.append((service, minutes, consent))
+            said = {"ok": bool(consent), "mode": "", "lines": ["the sentence"], "until": ""}
+            return said if consent else {**said, "box": dict(self.BOX)}
+
+        monkeypatch.setattr(inv, "turn_on", turn_on)
+        return got
+
+    @pytest.mark.parametrize("back,page", [("servers", "/servers"), ("trace", "/tools/trace?server=1")])
+    def test_a_superadmin_gets_it_once_and_it_posts_what_it_showed(
+        self, logged_in_client, declined, mock_kea, back, page
+    ):
+        logged_in_client.post("/servers/1/investigation-logging/on", data={"minutes": "15", "back": back})
+        body = logged_in_client.get(page).get_data(as_text=True)
+        assert body.count('name="ends_only_running"') == 1 and 'value="t0k" required' in body
+        assert "Kea runs these and its file does not hold them: subnet 77 (10.77.0.0/24)." in body
+        assert '<option value="15" selected>' in body and 'data-ends-box="dhcp4"' in body
+        assert 'name="ends_only_running"' not in logged_in_client.get(page).get_data(as_text=True), "shown once"
+        logged_in_client.post(
+            "/servers/1/investigation-logging/on", data={"minutes": "15", "back": back, "ends_only_running": "t0k"}
+        )
+        assert declined == [("dhcp4", 15, ""), ("dhcp4", 15, "t0k")]
+        assert 'name="ends_only_running"' not in logged_in_client.get(page).get_data(as_text=True)
+
+    def test_an_admin_gets_no_box_and_their_token_is_not_read(self, client, db, declined, mock_kea):
+        from tests.conftest import restricted_client
+
+        restricted_client(client, db, allowed_subnets=None, role="admin", username="_inv_box_admin")
+        client.post("/servers/1/investigation-logging/on", data={"minutes": "5", "ends_only_running": "t0k"})
+        assert declined == [("dhcp4", 5, "")]
+        with client.session_transaction() as kept:
+            assert "investigation_ends_box" not in kept
+        assert b"ends_only_running" not in client.get("/servers").data
+
+    def test_what_the_places_hold_is_escaped(self, logged_in_client, declined, mock_kea, monkeypatch):
+        monkeypatch.setitem(self.BOX, "places", "client class <script>x</script>")
+        logged_in_client.post("/servers/1/investigation-logging/on", data={"minutes": "5"})
+        assert b"client class &lt;script&gt;x" in logged_in_client.get("/servers").data
+
+
 class TestWhatThePagesShow:
     def _servers_page(self, client, monkeypatch):
         from jen.services import kea

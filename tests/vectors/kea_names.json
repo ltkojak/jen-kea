@@ -1,0 +1,1215 @@
+{
+ "what": "real kea-dhcp4, kea-dhcp6 and kea-dhcp-ddns given `-t`: each key Kea renamed under its older name, its newer name, and both in one object (the newer first); and what a running daemon's config-get answers for a file that holds the older one",
+ "taken": {
+  "client-class": {
+   "subnet": {
+    "3.0.5 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.0.5 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    }
+   },
+   "pool": {
+    "3.0.5 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.0.5 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    }
+   },
+   "network": {
+    "3.0.5 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.0.5 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    }
+   },
+   "host": {
+    "3.0.5 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.0.5 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    }
+   },
+   "global": {
+    "3.0.5 dhcp4": {
+     "old": false,
+     "new": false,
+     "both": false
+    },
+    "3.0.5 dhcp6": {
+     "old": false,
+     "new": false,
+     "both": false
+    },
+    "3.2.1 dhcp4": {
+     "old": false,
+     "new": false,
+     "both": false
+    },
+    "3.2.1 dhcp6": {
+     "old": false,
+     "new": false,
+     "both": false
+    },
+    "3.3.4 dhcp4": {
+     "old": false,
+     "new": false,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": false,
+     "new": false,
+     "both": false
+    }
+   },
+   "pd-pool": {
+    "3.0.5 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    }
+   }
+  },
+  "require-client-classes": {
+   "subnet": {
+    "3.0.5 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.0.5 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    }
+   },
+   "pool": {
+    "3.0.5 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.0.5 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    }
+   },
+   "network": {
+    "3.0.5 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.0.5 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    }
+   },
+   "host": {
+    "3.0.5 dhcp4": {
+     "old": false,
+     "new": false,
+     "both": false
+    },
+    "3.0.5 dhcp6": {
+     "old": false,
+     "new": false,
+     "both": false
+    },
+    "3.2.1 dhcp4": {
+     "old": false,
+     "new": false,
+     "both": false
+    },
+    "3.2.1 dhcp6": {
+     "old": false,
+     "new": false,
+     "both": false
+    },
+    "3.3.4 dhcp4": {
+     "old": false,
+     "new": false,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": false,
+     "new": false,
+     "both": false
+    }
+   },
+   "global": {
+    "3.0.5 dhcp4": {
+     "old": false,
+     "new": false,
+     "both": false
+    },
+    "3.0.5 dhcp6": {
+     "old": false,
+     "new": false,
+     "both": false
+    },
+    "3.2.1 dhcp4": {
+     "old": false,
+     "new": false,
+     "both": false
+    },
+    "3.2.1 dhcp6": {
+     "old": false,
+     "new": false,
+     "both": false
+    },
+    "3.3.4 dhcp4": {
+     "old": false,
+     "new": false,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": false,
+     "new": false,
+     "both": false
+    }
+   },
+   "pd-pool": {
+    "3.0.5 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    }
+   }
+  },
+  "only-if-required": {
+   "class": {
+    "3.0.5 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.0.5 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    }
+   }
+  },
+  "ddns-use-conflict-resolution": {
+   "global": {
+    "3.0.5 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": true
+    },
+    "3.0.5 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": true
+    },
+    "3.2.1 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": true
+    },
+    "3.2.1 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": true
+    },
+    "3.3.4 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": true
+    },
+    "3.3.4 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": true
+    }
+   },
+   "network": {
+    "3.0.5 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": true
+    },
+    "3.0.5 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": true
+    },
+    "3.2.1 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": true
+    },
+    "3.2.1 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": true
+    },
+    "3.3.4 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": true
+    },
+    "3.3.4 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": true
+    }
+   },
+   "subnet": {
+    "3.0.5 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": true
+    },
+    "3.0.5 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": true
+    },
+    "3.2.1 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": true
+    },
+    "3.2.1 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": true
+    },
+    "3.3.4 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": true
+    },
+    "3.3.4 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": true
+    }
+   },
+   "pool": {
+    "3.0.5 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.0.5 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    }
+   }
+  },
+  "output_options": {
+   "logger": {
+    "3.0.5 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.0.5 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.0.5 d2": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 d2": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 d2": {
+     "old": true,
+     "new": true,
+     "both": false
+    }
+   }
+  },
+  "control-socket": {
+   "global": {
+    "3.0.5 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.0.5 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.0.5 d2": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 d2": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 d2": {
+     "old": false,
+     "new": true,
+     "both": false
+    }
+   }
+  },
+  "hosts-database": {
+   "global": {
+    "3.0.5 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": true
+    },
+    "3.0.5 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": true
+    },
+    "3.2.1 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": true
+    },
+    "3.2.1 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": true
+    },
+    "3.3.4 dhcp4": {
+     "old": true,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": true,
+     "new": true,
+     "both": false
+    }
+   }
+  },
+  "reservation-mode": {
+   "global": {
+    "3.0.5 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.0.5 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    }
+   },
+   "network": {
+    "3.0.5 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.0.5 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    }
+   },
+   "subnet": {
+    "3.0.5 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.0.5 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.2.1 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp4": {
+     "old": false,
+     "new": true,
+     "both": false
+    },
+    "3.3.4 dhcp6": {
+     "old": false,
+     "new": true,
+     "both": false
+    }
+   }
+  }
+ },
+ "answers": {
+  "client-class @ subnet": {
+   "3.0.5 dhcp4": [
+    [
+     "/Dhcp4/subnet4[]",
+     "client-classes",
+     [
+      "a"
+     ]
+    ]
+   ],
+   "3.0.5 dhcp6": [
+    [
+     "/Dhcp6/subnet6[]",
+     "client-classes",
+     [
+      "a"
+     ]
+    ]
+   ],
+   "3.2.1 dhcp4": [
+    [
+     "/Dhcp4/subnet4[]",
+     "client-classes",
+     [
+      "a"
+     ]
+    ]
+   ],
+   "3.2.1 dhcp6": [
+    [
+     "/Dhcp6/subnet6[]",
+     "client-classes",
+     [
+      "a"
+     ]
+    ]
+   ]
+  },
+  "require-client-classes @ subnet": {
+   "3.0.5 dhcp4": [
+    [
+     "/Dhcp4/subnet4[]",
+     "evaluate-additional-classes",
+     [
+      "a"
+     ]
+    ]
+   ],
+   "3.0.5 dhcp6": [
+    [
+     "/Dhcp6/subnet6[]",
+     "evaluate-additional-classes",
+     [
+      "a"
+     ]
+    ]
+   ],
+   "3.2.1 dhcp4": [
+    [
+     "/Dhcp4/subnet4[]",
+     "evaluate-additional-classes",
+     [
+      "a"
+     ]
+    ]
+   ],
+   "3.2.1 dhcp6": [
+    [
+     "/Dhcp6/subnet6[]",
+     "evaluate-additional-classes",
+     [
+      "a"
+     ]
+    ]
+   ]
+  },
+  "only-if-required @ class": {
+   "3.0.5 dhcp4": [
+    [
+     "/Dhcp4/client-classes[]",
+     "only-in-additional-list",
+     true
+    ]
+   ],
+   "3.0.5 dhcp6": [
+    [
+     "/Dhcp6/client-classes[]",
+     "only-in-additional-list",
+     true
+    ]
+   ],
+   "3.2.1 dhcp4": [
+    [
+     "/Dhcp4/client-classes[]",
+     "only-in-additional-list",
+     true
+    ]
+   ],
+   "3.2.1 dhcp6": [
+    [
+     "/Dhcp6/client-classes[]",
+     "only-in-additional-list",
+     true
+    ]
+   ]
+  },
+  "ddns-use-conflict-resolution @ global": {
+   "3.0.5 dhcp4": [
+    [
+     "/Dhcp4",
+     "ddns-conflict-resolution-mode",
+     "no-check-with-dhcid"
+    ]
+   ],
+   "3.0.5 dhcp6": [
+    [
+     "/Dhcp6",
+     "ddns-conflict-resolution-mode",
+     "no-check-with-dhcid"
+    ]
+   ],
+   "3.2.1 dhcp4": [
+    [
+     "/Dhcp4",
+     "ddns-conflict-resolution-mode",
+     "no-check-with-dhcid"
+    ]
+   ],
+   "3.2.1 dhcp6": [
+    [
+     "/Dhcp6",
+     "ddns-conflict-resolution-mode",
+     "no-check-with-dhcid"
+    ]
+   ],
+   "3.3.4 dhcp4": [
+    [
+     "/Dhcp4",
+     "ddns-conflict-resolution-mode",
+     "no-check-with-dhcid"
+    ]
+   ],
+   "3.3.4 dhcp6": [
+    [
+     "/Dhcp6",
+     "ddns-conflict-resolution-mode",
+     "no-check-with-dhcid"
+    ]
+   ]
+  },
+  "output_options @ logger": {
+   "3.0.5 dhcp4": [
+    [
+     "/Dhcp4/loggers[]",
+     "output-options",
+     [
+      {
+       "flush": true,
+       "output": "stdout",
+       "pattern": ""
+      }
+     ]
+    ]
+   ],
+   "3.0.5 dhcp6": [
+    [
+     "/Dhcp6/loggers[]",
+     "output-options",
+     [
+      {
+       "flush": true,
+       "output": "stdout",
+       "pattern": ""
+      }
+     ]
+    ]
+   ],
+   "3.2.1 dhcp4": [
+    [
+     "/Dhcp4/loggers[]",
+     "output-options",
+     [
+      {
+       "flush": true,
+       "output": "stdout",
+       "pattern": ""
+      }
+     ]
+    ]
+   ],
+   "3.2.1 dhcp6": [
+    [
+     "/Dhcp6/loggers[]",
+     "output-options",
+     [
+      {
+       "flush": true,
+       "output": "stdout",
+       "pattern": ""
+      }
+     ]
+    ]
+   ],
+   "3.3.4 dhcp4": [
+    [
+     "/Dhcp4/loggers[]",
+     "output-options",
+     [
+      {
+       "flush": true,
+       "output": "stdout",
+       "pattern": ""
+      }
+     ]
+    ]
+   ],
+   "3.3.4 dhcp6": [
+    [
+     "/Dhcp6/loggers[]",
+     "output-options",
+     [
+      {
+       "flush": true,
+       "output": "stdout",
+       "pattern": ""
+      }
+     ]
+    ]
+   ]
+  },
+  "control-socket @ global": {
+   "3.0.5 dhcp4": [
+    [
+     "/Dhcp4",
+     "control-sockets",
+     [
+      {
+       "socket-name": "/var/run/kea/s",
+       "socket-type": "unix"
+      }
+     ]
+    ]
+   ],
+   "3.0.5 dhcp6": [
+    [
+     "/Dhcp6",
+     "control-sockets",
+     [
+      {
+       "socket-name": "/var/run/kea/s",
+       "socket-type": "unix"
+      }
+     ]
+    ]
+   ],
+   "3.2.1 dhcp4": [
+    [
+     "/Dhcp4",
+     "control-sockets",
+     [
+      {
+       "socket-name": "/var/run/kea/s",
+       "socket-type": "unix"
+      }
+     ]
+    ]
+   ],
+   "3.2.1 dhcp6": [
+    [
+     "/Dhcp6",
+     "control-sockets",
+     [
+      {
+       "socket-name": "/var/run/kea/s",
+       "socket-type": "unix"
+      }
+     ]
+    ]
+   ]
+  },
+  "both [[\"ddns-conflict-resolution-mode\", \"check-exists-with-dhcid\"], [\"ddns-use-conflict-resolution\", false]] @ global": {
+   "3.0.5 dhcp4": [
+    [
+     "/Dhcp4",
+     "ddns-conflict-resolution-mode",
+     "no-check-with-dhcid"
+    ]
+   ],
+   "3.0.5 dhcp6": [
+    [
+     "/Dhcp6",
+     "ddns-conflict-resolution-mode",
+     "no-check-with-dhcid"
+    ]
+   ],
+   "3.2.1 dhcp4": [
+    [
+     "/Dhcp4",
+     "ddns-conflict-resolution-mode",
+     "no-check-with-dhcid"
+    ]
+   ],
+   "3.2.1 dhcp6": [
+    [
+     "/Dhcp6",
+     "ddns-conflict-resolution-mode",
+     "no-check-with-dhcid"
+    ]
+   ],
+   "3.3.4 dhcp4": [
+    [
+     "/Dhcp4",
+     "ddns-conflict-resolution-mode",
+     "no-check-with-dhcid"
+    ]
+   ],
+   "3.3.4 dhcp6": [
+    [
+     "/Dhcp6",
+     "ddns-conflict-resolution-mode",
+     "no-check-with-dhcid"
+    ]
+   ]
+  },
+  "both [[\"ddns-conflict-resolution-mode\", \"no-check-with-dhcid\"], [\"ddns-use-conflict-resolution\", true]] @ global": {
+   "3.0.5 dhcp4": [
+    [
+     "/Dhcp4",
+     "ddns-conflict-resolution-mode",
+     "check-with-dhcid"
+    ]
+   ],
+   "3.0.5 dhcp6": [
+    [
+     "/Dhcp6",
+     "ddns-conflict-resolution-mode",
+     "check-with-dhcid"
+    ]
+   ],
+   "3.2.1 dhcp4": [
+    [
+     "/Dhcp4",
+     "ddns-conflict-resolution-mode",
+     "check-with-dhcid"
+    ]
+   ],
+   "3.2.1 dhcp6": [
+    [
+     "/Dhcp6",
+     "ddns-conflict-resolution-mode",
+     "check-with-dhcid"
+    ]
+   ],
+   "3.3.4 dhcp4": [
+    [
+     "/Dhcp4",
+     "ddns-conflict-resolution-mode",
+     "check-with-dhcid"
+    ]
+   ],
+   "3.3.4 dhcp6": [
+    [
+     "/Dhcp6",
+     "ddns-conflict-resolution-mode",
+     "check-with-dhcid"
+    ]
+   ]
+  },
+  "both [[\"ddns-conflict-resolution-mode\", \"check-exists-with-dhcid\"], [\"ddns-use-conflict-resolution\", false]] @ subnet": {
+   "3.0.5 dhcp4": [
+    [
+     "/Dhcp4/subnet4[]",
+     "ddns-conflict-resolution-mode",
+     "no-check-with-dhcid"
+    ]
+   ],
+   "3.0.5 dhcp6": [
+    [
+     "/Dhcp6/subnet6[]",
+     "ddns-conflict-resolution-mode",
+     "no-check-with-dhcid"
+    ]
+   ],
+   "3.2.1 dhcp4": [
+    [
+     "/Dhcp4/subnet4[]",
+     "ddns-conflict-resolution-mode",
+     "no-check-with-dhcid"
+    ]
+   ],
+   "3.2.1 dhcp6": [
+    [
+     "/Dhcp6/subnet6[]",
+     "ddns-conflict-resolution-mode",
+     "no-check-with-dhcid"
+    ]
+   ],
+   "3.3.4 dhcp4": [
+    [
+     "/Dhcp4/subnet4[]",
+     "ddns-conflict-resolution-mode",
+     "no-check-with-dhcid"
+    ]
+   ],
+   "3.3.4 dhcp6": [
+    [
+     "/Dhcp6/subnet6[]",
+     "ddns-conflict-resolution-mode",
+     "no-check-with-dhcid"
+    ]
+   ]
+  },
+  "both [[\"ddns-conflict-resolution-mode\", \"no-check-with-dhcid\"], [\"ddns-use-conflict-resolution\", true]] @ subnet": {
+   "3.0.5 dhcp4": [
+    [
+     "/Dhcp4/subnet4[]",
+     "ddns-conflict-resolution-mode",
+     "check-with-dhcid"
+    ]
+   ],
+   "3.0.5 dhcp6": [
+    [
+     "/Dhcp6/subnet6[]",
+     "ddns-conflict-resolution-mode",
+     "check-with-dhcid"
+    ]
+   ],
+   "3.2.1 dhcp4": [
+    [
+     "/Dhcp4/subnet4[]",
+     "ddns-conflict-resolution-mode",
+     "check-with-dhcid"
+    ]
+   ],
+   "3.2.1 dhcp6": [
+    [
+     "/Dhcp6/subnet6[]",
+     "ddns-conflict-resolution-mode",
+     "check-with-dhcid"
+    ]
+   ],
+   "3.3.4 dhcp4": [
+    [
+     "/Dhcp4/subnet4[]",
+     "ddns-conflict-resolution-mode",
+     "check-with-dhcid"
+    ]
+   ],
+   "3.3.4 dhcp6": [
+    [
+     "/Dhcp6/subnet6[]",
+     "ddns-conflict-resolution-mode",
+     "check-with-dhcid"
+    ]
+   ]
+  }
+ }
+}

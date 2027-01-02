@@ -293,7 +293,7 @@ class TestSetOption6:
 
     def test_the_keys_jen_does_not_write_are_kept_on_the_entry_it_replaces(self):
         cfg = _cfg6()
-        extra = {"always-send": True, "user-context": {"note": "x"}, "client-classes": ["cpe"]}
+        extra = {"always-send": True, "user-context": {"note": "x"}, "never-send": False}
         cfg["Dhcp6"]["subnet6"][0]["option-data"] = [_opt(7, "preference", "1", **extra)]
         new, status = E.set_option6(cfg, "subnet", 5, 7, "preference", "2", True)
         assert status == "ok"
@@ -418,10 +418,12 @@ class TestRemoveOption6:
         assert E.remove_option6(before, "subnet", 99, 7) == (before, "notfound")
         assert E.remove_option6(before, "class", "ghost", 7) == (before, "notfound")
 
-    def test_managed_is_refused_at_subnet_level_only(self):
+    def test_the_dns_servers_are_removed_at_every_level(self):
+        """(Q291, B2-F13) at a subnet too: the Edit page sets them and has no way to take them out"""
         cfg = _cfg6()
+        was = copy.deepcopy(cfg)
         cfg["Dhcp6"]["subnet6"][0]["option-data"].append(_opt(23, "dns-servers", "2001:db8::1"))
-        assert E.remove_option6(cfg, "subnet", 5, 23) == (cfg, "managed")
+        assert E.remove_option6(cfg, "subnet", 5, 23) == (was, "ok")
         new, status = E.remove_option6(cfg, "global", None, 23)
         assert status == "ok" and [o["code"] for o in new["Dhcp6"]["option-data"]] == [24]
 
@@ -470,15 +472,12 @@ class TestTheTwoFamiliesDoNotTouch:
         new, status = E.remove_option4(cfg, "subnet", 5, 15)
         assert status == "ok" and new["Dhcp6"] == d6
 
-    def test_the_ipv4_functions_still_ignore_the_space_of_an_entry(self):
-        # the IPv4 behavior is what it was: the match is by code, whatever the entry's space says
-        cfg = {"Dhcp4": {"option-data": [{"code": 15, "name": "domain-name", "space": "other-space", "data": "a"}]}}
-        new, status = E.set_option4(cfg, "global", None, 15, "domain-name", "b", True)
-        assert (
-            status == "ok"
-            and len(new["Dhcp4"]["option-data"]) == 1
-            and new["Dhcp4"]["option-data"][0]["space"] == "dhcp4"
-        )
+    def test_the_ipv4_functions_read_the_space_of_an_entry_too(self):
+        # (Q291, RT) until 7.4.3 the IPv4 match was by code alone and this entry of another option space was written over
+        other = {"code": 15, "name": "domain-name", "space": "other-space", "data": "a"}
+        new, status = E.set_option4({"Dhcp4": {"option-data": [other]}}, "global", None, 15, "domain-name", "b", True)
+        assert status == "ok" and new["Dhcp4"]["option-data"][0] == other
+        assert [o["space"] for o in new["Dhcp4"]["option-data"]] == ["other-space", "dhcp4"]
 
     def test_the_ipv4_wrapper_of_the_container_function_is_the_family_function(self):
         cfg = {"Dhcp4": {"subnet4": [{"id": 1, "subnet": "10.0.0.0/24"}]}}

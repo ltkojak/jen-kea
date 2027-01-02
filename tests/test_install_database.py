@@ -122,8 +122,14 @@ class TestNoFunctionEndsInABareTestList:
 
 def _clean_apt(tmp_path):
     """(Q290, PK) a clean box for the installer's dry run: no MariaDB, and an apt-get that answers it, as recorded."""
-    path = _stubs(tmp_path, {"apt-get": f'cat "{CLEAN_SIM}"', "dpkg": "exit 1"})
-    return path + '\ncommand() { if [[ "$*" == "-v mariadbd" ]]; then return 1; fi; builtin command "$@"; }\n'
+    # (Q291, row RX) "installed" is dpkg's status word, asked of dpkg-query: the box answers, whatever this machine has
+    path = _stubs(tmp_path, {"apt-get": f'cat "{CLEAN_SIM}"', "dpkg": "exit 1", "dpkg-query": "exit 1"})
+    # (Q291, row RX) and no database server runs on the box: nothing answers root's socket login, whatever the machine of the test runs
+    return (
+        path
+        + '\ncommand() { if [[ "$*" == "-v mariadbd" ]]; then return 1; fi; builtin command "$@"; }\n'
+        + "_jen_db_root_refused() { return 1; }\n"
+    )
 
 
 class TestTheJenDatabaseFailureChoice:
@@ -439,7 +445,8 @@ class TestInstallingMariaDbHereOnRequest:
                 "apt-get": f'if [ "$1" = -s ]; then cat "{CLEAN_SIM}"; exit 0; fi; '
                 + 'echo "apt-get $*" >> "$STUB_CALLS"; '
                 + apt_tail,
-                "dpkg": "exit 1",  # mariadb-server is not installed
+                "dpkg": "exit 1",
+                "dpkg-query": "exit 1",  # mariadb-server is not installed (Q291: dpkg's status, never the exit code of `dpkg` alone)
                 "systemctl": 'echo "systemctl $*" >> "$STUB_CALLS"; touch "$STUB_STARTED"; exit 0',
                 # no server answers until `systemctl enable --now` has run (the stub marks it started)
                 "mysql": '[ -f "$STUB_STARTED" ] || exit 1; cat >> "$STUB_SQL"; ' + mysql_tail,
@@ -495,7 +502,8 @@ class TestInstallingMariaDbHereOnRequest:
         path = _stubs(
             tmp_path,
             {
-                "dpkg": "exit 0",  # mariadb-server IS installed
+                "dpkg": "exit 0",
+                "dpkg-query": "echo 'install ok installed'",  # mariadb-server IS installed
                 "apt-get": 'echo "apt-get $*" >> "$STUB_CALLS"; exit 0',
                 "systemctl": 'echo "systemctl $*" >> "$STUB_CALLS"; exit 0',
                 "mysql": "exit 0",

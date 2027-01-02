@@ -1,0 +1,3 @@
+{# (Q291, B2-F7, B2-F8) What a form drawn from one server and saved to every server was opened with: each server's configuration (a save over another one is refused)
+   and the values of its fields (one left as it was is written to no server). jen/services/opened_form.py reads them. #}
+{% macro opened_fields(base_shas, opened) %}{% for sid, sha in base_shas.items() %}<input type="hidden" name="base_sha_{{ sid }}" value="{{ sha or '' }}">{% endfor %}<input type="hidden" name="opened" value="{{ opened }}">{% endmacro %}

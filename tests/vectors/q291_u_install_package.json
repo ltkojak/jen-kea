@@ -1,0 +1,1929 @@
+{
+ "about": "Q291 row RK: jen-kea-helper `install-package` (build 28), each case answered twice in tests/test_q291_u_install_package.py: by the helper's op and by the script Jen sends through the legacy root grant (`kea_host._legacy_install_script`), which must agree. dpkg-query and apt-get are stand-ins that replay `dpkg_before` / `dpkg_after` and the recorded apt text named by `dry.file` (tests/vectors/q291_u_apt/); `expect.apt` is every apt-get command line the op may run, in order.",
+ "cases": [
+  {
+   "name": "22.04: ISC's kea-dhcp4 runs, kea-dhcp6 is asked for: ISC's package at the version the host runs",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "22.04-isc4-isc6-pinned.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp6\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "installed",
+    "package": "isc-kea-dhcp6",
+    "version": "3.0.5-isc20261026134027",
+    "family": "isc",
+    "also_installed": [],
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold isc-kea-dhcp6=3.0.5-isc20261026134027"
+    ]
+   }
+  },
+  {
+   "name": "22.04: ISC's kea-dhcp4 at an older patch level than the repository's newest: the daemon is added at the OLDER version",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.4-isc20260728182757\nisc-kea-dhcp4\tinstall ok installed\t3.0.4-isc20260728182757\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "22.04-iscold4-isc6-pinned.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.4-isc20260728182757\nisc-kea-dhcp4\tinstall ok installed\t3.0.4-isc20260728182757\nisc-kea-dhcp6\tinstall ok installed\t3.0.4-isc20260728182757\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "installed",
+    "package": "isc-kea-dhcp6",
+    "version": "3.0.4-isc20260728182757",
+    "family": "isc",
+    "also_installed": [],
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.4-isc20260728182757",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold isc-kea-dhcp6=3.0.4-isc20260728182757"
+    ]
+   }
+  },
+  {
+   "name": "22.04: apt answers that the install would upgrade what runs (its real answer to the unpinned name): nothing is installed",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.4-isc20260728182757\nisc-kea-dhcp4\tinstall ok installed\t3.0.4-isc20260728182757\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "22.04-iscold4-isc6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.4-isc20260728182757\nisc-kea-dhcp4\tinstall ok installed\t3.0.4-isc20260728182757\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "refused",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.4-isc20260728182757"
+    ],
+    "says": [
+     "nothing was installed",
+     "apt would change",
+     "isc-kea-dhcp4",
+     "isc-kea-common"
+    ],
+    "package": "isc-kea-dhcp6",
+    "family": "isc",
+    "would_remove": [],
+    "would_change": [
+     "isc-kea-dhcp4 (3.0.4-isc20260728182757 to 3.0.5-isc20261026134027)",
+     "isc-kea-common (3.0.4-isc20260728182757 to 3.0.5-isc20261026134027)"
+    ]
+   }
+  },
+  {
+   "name": "22.04: the distribution's kea-dhcp4 runs, kea-dhcp6 is asked for: the distribution's package at the version the host runs",
+   "service": "dhcp6",
+   "dpkg_before": "kea-common\tinstall ok installed\t2.4.1-3ubuntu0.2\nkea-dhcp4-server\tinstall ok installed\t2.4.1-3ubuntu0.2\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "22.04-distro4-distro6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "kea-common\tinstall ok installed\t2.4.1-3ubuntu0.2\nkea-dhcp4-server\tinstall ok installed\t2.4.1-3ubuntu0.2\nkea-dhcp6-server\tinstall ok installed\t2.4.1-3ubuntu0.2\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "installed",
+    "package": "kea-dhcp6-server",
+    "version": "2.4.1-3ubuntu0.2",
+    "family": "distribution",
+    "also_installed": [],
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false kea-dhcp6-server=2.4.1-3ubuntu0.2",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold kea-dhcp6-server=2.4.1-3ubuntu0.2"
+    ]
+   }
+  },
+  {
+   "name": "22.04: ISC's packages on hold: the daemon is added beside them",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\thold ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\thold ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "22.04-held-isc6-pinned.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\thold ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\thold ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp6\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "installed",
+    "package": "isc-kea-dhcp6",
+    "version": "3.0.5-isc20261026134027",
+    "family": "isc",
+    "also_installed": [],
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold isc-kea-dhcp6=3.0.5-isc20261026134027"
+    ]
+   }
+  },
+  {
+   "name": "22.04: apt's lists are empty: apt cannot say, nothing is installed",
+   "service": "dhcp6",
+   "dpkg_before": "",
+   "dpkg_rc": 1,
+   "binaries_before": [],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 100,
+    "file": "22.04-nolists-distro6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "unreadable",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false kea-dhcp6-server"
+    ],
+    "says": [
+     "nothing was installed",
+     "Unable to locate package kea-dhcp6-server"
+    ],
+    "package": "kea-dhcp6-server",
+    "family": "distribution"
+   }
+  },
+  {
+   "name": "22.04: ISC's kea-dhcp4 runs and the D2 daemon is asked for",
+   "service": "d2",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "22.04-isc4-iscd2-pinned.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp-ddns\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "installed",
+    "package": "isc-kea-dhcp-ddns",
+    "version": "3.0.5-isc20261026134027",
+    "family": "isc",
+    "also_installed": [],
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp-ddns=3.0.5-isc20261026134027",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold isc-kea-dhcp-ddns=3.0.5-isc20261026134027"
+    ]
+   }
+  },
+  {
+   "name": "24.04: ISC's kea-dhcp4 runs, kea-dhcp6 is asked for: ISC's package at the version the host runs",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "24.04-isc4-isc6-pinned.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp6\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "installed",
+    "package": "isc-kea-dhcp6",
+    "version": "3.0.5-isc20261026134027",
+    "family": "isc",
+    "also_installed": [],
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold isc-kea-dhcp6=3.0.5-isc20261026134027"
+    ]
+   }
+  },
+  {
+   "name": "24.04: ISC's kea-dhcp4 at an older patch level than the repository's newest: the daemon is added at the OLDER version",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.4-isc20260728182757\nisc-kea-dhcp4\tinstall ok installed\t3.0.4-isc20260728182757\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "24.04-iscold4-isc6-pinned.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.4-isc20260728182757\nisc-kea-dhcp4\tinstall ok installed\t3.0.4-isc20260728182757\nisc-kea-dhcp6\tinstall ok installed\t3.0.4-isc20260728182757\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "installed",
+    "package": "isc-kea-dhcp6",
+    "version": "3.0.4-isc20260728182757",
+    "family": "isc",
+    "also_installed": [],
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.4-isc20260728182757",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold isc-kea-dhcp6=3.0.4-isc20260728182757"
+    ]
+   }
+  },
+  {
+   "name": "24.04: apt answers that the install would upgrade what runs (its real answer to the unpinned name): nothing is installed",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.4-isc20260728182757\nisc-kea-dhcp4\tinstall ok installed\t3.0.4-isc20260728182757\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "24.04-iscold4-isc6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.4-isc20260728182757\nisc-kea-dhcp4\tinstall ok installed\t3.0.4-isc20260728182757\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "refused",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.4-isc20260728182757"
+    ],
+    "says": [
+     "nothing was installed",
+     "apt would change",
+     "isc-kea-dhcp4",
+     "isc-kea-common"
+    ],
+    "package": "isc-kea-dhcp6",
+    "family": "isc",
+    "would_remove": [],
+    "would_change": [
+     "isc-kea-dhcp4 (3.0.4-isc20260728182757 to 3.0.5-isc20261026134027)",
+     "isc-kea-common (3.0.4-isc20260728182757 to 3.0.5-isc20261026134027)"
+    ]
+   }
+  },
+  {
+   "name": "24.04: the distribution's kea-dhcp4 runs, kea-dhcp6 is asked for: the distribution's package at the version the host runs",
+   "service": "dhcp6",
+   "dpkg_before": "kea-common\tinstall ok installed\t2.4.1-3ubuntu0.2\nkea-dhcp4-server\tinstall ok installed\t2.4.1-3ubuntu0.2\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "24.04-distro4-distro6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "kea-common\tinstall ok installed\t2.4.1-3ubuntu0.2\nkea-dhcp4-server\tinstall ok installed\t2.4.1-3ubuntu0.2\nkea-dhcp6-server\tinstall ok installed\t2.4.1-3ubuntu0.2\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "installed",
+    "package": "kea-dhcp6-server",
+    "version": "2.4.1-3ubuntu0.2",
+    "family": "distribution",
+    "also_installed": [],
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false kea-dhcp6-server=2.4.1-3ubuntu0.2",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold kea-dhcp6-server=2.4.1-3ubuntu0.2"
+    ]
+   }
+  },
+  {
+   "name": "24.04: ISC's packages on hold: the daemon is added beside them",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\thold ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\thold ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "24.04-held-isc6-pinned.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\thold ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\thold ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp6\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "installed",
+    "package": "isc-kea-dhcp6",
+    "version": "3.0.5-isc20261026134027",
+    "family": "isc",
+    "also_installed": [],
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold isc-kea-dhcp6=3.0.5-isc20261026134027"
+    ]
+   }
+  },
+  {
+   "name": "24.04: apt's lists are empty: apt cannot say, nothing is installed",
+   "service": "dhcp6",
+   "dpkg_before": "",
+   "dpkg_rc": 1,
+   "binaries_before": [],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 100,
+    "file": "24.04-nolists-distro6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "unreadable",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false kea-dhcp6-server"
+    ],
+    "says": [
+     "nothing was installed",
+     "Unable to locate package kea-dhcp6-server"
+    ],
+    "package": "kea-dhcp6-server",
+    "family": "distribution"
+   }
+  },
+  {
+   "name": "24.04: ISC's kea-dhcp4 runs and the D2 daemon is asked for",
+   "service": "d2",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "24.04-isc4-iscd2-pinned.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp-ddns\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "installed",
+    "package": "isc-kea-dhcp-ddns",
+    "version": "3.0.5-isc20261026134027",
+    "family": "isc",
+    "also_installed": [],
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp-ddns=3.0.5-isc20261026134027",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold isc-kea-dhcp-ddns=3.0.5-isc20261026134027"
+    ]
+   }
+  },
+  {
+   "name": "26.04: ISC's kea-dhcp4 runs, kea-dhcp6 is asked for: ISC's package at the version the host runs",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "26.04-isc4-isc6-pinned.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp6\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "installed",
+    "package": "isc-kea-dhcp6",
+    "version": "3.0.5-isc20261026134027",
+    "family": "isc",
+    "also_installed": [],
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold isc-kea-dhcp6=3.0.5-isc20261026134027"
+    ]
+   }
+  },
+  {
+   "name": "26.04: ISC's kea-dhcp4 at an older patch level than the repository's newest: the daemon is added at the OLDER version",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.4-isc20260728182757\nisc-kea-dhcp4\tinstall ok installed\t3.0.4-isc20260728182757\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "26.04-iscold4-isc6-pinned.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.4-isc20260728182757\nisc-kea-dhcp4\tinstall ok installed\t3.0.4-isc20260728182757\nisc-kea-dhcp6\tinstall ok installed\t3.0.4-isc20260728182757\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "installed",
+    "package": "isc-kea-dhcp6",
+    "version": "3.0.4-isc20260728182757",
+    "family": "isc",
+    "also_installed": [],
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.4-isc20260728182757",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold isc-kea-dhcp6=3.0.4-isc20260728182757"
+    ]
+   }
+  },
+  {
+   "name": "26.04: apt answers that the install would upgrade what runs (its real answer to the unpinned name): nothing is installed",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.4-isc20260728182757\nisc-kea-dhcp4\tinstall ok installed\t3.0.4-isc20260728182757\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "26.04-iscold4-isc6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.4-isc20260728182757\nisc-kea-dhcp4\tinstall ok installed\t3.0.4-isc20260728182757\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "refused",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.4-isc20260728182757"
+    ],
+    "says": [
+     "nothing was installed",
+     "apt would change",
+     "isc-kea-dhcp4",
+     "isc-kea-common"
+    ],
+    "package": "isc-kea-dhcp6",
+    "family": "isc",
+    "would_remove": [],
+    "would_change": [
+     "isc-kea-dhcp4 (3.0.4-isc20260728182757 to 3.0.5-isc20261026134027)",
+     "isc-kea-common (3.0.4-isc20260728182757 to 3.0.5-isc20261026134027)"
+    ]
+   }
+  },
+  {
+   "name": "26.04: the distribution's kea-dhcp4 runs, kea-dhcp6 is asked for: the distribution's package at the version the host runs",
+   "service": "dhcp6",
+   "dpkg_before": "kea-common\tinstall ok installed\t2.4.1-3ubuntu0.2\nkea-dhcp4-server\tinstall ok installed\t2.4.1-3ubuntu0.2\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "26.04-distro4-distro6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "kea-common\tinstall ok installed\t2.4.1-3ubuntu0.2\nkea-dhcp4-server\tinstall ok installed\t2.4.1-3ubuntu0.2\nkea-dhcp6-server\tinstall ok installed\t2.4.1-3ubuntu0.2\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "installed",
+    "package": "kea-dhcp6-server",
+    "version": "2.4.1-3ubuntu0.2",
+    "family": "distribution",
+    "also_installed": [],
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false kea-dhcp6-server=2.4.1-3ubuntu0.2",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold kea-dhcp6-server=2.4.1-3ubuntu0.2"
+    ]
+   }
+  },
+  {
+   "name": "26.04: ISC's packages on hold: the daemon is added beside them",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\thold ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\thold ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "26.04-held-isc6-pinned.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\thold ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\thold ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp6\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "installed",
+    "package": "isc-kea-dhcp6",
+    "version": "3.0.5-isc20261026134027",
+    "family": "isc",
+    "also_installed": [],
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold isc-kea-dhcp6=3.0.5-isc20261026134027"
+    ]
+   }
+  },
+  {
+   "name": "26.04: apt's lists are empty: apt cannot say, nothing is installed",
+   "service": "dhcp6",
+   "dpkg_before": "",
+   "dpkg_rc": 1,
+   "binaries_before": [],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 100,
+    "file": "26.04-nolists-distro6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "unreadable",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false kea-dhcp6-server"
+    ],
+    "says": [
+     "nothing was installed",
+     "Unable to locate package kea-dhcp6-server"
+    ],
+    "package": "kea-dhcp6-server",
+    "family": "distribution"
+   }
+  },
+  {
+   "name": "26.04: ISC's kea-dhcp4 runs and the D2 daemon is asked for",
+   "service": "d2",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "26.04-isc4-iscd2-pinned.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp-ddns\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "installed",
+    "package": "isc-kea-dhcp-ddns",
+    "version": "3.0.5-isc20261026134027",
+    "family": "isc",
+    "also_installed": [],
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp-ddns=3.0.5-isc20261026134027",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold isc-kea-dhcp-ddns=3.0.5-isc20261026134027"
+    ]
+   }
+  },
+  {
+   "name": "the daemon's package is installed: nothing is run, not even apt-get update",
+   "service": "dhcp4",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": null,
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "already-installed",
+    "package": "isc-kea-dhcp4",
+    "version": "3.0.5-isc20261026134027",
+    "family": "isc",
+    "apt": []
+   }
+  },
+  {
+   "name": "the daemon's package is installed and on hold: nothing is run",
+   "service": "dhcp4",
+   "dpkg_before": "isc-kea-common\thold ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\thold ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": null,
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\thold ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\thold ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "already-installed",
+    "package": "isc-kea-dhcp4",
+    "version": "3.0.5-isc20261026134027",
+    "family": "isc",
+    "apt": []
+   }
+  },
+  {
+   "name": "removed and not purged is not installed: the package is installed again",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp6\tdeinstall ok config-files\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "26.04-isc4-isc6-pinned.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp6\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "installed",
+    "package": "isc-kea-dhcp6",
+    "version": "3.0.5-isc20261026134027",
+    "family": "isc",
+    "also_installed": [],
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold isc-kea-dhcp6=3.0.5-isc20261026134027"
+    ]
+   }
+  },
+  {
+   "name": "no Kea at all (24.04): the distribution's package, with what it needs",
+   "service": "dhcp6",
+   "dpkg_before": "",
+   "dpkg_rc": 1,
+   "binaries_before": [],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "24.04-none-distro6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "kea-common\tinstall ok installed\t2.4.1-3ubuntu0.2\nkea-dhcp6-server\tinstall ok installed\t2.4.1-3ubuntu0.2\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "installed",
+    "package": "kea-dhcp6-server",
+    "version": "2.4.1-3ubuntu0.2",
+    "family": "distribution",
+    "also_installed": [
+     "liblog4cplus-2.0.5t64",
+     "mysql-common",
+     "libmysqlclient21",
+     "libpq5",
+     "kea-common"
+    ],
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false kea-dhcp6-server",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold kea-dhcp6-server"
+    ]
+   }
+  },
+  {
+   "name": "apt answers that it would REMOVE ISC's Kea (its real answer on 26.04 to the name builds up to 27 asked): nothing is installed and both are named",
+   "service": "dhcp6",
+   "dpkg_before": "",
+   "dpkg_rc": 1,
+   "binaries_before": [],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "26.04-isc4-distro6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "refused",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false kea-dhcp6-server"
+    ],
+    "says": [
+     "nothing was installed",
+     "apt would remove isc-kea-dhcp4, isc-kea-common"
+    ],
+    "package": "kea-dhcp6-server",
+    "family": "distribution",
+    "would_remove": [
+     "isc-kea-dhcp4",
+     "isc-kea-common"
+    ],
+    "would_change": []
+   }
+  },
+  {
+   "name": "apt gives up (its real answer on 24.04 to the name builds up to 27 asked): nothing is installed, apt's words are given",
+   "service": "dhcp6",
+   "dpkg_before": "",
+   "dpkg_rc": 1,
+   "binaries_before": [],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 100,
+    "file": "24.04-isc4-distro6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "unreadable",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false kea-dhcp6-server"
+    ],
+    "says": [
+     "nothing was installed",
+     "pkgProblemResolver"
+    ],
+    "package": "kea-dhcp6-server",
+    "family": "distribution"
+   }
+  },
+  {
+   "name": "a dry run whose summary and lines disagree (not apt's text): nothing is installed",
+   "service": "dhcp6",
+   "dpkg_before": "",
+   "dpkg_rc": 1,
+   "binaries_before": [],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "synthetic-a-remv-line-is-missing.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "unreadable",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false kea-dhcp6-server"
+    ],
+    "says": [
+     "could not read apt's dry run",
+     "nothing was installed",
+     "apt said:",
+     "the answer has no summary line, or one that does not fit its own lines. A setting under /etc/apt/apt.conf.d"
+    ],
+    "package": "kea-dhcp6-server",
+    "family": "distribution"
+   }
+  },
+  {
+   "name": "a dry run that installs nothing new (apt: already the newest version) while dpkg says not installed: nothing is installed",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp6\tdeinstall ok config-files\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "24.04-held-isc4-again.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp6\tinstall ok unpacked\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "unreadable",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027"
+    ],
+    "says": [
+     "could not read apt's dry run",
+     "nothing was installed",
+     "apt said:",
+     "the answer has no line that installs isc-kea-dhcp6. A setting under"
+    ],
+    "package": "isc-kea-dhcp6",
+    "family": "isc"
+   }
+  },
+  {
+   "name": "apt-get update fails (a lock somebody holds): apt is asked nothing more",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 100,
+    "text": "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 1509 (python3)\nE: Unable to lock directory /var/lib/apt/lists/\n"
+   },
+   "dry": null,
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "unreadable",
+    "apt": [
+     "apt-get update -qq"
+    ],
+    "says": [
+     "apt-get update failed",
+     "Could not get lock"
+    ],
+    "package": "isc-kea-dhcp6",
+    "family": "isc"
+   }
+  },
+  {
+   "name": "the install itself fails (a lock somebody holds): failed, with apt's words and dpkg's answer",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "24.04-isc4-isc6-pinned.txt"
+   },
+   "real": {
+    "rc": 100,
+    "text": "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 1509 (python3)\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "failed",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold isc-kea-dhcp6=3.0.5-isc20261026134027"
+    ],
+    "says": [
+     "exited 100",
+     "dpkg says isc-kea-dhcp6 is not installed",
+     "Could not get lock"
+    ],
+    "package": "isc-kea-dhcp6",
+    "family": "isc"
+   }
+  },
+  {
+   "name": "apt exits 0 and dpkg does not say installed afterward: failed, never installed",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "24.04-isc4-isc6-pinned.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp6\tinstall ok unpacked\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "failed",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold isc-kea-dhcp6=3.0.5-isc20261026134027"
+    ],
+    "says": [
+     "dpkg says isc-kea-dhcp6 is not installed"
+    ],
+    "package": "isc-kea-dhcp6",
+    "family": "isc"
+   }
+  },
+  {
+   "name": "apt exits 0, dpkg says installed and the daemon's file is not there: failed",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "24.04-isc4-isc6-pinned.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp6\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": true,
+   "expect": {
+    "ok": false,
+    "result": "failed",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold isc-kea-dhcp6=3.0.5-isc20261026134027"
+    ],
+    "says": [
+     "kea-dhcp6 is not there"
+    ],
+    "package": "isc-kea-dhcp6",
+    "family": "isc"
+   }
+  },
+  {
+   "name": "dpkg says the package is installed and the daemon's file is gone: broken, nothing is run",
+   "service": "dhcp4",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": null,
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "broken",
+    "apt": [],
+    "says": [
+     "nothing was run",
+     "kea-dhcp4 is in neither"
+    ],
+    "package": "isc-kea-dhcp4",
+    "family": "isc"
+   }
+  },
+  {
+   "name": "packages of both families are installed: the helper does not choose",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\nkea-common\tinstall ok installed\t2.4.1-3ubuntu0.2\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": null,
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\nkea-common\tinstall ok installed\t2.4.1-3ubuntu0.2\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "unreadable",
+    "apt": [],
+    "says": [
+     "both installed",
+     "nothing was run"
+    ]
+   }
+  },
+  {
+   "name": "a daemon of ISC's without ISC's common package: no version to ask for",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": null,
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "unreadable",
+    "apt": [],
+    "says": [
+     "isc-kea-common is not installed",
+     "nothing was run"
+    ]
+   }
+  },
+  {
+   "name": "dpkg's answer cannot be read: nothing is run",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common install ok installed 3.0.5\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": null,
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common install ok installed 3.0.5\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "unreadable",
+    "apt": [],
+    "says": [
+     "not in the form the helper asked for",
+     "nothing was run"
+    ]
+   }
+  },
+  {
+   "name": "dpkg-query fails: nothing is run",
+   "service": "dhcp6",
+   "dpkg_before": "",
+   "dpkg_rc": 2,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": null,
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "unreadable",
+    "apt": [],
+    "says": [
+     "dpkg-query exited 2",
+     "nothing was run"
+    ]
+   }
+  },
+  {
+   "name": "22.04: a third package is half configured (apt's own dry run names it): apt would finish it, so nothing is installed",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "22.04-pending-foreign-isc6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "refused",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027"
+    ],
+    "says": [
+     "dpkg has unfinished work on this host: q291u-bad.",
+     "sudo dpkg --configure -a",
+     "nothing was installed"
+    ],
+    "package": "isc-kea-dhcp6",
+    "family": "isc"
+   }
+  },
+  {
+   "name": "22.04: apt's dry run would configure isc-kea-dhcp4, which restarts it, and dpkg-query's answer did not show it: nothing is installed",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "22.04-pending-isc4-isc6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "refused",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027"
+    ],
+    "says": [
+     "dpkg has unfinished work on this host: isc-kea-dhcp4.",
+     "nobody asked about"
+    ],
+    "package": "isc-kea-dhcp6",
+    "family": "isc"
+   }
+  },
+  {
+   "name": "24.04: a third package is half configured (apt's own dry run names it): apt would finish it, so nothing is installed",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "24.04-pending-foreign-isc6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "refused",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027"
+    ],
+    "says": [
+     "dpkg has unfinished work on this host: q291u-bad.",
+     "sudo dpkg --configure -a",
+     "nothing was installed"
+    ],
+    "package": "isc-kea-dhcp6",
+    "family": "isc"
+   }
+  },
+  {
+   "name": "24.04: apt's dry run would configure isc-kea-dhcp4, which restarts it, and dpkg-query's answer did not show it: nothing is installed",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "24.04-pending-isc4-isc6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "refused",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027"
+    ],
+    "says": [
+     "dpkg has unfinished work on this host: isc-kea-dhcp4.",
+     "nobody asked about"
+    ],
+    "package": "isc-kea-dhcp6",
+    "family": "isc"
+   }
+  },
+  {
+   "name": "26.04: a third package is half configured (apt's own dry run names it): apt would finish it, so nothing is installed",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "26.04-pending-foreign-isc6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "refused",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027"
+    ],
+    "says": [
+     "dpkg has unfinished work on this host: q291u-bad.",
+     "sudo dpkg --configure -a",
+     "nothing was installed"
+    ],
+    "package": "isc-kea-dhcp6",
+    "family": "isc"
+   }
+  },
+  {
+   "name": "26.04: apt's dry run would configure isc-kea-dhcp4, which restarts it, and dpkg-query's answer did not show it: nothing is installed",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "26.04-pending-isc4-isc6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "refused",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027"
+    ],
+    "says": [
+     "dpkg has unfinished work on this host: isc-kea-dhcp4.",
+     "nobody asked about"
+    ],
+    "package": "isc-kea-dhcp6",
+    "family": "isc"
+   }
+  },
+  {
+   "name": "an answer in apt 3's newer form (`APT::Output-Version \"30\"`): nothing is installed, and the sentence says what the answer lacks",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "26.04-output30-isc6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "unreadable",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027"
+    ],
+    "says": [
+     "the answer has no summary line, or one that does not fit its own lines. A setting under /etc/apt/apt.conf.d",
+     "apt said:",
+     "Inst isc-kea-dhcp6"
+    ],
+    "package": "isc-kea-dhcp6",
+    "family": "isc"
+   }
+  },
+  {
+   "name": "an answer with no summary line (what `quiet \"2\"` does where the helper's options do not reach apt): nothing is installed, and the sentence says what the answer lacks",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "26.04-quiet2-isc6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "unreadable",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false isc-kea-dhcp6=3.0.5-isc20261026134027"
+    ],
+    "says": [
+     "the answer has no summary line, or one that does not fit its own lines. A setting under /etc/apt/apt.conf.d",
+     "apt said:",
+     "Inst isc-kea-dhcp6"
+    ],
+    "package": "isc-kea-dhcp6",
+    "family": "isc"
+   }
+  },
+  {
+   "name": "isc-kea-dhcp4 runs and is unpacked, not configured (a dpkg run stopped): apt is not asked at all",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok unpacked\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": null,
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok unpacked\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "refused",
+    "apt": [],
+    "says": [
+     "isc-kea-dhcp4 (install ok unpacked)",
+     "sudo dpkg --configure -a",
+     "press Install again"
+    ]
+   }
+  },
+  {
+   "name": "both of ISC's packages are unpacked: the host is not taken for one with no Kea",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok unpacked\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok unpacked\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": null,
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok unpacked\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok unpacked\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "refused",
+    "apt": [],
+    "says": [
+     "isc-kea-common (install ok unpacked), isc-kea-dhcp4 (install ok unpacked)"
+    ]
+   }
+  },
+  {
+   "name": "a package dpkg wants reinstalled",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall reinstreq half-installed\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": null,
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall reinstreq half-installed\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "refused",
+    "apt": [],
+    "says": [
+     "isc-kea-dhcp4 (install reinstreq half-installed)",
+     "sudo dpkg --audit"
+    ]
+   }
+  },
+  {
+   "name": "the daemon asked for is installed while another Kea package is unfinished: nothing has to be run, and nothing is refused",
+   "service": "dhcp4",
+   "dpkg_before": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp6\tinstall ok half-configured\t3.0.5-isc20261026134027\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": null,
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tinstall ok installed\t3.0.5-isc20261026134027\nisc-kea-dhcp6\tinstall ok half-configured\t3.0.5-isc20261026134027\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "already-installed",
+    "apt": [],
+    "says": [
+     "nothing was run"
+    ]
+   }
+  },
+  {
+   "name": "26.04, the host an Install up to build 27 left: ISC's kea-dhcp4 is removed with its file kept and the distribution's Kea is there: kea-dhcp4 is not installed over the file",
+   "service": "dhcp4",
+   "dpkg_before": "isc-kea-common\tdeinstall ok config-files\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tdeinstall ok config-files\t3.0.5-isc20261026134027\nkea-common\tinstall ok installed\t3.0.3-1\nkea-dhcp6-server\tinstall ok installed\t3.0.3-1\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp6"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": null,
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tdeinstall ok config-files\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tdeinstall ok config-files\t3.0.5-isc20261026134027\nkea-common\tinstall ok installed\t3.0.3-1\nkea-dhcp6-server\tinstall ok installed\t3.0.3-1\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "refused",
+    "apt": [],
+    "says": [
+     "isc-kea-dhcp4 was removed from this host",
+     "/etc/kea/kea-dhcp4.conf was kept",
+     "the distribution's Kea (kea-common, kea-dhcp6-server) is installed",
+     "An Install of 7.4.3 or earlier removed ISC's Kea and DHCP stopped",
+     "nothing was run"
+    ]
+   }
+  },
+  {
+   "name": "the same host after a second press by build 27, which left the distribution's kea-dhcp4-server unpacked: the way back is named, not dpkg --configure -a",
+   "service": "dhcp4",
+   "dpkg_before": "isc-kea-common\tdeinstall ok config-files\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tdeinstall ok config-files\t3.0.5-isc20261026134027\nkea-common\tinstall ok installed\t3.0.3-1\nkea-dhcp6-server\tinstall ok installed\t3.0.3-1\nkea-dhcp4-server\tinstall ok unpacked\t3.0.3-1\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp6"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": null,
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tdeinstall ok config-files\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tdeinstall ok config-files\t3.0.5-isc20261026134027\nkea-common\tinstall ok installed\t3.0.3-1\nkea-dhcp6-server\tinstall ok installed\t3.0.3-1\nkea-dhcp4-server\tinstall ok unpacked\t3.0.3-1\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "refused",
+    "apt": [],
+    "says": [
+     "isc-kea-dhcp4 was removed from this host",
+     "/etc/kea/kea-dhcp4.conf was kept",
+     "the distribution's Kea (kea-common, kea-dhcp6-server) is installed",
+     "An Install of 7.4.3 or earlier removed ISC's Kea and DHCP stopped",
+     "nothing was run"
+    ]
+   }
+  },
+  {
+   "name": "a host moved to the distribution's Kea whose kea-dhcp4 is the distribution's: it is there, and ISC's removed package is no reason to refuse",
+   "service": "dhcp4",
+   "dpkg_before": "isc-kea-common\tdeinstall ok config-files\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tdeinstall ok config-files\t3.0.5-isc20261026134027\nkea-common\tinstall ok installed\t3.0.3-1\nkea-dhcp6-server\tinstall ok installed\t3.0.3-1\nkea-dhcp4-server\tinstall ok installed\t3.0.3-1\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4",
+    "kea-dhcp6"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": null,
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tdeinstall ok config-files\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tdeinstall ok config-files\t3.0.5-isc20261026134027\nkea-common\tinstall ok installed\t3.0.3-1\nkea-dhcp6-server\tinstall ok installed\t3.0.3-1\nkea-dhcp4-server\tinstall ok installed\t3.0.3-1\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "already-installed",
+    "apt": [],
+    "says": [
+     "kea-dhcp4-server 3.0.3-1 is already installed; nothing was run"
+    ]
+   }
+  },
+  {
+   "name": "the same host the other way round: ISC's kea-dhcp6 was the one removed",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tdeinstall ok config-files\t3.0.5-isc20261026134027\nisc-kea-dhcp6\tdeinstall ok config-files\t3.0.5-isc20261026134027\nkea-common\tinstall ok installed\t3.0.3-1\nkea-dhcp4-server\tinstall ok installed\t3.0.3-1\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": null,
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tdeinstall ok config-files\t3.0.5-isc20261026134027\nisc-kea-dhcp6\tdeinstall ok config-files\t3.0.5-isc20261026134027\nkea-common\tinstall ok installed\t3.0.3-1\nkea-dhcp4-server\tinstall ok installed\t3.0.3-1\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": false,
+    "result": "refused",
+    "apt": [],
+    "says": [
+     "isc-kea-dhcp6 was removed from this host",
+     "/etc/kea/kea-dhcp6.conf was kept"
+    ]
+   }
+  },
+  {
+   "name": "a host moved from ISC's kea-dhcp4 to the distribution's on purpose is given kea-dhcp6: ISC never had that daemon there",
+   "service": "dhcp6",
+   "dpkg_before": "isc-kea-common\tdeinstall ok config-files\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tdeinstall ok config-files\t3.0.5-isc20261026134027\nkea-common\tinstall ok installed\t2.4.1-3ubuntu0.2\nkea-dhcp4-server\tinstall ok installed\t2.4.1-3ubuntu0.2\n",
+   "dpkg_rc": 1,
+   "binaries_before": [
+    "kea-dhcp4"
+   ],
+   "update": {
+    "rc": 0,
+    "text": ""
+   },
+   "dry": {
+    "rc": 0,
+    "file": "24.04-distro4-distro6.txt"
+   },
+   "real": {
+    "rc": 0,
+    "text": "Setting up the package ...\n"
+   },
+   "dpkg_after": "isc-kea-common\tdeinstall ok config-files\t3.0.5-isc20261026134027\nisc-kea-dhcp4\tdeinstall ok config-files\t3.0.5-isc20261026134027\nkea-common\tinstall ok installed\t2.4.1-3ubuntu0.2\nkea-dhcp4-server\tinstall ok installed\t2.4.1-3ubuntu0.2\nkea-dhcp6-server\tinstall ok installed\t2.4.1-3ubuntu0.2\n",
+   "real_leaves_no_binary": false,
+   "expect": {
+    "ok": true,
+    "result": "installed",
+    "package": "kea-dhcp6-server",
+    "version": "2.4.1-3ubuntu0.2",
+    "family": "distribution",
+    "apt": [
+     "apt-get update -qq",
+     "apt-get -s install -y -o quiet=0 -o APT::Output-Version=0 -o APT::Get::AutomaticRemove=false kea-dhcp6-server=2.4.1-3ubuntu0.2",
+     "apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold kea-dhcp6-server=2.4.1-3ubuntu0.2"
+    ]
+   }
+  }
+ ]
+}

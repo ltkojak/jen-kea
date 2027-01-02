@@ -29,7 +29,15 @@
         <div class="form-group">
             <label for="f-dns_override">DNS Override</label>
             <input id="f-dns_override" type="text" name="dns_override" value="{{ host.dns_override }}" placeholder="1.1.1.1, 8.8.8.8" aria-describedby="f-dns_override-hint">
+            {# (Q291, A5-4) the usual hint is false where the reservation holds DNS servers the field cannot draw #}
+            {% if dns_undrawn.value or dns_undrawn.classes %}
+            <div class="form-hint" id="f-dns_override-hint">
+                {% if dns_undrawn.value %}This reservation has a DNS servers option that this form cannot show. It is kept unless you fill in this field.{% endif %}
+                {% if dns_undrawn.classes %}This reservation has DNS servers for clients of class {{ dns_undrawn.classes|join(', ') }}. This form does not change them.{% endif %}
+            </div>
+            {% else %}
             <div class="form-hint" id="f-dns_override-hint">Leave blank to use the subnet's DNS servers.</div>
+            {% endif %}
         </div>
         <div class="form-group">
             <label for="f-notes">Notes</label>

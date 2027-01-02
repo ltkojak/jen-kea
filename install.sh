@@ -1,7 +1,7 @@
 #!/bin/bash
 # ─────────────────────────────────────────────────────────────────────────────
 #  Jen - The Kea DHCP Management Console
-#  Copyright (C) 2026 Matthew Thibodeau — GPLv3
+#  Copyright (C) 2026-2027 Matthew Thibodeau — GPLv3
 # ─────────────────────────────────────────────────────────────────────────────
 #  Usage:
 #    sudo ./install.sh               Auto-detect fresh install or upgrade
@@ -60,7 +60,7 @@
 
 set -euo pipefail
 
-JEN_VERSION="7.4.3"
+JEN_VERSION="7.4.4"
 
 JEN_USER="www-data"
 # v5.67.0-beta.18 (Q132) — every apt-get / pip / venv / systemctl / mysql call's stdout AND stderr goes here
@@ -737,7 +737,7 @@ show_banner() {
     echo -e "  ${C}║${NC}  ${BG_T}${B}  J E N  ${NC}  ${B}The Kea DHCP Management Console${NC}          ${C}║${NC}"
     echo -e "  ${C}║${NC}${B}                                                      ${NC}${C}║${NC}"
     _box_line "  ${DIM}Version ${JEN_VERSION}   •   github.com/ltkojak/jen-kea${NC}"
-    _box_line "  ${DIM}GPLv3 — Copyright (C) 2026 Matthew Thibodeau${NC}"
+    _box_line "  ${DIM}GPLv3 — Copyright (C) 2026-2027 Matthew Thibodeau${NC}"
     echo -e "  ${C}║${NC}${B}                                                      ${NC}${C}║${NC}"
     echo -e "  ${C}╚══════════════════════════════════════════════════════╝${NC}"
     echo ""
@@ -977,7 +977,11 @@ install_dependencies() {
 
     if [[ ${#pkgs[@]} -gt 0 ]]; then
         spinner_start "Installing system packages: ${pkgs[*]}"
-        if ! _apt_get "apt-get install ${pkgs[*]}" install -y --no-remove "${pkgs[@]}"; then
+        # (Q291, A6-3) a configuration file that is on this machine stays, also where dpkg's own settings say force-confnew,
+        # and dpkg has no question for a terminal that is not there (without these two it stopped the package half configured)
+        # (Q291, A3-3) with APT::Get::AutomaticRemove "true" in the machine's settings apt refuses every --no-remove
+        if ! _apt_get "apt-get install ${pkgs[*]}" install -y --no-remove -o APT::Get::AutomaticRemove=false \
+            -o "Dpkg::Options::=--refuse-confnew" -o "Dpkg::Options::=--force-confold" "${pkgs[@]}"; then
             spinner_stop
             _install_log_tail
             fatal "Could not install ${pkgs[*]} — the output above is from $INSTALL_LOG"
@@ -1087,7 +1091,7 @@ _db_client() {
 _db_no_client_text() {
     local pkg="default-mysql-client-core"
     command -v mariadbd &>/dev/null && pkg="mariadb-client"
-    echo "no database client on this machine (neither mysql nor mariadb), so it was not tested. This brings one: sudo apt-get install --no-remove ${pkg}"
+    echo "no database client on this machine (neither mysql nor mariadb), so it was not tested. This brings one: sudo apt-get install --no-remove -o APT::Get::AutomaticRemove=false ${pkg}"
 }
 
 # 0: the database answered. 1: it did not. 2: there is no client here, so nothing was asked.
@@ -1139,11 +1143,17 @@ _connection_failure_choice() {
             local host="${detail#*@}"; host="${host%%/*}"
             if [[ "$no_client" == "true" ]]; then
                 info "Install a client, run the SQL above on the database server if it has not been run, then run the installer again."
+            elif _jen_db_created_here; then
+                # (Q291, RX) the database and the user are there: the advice to run the SQL would be false
+                info "The installer did not create the database and the user a second time (see above): give it a login that works, then run the installer again."
             elif _jen_db_can_self_create "$host"; then
                 info "A MariaDB on this machine accepts root over its socket: run the SQL above as root, or run this installer interactively and let it create the database."
             elif _is_local_host "$host" && ! _jen_db_local_install_allowed; then
                 # (Q290, PK) no advice to opt in: on this machine the installer would refuse, and says why above
                 info "No database server on this machine lets the installer in. It will not install MariaDB here (see above): give it a login that works, or run the SQL above on a database server that is already here, then run the installer again."
+            elif _is_local_host "$host" && _jen_db_root_refused; then
+                # (Q291, RX) no advice to opt in either: a server is here, and it is its root account that says no
+                info "A database server on this machine does not let the installer in (see above): run the SQL above as that server's administrator, then run the installer again with that user and password."
             elif _is_local_host "$host"; then
                 info "No database server on this machine lets the installer in. Set JEN_DB_INSTALL_LOCAL=yes (answers file or environment) to have it install MariaDB here and create the database, or install and start MariaDB or MySQL yourself, run the SQL above, and run the installer again."
             else
@@ -1159,6 +1169,12 @@ _connection_failure_choice() {
     blank
     # (Q290, PK) `i)` leads to an apt install: not offered where apt would remove something to make room
     if [[ "$offer_local" == "true" ]] && ! _jen_db_local_install_allowed; then
+        offer_local=false
+        _JEN_DB_LOCAL_REFUSED=true
+    fi
+    # (Q291, RX) nor where a server is here and installing changes nothing: its root says no, or what the installer
+    # created is there and the login is what fails
+    if [[ "$offer_local" == "true" ]] && { _jen_db_created_here || _jen_db_root_refused; }; then
         offer_local=false
         _JEN_DB_LOCAL_REFUSED=true
     fi
@@ -1213,6 +1229,52 @@ _jen_db_can_self_create() {
     _run_logged_noargs "mysql root-socket probe" "$client" -u root -e "SELECT 1;"
 }
 
+# (Q291, RX) 0 only when a database server on THIS machine answered root's socket login and REFUSED it (MariaDB's and
+# MySQL's error 1045 or 1698, "Access denied"): its root account has a password. That is a server in order (one made
+# safe by hand, or MariaDB started over the data an earlier installation left: the data directory outlives the
+# package), and nothing the installer may do changes it, so it is said at once: installing MariaDB "here" is not the
+# question, and waiting 30 seconds for the socket does not help. A server that did not answer at all is 1. Only the
+# error's number is read, never its words.
+_jen_db_root_refused() {
+    local client said
+    client="$(_db_client)" || return 1
+    said="$(LC_ALL=C "$client" -u root -e "SELECT 1;" 2>&1 < /dev/null)" && return 1
+    grep -q -E '^ERROR (1045|1698) ' <<< "$said"
+}
+
+_jen_db_root_refused_text() {
+    err "A database server on this machine runs and does not let root in over its unix socket: its root account has a password (set by hand, or kept in the data of an earlier installation, which outlives the package)."
+    info "The installer cannot create Jen's database on it, and installing MariaDB here would not change that. As that server's administrator (sudo mariadb -u root -p, or sudo mysql -u root -p), run the SQL this installer prints, with a password of your choice; then give the installer that user and password (the Username and Password questions, or JEN_DB_USER and JEN_DB_PASS)."
+}
+
+# (Q291, RX) What _jen_db_create_now made in this run ("host/database/user"), and the hosts a user of that name had on
+# the server BEFORE it ran. `CREATE USER IF NOT EXISTS` leaves a user that is there as it is, password included: in the
+# data of an earlier Jen on this machine the login still fails after "Database and user created", and creating again
+# changes nothing. Unattended that was a loop with no end (create, test, create, ...); the second time it is said.
+_JEN_DB_CREATED_FOR=""
+_JEN_DB_USER_HOSTS=""
+_jen_db_created_here() {
+    [[ -n "$_JEN_DB_CREATED_FOR" && "$_JEN_DB_CREATED_FOR" == "${JEN_DB_HOST:-}/${JEN_DB_NAME:-}/${JEN_DB_USER:-}" ]]
+}
+
+_jen_db_created_and_refused_text() {
+    blank
+    if [[ -n "$_JEN_DB_USER_HOSTS" ]]; then
+        err "The database is there and the login still fails. A user '${JEN_DB_USER}' was already on this server when the installer went to create it, and the installer does not change the password of a user that exists."
+        info "Give the installer that user's password (the Password question, or JEN_DB_PASS), or a user name that is not on the server (the Username question, or JEN_DB_USER). Or set the password you gave the installer, as the server's administrator (sudo mariadb, or sudo mysql):"
+        blank
+        local h
+        while IFS= read -r h; do
+            [[ "$h" =~ ^[A-Za-z0-9_.%:-]+$ ]] || continue
+            echo -e "    ${C}ALTER USER '${JEN_DB_USER}'@'${h}' IDENTIFIED BY 'yourpassword';${NC}"
+        done <<< "$_JEN_DB_USER_HOSTS"
+        blank
+    else
+        err "The installer created the database and the user, and the login still fails. It does not create them a second time."
+        info "The server's own answer is in $INSTALL_LOG. Check the Host, Username, Password and Database values, then run the installer again."
+    fi
+}
+
 # v5.67.0-beta.18 (Q132) — a local database on request. A homelab install wants Jen's small database on the same
 # machine, and a fresh box has no server: the installer used to print `CREATE DATABASE ...` for a server that does not
 # exist. Opt-in ONLY: the operator's `y` (the prompt, or the `i)` choice of the failure menu) or, with no one to ask,
@@ -1239,8 +1301,32 @@ _jen_db_install_local_opted_in() {
 # Anything else in apt's answer, or no answer, and nothing is installed.
 _JEN_DB_CLIENTS_APT_MAY_REMOVE="default-mysql-client default-mysql-client-core mysql-client mysql-client-8.0 mysql-client-core mysql-client-core-8.0"
 
+# (Q291, row RX) ONE definition of "this package is installed": the state word of dpkg's own status is `installed` and
+# its error word is `ok` (`install ok installed`; a package on hold reads `hold ok installed`, and it is installed). A
+# package that was removed and not purged (`deinstall ok config-files`, `rc` in `dpkg -l`) is NOT installed, and
+# `dpkg -s` exits 0 for it: its exit code is never the question. Each argument is a name or one of dpkg-query's
+# patterns; 0 when a package they name is installed. The helper on the Kea hosts (`_dpkg_installed`) and
+# `kea_authoring.dpkg_installed` read the same words; tests/vectors/q291_u_dpkg_status.json holds all three to them.
+_pkg_installed() {
+    local out
+    out="$(LC_ALL=C dpkg-query -W -f '${Status}\n' "$@" 2>/dev/null || true)"
+    grep -q -E '^[a-z]+ ok installed$' <<< "$out"
+}
+
+# A MariaDB server is on this machine, so apt is not asked for one. dpkg says so: `mariadb-server` is installed, or the
+# versioned package it stands for (`mariadb-server-10.6` on Ubuntu 22.04, where `mariadb-server` itself is an empty
+# package that depends on it: `apt-get remove mariadb-server` leaves that server running). The `mariadbd` command alone
+# is a yes ONLY where no package owns the file: a MariaDB unpacked from MariaDB's own binary archive, or built here, is
+# a server dpkg cannot know. A `mariadbd` that a package owns says nothing: `apt-get remove mariadb-server` leaves it
+# behind (it belongs to `mariadb-server-core`), with no service to start.
 _jen_db_mariadb_installed() {
-    command -v mariadbd &>/dev/null || dpkg -s mariadb-server &>/dev/null
+    _pkg_installed mariadb-server 'mariadb-server-[0-9]*' && return 0
+    local bin
+    bin="$(command -v mariadbd 2>/dev/null)" || return 1
+    bin="$(readlink -f "$bin" 2>/dev/null)" || return 1
+    [[ -n "$bin" ]] || return 1
+    if LC_ALL=C dpkg -S "$bin" &>/dev/null; then return 1; fi    # dpkg -S: which package OWNS this file (not a status)
+    return 0
 }
 
 # What the local install would do, asked of apt itself (a dry run: it needs no lock and changes nothing). 0: it may go
@@ -1250,7 +1336,8 @@ _jen_db_local_install_allowed() {
     _JEN_DB_WOULD_REMOVE=""; _JEN_DB_NOT_ALLOWED=""; _JEN_DB_SIM_ERROR=""
     _jen_db_mariadb_installed && return 0    # nothing is installed then, so apt is not asked
     local out name
-    if ! out="$(LC_ALL=C apt-get -s install -y mariadb-server 2>&1)"; then
+    # (Q291, A3-3) AutomaticRemove=false here and at the install: with that setting on, apt also removes packages nobody needs, and the answer is a refusal
+    if ! out="$(LC_ALL=C apt-get -s install -y mariadb-server -o APT::Get::AutomaticRemove=false 2>&1)"; then
         # apt's E: lines, and above them the packages it could not satisfy (the E: line alone can name none)
         _JEN_DB_SIM_ERROR="$(printf '%s\n' "$out" | grep -E '^E:|^ [a-z0-9][a-z0-9.+-]* : |^ +[0-9]+\. ' | head -n 8 || true)"
         [[ -n "$_JEN_DB_SIM_ERROR" ]] || _JEN_DB_SIM_ERROR="$(printf '%s\n' "$out" | tail -n 3)"
@@ -1321,6 +1408,19 @@ GUARD
     } > "$1/guard"
 }
 
+# (Q291, RV) The guard's directory is removed however the installer ends. Stopped during the apt run (Ctrl-C, or a
+# TERM) the installer used to leave /tmp/jen-apt-guard.XXXXXX behind: the EXIT trap at the end of this file calls this,
+# and the INT/TERM trap above it ends in `exit`, so one place covers both. Only a path this function's own caller made
+# is ever removed.
+_JEN_DB_APT_GUARD_DIR=""
+_jen_db_remove_apt_guard() {
+    if [[ "$_JEN_DB_APT_GUARD_DIR" == /tmp/jen-apt-guard.?* && -d "$_JEN_DB_APT_GUARD_DIR" ]]; then
+        rm -rf "$_JEN_DB_APT_GUARD_DIR" || true
+    fi
+    _JEN_DB_APT_GUARD_DIR=""
+    return 0
+}
+
 # Install MariaDB's server on THIS machine (Debian/Ubuntu, as the installer already is), start it, and wait for the
 # socket. A server that is already installed is started, never reinstalled; one that apt would have to REMOVE a server
 # for is refused (above). Output goes to the install log. Returns
@@ -1333,22 +1433,29 @@ _jen_db_install_local() {
             return 1
         fi
         local guard
-        if ! guard="$(mktemp -d /tmp/jen-apt-guard.XXXXXX)" || ! _jen_db_write_apt_guard "$guard"; then
+        if ! guard="$(mktemp -d /tmp/jen-apt-guard.XXXXXX)"; then
+            err "Could not write the guard for the apt run, so MariaDB was not installed"
+            return 1
+        fi
+        _JEN_DB_APT_GUARD_DIR="$guard"
+        if ! _jen_db_write_apt_guard "$guard"; then
+            _jen_db_remove_apt_guard
             err "Could not write the guard for the apt run, so MariaDB was not installed"
             return 1
         fi
         spinner_start "Installing MariaDB (mariadb-server) on this machine..."
         # the hook's command is `. <file>`: it needs no execute bit, and no other hook shares the options key "."
-        if ! _apt_get "apt-get install mariadb-server" install -y mariadb-server \
+        if ! _apt_get "apt-get install mariadb-server" install -y mariadb-server -o APT::Get::AutomaticRemove=false \
+            -o "Dpkg::Options::=--refuse-confnew" -o "Dpkg::Options::=--force-confold" \
             -o "DPkg::Pre-Install-Pkgs::=. $guard/guard" -o "DPkg::Tools::Options::.::Version=2"; then
             spinner_stop
-            rm -rf "$guard"
+            _jen_db_remove_apt_guard
             _install_log_tail
             err "Could not install mariadb-server — the output above is from $INSTALL_LOG"
             return 1
         fi
         spinner_stop
-        rm -rf "$guard"
+        _jen_db_remove_apt_guard
         ok "MariaDB installed"
     else
         ok "MariaDB is already installed on this machine"
@@ -1365,6 +1472,12 @@ _jen_db_install_local() {
             spinner_stop
             ok "MariaDB is running  ${DIM}(root connects over its unix socket)${NC}"
             return 0
+        fi
+        # (Q291, RX) the server answered and refused root: it is up, and no wait changes its answer
+        if _jen_db_root_refused; then
+            spinner_stop
+            _jen_db_root_refused_text
+            return 1
         fi
         sleep 1
     done
@@ -1391,11 +1504,20 @@ _jen_db_offer_create() {
     # existing self-create below does the rest.
     local installed_now=false interactive=false
     if [[ "$HAVE_TTY" == "true" && "$MODE_UNATTENDED" == "false" ]]; then interactive=true; fi
+    if _jen_db_created_here; then
+        # (Q291, RX) created in this run, for these values, and the login still fails: not a second time
+        if [[ "$interactive" == "true" ]]; then _jen_db_created_and_refused_text; else _jen_db_created_and_refused_text >&2; fi
+        return 1
+    fi
     if _is_local_host "$JEN_DB_HOST" && ! _jen_db_can_self_create "$JEN_DB_HOST"; then
         local want=false
         if ! _jen_db_local_install_allowed; then
             # (Q290, PK) the question is not asked and the opt-in is not honored: apt would remove something
             if [[ "$interactive" == "true" ]]; then _jen_db_refusal; else _jen_db_refusal >&2; fi
+        elif _jen_db_root_refused; then
+            # (Q291, RX) a server is here and its root says no: the question is not asked and the opt-in is not honored
+            blank
+            if [[ "$interactive" == "true" ]]; then _jen_db_root_refused_text; else _jen_db_root_refused_text >&2; fi
         elif [[ "$interactive" == "true" ]]; then
             blank
             info "No database server on this machine lets the installer in — Jen needs its own MariaDB/MySQL database."
@@ -1407,6 +1529,8 @@ _jen_db_offer_create() {
         if [[ "$want" == "true" ]]; then
             if _jen_db_install_local; then
                 installed_now=true
+            elif _jen_db_root_refused; then
+                :    # said by _jen_db_install_local: MariaDB is installed and started, and its root says no
             else
                 warn "MariaDB could not be installed and started here — falling back to the SQL to run by hand"
             fi
@@ -1453,13 +1577,21 @@ _jen_db_create_now() {
         warn "Not creating it for you: the database or user name has characters this installer will not put into SQL — use the statements by hand."
         return 1
     fi
-    local create_sql
+    local create_sql client
+    client="$(_db_client || echo mariadb)"
+    # (Q291, RX) asked BEFORE the statements: a user of this name that is already there keeps its password
+    _JEN_DB_USER_HOSTS="$("$client" -u root -N -B -e "SELECT Host FROM mysql.user WHERE User = '${JEN_DB_USER}';" 2>> "$INSTALL_LOG" < /dev/null || true)"
     create_sql="CREATE DATABASE IF NOT EXISTS \`${JEN_DB_NAME}\`;
 CREATE USER IF NOT EXISTS '${JEN_DB_USER}'@'%' IDENTIFIED BY $(_sql_quote "$JEN_DB_PASS");
 GRANT ALL PRIVILEGES ON \`${JEN_DB_NAME}\`.* TO '${JEN_DB_USER}'@'%';
 FLUSH PRIVILEGES;"
-    if printf '%s\n' "$create_sql" | _run_logged_noargs "create the Jen database and user (mysql, root socket)" "$(_db_client || echo mariadb)" -u root; then
-        ok "Database and user created"
+    if printf '%s\n' "$create_sql" | _run_logged_noargs "create the Jen database and user (mysql, root socket)" "$client" -u root; then
+        _JEN_DB_CREATED_FOR="${JEN_DB_HOST:-}/${JEN_DB_NAME}/${JEN_DB_USER}"
+        if [[ -n "$_JEN_DB_USER_HOSTS" ]]; then
+            ok "Database and grant in place  ${DIM}(the user '${JEN_DB_USER}' was already on this server: its password is left as it is)${NC}"
+        else
+            ok "Database and user created"
+        fi
         return 0
     fi
     _install_log_tail
@@ -1468,6 +1600,19 @@ FLUSH PRIVILEGES;"
 }
 
 # ── Configuration wizard ──────────────────────────────────────────────────────
+# (Q291, C3-5) A first install that stopped while it made Jen's database (error 1366, a wrong password) leaves a jen.config and no $LAYOUT_FILE: that file is
+# the last thing a first install writes. The next run kept the configuration, so write_config returned before the database was seeded: the service and the
+# template check both made the admin account (1062, a false FATAL), and the admin password given was not used. Such a run seeds the database itself.
+FIRST_INSTALL_UNFINISHED=false
+ADMIN_ACCOUNT_KEPT=false
+_keep_config() {
+    CONFIGURE=false
+    [[ "$IS_UPGRADE" == "false" && "$MODE_REPAIR" == "false" && -f "$CONFIG_FILE" && ! -f "$LAYOUT_FILE" ]] || return 0
+    FIRST_INSTALL_UNFINISHED=true
+    info "The first install on this host did not finish. Its configuration is kept; the admin account is made now."
+    _configure_admin
+}
+
 collect_config() {
     blank
     echo -e "  ${B}${C}CONFIGURATION${NC}"
@@ -1494,7 +1639,7 @@ collect_config() {
     if [[ -f "$CONFIG_FILE" && "$MODE_CONFIGURE" == "false" && -n "$ANSWERS_FILE" ]]; then
         blank
         ok "Keeping existing configuration  ${DIM}(${CONFIG_FILE}; --answers only feeds a NEW config — --configure rewrites this one)${NC}"
-        CONFIGURE=false
+        _keep_config
         return
     fi
     if [[ -f "$CONFIG_FILE" && \
@@ -1513,20 +1658,20 @@ collect_config() {
             case "$choice" in
                 1)
                     blank
-                    ok "Keeping existing configuration"; CONFIGURE=false; return ;;
+                    ok "Keeping existing configuration"; _keep_config; return ;;
                 2)   break ;;
                 *)   echo -e "  ${R}  Invalid — please enter 1 or 2.${NC}" > /dev/tty ;;
             esac
         done
         warn "This will overwrite your existing configuration."
         [[ "$(prompt_yn "Are you sure?" "n")" == "n" ]] && \
-            { blank; ok "Keeping existing configuration"; CONFIGURE=false; return; }
+            { blank; ok "Keeping existing configuration"; _keep_config; return; }
         CONFIGURE=true
     elif [[ "$MODE_UPGRADE" == "true" || "$MODE_REPAIR" == "true" || \
             ( -f "$CONFIG_FILE" && ( "$MODE_UNATTENDED" == "true" || "$HAVE_TTY" == "false" ) ) ]]; then
         blank
         ok "Keeping existing configuration"
-        CONFIGURE=false
+        _keep_config
         return
     else
         CONFIGURE=true
@@ -1663,6 +1808,10 @@ _configure_jen_db() {
                   if ! _db_client >/dev/null; then
                       fatal "Installation stopped: the Jen database was not tested, because this machine has no database client. Install one with the command above, then run it again."
                   fi
+                  # (Q291, RX) the database is there: "create it" would be false
+                  if _jen_db_created_here; then
+                      fatal "Installation stopped: Jen's database is there and the login to it fails. Do what the installer says above, then run it again."
+                  fi
                   fatal "Installation stopped: Jen needs its own database. Create it with the SQL above${_or_here}, then run it again." ;;
         esac
     done
@@ -1798,6 +1947,7 @@ _guard_endpoint_changes() {
 }
 
 write_config() {
+    [[ "$CONFIGURE" == "false" && "$FIRST_INSTALL_UNFINISHED" == "true" ]] && _seed_jen_db "${ADMIN_PASS:-}"
     [[ "$CONFIGURE" == "false" ]] && return
 
     blank
@@ -1983,9 +2133,13 @@ print('JEN_DB_SEED_OK')
     if [[ "$out" != *JEN_DB_SEED_OK* ]]; then
         err "Could not initialize the Jen database:"
         echo "$out"
+        [[ "$out" != *"(1366,"* ]] || err "Error 1366: this database server does not use utf8mb4 by itself. Make Jen's database again, while it is new and empty, with CREATE DATABASE ... CHARACTER SET utf8mb4, and start this installer again."
         fatal "Database initialization failed — see above. Check jen_db in $CONFIG_FILE and that the database exists."
     fi
-    if [[ -n "$pass" ]]; then
+    if [[ "$out" != *"Created superadmin"* ]]; then
+        ADMIN_ACCOUNT_KEPT=true
+        ok "Jen's database has accounts already; they are kept"
+    elif [[ -n "$pass" ]]; then
         ok "Admin account created"
     else
         ok "Admin account created — initial password in ${CONTENT_DIR}/initial-admin-password"
@@ -2625,7 +2779,7 @@ print_summary() {
     fi
     _box_line "    ${C}http://${server_ip}:${http_p}${NC}"
     _box_line ""
-    if [[ "$IS_UPGRADE" == "false" && "$MODE_REPAIR" == "false" ]]; then
+    if [[ "$IS_UPGRADE" == "false" && "$MODE_REPAIR" == "false" && "$ADMIN_ACCOUNT_KEPT" == "false" ]]; then
         if [[ -n "${ADMIN_PASS:-}" ]]; then
             _box_line "  ${B}Login:${NC}  ${C}admin${NC}  /  ${Y}(password you set above)${NC}"
         else
@@ -3170,6 +3324,6 @@ main() {
 }
 
 trap 'spinner_stop; err "Installer interrupted."; rollback; exit 1' INT TERM
-trap 'spinner_stop' EXIT
+trap 'spinner_stop; _jen_db_remove_apt_guard' EXIT
 
 main "$@"

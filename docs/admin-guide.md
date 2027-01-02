@@ -310,7 +310,10 @@ v6 or D2 to the v4 URL in direct mode; a kea-dhcp4 daemon cannot answer
 DHCPv6 commands). ISC's example uses port **8004** for dhcp4; Jen's
 docs use **8006** for dhcp6 and **53001** for D2.
 
-Two ways to get there. The first is the one to use.
+Two ways to get there. On Kea 3.0 the first is the one to use, with one
+step after it before you upgrade Kea. On Kea 3.2 and later only the
+second works, because Kea refuses what the form writes: see
+[Credentials in files on the Kea host](#credentials-in-files-on-the-kea-host).
 
 #### Let Jen do it — Settings → Kea → "Set up direct socket" (v5.29.0)
 
@@ -328,7 +331,10 @@ the form — it needs almost nothing:
 | API username / password | the pair Jen already uses for that server | Editable; blank keeps the defaults. |
 
 Jen then, on that one server: adds the entry to `control-sockets` in
-the daemon's config (the existing `unix` entry stays), validates the
+the daemon's config (the existing `unix` entry stays; from 7.4.4 an API
+socket that is there already keeps its other API users and its headers, and
+the user of the form is added or gets the password typed; a socket that
+stays as it is gets no new certificate and no restart), validates the
 file with `kea-dhcpX -t`, writes it, restarts the daemon, **probes the
 new socket** — a `version-get`, then a `config-get` that must answer
 *as that daemon* (a Control Agent left listening on the same host
@@ -339,9 +345,26 @@ the CA and client certificate paths. If anything before the probe
 fails, the change set is reverted; if the probe fails, the socket stays
 in the Kea config (it's valid and harmless) and **nothing in Jen
 changes** — the message says exactly what didn't answer, and running
-the form again just re-probes. It needs an SSH host for the server and
+the form again as it was typed just re-probes (from 7.4.4 also where the
+socket holds other users or headers). It needs an SSH host for the server and
 the Kea host helper (any version for http, **v4** for https), and Kea
 2.7.2 or newer.
+
+**What it writes, and Kea 3.2.** The user name and the password go into
+the daemon's configuration in clear text. Kea 3.0 runs that. Kea 3.2 and
+later refuses it: there the form changes nothing and shows Kea's refusal
+with the way out, and a file the form wrote on Kea 3.0 keeps the daemon
+from starting once Kea is upgraded. Move them into files before the
+upgrade: [Credentials in files on the Kea host](#credentials-in-files-on-the-kea-host).
+
+A socket may hold a user whose name is in a file on the Kea host
+(`user-file`, or `password-file` alone). Jen cannot tell whether that is
+the user of the form, and Kea lets one name in with either of two
+passwords, so a save that would add or change a user beside it is
+refused and nothing is written. Change that user's password in its file
+on the Kea host, restart the daemon and type the new password into the
+API password field on Settings → Kea. For its port, its address or its
+certificate: [Changing a socket by hand](#changing-a-socket-by-hand).
 
 **https, and the Jen-managed Kea CA.** Choosing https makes Jen its
 own certificate authority for the Kea link: a private CA at
@@ -447,7 +470,8 @@ counts it and keeps watching its expiry (and says "parked record for ..."),
 Rotate leaves it alone and says so. A rotation changes the CA, so after one the
 parked daemon is left on the CA Jen replaced: Servers and Health say so
 ("parked, issued by an earlier CA"), and when the server is switched back to https
-the setup tells you to remove the direct socket and set it up again. Forget never
+the setup tells you to remove the direct socket and set it up again (on Kea 3.2 and later:
+[by hand](#changing-a-socket-by-hand), here and wherever this page says so). Forget never
 drops a parked record unless you tick its box ("no daemon presents these any more"),
 and then Servers keeps a note that the record was forgotten on your word; removing
 the socket under Settings → Kea drops it and ends both notes. The certificate Jen
@@ -499,7 +523,203 @@ both halves and can rotate them wholesale. See
 `docs/ARCHITECTURE.md` §3.12 for the tradeoff of the CA key living on
 the Jen host.
 
+#### Credentials in files on the Kea host
+
+From version 3.2 Kea refuses a credential that is written in its
+configuration: the `user` and the `password` of a control socket, and
+the `secret` of a TSIG key in `kea-dhcp-ddns.conf`. It also refuses an
+`http` control socket with no `authentication`. It says "use of clear
+text 'password' is NOT SECURE" (or `'user'`, or `TSIG 'secret'`) or
+"Unsecured HTTP control channel", and a daemon whose file holds one
+does not start. Kea 3.0 accepts all of them and says nothing. Kea's
+switch `-X` turns the refusal off, together with Kea's checks of paths
+and permissions, and Jen's changes to the file are refused even so, so
+do not use it.
+
+Jen's "Set up direct socket" form, its starter configuration and its
+TSIG key form write the credential into the configuration. Jen cannot
+write it as a file on the Kea host yet. The steps below do it by hand.
+Kea 3.0, 3.2 and 3.3 all accept the result, so do this **before** you
+upgrade from 3.0. The **No credentials in clear text** row of the
+Health Center's readiness group names each daemon that needs it.
+
+**A control socket.** On the Kea host, make the two files. Kea's own
+account (`_kea` with the Debian and Ubuntu packages) must be able to
+read them, and nobody else. Type the user name in place of `kea-api`,
+and the password when asked. To change nothing in Jen, use the pair the
+socket has now. A password must not contain a blank, because Kea 3.0 reads
+the file up to the first one, nor a letter outside plain ASCII, which Jen and
+Kea spell differently. Every sign of plain ASCII is fine: quotes, `\`, `$`, a
+leading `-`. The user name must not contain a colon.
+
+```bash
+sudo install -o root -g _kea -m 640 /dev/null /etc/kea/jen-api.user
+sudo install -o root -g _kea -m 640 /dev/null /etc/kea/jen-api.password
+printf '%s\n' 'kea-api' | sudo tee /etc/kea/jen-api.user > /dev/null
+IFS= read -rsp 'Password: ' PW; echo
+if printf '%s' "$PW" | LC_ALL=C grep -qx '[[:graph:]]\{1,\}'; then printf '%s\n' "$PW" | sudo tee /etc/kea/jen-api.password > /dev/null
+else echo 'Nothing was written: it is empty, or has a blank or a letter that is not plain ASCII.'; fi; unset PW
+```
+
+Then edit the daemon's file (`/etc/kea/kea-dhcp4.conf`,
+`/etc/kea/kea-dhcp6.conf` or `/etc/kea/kea-dhcp-ddns.conf`). In the
+`http` or `https` entry of `control-sockets`, put this in place of the
+whole `authentication` block and leave the rest of the entry as it is:
+
+```json
+"authentication": {
+  "type": "basic",
+  "realm": "kea",
+  "directory": "/etc/kea",
+  "clients": [ { "user-file": "jen-api.user", "password-file": "jen-api.password" } ]
+}
+```
+
+Daemons on one host that use one pair can use the same two files. A
+second client of a socket needs files of its own. Keep the files
+directly in `/etc/kea`: Jen's helper reads them there and in no
+sub-folder.
+
+Check the file as Kea's account, and restart the daemon only when the
+check reports no error:
+
+```bash
+sudo -u _kea kea-dhcp4 -t /etc/kea/kea-dhcp4.conf
+sudo systemctl restart isc-kea-dhcp4-server
+```
+
+For the other two daemons the commands are `kea-dhcp6` with
+`isc-kea-dhcp6-server`, and `kea-dhcp-ddns` with
+`isc-kea-dhcp-ddns-server`. Then press **Refresh** on the Health Center
+as an admin: Jen reads Kea's files again and the row follows.
+
+**Changing that password later.** Jen does not change a user whose name
+is in a file: "Set up direct socket" is refused for such a socket and
+says so. Write the new password into `jen-api.password` with the last
+three lines of the first block above, restart every daemon that uses the file,
+then type it into the API password field of that daemon under Settings
+→ Kea. Kea reads the file when it starts, and between the restart and
+the new password in Jen, Jen cannot reach the daemon.
+
+**A TSIG key.** Make the file on the Kea host, with the base64 secret
+when asked:
+
+```bash
+sudo install -o root -g _kea -m 640 /dev/null /etc/kea/d2-key.secret
+IFS= read -rsp 'Secret: ' PW; echo
+if printf '%s' "$PW" | LC_ALL=C grep -qx '[[:graph:]]\{1,\}'; then printf '%s\n' "$PW" | sudo tee /etc/kea/d2-key.secret > /dev/null
+else echo 'Nothing was written: it is empty, or has a blank or a letter that is not plain ASCII.'; fi; unset PW
+```
+
+In `/etc/kea/kea-dhcp-ddns.conf`, give the key a `secret-file` in place
+of its `secret`:
+
+```json
+"tsig-keys": [
+  { "name": "d2-key", "algorithm": "hmac-sha256", "secret-file": "/etc/kea/d2-key.secret" }
+]
+```
+
+```bash
+sudo -u _kea kea-dhcp-ddns -t /etc/kea/kea-dhcp-ddns.conf
+sudo systemctl restart isc-kea-dhcp-ddns-server
+```
+
+Jen's D2 Configuration tab then shows the key and its domains can name
+it, as before. Adding a key of the same name on that tab writes the
+secret into the configuration again, in place of the file.
+
+#### Changing a socket by hand
+
+"Set up direct socket" cannot change every socket. On Kea 3.2 and later it
+cannot write one at all, and on every version it refuses a socket whose user
+is in a file (`user-file`). Change such a socket in Kea's file. Do not remove
+it to set it up again: on Kea 3.2 and later the form cannot put it back, and
+Jen cannot reach the daemon until you add it by hand. On Kea 3.0 the form puts
+back one with the user name and password in clear text. DHCP goes on either
+way.
+
+**Another port or address.** On the Kea host, edit `socket-port` or
+`socket-address` in the daemon's file, then check the file and restart the
+daemon as in the section above. In Jen, under Settings → Kea, change the
+daemon's address and type its password again: Jen does not send a saved
+password to a new address by itself. An `https` socket at another address
+needs a new certificate too, so do the next steps first.
+
+**A certificate from Jen's CA.** You need one when an `https` socket gets
+another address, when an `http` socket becomes `https`, or when Jen says that
+it holds no certificate for a socket, or another one than the socket presents.
+If only the certificate is wrong, try **Rotate Kea CA** on Settings → Kea
+first: it gives every `https` socket a new one where it stands. It refuses, and
+says so, when Jen has no usable record of a certificate. These steps make that
+record. They need Jen's own CA, `/etc/jen/ssl/kea-ca.crt`. Jen makes it, with
+its client certificate, the first time **Set up direct socket** is asked for
+`https` on a daemon that has no socket with a user file, also when Kea then
+refuses the socket. Without it, make your own certificates, as under
+[By hand](#by-hand). If only Jen's client certificate is missing or damaged,
+**Rotate Kea CA** makes a new one.
+
+On the **Jen host**, set two values. The first is the server's number in Jen
+(1 is the main one), a dash, and `dhcp4`, `dhcp6` or `d2`. The second is the
+address the daemon listens on. If the server's SSH host in Jen is written
+differently, add it after a comma (`IP:10.10.10.20,DNS:kea01`).
+
+```bash
+NAME='1-dhcp4'
+SAN='IP:10.10.10.20'
+sudo -u www-data bash -s "$NAME" "$SAN" <<'END'
+set -e; umask 077; cd /etc/jen/ssl; mkdir -p kea-servers; T=$(mktemp -d)
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/O=Jen/CN=kea-$1" -keyout "$T/key" -out "$T/csr" 2>/dev/null
+printf '%s\n' "subjectAltName=$2" basicConstraints=critical,CA:FALSE keyUsage=critical,digitalSignature extendedKeyUsage=serverAuth subjectKeyIdentifier=hash authorityKeyIdentifier=keyid > "$T/ext"
+openssl x509 -req -sha256 -days 1825 -in "$T/csr" -CA kea-ca.crt -CAkey kea-ca.key -set_serial "0x$(openssl rand -hex 16)" -extfile "$T/ext" -out "$T/crt" 2>/dev/null
+install -m 600 "$T/key" "kea-servers/$1.key"; install -m 644 "$T/crt" "kea-servers/$1.crt"
+rm -rf "$T" "kea-servers/$1".crt.stale "kea-servers/$1".crt.unknown
+echo "Made kea-servers/$1.crt and .key"
+END
+```
+
+Take the three files to the **Kea host**, with the account you use there:
+
+```bash
+sudo tar -C /etc/jen/ssl -cf - kea-ca.crt "kea-servers/$NAME.crt" "kea-servers/$NAME.key" | ssh you@10.10.10.20 'umask 077; cat > jen-tls.tar'
+```
+
+On the **Kea host**, as that account (`dhcp4` here is the part after the dash):
+
+```bash
+NAME='1-dhcp4'; D="/etc/kea/tls/${NAME#*-}"; T=$(mktemp -d)
+tar -C "$T" -xf jen-tls.tar
+sudo install -d -o root -g root -m 755 /etc/kea/tls "$D"
+sudo install -o root -g _kea -m 644 "$T/kea-ca.crt" "$D/ca.crt"
+sudo install -o root -g _kea -m 644 "$T/kea-servers/$NAME.crt" "$D/server.crt"
+sudo install -o root -g _kea -m 640 "$T/kea-servers/$NAME.key" "$D/server.key"
+rm -rf "$T" jen-tls.tar
+```
+
+An `https` socket that Jen set up names these files already: restart the
+daemon. For an `http` socket that becomes `https`, set `socket-type` to `https`
+and add these lines to the entry, then check the file and restart:
+
+```json
+"trust-anchor": "/etc/kea/tls/dhcp4/ca.crt",
+"cert-file": "/etc/kea/tls/dhcp4/server.crt",
+"key-file": "/etc/kea/tls/dhcp4/server.key",
+"cert-required": true
+```
+
+In Jen, change the daemon's address to `https://` and type its password again.
+If the CA bundle and client certificate fields are empty, put
+`/etc/jen/ssl/kea-ca.crt`, `/etc/jen/ssl/jen-kea-client.pem` and
+`/etc/jen/ssl/jen-kea-client.key` in them. A note about the old certificate on
+Servers goes away when you acknowledge it.
+
 #### By hand
+
+On the Kea host, make the two credential files first, with the first
+block of [Credentials in files on the Kea host](#credentials-in-files-on-the-kea-host).
+After the edits below, check the file and restart the daemon as shown
+there, and then fill in the address, user name and password under
+Settings → Kea (or `jen.config`, as shown).
 
 Always **keep the existing `unix` entry** in `control-sockets` alongside
 the new one (`kea-shell` and some hooks use it), and **firewall the
@@ -541,7 +761,8 @@ a client certificate. In `kea-dhcp4.conf`:
     "authentication": {
       "type": "basic",
       "realm": "kea",
-      "clients": [ { "user": "kea-api", "password": "your-password" } ]
+      "directory": "/etc/kea",
+      "clients": [ { "user-file": "jen-api.user", "password-file": "jen-api.password" } ]
     }
   }
 ]
@@ -581,8 +802,10 @@ firewalled to the Jen host; it just isn't mutual.
     "socket-address": "10.10.10.20",
     "socket-port": 8004,
     "authentication": {
-      "type": "basic", "realm": "kea",
-      "clients": [ { "user": "kea-api", "password": "your-password" } ]
+      "type": "basic",
+      "realm": "kea",
+      "directory": "/etc/kea",
+      "clients": [ { "user-file": "jen-api.user", "password-file": "jen-api.password" } ]
     }
   }
 ]
@@ -617,6 +840,8 @@ On each **Kea host**: `ca.crt`, `server.crt`, `server.key` in
 
 #### Notes
 
+- **An `http` socket with no `authentication`** is accepted by Kea 3.0 and
+  refused by Kea 3.2 and later. Jen needs a user name and a password on it.
 - **Never point `api_url` at an HA peer port.** In Kea 3.2 the HA hook's
   `restrict-commands` defaults to `true`, so the HA listener only accepts
   HA commands — Jen must talk to each daemon's *own* control socket.
@@ -626,7 +851,12 @@ On each **Kea host**: `ca.crt`, `server.crt`, `server.key` in
   credentials, or paste a specific URL into the box next to it to test a
   candidate direct socket. When it finds the Control Agent answering
   where a daemon socket should be, its recommendation names the file
-  and key involved and points at "Set up direct socket".
+  and key involved and points at "Set up direct socket" (on Kea 3.2 and
+  later: by hand, above).
+- **On Kea 3.2 and later the starter configuration below cannot be
+  written in direct mode**: it holds the socket's user name and password in
+  clear text, Kea's own check refuses it, the preview shows that and nothing
+  is written. Start from ISC's packaged file and add the socket by hand.
 - For a **brand-new** Kea with no config yet, "Author a starting
   kea-dhcpX.conf" (Settings → Kea, superadmin) writes the `control-sockets`
   list for you when `connection_mode = direct`: it respects the endpoint
@@ -895,7 +1125,7 @@ Go to **Settings → Access & Security → API Keys** to generate, view, and rev
 | GET | `/api/v1/events` | Raw event stream rows — params: mac, ip, kind, since (ISO 8601), limit (v5.42.0) |
 | GET | `/api/v1/timeline/{mac}` | One client's merged timeline — events, matching audit/alert entries, current lease/reservation/device (v5.42.0) |
 | GET | `/api/v1/health/checks` | The Health Center run as JSON, scoped to the key's subnet access (v5.43.0) |
-| GET | `/api/v1/health/readiness` | Just the Kea 3.2 readiness group + its `{ready, actions, checked}` summary (v5.43.0) |
+| GET | `/api/v1/health/readiness` | Just the Kea 3.2 readiness group + its `{ready, actions, checked, unread}` summary (v5.43.0; `unread`, 7.4.4: the credentials in Kea's configuration were not all read, and `ready` is then false) |
 | GET | `/api/v1/leases` | Active leases — params: subnet, mac, hostname, limit |
 | GET | `/api/v1/leases/{mac}` | Single device lease with active boolean |
 | GET | `/api/v1/devices` | Device inventory — params: mac, name, subnet, limit |
@@ -1312,8 +1542,14 @@ servers that hold the SAME subnets and pools: an HA pair, or copies of one
 configuration. It reads ONE server (the page you open shows what that
 server has) and writes EVERY server. A form that posts a whole list, such
 as an address pool or the prefix delegation rows of an IPv6 subnet, writes
-that list to every server only when you changed it; a field you left as it
-was is not written to any server. A DNS server list counts as left as it was
+that list to every server only when you changed it. A field you left as it
+was is not written to any server on these forms: Edit Subnet (IPv6 from 7.4.0,
+IPv4 from 7.4.4) and, from 7.4.4, DDNS Naming, the client class form and the
+edit of a reservation kept in Kea's file, for IPv4 and IPv6. Until then a save
+wrote all its fields to every server. It is not so where a form is about one
+whole thing: the domain and TSIG key forms of DDNS write the domain or the key
+you typed to every server, and Author Kea Config writes a whole new file. To give every server a
+value the page already shows, change it, save, and change it back. A DNS server list counts as left as it was
 whatever its spelling in the file (a space after a comma, a trailing comma). Two servers that serve different pools
 of one subnet, with no HA between them, are not a supported setup: a
 change that does name a pool puts the list you saw onto both.
@@ -1350,7 +1586,11 @@ owned by the **Edit Subnet** form, which already has dedicated Router
 and DNS Servers fields — editing them from two places would be a good
 way to silently overwrite one with the other. The Options page shows
 them as **managed by Edit form** at that level with a link over, and
-refuses a write there (server-side, not just hidden in the UI). The
+refuses to set them there (server-side, not just hidden in the UI).
+**Removing** one is done on the Options page, with **Delete** (7.4.4): an
+emptied field of the Edit Subnet form changes nothing, and the form says
+so. The clients of the subnet then get the value of the wider level, or
+none. The same for the DNS servers (code 23) of an IPv6 subnet. The
 *same* codes at global, shared-network, or pool level are ordinary
 options — Jen doesn't special-case them there.
 
@@ -1399,20 +1639,33 @@ accept it.` (IPv6 code 144; IPv4 code 255, and an IPv4 code that Kea
 already defines when it would be written under the name `custom-N`:
 give such a code the name Kea knows it by, or choose it from the list).
 
+**Rows this page shows and what they do (7.4.4).** An option is its number
+and its option space. A row in another space than DHCP's own (a sub-option,
+for example number 6 of `vendor-encapsulated-options-space` in the PXE
+layout) says `option space ...`; its **Delete** removes that sub-option and
+nothing else (an IPv6 one is shown and not edited here). A row that says
+`sent only to clients of class ...` is an entry your Kea file gives to those
+classes only (`client-classes` on the entry). Jen never changes it: setting
+the same option here changes the value for every client, and the class keeps
+its own. To change the class's value, edit Kea's file. A value for every
+client at a more specific level (a subnet's over the global one) is sent to
+the class too. If the page answers `This page was opened before Jen was
+updated; reload it and try again.`, nothing was changed.
+
 **Not covered by this page:** per-client-class options (see **Client
 Classes** below), reservation-level options beyond the existing DNS
 field, `option-def` (custom option *definitions* — listed read-only at
 the bottom of the page), and vendor-space options (e.g. `vendor-4491`)
 — those still require hand-editing `kea-dhcp4.conf`.
 
-**Values Kea does not report over its API (7.4.1, narrower in 7.4.2).** An option that holds sub-options (43, 82 and 122; for IPv6 45, 56,
+**Values Kea does not report over its API (7.4.1, narrower in 7.4.2, wider in 7.4.4).** An option that holds sub-options (43, 82 and 122; for IPv6 45, 56,
 66, 94, 95 and 96; or one your own `option-def` gives the type `empty` and an `encapsulate` space) and is written as raw bytes reaches clients
 as written, but Kea's `config-get` answers an empty value for it, and `config-write` puts that empty value into the file. On a server in Live
 API, Jen therefore sends nothing when the configuration holds such a value: the change is refused with the option and the place named, and so
 is the switch of a server to Live API. An option that really has no value gets the same answer from Kea. Jen lets it through only where it knows
 the running Kea holds no bytes there: the last configuration Kea took is one Jen sent, or Kea started from a file that has none there, has not
 been written since and Kea took no configuration after that start (this needs SSH). Otherwise it refuses and names the restart of Kea after which
-it can tell. The options table says "Kea shows no value for this option: it has none, or Kea does not report it." For option 43 with bytes a
+it can tell. From 7.4.4 that holds whatever sub-options stand beside the option (Kea sends an option's own bytes and its sub-options together), Jen knows its own configuration by Kea's `status-get` numbers and no longer by its own clock, and turning investigation logging on is refused where the reload it makes could end or replace a value only the running Kea holds. The options table says "Kea shows no value for this option: it has none, or Kea does not report it." For option 43 with bytes a
 `binary` definition makes Kea report them: saving 43 on this page adds it at the top level, also beside a client class that defines 43 for its
 own clients. Kea takes no definition for the numbers it defines itself (82, 122 and the DHCPv6 ones): keep that server on File over SSH, or
 write the option as sub-options. A number of your own that you defined with the type `empty` can be made `binary` instead. Never add a `binary`
@@ -1491,13 +1744,30 @@ catches a malformed expression before Save ever pushes anything.
 (`client-class` → `client-classes`, `require-client-classes` →
 `evaluate-additional-classes`, `only-if-required` →
 `only-in-additional-list`). Jen reads both spellings everywhere; when
-*writing*, it keeps whatever spelling your config already uses, and
-only picks based on the connected Kea's version when the config uses
-neither yet. You'll never see a config that mixes both for the same
-purpose because of something Jen wrote. Ticking the box without also
+*writing* the class list of a subnet, pool or shared network, or a
+class, it uses the newer name (since 7.4.4; every Kea 3.x takes it, and
+Kea 3.3 refuses the older ones) with every class the list had, and takes
+the older key of that object out. An object you do not change keeps the
+spelling it has, and Kea 3.0 and 3.2 take a file with both. Ticking the box without also
 attaching the class as **Additional** somewhere means Kea will never
 evaluate it — Jen warns about that both right after Save and on the
 edit page itself (v5.19.1) until you fix one side or the other.
+
+**With two or more servers (7.4.4).** The page shows the class of one
+server. A save writes the fields you change to every server that takes
+changes and leaves the others as each server has them; the guided rules
+go with their expression. A server that has no class of that name gets
+the whole class with your change.
+
+**Every key Kea renamed (7.4.4).** The same rule holds for `control-socket`
+(`control-sockets`), `ddns-use-conflict-resolution`
+(`ddns-conflict-resolution-mode`), `output_options` (`output-options`) and
+`hosts-database` (`hosts-databases`): Jen reads both names as one key,
+writes the newer one when it changes that key, and leaves the older name of
+a key it does not change. A file that holds both DDNS keys loads in Kea
+only where the older one is written last, and Kea then runs the older one;
+Jen shows that one. Before an upgrade to Kea 3.3 replace the first three
+class keys and `control-socket` in your files: Kea 3.3 refuses them.
 
 **Applies to.** Once a class exists, its edit page lists every subnet,
 pool, and shared network with a **Guard** / **Additional** checkbox
@@ -1559,7 +1829,7 @@ The **Switch to live API** button sits at the bottom and is enabled when steps 1
 
 **Jen keeps the facts fresh** without asking again: it re-reads them hourly and before a change when they are a day old, and a fact the consent you gave does not cover (an include appeared, the endpoint lost its authentication, the daemon stopped accepting its own configuration, the account lost the write) closes the gate with that fact's sentence; the badge on Servers and on the card says *blocked* in the same words. A daemon that does not answer, or a host whose facts could not be read this time, keeps the previous facts. A server consented to in 7.0.0-beta.1 or beta.2 without a record of which consents were given counts as having accepted the file rewrite only (beta.3): an endpoint that lost its authentication, or a file that no longer matches, blocks until step 3 is ticked again.
 
-**What changes.** Kea writes its file in its own form: comments and key order are not kept. The switch to Live API is the one moment they are lost, and the card says so before the click. Kea writes the file in place, so a crash in the middle of a write (milliseconds, a few kilobytes) leaves a file the daemon cannot start on; where there is no SSH that is yours to repair by hand from Config history. One Jen instance per daemon is the supported configuration: inside the two round trips of a change, a second client's `config-set` is overwritten without a trace (Kea has no compare-and-set).
+**What changes.** Kea writes its file in its own form: comments and key order are not kept, nor is a `comment` key written on an option itself, which Kea does not give back over its API (one in the entry's `user-context` stays). The switch to Live API is the one moment they are lost, and the card says so before the click. Kea writes the file in place, so a crash in the middle of a write (milliseconds, a few kilobytes) leaves a file the daemon cannot start on; where there is no SSH that is yours to repair by hand from Config history. One Jen instance per daemon is the supported configuration: inside the two round trips of a change, a second client's `config-set` is overwritten without a trace (Kea has no compare-and-set).
 
 **How the file and the daemon are compared for reservations (7.3.0-beta.5).** Kea does not list a reservation as the file wrote it: `config-get` lists a subnet's reservations in ascending order of the identifier's bytes whatever the file's order, and spells `client-id`, `circuit-id` and `flex-id` as plain hex in capitals (measured on Kea 3.0.5, 3.2.1 and 3.3.4). Through 7.3.0-beta.4 the check "is this file what Kea runs" compared a reservation list by position and strings byte for byte, so a hand-written file in the spelling of ISC's own documentation was never proved loaded and every write to that server was refused with advice to restart Kea. Now each reservation of the file is paired with the daemon's reservation for the same identifier (the same key name and the same bytes) before the two are compared, and an identifier is compared by its bytes. Everything else of a reservation (address, hostname, classes, options) is compared exactly, and a list whose identifiers do not pair one to one is compared by position as before. So "the file is what Kea runs" is true of a file in any order and either spelling. A change made to the daemon outside Jen is still a difference.
 
@@ -1655,6 +1925,37 @@ printf '%s\n' '# Jen (DHCP console) — SSH user "youruser". The helper op allow
 
 **Build 27 (7.4.0-beta.5) adds no op, no path and no sudoers byte.** It makes Jen's own restart of a daemon as safe as the helper's. (1) *The `service` op takes `try-restart`.* Every restart Jen issues to put a logger back (Turn off, the sweep) is `systemctl try-restart`, which does nothing to a unit that does not run, and Jen sends it only when the host has said the unit runs (`active` or `reloading`). (2) *No answer is not a yes.* A unit that is `deactivating` or `activating`, a word Jen does not know, a lost answer: nothing is restarted. The file is restored, the session stays open as not proved, and Health says what to do; Jen asks again every minute. (3) *A slow stop is not a failed restart.* The `service` op's `restart`, `try-restart`, `enable` and `disable` are given 60 seconds (build 26 gave them 15); questions stay bounded at 15. (4) *A daemon run by hand beside a stopped unit is not called stopped.* The helper looks for the process by name, by its pid file and on its control socket; Jen keeps the session open, restarts nothing, and Health is amber and says that a process of the daemon runs all the same (from 7.4.1 the sentence no longer says the process is outside its unit, and never asks you to stop it: see Troubleshooting). The record's one restart is not spent while that is so. A host on an older helper is still asked the unit's state first and is sent `restart` only for a unit that runs; a stop that lands between those two calls is the one case only `try-restart` closes, so press **Update helper**. On a host with the legacy grant only, Jen sends `systemctl try-restart`; the documented line grants it for kea-dhcp6 (`systemctl *`) and not for kea-dhcp4, where Jen therefore restarts nothing and says so.
 
+**Build 28 (7.4.4) adds no op, no path and no sudoers byte. It changes what `install-package` does, and Jen asks for it only from a helper at build 28 or later.** `install-package` is the **Install** button beside a missing daemon in Settings → Kea, card "Kea Package Status", and on Author Kea Config. Up to build 27 it ran `apt-get install -y kea-dhcp4-server` (or `kea-dhcp6-server`), the distribution's package name, on every host. Beside ISC's packages that name conflicts with `isc-kea-common`. apt on Ubuntu 22.04 and 24.04 gave up and changed nothing. apt on Ubuntu 26.04 settled the conflict by removing `isc-kea-dhcp4` and `isc-kea-common`, so the host stopped answering DHCPv4 while Jen reported the install as done (the way back is in Troubleshooting, "An Install of 7.4.3 or earlier removed ISC's Kea and DHCP stopped"). From build 28 the op does this, in order, and stops at the first step that does not hold:
+
+1. *It asks dpkg what is installed* (`dpkg-query`, for the eight names of Kea's daemons and their common package, ISC's and the distribution's). Installed means dpkg's status ends `ok installed`: a package that was removed and not purged is not installed, and a package on hold is.
+2. *A daemon that is installed is left alone.* The answer is "already installed; nothing was run".
+3. *It picks the package of the family the host runs, at the version the host runs*: `isc-kea-dhcp4`, `isc-kea-dhcp6` or `isc-kea-dhcp-ddns` at exactly the version of the installed `isc-kea-common`, or `kea-dhcp4-server`, `kea-dhcp6-server` or `kea-dhcp-ddns-server` at exactly the version of the installed `kea-common`. On a host with no Kea package it asks for the distribution's name. A host that has packages of both families, or a daemon of ISC's without `isc-kea-common`, gets nothing installed and the sentence says which packages it found. So does a host that runs the distribution's Kea where ISC's package of the daemon asked for was removed and its configuration file kept: the distribution's package would take that file over. That is the host an Install of 7.4.3 or earlier left behind on Ubuntu 26.04, and the sentence names the way back.
+4. *It asks apt first.* `apt-get update`, then `apt-get -s install` (a dry run, which changes nothing). When apt's answer removes a package, or upgrades or downgrades one that is installed, nothing is installed and the sentence names the packages: "nothing was installed: to install …, apt would remove …". When dpkg has unfinished work on the host (a package that is unpacked or half configured since a run that stopped), nothing is installed either: apt would finish it along the way, and finishing a Kea package restarts its daemon. The sentence names the package and `sudo dpkg --configure -a`. An answer the helper cannot read (apt gave up, `apt-get update` failed, a lock is held) ends the same way, with apt's own last lines.
+5. *The install cannot remove.* `apt-get install -y --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold <package>=<version>`: apt itself refuses to remove anything, and a `kea-dhcpX.conf` that is already on the host is kept as it is (the packaged file is put beside it as `kea-dhcpX.conf.dpkg-dist`), also where the host's own dpkg settings say `force-confnew`. A file that you deleted while ISC's or the distribution's package was there stays deleted, as dpkg does it; the daemon then does not run until it has one (the distribution's unit starts and ends at once with `DHCP6_INIT_FAIL`; ISC's is not started), and the line of the host names the file that is missing. `AutomaticRemove=false` is there because apt refuses `--no-remove` on a host whose settings have `APT::Get::AutomaticRemove "true"`.
+6. *It asks dpkg again*, and looks for the daemon's file, before it says "installed".
+
+The daemons that run keep running, each as the same process. What the new package does with its own unit is the package's doing, and the line of the host says which it was. ISC's packages do not start or enable the unit. The distribution's packages start and enable it at once, on the `kea-dhcpX.conf` of the host: the file the distribution's package brings names no interface (`"interfaces": [ ]`), so that daemon answers no client until you configure it, and if a file of yours was there first the daemon starts on your file. (Measured on Ubuntu 22.04, 24.04 and 26.04, with ISC's Kea 3.0 and with each distribution's own Kea.)
+
+**Build 28 answers three times more in `config-loaded`:** `ctime`, when the file last changed in any way (a copy that keeps its old time does not set it back); `file_ns`, the later of that and `mtime` in nanoseconds; and `started_ns`, when the Kea that answered wrote its pid file under `/run/kea`, which it does before it opens its configuration (null where that file is not Kea's own, or Kea keeps it elsewhere). Jen reads them to tell a file Kea started from, from one that came after it. No op and no path was added for it.
+
+**Build 28 also says which configuration of the daemon its own reload was.** When it ends a session of investigation logging by a reload that the daemon itself confirmed, it asks Kea at once and keeps the answer in the record as `commit`: `pid`, `uptime` and `reload` of `status-get`, the host's clock as `now`, and as `stat` the time at which Kea last set the statistic `subnet[N].total-addresses` (`total-nas` for kea-dhcp6), which it sets at every configuration it takes. It keeps that time only when Kea's log has exactly one "completed configuration" line since the reload was sent; otherwise the record says `"author": false` in its place. `investigation-status` and `investigation-disarm` answer it. Jen records the reload of a Live API server only when Kea is still at that very configuration, so a configuration another program sent afterward is not taken for the reload. An older helper does not say it: Jen then records nothing, and the next change on a server whose Kea shows an option it does not report, or right after the session, can be refused until Kea is restarted, as in 7.4.3. The refusal says so and names the helper. **A Kea that logs to stdout, as ISC's packages set it up, or at a level above INFO gets no record of whose its last configuration is.** The same holds for a daemon that logs to syslog only, an output with `"flush": false`, a log that was rotated twice meanwhile, and a file with no subnet. A server whose Kea shows every option with its value takes changes after a session all the same. A server whose Kea shows an option with no value is refused after a session until Kea is restarted, as in 7.4.3. Give the `kea-dhcp4` (or `kea-dhcp6`) logger an output that is a file under `/var/log/kea`, with severity `INFO` and `flush` true (Kea's default), to have the reload recorded.
+
+**Jen never sends `install-package` to a helper older than build 28**, because an older helper would run the old command. The line of that host reads: "the Kea host helper on <server> is build 27, and installing a Kea package needs build 28 or later, so Jen sent it nothing and nothing was run on the host. Update the helper first: Settings → Kea, card "SSH to the Kea server", table "Kea host helper", "Update helper" on the row of <server>. Then press Install again". A host that already has the daemon is asked for nothing, whatever its helper. Install asks before it runs, and afterward each host has a line of its own under the button (installed, already there, refused, helper too old, not known, failed) and a row in the audit log.
+
+By hand, on the Kea host, the same steps (ISC's packages shown; with the distribution's, the names are `kea-common` and `kea-dhcp6-server`):
+
+```bash
+dpkg-query -W -f '${Package} ${Status} ${Version}\n' 'isc-kea-*' 'kea-*'
+V="$(dpkg-query -W -f '${Version}' isc-kea-common)"
+sudo apt-get update
+apt-get -s install "isc-kea-dhcp6=$V"
+sudo apt-get install --no-remove -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold "isc-kea-dhcp6=$V"
+```
+
+The first command may also print "no packages found matching" for the family the host does not have. Read the answer of the fourth before you run the fifth: its summary line must say `0 upgraded` and `0 to remove`. The two `Dpkg::Options` keep a `kea-dhcp6.conf` that is already there.
+
+**Do not purge ISC's leftover packages on a host that runs the distribution's Kea.** `sudo apt-get purge isc-kea-common` (or `apt-get autoremove --purge`) deletes `/etc/kea`, `/var/lib/kea` and the account `_kea`, which the running Kea uses. `apt-get remove` leaves them. If ISC's Kea was removed by mistake, `docs/troubleshooting.md`, "An Install of 7.4.3 or earlier removed ISC's Kea and DHCP stopped", has the way back.
+
 **Installing the helper.** From Jen: **Settings → Kea → SSH**, then
 **Install helper** next to the server (this uses the legacy path once —
 see below — so the old grant must still be present for the button to
@@ -1667,11 +1968,11 @@ and checks it reports exactly the version/build this release ships
 (v5.66.0-beta.7, Q109 — the same self-check the automatic signed-update
 path already runs before installing anything), and only installs it once
 both pass — nothing is ever installed unverified or unchecked (`vX.Y.Z`
-is your installed Jen version, shown on the About page; `7`/`23` are this
+is your installed Jen version, shown on the About page; `7`/`28` are this
 release's `HELPER_VERSION`/`HELPER_BUILD`):
 
 ```bash
-d="$(mktemp -d)" && cd "$d" && curl -fsSLO https://github.com/ltkojak/jen-kea/releases/download/vX.Y.Z/jen-kea-helper && curl -fsSLO https://github.com/ltkojak/jen-kea/releases/download/vX.Y.Z/jen-kea-helper.sig && printf '%s\n' 'release@jen ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFXk5NbQwUy85pHCzLfOwPisL0JGLCOrHuRjRZSf25vD' > allowed_signers && ssh-keygen -Y verify -f allowed_signers -I release@jen -n jen-kea-helper -s jen-kea-helper.sig < jen-kea-helper && /usr/bin/python3 -I jen-kea-helper version </dev/null | /usr/bin/python3 -c 'import json,sys;d=json.load(sys.stdin);sys.exit(0 if d.get("ok") is True and d.get("helper_version")==7 and d.get("helper_build")==27 else 1)' && sudo install -o root -g root -m 0755 jen-kea-helper /usr/local/sbin/jen-kea-helper
+d="$(mktemp -d)" && cd "$d" && curl -fsSLO https://github.com/ltkojak/jen-kea/releases/download/vX.Y.Z/jen-kea-helper && curl -fsSLO https://github.com/ltkojak/jen-kea/releases/download/vX.Y.Z/jen-kea-helper.sig && printf '%s\n' 'release@jen ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFXk5NbQwUy85pHCzLfOwPisL0JGLCOrHuRjRZSf25vD' > allowed_signers && ssh-keygen -Y verify -f allowed_signers -I release@jen -n jen-kea-helper -s jen-kea-helper.sig < jen-kea-helper && /usr/bin/python3 -I jen-kea-helper version </dev/null | /usr/bin/python3 -c 'import json,sys;d=json.load(sys.stdin);sys.exit(0 if d.get("ok") is True and d.get("helper_version")==7 and d.get("helper_build")==28 else 1)' && sudo install -o root -g root -m 0755 jen-kea-helper /usr/local/sbin/jen-kea-helper
 ```
 
 then add the sudoers line above. **Settings → Kea → SSH** shows the
@@ -1690,7 +1991,7 @@ trust (`scp`, a USB drive), then run the same verify-then-install steps
 locally, in the directory holding both files:
 
 ```bash
-printf '%s\n' 'release@jen ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFXk5NbQwUy85pHCzLfOwPisL0JGLCOrHuRjRZSf25vD' > allowed_signers && ssh-keygen -Y verify -f allowed_signers -I release@jen -n jen-kea-helper -s jen-kea-helper.sig < jen-kea-helper && /usr/bin/python3 -I jen-kea-helper version </dev/null | /usr/bin/python3 -c 'import json,sys;d=json.load(sys.stdin);sys.exit(0 if d.get("ok") is True and d.get("helper_version")==7 and d.get("helper_build")==27 else 1)' && sudo install -o root -g root -m 0755 jen-kea-helper /usr/local/sbin/jen-kea-helper
+printf '%s\n' 'release@jen ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFXk5NbQwUy85pHCzLfOwPisL0JGLCOrHuRjRZSf25vD' > allowed_signers && ssh-keygen -Y verify -f allowed_signers -I release@jen -n jen-kea-helper -s jen-kea-helper.sig < jen-kea-helper && /usr/bin/python3 -I jen-kea-helper version </dev/null | /usr/bin/python3 -c 'import json,sys;d=json.load(sys.stdin);sys.exit(0 if d.get("ok") is True and d.get("helper_version")==7 and d.get("helper_build")==28 else 1)' && sudo install -o root -g root -m 0755 jen-kea-helper /usr/local/sbin/jen-kea-helper
 ```
 
 Never skip the verify step just because you trust the transport — it's
@@ -1993,7 +2294,8 @@ This is expected, not a hand edit Jen noticed: it's just Jen recording
 anything else.
 
 **Optimistic concurrency.** With helper v2, the edit-subnet / add /
-delete / shared-network forms send the config's SHA as it was when the
+delete / shared-network forms, and since 7.4.4 DDNS Naming and the
+client class form, send the config's SHA as it was when the
 form was opened; if the file on the host changed underneath (another
 admin, a hand edit), the write is refused atomically and you get *"The
 Kea config on <host> changed since you opened this form — your edit was
@@ -2067,6 +2369,8 @@ config on a host that has it — the validation copy is `0600`, owned by the acc
 helper validates as when the unit names one; the generated script of this path still runs no `-t` check of its own and is unchanged again. Build 14 (v5.68.0-beta.16) changes only how the helper decides ownership and commits TLS files on a host that has it. Build 13 (v5.68.0-beta.15) changes only how the helper writes and locks files on a host that has it, and
 adds `remove-config`: the legacy path has no such op, so a failed Author Kea Config there leaves the file it created and says to delete it by hand. Build 15 (v5.68.0-beta.29) adds the three investigation-logging ops, which the legacy path has no engine for: investigation logging is refused on a host without the helper at build 18 or later (build 16, v5.68.0-beta.30, adds a fourth, `investigation-timer`; build 17, v5.68.0-beta.31, changes what the restore is verified against and no op).)
 
+**Installing a Kea package under this grant (7.4.4).** On a host without the helper, Install sends the shipped helper's own text through `sudo python3` and runs its `install-package` once, so the checks and the answer are the ones described under "Build 28" above: the package of the family the host runs, at the version it runs, a dry run first, and nothing installed when apt would remove or change an installed package. Up to 7.4.3 this path ran `sudo apt-get update -qq` and `sudo DEBIAN_FRONTEND=noninteractive apt-get install -y kea-dhcp6-server` with no such check, and on Ubuntu 26.04 beside ISC's packages that removed ISC's Kea. Jen 7.4.4 no longer runs those two commands and the grant below no longer has them. Where `sudo python3` is refused the line of the host reads "the Kea host helper is not installed on this host and its legacy root grant did not run (…); nothing was installed": install the helper (by hand where the grant is not there: "Installing the helper" above), or install the package by hand with the commands under "Build 28".
+
 **Investigation logging under this grant.** There is no restore timer on a host without the helper, and turning logging on is refused there. A session still open on a host that has lost its helper is put back like this: Jen restores the file over this path and asks Kea to reload over its API. When the reload does not take, Jen asks `systemctl status` of the daemon's unit and, only for a unit that runs, sends `sudo systemctl try-restart`, which does nothing to a unit that is stopped. The line below grants `status` and `try-restart` for kea-dhcp6 (`systemctl *`). It grants neither for kea-dhcp4 (`systemctl restart` alone): sudo refuses the question, kea-dhcp4 is not restarted, and the session stays open as not proved, with what to run on the host in the message. Do not widen the kea-dhcp4 line for this; install the helper.
 
 The grant is needed for **one run** to install the helper, and — below
@@ -2089,11 +2393,13 @@ One line — a multi-line heredoc pastes badly into some terminals and web
 consoles:
 
 ```bash
-printf '%s\n' '# Jen (DHCP console) — LEGACY fallback. SSH user "youruser". python3 = root; see docs/ARCHITECTURE.md §3.3' 'youruser ALL=(root) NOPASSWD: /usr/bin/python3' 'youruser ALL=(root) NOPASSWD: /usr/bin/systemctl restart kea-dhcp4-server, /usr/bin/systemctl restart isc-kea-dhcp4-server' 'youruser ALL=(root) NOPASSWD: /usr/bin/systemctl * kea-dhcp6-server, /usr/bin/systemctl * isc-kea-dhcp6-server' 'youruser ALL=(root) NOPASSWD: /usr/bin/tail -200 /var/log/kea/*' 'youruser ALL=(root) NOPASSWD: SETENV: /usr/bin/apt-get update -qq, /usr/bin/apt-get install -y kea-dhcp4-server, /usr/bin/apt-get install -y kea-dhcp6-server' | sudo tee /etc/sudoers.d/jen-kea >/dev/null && sudo chmod 440 /etc/sudoers.d/jen-kea && sudo visudo -c -f /etc/sudoers.d/jen-kea
+printf '%s\n' '# Jen (DHCP console) — LEGACY fallback. SSH user "youruser". python3 = root; see docs/ARCHITECTURE.md §3.3' 'youruser ALL=(root) NOPASSWD: /usr/bin/python3' 'youruser ALL=(root) NOPASSWD: /usr/bin/systemctl restart kea-dhcp4-server, /usr/bin/systemctl restart isc-kea-dhcp4-server' 'youruser ALL=(root) NOPASSWD: /usr/bin/systemctl * kea-dhcp6-server, /usr/bin/systemctl * isc-kea-dhcp6-server' 'youruser ALL=(root) NOPASSWD: /usr/bin/tail -200 /var/log/kea/*' | sudo tee /etc/sudoers.d/jen-kea >/dev/null && sudo chmod 440 /etc/sudoers.d/jen-kea && sudo visudo -c -f /etc/sudoers.d/jen-kea
 ```
 
-`SETENV` on the `apt-get` line is needed because Jen runs it as
-`sudo DEBIAN_FRONTEND=noninteractive apt-get install …`.
+Until 7.4.3 this line also granted two `apt-get` commands. Jen no
+longer runs them, and one of them removes ISC's Kea on Ubuntu 26.04: if
+your `/etc/sudoers.d/jen-kea` has a line with `apt-get`, delete it, or
+paste the line above again (it replaces the file).
 
 **"No legacy python3 grant" even though the line above is definitely
 there (v5.65.13).** A one-shot `sudo -n /usr/bin/python3 …` probe can't
@@ -2240,7 +2546,7 @@ The Kea export is streamed to disk one row at a time, like the Jen export, so a 
 
 **The install log.** `/var/log/jen-install.log` (root:root, mode 0600, appended per run under a dated header) receives the stdout and stderr of every `apt-get`, `pip`, `python -m venv`, `systemctl` and `mysql` call the installer makes — `apt` runs with `DEBIAN_FRONTEND=noninteractive` and `NEEDRESTART_MODE=l`, so it neither prompts nor prints its epilogue — and a failing step prints the last 20 lines and the path. Commands whose arguments or input carry the database password record only what the step is, never the argument or the statement. If the file cannot be opened the installer says so and carries on without a log.
 
-**MariaDB here, on request.** With `JEN_DB_INSTALL_LOCAL=yes` (answers file or environment) — or `y` at the interactive prompt, or `i` in the menu — a local, unreachable Jen database makes the installer `apt-get install -y mariadb-server`, `systemctl enable --now mariadb`, wait up to 30 seconds for a root connection over the unix socket, create the database and user, and test them. It is never done for a remote host, never without that opt-in, and `uninstall.sh` leaves MariaDB and Jen's database in it alone at every level. **It is also never done where it would remove a database server (7.4.3):** MariaDB's server cannot sit beside MySQL's, so the installer first asks apt what the install would remove (`apt-get -s install mariadb-server`) and goes ahead only when that is nothing but MySQL's client packages. Otherwise, or when apt cannot answer, it installs and removes nothing, prints the package names and the two ways on (give it a login to the server that is there, or remove that server yourself first if nothing needs it), and in an unattended run exits non-zero. See [Installation](installation.md) and, if an earlier installer removed your MySQL server, [Troubleshooting](troubleshooting.md#an-installer-of-742-or-earlier-removed-your-mysql-server).
+**MariaDB here, on request.** With `JEN_DB_INSTALL_LOCAL=yes` (answers file or environment) — or `y` at the interactive prompt, or `i` in the menu — a local, unreachable Jen database makes the installer `apt-get install -y mariadb-server`, `systemctl enable --now mariadb`, wait up to 30 seconds for a root connection over the unix socket, create the database and user, and test them. It is never done for a remote host, never without that opt-in, and `uninstall.sh` leaves MariaDB and Jen's database in it alone at every level. **It is also never done where it would remove a database server (7.4.3):** MariaDB's server cannot sit beside MySQL's, so the installer first asks apt what the install would remove (`apt-get -s install mariadb-server`) and goes ahead only when that is nothing but MySQL's client packages. Otherwise, or when apt cannot answer, it installs and removes nothing, prints the package names and the two ways on (give it a login to the server that is there, or remove that server yourself first if nothing needs it), and in an unattended run exits non-zero. **"Installed" is dpkg's own status (7.4.4):** a `mariadb-server` that was removed and not purged (`rc`) is not installed, so the installer asks apt and installs it again instead of waiting for a service that is not there; a `mariadbd` command counts only when no package owns the file (a server that did not come from a package). **And it stops where it cannot go on (7.4.4):** a server on this machine whose root account refuses the socket login (MariaDB's error 1045) is said at once, with no question and no wait, and a database the installer created is not created a second time when the login still fails (a user of that name was there with another password; an unattended run of 7.4.3 created it again without end). See [Installation](installation.md) and, if an earlier installer removed your MySQL server, [Troubleshooting](troubleshooting.md#an-installer-of-742-or-earlier-removed-your-mysql-server).
 
 ## Jen data: importing, restoring and what a plugin leaves behind (v5.67.0-beta.14)
 
@@ -2439,7 +2745,7 @@ here.
 | **Every Kea subnet is named** | every subnet id in Kea's config has a name in Jen's `[subnets]`, and vice-versa | Settings → Kea → `[subnets]` |
 | **Configuration Doctor** (v5.40.0) | `jen/services/config_doctor.py`'s sixteen semantic checks on the live config — see "Configuration Doctor" below | Network → Doctor |
 | **Packet health** (v5.41.0) | `pkt4-*`/`v4-allocation-fail*` counters from the last hour of `statistic-get-all` snapshots — worst verdict across servers; warns when drops + parse failures exceed 1 % of received or any allocation failure occurred, fails when drops exceed 10 % or NAKs exceed 10 % of all replies (ACK + NAK) once there are at least 10 NAKs in the window; on Kea 3.2 the extra drop reasons Kea reports (queue full, RFC violation, service disabled, …) are listed in the detail; `skip` until a server has two snapshots | Servers page — see "Packet Health" in the user guide |
-| **Server capabilities** (v5.64.0) | What each Kea server can do right now, as Jen derives it — Control Agent vs direct control sockets, the Kea host helper (and whether it is new enough for https sockets and Trace), packet statistics and the 3.2 drop-reason counters, HA / lease / reservation commands, DDNS, Kea 3.2 readiness — listed as *on* and *off* per server. Informational: it never warns or fails on its own (an unreachable server is `kea_reachable`'s to report, a missing helper the helper row's). Hook- and DDNS-derived items are read from the active server's config only; another server shows them off. A refresh also drops the cached capabilities other pages hold | Servers page; `/api/v1/health/checks` (id `capabilities`) |
+| **Server capabilities** (v5.64.0) | What each Kea server can do right now, as Jen derives it — Control Agent vs direct control sockets, the Kea host helper (and whether it is new enough for https sockets and Trace), packet statistics and the 3.2 drop-reason counters, HA / lease / reservation commands, DDNS, the control transport Kea 3.2 needs — listed as *on* and *off* per server. Informational: it never warns or fails on its own (an unreachable server is `kea_reachable`'s to report, a missing helper the helper row's). Hook- and DDNS-derived items are read from the active server's config only; another server shows them off. A refresh also drops the cached capabilities other pages hold | Servers page; `/api/v1/health/checks` (id `capabilities`) |
 | **Pool utilization** | the latest lease snapshot per subnet — warns at the alert threshold, fails at 95 % | Subnets page; widen the pool |
 | **Pool exhaustion forecast** (v5.36.0) | a least-squares line through the last 30 days of daily peak active leases per subnet — warns when it reaches 90 % of the pool within 30 days, fails within 7; `skip` until a subnet has 7 days of snapshots. A pool resize restarts the fit. | Reports page; widen the pool or shorten lease lifetimes |
 | **Lease snapshots current** | the newest snapshot is no older than 2× the snapshot interval | Settings → System; check the background worker is running |
@@ -2458,6 +2764,7 @@ here.
 | **No removed config keys** (readiness) | the live config for keys Kea removed or renamed: `require-client-classes`, `only-if-required`, the singular `client-class`, `reservation-mode`, and the DDNS parameters that moved out of `dhcp-ddns` (`qualifying-suffix`, `override-*`, `replace-client-name`, `generated-prefix`, `hostname-char-*`) — each with its path and replacement | Client Classes (Jen rewrites the class keys on save); by hand for the rest |
 | **HA peers on the same Kea** (readiness) | both reachable peers' Kea minor version | upgrade one node at a time (planned maintenance) but finish both |
 | **kea-dhcp-ddns on its own socket** (readiness) | when DDNS updates are on: D2 answers `version-get` on its own http socket rather than via the Control Agent | Settings → Kea → D2 Control Socket |
+| **No credentials in clear text** (readiness, 7.4.4) | fails when a daemon's configuration holds what Kea 3.2 does not start on: a user name or password written in a control socket, a TSIG `secret` written in `kea-dhcp-ddns.conf`, an `http` socket with no `authentication`. Each daemon's `config-get` is asked at most once in two minutes; Kea's files are read over SSH only when an admin presses Refresh, and what they said is kept for 15 minutes. Warns for a daemon that gave Jen nothing to read. Ok names the daemons that were read; a kea-dhcp-ddns Jen has no address for is "Not looked at" until a Refresh reads its file. The Control Agent's own file is not judged: Kea 3.2 has no Control Agent | the by-hand steps under [Credentials in files on the Kea host](#credentials-in-files-on-the-kea-host) |
 
 The **TLS certificate expiring** alert (Settings → Alerts & Integrations)
 fires once when the certificate crosses 30, 7, and 1 days remaining, and
@@ -2465,22 +2772,54 @@ resets when you install a renewed one.
 
 ### Upgrading Kea (the 3.2 readiness group, v5.38.0)
 
-Kea 3.2 removes the Control Agent. The **Kea 3.2 readiness** group of
-the Health Center is the plan for that upgrade: five
-checks that only report, never change anything, and `skip` wherever
-this install has nothing to look at (a single Docker box with no
-helper, no HA and no DDNS skips most of them). Settings → Kea shows
-the same result as one line on the Servers card: *Ready for Kea 3.2*
-or *N action(s) before upgrading*. Work through the actions in this
-order: put every server and daemon on its own control socket
-(Settings → Kea → Set up direct socket, which needs Kea 2.7.2+ and the
-current helper), fix any removed config key the check names, make
-sure D2 has its own socket if you use DDNS, then upgrade the HA pair
-one node at a time with the planned-maintenance flow and finish both
-nodes before calling it done — Kea's HA hook expects matching
-versions. The existing **Kea version supported** check keeps
-reporting what is running today; readiness reports what has to
-happen before tomorrow.
+Kea 3.2 removes the Control Agent, and it does not start on a
+configuration that has a password, a user name or a TSIG secret written
+in it. The **Kea 3.2 readiness** group of the Health Center is the plan
+for that upgrade: checks that only report, never change anything, and
+`skip` wherever this install has nothing to look at. Settings → Kea
+shows the number of actions as one line on the Servers card, but it
+does not read Kea's configuration, so it never says "ready": the Health
+Center does. The existing **Kea version supported** check keeps
+reporting what is running today; readiness reports what has to happen
+before tomorrow.
+
+**The order from Kea 3.0 to 3.2 matters.** The credentials step comes
+after the sockets and before the packages. Without it each daemon with
+a direct socket from Jen's form stops at the upgrade and stays down,
+DHCP with it.
+
+1. Bring the Kea host helper up to date on every server (Settings → Kea
+   → SSH → Update helper).
+2. Put every server and daemon on its own control socket while Kea is
+   still 3.0: Settings → Kea → **Set up direct socket** for kea-dhcp4 on
+   each server, then kea-dhcp6 if you use IPv6, then kea-dhcp-ddns if you
+   use DDNS.
+3. **Move the credentials into files on each Kea host**, for each of
+   those daemons and for each TSIG key:
+   [Credentials in files on the Kea host](#credentials-in-files-on-the-kea-host).
+   Kea 3.0 runs the result too, so you can do this days ahead.
+4. Fix any removed configuration key the group names.
+5. Press **Refresh** on the Health Center as an admin. **No credentials
+   in clear text** must be ok before you go on. When it says "Not
+   checked", check the named file yourself.
+6. Upgrade the packages, an HA pair one node at a time with the
+   planned-maintenance flow, and finish both nodes: Kea's HA hook expects
+   matching versions. Run the upgrade on a terminal: the package manager
+   asks about `kea-dhcp4.conf` and `kea-dhcp6.conf`, and you keep your own
+   file (`N`, or Enter). Each daemon then restarts on the new version by
+   itself.
+
+   An upgrade that ran without a terminal cannot ask. It ends with "end of
+   file on stdin at conffile prompt", and kea-dhcp4 and kea-dhcp6 are not
+   finished: the old version goes on running, so DHCP works and nothing
+   looks wrong. On a terminal on that host, run
+   `sudo dpkg --configure -a` and keep your own file both times. That
+   finishes the packages and restarts both daemons on the new version.
+
+If a daemon does not start after the upgrade and its log says "use of
+clear text", step 3 is what is missing. It can be done then as well: see
+`docs/troubleshooting.md`, "Kea does not start, or refuses a change:
+use of clear text".
 
 The **Pool exhaustion forecast** alert (v5.36.0) fires when a subnet's
 trend reaches 90 % of its pool within 30 days, at most once per subnet
@@ -2872,6 +3211,8 @@ The **DNS provider** setting (Technitium, Pi-hole, AdGuard Home, or `dig`/`host`
 
 **Who may change it (7.4.0).** DDNS naming and D2's own file belong to no single subnet: they are the daemons' settings for every subnet. The Naming tab (both families) and the D2 Configuration tab are written only by an admin with access to every subnet. An admin limited to some subnets sees the tab with its values and the sentence "DDNS naming needs access to all subnets." or "D2 configuration needs access to all subnets.", no control that changes anything, and a request made by hand is refused with the same sentence before anything is read or written. The D2 address the Naming form shows is the one Kea holds (127.0.0.1 when the file leaves it out) and is written only when you change it: a save that changed another field leaves the file's `server-ip` as it is.
 
+**What a save writes (7.4.4).** The Naming tab shows one server. A save writes the fields you change to every server that takes changes, and leaves the others as each server has them. A server that has every value already is not restarted. To give two servers one value on purpose where the page shows it already, change the field to another value, save, then change it back and save. If a server's configuration was changed after the page was opened, nothing is written: reload the page.
+
 **What the Naming form refuses (7.4.0).** The D2 port is a whole number from 1 to 65535 (a sign, an underscore or a digit that is not ASCII is refused). The hostname character set is checked in Kea's own dialect, for both families: Kea's regular expressions are POSIX extended ones, not Python's, so a pattern with a `(?` group (`(?i)`, `(?:a)`, a named group, a lookahead), an operator with nothing before it, an unmatched parenthesis, a bracket expression that never closes, a brace that is not a repeat count or a backslash at the end is refused with `hostname-char-set is not a pattern Kea accepts: <construct> is not supported.` (Kea loads such a pattern at the global level, where this form writes it, and then answers no client). Python's own idea of a regular expression is not asked at all: this check is the only one. Kea reads `\d`, `\w` and `\s` as the letters d, w and s, not as classes: such a pattern is saved, with the warning `Kea reads \d, \w and \s as the letters d, w and s. Use [0-9], [A-Za-z0-9_] or a space.`, and the same sentence stands under the field while the file holds one. Turning updates ON over a dhcp-ddns block that holds `max-queue-size` 0 is refused for every server that holds it: the daemon does not start with it, and nothing is written to any server until the line is removed from the file.
 
 **IPv6 (kea-dhcp6).** While IPv6 is on (Settings → Kea), the Naming tab has an IPv4 / IPv6 switch at the top, the same two links the Leases page has; `/ddns?tab=naming&family=v6` is the IPv6 half. It is one page, not two: the IPv6 form reads kea-dhcp6.conf from the active server, shows the same fields (D2 address and port, the naming keys, the qualifying suffix) with kea-dhcp6's own values, and saves to `Dhcp6` only, on every server that takes a change to kea-dhcp6.conf, through the same change set as every IPv6 write (kea-dhcp4.conf and D2's file are not touched). With no such server the form is shown read-only with the sentence that says so. The Status tab gets a second table, dhcp6 → D2, with each server's kea-dhcp6 switch (Enabled, Disabled, or Not read. when Jen could not ask); D2 itself is one daemon for both families, so its zones and TSIG keys on the D2 Configuration tab are shared and do not change, and that tab's reverse-zone hints now include the `ip6.arpa.` zone of each IPv6 subnet you may see whose prefix length is a multiple of 4 (a prefix such as /63 has no single reverse zone and gets no hint). The Health Center, the capabilities row and the Doctor read kea-dhcp6 beside kea-dhcp4: D2 checks run when either sends updates, and the two-writers warning names kea-dhcp6 when it is the one with the hook. When kea-dhcp6 could not be read, the capabilities row names "kea-dhcp4 (kea-dhcp6 could not be read)" and the two D2 checks end with "kea-dhcp6 could not be read.": a daemon that was not asked is never said to be off. Reconcile compares IPv4 records only; while kea-dhcp6 sends updates the page says AAAA records are not compared yet. The Servers must hold the same subnets and pools (a pair or copies): the IPv6 form reads one kea-dhcp6 and writes every server.
@@ -2948,7 +3289,7 @@ zone "0.0.10.in-addr.arpa" {
 
 In Jen's D2 Configuration tab:
 
-1. **TSIG Keys** → Add: name `d2-key`, algorithm `hmac-sha256` (must match what `tsig-keygen` used), paste the same base64 secret. The secret is write-only — Jen never re-displays it after saving, the same way an API key or database password never is.
+1. **TSIG Keys** → Add: name `d2-key`, algorithm `hmac-sha256` (must match what `tsig-keygen` used), paste the same base64 secret. The secret is write-only — Jen never re-displays it after saving, the same way an API key or database password never is. It is written into `kea-dhcp-ddns.conf` in clear text: Kea 3.0 runs that, and Kea 3.2 and later refuses it, so there (and before an upgrade from 3.0) the key is added by hand with its secret in a file: [Credentials in files on the Kea host](#credentials-in-files-on-the-kea-host).
 2. **Forward Domains** → Add: zone `lan.example.com.` (note the trailing dot — Kea's own convention, and Jen requires it), key `d2-key`, DNS servers `10.0.0.1:53` (one `ip[:port]` per line — port defaults to 53 if omitted; an IPv6 server needs brackets around the address, `[2001:db8::53]:53`, since a bare IPv6 address can itself end in a colon plus digits — Jen never guesses which trailing digits are a port).
 3. **Reverse Domains** → Add: zone `0.0.10.in-addr.arpa.`. Jen suggests this name next to the field for any subnet whose CIDR is a classful `/8`, `/16`, or `/24` — a classless `/25`–`/30` subnet needs its own RFC 2317 delegated zone name, which Jen can't safely guess and doesn't attempt to.
 
@@ -3101,13 +3442,34 @@ and registers the new subnets with Jen.
 
 **Every server that takes changes gets the import (7.4.0).** Apply writes the subnets and
 the reservations to every server whose write mode is not Read-only, the same set every
-other change goes to, in one change: each server's own configuration is tested first. Preview
-compares what every server would end with: the client classes, global options,
-option definitions, shared networks, subnets and reservations the file brings or the import
-changes. Where they would differ, or one of them cannot take what the others would, nothing
-is written to any and the preview names each server and what differs; it shows every
-server's own lines and changes. A line says when an object a server has now is replaced by
-the file's. With one server too, reservations kept in Kea's configuration file are checked
+other change goes to, in one change: each server's own configuration is tested first.
+Preview compares what every server would end with, whether or not the file brings it
+(7.4.4): every client class and the order Kea tries them in, every option definition (used
+or not, because Kea does not answer a client whose option does not fit its definition), every
+subnet of each shared network the import touches, the settings and options in force at those
+subnets, and the server-wide settings that decide what a client is given
+(`host-reservation-identifiers`, `echo-client-id`, `decline-probation-period`, whether
+names are sent to D2, and the like). Each configuration is compared as Kea reads it, not as
+it is typed: an option written by its name and the same option written by its code are one
+option, one value written as text and as hex is one value, an IPv6 address in capitals is the same
+address, a class test with more or fewer blanks is one test (the few spellings Jen compares
+as they are written are in `docs/troubleshooting.md`), and a default that Kea writes out is the same as a setting left out.
+Where the servers would differ, or one of them cannot take what the rest would, nothing is
+written to any and the preview names each server and what differs, with both ways out: make
+what is named the same on those servers and preview again, or take a server out of the
+import by setting its Write mode to Read-only (Settings → Kea → Write mode), preview again,
+and bring that server in line afterward. The preview shows every server's own lines and
+changes, and says in one sentence what Jen compared and what it did not. Jen does not
+compare the interface of a subnet or shared network (and a subnet's 4o6-interface); a shared
+network this import does not touch, and a subnet that is neither in such a network nor in
+the file; the reservations of the global level while no compared subnet has
+reservations-global on and no server has early-global-reservations-lookup on; the hook
+libraries; the lease and host databases, so reservations kept in a database; the interfaces, control sockets,
+loggers, server tag, server identifier and data directory; the D2 connection of dhcp-ddns
+apart from enable-updates; multi-threading, dhcp-queue-control, parked-packet-limit,
+expired-leases-processing, sanity-checks, the statistics settings, config-control and
+dhcp4o6-port; comments, and the user-context at the top of the configuration. A line says
+when an object a server has now is replaced by the file's. With one server too, reservations kept in Kea's configuration file are checked
 before anything is written: a file that reserves one client or one address twice is named.
 A server that then refuses the write or does not restart puts the others back. The preview,
 the confirmation and the upload page name the servers. Apply writes only to the servers its

@@ -7,6 +7,8 @@ import copy
 import json
 import re
 
+import pytest
+
 from jen import extensions
 from jen.models import user
 from jen.services import kea_api_config as api
@@ -113,6 +115,27 @@ class TestMY4ARestoreOverTheApiEndsTheNotice:
         with app.test_request_context():
             routes._restore_over_api(server, 1, 5, "dhcp4", {"Dhcp4": {}}, "back")
         assert cs.attention() is None, cs.attention()
+
+
+class TestARestoreOverTheApiSaysWhatItsWriteCouldNotDo:
+    @pytest.mark.parametrize("note", ["", "Kea wrote its file, and Jen could not read it back"])
+    def test_the_note_of_apply_is_shown_after_the_success(self, app, settings, monkeypatch, note):
+        """(Q291, B1-5) Mutation: `if res.get("note"):` of `_restore_over_api` -> `if False:`. The restore stood, and the next change may be refused for what the note says."""
+        from flask import get_flashed_messages
+
+        from jen.models import user as _user
+        from jen.routes import servers as routes
+
+        server = {"id": 1, "name": "kea-a", "api_url": "http://127.0.0.1:9/", "config_transport": "api"}
+        done = {"ok": True, "code": "ok", "sha256": "e" * 64, **({"note": note} if note else {})}
+        monkeypatch.setattr(api, "read", lambda *a, **k: ({"Dhcp4": {}}, "d" * 64))
+        monkeypatch.setattr(kea_host, "test_via_transport", lambda *a, **k: {"ok": True})
+        monkeypatch.setattr(api, "apply", lambda *a, **k: done)
+        monkeypatch.setattr(_user, "audit", lambda *a, **k: None)
+        with app.test_request_context():
+            routes._restore_over_api(server, 1, 5, "dhcp4", {"Dhcp4": {}}, "back")
+            said = get_flashed_messages(with_categories=True)
+        assert said[0][0] == "success" and said[1:] == ([("warning", f"kea-a: {note}.")] if note else [])
 
 
 class TestMY5TheBannersFormSaysWhichDaemon:

@@ -68,6 +68,8 @@
         since this page loaded.
         {% if rev.hash_kind == 'kea' %}This revision was taken from Kea's API, which does not report the bytes of some values: where the file on the host has them, they are kept.{% endif %}
         {% endif %}
+        {# (Q291) no reading of today's can tell what an earlier Jen read #}
+        {% if misread|default("") %}<br>A revision taken before Jen 7.4.4 may not hold what Kea held at {{ misread }}: Jen read a character such as &eacute; otherwise than Kea where the file had it as it is, not as <code>\u00e9</code>. Kea may not start on it.{% endif %}
         {% if is_latest %}<br><strong>This is already the current revision.</strong>{% endif %}
     </p>
     <form method="POST" action="{{ url_for('servers.config_history_restore', server_id=server.id, rev_id=rev.id) }}"

@@ -39,9 +39,11 @@ import json
 import logging
 import os
 import posixpath
+import re
 import shlex
 
 from jen import extensions
+from jen.services import kea_says as __kea_says
 from jen.services.secret_keys import is_secret_key, without_credentials
 from jen.services.text import is_whole
 
@@ -104,6 +106,11 @@ def ca_conf_path_for(server: dict) -> str:
     return posixpath.join(posixpath.dirname(kea4_conf), "kea-ctrl-agent.conf")
 
 
+def kea_text(raw: bytes) -> str:
+    """(Q291) A Kea configuration file's bytes as text, one character for each byte: the helper's `_kea_document` says why, and this is its twin for a host without the helper."""
+    return raw.decode("latin-1")
+
+
 def read_remote_json(ssh, path: str, errors: list | None = None):
     """cat a remote JSON file over SSH and parse it. Returns None if the
     file doesn't exist or isn't valid JSON — never raises, since "the
@@ -121,7 +128,7 @@ def read_remote_json(ssh, path: str, errors: list | None = None):
         # (Q290, QJ) `LC_ALL=C` where the message is read: a translated "No such file or directory" would tell a missing file as one that could not be read
         locale = "" if errors is None else "LC_ALL=C "
         _, stdout, _ = ssh.exec_command(f"{locale}cat {shlex.quote(path)} {redirect}")
-        raw = stdout.read().decode()
+        raw = kea_text(stdout.read())
         if not raw.strip():
             return None
         if errors is not None and raw.startswith("cat: "):
@@ -129,7 +136,7 @@ def read_remote_json(ssh, path: str, errors: list | None = None):
                 errors.append((raw.strip().splitlines() or [""])[0][:300])
             return None
         return json.loads(raw)
-    except ValueError as e:  # not valid JSON (json.JSONDecodeError, or bytes that are not UTF-8)
+    except ValueError as e:  # not valid JSON (json.JSONDecodeError)
         logger.warning(f"read_remote_json({path}): {e}")
         if errors is not None:
             errors.append(f"not valid JSON: {e}")
@@ -420,8 +427,9 @@ def build_new_kea_config(
       tls       (https only) {trust_anchor, cert_file, key_file, cert_required}
     and the config gets a `control-sockets` LIST: the unix socket (still
     needed for kea-shell / some hooks) plus the http/https entry. When
-    None (the `ca` default) the config keeps the singular
-    `control-socket` map exactly as every prior release emitted.
+    None (the `ca` default) the list holds the unix socket alone. (Q291,
+    B2-F9) Until 7.4.3 that was the older singular `control-socket` map,
+    which Kea 3.3 refuses; every Kea 3 takes the list.
     """
     timers = DEFAULT_TIMERS[service]
     with_database = has_lease_database(lease_db)
@@ -472,7 +480,7 @@ def build_new_kea_config(
             ]
         }
     else:
-        control = {"control-socket": {"socket-type": "unix", "socket-name": control_socket_path}}
+        control = {"control-sockets": [{"socket-type": "unix", "socket-name": control_socket_path}]}
 
     section = {
         "interfaces-config": {"interfaces": interfaces},
@@ -499,53 +507,94 @@ def build_new_kea_config(
         return {"Dhcp6": section}
 
 
+#: (Q291) the package that carries each Kea daemon: ISC's name, then the distribution's (the twin of `_KEA_PACKAGES` in `jen-kea-helper`)
+KEA_DAEMON_PACKAGES = {
+    "dhcp4": ("isc-kea-dhcp4", "kea-dhcp4-server"),
+    "dhcp6": ("isc-kea-dhcp6", "kea-dhcp6-server"),
+    "d2": ("isc-kea-dhcp-ddns", "kea-dhcp-ddns-server"),
+}
+_KEA_DAEMON_BINARY = {"dhcp4": "kea-dhcp4", "dhcp6": "kea-dhcp6", "d2": "kea-dhcp-ddns"}
+DPKG_QUERY_FORMAT = (
+    "${Package}\\t${Status}\\t${Version}\\n"  # dpkg-query turns `\t` and `\n` into the characters itself
+)
+_DEB_VERSION_RE = re.compile(r"[0-9][0-9A-Za-z.+~:-]{0,127}")
+
+
+def dpkg_installed(text: str, names) -> dict | None:
+    """(Q291, RX) What "installed" means, in the one place Jen's Python reads dpkg (the twin of `_dpkg_installed` in `jen-kea-helper`, held to the same
+    answers by `tests/vectors/q291_u_dpkg_status.json`). `text` is dpkg-query's answer in `DPKG_QUERY_FORMAT`; the result is `{name: version}` of the
+    packages whose state word is `installed` and whose error word is `ok`, whatever the selection word says (`hold ok installed` is installed). A package
+    removed with its settings kept (`deinstall ok config-files`: `dpkg -s` exits 0 for it), a half installed one and one dpkg does not know are not
+    installed. None when a line is not in that form: an answer that cannot be read is no answer."""
+    out = {}
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        parts = line.split("\t")
+        if len(parts) != 3 or parts[0] not in names:
+            return None
+        words = parts[1].split()
+        if len(words) != 3:
+            return None
+        if words[1] == "ok" and words[2] == "installed":
+            if not _DEB_VERSION_RE.fullmatch(parts[2]):
+                return None
+            out[parts[0]] = parts[2]
+    return out
+
+
+def _dpkg_half_done(text: str, names) -> dict:
+    """`{name: "<dpkg's three status words>"}` for the packages dpkg holds in a state between installed and removed (unpacked, half-configured, ...)."""
+    out = {}
+    for line in text.splitlines():
+        parts = line.split("\t")
+        if len(parts) == 3 and parts[0] in names:
+            words = parts[1].split()
+            if len(words) == 3 and words[2] not in ("installed", "not-installed", "config-files"):
+                out[parts[0]] = parts[1]
+    return out
+
+
 def detect_installed_kea_services(ssh) -> dict:
-    """
-    Check whether the kea-dhcp4/kea-dhcp6 binaries actually exist on
-    this server — for both protocols, not just whichever one triggered
-    the check, since a user fixing one is likely to want to know about
-    the other too. Returns {"dhcp4": bool, "dhcp6": bool}.
+    """Is each Kea daemon on this host? `{"dhcp4": {...}, "dhcp6": {...}, "d2": {...}}`, each
+    `{"state": "there" | "missing" | "unknown", "package": str, "version": str, "note": str, "why": str}`. Asked as Jen's SSH user: no root, no helper.
 
-    v5.1.21 — this used to run `which kea-dhcp4 kea-dhcp6`, which
-    searches $PATH. Paramiko's exec_command() runs a non-interactive,
-    non-login shell by default, and depending on the target's sshd/PAM
-    configuration that session's $PATH can easily exclude /usr/sbin —
-    exactly where the official kea-dhcp4-server/kea-dhcp6-server .deb
-    packages install these binaries (standard Debian policy for
-    system-administration daemons). The practical result: a server
-    where Kea is genuinely installed and running — Control Agent
-    reachable, actually serving DHCP — got reported as "not installed"
-    here, because `which` was searching a PATH that never included the
-    directory the binary actually lives in. The existing test suite
-    never caught this because it only exercised the function's output
-    PARSING against a canned stdout string, never the real command's
-    actual PATH-dependent behavior against a live, restricted SSH
-    session — a genuine blind spot, not something the old tests were
-    wrong about for what they checked.
-
-    Now checks `command -v` (same PATH-based search as before, kept as
-    the first, cheapest check — still catches non-standard install
-    locations someone added to their own PATH) OR'd with explicit
-    `test -x` checks against the two standard install directories
-    (/usr/sbin, the actual real-world location; /usr/local/sbin, for a
-    build-from-source install), so a restricted non-login PATH can no
-    longer produce a false "not installed" for a binary that
-    demonstrably exists and is genuinely running. `which` exiting
-    non-zero (not found) is the expected, common case for a protocol
-    not yet installed — never raises for that; only a genuine SSH/
-    connection failure propagates to the caller.
-    """
-    result = {"dhcp4": False, "dhcp6": False}
+    (Q291, RK and RX) Two questions in one round trip. (1) Is the daemon's file on the host: on `$PATH` (`command -v`), or in `/usr/sbin`, `/usr/bin` or
+    `/usr/local/sbin`. The look is `test -e`, never `test -x`: ISC's packages install `/usr/sbin/kea-dhcp4` as `_kea:_kea` mode 0750, which Jen's SSH user
+    may see and may not run, and on Ubuntu 24.04 and 26.04 the shell's `command -v` does not report it either, so the earlier `-x` look read an installed
+    and running Kea as missing (v5.1.21 added the fixed directories because a non-login `$PATH` often lacks `/usr/sbin`). That file is the answer: "there"
+    when it is found, "missing" when the host said it is not, "unknown" when the host said neither - never "missing" for an answer that did not come.
+    (2) What dpkg says of the packages that carry the daemons (`dpkg_installed`): the installed one's name and version are shown beside the answer, and a
+    package dpkg holds half installed is noted. A host with no dpkg, or a Kea that no package put there, has an answer all the same."""
+    names = [name for pair in KEA_DAEMON_PACKAGES.values() for name in pair]
     cmd = (
-        "for f in kea-dhcp4 kea-dhcp6; do "
-        'if command -v "$f" >/dev/null 2>&1 || '
-        '[ -x "/usr/sbin/$f" ] || [ -x "/usr/local/sbin/$f" ]; then '
-        'echo "${f}:FOUND"; else echo "${f}:MISSING"; fi; done'
+        "for f in kea-dhcp4 kea-dhcp6 kea-dhcp-ddns; do "
+        'if command -v "$f" >/dev/null 2>&1 || [ -e "/usr/sbin/$f" ] || [ -e "/usr/bin/$f" ] || [ -e "/usr/local/sbin/$f" ]; then '
+        'echo "${f}:FOUND"; else echo "${f}:MISSING"; fi; done; '
+        f"echo dpkg:begin; LC_ALL=C dpkg-query -W -f '{DPKG_QUERY_FORMAT}' {' '.join(names)} 2>/dev/null; echo dpkg:end"
     )
     _, stdout, _ = ssh.exec_command(cmd)
-    out = stdout.read().decode()
-    result["dhcp4"] = "kea-dhcp4:FOUND" in out
-    result["dhcp6"] = "kea-dhcp6:FOUND" in out
+    out = stdout.read().decode("utf-8", "replace")
+    looked, _sep, rest = out.partition("dpkg:begin\n")
+    answers = set(looked.splitlines())
+    dpkg_text = rest.partition("dpkg:end")[0]
+    installed = dpkg_installed(dpkg_text, names) or {}
+    half_done = _dpkg_half_done(dpkg_text, names)
+    result = {}
+    for service, binary in _KEA_DAEMON_BINARY.items():
+        entry = {"state": "unknown", "package": "", "version": "", "note": "", "why": ""}
+        if f"{binary}:FOUND" in answers:
+            entry["state"] = "there"
+        elif f"{binary}:MISSING" in answers:
+            entry["state"] = "missing"
+        else:
+            entry["why"] = "the host did not answer the question"
+        for name in KEA_DAEMON_PACKAGES[service]:
+            if name in installed:
+                entry["package"], entry["version"] = name, installed[name]
+            elif name in half_done:
+                entry["note"] = f"dpkg holds {name} in the state '{half_done[name]}': it is not fully installed"
+        result[service] = entry
     return result
 
 
@@ -627,7 +676,9 @@ for _p, _kind in {list(tls_paths)!r}:
         )
 
     return f"""
-import json, sys, shutil, subprocess, os, tempfile
+import json, re, sys, shutil, subprocess, os, tempfile
+
+{__kea_says.source()}
 
 path = {repr(kea_conf_path)}
 cfg = json.loads({config_json!r})
@@ -638,7 +689,7 @@ with os.fdopen(fd, 'w') as f:
 
 {exists_check}{tls_check}
 try:
-    result = subprocess.run(['{kea_binary}', '-t', tmp], capture_output=True, text=True)
+    result = subprocess.run(['{kea_binary}', '-t', tmp], capture_output=True, encoding='utf-8', errors='replace')
 except FileNotFoundError:
     os.unlink(tmp)
     print('missingbinary:{kea_binary}')
@@ -647,8 +698,9 @@ combined = result.stdout + result.stderr
 
 if result.returncode != 0 or 'ERROR' in combined:
     os.unlink(tmp)
-    error_lines = [l for l in combined.splitlines() if 'ERROR' in l or 'Error' in l]
-    print('testerror:' + ' | '.join(error_lines[:3]))
+    lines = [l.strip() for l in without_values(combined, cfg).splitlines() if l.strip()]
+    error_lines = [l for l in lines if 'ERROR' in l or 'Error' in l][:3] or [' | '.join(lines[-5:])[-600:] or 'it ended with exit code ' + str(result.returncode) + ' and said nothing']
+    print('testerror:' + ' | '.join(error_lines))
     sys.exit(1)
 
 {on_pass}

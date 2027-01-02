@@ -485,7 +485,7 @@ def discover() -> dict:
     proposed = {}
     for sid, cidr in sorted(live_subnets.items()):
         existing = known.get(sid)
-        name = existing["name"] if existing and existing["cidr"] == cidr else f"Subnet{sid}"
+        name = existing["name"] if existing and _same_network(existing["cidr"], cidr) else f"Subnet{sid}"
         proposed[sid] = {"name": name, "cidr": cidr}
     orphaned = {sid: info for sid, info in known.items() if sid not in live_subnets}
 

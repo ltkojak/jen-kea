@@ -164,6 +164,12 @@ class Host:
         )  # `log_on_ask=(n, [lines])`: the lines are appended when the n-th question is asked
         self.clock = 0.0  # the fake wall clock: `_sleep` advances it and `_monotonic` reads it, so every wait of the helper is measured in time, not in sleeps
         self.loaded = None
+        # build 28 (Q291): what `status-get` answers. `commit` is Kea's own number of its last commit (`uptime - reload`): a reload or a restart that takes gives it a new one. A test may
+        # set `numbers` to answer something else, and `after_status` runs once a `status-get` is answered (another program that acts right then)
+        self.commit, self.numbers, self.after_status, self.commands = 100, None, None, []
+        # and the time of the statistic Kea sets at every commit (`statistic-get`): `commit_id` is another one after each, in the same second too. `stat_reply` answers something else, and
+        # `before_stat` runs just before it is answered
+        self.commit_id, self.stat_reply, self.before_stat, self.stat_asked = 0, None, None, []
         self.pid_after_restart = None
         self.kea_test = (True, {"ok": True})
         monkeypatch.setattr(helper, "_STATE_DIR", str(self.state_dir))
@@ -232,7 +238,21 @@ class Host:
             return value.pop(0) if len(value) > 1 else value[0]
         return value
 
-    def _ask(self, spec, command):
+    def another_program_sets(self, cfg=None, seconds=0, *lines):
+        """Another program's `config-set`: one more commit (in the same second with 0) and one more completion line, or `lines` instead of it."""
+        self.commit += seconds
+        self.commit_id += 1
+        self._append(*(lines or (self.completion(),)))
+        if cfg is not None:
+            self.daemon_runs(cfg)
+
+    def completion(self):
+        return f"2026-10-10 12:00:00.090 INFO  [{self.f.logger}.{self.service}/1] {self.f.prefix}_CONFIG_COMPLETE {self.f.word} server has completed configuration"
+
+    def stat_time(self):
+        return f"2026-10-10 12:00:00.{self.commit_id:06d}"
+
+    def _ask(self, spec, command, arguments=None):
         """What the daemon's own control socket answers (in-process: the transport has its own tests, with real sockets)."""
         self.asks += 1
         if self.log_on_ask is not None and self.asks == self.log_on_ask[0]:
@@ -245,6 +265,23 @@ class Host:
             return None
         if mode not in ("answers", "at-debug"):
             return None
+        self.commands.append(command)
+        if command == "status-get":
+            said = {"pid": self.main_pid, "uptime": 3600, "reload": 3600 - self.commit}
+            reply = {"result": 0, "arguments": said} if self.numbers is None else self.numbers
+            if self.after_status is not None:
+                self.after_status()
+            return reply
+        if command == "statistic-get":
+            self.stat_asked.append(arguments["name"])
+            if self.before_stat is not None:
+                self.before_stat()
+            if self.stat_reply is not None:
+                return self.stat_reply
+            return {
+                "result": 0,
+                "arguments": {arguments["name"]: [[90, self.stat_time()], [80, "2026-10-09 01:00:00.5"]]},
+            }
         if command != "config-get":
             return {"result": 1, "text": "unsupported"}
         source = _config(service=self.service) if mode == "at-debug" else self.loaded
@@ -263,6 +300,8 @@ class Host:
         started = f"2026-10-10 12:00:00.001 INFO  {tag} {pre}_DYNAMIC_RECONFIGURATION initiate server reconfiguration using file: x"
         if self.reload_mode in ("success", "applied_hidden"):
             self.loaded = copy.deepcopy(self._file_config())
+            self.commit += 100
+            self.commit_id += 1
         if self.reload_mode == "success":
             self._append(
                 started,
@@ -682,6 +721,10 @@ class TestDisarm:
         host.write_config(_config())
         host.arm()
         reply = host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
+        said = reply.pop("commit")
+        assert said == host.state()["commit"] and said["author"] is False and "stat" not in said, (
+            "the level of this file hides Kea's completion line (`TestTheReloadIsNamedByTheOneWhoMadeIt`)"
+        )
         assert reply == {
             "ok": True,
             "restored": True,
@@ -689,7 +732,7 @@ class TestDisarm:
             "signalled": True,
             "detail": "",
             "helper_version": 7,
-            "helper_build": 27,
+            "helper_build": 28,
         }
         assert host.config() == _config(at_debug=False, marker=False)
         assert host.signals and host.signals[0][0] == 4242
@@ -875,7 +918,7 @@ class TestSelfRestore:
             "restored": [],
             "failed": [],
             "helper_version": 7,
-            "helper_build": 27,
+            "helper_build": 28,
         }
 
     def test_a_state_file_the_helper_did_not_write_is_reported_and_never_acted_on(self, host):
@@ -934,7 +977,7 @@ class TestTheContract:
     def test_the_ops_are_registered_and_the_build_is_18(self, helper):
         for name in ("investigation-arm", "investigation-disarm", "investigation-status", "investigation-timer"):
             assert name in helper._OPS
-        assert helper.HELPER_BUILD == 27 and helper.HELPER_VERSION == 7
+        assert helper.HELPER_BUILD == 28 and helper.HELPER_VERSION == 7
 
     def test_there_is_still_no_sudoers_change(self):
         # (Q213) Jen's own box has no sudoers file at all now; the timer still runs the helper as root without sudo
@@ -1129,6 +1172,368 @@ class TestARestoreIsDoneWhenTheDaemonSaysSo:
             assert gone not in section, gone
 
 
+class TestTheReloadIsNamedByTheOneWhoMadeIt:
+    """Build 28 (Q291, the real-Kea gate's H1). Jen records the reload that ended a session, and read which commit it was itself, over SSH and seconds later: another program's commit in
+    between was recorded as the reload, and an option value it had brought was erased by Jen's next change. The helper, which sent the SIGHUP, asks at once and says so."""
+
+    #: the numbers and the statistic, in this order, after the proof and before the last look
+    QUESTIONS = ("status-get", "statistic-get", "config-get")
+
+    def _file(self, host, severity="INFO", extra=(), outputs=None, **section):
+        """A file whose level lets Kea write its completion line, with two subnets of its own and one in a shared network."""
+        cfg = _config()
+        cfg[FAM.section][FAM.subnets] = [{"id": 9}, {"id": 4}]
+        cfg[FAM.section]["shared-networks"] = [{"name": "n", FAM.subnets: [{"id": 3}]}]
+        cfg[FAM.section].update(section)
+        loggers = cfg[FAM.section]["loggers"]
+        loggers[0]["output-options"] = outputs or [{"output": str(host.log)}]
+        loggers += extra
+        return cfg, {"severity": severity, "debuglevel": 0}
+
+    def _armed(self, host, **file):
+        cfg, restore = self._file(host, **file)
+        cfg[FAM.section]["loggers"][0]["user-context"]["jen-investigation"]["restore"] = restore
+        host.write_config(cfg)
+        host.arm(restore=restore)
+
+    @property
+    def name(self):
+        return f"subnet[3].{'total-addresses' if FAM.service == 'dhcp4' else 'total-nas'}"
+
+    def _disarm(self, host):
+        return host.op("investigation-disarm", {"service": FAM.service, "path": str(host.conf)})
+
+    def _status(self, host):
+        return host.op("investigation-status", {"service": FAM.service})
+
+    def _nothing_named(self, host, reply, how="reload"):
+        assert reply["ok"] and reply["how"] == how and host.state()["restored_at"], "the restore is done all the same"
+        assert "commit" not in reply and "commit" not in host.state() and "commit" not in self._status(host)
+
+    def _whose_is_not_known(self, host, reply):
+        """(E11) The reload is this helper's and nobody can say it was the only configuration Kea took: Kea's numbers, and no statistic a caller could take for the reload's."""
+        assert reply["ok"] and reply["how"] == "reload" and host.state()["restored_at"], (
+            "the restore is done all the same"
+        )
+        said = reply["commit"]
+        assert said == {**{k: said[k] for k in ("pid", "uptime", "reload", "now")}, "author": False}
+        assert said["pid"] == 4242 and host.state()["commit"] == said == self._status(host)["commit"]
+
+    def _named_or_not(self, host, reply, named):
+        if named:
+            assert reply["ok"] and set(reply["commit"]) == {"pid", "uptime", "reload", "now", "stat"}
+        else:
+            self._whose_is_not_known(host, reply)
+
+    def test_the_commit_is_asked_right_after_the_proof_and_answered_everywhere(self, host):
+        self._armed(host)
+        before = int(time.time())
+        reply = self._disarm(host)
+        said = reply["commit"]
+        stat = {"name": self.name, "time": host.stat_time()}
+        assert said == {"pid": 4242, "uptime": 3600, "reload": 3400, "now": said["now"], "stat": stat}
+        assert host.stat_asked == [self.name], "the lowest subnet of the FILE, a shared network's among them"
+        assert before <= said["now"] <= int(time.time())
+        # the first `config-get` finds the daemon at DEBUG (a signal is due), the second is the proof; then the questions, in their order
+        assert host.commands == ["config-get", "config-get", *self.QUESTIONS]
+        assert host.state()["commit"] == said and self._status(host)["commit"] == said
+        again = self._disarm(host)
+        assert again["detail"] == "already restored" and again["commit"] == said
+
+    def test_the_hosts_own_timer_names_it_too(self, host):
+        self._armed(host)
+        host.now = NOW + timedelta(minutes=6)
+        assert host.tick()["ok"]
+        said = host.state()["commit"]
+        assert (said["pid"], said["uptime"] - said["reload"]) == (4242, 200)
+        assert self._status(host)["commit"] == said and self._disarm(host)["commit"] == said
+
+    def test_the_clock_is_read_before_the_question(self, host, helper, monkeypatch):
+        """As in `config-loaded`: the second Kea started is then never put too late."""
+        self._armed(host)
+        moments = iter([5000.9, 9999.0, 9999.0, 9999.0])
+        real = helper._ask_daemon
+
+        def ask(spec, command, *a):
+            if command == "status-get":
+                next(moments)  # the question takes until later
+            return real(spec, command, *a)
+
+        class Clock:
+            sleep, monotonic = time.sleep, time.monotonic
+
+            @staticmethod
+            def time():
+                return next(moments)
+
+        monkeypatch.setattr(helper, "_ask_daemon", ask)
+        monkeypatch.setattr(helper, "time", Clock)
+        assert self._disarm(host)["commit"]["now"] == 5000
+
+    @pytest.mark.parametrize("changed", ["the-level", "the-marker"])
+    def test_a_logger_somebody_changed_in_between_names_nothing(self, host, changed):
+        """The last question: another program has given the daemon something else since. Its commit may be the one the number names."""
+        self._armed(host)
+
+        def changes():
+            cfg = copy.deepcopy(host.loaded)
+            logger = cfg[FAM.section]["loggers"][0]
+            if changed == "the-level":
+                logger["severity"] = "ERROR"
+            else:
+                logger["user-context"] = {"jen-investigation": {"until": "2099-01-01T00:00:00+00:00"}}
+            host.daemon_runs(cfg)
+
+        host.after_status = changes
+        self._nothing_named(host, self._disarm(host))
+
+    def test_a_daemon_that_goes_silent_after_the_proof_names_nothing(self, host):
+        self._armed(host)
+        host.socket_mode = ["answers", "answers", "silent"]
+        self._nothing_named(host, self._disarm(host))
+
+    @pytest.mark.parametrize("answered", [3, 4])
+    def test_and_so_does_one_silent_at_a_later_question(self, host, answered):
+        self._armed(host)
+        host.socket_mode = ["answers"] * answered + ["silent"]
+        self._nothing_named(host, self._disarm(host))
+        assert host.commands[2:] == list(self.QUESTIONS[: answered - 2])
+
+    @pytest.mark.parametrize("when", ["before-the-numbers", "after-the-numbers", "before-the-signal"])
+    @pytest.mark.parametrize("seconds", [0, 1])
+    def test_a_second_configuration_names_nothing_whichever_came_last(self, host, when, seconds):
+        """The gate's H1 below the second: the numbers and the logger are the reload's own, and only the log says there were two."""
+        self._armed(host)
+        act = lambda: host.another_program_sets(seconds=seconds)  # noqa: E731
+        if when == "before-the-signal":
+            kill = os.kill
+            with pytest.MonkeyPatch.context() as mp:
+                mp.setattr(os, "kill", lambda *a: (act(), kill(*a)))
+                return self._whose_is_not_known(host, self._disarm(host))
+        if when == "before-the-numbers":
+            host.log_on_ask = (3, [host.completion()])
+            host.commit += seconds
+        else:
+            host.before_stat = act
+        self._whose_is_not_known(host, self._disarm(host))
+
+    def test_the_log_is_counted_after_the_statistic_is_read(self, host):
+        """The identity first, then the count: a commit in between is in the count, and one after the count is not in the identity."""
+        self._armed(host)
+        order, real = [], host.helper._LogCursor.completions
+        host.before_stat = lambda: order.append("statistic")
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(host.helper._LogCursor, "completions", lambda *a: order.append("count") or real(*a))
+            assert "stat" in self._disarm(host)["commit"]
+        assert order == ["statistic", "count"]
+
+    def test_a_configuration_that_hides_its_own_line_names_nothing(self, host):
+        """Kea writes the completion line through the loggers of the configuration that is COMING: another program's can silence it, and then the log has one line and the daemon two commits."""
+        self._armed(host)
+        hiding = {"name": f"{FAM.logger}.{FAM.service}", "severity": "WARN"}
+
+        def set_silently():
+            cfg = copy.deepcopy(host.loaded)
+            cfg[FAM.section]["loggers"].append(hiding)
+            host.another_program_sets(cfg, 0, "an unrelated line")
+
+        host.after_status = set_silently
+        self._whose_is_not_known(host, self._disarm(host))
+
+    @pytest.mark.parametrize(
+        "line,named",
+        [
+            ("SUBNET_CMDS_SUBNET_UPDATE successfully updated subnet 10.3.0.0/24 having id 3", False),
+            ("SUBNET_CMDS_NETWORK_ADD successfully added shared network n", False),
+            ("SUBNET_CMDS_INIT_OK loading Subnet Commands hooks library successful", True),
+        ],
+    )
+    def test_a_subnet_command_of_keas_names_nothing(self, host, line, named):
+        """It changes what runs and sets the statistics again, with no commit. The library's own start line is written at every reload."""
+        self._armed(host)
+        host.after_status = lambda: host._append(
+            f"2026-10-10 12:00:00.1 INFO [{FAM.logger}.subnet-cmds-hooks/1] {line}"
+        )
+        reply = self._disarm(host)
+        self._named_or_not(host, reply, named)
+
+    @pytest.mark.parametrize(
+        "severity,named", [("INFO", True), ("WARN", False), ("ERROR", False), ("NONE", False), ("DEBUG", True)]
+    )
+    def test_a_level_that_hides_the_completion_line_names_nothing(self, host, severity, named):
+        self._armed(host, severity=severity)
+        reply = self._disarm(host)
+        self._named_or_not(host, reply, named)
+        assert ("statistic-get" in host.commands) is named, "nothing is asked where nothing could be named"
+
+    @pytest.mark.parametrize(
+        "extra,named",
+        [
+            ({"severity": "WARN"}, False),
+            ({"severity": "INFO"}, True),
+            ({}, True),
+            ({"severity": "INFO", "output-options": [{"output": "syslog"}]}, False),
+        ],
+    )
+    def test_the_logger_that_writes_the_line_is_the_one_that_is_judged(self, host, extra, named):
+        self._armed(host, extra=[dict(extra, name=f"{FAM.logger}.{FAM.service}")])
+        reply = self._disarm(host)
+        self._named_or_not(host, reply, named)
+
+    @pytest.mark.parametrize("flush", [True, False])
+    def test_an_output_that_is_not_flushed_at_once_names_nothing(self, host, flush):
+        self._armed(host, outputs=[{"output": str(host.log), "flush": flush}])
+        reply = self._disarm(host)
+        self._named_or_not(host, reply, flush)
+
+    @pytest.mark.parametrize("how", ["rotated-once", "rotated-twice", "truncated", "gone", "half-a-line"])
+    def test_a_log_that_may_have_lost_a_line_names_nothing(self, host, how):
+        """The reload's own line is in the part that is gone and another program's is in the part that is left: exactly one line can be read, and it is the wrong one."""
+        self._armed(host)
+        host.log_flood(5000)
+        its_own = host.completion() + "\n"
+
+        def happens():
+            if how == "rotated-once":
+                host.log_rotate()
+            elif how == "rotated-twice":
+                host.log_rotate()
+                host.log_rotate(then=its_own)
+            elif how == "truncated":
+                host.log_rotate(rename=False, then=its_own)
+            elif how == "gone":
+                os.unlink(host.log)
+                host._append(host.completion())
+            else:
+                with open(host.log, "a", encoding="utf-8") as f:
+                    f.write("2026-10-10 12:00:00.1 INFO half of a li")
+
+        host.after_status = happens
+        reply = self._disarm(host)
+        self._named_or_not(host, reply, how == "rotated-once")
+
+    def test_a_file_with_no_subnet_names_nothing(self, host):
+        self._armed(host, **{FAM.subnets: [], "shared-networks": []})
+        self._whose_is_not_known(host, self._disarm(host))
+
+    @pytest.mark.parametrize(
+        "samples", [None, [], {}, [[90]], [[90, 5]], [[90, "soon"]], [["2026-10-10 12:00:00.000001"]], "x"]
+    )
+    def test_an_answer_without_the_statistics_time_names_nothing(self, host, samples):
+        self._armed(host)
+        host.stat_reply = {"result": 0, "arguments": {} if samples is None else {self.name: samples}}
+        self._whose_is_not_known(host, self._disarm(host))
+
+    @pytest.mark.parametrize(
+        "reply", [{"result": 1}, {"result": False}, {"result": 0, "arguments": None}, {"result": 0, "arguments": []}]
+    )
+    def test_and_neither_does_a_refusal(self, host, reply):
+        self._armed(host)
+        host.stat_reply = {"arguments": {self.name: [[90, host.stat_time()]]}, **reply}
+        self._whose_is_not_known(host, self._disarm(host))
+
+    def test_a_log_with_no_completion_line_names_nothing(self, host):
+        """The daemon runs the file, and the line that says so is not in the log the host reads: nobody can say how many there were."""
+        self._armed(host)
+        host.reload_mode = "applied_hidden"
+        self._whose_is_not_known(host, self._disarm(host))
+        assert host.commands[2:] == list(self.QUESTIONS)
+
+    @pytest.mark.parametrize(
+        "numbers",
+        [
+            {"result": 1, "text": "no", "arguments": {"pid": 1, "uptime": 5, "reload": 5}},
+            {"result": False, "arguments": {"pid": 1, "uptime": 5, "reload": 5}},
+            {"result": 0},
+            {"result": 0, "arguments": []},
+            {"result": 0, "arguments": {"pid": 1, "uptime": 5}},
+            {"result": 0, "arguments": {"pid": 1, "uptime": 5, "reload": -1}},
+            {"result": 0, "arguments": {"pid": True, "uptime": 5, "reload": 5}},
+            {"result": 0, "arguments": {"pid": 1, "uptime": "5", "reload": 5}},
+        ],
+    )
+    def test_an_answer_without_the_numbers_names_nothing(self, host, numbers):
+        self._armed(host)
+        host.numbers = numbers
+        self._nothing_named(host, self._disarm(host))
+
+    def test_evidence_from_the_log_names_nothing(self, host):
+        """No control socket: Kea's own completion line proves the reload, and nobody can ask which commit it was."""
+        self._armed(host)
+        host.socket_mode = "absent"
+        self._nothing_named(host, self._disarm(host))
+        assert host.state()["evidence"] == "log"
+
+    def test_a_restart_names_nothing(self, host):
+        self._armed(host)
+        host.reload_mode = "silent"
+        reply = self._disarm(host)
+        self._nothing_named(host, reply, how="restart")
+        assert host.state()["evidence"] == "config-get" and "status-get" not in host.commands
+
+    def test_a_daemon_that_ran_the_file_already_names_nothing(self, host):
+        """No signal was sent: somebody else made the daemon take the file, and nobody knows with which commit."""
+        cfg, restore = self._file(host)
+        entry = cfg[FAM.section]["loggers"][0]
+        entry.update(restore)
+        del entry["user-context"]
+        host.write_config(cfg)
+        host.arm(restore=restore)
+        reply = self._disarm(host)
+        assert reply["signalled"] is False and host.signals == []
+        self._nothing_named(host, reply)
+        assert "status-get" not in host.commands
+
+    def test_a_second_restore_of_the_record_does_not_keep_the_first_ones_number(self, host):
+        """Build 19's second look: the marker came back into the daemon after the restore, and the restore that follows is another reload, or a restart that names none."""
+        self._armed(host)
+        host.now = NOW + timedelta(minutes=6)
+        host.tick()
+        first = host.state()["commit"]
+        stray = _config()
+        logger = stray[FAM.section]["loggers"][0]
+        logger["user-context"]["jen-investigation"]["until"] = host.state()["until"]
+        host.daemon_runs(stray)
+        host.tick()
+        second = host.state()["commit"]
+        assert second["uptime"] - second["reload"] == first["uptime"] - first["reload"] + 100
+        host.daemon_runs(stray)
+        host.reload_mode = "silent"
+        host.tick()
+        assert host.state()["how"] == "restart" and "commit" not in host.state()
+
+    @pytest.mark.parametrize(
+        "bad", ["x", {}, {"pid": 1}, {"pid": 1, "uptime": 2, "reload": -3, "now": 4}, 7, "no-stat", "bad-time"]
+    )
+    def test_a_commit_of_another_shape_in_the_record_is_not_shown_and_the_record_stays_good(self, host, bad):
+        self._armed(host)
+        good = self._disarm(host)["commit"]
+        if bad == "no-stat":
+            bad = {k: v for k, v in good.items() if k != "stat"}
+        elif bad == "bad-time":
+            bad = dict(good, stat={"name": self.name, "time": "soon"})
+        path = host.state_dir / FAM.state_file
+        state = dict(host.state(), commit=bad)
+        path.write_text(json.dumps(state), encoding="utf-8")
+        shown = self._status(host)
+        assert shown["ok"] and shown["restored_at"] == state["restored_at"] and "commit" not in shown
+
+    @pytest.mark.parametrize("author", [True, None, 0, "no", False])
+    def test_a_commit_of_nobodys_is_shown_only_where_it_says_so(self, host, author):
+        self._armed(host)
+        good = {k: v for k, v in self._disarm(host)["commit"].items() if k != "stat"}
+        path = host.state_dir / FAM.state_file
+        path.write_text(json.dumps(dict(host.state(), commit=dict(good, author=author, more=1))), encoding="utf-8")
+        assert self._status(host).get("commit") == (dict(good, author=False) if author is False else None)
+
+    def test_an_open_session_shows_no_commit(self, host):
+        self._armed(host)
+        path = host.state_dir / FAM.state_file
+        said = {"pid": 1, "uptime": 2, "reload": 1, "now": 4, "stat": {"name": self.name, "time": host.stat_time()}}
+        path.write_text(json.dumps(dict(host.state(), commit=said)), encoding="utf-8")
+        assert self._status(host)["armed"] is True and "commit" not in self._status(host)
+
+
 class TestOneAnswerAboutTheStateFile:
     """v5.68.0-beta.31 (Q168, INV-009): an existing state file that cannot be trusted is never "no session". Arm, disarm, status and the tick give ONE answer."""
 
@@ -1288,6 +1693,45 @@ class TestTheLogIsFollowedNotAssumed:
         host.log_rotate(rename=True, then="a fresh line\n")
         lines = cursor.new_lines()
         assert self.OK in lines and "a fresh line" in lines
+
+    @staticmethod
+    def _complete():
+        return f"2026-12-31 12:00:00.095 INFO  [{FAM.logger}.{FAM.service}/1] {FAM.prefix}_CONFIG_COMPLETE {FAM.prefix.lower()} server has completed configuration"
+
+    @pytest.mark.parametrize("log", ["whole", "rotated", "rotated-twice", "dot-1-unreadable", "cut"])
+    def test_completions_are_counted_only_where_no_line_can_have_been_missed(self, host, monkeypatch, log):
+        """(Q291, the reader's R37 and R38) The count signs a reload as the Kea host's own. A completion another program caused, in a file the helper did not read, must not read as "there was one":
+        rotated once the old file is `.1` and is read to its end; rotated twice it is `.2`, and an unreadable `.1` says nothing."""
+        host.log_flood(2000)
+        cursor, ids = self._cursor(host), (f"{FAM.prefix}_CONFIG_COMPLETE",)
+        host._append(self._complete())  # another program's: it is what must not be missed
+        if log == "cut":
+            host.log_rotate(rename=False, then=self._complete() + "\n")
+        elif log != "whole":
+            host.log_rotate(rename=True, then=self._complete() + "\n")
+        if log == "rotated-twice":
+            os.replace(str(host.log) + ".1", str(host.log) + ".2")
+            os.replace(host.log, str(host.log) + ".1")
+            host.log.write_text(self._complete() + "\n", encoding="utf-8")
+        if log == "dot-1-unreadable":
+            real = host.helper._LogCursor._read
+            monkeypatch.setattr(
+                host.helper._LogCursor,
+                "_read",
+                lambda self, path, start: (None, 0) if path.endswith(".1") else real(self, path, start),
+            )
+        assert cursor.completions(ids) == {"whole": 1, "rotated": 2}.get(log)
+
+    @pytest.mark.parametrize("name", ["", ".service"], ids=["root", "its-own-logger"])
+    @pytest.mark.parametrize("twice", [True, False], ids=["twice", "control-once"])
+    def test_two_loggers_of_one_name_say_nothing_of_where_the_line_goes(self, host, name, twice):
+        """(Q291, the reader's R34) Kea 3.0.5, 3.2.1 and 3.3.4 take two entries of one name, `-t` and start, and write the completion line by the FIRST of two entries of the root logger and by the
+        LAST of two of the logger's own (measured, both daemons): no count of either file may sign a reload."""
+        h, path = host.helper, str(host.log)
+        entry = {"severity": "INFO", "output-options": [{"output": path}]}
+        named = {**entry, "name": FAM.logger + name.replace("service", FAM.service)}
+        section = {"loggers": [{**entry, "name": FAM.logger}, *([named] if name else []), *([named] if twice else [])]}
+        assert h._completions_are_written(FAM.service, h._loggers_of(section), path) is not twice
 
     def test_two_mebibytes_of_noise_before_the_one_line_that_matters(self, host):
         cursor = self._cursor(host)
@@ -3016,7 +3460,7 @@ class TestTwoDaemonsOnOneHost:
             assert host.config() == RESTORED[service] and state["restored_at"] and state["evidence"] == "config-get", (
                 service
             )
-            assert state["verified_by_build"] == 27 and host.signals == [(host.main_pid, pair.helper._SIGHUP)]
+            assert state["verified_by_build"] == 28 and host.signals == [(host.main_pid, pair.helper._SIGHUP)]
 
     @EACH_WAY
     def test_a_restore_that_fails_for_one_is_not_the_failure_of_the_next(self, pair, first, second):
@@ -3207,7 +3651,7 @@ class TestARecordBelongsToTheDaemonItsFileNameSays:
             "ok": False,
             "error": "not-allowed",
             "helper_version": 7,
-            "helper_build": 27,
+            "helper_build": 28,
         }
         assert (
             pair.op("investigation-disarm", {"service": "dhcp6", "path": str(pair.h4.conf)})["error"] == "not-allowed"
@@ -3252,7 +3696,7 @@ class TestBuild24AddsNoOpNoUnitAndNoDaemonNameOutsideItsTables:
         )
 
     def test_there_are_eighteen_ops_and_two_state_files(self, helper):
-        assert len(helper._OPS) == 18 and helper.HELPER_BUILD == 27
+        assert len(helper._OPS) == 18 and helper.HELPER_BUILD == 28
         assert (
             sorted(helper._INV_SECTIONS) == sorted(helper._INV_LOGGERS) == sorted(helper._INV_IDS) == ["dhcp4", "dhcp6"]
         )
@@ -3671,7 +4115,7 @@ class TestADaemonThatIsNotRunningIsLeftStopped:
         assert self._started(host) == [] and host.signals == [] and host.asks == 0
         state = host.state()
         assert (state["how"], state["evidence"], state["unit_state"]) == ("nothing", "not-running", unit_state)
-        assert state["restored_at"] and state["signalled"] is False and state["verified_by_build"] == 27
+        assert state["restored_at"] and state["signalled"] is False and state["verified_by_build"] == 28
         assert state.get("restarts", 0) == 0, "the one restart was not spent"
         status = host.op("investigation-status", {"service": host.service})
         assert status["ok"] is True and status["armed"] is False

@@ -94,7 +94,10 @@ class TestWhatTheInstallerAsksApt:
         return calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
 
     def test_with_no_client_of_either_kind_it_asks_for_the_client_and_may_remove_nothing(self, tmp_path):
-        assert self._asked(tmp_path, []) == ["install -y --no-remove default-mysql-client-core"]
+        assert self._asked(tmp_path, []) == [
+            "install -y --no-remove -o APT::Get::AutomaticRemove=false "
+            "-o Dpkg::Options::=--refuse-confnew -o Dpkg::Options::=--force-confold default-mysql-client-core"
+        ]
 
     @pytest.mark.parametrize(
         "present",

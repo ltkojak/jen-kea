@@ -22,6 +22,9 @@ bind address you choose for it below. <code>cert-required</code> will be
 {% if cert_required %}<strong>true</strong> — Jen presents its client certificate (Settings → Kea){% else %}<strong>false</strong> — no client certificate is configured in Settings → Kea, so Kea will accept any client that has the password{% endif %}.
 Each server is authored from its <em>own</em> API settings and binds its <em>own</em> address.</div>
 {% endif %}
+{% if not endpoint_error %}
+<div class="alert alert-warning" data-credential-note>{{ icon("triangle-alert") }} The control socket's user name and password are written into the file in clear text. Kea 3.0 runs that. Kea 3.2 and later refuses it: the preview shows Kea's refusal and nothing is written there. On such a server, and before an upgrade to one, they belong in files on the Kea host: <a href="{{ credential_guide_url }}" target="_blank" rel="noopener noreferrer">{{ credential_guide_title }}</a> in the admin guide.</div>
+{% endif %}
 {% if any_http %}
 <div class="alert alert-warning">{{ icon("triangle-alert") }} The endpoint is plain <code>http</code> for: {{ any_http|join(', ') }}.
 <strong>Credentials are transmitted without encryption.</strong> Restrict this port to the Jen host or use HTTPS.</div>
@@ -138,6 +141,7 @@ Each server is authored from its <em>own</em> API settings and binds its <em>own
         <div class="u-d77151">Generated config &amp; validation result</div>
         <div id="preview-json" style="font-size:11px;background:var(--surface);border-radius:var(--radius);padding:10px;max-height:300px;overflow:auto;white-space:pre-wrap;font-family:monospace;margin-bottom:10px;"></div>
         <div id="preview-servers" class="u-2e04ad"></div>
+        <div id="install-binary-result" class="u-b20d1a"></div>
         <p id="preview-start-note" class="u-5872de">A passed test does not start Kea: after applying, check that the service is running.</p>
         <div class="u-a76d59">
             <button type="button" class="btn btn-danger" id="apply-btn" disabled>{{ icon("circle-check") }} Write this config</button>
@@ -280,24 +284,52 @@ async function showPreview() {
     }
 }
 
+// (Q291, RK) One line a Kea server for what Install did there: installed, already there, refused (what apt would remove or change), helper too old,
+// not known (Jen could not look, so it says neither "there" nor "installed") or failed. The words are the host's own answer.
+function keaInstallQuestion(service) {
+    return 'Install kea-' + service + ' with apt on every Kea server that lacks it? Jen asks for the package of the family each server already runs ' +
+        '(ISC\'s or the distribution\'s) at the version it runs, and installs only where apt would remove nothing and change no installed package. ' +
+        'A server that has kea-' + service + ' is left as it is. The distribution\'s package starts the new daemon on the configuration file ' +
+        'of the host (its packaged one names no interface); ISC\'s package does not start it.';
+}
+function keaInstallLines(data, service) {
+    var servers = data.servers || [];
+    if (!servers.length) {
+        return '<div class="u-497726">' + escapeHtml(data.error || 'No Kea servers with SSH configured.') + '</div>';
+    }
+    var words = {'installed': 'installed', 'already-there': 'already there', 'refused': 'refused', 'helper-old': 'helper too old', 'unknown': 'not known', 'failed': 'failed'};
+    return '<div class="u-4e420a"><strong>Install kea-' + escapeHtml(service) + ':</strong></div>' + servers.map(function(s) {
+        var good = s.state === 'installed' || s.state === 'already-there';
+        var cls = good ? 'u-5a4529' : (s.state === 'unknown' ? 'u-52df2b' : 'u-497726');
+        var ico = good ? 'i-circle-check' : (s.state === 'unknown' ? 'i-triangle-alert' : 'i-circle-x');
+        return '<div class="kea-install-line ' + cls + ' u-4e420a" data-state="' + escapeHtml(s.state || '') + '"><svg class="ico" aria-hidden="true"><use href="#' + ico + '"></use></svg> <strong>' +
+            escapeHtml(s.name) + ':</strong> ' + (words[s.state] || (s.ok ? 'done' : 'failed')) + '. <span class="kea-install-said">' + escapeHtml(s.output || '') + '</span></div>';
+    }).join('');
+}
+function keaInstallShow(el, data, service) {
+    el.innerHTML = keaInstallLines(data, service);
+    el.querySelectorAll('.kea-install-said').forEach(function(said) { said.style.whiteSpace = 'pre-wrap'; });
+}
+
 async function installBinary(btn, binary) {
     var statusEl = btn.nextElementSibling;
+    var service = {{ service|tojson }};
     btn.disabled = true;
-    statusEl.textContent = 'Installing ' + binary + ' — this can take a minute…';
+    statusEl.textContent = 'Installing ' + binary + ' where it is missing. This can take a minute…';
     try {
-        var resp = await jenFetch("/settings/infrastructure/install-kea-binary/" + {{ service|tojson }}, {
+        var resp = await jenFetch("/settings/infrastructure/install-kea-binary/" + service, {
             method: 'POST',
             headers: {'X-CSRFToken': {{ csrf_token()|tojson }}},
         });
         var data = await resp.json();
+        keaInstallShow(document.getElementById('install-binary-result'), data, service);
         if (data.ok) {
             statusEl.style.color = 'var(--success-ink)';
-            statusEl.textContent = 'Installed — re-running Preview & Validate…';
+            statusEl.textContent = 'Running Preview & Validate again…';
             await showPreview();
         } else {
             statusEl.style.color = 'var(--danger-ink)';
-            var msg = (data.servers || []).map(function(s) { return s.name + ': ' + (s.output || 'failed'); }).join(' | ');
-            statusEl.textContent = (msg || data.error || 'Install failed.');
+            statusEl.textContent = 'Not installed on every server: see the lines below.';
             btn.disabled = false;
         }
     } catch (e) {
@@ -350,7 +382,7 @@ document.getElementById('preview-cancel-btn').addEventListener('click', function
 // survive the next preview run.
 document.getElementById('preview-servers').addEventListener('click', function(e) {
     var btn = e.target.closest('.install-binary-btn');
-    if (btn) installBinary(btn, btn.getAttribute('data-missing-binary'));
+    if (btn) window.jenConfirm(keaInstallQuestion({{ service|tojson }}), function() { installBinary(btn, btn.getAttribute('data-missing-binary')); }, 'Install');
 });
 </script>
 {% endblock %}

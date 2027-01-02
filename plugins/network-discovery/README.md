@@ -57,4 +57,4 @@ See [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
-GPL v3 — Copyright 2026 Matthew Thibodeau
+GPL v3 — Copyright 2026-2027 Matthew Thibodeau

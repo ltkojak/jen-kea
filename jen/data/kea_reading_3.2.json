@@ -1,0 +1,543 @@
+{
+ "kea": "3.2.1",
+ "about": "What Kea writes into config-get for a file that does not say it, by place, recorded from real pairs (tests/vectors/q291_only_running.json.xz and q291_only_running_edges.json.xz); read by jen/services/kea_only_running.py",
+ "written": {
+  "client-classes[].boot-file-name": [
+   ""
+  ],
+  "client-classes[].next-server": [
+   "0.0.0.0"
+  ],
+  "client-classes[].option-def[].array": [
+   false
+  ],
+  "client-classes[].option-def[].encapsulate": [
+   ""
+  ],
+  "client-classes[].option-def[].record-types": [
+   ""
+  ],
+  "client-classes[].option-def[].space": [
+   "dhcp4"
+  ],
+  "client-classes[].server-hostname": [
+   ""
+  ],
+  "config-control.config-databases": [
+   []
+  ],
+  "control-sockets[].authentication.realm": [
+   "kea-dhcpv4-server"
+  ],
+  "dhcp-ddns.sender-ip": [
+   "::"
+  ],
+  "hooks-libraries[].parameters.high-availability[hot-standby].delayed-updates-limit": [
+   0
+  ],
+  "hooks-libraries[].parameters.high-availability[hot-standby].heartbeat-delay": [
+   10000
+  ],
+  "hooks-libraries[].parameters.high-availability[hot-standby].max-ack-delay": [
+   10000
+  ],
+  "hooks-libraries[].parameters.high-availability[hot-standby].max-rejected-lease-updates": [
+   10
+  ],
+  "hooks-libraries[].parameters.high-availability[hot-standby].max-response-delay": [
+   60000
+  ],
+  "hooks-libraries[].parameters.high-availability[hot-standby].max-unacked-clients": [
+   10
+  ],
+  "hooks-libraries[].parameters.high-availability[hot-standby].multi-threading.enable-multi-threading": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[hot-standby].multi-threading.http-client-threads": [
+   0
+  ],
+  "hooks-libraries[].parameters.high-availability[hot-standby].multi-threading.http-dedicated-listener": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[hot-standby].multi-threading.http-listener-threads": [
+   0
+  ],
+  "hooks-libraries[].parameters.high-availability[hot-standby].peers[].auto-failover": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[hot-standby].require-client-certs": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[hot-standby].restrict-commands": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[hot-standby].send-lease-updates": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[hot-standby].sync-leases": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[hot-standby].sync-page-limit": [
+   10000
+  ],
+  "hooks-libraries[].parameters.high-availability[hot-standby].sync-timeout": [
+   60000
+  ],
+  "hooks-libraries[].parameters.high-availability[hot-standby].wait-backup-ack": [
+   false
+  ],
+  "hooks-libraries[].parameters.high-availability[load-balancing].delayed-updates-limit": [
+   100
+  ],
+  "hooks-libraries[].parameters.high-availability[load-balancing].heartbeat-delay": [
+   10000
+  ],
+  "hooks-libraries[].parameters.high-availability[load-balancing].max-ack-delay": [
+   10000
+  ],
+  "hooks-libraries[].parameters.high-availability[load-balancing].max-rejected-lease-updates": [
+   10
+  ],
+  "hooks-libraries[].parameters.high-availability[load-balancing].max-response-delay": [
+   60000
+  ],
+  "hooks-libraries[].parameters.high-availability[load-balancing].max-unacked-clients": [
+   10
+  ],
+  "hooks-libraries[].parameters.high-availability[load-balancing].multi-threading.enable-multi-threading": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[load-balancing].multi-threading.http-client-threads": [
+   0
+  ],
+  "hooks-libraries[].parameters.high-availability[load-balancing].multi-threading.http-dedicated-listener": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[load-balancing].multi-threading.http-listener-threads": [
+   0
+  ],
+  "hooks-libraries[].parameters.high-availability[load-balancing].peers[].auto-failover": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[load-balancing].require-client-certs": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[load-balancing].restrict-commands": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[load-balancing].send-lease-updates": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[load-balancing].sync-leases": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[load-balancing].sync-page-limit": [
+   10000
+  ],
+  "hooks-libraries[].parameters.high-availability[load-balancing].sync-timeout": [
+   60000
+  ],
+  "hooks-libraries[].parameters.high-availability[load-balancing].wait-backup-ack": [
+   false
+  ],
+  "hooks-libraries[].parameters.high-availability[passive-backup].delayed-updates-limit": [
+   0
+  ],
+  "hooks-libraries[].parameters.high-availability[passive-backup].heartbeat-delay": [
+   10000
+  ],
+  "hooks-libraries[].parameters.high-availability[passive-backup].max-ack-delay": [
+   10000
+  ],
+  "hooks-libraries[].parameters.high-availability[passive-backup].max-rejected-lease-updates": [
+   10
+  ],
+  "hooks-libraries[].parameters.high-availability[passive-backup].max-response-delay": [
+   60000
+  ],
+  "hooks-libraries[].parameters.high-availability[passive-backup].max-unacked-clients": [
+   10
+  ],
+  "hooks-libraries[].parameters.high-availability[passive-backup].multi-threading.enable-multi-threading": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[passive-backup].multi-threading.http-client-threads": [
+   0
+  ],
+  "hooks-libraries[].parameters.high-availability[passive-backup].multi-threading.http-dedicated-listener": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[passive-backup].multi-threading.http-listener-threads": [
+   0
+  ],
+  "hooks-libraries[].parameters.high-availability[passive-backup].peers[].auto-failover": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[passive-backup].require-client-certs": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[passive-backup].restrict-commands": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[passive-backup].send-lease-updates": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[passive-backup].sync-leases": [
+   true
+  ],
+  "hooks-libraries[].parameters.high-availability[passive-backup].sync-page-limit": [
+   10000
+  ],
+  "hooks-libraries[].parameters.high-availability[passive-backup].sync-timeout": [
+   60000
+  ],
+  "hooks-libraries[].parameters.high-availability[passive-backup].wait-backup-ack": [
+   false
+  ],
+  "interfaces-config.service-sockets-retry-wait-time": [
+   5000
+  ],
+  "lease-database.type": [
+   "memfile"
+  ],
+  "loggers[].output-options[].maxsize": [
+   10240000
+  ],
+  "loggers[].output-options[].maxver": [
+   1
+  ],
+  "option-def[].space": [
+   "dhcp4"
+  ],
+  "reservations[].boot-file-name": [
+   ""
+  ],
+  "reservations[].next-server": [
+   "0.0.0.0"
+  ],
+  "reservations[].server-hostname": [
+   ""
+  ],
+  "shared-networks[].allocator": [
+   "iterative"
+  ],
+  "shared-networks[].cache-threshold": [
+   0.25
+  ],
+  "shared-networks[].calculate-tee-times": [
+   false
+  ],
+  "shared-networks[].store-extended-info": [
+   false
+  ],
+  "shared-networks[].subnet4": [
+   []
+  ],
+  "shared-networks[].subnet4[].allocator": [
+   "iterative"
+  ],
+  "shared-networks[].subnet4[].cache-threshold": [
+   0.25
+  ],
+  "shared-networks[].subnet4[].calculate-tee-times": [
+   false
+  ],
+  "shared-networks[].subnet4[].pools[].option-data[].always-send": [
+   false
+  ],
+  "shared-networks[].subnet4[].pools[].option-data[].csv-format": [
+   true
+  ],
+  "shared-networks[].subnet4[].pools[].option-data[].never-send": [
+   false
+  ],
+  "shared-networks[].subnet4[].pools[].option-data[].space": [
+   "dhcp4"
+  ],
+  "shared-networks[].subnet4[].reservations[].boot-file-name": [
+   ""
+  ],
+  "shared-networks[].subnet4[].reservations[].client-classes": [
+   []
+  ],
+  "shared-networks[].subnet4[].reservations[].hostname": [
+   ""
+  ],
+  "shared-networks[].subnet4[].reservations[].next-server": [
+   "0.0.0.0"
+  ],
+  "shared-networks[].subnet4[].reservations[].option-data": [
+   []
+  ],
+  "shared-networks[].subnet4[].reservations[].option-data[].always-send": [
+   false
+  ],
+  "shared-networks[].subnet4[].reservations[].option-data[].csv-format": [
+   true
+  ],
+  "shared-networks[].subnet4[].reservations[].option-data[].never-send": [
+   false
+  ],
+  "shared-networks[].subnet4[].reservations[].option-data[].space": [
+   "dhcp4"
+  ],
+  "shared-networks[].subnet4[].reservations[].server-hostname": [
+   ""
+  ],
+  "shared-networks[].subnet4[].store-extended-info": [
+   false
+  ],
+  "shared-networks[].subnet4[].t1-percent": [
+   0.5
+  ],
+  "shared-networks[].subnet4[].t2-percent": [
+   0.875
+  ],
+  "shared-networks[].t1-percent": [
+   0.5
+  ],
+  "shared-networks[].t2-percent": [
+   0.875
+  ],
+  "subnet4[].allocator": [
+   "iterative"
+  ],
+  "subnet4[].cache-threshold": [
+   0.25
+  ],
+  "subnet4[].calculate-tee-times": [
+   false
+  ],
+  "subnet4[].reservations[].boot-file-name": [
+   ""
+  ],
+  "subnet4[].reservations[].next-server": [
+   "0.0.0.0"
+  ],
+  "subnet4[].reservations[].server-hostname": [
+   ""
+  ],
+  "subnet4[].store-extended-info": [
+   false
+  ],
+  "subnet4[].t1-percent": [
+   0.5
+  ],
+  "subnet4[].t2-percent": [
+   0.875
+  ]
+ },
+ "objects": [
+  "dhcp-ddns",
+  "dhcp-queue-control",
+  "expired-leases-processing",
+  "hooks-libraries[].parameters.high-availability[hot-standby].multi-threading",
+  "hooks-libraries[].parameters.high-availability[load-balancing].multi-threading",
+  "hooks-libraries[].parameters.high-availability[passive-backup].multi-threading",
+  "lease-database",
+  "multi-threading",
+  "sanity-checks",
+  "shared-networks[].relay",
+  "shared-networks[].subnet4[].relay",
+  "subnet4[].relay"
+ ],
+ "inherited": [
+  "shared-networks[].adaptive-lease-time-threshold",
+  "shared-networks[].allocator",
+  "shared-networks[].cache-max-age",
+  "shared-networks[].cache-threshold",
+  "shared-networks[].calculate-tee-times",
+  "shared-networks[].offer-lifetime",
+  "shared-networks[].rebind-timer",
+  "shared-networks[].renew-timer",
+  "shared-networks[].store-extended-info",
+  "shared-networks[].subnet4[].adaptive-lease-time-threshold",
+  "shared-networks[].subnet4[].allocator",
+  "shared-networks[].subnet4[].cache-max-age",
+  "shared-networks[].subnet4[].cache-threshold",
+  "shared-networks[].subnet4[].calculate-tee-times",
+  "shared-networks[].subnet4[].offer-lifetime",
+  "shared-networks[].subnet4[].rebind-timer",
+  "shared-networks[].subnet4[].relay",
+  "shared-networks[].subnet4[].renew-timer",
+  "shared-networks[].subnet4[].store-extended-info",
+  "shared-networks[].subnet4[].t1-percent",
+  "shared-networks[].subnet4[].t2-percent",
+  "shared-networks[].t1-percent",
+  "shared-networks[].t2-percent",
+  "subnet4[].adaptive-lease-time-threshold",
+  "subnet4[].allocator",
+  "subnet4[].cache-max-age",
+  "subnet4[].cache-threshold",
+  "subnet4[].calculate-tee-times",
+  "subnet4[].offer-lifetime",
+  "subnet4[].rebind-timer",
+  "subnet4[].renew-timer",
+  "subnet4[].store-extended-info",
+  "subnet4[].t1-percent",
+  "subnet4[].t2-percent"
+ ],
+ "lifetimes": [
+  "client-classes[].valid-lifetime",
+  "shared-networks[].max-valid-lifetime",
+  "shared-networks[].min-valid-lifetime",
+  "shared-networks[].subnet4[].max-valid-lifetime",
+  "shared-networks[].subnet4[].min-valid-lifetime",
+  "shared-networks[].subnet4[].valid-lifetime",
+  "shared-networks[].valid-lifetime",
+  "subnet4[].max-valid-lifetime",
+  "subnet4[].min-valid-lifetime",
+  "subnet4[].valid-lifetime",
+  "valid-lifetime"
+ ],
+ "paired": {
+  "client-classes[].option-data[].code": "name",
+  "client-classes[].option-data[].name": "code",
+  "option-data[].code": "name",
+  "option-data[].name": "code",
+  "reservations[].option-data[].code": "name",
+  "reservations[].option-data[].name": "code",
+  "shared-networks[].option-data[].code": "name",
+  "shared-networks[].option-data[].name": "code",
+  "shared-networks[].subnet4[].option-data[].code": "name",
+  "shared-networks[].subnet4[].option-data[].name": "code",
+  "shared-networks[].subnet4[].pools[].option-data[].code": "name",
+  "shared-networks[].subnet4[].pools[].option-data[].name": "code",
+  "shared-networks[].subnet4[].reservations[].option-data[].code": "name",
+  "shared-networks[].subnet4[].reservations[].option-data[].name": "code",
+  "subnet4[].option-data[].code": "name",
+  "subnet4[].option-data[].name": "code",
+  "subnet4[].pools[].option-data[].code": "name",
+  "subnet4[].pools[].option-data[].name": "code",
+  "subnet4[].reservations[].option-data[].code": "name",
+  "subnet4[].reservations[].option-data[].name": "code"
+ },
+ "spelled": {
+  "client-classes[].option-data[].data": "bytes",
+  "dhcp-ddns.ncr-format": "capitals",
+  "dhcp-ddns.ncr-protocol": "capitals",
+  "dhcp-ddns.server-ip": "address",
+  "loggers[].output-options[].output": "log file",
+  "loggers[].severity": "capitals",
+  "option-data[].data": "bytes",
+  "option-def[].record-types": "listed",
+  "reservations[].circuit-id": "identifier",
+  "reservations[].client-id": "identifier",
+  "reservations[].duid": "identifier",
+  "reservations[].flex-id": "identifier",
+  "reservations[].hw-address": "identifier",
+  "reservations[].option-data[].data": "bytes",
+  "shared-networks[].option-data[].data": "bytes",
+  "shared-networks[].subnet4[].option-data[].data": "bytes",
+  "shared-networks[].subnet4[].pools[].option-data[].data": "bytes",
+  "shared-networks[].subnet4[].pools[].pool": "pool",
+  "shared-networks[].subnet4[].reservations[].circuit-id": "identifier",
+  "shared-networks[].subnet4[].reservations[].client-id": "identifier",
+  "shared-networks[].subnet4[].reservations[].duid": "identifier",
+  "shared-networks[].subnet4[].reservations[].flex-id": "identifier",
+  "shared-networks[].subnet4[].reservations[].hw-address": "identifier",
+  "shared-networks[].subnet4[].reservations[].option-data[].data": "bytes",
+  "shared-networks[].subnet4[].subnet": "address",
+  "subnet4[].4o6-subnet": "address",
+  "subnet4[].option-data[].data": "bytes",
+  "subnet4[].pools[].option-data[].data": "bytes",
+  "subnet4[].pools[].pool": "pool",
+  "subnet4[].reservations[].circuit-id": "identifier",
+  "subnet4[].reservations[].client-id": "identifier",
+  "subnet4[].reservations[].duid": "identifier",
+  "subnet4[].reservations[].flex-id": "identifier",
+  "subnet4[].reservations[].hw-address": "identifier",
+  "subnet4[].reservations[].option-data[].data": "bytes",
+  "subnet4[].subnet": "address"
+ },
+ "unshown": [
+  "shared-networks[].authoritative",
+  "shared-networks[].ddns-conflict-resolution-mode",
+  "shared-networks[].ddns-generated-prefix",
+  "shared-networks[].ddns-override-client-update",
+  "shared-networks[].ddns-override-no-update",
+  "shared-networks[].ddns-qualifying-suffix",
+  "shared-networks[].ddns-replace-client-name",
+  "shared-networks[].ddns-send-updates",
+  "shared-networks[].ddns-ttl",
+  "shared-networks[].ddns-ttl-max",
+  "shared-networks[].ddns-ttl-min",
+  "shared-networks[].ddns-ttl-percent",
+  "shared-networks[].ddns-update-on-renew",
+  "shared-networks[].hostname-char-replacement",
+  "shared-networks[].hostname-char-set",
+  "shared-networks[].match-client-id",
+  "shared-networks[].next-server",
+  "shared-networks[].reservations-global",
+  "shared-networks[].reservations-in-subnet",
+  "shared-networks[].reservations-out-of-pool",
+  "shared-networks[].subnet4[].authoritative",
+  "shared-networks[].subnet4[].ddns-conflict-resolution-mode",
+  "shared-networks[].subnet4[].ddns-generated-prefix",
+  "shared-networks[].subnet4[].ddns-override-client-update",
+  "shared-networks[].subnet4[].ddns-override-no-update",
+  "shared-networks[].subnet4[].ddns-qualifying-suffix",
+  "shared-networks[].subnet4[].ddns-replace-client-name",
+  "shared-networks[].subnet4[].ddns-send-updates",
+  "shared-networks[].subnet4[].ddns-ttl",
+  "shared-networks[].subnet4[].ddns-ttl-max",
+  "shared-networks[].subnet4[].ddns-ttl-min",
+  "shared-networks[].subnet4[].ddns-ttl-percent",
+  "shared-networks[].subnet4[].ddns-update-on-renew",
+  "shared-networks[].subnet4[].hostname-char-replacement",
+  "shared-networks[].subnet4[].hostname-char-set",
+  "shared-networks[].subnet4[].match-client-id",
+  "shared-networks[].subnet4[].next-server",
+  "shared-networks[].subnet4[].pools[].ddns-conflict-resolution-mode",
+  "shared-networks[].subnet4[].pools[].ddns-generated-prefix",
+  "shared-networks[].subnet4[].pools[].ddns-override-client-update",
+  "shared-networks[].subnet4[].pools[].ddns-override-no-update",
+  "shared-networks[].subnet4[].pools[].ddns-qualifying-suffix",
+  "shared-networks[].subnet4[].pools[].ddns-replace-client-name",
+  "shared-networks[].subnet4[].pools[].ddns-send-updates",
+  "shared-networks[].subnet4[].pools[].ddns-ttl",
+  "shared-networks[].subnet4[].pools[].ddns-ttl-max",
+  "shared-networks[].subnet4[].pools[].ddns-ttl-min",
+  "shared-networks[].subnet4[].pools[].ddns-ttl-percent",
+  "shared-networks[].subnet4[].pools[].ddns-update-on-renew",
+  "shared-networks[].subnet4[].pools[].hostname-char-replacement",
+  "shared-networks[].subnet4[].pools[].hostname-char-set",
+  "shared-networks[].subnet4[].reservations-global",
+  "shared-networks[].subnet4[].reservations-in-subnet",
+  "shared-networks[].subnet4[].reservations-out-of-pool",
+  "subnet4[].authoritative",
+  "subnet4[].ddns-conflict-resolution-mode",
+  "subnet4[].ddns-generated-prefix",
+  "subnet4[].ddns-override-client-update",
+  "subnet4[].ddns-override-no-update",
+  "subnet4[].ddns-qualifying-suffix",
+  "subnet4[].ddns-replace-client-name",
+  "subnet4[].ddns-send-updates",
+  "subnet4[].ddns-ttl",
+  "subnet4[].ddns-ttl-max",
+  "subnet4[].ddns-ttl-min",
+  "subnet4[].ddns-ttl-percent",
+  "subnet4[].ddns-update-on-renew",
+  "subnet4[].hostname-char-replacement",
+  "subnet4[].hostname-char-set",
+  "subnet4[].match-client-id",
+  "subnet4[].next-server",
+  "subnet4[].pools[].ddns-conflict-resolution-mode",
+  "subnet4[].pools[].ddns-generated-prefix",
+  "subnet4[].pools[].ddns-override-client-update",
+  "subnet4[].pools[].ddns-override-no-update",
+  "subnet4[].pools[].ddns-qualifying-suffix",
+  "subnet4[].pools[].ddns-replace-client-name",
+  "subnet4[].pools[].ddns-send-updates",
+  "subnet4[].pools[].ddns-ttl",
+  "subnet4[].pools[].ddns-ttl-max",
+  "subnet4[].pools[].ddns-ttl-min",
+  "subnet4[].pools[].ddns-ttl-percent",
+  "subnet4[].pools[].ddns-update-on-renew",
+  "subnet4[].pools[].hostname-char-replacement",
+  "subnet4[].pools[].hostname-char-set",
+  "subnet4[].reservations-global",
+  "subnet4[].reservations-in-subnet",
+  "subnet4[].reservations-out-of-pool"
+ ]
+}

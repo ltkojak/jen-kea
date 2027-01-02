@@ -24,6 +24,7 @@ import jen.services.kea_authoring as __authoring
 import jen.services.kea_changeset as __changeset
 import jen.services.kea_ha as __ha
 import jen.services.kea_host as __host
+import jen.services.kea_readiness as __readiness
 import jen.services.kea_tls as __tls
 import jen.services.packet_health as __packet_health
 import jen.services.unreported_keep as __keep
@@ -413,6 +414,7 @@ def servers():
 
     return render_template(
         "servers.html",
+        ends_box=session.pop(__inv.ENDS_BOX, None),  # (Q291, E26) the box of a turn-on that was declined, shown once
         statuses=statuses,
         ha_ungrouped=ha_ungrouped,
         single_server=single_server,
@@ -651,7 +653,19 @@ def investigation_logging(server_id, action):
                 minutes = int(request.form.get("minutes", ""))
             except ValueError:
                 minutes = 0
+            # (Q291, E26) the box "Kea runs these and its file does not hold them": a superadmin's to tick, and read from nobody else
+            consent = request.form.get(__api.ENDS_FIELD, "").strip() if _is_superadmin() else ""
+            if consent:
+                daemon["consent"] = consent
+            session.pop(__inv.ENDS_BOX, None)
             result = __inv.turn_on(server, minutes, actor=current_user.username, **daemon)
+            if result.get("box") and _is_superadmin():
+                session[__inv.ENDS_BOX] = {
+                    **result["box"],
+                    "server": str(server["id"]),
+                    "service": service,
+                    "minutes": minutes,
+                }
         else:
             result = __inv.turn_off(server, actor=current_user.username, **daemon)
     except Exception as e:
@@ -1173,6 +1187,8 @@ def config_history_detail(server_id, rev_id):
     rows = []
     is_latest = False
     unreported = ""  # (Q290, QO) what a revision taken from Kea's API cannot hold the bytes of
+    # (Q291) where a revision of a FILE holds a character Jen before 7.4.4 may have read otherwise than Kea
+    misread = ""
     try:
         prev = __rev.previous(rev_id, server_id, service)
         # v5.20.0 (15E) — the diff shows MASKED bodies on both sides;
@@ -1182,6 +1198,8 @@ def config_history_detail(server_id, rev_id):
         rev_masked = __rev.canonical(__authoring.redact_secrets(json.loads(rev["config"])))
         if rev["hash_kind"] == "kea":
             unreported = __keep.named(json.loads(rev["config"]), service)
+        else:
+            misread = __readiness.place_of_a_character(json.loads(rev["config"]), 0x7F)
         rows = _diff_rows(
             __rev.diff(
                 prev_masked,
@@ -1208,6 +1226,7 @@ def config_history_detail(server_id, rev_id):
         # (Q290, QA 3) what the question says about a restart
         restore_over_api=__changeset._transport(server, service) == "api",
         unreported=unreported,
+        misread=misread,
     )
 
 
@@ -1336,6 +1355,8 @@ def _restore_over_api(server, server_id, rev_id, service, cfg, back, jens_own=Fa
     )
     if res.get("left_out"):  # (Q289, D6) the revision holds an option Kea did not report when it was stored
         flash(f"{name}: {res['left_out']}.", "warning")
+    if res.get("note"):  # (Q291, B1-5) what the write could not do after the restore stood
+        flash(f"{name}: {res['note']}.", "warning")
     __user.audit("RESTORE_KEA_CONFIG", name, f"service={service} revision={rev_id} transport=api")
     return back
 
@@ -1507,8 +1528,14 @@ def config_history_restore(server_id, rev_id):
                     "config-restart-failed",
                     server_name=server.get("name", ""),
                 )
+                conf = __authoring.conf_path_for(server, service)
                 flash(
                     f"Restored revision #{rev_id} to {server['name']} — restart Kea manually ({restart.get('detail') or ''})."
+                    + (
+                        f" If it does not start, run `sudo cp {conf}.jen_backup {conf}` on the Kea host, wait ten seconds and restart it again: that is the file as it was before this restore."
+                        if before_cfg
+                        else ""
+                    )
                     + ("" if stored else " Jen could not record that the daemon is unproved; check it on the host.")
                     + kept_note,
                     "warning",

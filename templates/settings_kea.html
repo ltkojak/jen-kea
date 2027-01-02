@@ -6,6 +6,21 @@
 {#- v5.29.0 (Q29) — "Set up direct socket": one inline form per (server, daemon).
     Jen adds the http entry to the daemon's control-sockets over SSH, restarts,
     probes, and only then points itself at it. Plain <details>, no script. -#}
+{#- (Q291) What the form below writes, and what Kea 3.2 makes of it: said before the save. A block of its own; the form and its hints are untouched. -#}
+{% macro credential_note(server_id, daemon, conf) %}
+        <div class="alert alert-warning" data-credential-note>{{ icon("triangle-alert") }}
+            {% if infra.refuses_clear_credentials.get(server_id) %}This server runs Kea 3.2 or later, which takes no user name or password written in its configuration. This form writes them there, and Jen cannot write them as files on the Kea host yet, so {{ daemon }}'s own check refuses the change and the socket is not added. Add it by hand on the Kea host, then type its address, user name and password in this page's own fields.
+            {% else %}This writes the user name and the password into <code>{{ conf }}</code> in clear text. Kea 3.0 runs that. Kea 3.2 and later does not start on it: before you upgrade Kea, move them into files on the Kea host.{% endif %}
+            The steps: <a href="{{ infra.credential_guide_url }}" target="_blank" rel="noopener noreferrer">{{ infra.credential_guide_title }}</a> in the admin guide.</div>
+{% endmacro %}
+{#- (Q291, C2-G6) Whether the form puts back what Remove takes out: in the confirmation and above the button. Plain words: it goes into an attribute. -#}
+{% macro not_undone(server_id, daemon) -%}
+{% set refuses = infra.refuses_clear_credentials.get(server_id) -%}
+{%- if refuses %}This server runs Kea 3.2 or later: the form above cannot add this socket back, and there is no Control Agent to return to. Jen cannot reach {{ daemon }} until the socket is added again by hand on the Kea host.
+{%- elif refuses is none %}Jen does not know this server's Kea version now. On Kea 3.2 or later the form above cannot add this socket back: that is then done by hand on the Kea host.
+{%- else %}The form above can add a socket again, with the user name and password in clear text. A socket that was made by hand, with its credentials in files, does not come back as it was.
+{%- endif %}
+{%- endmacro %}
 {% macro direct_socket_setup(server_id, service, daemon, conf, ssh_host, bind_default, api_user, default_port, current_url, ssh_hint, tls_ok=False) %}
 {% if current_user.role == 'superadmin' and direct_socket_supported %}
 <details class="direct-socket-setup u-d2c171">
@@ -14,6 +29,7 @@
     <div class="form-hint u-fe7b49">Needs an SSH host for this server — Jen edits <code>{{ conf }}</code> over SSH. Set it under {{ ssh_hint }} first, then come back here.</div>
     {% else %}
     <div style="margin-top:8px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);padding:12px;">
+{{ credential_note(server_id, daemon, conf) }}
         <form method="POST" action="/settings/infrastructure/direct-socket/{{ server_id }}/{{ service }}" data-confirm="Edit {{ conf }} on {{ ssh_host }}, restart {{ daemon }}, and probe the new socket? Jen only switches over if the socket answers as {{ daemon }}.">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="form-hint u-761d3a">Jen adds the socket entry to <code>control-sockets</code> in <code>{{ conf }}</code> on <code>{{ ssh_host }}</code> (the unix socket stays), validates the file with <code>-t</code>, restarts {{ daemon }}, probes the new socket, and only if it answers <em>as {{ daemon }}</em> points Jen at it{% if service == 'dhcp4' %} and switches to direct mode{% endif %}. If the probe fails, the daemon's sockets (and, for https, the certificate it had) are put back as they were and nothing in Jen changes; a first socket stays in the daemon's config and is re-probed when you run this again.</div>
@@ -39,6 +55,7 @@
                 <div class="form-group">
                     <label>API username</label>
                     <input type="text" name="user" value="{{ api_user }}">
+                    <div class="form-hint">A socket that is there already keeps its API users: this one is added, or gets the password typed here. Where one of them has its name in a file (user-file), Jen cannot tell whether it is this one and changes nothing.</div>
                 </div>
                 <div class="form-group">
                     <label for="f-password">API password</label>
@@ -49,7 +66,7 @@
             <button type="submit" class="btn btn-sm btn-primary">Add socket, restart {{ daemon }} and probe</button>
         </form>
         {% if (infra.kea_connection_mode == 'direct' and service == 'dhcp4') or (service != 'dhcp4' and current_url) %}
-        <form method="POST" action="/settings/infrastructure/direct-socket/{{ server_id }}/{{ service }}/remove" class="u-2d191d" data-confirm="Remove the http control socket from {{ conf }} on {{ ssh_host }} and restart {{ daemon }}? {% if service == 'dhcp4' %}Jen returns to Control Agent mode unless another server still has its own socket.{% else %}Jen clears this daemon's URL override{% if infra.kea_connection_mode != 'direct' %} and its own user and password (they were the socket's; it then uses the Control Agent's){% endif %}.{% endif %}" data-confirm-label="Remove">
+        <form method="POST" action="/settings/infrastructure/direct-socket/{{ server_id }}/{{ service }}/remove" class="u-2d191d" data-confirm="Remove the http control socket from {{ conf }} on {{ ssh_host }} and restart {{ daemon }}? {% if service == 'dhcp4' %}{% if not infra.refuses_clear_credentials.get(server_id) %}Jen returns to Control Agent mode unless another server still has its own socket.{% endif %}{% else %}Jen clears this daemon's URL override{% if infra.kea_connection_mode != 'direct' %} and its own user and password (they were the socket's; it then uses the Control Agent's){% endif %}.{% endif %} {{ not_undone(server_id, daemon) }}" data-confirm-label="Remove">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="form-group">
                 {% if service == 'dhcp4' %}<label>The Control Agent's address ({% if server_id in infra.needs_ca_url %}required: Jen has none to return to{% else %}blank uses the saved address, {{ infra.prev_urls.get(server_id)|shown_url }}{% endif %})
@@ -62,6 +79,7 @@
                 <label class="check-label"><input type="checkbox" name="no_password" value="1" class="u-30e741"> No password (nothing there is authenticated)</label>
                 {% if service == 'dhcp4' and server_id in infra.prev_pairs and infra.prev_urls.get(server_id) %}<label class="check-label"><input type="checkbox" name="restore_saved" value="1" class="u-30e741"> Restore the Control Agent's user and password saved for {{ infra.prev_urls.get(server_id)|shown_url }}</label>{% endif %}
             </div>
+            <div class="form-hint" data-remove-note>{{ not_undone(server_id, daemon) }} To change the socket instead: <a href="{{ infra.socket_guide_url }}" target="_blank" rel="noopener noreferrer">{{ infra.socket_guide_title }}</a> in the admin guide.</div>
             <button type="submit" class="btn btn-sm btn-secondary">{{ icon("undo-2") }} Switch back to the Control Agent</button>
         </form>
         {% endif %}
@@ -225,6 +243,7 @@
         {% endif %}
         <form method="POST" action="/settings/infrastructure/kea-ca/rotate" class="u-cccfa4" data-confirm="Rotate the Kea CA? Jen issues a new CA and client certificate and pushes a new server certificate to: {% for n, svc, d in kea_ca.issued %}{{ n }} kea-{{ svc }}{% if not loop.last %}, {% endif %}{% else %}(no servers yet){% endfor %}.{% if kea_ca.external %} Not on Jen's CA, so left alone: {{ kea_ca.external|join(', ') }}.{% endif %} Each daemon restarts. If any push fails, everything is rolled back to the current CA.">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% if rotation_box %}<label class="form-hint"><input type="checkbox" name="ends_only_running" value="{{ rotation_box.token }}"> {{ rotation_box.text }}: {{ rotation_box.places }}.</label>{% endif %}
             <button type="submit" class="btn btn-sm btn-warning">{{ icon("refresh-cw") }} Rotate Kea CA</button>
         </form>
         <span class="form-hint u-5dd2a6">Re-issues everything — 10-year CA, 5-year certificates. Asks for your password again if it has been a while.</span>
@@ -241,9 +260,10 @@
         {% elif kea_ca.prepared_note %}<div class="form-hint u-fdf33f">{{ kea_ca.prepared_note }}.</div>{% endif %}
         {% elif kea_ca.damaged %}
         <div class="form-hint u-fdf33f"><span class="u-52df2b">Jen's CA is damaged: {{ kea_ca.why }}.</span> {{ kea_ca.advice[:1]|upper }}{{ kea_ca.advice[1:] }}. An https setup is refused until then, and Jen's client certificate is left as it is. Server certificates Rotate will re-issue: {% for n, svc, d in kea_ca.issued %}{{ n }} kea-{{ svc }}{% if not loop.last %}, {% endif %}{% else %}none yet{% endfor %}.{% if kea_ca.refused %} <span class="u-52df2b">Rotate would be refused:</span> {{ kea_ca.refused|join('; ') }}.{% endif %}</div>
-        <form method="POST" action="/settings/infrastructure/kea-ca/rotate" class="u-cccfa4" data-confirm="Replace the damaged Kea CA? The current CA cannot sign, so a server that fails part-way CANNOT be put back on it and will need its socket set up again.">
+        <form method="POST" action="/settings/infrastructure/kea-ca/rotate" class="u-cccfa4" data-confirm="Replace the damaged Kea CA? The current CA cannot sign, so a server that fails part-way CANNOT be put back on it and will need a new certificate on its socket.">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <label class="form-hint"><input type="checkbox" name="acknowledge_damaged_ca" value="1"> I understand that a server which fails part-way cannot be put back on the damaged CA</label>
+            {% if rotation_box %}<label class="form-hint"><input type="checkbox" name="ends_only_running" value="{{ rotation_box.token }}"> {{ rotation_box.text }}: {{ rotation_box.places }}.</label>{% endif %}
             <button type="submit" class="btn btn-sm btn-warning">{{ icon("refresh-cw") }} Replace the damaged CA</button>
         </form>
         <form method="POST" action="/settings/infrastructure/kea-ca/prepare" class="u-cccfa4" data-confirm="Prepare a new Kea CA? Jen writes it beside the damaged one and changes nothing on any server. Add its certificate to the trust anchor of any daemon that is not on Jen's CA and checks Jen's client certificate, then replace the damaged CA.">
@@ -546,7 +566,7 @@
             {% for s in ssh_servers %}
             <div class="stat-label" style="margin:8px 0 4px;">{{ s.name }} &mdash; probed as <code>{{ s.ssh_user }}@{{ s.ssh_host }}</code></div>
             <div class="stat-label u-239b88">Grant (one line — paste it whole)</div>
-<pre class="mono u-c046bf">printf '%s\n' '{{ s.ssh_user }} ALL=(root) NOPASSWD: /usr/bin/python3' '{{ s.ssh_user }} ALL=(root) NOPASSWD: /usr/bin/systemctl restart kea-dhcp4-server, /usr/bin/systemctl restart isc-kea-dhcp4-server' '{{ s.ssh_user }} ALL=(root) NOPASSWD: /usr/bin/systemctl * kea-dhcp6-server, /usr/bin/systemctl * isc-kea-dhcp6-server' '{{ s.ssh_user }} ALL=(root) NOPASSWD: /usr/bin/tail -200 /var/log/kea/*' '{{ s.ssh_user }} ALL=(root) NOPASSWD: SETENV: /usr/bin/apt-get update -qq, /usr/bin/apt-get install -y kea-dhcp4-server, /usr/bin/apt-get install -y kea-dhcp6-server' | sudo tee /etc/sudoers.d/jen-kea &gt;/dev/null &amp;&amp; sudo chmod 440 /etc/sudoers.d/jen-kea &amp;&amp; sudo visudo -c -f /etc/sudoers.d/jen-kea</pre>
+<pre class="mono u-c046bf">printf '%s\n' '{{ s.ssh_user }} ALL=(root) NOPASSWD: /usr/bin/python3' '{{ s.ssh_user }} ALL=(root) NOPASSWD: /usr/bin/systemctl restart kea-dhcp4-server, /usr/bin/systemctl restart isc-kea-dhcp4-server' '{{ s.ssh_user }} ALL=(root) NOPASSWD: /usr/bin/systemctl * kea-dhcp6-server, /usr/bin/systemctl * isc-kea-dhcp6-server' '{{ s.ssh_user }} ALL=(root) NOPASSWD: /usr/bin/tail -200 /var/log/kea/*' | sudo tee /etc/sudoers.d/jen-kea &gt;/dev/null &amp;&amp; sudo chmod 440 /etc/sudoers.d/jen-kea &amp;&amp; sudo visudo -c -f /etc/sudoers.d/jen-kea</pre>
             <div class="stat-label u-239b88">Revoke</div>
 <pre class="mono" style="background:var(--surface2);padding:10px;border-radius:var(--radius);font-size:11px;border:1px solid var(--border);">sudo rm -f /etc/sudoers.d/jen-kea</pre>
             {% endfor %}
@@ -618,7 +638,7 @@
     </div>
     {% if readiness %}
     <div class="form-hint u-da12f2">
-        {% if readiness.ready %}{{ icon("circle-check") }} Ready for Kea 3.2{% elif readiness.actions %}{{ icon("triangle-alert") }} {{ readiness.actions|plural('action') }} before upgrading to Kea 3.2{% else %}Kea 3.2 readiness: nothing to check on this install{% endif %}
+        {% if readiness.actions %}{{ icon("triangle-alert") }} {{ readiness.actions|plural('action') }} before upgrading to Kea 3.2{% else %}{{ icon("info") }} Kea 3.2 readiness: nothing to do that this page can see. Whether Kea 3.2 starts on your configuration is on the Health page{% endif %}
         — <a href="/health-center">Health Center → Kea 3.2 readiness</a>
     </div>
     {% endif %}
@@ -1118,9 +1138,10 @@
 <!-- Kea package install status (v5.1.2) -->
 <div class="card" id="kea-packages">
     <div class="card-header"><span class="card-title">{{ icon("package") }} Kea Package Status</span></div>
-    <div class="form-hint u-da12f2">Confirms the kea-dhcp4-server / kea-dhcp6-server packages are actually installed on each configured server — separate from whether Jen can reach the Control Agent API.</div>
+    <div class="form-hint u-da12f2">Shows whether kea-dhcp4 and kea-dhcp6 are on each configured server, separate from whether Jen can reach the Control Agent API. Install adds the package of a daemon that is missing with apt, on every server that lacks it: the package of the family the server already runs (ISC's or the distribution's) at the version it runs, and only where apt would remove nothing and change no installed package.</div>
     <button type="button" class="btn btn-sm btn-secondary" id="check-kea-pkgs-btn">{{ icon("search") }} Check Installation</button>
     <div id="kea-pkgs-results" class="u-b20d1a"></div>
+    <div id="kea-pkgs-install-result" class="u-b20d1a"></div>
 </div>
 
 <!-- Config Drift Check (v5.2.0) -->
@@ -1485,12 +1506,19 @@ async function checkKeaPackages() {
                 return '<div class="u-497726"><svg class="ico" aria-hidden="true"><use href="#i-circle-x"></use></svg> <strong>' + escapeHtml(s.name) + ':</strong> ' + escapeHtml(s.error) + '</div>';
             }
             var row = '<div class="u-4e420a"><strong>' + escapeHtml(s.name) + ':</strong> ';
-            row += s.dhcp4 ? '<span class="u-5a4529"><svg class="ico" aria-hidden="true"><use href="#i-circle-check"></use></svg> kea-dhcp4</span>' :
-                '<span class="u-497726"><svg class="ico" aria-hidden="true"><use href="#i-circle-x"></use></svg> kea-dhcp4 <button type="button" class="btn btn-sm btn-secondary install-kea-pkg-btn u-46cec8"  data-service="dhcp4">Install</button></span>';
-            row += '&nbsp;&nbsp;';
-            row += s.dhcp6 ? '<span class="u-5a4529"><svg class="ico" aria-hidden="true"><use href="#i-circle-check"></use></svg> kea-dhcp6</span>' :
-                '<span class="u-497726"><svg class="ico" aria-hidden="true"><use href="#i-circle-x"></use></svg> kea-dhcp6 <button type="button" class="btn btn-sm btn-secondary install-kea-pkg-btn u-46cec8"  data-service="dhcp6">Install</button></span>';
-            row += '<span class="pkg-install-status u-1c96c5"></span></div>';
+            row += ['dhcp4', 'dhcp6'].map(function(svc) {
+                var pkg = (s.packages && s.packages[svc]) ? ' <span class="u-5872de">(' + escapeHtml(s.packages[svc]) + ')</span>' : '';
+                if (s[svc] === true) {
+                    return '<span class="u-5a4529"><svg class="ico" aria-hidden="true"><use href="#i-circle-check"></use></svg> kea-' + svc + '</span>' + pkg;
+                }
+                if (s[svc] === false) {
+                    return '<span class="u-497726"><svg class="ico" aria-hidden="true"><use href="#i-circle-x"></use></svg> kea-' + svc + ' <button type="button" class="btn btn-sm btn-secondary install-kea-pkg-btn u-46cec8"  data-service="' + svc + '">Install</button></span>';
+                }
+                return '<span class="u-52df2b"><svg class="ico" aria-hidden="true"><use href="#i-triangle-alert"></use></svg> kea-' + svc + ': the server did not answer</span>';
+            }).join('&nbsp;&nbsp;');
+            row += '<span class="pkg-install-status u-1c96c5"></span>';
+            (s.notes || []).forEach(function(note) { row += '<div class="u-52df2b">' + escapeHtml(note) + '</div>'; });
+            row += '</div>';
             return row;
         }).join('');
     } catch (e) {
@@ -1499,26 +1527,45 @@ async function checkKeaPackages() {
     btn.disabled = false;
 }
 
+// (Q291, RK) One line a Kea server for what Install did there: installed, already there, refused (what apt would remove or change), helper too old,
+// not known (Jen could not look, so it says neither "there" nor "installed") or failed. The words are the host's own answer.
+function keaInstallQuestion(service) {
+    return 'Install kea-' + service + ' with apt on every Kea server that lacks it? Jen asks for the package of the family each server already runs ' +
+        '(ISC\'s or the distribution\'s) at the version it runs, and installs only where apt would remove nothing and change no installed package. ' +
+        'A server that has kea-' + service + ' is left as it is. The distribution\'s package starts the new daemon on the configuration file ' +
+        'of the host (its packaged one names no interface); ISC\'s package does not start it.';
+}
+function keaInstallLines(data, service) {
+    var servers = data.servers || [];
+    if (!servers.length) {
+        return '<div class="u-497726">' + escapeHtml(data.error || 'No Kea servers with SSH configured.') + '</div>';
+    }
+    var words = {'installed': 'installed', 'already-there': 'already there', 'refused': 'refused', 'helper-old': 'helper too old', 'unknown': 'not known', 'failed': 'failed'};
+    return '<div class="u-4e420a"><strong>Install kea-' + escapeHtml(service) + ':</strong></div>' + servers.map(function(s) {
+        var good = s.state === 'installed' || s.state === 'already-there';
+        var cls = good ? 'u-5a4529' : (s.state === 'unknown' ? 'u-52df2b' : 'u-497726');
+        var ico = good ? 'i-circle-check' : (s.state === 'unknown' ? 'i-triangle-alert' : 'i-circle-x');
+        return '<div class="kea-install-line ' + cls + ' u-4e420a" data-state="' + escapeHtml(s.state || '') + '"><svg class="ico" aria-hidden="true"><use href="#' + ico + '"></use></svg> <strong>' +
+            escapeHtml(s.name) + ':</strong> ' + (words[s.state] || (s.ok ? 'done' : 'failed')) + '. <span class="kea-install-said">' + escapeHtml(s.output || '') + '</span></div>';
+    }).join('');
+}
+function keaInstallShow(el, data, service) {
+    el.innerHTML = keaInstallLines(data, service);
+    el.querySelectorAll('.kea-install-said').forEach(function(said) { said.style.whiteSpace = 'pre-wrap'; });
+}
+
 async function installKeaPkg(btn, service) {
-    var statusEl = btn.parentElement.nextElementSibling;
+    var statusEl = btn.closest('div').querySelector('.pkg-install-status');
     btn.disabled = true;
-    statusEl.textContent = 'Installing kea-' + service + '-server — this can take a minute…';
+    statusEl.textContent = 'Installing kea-' + service + ' where it is missing. This can take a minute…';
     try {
         var resp = await jenFetch('/settings/infrastructure/install-kea-binary/' + service, {
             method: 'POST',
             headers: {'X-CSRFToken': {{ csrf_token()|tojson }}},
         });
         var data = await resp.json();
-        if (data.ok) {
-            statusEl.style.color = 'var(--success-ink)';
-            statusEl.textContent = ' Installed';
-            await checkKeaPackages();
-        } else {
-            statusEl.style.color = 'var(--danger-ink)';
-            var msg = (data.servers || []).map(function(s) { return s.name + ': ' + (s.output || 'failed'); }).join(' | ');
-            statusEl.textContent = (msg || data.error || 'Install failed.');
-            btn.disabled = false;
-        }
+        keaInstallShow(document.getElementById('kea-pkgs-install-result'), data, service);
+        await checkKeaPackages();
     } catch (e) {
         statusEl.style.color = 'var(--danger-ink)';
         statusEl.textContent = e.message;
@@ -1566,7 +1613,10 @@ document.getElementById('check-drift-btn').addEventListener('click', checkConfig
 // next check.
 document.getElementById('kea-pkgs-results').addEventListener('click', function(e) {
     var btn = e.target.closest('.install-kea-pkg-btn');
-    if (btn) installKeaPkg(btn, btn.getAttribute('data-service'));
+    if (btn) {
+        var service = btn.getAttribute('data-service');
+        window.jenConfirm(keaInstallQuestion(service), function() { installKeaPkg(btn, service); }, 'Install');
+    }
 });
 {% endif %}
 {% endblock %}

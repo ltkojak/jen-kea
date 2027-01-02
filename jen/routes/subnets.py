@@ -23,7 +23,6 @@ import jen.config as __config
 import jen.models.db as __db
 import jen.models.user as __user
 import jen.services.auth as __auth
-import jen.services.capabilities as __caps
 import jen.services.dhcp6_import as __d6
 import jen.services.dhcp_options as __opts
 import jen.services.import_compare as __compare
@@ -39,6 +38,7 @@ import jen.services.kea_config_edit as __edit
 import jen.services.kea_config_view as __view
 import jen.services.kea_host as __host
 import jen.services.kea_store as __store
+import jen.services.opened_form as __opened
 import jen.services.pd_pools6 as __pd
 import jen.services.pools as __pools
 import jen.services.subnet_tones as __tones
@@ -91,6 +91,12 @@ def _JEN_VERSION():
 
 def _form_base_sha(server):
     return (request.form.get(f"base_sha_{server['id']}") or "").strip() or None
+
+
+def _opened_shas():
+    """(Q291, B2-F7, B2-F8) `expected_sha_for` of a form drawn before its save: `_form_base_sha` where the post carries the digests of its page, else None (the
+    change set then guards each write with what it has just read, as for a post that has no page)."""
+    return _form_base_sha if any(name.startswith("base_sha_") for name in request.form) else None
 
 
 def _config_shas(service):
@@ -186,13 +192,8 @@ def subnets():
                     pool_str = p.get("pool", "") if isinstance(p, dict) else str(p)
                     if pool_str:
                         pools.append(pool_str)
-                routers = ""
-                dns_servers = ""
-                for opt in s.get("option-data", []):
-                    if opt.get("name") == "routers":
-                        routers = opt.get("data", "")
-                    elif opt.get("name") == "domain-name-servers":
-                        dns_servers = opt.get("data", "")
+                routers = __opts.value_at(s, 3)
+                dns_servers = __opts.value_at(s, 6)
                 options_here, options_inherited = __opts.count_here_and_inherited(cfg, s["id"])
                 # Q205 (AU7): the card's expandable list is read by the SAME service as the options page (`effective_options`: global -> shared network -> subnet, each row with where it comes from)
                 option_rows = __opts.effective_options(cfg, s["id"])
@@ -358,39 +359,39 @@ def _get_subnets6_data(visible6) -> list:
     return __cards.subnet6_cards(dict(visible6))
 
 
+def _edit_fields4(cfg, subnet_id):
+    """The fields of the IPv4 edit page as a `Dhcp4` section has them, None when it has no such subnet."""
+    for s, _sn in __view.iter_subnet4(cfg):
+        if s["id"] != subnet_id:
+            continue
+        pools, held = [], []
+        for p in s.get("pools", []):
+            pool_str = p.get("pool", "") if isinstance(p, dict) else str(p)
+            if pool_str:
+                pools.append(pool_str.strip())
+                held.append(__classes.also_holds(p))  # (Q291, E16) what the page has no field for
+        return {
+            "pools": pools,
+            "pools_hold": held,
+            "pool_str": pools[0] if pools else "",
+            "valid_lifetime": s.get("valid-lifetime", cfg.get("valid-lifetime", 0)) or "",
+            "renew_timer": s.get("renew-timer", cfg.get("renew-timer", 0)) or "",
+            "rebind_timer": s.get("rebind-timer", cfg.get("rebind-timer", 0)) or "",
+            # (Q291, RT) options 3 and 6 of dhcp4: a sub-option of the same name or code is not the form's value
+            "routers": __opts.value_at(s, 3),
+            "dns_servers": __opts.value_at(s, 6),
+        }
+    return None
+
+
 def _get_subnet_kea_data(subnet_id):
     """Fetch current subnet config from Kea for pre-populating the edit form."""
     try:
         result = __kea.kea_command("config-get", server=__kea.get_active_kea_server())
         if result.get("result") == 0:
-            cfg = result["arguments"]["Dhcp4"]
-            global_lifetime = cfg.get("valid-lifetime", 0)
-            global_renew = cfg.get("renew-timer", 0)
-            global_rebind = cfg.get("rebind-timer", 0)
-            for s, _sn in __view.iter_subnet4(cfg):
-                if s["id"] == subnet_id:
-                    pools = []
-                    for p in s.get("pools", []):
-                        pool_str = p.get("pool", "") if isinstance(p, dict) else str(p)
-                        if pool_str:
-                            pools.append(pool_str.strip())
-                    # Extract option-data
-                    routers = ""
-                    dns_servers = ""
-                    for opt in s.get("option-data", []):
-                        if opt.get("name") == "routers":
-                            routers = opt.get("data", "")
-                        elif opt.get("name") == "domain-name-servers":
-                            dns_servers = opt.get("data", "")
-                    return {
-                        "pools": pools,
-                        "pool_str": pools[0] if pools else "",
-                        "valid_lifetime": s.get("valid-lifetime", global_lifetime) or "",
-                        "renew_timer": s.get("renew-timer", global_renew) or "",
-                        "rebind_timer": s.get("rebind-timer", global_rebind) or "",
-                        "routers": routers,
-                        "dns_servers": dns_servers,
-                    }
+            fields = _edit_fields4(result["arguments"]["Dhcp4"], subnet_id)
+            if fields is not None:
+                return fields
     except Exception:
         pass
     return {
@@ -738,6 +739,7 @@ def edit_subnet(subnet_id):
         return redirect(url_for("subnets.subnets"))
     kea_data = _get_subnet_kea_data(subnet_id)
     kea_data["base_shas"] = _config_shas("dhcp4")
+    kea_data["opened"] = _opened_json4(kea_data)
     return render_template(
         "edit_subnet.html",
         write_modes=_write_modes("dhcp4"),  # (Q290, QQ)
@@ -757,6 +759,58 @@ def _subnet_has_note(subnet_id) -> bool:
         cur.execute("SELECT notes FROM subnet_notes WHERE subnet_id=%s", (subnet_id,))
         row = cur.fetchone()
     return bool((row or {}).get("notes"))
+
+
+def _opened_json4(kea_data):
+    """(Q291, A5-2) What the IPv4 edit page shows in its fields, as one JSON string for its hidden `opened` field (`_opened_json6`'s twin)."""
+    import json
+
+    return json.dumps(
+        {
+            "pool": kea_data.get("pool_str") or "",
+            "valid_lifetime": str(kea_data.get("valid_lifetime") or ""),
+            "renew_timer": str(kea_data.get("renew_timer") or ""),
+            "rebind_timer": str(kea_data.get("rebind_timer") or ""),
+            "routers": kea_data.get("routers") or "",
+            "dns_servers": kea_data.get("dns_servers") or "",
+            OWN_ENTRIES: True,
+        },
+        sort_keys=True,
+    )
+
+
+#: (Q291, A5-2) in `opened`, on every edit page since 7.4.4: its option fields show the entry for every client and no other one
+OWN_ENTRIES = "own_entries"
+
+
+def _opened_form(form) -> dict:
+    """The object of the hidden `opened` field (`opened_form.read`)."""
+    return __opened.read(form)
+
+
+def _stale_edit(form, cfg, subnet_id, fields, family="v4") -> bool:
+    """(Q291, A5-2) Is this the post of an edit page drawn before 7.4.4 that would write a DNS or router field over a subnet with an entry of that
+    option that page drew as if it were for everyone (`kea_config_edit.unseen_by_an_old_page`)? Then nothing is written: `OLD_PAGE`."""
+    if _opened_form(form).get(OWN_ENTRIES) is True:
+        return False
+    codes = {23} if family == "v6" else {3 if fields.get("new_routers") else None, 6 if fields["new_dns"] else None}
+    if family == "v6" and not fields["new_dns"]:
+        return False
+    return __edit.unseen_by_an_old_page(cfg, "subnet", subnet_id, codes - {None}, family)
+
+
+def _servers_of_an_old_page4(form, subnet_id):
+    """(Q291, B2-F7) `differs(cfg)` for the post of an IPv4 edit page. One that carries `opened` writes only what was changed and may meet servers that differ.
+    One that does not (the page of 7.4.3 had none, a script) writes every field that is not empty: right only where the servers hold the same in all of
+    them (`opened_form.Alike`). The IPv6 page has carried `opened` since it came."""
+    if _opened_form(form):
+        return lambda cfg: False
+
+    def view(cfg):
+        fields = _edit_fields4(cfg.get("Dhcp4") or {}, subnet_id)
+        return fields and {k: str(v).replace(" ", "") for k, v in fields.items() if k != "pools_hold"}
+
+    return __opened.Alike(view).differs
 
 
 def _parse_and_validate_subnet_edit_form(form):
@@ -780,6 +834,24 @@ def _parse_and_validate_subnet_edit_form(form):
     new_rebind = form.get("rebind_timer", "").strip()
     new_routers = ",".join(s.strip() for s in form.get("routers", "").split(",") if s.strip())
     new_dns = ",".join(s.strip() for s in form.get("dns_servers", "").split(",") if s.strip())
+
+    # (Q291, A5-2, E16) as the IPv6 page since Q281: a field equal to what the page was opened with is not a change and is written to no server. The
+    # pools beyond the first travel with a changed first pool. A post with no `opened` (an older page, a script) writes every field that is not empty
+    opened = _opened_form(form)
+    if new_pool and new_pool == opened.get("pool"):
+        new_pool, extra_pools = "", []
+    if new_lifetime == opened.get("valid_lifetime"):
+        new_lifetime = ""
+    if new_renew == opened.get("renew_timer"):
+        new_renew = ""
+    if new_rebind == opened.get("rebind_timer"):
+        new_rebind = ""
+    if new_routers == _dns_list(str(opened.get("routers") or "")):
+        new_routers = ""
+    if new_dns == _dns_list(str(opened.get("dns_servers") or "")):
+        new_dns = ""
+    if opened and not new_pool:
+        extra_pools = []
 
     def _valid_ip(addr):
         try:
@@ -889,6 +961,7 @@ def edit_subnet_preview(subnet_id):
     diff = _compute_subnet_edit_diff(subnet_id, fields)
 
     server_results = []
+    differs = _servers_of_an_old_page4(request.form, subnet_id)
     for server in extensions.KEA_SERVERS:
         if __changeset._transport(server, "dhcp4") == "off":
             continue  # the preview lists the servers the change will be written to - each read through its own transport (Q212)
@@ -901,6 +974,9 @@ def edit_subnet_preview(subnet_id):
             base_sha = _form_base_sha(server)
             if base_sha and live_sha and base_sha != live_sha:
                 server_results.append({"name": name, "ok": False, "message": _conflict_flash(name)})
+                continue
+            if _stale_edit(request.form, cfg, subnet_id, fields) or differs(cfg):
+                server_results.append({"name": name, "ok": False, "message": OLD_PAGE})
                 continue
             cfg, changed = __edit.patch_subnet4(
                 cfg,
@@ -960,7 +1036,11 @@ def edit_subnet_post(subnet_id):
     new_routers = fields["new_routers"]
     new_dns = fields["new_dns"]
 
+    differs = _servers_of_an_old_page4(request.form, subnet_id)
+
     def _mutate(cfg):
+        if _stale_edit(request.form, cfg, subnet_id, fields) or differs(cfg):
+            return cfg, "stale"
         new_cfg, changed = __edit.patch_subnet4(
             cfg, subnet_id, new_pool, extra_pools, new_lifetime, new_renew, new_rebind, new_routers, new_dns
         )
@@ -971,7 +1051,7 @@ def edit_subnet_post(subnet_id):
         "dhcp4",
         _mutate,
         summary,
-        code_messages={"nochange": "nothing to change"},
+        code_messages={"nochange": "nothing to change", "stale": OLD_PAGE},
         expected_sha_for=_form_base_sha,
         conflict_phrase=_conflict_flash,
     )
@@ -1007,7 +1087,7 @@ def _valid_interface(name) -> bool:
     return bool(re.match(r"^[A-Za-z0-9_.:-]{1,32}$", name))
 
 
-def _apply_dhcp4_change(mutate_fn, done_phrase, code_messages, summary=None):
+def _apply_dhcp4_change(mutate_fn, done_phrase, code_messages, summary=None, **kwargs):
     """v5.15.0 — read → mutate → apply → restart against every SSH-capable
     Kea server. `mutate_fn(cfg) -> (cfg, code)`; `code_messages` maps a
     non-"ok" code to its flash text. Flashes per-server results; returns
@@ -1026,6 +1106,7 @@ def _apply_dhcp4_change(mutate_fn, done_phrase, code_messages, summary=None):
         summary or done_phrase,
         code_messages=code_messages,
         conflict_phrase=_conflict_flash,
+        **kwargs,
     )
     for style, text in result.lines:
         flash(text, style)
@@ -1305,8 +1386,10 @@ def dhcp_options_page():
 
     rows = __opts.options_at(cfg, level, key)
     for r in rows:
-        r["managed"] = level == "subnet" and r["code"] in __opts.MANAGED_AT_SUBNET
-        r["custom"] = r["code"] not in __opts.V4_OPTIONS
+        # (Q291, RT) sub-option 6 of a vendor's space is not the Edit form's DNS servers, and (E13) neither is an entry for named classes
+        own = "space" not in r and "classes" not in r
+        r["managed"] = own and level == "subnet" and r["code"] in __opts.MANAGED_AT_SUBNET
+        r["custom"] = own and r["code"] not in __opts.V4_OPTIONS
 
     effective = []
     subnet_id = key[0] if level == "pool" else (key if level == "subnet" else None)
@@ -1353,7 +1436,8 @@ def _dhcp_options_page6(level, key):
     if read_error is None:
         rows = __opts.options_at(cfg, level, key, family="v6")
         for r in rows:
-            r["managed"] = level == "subnet" and r["code"] in __opts.MANAGED_AT_SUBNET6
+            own = r["space"] == __opts.SPACE["v6"] and "classes" not in r
+            r["managed"] = own and level == "subnet" and r["code"] in __opts.MANAGED_AT_SUBNET6
             r["custom"] = r["code"] not in __opts.V6_OPTIONS
         if subnet_id is not None:
             effective = __opts.effective_options(cfg, subnet_id, pool=pool_str, family="v6")
@@ -1464,20 +1548,33 @@ def dhcp_options_set():
     managed = f"{said} is managed by the Edit Subnet form — edit the subnet instead."
     if family == "v6":
         apply_result = _apply_dhcp6_change(
-            lambda cfg: __edit.set_option6(cfg, level, key, code, engine_name, data, csv_format=csv_format),
+            _of_this_page(
+                lambda cfg: __edit.set_option6(cfg, level, key, code, engine_name, data, csv_format=csv_format),
+                level,
+                key,
+                code,
+                family,
+            ),
             f"option {said} set at {level_raw}",
-            {"managed": managed, "notfound": f"{level_raw} not found in the live Kea config"},
+            {"managed": managed, "notfound": f"{level_raw} not found in the live Kea config", "stale": OLD_PAGE},
         )
         if apply_result.last_code == "ok" and apply_result.status == "ok":
             __user.audit("SET_OPTION6", name, f"level={level_raw} key={key_raw} code={code}")
         return _dhcp_options_redirect(level_raw, key_raw, family)
 
     apply_result = _apply_dhcp4_change(
-        lambda cfg: __edit.set_option4(cfg, level, key, code, name, data, csv_format=csv_format),
+        _of_this_page(
+            lambda cfg: __edit.set_option4(cfg, level, key, code, name, data, csv_format=csv_format),
+            level,
+            key,
+            code,
+            family,
+        ),
         f"option {said} set at {level_raw}",
         {
             "managed": managed,
             "notfound": f"{level_raw} not found in the live Kea config",
+            "stale": OLD_PAGE,
         },
         summary=f"set option {name} ({code}) at {level_raw}",
     )
@@ -1485,6 +1582,24 @@ def dhcp_options_set():
         detail = f"level={level_raw} key={key_raw} code={code}"
         __user.audit("SET_DHCP_OPTION", name, detail)
     return _dhcp_options_redirect(level_raw, key_raw)
+
+
+OLD_PAGE = __opened.OLD_PAGE
+
+
+def _of_this_page(mutate, level, key, code, family):
+    """(Q291, E14) `mutate`, asked only when the post says which entry it means. Every page since 7.4.4 posts `space`; a post without it comes from
+    a page drawn before, and is refused (`"stale"`, nothing written) where the level holds an entry of the code for named classes or in another
+    option space (`kea_config_edit.unseen_by_an_old_page`), be it the only one (A5-6): that page drew it as the option for everyone."""
+    if "space" in request.form:
+        return mutate
+
+    def asked(cfg):
+        if __edit.unseen_by_an_old_page(cfg, level, key, {code}, family):
+            return cfg, "stale"
+        return mutate(cfg)
+
+    return asked
 
 
 def _option_said(name, code, quoted=True) -> str:
@@ -1520,11 +1635,17 @@ def dhcp_options_remove():
         name = __opts.V6_OPTIONS.get(code, {}).get("name", f"code {code}")
         known = __opts.V6_OPTIONS.get(code, {}).get("name")
         apply_result = _apply_dhcp6_change(
-            lambda cfg: __edit.remove_option6(cfg, level, key, code),
+            _of_this_page(
+                lambda cfg: __edit.remove_option6(cfg, level, key, code),
+                level,
+                key,
+                code,
+                family,
+            ),
             f"option {_option_said(known, code)} removed from {level_raw}",
             {
-                "managed": f"{_option_said(known, code)} is managed by the Edit Subnet form — edit the subnet instead.",
                 "notfound": f"{_option_said(known, code, quoted=False)} is not set at {level_raw}",
+                "stale": OLD_PAGE,
             },
         )
         if apply_result.last_code == "ok" and apply_result.status == "ok":
@@ -1536,22 +1657,33 @@ def dhcp_options_remove():
     except ValueError:
         flash("Invalid option code.", "error")
         return _dhcp_options_redirect(level_raw, key_raw)
-    name = __opts.V4_OPTIONS.get(code, {}).get("name", f"code {code}")
-    known = __opts.V4_OPTIONS.get(code, {}).get("name")
+    # (Q291, RT) a row of another option space posts its space: without it, removing sub-option 6 would remove the DNS servers beside it
+    space = request.form.get("space", "")[:128]
+    if space == __opts.SPACE["v4"]:
+        space = ""
+    known = None if space else __opts.V4_OPTIONS.get(code, {}).get("name")
+    name = known or f"code {code}"
+    where = f" of option space {space}" if space else ""
 
     apply_result = _apply_dhcp4_change(
-        lambda cfg: __edit.remove_option4(cfg, level, key, code),
-        f"option {_option_said(known, code)} removed from {level_raw}",
+        _of_this_page(
+            lambda cfg: __edit.remove_option4(cfg, level, key, code, space=space or None),
+            level,
+            key,
+            code,
+            family,
+        ),
+        f"option {_option_said(known, code)}{where} removed from {level_raw}",
         {
-            "managed": f"{_option_said(known, code)} is managed by the Edit Subnet form — edit the subnet instead.",
-            "notfound": f"{_option_said(known, code, quoted=False)} is not set at {level_raw}",
+            "notfound": f"{_option_said(known, code, quoted=False)}{where} is not set at {level_raw}",
+            "stale": OLD_PAGE,
         },
         summary=f"remove option {known} ({code}) at {level_raw}"
         if known
-        else f"remove option code {code} at {level_raw}",
+        else f"remove option code {code}{where} at {level_raw}",
     )
     if apply_result.last_code == "ok":
-        detail = f"level={level_raw} key={key_raw} code={code}"
+        detail = f"level={level_raw} key={key_raw} code={code}" + (f" space={space}" if space else "")
         __user.audit("REMOVE_DHCP_OPTION", name, detail)
     return _dhcp_options_redirect(level_raw, key_raw)
 
@@ -1563,20 +1695,6 @@ def dhcp_options_remove():
 # an additional class). Classes are global, so every route here needs
 # unrestricted subnet access, same as the shared-network/global levels of
 # the options page above.
-
-
-def _kea_version():
-    """The running Kea's (X, Y, Z) version, or None if it can't be
-    determined. Resolved once per request — kea_classes.attachment_keys
-    only needs it as a widest-compatible fallback when the config doesn't
-    already commit to an old/new key spelling somewhere."""
-    try:
-        active = __kea.get_active_kea_server()
-        # v5.64.0 (Q83) — the version lookup is jen.services.capabilities'
-        # (cached 60 s per server), not a private version-get here.
-        return __caps.for_server(active.get("id"), with_config=False).kea_version
-    except Exception:
-        return None
 
 
 def _live_dhcp4_cfg():
@@ -1611,6 +1729,17 @@ def _class_form_identity(form):
     orig_name = form.get("orig_name", "").strip()
     name = form.get("name", "").strip() if is_new else orig_name
     return name, is_new
+
+
+def _rules_of(builder):
+    """The guided rules of a class as the form posts them (`_build_class_expression`), None for a class the page opens in Advanced."""
+    if not isinstance(builder, dict):
+        return None
+    return {
+        "rules": builder.get("rules") or [],
+        "combinator": builder.get("combinator", "all"),
+        "negate": bool(builder.get("negate")),
+    }
 
 
 def _class_url_args(family):
@@ -1687,7 +1816,7 @@ def _class_row(c, dhcp4_cfg, family="v4"):
         "next_server": c.get("next-server"),
         "server_hostname": c.get("server-hostname"),
         "boot_file_name": c.get("boot-file-name"),
-        "only_additional": bool(c.get(__classes.NEW_ONLY) or c.get(__classes.OLD_ONLY)),
+        "only_additional": __classes.form_fields(c, "v6")["only_additional"],
         "references": [] if builtin else __classes.references(dhcp4_cfg, name, family),
     }
 
@@ -1823,9 +1952,10 @@ def dhcp_class_edit_page():
         rows = __opts.options_at(cfg, "class", name, family=family)
         for r in rows:
             r["managed"] = False
-            r["custom"] = r["code"] not in (__opts.V6_OPTIONS if v6 else __opts.V4_OPTIONS)
+            r["custom"] = (v6 or "space" not in r) and r["code"] not in (__opts.V6_OPTIONS if v6 else __opts.V4_OPTIONS)
 
-    only_additional = bool(existing and (existing.get(__classes.NEW_ONLY) or existing.get(__classes.OLD_ONLY)))
+    shown = __classes.form_fields(existing, family)
+    only_additional = shown["only_additional"]
     only_additional_unattached = bool(
         existing is not None and only_additional and not __classes.attached_as_additional(cfg, name, family)
     )
@@ -1842,6 +1972,9 @@ def dhcp_class_edit_page():
         advanced_test=advanced_test,
         initial_mode="advanced" if (existing is not None and builder is None) else "guided",
         only_additional=only_additional,
+        # (Q291, B2-F8) what each server's configuration and each field was when this page was opened (`opened_form`)
+        base_shas=_config_shas("dhcp6" if v6 else "dhcp4") if existing is not None else {},
+        opened=json.dumps({**shown, "builder": _rules_of(builder)}, sort_keys=True),
         only_additional_warning=_only_additional_warning(name) if only_additional_unattached else None,
         rows=rows,
         catalog=__opts.catalog_choices("v6") if v6 else __opts.catalog_choices(),
@@ -1964,19 +2097,49 @@ def dhcp_class_save():
     server_hostname = request.form.get("server_hostname", "").strip() or None
     boot_file_name = request.form.get("boot_file_name", "").strip() or None
     only_additional = request.form.get("only_additional") == "1"
-    version = _kea_version()
     v6 = family == "v6"
     section_key = "Dhcp6" if v6 else "Dhcp4"
     upsert = __edit.upsert_class6 if v6 else __edit.upsert_class4
 
+    # (Q291, B2-F8) a field left as the page showed it is written to no server: the page is drawn from one of them, and another may hold another value
+    posted = {
+        "test": expr,
+        "only_additional": only_additional,
+        "builder": ((user_context or {}).get("jen") or {}).get("builder"),
+        **(
+            {}
+            if v6
+            else {
+                "next_server": next_server or "",
+                "server_hostname": server_hostname or "",
+                "boot_file_name": boot_file_name or "",
+            }
+        ),
+    }
+    opened = {} if is_new else _opened_form(request.form)
+    left = frozenset(posted) - __opened.changed(posted, opened)
+
+    def _class_in(cfg):
+        found = (cfg.get(section_key) or {}).get("client-classes") or []
+        return next((c for c in found if isinstance(c, dict) and c.get("name") == name), None)
+
+    def _fields(cfg):
+        # a file Kea wrote itself says `next-server 0.0.0.0` where one written by hand says nothing
+        held = _class_in(cfg)
+        fields = (
+            __classes.form_fields(held, family) if held is not None else None
+        )  # (None: this server has no such class, and gets it whole)
+        return fields and {k: "" if k == "next_server" and v == "0.0.0.0" else v for k, v in fields.items()}  # nosec B104 - the text Kea writes for "no next-server", compared and never bound to
+
+    servers = __opened.Alike(_fields)
+
     def _mutate(cfg):
-        d = cfg.get(section_key) or {}
-        existing = next(
-            (c for c in d.get("client-classes") or [] if isinstance(c, dict) and c.get("name") == name), None
-        )
-        if v6 and is_new and existing is not None:
-            return cfg, "exists"  # (Q281) a NEW class never replaces one of that name: the IPv6 half asks
-        keys = __classes.attachment_keys(d, version, family)
+        if not is_new and not opened and servers.differs(cfg):
+            return cfg, "stale"
+        # (Q281; Q291, B2-F3: IPv4 too) a NEW class never replaces one of that name: `upsert` answers "exists"
+        existing = None if is_new else _class_in(cfg)
+        if existing is None and len(left) == len(posted):
+            return cfg, "nochange"
         merged = __classes.merge_class_fields(
             existing,
             name,
@@ -1985,12 +2148,21 @@ def dhcp_class_save():
             next_server=next_server,
             server_hostname=server_hostname,
             boot_file_name=boot_file_name,
-            only_key=keys["only"],
+            only_key=__classes.NEW_ONLY,
             only_additional=only_additional,
             family=family,
+            # (a server without the class gets it whole)
+            keep=left if existing is not None else frozenset(),
         )
-        return upsert(cfg, merged)
+        if merged == existing:
+            return cfg, "nochange"
+        return upsert(cfg, merged, new=is_new)
 
+    messages = {
+        "exists": f'A class named "{name}" already exists: edit it instead.',
+        "nochange": "nothing to change",
+        "stale": OLD_PAGE,
+    }
     # v5.19.1 — read before the push: Kea restarts right after a
     # successful apply, so a fresh API read here could lag or fail, and
     # the attachment state a save is checking against doesn't change
@@ -1998,13 +2170,19 @@ def dhcp_class_save():
     if v6:
         pre_push_cfg, _read_error = _read_dhcp6_config()
         result = _apply_dhcp6_change(
-            _mutate, f'class "{name}" saved', {"exists": f'A class named "{name}" already exists: edit it instead.'}
+            _mutate, f'class "{name}" saved', messages, expected_sha_for=None if is_new else _opened_shas()
         )
         saved = result.last_code == "ok" and result.status == "ok"
     else:
         pre_push_cfg = _live_dhcp4_cfg()
-        result = _apply_dhcp4_change(_mutate, f'class "{name}" saved', {}, summary=f'save class "{name}"')
-        saved = result.last_code == "ok"
+        result = _apply_dhcp4_change(
+            _mutate,
+            f'class "{name}" saved',
+            messages,
+            summary=f'save class "{name}"',
+            expected_sha_for=None if is_new else _opened_shas(),
+        )
+        saved = result.last_code == "ok" and result.status == "ok"
     if saved:
         detail = "new" if is_new else "edit"
         __user.audit("SAVE_CLASS6" if v6 else "SAVE_DHCP_CLASS", name, detail)
@@ -2131,14 +2309,11 @@ def dhcp_class_attach():
         flash("Invalid attachment target.", "error")
         return _class_edit_redirect(False, name, family)
 
-    version = _kea_version()
     verb = "attached to" if attach else "detached from"
     scope_display = _option_key_display(scope_level, scope_key)
     if family == "v6":
         result = _apply_dhcp6_change(
-            lambda cfg: __edit.attach_class6(
-                cfg, name, scope_level, scope_key, mode=mode, attach=attach, version=version
-            ),
+            lambda cfg: __edit.attach_class6(cfg, name, scope_level, scope_key, mode=mode, attach=attach),
             f'class "{name}" {verb} {scope_level} {scope_display}',
             {
                 "notfound": f"{scope_level} {scope_display} not found in the live Kea config",
@@ -2151,7 +2326,7 @@ def dhcp_class_attach():
         return _class_edit_redirect(False, name, family)
 
     result = _apply_dhcp4_change(
-        lambda cfg: __edit.attach_class4(cfg, name, scope_level, scope_key, mode=mode, attach=attach, version=version),
+        lambda cfg: __edit.attach_class4(cfg, name, scope_level, scope_key, mode=mode, attach=attach),
         f'class "{name}" {verb} {scope_level} {scope_display}',
         {"notfound": f"{scope_level} {scope_display} not found in the live Kea config"},
         summary=f'{verb} class "{name}" {scope_level} {scope_display}',
@@ -2203,6 +2378,7 @@ def _opened_json6(kea_data):
             "dns_servers": kea_data.get("dns_servers") or "",
             "pd_pools": _pd_of(kea_data),
             "interface": kea_data.get("interface") or "",
+            OWN_ENTRIES: True,
         },
         sort_keys=True,
     )
@@ -2310,16 +2486,19 @@ def _parse_and_validate_subnet6_edit_form(form):
 
     # (Q280) the prefix delegation rows: a page that shows them posts `pd_rows_present` and the rows are the subnet's whole list; a post without it
     # leaves the PD pools as they are (None)
-    pd_pools = None
+    pd_pools, pd_opened = None, []
     if form.get(__pd.PRESENT):
         pd_pools, pd_error = __pd.validate(__pd.rows_from_form(form))
         if pd_error:
             return None, pd_error
         if opened is not None and __pd.same(pd_pools, opened["pd_pools"]):
             pd_pools = None  # (Q281) the rows the page opened with: the PD pools are not written, on any server
+        elif opened is not None:
+            pd_opened = __pd.opened_as(form, opened["pd_pools"])  # (Q291, E16) which pool each row was
 
     return {
         "pd_pools": pd_pools,
+        "pd_opened": pd_opened,
         "new_interface": new_interface,
         "drop_interface": drop_interface,
         "new_pool": new_pool,
@@ -2451,7 +2630,7 @@ def _patch_subnet6_fields(cfg, subnet_id, fields):
     )
     pd_changed = False
     if fields.get("pd_pools") is not None:
-        cfg, code = __edit.set_pd_pools6(cfg, subnet_id, fields["pd_pools"])
+        cfg, code = __edit.set_pd_pools6(cfg, subnet_id, fields["pd_pools"], fields.get("pd_opened"))
         pd_changed = code == "ok"
     cfg, iface_changed = _set_interface6(cfg, subnet_id, fields)
     return cfg, changed or pd_changed or iface_changed, pd_changed
@@ -2526,6 +2705,9 @@ def edit_subnet6_preview(subnet_id):
             if base_sha and live_sha and base_sha != live_sha:
                 server_results.append({"name": name, "ok": False, "message": _conflict_flash(name)})
                 continue
+            if _stale_edit(request.form, cfg, subnet_id, fields, "v6"):
+                server_results.append({"name": name, "ok": False, "message": OLD_PAGE})
+                continue
             cfg, changed, _pd = _patch_subnet6_fields(cfg, subnet_id, fields)
             if not changed:
                 server_results.append({"name": name, "ok": True, "message": "No changes for this server"})
@@ -2567,6 +2749,8 @@ def edit_subnet6_post(subnet_id):
         return redirect(url_for("subnets.subnets"))
 
     def _mutate(cfg):
+        if _stale_edit(request.form, cfg, subnet_id, fields, "v6"):
+            return cfg, "stale"
         new_cfg, changed, pd_changed = _patch_subnet6_fields(cfg, subnet_id, fields)
         pd_done.append(pd_changed)
         return new_cfg, "ok" if changed else "nochange"
@@ -2578,7 +2762,7 @@ def edit_subnet6_post(subnet_id):
         "dhcp6",
         _mutate,
         summary,
-        code_messages={"nochange": "nothing to change"},
+        code_messages={"nochange": "nothing to change", "stale": OLD_PAGE},
         expected_sha_for=_form_base_sha,
         conflict_phrase=_conflict_flash,
     )
@@ -3621,7 +3805,7 @@ def _taken_ids(cfg, service) -> dict:
     """`{subnet id: its prefix}` of every subnet of one server's configuration, at the top level or inside a shared network."""
     section = (cfg or {}).get("Dhcp6" if service == "dhcp6" else "Dhcp4") or {}
     walk = __view.iter_subnet6 if service == "dhcp6" else __view.iter_subnet4
-    return {s.get("id"): str(s.get("subnet")) for s, _name in walk(section)}
+    return {s.get("id"): __view.prefix_text(s.get("subnet")) for s, _name in walk(section)}
 
 
 def _scope_prefix(scope, family) -> str:
@@ -3659,7 +3843,7 @@ def _refused_ids(plan, family, service, subnet_names, selections, reads) -> str:
                     f"Subnet ID {chosen} is already used by {_import_target_name(server)}'s kea-{service} for {taken[chosen]}. "
                     "Choose another ID. Nothing was written."
                 )
-            if listed.get("cidr") != prefix:
+            if __view.prefix_text(listed.get("cidr")) != prefix:
                 return (
                     f"Subnet ID {chosen} is already {listed.get('cidr')} in Jen's subnet list, which "
                     f"{_import_target_name(server)}'s kea-{service} does not have. Choose another ID. Nothing was written."
@@ -3820,6 +4004,13 @@ def _build_candidates(src, plan, targets, subnet_names, selections, reads):
     return candidates, reservations, declare, reports, where, blocked, notes
 
 
+# (Q291, RM, D-I6) the two ways out of a refused import, each done as it is written here on real daemons with two and with three servers
+IMPORT_WAYS_OUT = (
+    "Either make what is named here the same on these servers and preview again, or take a server out of this import: set its Write mode to "
+    "Read-only under Settings → Kea → Write mode, preview again, and bring that server in line afterward."
+)
+
+
 def _servers_differ(src, plan, subnet_names, selections, reads, results) -> str:
     """(Q288, LJ) "" when every server would end with the same import, else the sentence that names the servers and what differs between them."""
     family, service = src["family"], src["service"]
@@ -3858,7 +4049,7 @@ def _servers_differ(src, plan, subnet_names, selections, reads, results) -> str:
         )
     return (
         f"{_names_of([server for server, *_rest in results])} would not take the same import. {' '.join(parts)} "
-        "Jen writes an import to every server it changes, so nothing will be written. Make the configurations agree, then preview again."
+        "Jen writes an import to every server it changes, so nothing will be written. " + IMPORT_WAYS_OUT
     )
 
 
@@ -4036,6 +4227,7 @@ def import_windows_preview(source):
         notes=notes,
         refusals=_refusals(plan, selections),
         blocked=blocked,
+        what_was_compared=__compare.WHAT_WAS_COMPARED,
         test_results=test_results,
         apply_ok=not blocked and all(r["ok"] is True for r in test_results),
         reservation_count=len(reservations),
@@ -4199,7 +4391,7 @@ def _still_to_declare(entry, held: dict) -> dict:
     return {
         sid: info
         for sid, info in entry["subnets_to_declare"].items()
-        if (held.get(sid) or {}).get("cidr") != info.get("cidr")
+        if __view.prefix_text((held.get(sid) or {}).get("cidr")) != __view.prefix_text(info.get("cidr"))
     }
 
 
@@ -4520,7 +4712,7 @@ def _missing_subnets(entry, service, asked=None) -> str:
             return f"Could not read the Kea configuration of {_import_target_name(server)}. No reservation was added."
         held = _taken_ids(cfg, service)
         for sid, info in declared.items():
-            if held.get(sid) != str(info.get("cidr")):
+            if held.get(sid) != __view.prefix_text(info.get("cidr")):
                 return (
                     f"{_import_target_name(server)} has no subnet {sid} ({info.get('cidr')}), so no reservation was added. "
                     "Put it back (Servers → Config history), or add the reservations by hand."

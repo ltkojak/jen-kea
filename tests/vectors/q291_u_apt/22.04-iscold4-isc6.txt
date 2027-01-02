@@ -1,0 +1,18 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+The following additional packages will be installed:
+  isc-kea-common isc-kea-dhcp4
+Suggested packages:
+  isc-kea-hooks isc-kea-doc
+The following NEW packages will be installed:
+  isc-kea-dhcp6
+The following packages will be upgraded:
+  isc-kea-common isc-kea-dhcp4
+2 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.
+Inst isc-kea-dhcp4 [3.0.4-isc20260728182757] (3.0.5-isc20261026134027 jammy [amd64]) []
+Inst isc-kea-common [3.0.4-isc20260728182757] (3.0.5-isc20261026134027 jammy [amd64])
+Inst isc-kea-dhcp6 (3.0.5-isc20261026134027 jammy [amd64])
+Conf isc-kea-dhcp4 (3.0.5-isc20261026134027 jammy [amd64])
+Conf isc-kea-common (3.0.5-isc20261026134027 jammy [amd64])
+Conf isc-kea-dhcp6 (3.0.5-isc20261026134027 jammy [amd64])

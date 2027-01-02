@@ -531,6 +531,14 @@ class HostRows(_sql.Statements):
     def reservations_edit_reservation_1(self, host_id):
         self._dns_of_host_ids([host_id], False)
 
+    def reservation_dns_entries(self, host_id):
+        self._give(
+            dict(entry)
+            for row in self.rows()
+            if row["host_id"] is not None and row["host_id"] == host_id
+            for entry in row["dns_entries"]
+        )
+
     def reservations_edit_reservation_post_2(self, host_id):
         self._dns_of_host_ids([host_id], False)
 

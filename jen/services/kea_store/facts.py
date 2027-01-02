@@ -19,6 +19,7 @@ import datetime
 import os
 from dataclasses import dataclass
 
+from jen.services import kea_names as _keys
 from jen.services.kea_store.model import API, SQL
 
 LEASE_HOOK = "libdhcp_lease_cmds.so"
@@ -52,9 +53,8 @@ def detect(dhcp4) -> Found | None:
     lease_db = dhcp4.get("lease-database")
     leases = str(lease_db.get("type") or DEFAULT_LEASE_STORE) if isinstance(lease_db, dict) else DEFAULT_LEASE_STORE
     hosts = []
-    single = dhcp4.get("hosts-database")
-    many = dhcp4.get("hosts-databases")
-    for entry in ([single] if isinstance(single, dict) else []) + (list(many) if isinstance(many, list) else []):
+    stores = _keys.get(dhcp4, _keys.HOST_STORES)
+    for entry in stores if isinstance(stores, list) else []:
         if isinstance(entry, dict) and entry.get("type"):
             hosts.append(str(entry["type"]))
     hooks = set()

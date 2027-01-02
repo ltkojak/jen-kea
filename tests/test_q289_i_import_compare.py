@@ -286,14 +286,18 @@ class TestTheRefusalNamesTheSetting:
             return {"subnet4": [{"id": 1, "subnet": "10.0.0.0/24", "pools": [pool]}]}
 
         assert _said(cfg("a.example"), cfg("b.example")) == (
-            "subnet 1 (pool 10.0.0.10-10.0.0.20, option 66, data: kea-a: a.example; kea-b: b.example)"
+            # (Q291, RL, D-I3) an option is named by Kea's name and its code
+            "subnet 1 (pool 10.0.0.10-10.0.0.20, option tftp-server-name (66), data: kea-a: a.example; kea-b: b.example)"
         )
 
     def test_NK_two_lists_of_options_are_named_as_lists(self):
         def cfg(*codes):
             return {"client-classes": [dict(HAND_CLASS, **{"option-data": [{"code": c, "data": "x"} for c in codes]})]}
 
-        assert _said(cfg(66), cfg(67)) == "the class 'voip' (option-data: kea-a: option 66; kea-b: option 67)"
+        # (Q291, RL, D-I3) each by Kea's name and its code
+        assert _said(cfg(66), cfg(67)) == (
+            "the class 'voip' (option-data: kea-a: option tftp-server-name (66); kea-b: option boot-file-name (67))"
+        )
 
     def test_NK_the_lifetime_is_named_before_its_bounds(self):
         def cfg(seconds):

@@ -29,6 +29,7 @@ from datetime import datetime
 
 from jen import extensions
 from jen.services import kea_config_edit as _edit
+from jen.services import kea_names as _keys
 
 # Gap between consecutive events above which a new exchange starts.
 EXCHANGE_GAP_SECONDS = 2.0
@@ -616,7 +617,7 @@ def logger_file_outputs(cfg, service: str = "dhcp4") -> list[str]:
     out = []
     for logger_entry in loggers if isinstance(loggers, list) else []:
         if isinstance(logger_entry, dict) and logger_entry.get("name") == _edit.investigation_logger(service):
-            for option in logger_entry.get("output-options") or []:
+            for option in _keys.get(logger_entry, _keys.OUTPUTS) or []:
                 path = option.get("output") if isinstance(option, dict) else None
                 if isinstance(path, str) and path.startswith("/"):
                     out.append(path)

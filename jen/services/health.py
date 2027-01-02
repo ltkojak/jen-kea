@@ -37,6 +37,7 @@ import jen.services.capacity as __capacity
 import jen.services.kea as __kea
 import jen.services.kea_store as __store
 from jen import extensions
+from jen.services.kea_readiness import SOCKET_ON_32
 from jen.services.reltime import plural as _plural
 from jen.services.text import is_whole
 
@@ -1777,7 +1778,8 @@ def _kea_tls_expiry(ctx) -> Check:
         c.detail = (
             f"Jen's client certificate is {'missing' if client_state == 'none' else 'damaged'}"
             + (f" ({client_why})" if client_why else "")
-            + " — set up an https socket again (it re-issues the pair from the same CA), or Rotate the Kea CA"
+            + " — Rotate the Kea CA (it makes a new pair), or set up an https socket again (it re-issues the pair from the same CA; "
+            + "it cannot for a socket whose user is in a file on the Kea host)"
         )
         return c
     unlisted = ""
@@ -1829,7 +1831,8 @@ def _kea_tls_expiry(ctx) -> Check:
     elif warning:
         c.status = "warn"
         remedy = (
-            "the daemon is not on an https endpoint now: switch it back and set the socket up again, or remove the socket"
+            "the daemon is not on an https endpoint now: switch it back and give its socket a new certificate (remove the direct socket and set it up again "
+            f"{SOCKET_ON_32}), or remove the socket"
             if parked_only(warning)
             else "plan a Rotate (Settings → Kea)"
         )
@@ -1864,7 +1867,7 @@ def _kea_tls_expiry(ctx) -> Check:
         c.status = "fail" if c.status == "fail" else "warn"
         c.detail += (
             f" — Jen holds files but no certificate record for {', '.join(orphans)} (an interrupted cleanup or a partial restore): "
-            "forget them under Settings → Kea, or set the socket up again"
+            f"forget them under Settings → Kea, or set the socket up again {SOCKET_ON_32}"
         )
     # Q199 (AO1): a parked daemon a rotation left on a replaced CA, and a record forgotten on the operator's word, are facts Servers shows; the row names them too
     # Q201 (AQ3): a rotation whose bookkeeping did not finish is NAMED here. Health only reads (second pass F1: a read path that reconciled erased the notes of a rotation that was RUNNING, and made every
@@ -1882,7 +1885,7 @@ def _kea_tls_expiry(ctx) -> Check:
         if plain:
             c.detail += (
                 f" — {', '.join(plain)} is parked and its daemon still runs a certificate from the CA Jen replaced: when it is dialed over https again, "
-                "remove the direct socket and set it up again (see Servers)"
+                f"remove the direct socket and set it up again {SOCKET_ON_32}; see Servers"
             )
         if twinned:
             # Q202 (AR4, A-2; second pass: ONE remedy, the one that works): the setup is REFUSED while another record manages the same daemon, so "set it up again" would meet a refusal
@@ -1901,7 +1904,7 @@ def _kea_tls_expiry(ctx) -> Check:
         c.status = "fail" if c.status == "fail" else "warn"
         c.detail += (
             f" — a forget of {', '.join(forget_live)} was started and did not finish, and the record is live again (the server is an https endpoint): "
-            "remove the direct socket and set it up again, or acknowledge the note on Servers"
+            f"remove the direct socket and set it up again {SOCKET_ON_32}, or acknowledge the note on Servers"
         )
     if forgotten:
         c.status = "fail" if c.status == "fail" else "warn"
@@ -2520,10 +2523,16 @@ def _reachable_versions(ctx) -> list[tuple[str, tuple]]:
 
 
 def _kea32_control_transport(ctx) -> Check:
+    from jen.services import kea_readiness
+
     c = Check("kea32_control_transport", "Control transport ready for 3.2", "readiness", fix_url="/settings/kea")
     # (Q252) a hint is a sentence that says what to do there: since Q251 the row prints it as a line of its own and the link reads "Fix"
     c.fix_hint = "Set up a direct socket for each server and daemon under Settings → Kea."
     versions = _reachable_versions(ctx)
+    # (Q291, C2-G6) Kea 3.2 takes no socket from that form
+    by_hand = [n for n, v in versions if kea_readiness.refuses_clear_credentials(v)]
+    if by_hand:
+        c.fix_hint += f' On {", ".join(by_hand)} (Kea 3.2 or later) the form cannot add one: by hand, with the steps of "{kea_readiness.CREDENTIAL_GUIDE_TITLE}" in the admin guide.'
     if extensions.KEA_CONNECTION_MODE != "direct":
         if any(v >= (3, 0, 0) for _n, v in versions):
             c.status = "fail"
@@ -2687,13 +2696,109 @@ def _kea32_d2_socket(ctx) -> Check:
     return c
 
 
+def _kea32_clear_credentials(ctx) -> Check:
+    """(Q291) Kea 3.2 does not start on a configuration that has a control-socket password, a user name or a TSIG secret written in it, or an http socket without authentication, and Jen's own forms
+    write that on Kea 3.0. Fails for each daemon that holds one and warns for each Jen could not read. `ok` names the daemons that were READ, and (C2-G5) a kea-dhcp-ddns Jen was never told about
+    is said to be not looked at, or to have no file on that host: nothing is claimed of it. It does not hold `ready` back, or no site without DDNS would ever be ready between two presses of Refresh.
+    The Control Agent is not judged: 3.2 has none to start.
+
+    Health opens no SSH connection on a render: Kea's file is read when an admin presses Refresh (`ctx["read_files"]`). A run with no configuration at all (Settings -> Kea's one line) skips."""
+    from jen.services import kea_credentials as creds
+    from jen.services import kea_readiness
+
+    c = Check("kea32_clear_credentials", "No credentials in clear text", "readiness")
+    if ctx.get("light"):
+        c.status, c.detail = "skip", "Kea's configuration is not read on this page"
+        return c
+    if not extensions.KEA_SERVERS:
+        c.status, c.detail = "skip", "no Kea server is configured"
+        return c
+    ipv6 = _ipv6_on()
+    services = ["dhcp4", *(["dhcp6"] if ipv6 else []), "d2"]
+    ddns = ctx.get("dhcp4_config") is not None and _ddns_updates_enabled(ctx)
+    if ctx.get("read_files"):
+        creds.read_files(extensions.KEA_SERVERS, services)
+    up = {str(s["server"].get("id")): s for s in ctx["server_status"] if s.get("up")}
+    have = {
+        "dhcp4": (ctx.get("active_server"), ctx.get("dhcp4_config")),
+        "dhcp6": (ctx.get("active_server6"), ctx.get("dhcp6_config")),
+    }
+    held, unread, refuses, clean, no_file, not_looked, closed = [], [], [], [], [], [], []
+    for i, server in enumerate(extensions.KEA_SERVERS):
+        name, sid = _server_name(server), str(server.get("id"))
+        version = __kea.parse_kea_version((up.get(sid) or {}).get("version") or "")
+        said = []
+        for service in services:
+            asked = True
+            if service == "dhcp4":
+                asked = sid in up
+            elif service == "dhcp6":
+                from jen.services import kea6 as _kea6
+
+                # (Q279) the dashboard waits for no kea-dhcp6: it asks one the alert loop heard from
+                asked = bool(ctx.get("probe_kea6", True)) or bool(_kea6.cached_kea6_health(server)["up"])
+            else:
+                # D2 is asked where Jen has an address for it or DDNS sends to it; else its file is the only witness
+                known = bool(server.get("api_d2_url") or (i == 0 and extensions.D2_API_URL))
+                asked = ddns or known
+            active, section = have.get(service, (None, None))
+            mine = isinstance(section, dict) and bool(section) and str((active or {}).get("id")) == sid
+            seen = creds.look(server, service, ask=asked, section=section if mine else None)
+            daemon = creds.DAEMON_NAMES[service]
+            if seen["found"]:
+                said.append(f"{daemon} has {', '.join(seen['found'])}")
+            elif seen["read"]:
+                clean.append(f"{daemon} on {name}")
+            elif seen["absent"] and service != "dhcp4" and not (service == "d2" and known):
+                no_file.append(f"{daemon} on {name}")
+            elif service == "d2" and not asked and not seen["tried"]:
+                not_looked.append(name)
+            else:  # kea-dhcp4, and a kea-dhcp-ddns Jen has an address for, run somewhere: a file that is not at its place is no reading of them
+                (closed if seen["unreadable"] else unread).append(f"{daemon} on {name}")
+        if said:
+            held.append(f"{name}: {'; '.join(said)}")
+            if kea_readiness.refuses_clear_credentials(version):
+                refuses.append(f"{name} ({_vstr(version)})")
+    c.status = "fail" if held else "warn" if closed or unread else "ok"
+    parts = []
+    if held:
+        parts.append(
+            ". ".join(held)
+            + ". Kea 3.2 does not start on this: after the upgrade the daemon stays down until these are in files on the Kea host."
+        )
+        if refuses:
+            parts.append(
+                f"{', '.join(refuses)} is on such a Kea already: the daemon runs on it only when started with -X, and Kea's own check refuses each change Jen makes to that file."
+            )
+        c.link, c.link_label = kea_readiness.CREDENTIAL_GUIDE_URL, "The steps"
+    if closed:
+        parts.append(
+            f"Not checked: {', '.join(closed)}. The file is on the Kea host and Jen could not read it (Kea takes a file with comments, Jen does not). Look in it there for a password, a user or a secret."
+        )
+    if unread:
+        parts.append(
+            f"Not checked: {', '.join(unread)}. It gave Jen no configuration to read. Where the server has an SSH host, Refresh on this page (an admin's) reads the file on the Kea host."
+        )
+    if c.status == "ok":
+        parts.append(f"Read, and nothing in clear text that Kea 3.2 refuses: {', '.join(clean)}.")
+    if no_file:
+        parts.append(f"No configuration file on the host: {', '.join(no_file)}.")
+    if not_looked:
+        parts.append(
+            f"Not looked at: kea-dhcp-ddns on {', '.join(not_looked)}. Jen has no address for it and knows of no DDNS there. "
+            "If that host runs one, Refresh on this page (an admin's) reads its file where the server has an SSH host."
+        )
+    c.detail = " ".join(parts)
+    return c
+
+
 _READINESS_CHECKS = None  # filled after _CHECKS is defined below
 
 
 def readiness_checks(ctx: dict | None = None, unrestricted: bool = True) -> list[Check]:
     """Just the readiness group. With `ctx` given (the Settings → Kea
-    page passes what it already fetched: one server status row and no
-    config), only those five functions run and NO extra Kea round trip
+    page passes what it already fetched: one server status row, no
+    config and `light`), only those functions run and NO extra Kea round trip
     is made — checks that need what the ctx lacks `skip`. With no ctx,
     the shared reads are built as for the full run. `unrestricted=False` (Q204 second pass H1) is the caller who may not see every subnet: a check that names subnets skips."""
     if ctx is None:
@@ -2767,6 +2872,7 @@ _CHECKS = [
     _kea32_removed_keys,
     _kea32_ha_versions_match,
     _kea32_d2_socket,
+    _kea32_clear_credentials,
 ]
 
 # id → (title, group), for the try/except fallback and the tests.
@@ -2817,6 +2923,7 @@ _CHECK_META = {
     "kea32_removed_keys": ("No removed config keys", "readiness"),
     "kea32_ha_versions_match": ("HA peers on the same Kea", "readiness"),
     "kea32_d2_socket": ("kea-dhcp-ddns on its own socket", "readiness"),
+    "kea32_clear_credentials": ("No credentials in clear text", "readiness"),
 }
 
 CHECK_IDS = list(_CHECK_META.keys())
@@ -2824,7 +2931,9 @@ _READINESS_CHECKS = [fn for fn, cid in zip(_CHECKS, CHECK_IDS, strict=True) if _
 GROUP_ORDER = ["kea", "capacity", "ddns", "jen", "readiness"]
 GROUP_LABELS = {"kea": "Kea", "capacity": "Capacity", "ddns": "DDNS", "jen": "Jen", "readiness": "Kea 3.2 readiness"}
 # v5.38.0 (Q37) — one line above a group, when it needs framing.
-GROUP_BANNERS = {"readiness": "Kea 3.2 removes the Control Agent — Jen checks the parts it can see."}
+GROUP_BANNERS = {
+    "readiness": "Kea 3.2 removes the Control Agent and refuses credentials written in its configuration — Jen checks the parts it can see."
+}
 
 
 def run_checks(ctx: dict | None = None) -> list[Check]:
@@ -2901,7 +3010,8 @@ def _links_for_caller(checks: list[Check], ctx) -> list[Check]:
     for c in checks:
         if c.fix_url and not account_may_open(c.fix_url, role, every):
             c.fix_url, c.fix_hint = "", ""
-        if c.link and not account_may_open(c.link, role, every):
+        # (Q291) an address outside Jen (the guide's steps) is no page of Jen's to refuse
+        if c.link and not c.link.startswith("https://") and not account_may_open(c.link, role, every):
             c.link, c.link_label = "", ""
     return checks
 

@@ -1044,12 +1044,12 @@ class TestTheSecondPassOfQ193:
         assert kea_tls.RECOVERY_OWN_CA_FIX in text and "cannot read the CA bundle" not in text, text  # (and row 5)
 
     def test_row_4_the_compensation_sentences_name_the_action_that_works_under_a_damaged_ca(self, lab):
-        assert infra._reissue_action("kea-dhcp4", " to issue a matching one") == (
+        assert infra._reissue_action(None, "kea-dhcp4", " to issue a matching one") == (
             "remove the kea-dhcp4 direct socket and set it up again to issue a matching one"
         )
         os.unlink(kea_tls.ca_paths()[1])
         lab.begin()
-        damaged = infra._reissue_action("kea-dhcp4", " to issue a matching one")
+        damaged = infra._reissue_action(None, "kea-dhcp4", " to issue a matching one")
         assert "set it up again" not in damaged and kea_tls.DAMAGED_CA_ADVICE in damaged, damaged
 
     def test_row_4_a_put_back_whose_ca_became_unusable_names_no_internal_file_or_state(self, lab):

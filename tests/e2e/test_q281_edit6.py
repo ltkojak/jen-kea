@@ -132,6 +132,33 @@ class TestTheIpv6EditPage:
         assert world.fake.configs[(1, "dhcp6")] == _cfg(1) and world.fake.configs[(2, "dhcp6")] == _cfg(2)
         assert page.script_errors == [], page.script_errors
 
+    def test_an_emptied_field_is_said_to_change_nothing(self, desk, world, base_url):
+        """(Q291, B2-F13) it read "No changes detected", and the DNS servers could be removed nowhere"""
+        page = desk
+        for host in (1, 2):
+            _subnet(world, host)["option-data"] = [{"code": 23, "data": "2001:db8::53"}]
+        page.goto(f"{base_url}/subnets/edit6/5")
+        page.fill("#f-dns", "")
+        page.click("#show-confirm-btn")
+        summary = page.locator("#change-summary")
+        expect(summary).to_contain_text("DNS Servers is empty: that changes nothing.")
+        expect(summary).not_to_contain_text("No changes detected")
+        expect(page.locator("#apply-btn")).to_be_disabled()
+        page.click("#confirm-cancel-btn")
+        # beside a change the note stays, under the list the server answers
+        page.fill("#f-valid", "7200")
+        page.click("#show-confirm-btn")
+        expect(page.locator("#apply-btn")).to_be_enabled()
+        expect(summary).to_contain_text("7200")
+        expect(summary).to_contain_text("DNS Servers is empty: that changes nothing.")
+        summary.get_by_role("link", name="Options page").click()
+        expect(page).to_have_url(f"{base_url}/subnets/options?level=subnet&key=5&family=v6")
+        with page.expect_navigation():
+            page.get_by_role("button", name="Delete").click()
+            page.locator("#jen-confirm-ok").click()
+        assert [_subnet(world, host)["option-data"] for host in (1, 2)] == [[], []]
+        assert page.script_errors == [], page.script_errors
+
     def test_one_added_prefix_delegation_row_reaches_both_servers_and_pins_no_lifetime(self, desk, world):
         page = desk
         page.click("#pd-add")

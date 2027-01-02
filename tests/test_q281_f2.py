@@ -144,7 +144,9 @@ class TestTheEditPageWritesOnlyWhatWasChanged:
             s = _subnet(world, host)
             for key in ("valid-lifetime", "preferred-lifetime", "renew-timer", "rebind-timer"):
                 assert key not in s, (host, key)
-        assert _subnet(world, 1)["pd-pools"] == [{"prefix": "2001:db8:6000::", "prefix-len": 48, "delegated-len": 60}]
+        assert _subnet(world, 1)["pd-pools"] == [
+            {"prefix": "2001:db8:6000::", "prefix-len": 48, "delegated-len": 60, "pool-id": 4}
+        ], "its `pool-id` is kept (Q291, E16)"
         # host 2 is written the same list (the operator changed it), and its address pool stays its own
         assert _subnet(world, 2)["pools"] == [{"pool": "2001:db8:5::200-2001:db8:5::2ff"}]
 

@@ -1,0 +1,23 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+The following additional packages will be installed:
+  kea-common liblog4cplus-2.0.5t64 libmysqlclient21 libpq5 mysql-common
+Suggested packages:
+  kea-doc
+The following NEW packages will be installed:
+  kea-common kea-dhcp6-server liblog4cplus-2.0.5t64 libmysqlclient21 libpq5
+  mysql-common
+0 upgraded, 6 newly installed, 0 to remove and 0 not upgraded.
+Inst liblog4cplus-2.0.5t64 (2.0.8-1.1ubuntu3 Ubuntu:24.04/noble [amd64])
+Inst mysql-common (5.8+1.1.0build1 Ubuntu:24.04/noble [all])
+Inst libmysqlclient21 (8.0.46-0ubuntu0.24.04.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libpq5 (16.16-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst kea-common (2.4.1-3ubuntu0.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst kea-dhcp6-server (2.4.1-3ubuntu0.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf liblog4cplus-2.0.5t64 (2.0.8-1.1ubuntu3 Ubuntu:24.04/noble [amd64])
+Conf mysql-common (5.8+1.1.0build1 Ubuntu:24.04/noble [all])
+Conf libmysqlclient21 (8.0.46-0ubuntu0.24.04.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libpq5 (16.16-0ubuntu0.24.04.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf kea-common (2.4.1-3ubuntu0.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf kea-dhcp6-server (2.4.1-3ubuntu0.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])

@@ -178,7 +178,6 @@ def _derive_class_save(form):
     assert error is None
     existing = next((c for c in BASE.get("client-classes") or [] if c.get("name") == name), None)
     assert (existing is None) == is_new
-    keys = classes_mod.attachment_keys(BASE, None, "v6")
     merged = classes_mod.merge_class_fields(
         existing,
         name,
@@ -187,11 +186,11 @@ def _derive_class_save(form):
         next_server=None,
         server_hostname=None,
         boot_file_name=None,
-        only_key=keys["only"],
+        only_key=classes_mod.NEW_ONLY,
         only_additional=f.get("only_additional") == "1",
         family="v6",
     )
-    return {"function": "upsert_class6", "args": [merged], "kwargs": {}}
+    return {"function": "upsert_class6", "args": [merged], "kwargs": {"new": True} if is_new else {}}
 
 
 def _derive_class_attach(form):
@@ -199,7 +198,7 @@ def _derive_class_attach(form):
     return {
         "function": "attach_class6",
         "args": [form["name"].strip(), level, level_key_json(key)],
-        "kwargs": {"mode": form.get("mode", "guard"), "attach": form.get("attach") == "1", "version": None},
+        "kwargs": {"mode": form.get("mode", "guard"), "attach": form.get("attach") == "1"},
     }
 
 
@@ -232,17 +231,9 @@ class TestTheRoutesMakeTheRecordedCalls:
         assert {c["route"] for _g, c in ALL_CASES if c.get("route")} == set(DERIVE) | {"ddns-save"}
 
     def test_the_ddns_form_writes_these_keys_and_the_full_case_has_all_of_them(self):
-        source = (ROOT / "jen" / "routes" / "ddns.py").read_text(encoding="utf-8")
-        tree = ast.parse(source)
-        route = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "ddns_naming_save")
-        values = next(
-            n.value
-            for n in ast.walk(route)
-            if isinstance(n, ast.Assign)
-            and any(getattr(t, "id", "") == "values" for t in n.targets)
-            and isinstance(n.value, ast.Dict)
-        )
-        keys = {k.value for k in values.keys}
+        from jen.routes.ddns import _naming_posted
+
+        keys = set(_naming_posted(lambda name, default="": default))
         assert len(keys) == 15
         full = next(c for c in VECTOR["ddns"] if c["name"] == "every-key-at-once")
         assert set(_engine_calls(full)[-1]["args"][0]) == keys
@@ -252,7 +243,13 @@ class TestTheRoutesMakeTheRecordedCalls:
                 assert set(_engine_calls(case)[-1]["args"][0]) == keys - set(case.get("omits", ())), case["name"]
 
     def test_the_route_takes_server_ip_out_of_the_values_when_the_page_opened_with_it(self):
-        """(Q282, R2) `omits` is what `ddns_naming_save` does: it deletes `values["server-ip"]` when the address posted is the one the page opened with. Read from the route's source with `ast`."""
+        """(Q282, R2) `omits` is what `ddns_naming_save` does with the address the page opened with. (Q291, B2-F7) Since 7.4.4 every field is left out so, by the
+        values the page was opened with (`opened_form.changed`); a page of 7.4.0 to 7.4.3 says the address alone, which is the one name the route's source takes out."""
+        from jen.routes.ddns import _naming_posted
+        from jen.services import opened_form
+
+        values = _naming_posted(lambda name, default="": default)
+        assert opened_form.changed(values, {"server-ip": values["server-ip"]}) == set(values) - {"server-ip"}
         tree = ast.parse((ROOT / "jen" / "routes" / "ddns.py").read_text(encoding="utf-8"))
         route = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "ddns_naming_save")
         deleted = {
@@ -260,10 +257,7 @@ class TestTheRoutesMakeTheRecordedCalls:
             for node in ast.walk(route)
             if isinstance(node, ast.Delete)
             for sub in node.targets
-            if isinstance(sub, ast.Subscript)
-            and isinstance(sub.value, ast.Name)
-            and sub.value.id == "values"
-            and isinstance(sub.slice, ast.Constant)
+            if isinstance(sub, ast.Subscript) and isinstance(sub.slice, ast.Constant)
         }
         assert deleted == {"server-ip"}
         omitting = [c for c in VECTOR["ddns"] if c.get("omits")]

@@ -325,8 +325,8 @@ class TestTwoValuesThatPrintAlikeAreSaidSo:
     """AH3: AG4 (7.0.0-beta.8) shipped with no test. The three alike-print cases and the one that is a real difference."""
 
     def _diff(self, mine, theirs):
-        file_cfg = {"Dhcp4": {"hooks-libraries": [{"library": "/l.so", "parameters": {"url": mine}}]}}
-        daemon = {"Dhcp4": {"hooks-libraries": [{"library": "/l.so", "parameters": {"url": theirs}}]}}
+        """(Q291, E26) at a plain key: below a hook's `parameters` no value is shown at all (`test_the_readiness_sentence_is_masked.py`)."""
+        file_cfg, daemon = {"Dhcp4": {"boot-file-name": mine}}, {"Dhcp4": {"boot-file-name": theirs}}
         return api.difference_text(file_cfg, daemon, "dhcp4", frozenset())
 
     def test_a_user_name_or_password_inside_an_address(self):

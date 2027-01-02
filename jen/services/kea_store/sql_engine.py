@@ -863,12 +863,14 @@ class Statements:
     def reservations_dns_and_notes_by_host_1(self, marks, host_ids):
         """From `reservations._dns_and_notes_by_host`."""
         self._cur.execute(
-            f"SELECT host_id, formatted_value FROM dhcp4_options WHERE host_id IN ({marks}) AND code=6 ORDER BY option_id",  # nosec B608 - %s placeholders only
+            f"SELECT host_id, formatted_value FROM dhcp4_options WHERE host_id IN ({marks}) AND code=6 AND COALESCE(NULLIF(space, ''), 'dhcp4')='dhcp4' AND REPLACE(REPLACE(COALESCE(client_classes, ''), ' ', ''), '[]', '')='' ORDER BY option_id",  # nosec B608 - %s placeholders only
             list(host_ids),
         )
 
     def reservations_reservations_1(self, sort_col, direction, limit_clause, where, params):
         """From `reservations.reservations`."""
+        # (Q291) Rows its order leaves equal come by address, then by identifier, as the two readers of Kea give them (`host_rows._by_address`):
+        # without that the database may give them in another order at every read, and a page of the list with them.
         self._cur.execute(
             f"""
                         SELECT h.host_id, inet_ntoa(h.ipv4_address) AS ip,
@@ -879,7 +881,7 @@ class Statements:
                         LEFT JOIN lease4 l ON l.address = h.ipv4_address
                             AND {active_lease4("l")}
                         WHERE {" AND ".join(where)}
-                        ORDER BY {sort_col} {direction}
+                        ORDER BY {sort_col} {direction}, h.ipv4_address, h.dhcp_identifier
                         {limit_clause}
                     """,  # nosec B608 - the statement as it was at its call site: the caller's fixed fragments and %s placeholders
             params,
@@ -899,7 +901,17 @@ class Statements:
 
     def reservations_edit_reservation_1(self, host_id):
         """From `reservations.edit_reservation`."""
-        self._cur.execute("SELECT formatted_value FROM dhcp4_options WHERE host_id=%s AND code=6", (host_id,))
+        self._cur.execute(
+            "SELECT formatted_value FROM dhcp4_options WHERE host_id=%s AND code=6 AND COALESCE(NULLIF(space, ''), 'dhcp4')='dhcp4' AND REPLACE(REPLACE(COALESCE(client_classes, ''), ' ', ''), '[]', '')=''",
+            (host_id,),
+        )
+
+    def reservation_dns_entries(self, host_id):
+        """(Q291, A5-4) Every option 6 of dhcp4 of one reservation, the ones for named classes too: what the edit form's field cannot draw."""
+        self._cur.execute(
+            "SELECT formatted_value, client_classes FROM dhcp4_options WHERE host_id=%s AND code=6 AND COALESCE(NULLIF(space, ''), 'dhcp4')='dhcp4' ORDER BY option_id",
+            (host_id,),
+        )
 
     def reservations_host_present_1(self, host_id):
         """From `reservations._host_present`."""
@@ -922,7 +934,7 @@ class Statements:
     def reservations_edit_reservation_post_2(self, host_id):
         """From `reservations.edit_reservation_post`."""
         self._cur.execute(
-            "SELECT formatted_value FROM dhcp4_options WHERE host_id=%s AND code=6 ORDER BY option_id LIMIT 1",
+            "SELECT formatted_value FROM dhcp4_options WHERE host_id=%s AND code=6 AND COALESCE(NULLIF(space, ''), 'dhcp4')='dhcp4' AND REPLACE(REPLACE(COALESCE(client_classes, ''), ' ', ''), '[]', '')='' ORDER BY option_id LIMIT 1",
             (host_id,),
         )
 
@@ -985,7 +997,10 @@ class Statements:
 
     def reservations_bulk_export_reservations_1(self, host_id):
         """From `reservations.bulk_export_reservations`."""
-        self._cur.execute("SELECT formatted_value FROM dhcp4_options WHERE host_id=%s AND code=6", (host_id,))
+        self._cur.execute(
+            "SELECT formatted_value FROM dhcp4_options WHERE host_id=%s AND code=6 AND COALESCE(NULLIF(space, ''), 'dhcp4')='dhcp4' AND REPLACE(REPLACE(COALESCE(client_classes, ''), ' ', ''), '[]', '')=''",
+            (host_id,),
+        )
 
     def search_global_search_2(self, where, params):
         """From `search.global_search`."""
@@ -1098,7 +1113,8 @@ class Statements:
     def client_subject_load_reservations4_1(self, r):
         """From `client_subject.load_reservations4`."""
         self._cur.execute(
-            "SELECT code, formatted_value, HEX(value) AS value_hex FROM dhcp4_options WHERE host_id=%s", (r["host_id"],)
+            "SELECT code, formatted_value, HEX(value) AS value_hex, space FROM dhcp4_options WHERE host_id=%s",
+            (r["host_id"],),
         )
 
     def client_subject_load_reservations4_2(self, hw_hex, cid_hex):
@@ -1162,7 +1178,7 @@ class Statements:
                                h.dhcp4_subnet_id AS subnet_id, h.dhcp_identifier_type AS id_type
                         FROM hosts h
                         WHERE {" AND ".join(where)}
-                        ORDER BY {sort_col} {direction}
+                        ORDER BY {sort_col} {direction}, h.ipv4_address, h.dhcp_identifier
                     """,  # nosec B608 - the caller's fixed fragments and %s placeholders, as `reservations_reservations_1`
             params,
         )
@@ -1187,7 +1203,7 @@ class Statements:
     def host_options_whole(self):
         """Every IPv4 option of a reservation, in the order the options of one reservation were written."""
         self._cur.execute(
-            "SELECT host_id, code, formatted_value, HEX(value) AS value_hex, space FROM dhcp4_options WHERE host_id IS NOT NULL ORDER BY option_id"
+            "SELECT host_id, code, formatted_value, HEX(value) AS value_hex, space, client_classes FROM dhcp4_options WHERE host_id IS NOT NULL ORDER BY option_id"
         )
 
     def kea6_count_reservations6_by_subnet_1(self):

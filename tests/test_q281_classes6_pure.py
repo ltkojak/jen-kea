@@ -173,22 +173,6 @@ def _doc():
     }
 
 
-class TestAttachmentKeys:
-    @pytest.mark.parametrize("version", [(3, 0, 5), (3, 2, 1), (3, 3, 4), None])
-    def test_ipv6_always_writes_the_names_all_three_versions_take(self, version):
-        assert C.attachment_keys(_doc(), version, "v6") == {
-            "guard": "client-classes",
-            "additional": "evaluate-additional-classes",
-            "only": "only-in-additional-list",
-        }
-
-    def test_a_document_that_still_has_the_old_names_is_not_followed_for_ipv6(self):
-        d = _doc()
-        d["subnet6"][1]["client-class"] = "cpe"
-        d["client-classes"][0]["only-if-required"] = True
-        assert C.attachment_keys(d, (3, 0, 5), "v6")["guard"] == "client-classes"
-
-
 # ── references ──────────────────────────────────────────────────────────────
 
 
@@ -440,19 +424,19 @@ class TestAttach:
     @pytest.mark.parametrize("level, key", SCOPES)
     def test_guard_attach_and_detach_new_names(self, level, key):
         cfg = _cfg()
-        new, code = E.attach_class6(cfg, "cpe", level, key, "guard", True, (3, 0, 5))
+        new, code = E.attach_class6(cfg, "cpe", level, key, "guard", True)
         assert code == "ok" and _container(new, level, key)["client-classes"] == ["cpe"]
-        again, _ = E.attach_class6(new, "cpe", level, key, "guard", True, (3, 0, 5))
+        again, _ = E.attach_class6(new, "cpe", level, key, "guard", True)
         assert again == new  # a second attach adds nothing
-        back, code = E.attach_class6(new, "cpe", level, key, "guard", False, (3, 0, 5))
+        back, code = E.attach_class6(new, "cpe", level, key, "guard", False)
         assert code == "ok" and back == cfg  # the empty list's key is gone again
 
     @pytest.mark.parametrize("level, key", SCOPES)
     def test_additional_attach_and_detach_new_names(self, level, key):
         cfg = _cfg()
-        new, _ = E.attach_class6(cfg, "cpe", level, key, "additional", True, (3, 0, 5))
+        new, _ = E.attach_class6(cfg, "cpe", level, key, "additional", True)
         assert _container(new, level, key)["evaluate-additional-classes"] == ["cpe"]
-        back, _ = E.attach_class6(new, "cpe", level, key, "additional", False, (3, 0, 5))
+        back, _ = E.attach_class6(new, "cpe", level, key, "additional", False)
         assert back == cfg
 
     @pytest.mark.parametrize("level, key", SCOPES)
@@ -461,14 +445,14 @@ class TestAttach:
         holder = _container(cfg, level, key)
         holder["client-class"] = "voip"
         holder["require-client-classes"] = ["voip"]
-        new, code = E.attach_class6(cfg, "cpe", level, key, "guard", True, None)
+        new, code = E.attach_class6(cfg, "cpe", level, key, "guard", True)
         c = _container(new, level, key)
         assert code == "ok" and c["client-classes"] == ["voip", "cpe"] and "client-class" not in c
         assert c["require-client-classes"] == ["voip"]  # the other list is not this call's
-        new, _ = E.attach_class6(new, "voip", level, key, "additional", False, (3, 3, 4))
+        new, _ = E.attach_class6(new, "voip", level, key, "additional", False)
         c = _container(new, level, key)
         assert "require-client-classes" not in c and "evaluate-additional-classes" not in c
-        back, _ = E.attach_class6(cfg, "voip", level, key, "guard", False, (3, 3, 4))
+        back, _ = E.attach_class6(cfg, "voip", level, key, "guard", False)
         c = _container(back, level, key)
         assert "client-class" not in c and "client-classes" not in c
 
@@ -483,9 +467,9 @@ class TestAttach:
     def test_a_second_class_joins_the_list_and_detaching_one_keeps_the_other(self):
         cfg = _cfg()
         cfg["Dhcp6"]["subnet6"][1]["client-classes"] = ["a"]
-        new, _ = E.attach_class6(cfg, "cpe", "subnet", 7, "guard", True, (3, 0, 5))
+        new, _ = E.attach_class6(cfg, "cpe", "subnet", 7, "guard", True)
         assert new["Dhcp6"]["subnet6"][1]["client-classes"] == ["a", "cpe"]
-        back, _ = E.attach_class6(new, "cpe", "subnet", 7, "guard", False, (3, 0, 5))
+        back, _ = E.attach_class6(new, "cpe", "subnet", 7, "guard", False)
         assert back == cfg
 
     def test_notfound(self):
@@ -502,13 +486,13 @@ class TestAttach:
     def test_what_is_not_edited_is_kept_byte_for_byte(self):
         cfg = _cfg()
         cfg["Dhcp6"]["subnet6"][0]["pd-pools"][0]["client-classes"] = ["x"]
-        new, _ = E.attach_class6(cfg, "cpe", "subnet", 5, "guard", True, (3, 0, 5))
+        new, _ = E.attach_class6(cfg, "cpe", "subnet", 5, "guard", True)
         assert new["Dhcp6"]["subnet6"][0]["pd-pools"] == cfg["Dhcp6"]["subnet6"][0]["pd-pools"]
         assert list(new["Dhcp6"]["subnet6"][0]) == ["id", "subnet", "pools", "pd-pools", "client-classes"]
 
     def test_the_ipv4_wrappers_are_unchanged(self):
         cfg = {"Dhcp4": {"client-classes": [], "subnet4": [{"id": 1, "subnet": "10.0.0.0/24"}]}}
-        new, code = E.attach_class4(cfg, "c", "subnet", 1, "guard", True, (3, 0, 5))
+        new, code = E.attach_class4(cfg, "c", "subnet", 1, "guard", True)
         assert code == "ok" and new["Dhcp4"]["subnet4"][0]["client-classes"] == ["c"]
         assert E.upsert_class4({}, {"name": "a", "test": "t"})[0] == {
             "Dhcp4": {"client-classes": [{"name": "a", "test": "t"}]}
